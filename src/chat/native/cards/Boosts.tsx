@@ -24,6 +24,18 @@ import { Glyph, type GlyphName } from '../composer/icons';
 import { Sheet } from '../composer/Sheet';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 
+/** What opens the strip's Boost sheet, registered by the strip (`PillsStrip.tsx`), so the callout
+ * above the chat box (drawn by the composer, outside the box that clips the strip) can open it. */
+let boostSheetOpener: (() => void) | null = null;
+
+export function registerBoostSheetOpener(open: (() => void) | null): void {
+  boostSheetOpener = open;
+}
+
+export function openBoostSheet(): void {
+  boostSheetOpener?.();
+}
+
 /** The Boosts' accent, the desktop's (`boosts.rs` `accent`). */
 function accent(light: boolean): string {
   return light ? '#b75d2a' : '#e7a47a';
@@ -291,6 +303,23 @@ export function BoostCallout({
   );
 }
 
+/** The callout in its spot right above the chat box, while the computer has not shown it yet. */
+export function BoostCalloutAbove({
+  hint,
+  dispatch,
+}: {
+  hint: { title: string; text: string } | null | undefined;
+  dispatch: (action: UserAction) => void;
+}) {
+  const styles = useStyles();
+  if (hint == null) return null;
+  return (
+    <View style={styles.calloutAnchor} pointerEvents="box-none">
+      <BoostCallout hint={hint} onShow={openBoostSheet} dispatch={dispatch} />
+    </View>
+  );
+}
+
 const useStyles = themedStyles((P) => ({
   /** The panel pills' shape (`ChatPills.tsx` `pill`). */
   pill: {
@@ -360,8 +389,7 @@ const useStyles = themedStyles((P) => ({
   callout: {
     position: 'absolute',
     right: 4,
-    bottom: '100%',
-    marginBottom: 8,
+    bottom: 6,
     maxWidth: 340,
     flexDirection: 'row',
     alignItems: 'center',
@@ -385,6 +413,8 @@ const useStyles = themedStyles((P) => ({
   calloutLine: { color: P.cardMuted, fontSize: 12.5, lineHeight: 16 },
   show: { paddingHorizontal: 11, paddingVertical: 5, borderRadius: 999 },
   showLabel: { fontSize: 13 },
+  /** Where the callout hangs: a zero-height spot right above the chat box (`NativeComposer.tsx`). */
+  calloutAnchor: { height: 0, marginBottom: -8, zIndex: 10 },
   tail: {
     position: 'absolute',
     right: 30,
