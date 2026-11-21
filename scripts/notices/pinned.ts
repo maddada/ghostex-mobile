@@ -568,12 +568,12 @@ export const PINNED = {
   },
   rust: {
     name: 'Rust standard library',
-    version: '1.99.1',
+    version: '1.100.0',
     about:
       "The parts of Rust's standard library compiled into the chat core (core, alloc, std and their in-tree crates); the crates it pulls from crates.io have entries of their own.",
-    url: 'https://github.com/rust-lang/rust/tree/1.99.1',
+    url: 'https://github.com/rust-lang/rust/tree/1.100.0',
     licence: 'MIT OR Apache-2.0',
-    dir: 'rust-1.99.1',
+    dir: 'rust-1.100.0',
     files: ['COPYRIGHT', 'LICENSE-APACHE', 'LICENSE-MIT'],
   },
   inter: {
@@ -2438,7 +2438,7 @@ export const SWIFT_PACKAGES: Readonly<Record<string, PinnedId>> = {
 };
 
 /** The Rust standard library's top-level licence files, by toolchain version (`rust-toolchain.toml`). */
-export const RUST_TOOLCHAINS: Readonly<Record<string, PinnedId>> = { '1.99.1': 'rust' };
+export const RUST_TOOLCHAINS: Readonly<Record<string, PinnedId>> = { '1.100.0': 'rust' };
 
 /**
  * npm packages published without a licence file, by `name@version`: the copy comes from the monorepo they are
