@@ -12,10 +12,12 @@ import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 
+import { useSettingsStore } from '../settings/store';
 import type { BackgroundPushResult } from './backgroundPush';
 import { HOST_EVENT_KINDS } from './events';
 import type { PermissionAdapter, PermissionState } from './firstAsk';
 import type { NotificationCentre, NotificationData } from './notify';
+import { effectiveSound, notificationSoundName } from './sounds';
 
 export const NOTIFICATIONS_SUPPORTED = Platform.OS === 'ios';
 
@@ -43,6 +45,11 @@ export const expoPermission: PermissionAdapter = {
     ),
 };
 
+/** The notification sound for `kind` as Settings › Notifications chose it: a bundled `.caf` file, or `default`. */
+function chosenSoundName(kind: 'finished' | 'needsYou'): string {
+  return notificationSoundName(effectiveSound(kind, useSettingsStore.getState().settings));
+}
+
 export const expoNotificationCentre: NotificationCentre = {
   post: async (request) => {
     await Notifications.scheduleNotificationAsync({
@@ -50,7 +57,8 @@ export const expoNotificationCentre: NotificationCentre = {
       content: {
         title: request.title,
         body: request.line,
-        sound: request.sound,
+        // The chosen Agent needs you sound for a wait, else the Agent finished sound (`default` for Standard).
+        sound: request.sound && chosenSoundName(request.data.kind === 'needsInput' ? 'needsYou' : 'finished'),
         data: request.data,
         ...(request.threadId === undefined ? {} : { threadIdentifier: request.threadId }),
       },
@@ -67,7 +75,7 @@ export const expoNotificationCentre: NotificationCentre = {
 export async function postTestNotification(title: string, body: string, sound: boolean): Promise<void> {
   await Notifications.scheduleNotificationAsync({
     identifier: 'ghostex-test-notification',
-    content: { title, body, sound, threadIdentifier: 'ghostex-test' },
+    content: { title, body, sound: sound && chosenSoundName('needsYou'), threadIdentifier: 'ghostex-test' },
     trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: 5 },
   });
 }

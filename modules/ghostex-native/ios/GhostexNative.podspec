@@ -23,7 +23,10 @@ Pod::Spec.new do |s|
   # Android ship a byte-identical copy of the same font. It survives CocoaPods'
   # file enumeration because it is a symlinked FILE inside a real directory;
   # CocoaPods does not descend into symlinked DIRECTORIES.
-  s.resources = ['Fonts/JetBrainsMonoNerdFont-Regular.ttf']
+  # Sounds/gxsound_*.caf are the computer's completion sounds (media/sounds, the list in
+  # packages/settings-catalog/src/data/completion_sound.rs) as IMA4 CAF: `resources` copies them to the
+  # app bundle's top level, the only place a local notification or a push (`aps.sound`) finds a named sound.
+  s.resources = ['Fonts/JetBrainsMonoNerdFont-Regular.ttf', 'Sounds/*.caf']
 
   # -- Vendored native libraries -------------------------------------------
   # GhosttyKit is a proper xcframework (static library + Headers with a

@@ -2,7 +2,8 @@
  * Settings > Notifications (was Sounds; the notifications design, states settings,
  * settings-master-off, settings-denied): one master switch and one each for finished, waiting and
  * error, the delivery limit without push in words (no promise for a locked or
- * paused phone), and the attention sound that was this page's only row before. With the master off the
+ * paused phone), and the attention sound that was this page's only row before, with the Agent finished and Agent
+ * needs you sounds. With the master off the
  * three stay visible and keep their values, dimmed. When iOS blocks notifications the page says so
  * and leads to iOS Settings, because iOS asks only once.
  * Agent notifications are iOS only; on Android the page keeps the sound.
@@ -14,11 +15,13 @@
  */
 
 import { useCallback, useState } from 'react';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Linking, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { SwitchRow as RowToggle } from '../../components/common/SwitchRow';
-import { NotificationChoicesCopy, NotificationsCopy } from '../../copy';
+import type { RootStackParamList } from '../../navigation/types';
+import { NotificationChoicesCopy, NotificationSoundsCopy, NotificationsCopy } from '../../copy';
 import { enabledMachines, useMachinesStore } from '../../machines/store';
 import {
   askForNotificationsOnce,
@@ -33,12 +36,14 @@ import {
   type NotificationSettings,
   withAlertChoices,
 } from '../../notifications/settings';
+import { soundLabel } from '../../notifications/sounds';
 import { useSettingsStore } from '../../settings/store';
 import { BLOCKED_CARD_WASH, colorOver, neutralButtonFills } from '../../theme/palette';
 import { readableSecondaryText } from '../../theme/sidebarAppearance';
 import { useAppearance } from '../../theme/useAppearance';
 import {
   Caption,
+  LinkRow,
   NoticeCard,
   SectionHeader,
   SegmentedRow,
@@ -268,6 +273,36 @@ function AlertsFor() {
   );
 }
 
+/**
+ * Agent finished sound and Agent needs you sound, each opening its list (Q5431). On Android they only choose the
+ * attention sound, so they show only while that switch is on (CDXC:Settings 2026-11-14, dependent rows hidden); on
+ * the iPhone they also choose the sound of notifications set to Sound, so they stay.
+ */
+function SoundRows() {
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const settings = useSettingsStore((state) => state.settings);
+  if (!NOTIFICATIONS_SUPPORTED && !settings.doneNotificationSound) {
+    return <Caption>{NotificationsCopy.settings.soundDetail}</Caption>;
+  }
+  return (
+    <>
+      <LinkRow
+        title={NotificationSoundsCopy.finished}
+        description={soundLabel(settings.finishedSound)}
+        onPress={() => navigation.navigate('SettingsPage', { page: 'finishedSound' })}
+      />
+      <LinkRow
+        title={NotificationSoundsCopy.needsYou}
+        description={soundLabel(settings.needsYouSound)}
+        onPress={() => navigation.navigate('SettingsPage', { page: 'needsYouSound' })}
+      />
+      <Caption>
+        {NOTIFICATIONS_SUPPORTED ? NotificationSoundsCopy.caption : NotificationSoundsCopy.captionWithoutNotifications}
+      </Caption>
+    </>
+  );
+}
+
 export default function NotificationsPage() {
   const copy = NotificationsCopy.settings;
   return (
@@ -275,7 +310,7 @@ export default function NotificationsPage() {
       {NOTIFICATIONS_SUPPORTED ? <AgentNotifications /> : null}
       {NOTIFICATIONS_SUPPORTED ? <SectionHeader title={copy.sectionSound} /> : null}
       <SettingToggle settingKey="doneNotificationSound" label={copy.sound} />
-      <Caption>{copy.soundDetail}</Caption>
+      <SoundRows />
       <AlertsFor />
     </SettingsScreenLayout>
   );

@@ -3,7 +3,9 @@ package expo.modules.ghostexnative
 import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
+import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.media.ToneGenerator
 import android.os.Handler
@@ -579,6 +581,12 @@ class GhostexNativeModule : Module() {
         "bell" -> playBellBeep()
         "attention" -> playAttentionSound()
       }
+    }
+
+    // Settings › Notifications' Agent finished and Agent needs you sounds: one of the bundled
+    // res/raw/gxsound_*.mp3 files, on the notification stream like the attention sound.
+    AsyncFunction("playSound") { name: String ->
+      playBundledSound(name)
     }
 
     AsyncFunction("focusTerminal") { sessionKey: String, promise: Promise ->
@@ -1179,6 +1187,33 @@ class GhostexNativeModule : Module() {
       RingtoneManager.getRingtone(context, uri)?.play()
     } catch (ignored: Exception) {
       // A missing/unresolvable system notification sound is not actionable here.
+    }
+  }
+
+  private fun playBundledSound(name: String) {
+    val context = safeContext ?: return
+    val resId = if (name.startsWith("gxsound_")) context.resources.getIdentifier(name, "raw", context.packageName) else 0
+    if (resId == 0) throw CodedException("Unknown sound: $name")
+    try {
+      val player = MediaPlayer()
+      player.setAudioAttributes(
+        AudioAttributes.Builder()
+          .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+          .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+          .build(),
+      )
+      context.resources.openRawResourceFd(resId).use { file ->
+        player.setDataSource(file.fileDescriptor, file.startOffset, file.length)
+      }
+      player.setOnCompletionListener { it.release() }
+      player.setOnErrorListener { failed, _, _ ->
+        failed.release()
+        true
+      }
+      player.setOnPreparedListener { it.start() }
+      player.prepareAsync()
+    } catch (ignored: Exception) {
+      // An unplayable file or no audio output: alert sounds must never take the app down.
     }
   }
 

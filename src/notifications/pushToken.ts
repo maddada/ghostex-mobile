@@ -66,6 +66,9 @@ import { ALERT_KIND_KEYS, type AlertChoices, type NotificationSettings } from '.
 /** The finished, waiting and error switches as a registration carries them: the computer pushes no kind that is off. */
 export type PushKinds = { finished: boolean; waiting: boolean; error: boolean };
 
+/** The notification sound a push of each kind plays: a bundled `gxsound_*.caf` file name, or `default`. */
+export type PushSounds = { finished: string; needsYou: string };
+
 /** One request of the `registerPushToken` route; each names the computer by the phone's own id for it. */
 export type PushTokenParams =
   | {
@@ -80,6 +83,8 @@ export type PushTokenParams =
       hideProjectNames?: boolean;
       /** Sound, Silent or Off for each kind, sent only to a computer that lists `pushAlertChoices`. */
       alerts?: AlertChoices;
+      /** The sound file each push plays, sent only to a computer that lists `pushSounds`. */
+      sounds?: PushSounds;
     }
   | { action: 'unregister'; machineId: string };
 
@@ -125,6 +130,10 @@ export type PushTokenDeps = {
   hideProjectNames?(): boolean;
   /** Whether the computer's endpoint lists `pushAlertChoices` (it takes `alerts`); false while unknown. */
   offersAlertChoices(machineId: string): boolean;
+  /** Whether the computer's endpoint lists `pushSounds` (it takes `sounds`); false while unknown. */
+  offersSounds?(machineId: string): boolean;
+  /** The sound files the Agent finished and Agent needs you sounds chose (`default` for Standard). */
+  sounds?(): PushSounds;
   /**
    * One request to a computer's gxserver over the warm link; `current` tells whether the pass still wants it sent,
    * checked right before it is handed to the link.
@@ -418,6 +427,15 @@ export class PushTokenRegistration {
       list `pushAlertChoices` refuses the field and keeps the finished, waiting and error switches (`kinds`).
       */
       ...(this.deps.offersAlertChoices(machine.id) ? { alerts: { ...this.deps.settings().choices } } : {}),
+      /*
+      CDXC:Notifications 2026-11-29 WHY: a push sounds on the iPhone before Ghostex runs, so the computer names the
+      chosen sound file (src/notifications/sounds.ts) in the push. Only a computer whose endpoint lists `pushSounds`
+      takes the field (an older one refuses it); it sends the file only to phones that sent it, so phones without
+      the bundled sounds keep the standard sound.
+      */
+      ...(this.deps.offersSounds?.(machine.id) === true && this.deps.sounds !== undefined
+        ? { sounds: this.deps.sounds() }
+        : {}),
     };
   }
 

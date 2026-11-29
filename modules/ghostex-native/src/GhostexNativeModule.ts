@@ -249,6 +249,13 @@ declare class GhostexNativeModule extends NativeModule<GhostexNativeEvents> {
   playAlertSound(kind: TerminalAlertSoundKind): Promise<void>;
 
   /**
+   * Play one of the bundled notification sounds (`gxsound_<name>`, the computer's completion sounds; the list is
+   * src/notifications/sounds.ts). Rejects for a name the app does not bundle. Only in builds that bundle the sounds:
+   * the new player changed the over-the-air runtime, so JavaScript that calls it never reaches an older build.
+   */
+  playSound(name: string): Promise<void>;
+
+  /**
    * Make the attached view first responder and show the soft keyboard. Resolves true when the terminal holds
    * the keyboard focus afterwards; false when no view is attached or the platform refused the focus.
    */

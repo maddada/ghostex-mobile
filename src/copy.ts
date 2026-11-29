@@ -2387,6 +2387,22 @@ export const NotificationsCopy = {
   },
 } as const;
 
+/** Settings › Notifications › Agent finished sound and Agent needs you sound (src/notifications/sounds.ts). */
+export const NotificationSoundsCopy = {
+  finished: 'Agent finished sound',
+  needsYou: 'Agent needs you sound',
+  sameAsFinished: 'Same as finished',
+  standard: 'Standard',
+  sectionSounds: 'Sounds',
+  caption:
+    'Plays when a session on your computer finishes or needs you, and on notifications set to Sound. Needs you is a question, an approval or an agent waiting for you.',
+  captionWithoutNotifications:
+    'Plays when a session on your computer finishes or needs you. Needs you is a question, an approval or an agent waiting for you.',
+  pickerCaption: 'Tap a sound to hear it.',
+  finishedDescription: 'The sound when an agent finishes.',
+  needsYouDescription: 'The sound when an agent asks a question, waits for approval or waits for you.',
+} as const;
+
 /**
  * Settings › Notifications, the choice for each kind of notice (CDXC:Notifications 2026-11-11 in
  * src/notifications/settings.ts): Sound, Silent or Off.

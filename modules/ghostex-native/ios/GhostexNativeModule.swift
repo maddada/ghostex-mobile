@@ -134,6 +134,9 @@ private enum StartedShellOwner {
 // MARK: - Module
 
 public class GhostexNativeModule: Module {
+    /// The system sound ids `playSound` made, by file name; guarded by `soundIDsLock`.
+    private var soundIDs: [String: SystemSoundID] = [:]
+    private let soundIDsLock = NSLock()
     /// The bar layout observation this module instance started (`observeBarLayout`), set on the main queue.
     private var barObservationID: Int?
     /// The system notifications that move the bar observation to another window, held while JS listens
@@ -1097,6 +1100,29 @@ public class GhostexNativeModule: Module {
             case "attention": soundID = 1007
             default:
                 throw GhostexException(code: .channelFailed, reason: "Unknown alert sound: \(kind)")
+            }
+            AudioServicesPlaySystemSound(soundID)
+        }
+
+        // Settings › Notifications' Agent finished and Agent needs you sounds: one of the bundled
+        // `gxsound_*.caf` files (Sounds/, copied to the app bundle by the podspec), played as a system
+        // sound like `playAlertSound`, so the mute switch and Focus still silence it. Each file's
+        // sound id is made once and kept for the app's life.
+        AsyncFunction("playSound") { [weak self] (name: String) throws in
+            guard let self else { return }
+            guard name.hasPrefix("gxsound_"),
+                  let url = Bundle.main.url(forResource: name, withExtension: "caf") else {
+                throw GhostexException(code: .channelFailed, reason: "Unknown sound: \(name)")
+            }
+            let soundID: SystemSoundID = try self.soundIDsLock.withLock {
+                if let known = self.soundIDs[name] { return known }
+                var created: SystemSoundID = 0
+                let status = AudioServicesCreateSystemSoundID(url as CFURL, &created)
+                guard status == kAudioServicesNoError else {
+                    throw GhostexException(code: .channelFailed, reason: "Could not load the sound \(name) (\(status))")
+                }
+                self.soundIDs[name] = created
+                return created
             }
             AudioServicesPlaySystemSound(soundID)
         }

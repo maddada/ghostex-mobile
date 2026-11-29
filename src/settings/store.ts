@@ -49,6 +49,12 @@ import { sanitizeImportedTerminalPalettes, type ImportedTerminalPalette } from '
 import { sanitizeWindowArt } from '../theme/artworks';
 import { removedThemePresetReset } from '../theme/removedThemePresets';
 import { defaultThemeRoles, sanitizeThemeRoles, type ThemeRolesByAppearance } from '../theme/themeRoles';
+import {
+  DEFAULT_FINISHED_SOUND,
+  DEFAULT_NEEDS_YOU_SOUND,
+  sanitizeFinishedSound,
+  sanitizeNeedsYouSound,
+} from '../notifications/sounds';
 
 const SETTINGS_STORAGE_KEY = 'settings.v1';
 
@@ -96,6 +102,10 @@ export type GhostexSettings = ThemeColourSettings & {
   fileUploadButtonVisible: boolean;
   keyboardButtonVisible: boolean;
   doneNotificationSound: boolean;
+  /** Settings › Notifications › Agent finished sound: Standard or a bundled sound (src/notifications/sounds.ts). */
+  finishedSound: string;
+  /** Settings › Notifications › Agent needs you sound: Same as finished, Standard or a bundled sound. */
+  needsYouSound: string;
   /** This phone carries settings sync between the computers it connects to (src/settingsSync/). */
   settingsSyncThroughPhone: boolean;
   /**
@@ -380,6 +390,8 @@ export function defaultSettings(): GhostexSettings {
     fileUploadButtonVisible: true,
     keyboardButtonVisible: false,
     doneNotificationSound: true,
+    finishedSound: DEFAULT_FINISHED_SOUND,
+    needsYouSound: DEFAULT_NEEDS_YOU_SOUND,
     settingsSyncThroughPhone: true,
     analyticsEnabled: true,
     liveActivityEnabled: true,
@@ -780,6 +792,8 @@ function sanitizeSettings(value: unknown): GhostexSettings {
     fileUploadButtonVisible: bool('fileUploadButtonVisible', defaults.fileUploadButtonVisible),
     keyboardButtonVisible: bool('keyboardButtonVisible', defaults.keyboardButtonVisible),
     doneNotificationSound: bool('doneNotificationSound', defaults.doneNotificationSound),
+    finishedSound: sanitizeFinishedSound(record.finishedSound),
+    needsYouSound: sanitizeNeedsYouSound(record.needsYouSound),
     settingsSyncThroughPhone: bool('settingsSyncThroughPhone', defaults.settingsSyncThroughPhone),
     analyticsEnabled: bool('analyticsEnabled', defaults.analyticsEnabled),
     liveActivityEnabled: bool('liveActivityEnabled', defaults.liveActivityEnabled),

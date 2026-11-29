@@ -37,3 +37,22 @@ export function attentionAlerts(
   if (session.attentionAlerts !== true && session.isCoordinator === true) return session.attentionHandoverNeedsYou;
   return alertsFor === 'all' || session.attentionHandoverNeedsYou;
 }
+
+/**
+ * Whether an attention waits on you and so plays the Agent needs you sound instead of the Agent finished sound, the
+ * rule the desktop applies (`attention_needs_you` in packages/gx-core/src/alert_rule.rs): an approval, a question, a
+ * wait (`needsInput`), or a finished turn whose handover has a Blocked or Needs you section. An attention from a
+ * computer that sends no kind is a needs you only when the row itself reports an approval, a question or that
+ * handover.
+ */
+export function attentionNeedsYou(session: {
+  attentionKind: GhostexAttentionKind;
+  attentionHandoverNeedsYou: boolean;
+  awaitingApproval: boolean;
+  awaitingAnswer: boolean;
+  pendingQuestionCount: number;
+}): boolean {
+  if (session.awaitingApproval || session.awaitingAnswer || session.pendingQuestionCount > 0) return true;
+  if (session.attentionHandoverNeedsYou) return true;
+  return session.attentionKind === 'needsInput';
+}

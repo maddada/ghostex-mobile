@@ -11,11 +11,19 @@
  * Kept free of React Native components: the lists below are plain data.
  */
 
-import { AutomationsCopy, CommandPadCopy, LiveActivityCopy, NotificationChoicesCopy, NotificationsCopy } from '../../../copy';
+import {
+  AutomationsCopy,
+  CommandPadCopy,
+  LiveActivityCopy,
+  NotificationChoicesCopy,
+  NotificationSoundsCopy,
+  NotificationsCopy,
+} from '../../../copy';
 import { CrashReportsSettingsCopy } from '../../../copy/crashReports';
 import { CRASH_REPORTS_IN_SETTINGS } from '../../../feedback/crashReports';
 import { LIVE_ACTIVITY_PUSH_SUPPORTED } from '../../../notifications/liveActivityPushStore';
 import { NOTIFICATIONS_SUPPORTED } from '../../../notifications/notificationCentre';
+import { BUNDLED_SOUNDS } from '../../../notifications/sounds';
 import { ANALYTICS_PURPOSE_COPY, ANALYTICS_TOGGLE_TITLE } from '../../../copy/privacy';
 import { WAITING_MUSIC_PIECES } from '../../../voice/waitingMusic';
 import { SETTINGS_PAGES, type SettingsPageId } from '../pages';
@@ -694,7 +702,29 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     group: NotificationsCopy.settings.sectionSound,
     title: NotificationsCopy.settings.sound,
     description: NotificationsCopy.settings.soundDetail,
+    keywords: ['attention sound', 'done sound', 'chime'],
+  },
+  {
+    page: 'notifications',
+    section: '',
+    group: NotificationsCopy.settings.sectionSound,
+    title: NotificationSoundsCopy.finished,
+    description: NotificationSoundsCopy.finishedDescription,
     catalog: 'completionSound',
+    options: [NotificationSoundsCopy.standard, ...BUNDLED_SOUNDS.map((sound) => sound.label)],
+  },
+  {
+    page: 'notifications',
+    section: '',
+    group: NotificationsCopy.settings.sectionSound,
+    title: NotificationSoundsCopy.needsYou,
+    description: NotificationSoundsCopy.needsYouDescription,
+    keywords: ['needs you sound', 'question sound', 'approval sound', 'waiting sound', 'attention sound'],
+    options: [
+      NotificationSoundsCopy.sameAsFinished,
+      NotificationSoundsCopy.standard,
+      ...BUNDLED_SOUNDS.map((sound) => sound.label),
+    ],
   },
   {
     page: 'notifications',

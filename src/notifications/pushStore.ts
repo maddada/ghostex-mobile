@@ -46,7 +46,8 @@ import {
   watchPushToken,
 } from './notificationCentre';
 import { PUSH_NOTIFICATIONS_CAPABILITY, REGISTER_PUSH_TOKEN_METHOD } from './pushMessage';
-import { PushTokenRegistration, type PushTokenParams, type PushTokenSendOutcome } from './pushToken';
+import { PushTokenRegistration, type PushSounds, type PushTokenParams, type PushTokenSendOutcome } from './pushToken';
+import { effectiveSound, notificationSoundName } from './sounds';
 import { updateWidgets } from './widgets';
 
 const PUSH_TOKEN_REQUEST_TIMEOUT_MS = 10_000;
@@ -79,6 +80,25 @@ function offersAlertChoices(machineId: string): boolean {
   const machine = useMachinesStore.getState().machines.find((entry) => entry.id === machineId);
   if (machine === undefined) return false;
   return chatMachineLink(machine).capabilities()?.includes(PUSH_ALERT_CHOICES_CAPABILITY) ?? false;
+}
+
+/** gxserver's capability for `sounds` (the notification sound file of each kind) in `/api/registerPushToken`. */
+const PUSH_SOUNDS_CAPABILITY = 'pushSounds';
+
+/** Whether the computer's endpoint lists `pushSounds`; false while its link has settled no endpoint. */
+function offersSounds(machineId: string): boolean {
+  const machine = useMachinesStore.getState().machines.find((entry) => entry.id === machineId);
+  if (machine === undefined) return false;
+  return chatMachineLink(machine).capabilities()?.includes(PUSH_SOUNDS_CAPABILITY) ?? false;
+}
+
+/** The push sound files the Agent finished and Agent needs you sounds chose. */
+function pushSounds(): PushSounds {
+  const settings = useSettingsStore.getState().settings;
+  return {
+    finished: notificationSoundName(effectiveSound('finished', settings)),
+    needsYou: notificationSoundName(effectiveSound('needsYou', settings)),
+  };
 }
 
 /** Whether the computer's endpoint lists `pushSessionNames`; false while its link has settled no endpoint. */
@@ -147,6 +167,8 @@ const registration = new PushTokenRegistration({
   offersPush,
   offersSessionNames,
   offersAlertChoices,
+  offersSounds,
+  sounds: pushSounds,
   sessionNames: () => useSettingsStore.getState().settings.liveActivitySessionNames,
   hideProjectNames: () => useSettingsStore.getState().settings.hideProjectNames,
   send: sendPushToken,
@@ -222,11 +244,14 @@ export function initPushNotifications(): void {
   let switches = useSettingsStore.getState().settings.notifications;
   let sessionNames = useSettingsStore.getState().settings.liveActivitySessionNames;
   let hideProjectNames = useSettingsStore.getState().settings.hideProjectNames;
+  let sounds = `${useSettingsStore.getState().settings.finishedSound}\t${useSettingsStore.getState().settings.needsYouSound}`;
   useSettingsStore.subscribe((state) => {
     const next = state.settings.notifications;
     const nextNames = state.settings.liveActivitySessionNames;
     const nextHideProjectNames = state.settings.hideProjectNames;
+    const nextSounds = `${state.settings.finishedSound}\t${state.settings.needsYouSound}`;
     if (
+      nextSounds === sounds &&
       nextNames === sessionNames &&
       nextHideProjectNames === hideProjectNames &&
       next.choices === switches.choices &&
@@ -241,6 +266,7 @@ export function initPushNotifications(): void {
     switches = next;
     sessionNames = nextNames;
     hideProjectNames = nextHideProjectNames;
+    sounds = nextSounds;
     sync();
   });
   // The enabled computers and their pairing device ids: a re-pair sends the new id with a new registration.

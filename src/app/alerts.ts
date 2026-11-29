@@ -6,7 +6,9 @@
  * - Attention notification sound: detects remote sessions TRANSITIONING into
  *   attention/done across inventory refreshes (never re-alerts on unchanged
  *   states or on the first snapshot) and plays the native attention sound when
- *   settings.doneNotificationSound is enabled. Independent of the terminal bell.
+ *   settings.doneNotificationSound is enabled: the Agent needs you sound when one of the sessions that entered
+ *   waits on you (`attentionNeedsYou`), else the Agent finished sound (src/notifications/sounds.ts). Independent
+ *   of the terminal bell.
  *   The sound goes through the gate agent notifications share
  *   (`announceAttentionTransitions` in `src/notifications/notify.ts`): when
  *   the computer names the attention's feed row (and announces that it does,
@@ -24,9 +26,10 @@ import * as Haptics from 'expo-haptics';
 import { GhostexNative } from '../../modules/ghostex-native/src';
 import { displayStatus } from '../contract/mobileSummary';
 import { useInventoryStore } from '../inventory/store';
-import { attentionAlerts } from '../notifications/attentionAlerts';
+import { attentionAlerts, attentionNeedsYou } from '../notifications/attentionAlerts';
 import { announcedEvents, attentionKey, type EventIdentity } from '../notifications/eventIdentity';
 import { announceAttentionTransitions } from '../notifications/notify';
+import { effectiveSound, soundFileBase } from '../notifications/sounds';
 import { useSettingsStore } from '../settings/store';
 import { sessionOnScreen } from '../terminal/zmxDisplay';
 import { logAppEvent } from './appLog';
@@ -59,6 +62,8 @@ function handleBell(): void {
 function scanInventoryTransitions(): void {
   const inventories = useInventoryStore.getState().inventoriesByMachineId;
   const entered: EventIdentity[] = [];
+  /** The `entered` events whose session waits on you: their pass plays the Agent needs you sound. */
+  const needsYou = new Set<EventIdentity>();
   /** Sessions the list shows out of attention or no longer lists: their next attention is a new event. */
   const left: { machineId: string; sessionId: string }[] = [];
 
@@ -84,13 +89,15 @@ function scanInventoryTransitions(): void {
       ) {
         // The list names no event kind; its attention is the feed row the computer names for it, else an event of
         // its own (`eventIdentity.ts`, rule 2). A row id from a computer that does not announce it is not used.
-        entered.push({
+        const event: EventIdentity = {
           machineId,
           sessionId: session.sessionId,
           kind: null,
           rowId: summary.capabilities.attentionNotificationId ? session.attentionNotificationId : '',
           episode: attentionKey(session.attentionEventId, session.attentionEnteredAt),
-        });
+        };
+        entered.push(event);
+        if (attentionNeedsYou(session)) needsYou.add(event);
       }
     }
 
@@ -112,14 +119,22 @@ function scanInventoryTransitions(): void {
       return hydrated && settings.doneNotificationSound;
     },
     onScreen: sessionOnScreen,
-    play: playAttentionSound,
+    play: (sounded) => playAttentionSound(sounded.some((event) => needsYou.has(event)) ? 'needsYou' : 'finished'),
     log: logAppEvent,
   });
 }
 
-/** Plays the native attention sound once (for the events the pass announced). */
-function playAttentionSound(): void {
-  void GhostexNative.playAlertSound('attention').catch(() => undefined);
+/**
+ * Plays the attention sound once (for the events the pass announced): the chosen Agent needs you or Agent finished
+ * sound, or the phone's standard chime when that is the choice.
+ */
+function playAttentionSound(kind: 'finished' | 'needsYou'): void {
+  const base = soundFileBase(effectiveSound(kind, useSettingsStore.getState().settings));
+  if (base === null) {
+    void GhostexNative.playAlertSound('attention').catch(() => undefined);
+    return;
+  }
+  void GhostexNative.playSound(base).catch(() => undefined);
 }
 
 /** Install once at app startup; subscriptions live for the app's lifetime. */

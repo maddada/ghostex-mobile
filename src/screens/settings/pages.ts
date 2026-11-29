@@ -6,7 +6,13 @@
 
 import { ANDROID_SELF_UPDATE_ENABLED } from '../../config/featureFlags';
 import { DemoCopy } from '../../demo/copy';
-import { LicencesCopy, LiveActivityCopy, NotificationsCopy, ShortRepliesCopy } from '../../copy';
+import {
+  LicencesCopy,
+  LiveActivityCopy,
+  NotificationSoundsCopy,
+  NotificationsCopy,
+  ShortRepliesCopy,
+} from '../../copy';
 import { CrashReportsSettingsCopy } from '../../copy/crashReports';
 import { CRASH_REPORTS_IN_SETTINGS } from '../../feedback/crashReports';
 import { OTA_ENABLED } from '../../updates/overTheAir';
@@ -34,6 +40,8 @@ export type SettingsPageId =
   | 'demo'
   | 'readAloudVoice'
   | 'dictateLanguage'
+  | 'finishedSound'
+  | 'needsYouSound'
   | 'terminalPaletteDark'
   | 'terminalPaletteLight'
   | 'licences'
@@ -77,6 +85,9 @@ export const SETTINGS_PAGES: Readonly<Record<SettingsPageId, { title: string; de
   readAloudVoice: { title: 'Read aloud voice', description: "Which of this phone's voices reads replies aloud." },
   // Opened from Settings › Voice, for the computer picked there; not listed on the Settings home.
   dictateLanguage: { title: 'Language', description: 'The language Dictate listens for.' },
+  // Opened from Settings › Notifications' Sound rows, not listed on the Settings home.
+  finishedSound: { title: NotificationSoundsCopy.finished, description: NotificationSoundsCopy.finishedDescription },
+  needsYouSound: { title: NotificationSoundsCopy.needsYou, description: NotificationSoundsCopy.needsYouDescription },
   // Opened from Settings › Themes' Terminal palettes rows, not listed on the Settings home.
   terminalPaletteDark: { title: 'Terminal palette in dark mode', description: 'The terminal colours in dark mode.' },
   terminalPaletteLight: { title: 'Terminal palette in light mode', description: 'The terminal colours in light mode.' },
