@@ -677,6 +677,27 @@ class GhostexNativeModule : Module() {
       hasTailscaleNetworkAddress()
     }
 
+    // The image viewer's Share and Save (GhostexPhoneFiles.kt).
+    AsyncFunction("shareContentUri") { contentUri: String, mimeType: String, promise: Promise ->
+      val activity = appContext.currentActivity
+      if (activity == null) {
+        promise.reject(GhostexException(GhostexErrorCode.SHARE_UNAVAILABLE, "No screen to open the share sheet from."))
+        return@AsyncFunction
+      }
+      mainHandler.post {
+        try {
+          GhostexPhoneFiles.share(activity, contentUri, mimeType)
+          promise.resolve(null)
+        } catch (error: android.content.ActivityNotFoundException) {
+          promise.reject(GhostexException(GhostexErrorCode.SHARE_UNAVAILABLE, "No app on this phone takes this file.", error))
+        }
+      }
+    }
+
+    AsyncFunction("saveImageToPhotos") { fileUri: String, mimeType: String? ->
+      GhostexPhoneFiles.saveImage(requireAndroidContext(), fileUri, mimeType ?: "image/png")
+    }
+
     AsyncFunction("quitApp") {
       val context = requireAndroidContext().applicationContext
       val activity = appContext.currentActivity

@@ -1265,6 +1265,25 @@ export const DocsCopy = {
   openingPdf: 'Downloading the PDF from the computer…',
   noPdfApp: (path: string) =>
     `No app on this phone opens PDFs. Install a PDF viewer, or open it on the computer: ${path}`,
+  /** The file viewer's button that hands a PDF or ZIP file to the phone (`files/handToPhone.ts`). */
+  openOnPhone: 'Open',
+  openOnPhoneHint: (kind: 'pdf' | 'zip') =>
+    kind === 'pdf' ? 'Opens the PDF in the phone’s own viewer.' : 'Downloads it and opens it with a ZIP app on the phone.',
+  pdfPreviewFailed: (path: string) => `The phone could not show this PDF. Open it on the computer: ${path}`,
+  openingZip: 'Downloading the ZIP file from the computer…',
+  zipAskTitle: (name: string) => `Download ${name}?`,
+  zipAskBody: (size: string | null) =>
+    `${size === null ? 'The file' : `The file (${size})`} comes from the computer to this phone, then opens in an app that unpacks ZIP files.`,
+  zipAskDownload: 'Download and open',
+  zipAskCancel: 'Cancel',
+  noZipApp: (path: string) =>
+    `No app on this phone opens ZIP files. Install one, or open it on the computer: ${path}`,
+  zipShareFailed: (message: string) => `The share sheet could not open. ${message}`,
+  /** The image viewer's Save and Share (`chat/native/cards/ImageViewer.tsx`). */
+  photosDenied: 'Ghostex may not add to Photos. Allow it in Settings › Ghostex › Photos.',
+  saveNeedsNewerAndroid: 'Saving to Photos needs Android 10 or later. Use Share instead.',
+  pictureSaveFailed: (message: string) => `The picture could not be saved. ${message}`,
+  pictureShareFailed: (message: string) => `The share sheet could not open. ${message}`,
 } as const;
 
 /**

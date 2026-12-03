@@ -49,20 +49,21 @@ import { useLaptopFold } from '../components/common/verticalBar/laptopFold';
 import { foldUpperHalfInset } from '../components/common/verticalBar/layout';
 import { useStackScreenRail } from '../components/common/verticalBar/stackRail';
 import { useScrollToBarEdges, type RailEntry } from '../components/common/verticalBar/VerticalBarArea';
-import { CopyGlyph, PencilGlyph, ShareGlyph } from '../components/sessions/icons';
+import { CopyGlyph, FileExportGlyph, PencilGlyph, ShareGlyph } from '../components/sessions/icons';
 import { DocsCopy } from '../copy';
 import { agentationInjectionScript, parseDocPageMessage } from '../docs/agentation';
 import { assetLoaderAnswerScript, assetLoaderInjectionScript, parseDocAssetsMessage } from '../docs/assetLoader';
 import { buildDocPage, mirrorPathsToRemote, mirrorRequestedAssets, type DocPage } from '../docs/page';
 import { docNavigationFor, navigationWasTapped, type DocNavigation } from '../docs/pageRules';
 import { viewerProject } from '../docs/mediaStream';
-import { openComputerFile } from '../docs/openComputerFile';
+import { askZipDownload, handComputerFileToPhone, openComputerFile } from '../docs/openComputerFile';
 import { baseName, docKindForPath, extensionOf, MIRROR_FOLDER, normalizeRemotePath } from '../docs/paths';
 import { FileKindIcon } from '../files/FileRows';
 import { useProjectDocsRpc } from '../files/machine';
 import { formatFileSize, statProjectFile } from '../files/preview';
 import { PreviewHeaderButtons, previewEntries } from '../files/PreviewButtons';
 import { previewActions } from '../files/rowMenu';
+import { phoneAppKindFor } from '../files/handToPhone';
 import { canShareFiles } from '../files/shareSheet';
 import { useShareFile } from '../files/useShareFile';
 import { useAddToSessionContext } from '../files/useSessionContext';
@@ -213,6 +214,18 @@ export default function DocViewerScreen({ navigation, route }: Props) {
       return !current;
     });
   }, []);
+  // A PDF or ZIP file the phone does not show: Open hands it to the phone's own app (`files/handToPhone.ts`).
+  const phoneAppKind = info !== null && machine !== undefined ? phoneAppKindFor(remotePath) : null;
+  const openOnPhone = useCallback(() => {
+    const target = machineRef.current;
+    if (target === undefined || phoneAppKind === null) return;
+    const hand = (): void => {
+      void handComputerFileToPhone(target, remotePath, viewerProject(target.id, projectId), phoneAppKind, showNotice);
+    };
+    if (phoneAppKind === 'zip') {
+      askZipDownload(baseName(remotePath), knownSize === null ? null : formatFileSize(knownSize), hand);
+    } else hand();
+  }, [knownSize, phoneAppKind, projectId, remotePath, showNotice]);
   const copyPath = useCallback(() => {
     Clipboard.setStringAsync(remotePath).then(
       () => showNotice(remotePath, false, DocsCopy.pathCopied),
@@ -493,10 +506,25 @@ export default function DocViewerScreen({ navigation, route }: Props) {
               )}
             </Text>
             <Text style={styles.infoMeta}>{DocsCopy.infoWhy[info.reason]}</Text>
+            {phoneAppKind !== null ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityHint={DocsCopy.openOnPhoneHint(phoneAppKind)}
+                onPress={openOnPhone}
+                style={({ pressed }) => [styles.copyButton, pressed && styles.pressed]}
+              >
+                <FileExportGlyph size={16} color={appearance.foreground} />
+                <Text style={styles.copyText}>{DocsCopy.openOnPhone}</Text>
+              </Pressable>
+            ) : null}
             <Pressable
               accessibilityRole="button"
               onPress={copyPath}
-              style={({ pressed }) => [styles.copyButton, pressed && styles.pressed]}
+              style={({ pressed }) => [
+                styles.copyButton,
+                phoneAppKind !== null && styles.afterOpen,
+                pressed && styles.pressed,
+              ]}
             >
               <CopyGlyph size={16} color={appearance.foreground} />
               <Text style={styles.copyText}>{DocsCopy.copyFullPath}</Text>
@@ -626,6 +654,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
     backgroundColor: appearance.primaryFill,
   },
   copyText: { color: appearance.foreground, fontSize: 14, fontWeight: '600' },
+  afterOpen: { marginTop: 0 },
   shareButton: {
     flexDirection: 'row',
     alignItems: 'center',

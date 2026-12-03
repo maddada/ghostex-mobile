@@ -1133,6 +1133,39 @@ public class GhostexNativeModule: Module {
             }
         }.runOnQueue(.main)
 
+        // The image viewer's Save (GhostexPhoneFiles.swift): the picture at a `file://` address of the app's temporary
+        // storage into Photos. Rejects with E_PHOTOS_DENIED when the person did not allow adding to Photos and
+        // E_SAVE_FAILED when Photos refused the file.
+        // The media type is Android's (MediaStore); Photos reads it from the file.
+        AsyncFunction("saveImageToPhotos") { (fileUri: String, _: String?) async throws in
+            guard let file = URL(string: fileUri), file.isFileURL else {
+                throw GhostexException(code: .saveFailed, reason: "Not a file on this phone: \(fileUri)")
+            }
+            try await GhostexPhoneFiles.saveImageToPhotos(file)
+        }
+
+        // A PDF handed to the phone (GhostexPhoneFiles.swift): Quick Look over the current screen. Resolves once it
+        // has closed; rejects with E_PREVIEW_UNAVAILABLE when Quick Look cannot show the file or there is no screen.
+        AsyncFunction("previewFile") { [weak self] (fileUri: String, promise: Promise) in
+            guard let file = URL(string: fileUri), file.isFileURL else {
+                promise.reject(GhostexException(code: .previewUnavailable, reason: "Not a file on this phone: \(fileUri)"))
+                return
+            }
+            guard let self, let presenter = self.appContext?.utilities?.currentViewController() else {
+                promise.reject(GhostexException(code: .previewUnavailable, reason: "No screen to show the file on"))
+                return
+            }
+            MainActor.assumeIsolated {
+                GhostexQuickLook.present(file: file, from: presenter) { shown in
+                    if shown {
+                        promise.resolve(nil)
+                    } else {
+                        promise.reject(GhostexException(code: .previewUnavailable, reason: "Quick Look cannot show this file"))
+                    }
+                }
+            }
+        }.runOnQueue(.main)
+
         // MARK: File upload
 
         AsyncFunction("uploadFile") { (machineId: String, localPath: String, remotePath: String) async throws in

@@ -29,6 +29,15 @@ object GhostexErrorCode {
 
   /** startPortForward: the remote sshd refuses direct-tcpip channels. */
   const val FORWARDING_PROHIBITED = "E_FORWARDING_PROHIBITED"
+
+  /** shareContentUri: no screen to open the share sheet from, or no app takes the file. */
+  const val SHARE_UNAVAILABLE = "E_SHARE_UNAVAILABLE"
+
+  /** saveImageToPhotos: the gallery refused the picture. */
+  const val SAVE_FAILED = "E_SAVE_FAILED"
+
+  /** saveImageToPhotos: Android before 10, where saving would need the storage permission. */
+  const val SAVE_UNSUPPORTED = "E_SAVE_UNSUPPORTED"
 }
 
 /** A [CodedException] whose `code` is one of the Ghostex contract error codes. */

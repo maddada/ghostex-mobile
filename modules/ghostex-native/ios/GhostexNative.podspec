@@ -48,9 +48,10 @@ Pod::Spec.new do |s|
   # a hardware keyboard is connected (`GCKeyboard`, the pane keyboard follow).
   # AVFoundation, CallKit and UserNotifications are the voice agent, Dictate and Read aloud
   # (GhostexVoice*.swift, GhostexSpeech.swift). MetricKit hands the crash reports the crashes the app's own exception
-  # handler cannot catch (GhostexCrashReports.swift).
+  # handler cannot catch (GhostexCrashReports.swift). Photos and QuickLook are Save to Photos and the PDF preview
+  # (GhostexPhoneFiles.swift).
   s.frameworks = 'Metal', 'QuartzCore', 'UIKit', 'IOSurface', 'Security', 'AudioToolbox', 'Network', 'WebKit', 'GameController',
-                 'AVFoundation', 'CallKit', 'UserNotifications', 'MetricKit'
+                 'AVFoundation', 'CallKit', 'UserNotifications', 'MetricKit', 'Photos', 'QuickLook'
   s.libraries = 'z', 'c++'
 
   s.pod_target_xcconfig = {

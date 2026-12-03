@@ -30,6 +30,12 @@ enum GhostexErrorCode: String {
     case shareFailed = "E_SHARE_FAILED"
     /// shareFile (iOS): the sheet ended before it reported a result (its presenter went away, or a reload).
     case shareInterrupted = "E_SHARE_INTERRUPTED"
+    /// saveImageToPhotos: the person did not let Ghostex add to Photos.
+    case photosDenied = "E_PHOTOS_DENIED"
+    /// saveImageToPhotos: Photos refused the picture (not a picture it reads, or no room).
+    case saveFailed = "E_SAVE_FAILED"
+    /// previewFile (iOS): Quick Look cannot show this file, or there was no screen to show it on.
+    case previewUnavailable = "E_PREVIEW_UNAVAILABLE"
 }
 
 /// Expo exception carrying a contract error code.

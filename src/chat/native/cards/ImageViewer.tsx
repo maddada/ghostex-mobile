@@ -10,13 +10,28 @@
  * The list is every picture the transcript shows, in order (gx-chat-core `transcript/pictures.rs`, with
  * the user's words, asked through `openPicture` in `../transcript/context.tsx`). It stops at its ends,
  * where that side's button is not drawn, as desktop's `image_viewer/step_arrows.rs` does; a phone has
- * no pointer to bring them near, so they show whenever there is a picture that way. Desktop's Save image goes
- * through the app shell's Downloads writer, which the phone does not have, so it is not offered.
+ * no pointer to bring them near, so they show whenever there is a picture that way.
+ *
+ * CDXC:SessionChat 2026-12-03 DECISION:
+ * User picked "Two more buttons" for "Save or share a picture from a chat" (Q5926): Save (to Photos, a tick once
+ * saved) and Share (the phone's share sheet) sit in the top bar next to Copy path and Copy image. The picture is
+ * written to the cache first and handed over from there (`files/handToPhone.ts`); desktop's Save image goes to
+ * Downloads, which the phone has no counterpart of, so the phone saves to Photos instead.
  */
 
 import * as Clipboard from 'expo-clipboard';
 import { useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Image, Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import {
+  ActivityIndicator,
+  Image,
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import {
   GestureDetector,
   GestureHandlerRootView,
@@ -35,10 +50,13 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { showAlert } from '../../../components/common/dialog/alert';
 import { useFoldCardPlacement } from '../../../components/common/foldAvoidance';
 import { FOLD_CLEARANCE } from '../../../components/common/verticalBar/layout';
 import { useLaptopFold } from '../../../components/common/verticalBar/laptopFold';
 import { useVerticalBarSpace } from '../../../components/common/verticalBar/VerticalBarArea';
+import { DocsCopy } from '../../../copy';
+import { pictureFile, savePicture, sharePicture, type PictureFile } from '../../../files/handToPhone';
 import type { RustChat } from '../../rust/useRustChat';
 import { Glyph, type GlyphName } from './icons';
 import { ImageUnavailable } from './ImageUnavailable';
@@ -80,6 +98,8 @@ export function ImageViewerModal({
   const bar = useVerticalBarSpace();
   const { width, height } = useWindowDimensions();
   const [completed, setCompleted] = useState<string | null>(null);
+  /** Save or Share is writing the picture out or handing it over; a second tap waits for it. */
+  const [handing, setHanding] = useState(false);
   /** The zoom (`Zoom`), kept here so a new picture starts unzoomed. */
   const scale = useSharedValue(1);
   const offsetX = useSharedValue(0);
@@ -130,6 +150,31 @@ export function ImageViewerModal({
     source.status === 'unavailable' ? source.failure : broken ? { reason: 'unsupported', error: '' } : null;
   const copyPath = failure === null && typeof image.copyPath === 'string' ? image.copyPath : '';
   const base64 = uri !== null && uri.startsWith('data:') ? uri.slice(uri.indexOf(',') + 1) : null;
+  /** Save to Photos or Share the picture on screen (header comment). */
+  const handOver = (action: 'save' | 'share') => {
+    if (uri === null || handing) return;
+    setHanding(true);
+    void (async () => {
+      let picture: PictureFile | null = null;
+      try {
+        picture = await pictureFile(uri, pictureName(image));
+        if (action === 'save') {
+          await savePicture(picture);
+          setCompleted('Saved');
+        } else {
+          await sharePicture(picture);
+        }
+      } catch (failure) {
+        const message = failure instanceof Error ? failure.message : String(failure);
+        if (action === 'save') showAlert('Could not save the picture', message);
+        else showAlert('Could not share the picture', DocsCopy.pictureShareFailed(message));
+      } finally {
+        // Android's sheet answers before the picked app has read the copy, so that one stays in the cache.
+        if (picture !== null && !(action === 'share' && Platform.OS === 'android')) picture.drop();
+        setHanding(false);
+      }
+    })();
+  };
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={close} statusBarTranslucent>
@@ -156,6 +201,16 @@ export function ImageViewerModal({
                   void Clipboard.setImageAsync(base64).then(() => setCompleted('Image copied'));
                 }}
               />
+            ) : null}
+            {uri !== null ? (
+              <>
+                <ToolbarButton
+                  label="Save to Photos"
+                  icon={completed === 'Saved' ? 'check' : 'download'}
+                  onPress={() => handOver('save')}
+                />
+                <ToolbarButton label="Share" icon="share" onPress={() => handOver('share')} />
+              </>
             ) : null}
             <ToolbarButton label="Close" icon="x" onPress={close} />
           </View>
@@ -369,6 +424,15 @@ const MAX_ZOOM = 4;
 const DOUBLE_TAP_ZOOM = 2.5;
 /** How far a finger travels sideways before a swipe steps to another picture. */
 const SWIPE_STEP = 60;
+
+/** The file name a saved or shared picture gets: its own, else the last part of its path, else "picture". */
+function pictureName(image: ChatImage): string {
+  const named = [image.fileName, image.path, image.copyPath].find(
+    (value): value is string => typeof value === 'string' && value.length > 0,
+  );
+  const last = named?.split(/[\\/]/u).pop() ?? '';
+  return last.length > 0 ? last : 'picture';
+}
 
 /** The picture's size inside the frame at its own aspect ratio, never enlarged past its pixels. */
 function fit(natural: { width: number; height: number } | null, maxWidth: number, maxHeight: number) {

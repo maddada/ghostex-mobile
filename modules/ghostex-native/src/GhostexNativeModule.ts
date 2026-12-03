@@ -245,6 +245,28 @@ declare class GhostexNativeModule extends NativeModule<GhostexNativeEvents> {
    */
   shareFile(fileUri: string): Promise<void>;
 
+  /**
+   * Android's share sheet for one cache file, by its FileProvider address (expo-file-system's `File.contentUri`),
+   * letting the picked app read it. Resolves once the sheet is asked for (Android reports nothing back); rejects with
+   * `E_SHARE_UNAVAILABLE` when there is no screen or no app takes the file. Android only: guard with Platform.OS.
+   */
+  shareContentUri(contentUri: string, mimeType: string): Promise<void>;
+
+  /**
+   * Save to Photos: the picture at a `file://` address of the app's temporary storage into the photo library (iOS,
+   * asking for add-only access the first time) or the gallery's Pictures/Ghostex album (Android 10 and later; Android
+   * reads `mimeType`). Rejects with `E_PHOTOS_DENIED` (iOS: access not given), `E_SAVE_UNSUPPORTED` (Android before
+   * 10) or `E_SAVE_FAILED`.
+   */
+  saveImageToPhotos(fileUri: string, mimeType?: string): Promise<void>;
+
+  /**
+   * Quick Look for one file of the app's temporary storage (`file://` address), over the current screen: a PDF handed
+   * to the phone. Resolves once it has closed; rejects with `E_PREVIEW_UNAVAILABLE` when Quick Look cannot show the
+   * file or there is no screen. iOS only: guard with Platform.OS.
+   */
+  previewFile(fileUri: string): Promise<void>;
+
   /** Play a short native alert sound (terminal bell beep or attention alert). */
   playAlertSound(kind: TerminalAlertSoundKind): Promise<void>;
 
