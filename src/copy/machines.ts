@@ -434,6 +434,11 @@ export const CantReachCopy = localized({
       title: 'Is Ghostex open on the computer?',
       detail: 'Easy Connect runs inside Ghostex. If Ghostex quit or updated, reopen it.',
     },
+    updated: {
+      title: 'Did Ghostex update on the computer?',
+      detail: 'After some updates Easy Connect gets a new address, and phones pair again once.',
+      button: 'Scan a new code',
+    },
     easyConnectOn: {
       title: 'Is Easy Connect still on?',
       detail: 'On the computer, open Settings → Remote and check that Easy Connect says Running and SSH access is on.',

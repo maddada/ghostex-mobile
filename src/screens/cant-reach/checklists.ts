@@ -26,6 +26,17 @@ const tailscale = CantReachCopy.tailscale;
 export const EASY_CONNECT_CHECKLIST: readonly ChecklistStep[] = [
   { id: 'awake', title: easyConnect.awake.title, detail: easyConnect.awake.detail },
   { id: 'ghostexOpen', title: easyConnect.ghostexOpen.title, detail: easyConnect.ghostexOpen.detail },
+  /**
+   * CDXC:RemotePairing 2026-12-03 DECISION: the user chose "Add one line" (Q2 of the Easy Connect notice page): a
+   * Linux computer that moved Easy Connect to Ghostex's own checked helper can get a new address, which a phone that
+   * can no longer reach it cannot be told, so the checklist names that cause for every Easy Connect computer.
+   */
+  {
+    id: 'updated',
+    title: easyConnect.updated.title,
+    detail: easyConnect.updated.detail,
+    action: { kind: 'scanNewCode', label: easyConnect.updated.button },
+  },
   { id: 'easyConnectOn', title: easyConnect.easyConnectOn.title, detail: easyConnect.easyConnectOn.detail },
   {
     id: 'unpaired',
