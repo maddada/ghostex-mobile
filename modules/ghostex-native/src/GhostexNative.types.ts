@@ -326,7 +326,17 @@ export type GhostexNativeEvents = {
   onBarLayoutChange: (event: BarLayout) => void;
   onVoiceEvent: (event: VoiceEvent) => void;
   onSpeechEvent: (event: SpeechEvent) => void;
+  /** Android: another app shared something with Ghostex while it ran; `takeSharedItems` reads it. */
+  onShareReceived: (event: Record<string, never>) => void;
 };
+
+/**
+ * One thing another app shared with Ghostex (`takeSharedItems`): text, or a file copied into the app's cache
+ * (`uri`, `file://`) with the name and media type the sharing app gave.
+ */
+export type SharedItemRecord =
+  | { kind: 'text'; text: string }
+  | { kind: 'file'; uri: string; name: string; mimeType: string };
 
 /**
  * GhostexSpeech.kt / .swift: utterance `token` of `speechSpeak` ended, played to its end or

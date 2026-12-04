@@ -1268,6 +1268,17 @@ export const DocsCopy = localized({
     `No app on this phone opens PDFs. Install a PDF viewer, or open it on the computer: ${path}`,
 } as const);
 
+/** Share into Ghostex: the chat picker another app's share opens (src/screens/ShareToChatScreen.tsx). */
+export const ShareCopy = {
+  title: 'Send to a chat',
+  cancel: 'Cancel',
+  search: 'Search chats',
+  sharing: (what: string) => `Sharing ${what}. Pick the chat it goes to; it waits in the chat box until you send.`,
+  sendTo: (title: string) => `Send to ${title}`,
+  noChats: 'No chats yet. Start a chat on your computer, then share again.',
+  noMatch: 'No chat matches.',
+} as const;
+
 /**
  * Send Bug / Feedback (src/feedback/FeedbackScreen.tsx): the phone's form of the computer's
  * pop-up (apps/desktop/src/app/window/feedback_modal/render.rs), worded the same where the

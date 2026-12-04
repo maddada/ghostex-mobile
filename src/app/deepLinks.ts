@@ -95,7 +95,7 @@ export function flushPendingDeepLink(): void {
   run?.();
 }
 
-function navigateWhenReady(run: () => void): void {
+export function navigateWhenReady(run: () => void): void {
   if (navigationRef.isReady()) run();
   else pendingNavigation = run;
 }

@@ -54,6 +54,8 @@ import { chatMachineLink } from '../rust/machine-link';
 import { machineIdOfGlobalRef } from '../rust/sessionDirectory';
 import { sessionChatRpc } from '../rust/transport';
 import { useRustChat, type RustChat } from '../rust/useRustChat';
+import { useSharedItemsDelivery } from '../../share/useSharedItemsDelivery';
+import { attachSessionKey } from '../../terminal/sessions';
 import { machineTargetFor } from '../../screens/terminal-screen/session-lookups';
 import { callVoiceAbout } from '../../voice/callAbout';
 import { useGbotOfChat } from '../../voice/gbotCall';
@@ -193,6 +195,8 @@ export default function NativeChatScreen({
   style,
 }: NativeChatScreenProps) {
   const chat = useRustChat({ machine, projectId, sessionId });
+  // Share into Ghostex: what another app shared, once the chat picker chose this chat.
+  useSharedItemsDelivery(chat, attachSessionKey(machine.id, sessionId));
   const theme = useTranscriptTheme();
   const document = chat.state?.document ?? null;
   const [handoff, setHandoff] = useState<HandoffRequest | null>(null);

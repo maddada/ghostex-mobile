@@ -1087,6 +1087,11 @@ public class GhostexNativeModule: Module {
             Task { @MainActor in GhostexVerticalBar.stop(id: id) }
         }
 
+        // Share into Ghostex (GhostexShareInbox.swift): what the share extension left in the App Group.
+        AsyncFunction("takeSharedItems") { () -> [[String: String]] in
+            GhostexShareInbox.take()
+        }
+
         AsyncFunction("playAlertSound") { (kind: String) throws in
             // System sound IDs (AudioToolbox): 1057 is a short audible
             // SIM-toolkit beep for terminal bells; 1007 is the notification

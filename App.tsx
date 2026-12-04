@@ -20,6 +20,7 @@ import { installEasyConnectLinkKeys } from './src/machines/easyConnectLinkKey';
 import { checkForCrashReport, noteCrashRoute } from './src/app/crashReports';
 import { initMobileAnalytics, reportMobileView } from './src/analytics/clientView';
 import { flushPendingDeepLink, initDeepLinks, navigationRef } from './src/app/deepLinks';
+import { initShareTarget } from './src/share/shareTarget';
 import { initAppLifecycle } from './src/app/lifecycle';
 import { reconcileInheritedNative } from './src/app/inheritedNative';
 import { initRouteMoveBack } from './src/app/routeMoveBack';
@@ -81,6 +82,7 @@ import ConnectChooseScreen from './src/screens/ConnectChooseScreen';
 import ScanCodeScreen from './src/screens/ScanCodeScreen';
 import CantReachScreen from './src/screens/CantReachScreen';
 import AttentionListScreen from './src/screens/AttentionListScreen';
+import ShareToChatScreen from './src/screens/ShareToChatScreen';
 import ChangesScreen from './src/screens/ChangesScreen';
 import DocsScreen from './src/screens/DocsScreen';
 import DocViewerScreen from './src/screens/DocViewerScreen';
@@ -112,6 +114,7 @@ import {
   LinkComputersCopy,
   MachineCopy,
   NotificationsCopy,
+  ShareCopy,
   AccountsCopy,
   PanesCopy,
   ScanCopy,
@@ -175,6 +178,7 @@ export default function App() {
     initAppLifecycle();
     initPersistentNotification();
     initDeepLinks();
+    initShareTarget();
     initAlerts();
     initAttentionNotifications();
     initLiveActivity();
@@ -357,6 +361,11 @@ export default function App() {
                     name="AttentionList"
                     component={AttentionListScreen}
                     options={{ title: NotificationsCopy.title }}
+                  />
+                  <Stack.Screen
+                    name="ShareToChat"
+                    component={ShareToChatScreen}
+                    options={{ title: ShareCopy.title, presentation: 'modal' }}
                   />
                   <Stack.Screen name="Usage" component={UsageScreen} options={{ title: PanesCopy.usageType }} />
                   <Stack.Screen name="Accounts" component={AccountsScreen} options={{ title: AccountsCopy.title }} />

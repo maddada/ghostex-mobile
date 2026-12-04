@@ -14,6 +14,7 @@
       "./plugins/withLoopbackCleartext.js",
       "./plugins/withVoiceLiveActivity.js",
       "./plugins/withWidgets.js",
+      "./plugins/withShareExtension.js",
       "expo-status-bar",
       "@react-native-community/datetimepicker",
       [
@@ -99,6 +100,16 @@
           "autoVerify": true,
           "data": [{ "scheme": "https", "host": "ghostex.dev", "path": "/pair" }],
           "category": ["BROWSABLE", "DEFAULT"]
+        },
+        {
+          "action": "SEND",
+          "category": ["DEFAULT"],
+          "data": [{ "mimeType": "*/*" }]
+        },
+        {
+          "action": "SEND_MULTIPLE",
+          "category": ["DEFAULT"],
+          "data": [{ "mimeType": "*/*" }]
         }
       ],
       "predictiveBackGestureEnabled": false,

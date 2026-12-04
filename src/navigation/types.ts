@@ -158,6 +158,8 @@ export type RootStackParamList = {
   SettingsPage: { page: SettingsPageId; listOffset?: number; focus?: SettingsSearchFocus };
   /** Notifications: the attention list, what needs the user on every computer (the bell on the Sessions screen). */
   AttentionList: undefined;
+  /** Share into Ghostex: the chat picker for what another app shared (`share/shareInbox.ts`). */
+  ShareToChat: undefined;
   /**
    * Usage: the usage meters of a computer's Claude and Codex accounts, full screen (a usage pane's content when the
    * Duo folds).

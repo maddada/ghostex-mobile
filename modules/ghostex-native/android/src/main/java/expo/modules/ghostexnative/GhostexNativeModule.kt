@@ -147,8 +147,18 @@ class GhostexNativeModule : Module() {
       "onConnectionState",
       "onNetworkChanged",
       "onVoiceEvent",
-      "onSpeechEvent"
+      "onSpeechEvent",
+      "onShareReceived"
     )
+
+    // Share into Ghostex (GhostexShareIntake.kt): a share while the app runs comes as a new intent of its activity.
+    OnNewIntent { intent ->
+      if (GhostexShareIntake.offer(intent)) sendEvent("onShareReceived", emptyMap<String, Any>())
+    }
+
+    AsyncFunction("takeSharedItems") {
+      GhostexShareIntake.take(requireAndroidContext(), appContext.currentActivity)
+    }
 
     OnStartObserving("onNetworkChanged") {
       networkObserver = GhostexNetworkObserver(requireAndroidContext()) {
