@@ -2091,8 +2091,9 @@ export const HOST_BUILT_VENDOR_FOLDERS: Readonly<Record<string, true>> = { 'Tail
 
 /** The fonts the app bundles, by file name, fingerprinted (`sha256File`). */
 export const FONT_FILES: Readonly<Record<string, Fingerprinted>> = {
+  // The terminal's characters only, cut from the full font by scripts/subset-terminal-font.sh (Q5949).
   'JetBrainsMonoNerdFont-Regular.ttf': {
-    sha256: 'a2f4268a1719b95d1f1448376173a42317919cb598423f18ea327eaca13dd916',
+    sha256: 'e61f78ec9ff7cacbabec307f828214d173999601de4e8f5430498a44bd17348c',
     components: ['jetbrainsMonoNerdFont'],
   },
   // One glyph (Material Design Icons' image-outline) cut from the font above for the chat box's picture chip

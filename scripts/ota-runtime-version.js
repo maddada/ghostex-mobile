@@ -79,6 +79,12 @@ const APP_SHARED = [
   'patches',
   'certs',
   ':(glob)modules/*/expo-module.config.json',
+  // CDXC:Terminal 2026-12-03 WHY: The fonts here are native resources too: Android's ghostex-native
+  // packs this folder as its assets (`assets.srcDir`), and the iOS pod's Fonts/ holds a symlink to the
+  // terminal font, whose link text, not the font, is what `modules/*/ios/**` hashes. Without them a
+  // font change (Q5949, the trimmed terminal font) counted as JavaScript only: the OTA-only release
+  // let it through and the APK's updater offered no new APK, though only a new binary carries it.
+  'assets/fonts',
 ];
 const APP_PLATFORM = {
   android: [':(glob)modules/*/android/**'],
