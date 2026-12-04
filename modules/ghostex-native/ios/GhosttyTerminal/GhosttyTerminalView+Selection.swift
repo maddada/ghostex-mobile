@@ -215,7 +215,8 @@ extension GhosttyTerminalView {
             ?? UICommand(title: "Paste", image: UIImage(systemName: "doc.on.clipboard"), action: pasteAction)
     }
 
-    private func selectAllVisibleText() {
+    /// CDXC:Clipboard 2026-12-03 DECISION: the user chose "Whole history" for the phone terminal's Select All, matching the desktop's terminal menu: it selects from the oldest history row through the last row of the screen, so Copy after it copies everything. The highlight and handles still cover the rows on the screen; Copy reads the two ends from Ghostty's whole screen (`GHOSTTY_POINT_SCREEN`), and dragging a handle moves only that end onto the screen. Supersedes the 2026-10-21 Select All that took only the rows on the screen.
+    private func selectAllText() {
         if usesNativeTouchSelection {
             refreshNativeSelectionSnapshot()
             guard nativeSelectionSnapshot.length > 0 else { return }
@@ -225,10 +226,14 @@ extension GhosttyTerminalView {
 
         guard usesAppOwnedTouchSelection,
               let metrics = selectionGridMetrics() else { return }
+        touchSelectionAnchor = nil
+        touchSelectionSeed = nil
         touchSelection = TerminalGridSelection(
             start: TerminalGridPoint(row: 0, column: 0),
             end: TerminalGridPoint(row: metrics.rows - 1, column: metrics.cols - 1)
         )
+        touchSelectionStartsAtHistoryTop = true
+        touchSelectionEndsAtScreenBottom = true
         finishTouchSelection()
     }
 
@@ -387,6 +392,8 @@ extension GhosttyTerminalView {
     }
 
     private func startTouchSelection(at location: CGPoint) {
+        touchSelectionStartsAtHistoryTop = false
+        touchSelectionEndsAtScreenBottom = false
         if let wordSelection = quickLookWordSelection(at: location) {
             let normalized = wordSelection.normalized
             touchSelectionAnchor = nil
@@ -428,8 +435,10 @@ extension GhosttyTerminalView {
         switch kind {
         case .start:
             selection.start = point
+            touchSelectionStartsAtHistoryTop = false
         case .end:
             selection.end = point
+            touchSelectionEndsAtScreenBottom = false
         }
 
         touchSelection = selection.normalized
@@ -459,21 +468,25 @@ extension GhosttyTerminalView {
 
         let normalized = touchSelection.normalized
         var text = ghostty_text_s()
-        let selection = ghostty_selection_s(
-            top_left: ghostty_point_s(
+        // Select All's ends come from Ghostty's whole screen (history and active area); each corner is resolved on
+        // its own, so a history-top start pairs with an end the user dragged on the screen.
+        let topLeft = touchSelectionStartsAtHistoryTop
+            ? ghostty_point_s(tag: GHOSTTY_POINT_SCREEN, coord: GHOSTTY_POINT_COORD_TOP_LEFT, x: 0, y: 0)
+            : ghostty_point_s(
                 tag: GHOSTTY_POINT_VIEWPORT,
                 coord: GHOSTTY_POINT_COORD_EXACT,
                 x: UInt32(normalized.start.column),
                 y: UInt32(normalized.start.row)
-            ),
-            bottom_right: ghostty_point_s(
+            )
+        let bottomRight = touchSelectionEndsAtScreenBottom
+            ? ghostty_point_s(tag: GHOSTTY_POINT_SCREEN, coord: GHOSTTY_POINT_COORD_BOTTOM_RIGHT, x: 0, y: 0)
+            : ghostty_point_s(
                 tag: GHOSTTY_POINT_VIEWPORT,
                 coord: GHOSTTY_POINT_COORD_EXACT,
                 x: UInt32(normalized.end.column),
                 y: UInt32(normalized.end.row)
-            ),
-            rectangle: false
-        )
+            )
+        let selection = ghostty_selection_s(top_left: topLeft, bottom_right: bottomRight, rectangle: false)
         guard ghostty_surface_read_text(surface, selection, &text) else { return nil }
         defer { ghostty_surface_free_text(surface, &text) }
         return ghosttyTextString(text)
@@ -662,7 +675,7 @@ extension GhosttyTerminalView {
     }
 
     @objc override func selectAll(_ sender: Any?) {
-        selectAllVisibleText()
+        selectAllText()
     }
 
     @objc override func paste(_ sender: Any?) {

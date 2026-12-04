@@ -158,7 +158,7 @@ public class TextSelectionCursorController implements CursorController {
                         terminalView.mTermSession.onPasteTextFromClipboard();
                         break;
                     case ACTION_SELECT_ALL:
-                        selectAllVisibleText();
+                        selectAllText();
                         break;
                 }
 
@@ -374,13 +374,19 @@ public class TextSelectionCursorController implements CursorController {
         refreshActionModeContentRect();
     }
 
-    /** Select All in the selection bar: everything on the screen as it is scrolled now. */
-    private void selectAllVisibleText() {
-        int topRow = terminalView.getTopRow();
+    /**
+     * CDXC:Clipboard 2026-12-03 DECISION: the user chose "Whole history" for the phone terminal's Select All, matching
+     * the desktop's terminal menu: it selects from the oldest history row through the last row on the screen, so Copy
+     * after it copies everything. Supersedes the 2026-10-21 Select All that took only the rows on the screen. The view
+     * does not scroll; the handles of rows outside the screen hide themselves.
+     */
+    private void selectAllText() {
+        TerminalBuffer screen = terminalView.mEmulator.getScreen();
+        final int rows = terminalView.mEmulator.mRows;
         mSelX1 = 0;
-        mSelY1 = topRow;
+        mSelY1 = -(screen.getActiveRows() - rows);
         mSelX2 = terminalView.mEmulator.mColumns - 1;
-        mSelY2 = topRow + terminalView.mEmulator.mRows - 1;
+        mSelY2 = rows - 1;
         render();
         refreshActionModeContentRect();
         terminalView.invalidate();

@@ -1,7 +1,5 @@
 package expo.modules.ghostexnative
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Rect
 import android.text.Spanned
@@ -211,9 +209,7 @@ class GhostexSelectionMenuView(context: Context, appContext: AppContext) : ExpoV
   }
 
   private fun copyToClipboard(text: String) {
-    if (text.isEmpty()) return
-    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-    clipboard.setPrimaryClip(ClipData.newPlainText(null, text))
+    copyPlainTextOrSayTooMuch(context, appContext.currentActivity, null, text)
   }
 
   /**

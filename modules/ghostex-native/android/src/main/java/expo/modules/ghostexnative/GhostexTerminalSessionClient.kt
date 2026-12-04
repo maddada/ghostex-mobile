@@ -1,7 +1,6 @@
 package expo.modules.ghostexnative
 
 import android.app.AlertDialog
-import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.util.Log
@@ -32,10 +31,7 @@ class GhostexTerminalSessionClient(
 
   override fun onCopyTextToClipboard(session: TerminalSession, text: String?) {
     if (text.isNullOrEmpty()) return
-    val clipboard = module.safeContext
-      ?.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-      ?: return
-    clipboard.setPrimaryClip(ClipData.newPlainText("Ghostex terminal", text))
+    copyPlainTextOrSayTooMuch(module.safeContext, module.appContext.currentActivity, "Ghostex terminal", text)
   }
 
   override fun onPasteTextFromClipboard(session: TerminalSession?) {

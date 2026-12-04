@@ -138,9 +138,17 @@ class GhosttyTerminalView: UIView {
     var touchSelectionSeed: TerminalGridSelection?
     var touchSelection: TerminalGridSelection? {
         didSet {
+            if touchSelection == nil {
+                touchSelectionStartsAtHistoryTop = false
+                touchSelectionEndsAtScreenBottom = false
+            }
             updateTouchSelectionOverlay()
         }
     }
+    /// Select All's ends (`selectAllText`): the selection starts at the oldest history row and ends at the screen's
+    /// last row, while `touchSelection` holds the part on the screen that the highlight and handles show.
+    var touchSelectionStartsAtHistoryTop = false
+    var touchSelectionEndsAtScreenBottom = false
     let touchSelectionOverlay = TerminalTouchSelectionOverlayView()
     let touchSelectionLoupe = TerminalTouchSelectionLoupeView()
 
