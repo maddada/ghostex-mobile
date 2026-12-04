@@ -26,5 +26,5 @@ export { subagentOpenAction } from './AgentPanels';
 // The previews the transcript opens.
 export { openChatImageViewer, openChatTablePreview, closeChatOverlays, type ChatImage } from './overlayStore';
 export { useChatImage, type ChatImageSource } from './useChatImage';
-export { tableCsv } from './TablePreview';
+export { tableChatText, tableCsv, tableRightAligned, tableTextRows } from './TablePreview';
 export type { TranscriptItemRenderer } from './SubagentViewer';

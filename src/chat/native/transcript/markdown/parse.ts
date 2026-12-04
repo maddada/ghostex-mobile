@@ -1,7 +1,7 @@
 /**
  * A small GFM parser for the transcript: blocks (paragraphs, ATX and setext headings, fences, lists
- * with nesting and task boxes, quotes, tables, rules) and inlines (code, emphasis, strikethrough,
- * links, autolinks, hard breaks).
+ * with nesting and task boxes, quotes, tables, rules, maths between $$ lines) and inlines (code,
+ * emphasis, strikethrough, links, autolinks, hard breaks, maths between dollars).
  *
  * The core ships each message's Markdown with its decisions already made and marked with the
  * private-use character U+E000 (`packages/gx-chat-core/src/transcript/native_markdown.rs`): a fence
@@ -51,6 +51,8 @@ export type Inline =
   | { t: 'link'; href: string; label: string; c: Inline[] }
   /** A marked picture: the projected image source (`images.rs`). */
   | { t: 'image'; image: JsonRecord }
+  /** A maths formula inside a sentence: its LaTeX without the dollar signs (`MathFormula.tsx`). */
+  | { t: 'math'; v: string }
   | { t: 'br' };
 
 /** What a fence's header shows, when the core named a file for it (`code_block.rs`). */
@@ -82,6 +84,8 @@ export type Block =
    * for the thin rule with emojis off.
    */
   | { t: 'section'; meta: SectionMeta; all: Block[]; rest: Block[]; label: Inline[]; first: Block[] }
+  /** A maths formula on its own lines between `$$` lines: its LaTeX, drawn by `MathBlock` (desktop `math.rs`). */
+  | { t: 'math'; latex: string }
   | { t: 'hr' };
 
 export type ParseOptions = {
@@ -219,6 +223,53 @@ function isTableStart(lines: readonly string[], index: number): boolean {
   return next !== undefined && line.includes('|') && TABLE_DELIMITER.test(next) && next.includes('-');
 }
 
+/**
+ * A line that opens or closes a formula on its own lines: `$$` alone, as Markdown's math fence
+ * (micromark's math extension, which the desktop reads with). `$$ x $$` within one line is a
+ * formula inside the text instead (`inlineMath`), as on the desktop.
+ */
+function isMathFence(line: string): boolean {
+  return /^ {0,3}\$\$[ \t]*$/.test(line);
+}
+
+/** The closing `$$` line of the math fence opened at `start`, or null when it never closes (the lines stay text). */
+function mathFenceEnd(lines: readonly string[], start: number): number | null {
+  for (let index = start + 1; index < lines.length; index += 1) {
+    if (isMathFence(lines[index]!)) return index;
+  }
+  return null;
+}
+
+/**
+ * A formula inside the text at `index` (`$x$` or `$$x$$`), read the way Pandoc reads it, as the
+ * desktop's `math.rs` does: something right after the opening dollars and right before the closing
+ * ones (no space), no digit right after them, and no backslash before them, so prices such as
+ * "$5 and $10" stay text.
+ */
+function inlineMath(text: string, index: number): { latex: string; end: number } | null {
+  const run = text.startsWith('$$', index) ? '$$' : '$';
+  const start = index + run.length;
+  if (start >= text.length || /\s/.test(text[start]!)) return null;
+  let search = start;
+  while (search < text.length) {
+    const close = text.indexOf(run, search);
+    if (close < 0) return null;
+    const after = text[close + run.length];
+    if (
+      close > start &&
+      text[close - 1] !== '\\' &&
+      !/\s/.test(text[close - 1]!) &&
+      (after === undefined || !/[0-9]/.test(after)) &&
+      // A single dollar closes only on a single dollar.
+      (run === '$$' || after !== '$')
+    ) {
+      return { latex: text.slice(start, close), end: close + run.length };
+    }
+    search = close + 1;
+  }
+  return null;
+}
+
 class BlockParser {
   constructor(private readonly options: ParseOptions) {}
 
@@ -229,6 +280,7 @@ class BlockParser {
   /** Whether `line` starts a block that ends a running paragraph. */
   private interrupts(line: string): boolean {
     if (FENCE.test(line) || ATX.test(line) || HR.test(line) || QUOTE.test(line)) return true;
+    if (isMathFence(line)) return true;
     if (line.startsWith(SECTION_OPEN) || line === SECTION_CLOSE) return true;
     if (line.trimStart().startsWith(ANSWERS_OPEN)) return true;
     if (
@@ -328,6 +380,18 @@ class BlockParser {
         else if (body.some((entry) => !isBlank(entry))) out.push({ t: 'p', c: this.inline(body.join('\n')) });
         index = end + 1;
         continue;
+      }
+      if (isMathFence(line)) {
+        const end = mathFenceEnd(lines, index);
+        if (end !== null) {
+          const latex = lines
+            .slice(index + 1, end)
+            .join('\n')
+            .trim();
+          if (latex.length > 0) out.push({ t: 'math', latex });
+          index = end + 1;
+          continue;
+        }
       }
       const fence = FENCE.exec(line);
       if (fence !== null) {
@@ -843,6 +907,15 @@ export function parseInline(text: string, breaks: boolean): Inline[] {
         continue;
       }
     }
+    if (character === '$') {
+      const math = inlineMath(text, index);
+      if (math !== null) {
+        flush();
+        out.push({ t: 'math', v: math.latex });
+        index = math.end;
+        continue;
+      }
+    }
     if (character === '*' || character === '_' || character === '~') {
       const run = /^([*_~])\1*/.exec(rest)![0];
       const length = character === '~' ? (run.length >= 2 ? 2 : 0) : Math.min(run.length, 3);
@@ -881,6 +954,7 @@ export function inlineText(inlines: readonly Inline[]): string {
       switch (inline.t) {
         case 'text':
         case 'code':
+        case 'math':
           return inline.v;
         case 'br':
           return '\n';

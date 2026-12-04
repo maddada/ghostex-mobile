@@ -11,7 +11,8 @@ import { Pressable, StyleSheet, Text, View, type TextStyle } from 'react-native'
 
 import { NestedHorizontalScroll, NestedVerticalScroll } from '../../../../components/common/HorizontalSwipe';
 
-import { openChatTablePreview, tableCsv } from '../../cards';
+import { openChatTablePreview, tableChatText, tableCsv } from '../../cards';
+import { MenuSheet, type MenuRow } from '../../composer/MenuSheet';
 import { useChatViewSize } from '../../chatPlacement';
 import { useIssueLinkBase, useTranscriptEnv } from '../context';
 import { Glyph, type GlyphName } from '../icons';
@@ -28,6 +29,8 @@ import { inlineText, parseMarkdown, type Block, type FenceHeader, type Inline } 
 import { BlockLongPress } from './blockLongPress';
 import { isRunCommandHref } from './runCommands';
 import { fitTableColumns } from './tableLayout';
+import { TablePicture } from './TablePicture';
+import { InlineMath, MathBlock } from './MathFormula';
 import { RIGHT_TO_LEFT_TEXT, startsRightToLeft } from './textDirection';
 import { MarkedSection, useMarkedEmoji, useMarkedStyle } from './MarkedSections';
 import { SessionPill } from '../SessionPill';
@@ -187,6 +190,8 @@ function renderInlines(
             {renderInlines(inline.c, context, key)}
           </Text>
         );
+      case 'math':
+        return <InlineMath key={key} latex={inline.v} color={context.body} />;
       case 'image':
         // Pictures are split out of their paragraph before this runs (`FlowParagraph`).
         return str(inline.image, 'label');
@@ -596,6 +601,9 @@ function Table({ block, context: rowContext }: { block: Extract<Block, { t: 'tab
   const measureContext = { ...rowContext, find: null };
   const { width } = useChatViewSize();
   const [collapsed, setCollapsed] = useState(false);
+  // The ⋯ copy menu, and a Copy as picture being drawn (`TablePicture`).
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [picture, setPicture] = useState(false);
   // The table fits the transcript's width (`fitTableColumns`). React Native has no table layout,
   // so both of a column's widths are measured from an invisible copy of the cells laid out without
   // a width limit (each column's cells, and its longest words alone); until that layout lands, an
@@ -775,12 +783,52 @@ function Table({ block, context: rowContext }: { block: Extract<Block, { t: 'tab
           theme={theme}
           onPress={() => void Clipboard.setStringAsync(tableCsv(block.source))}
         />
+        <TableAction label="More ways to copy" glyph="dots" theme={theme} onPress={() => setMenuOpen(true)} />
       </View>
+      <MenuSheet
+        rows={menuOpen ? TABLE_MENU_ROWS : null}
+        onClose={() => setMenuOpen(false)}
+        onCommand={(row) => {
+          const command = obj(row.command)?.local;
+          if (command === 'copyForChatApps') void Clipboard.setStringAsync(tableChatText(block.source));
+          else if (command === 'copyAsPicture') setPicture(true);
+          setMenuOpen(false);
+        }}
+      />
+      {picture ? (
+        <TablePicture
+          source={block.source}
+          // Each column's unwrapped width as measured, else the same estimate the layout starts from.
+          widths={
+            measured?.max ??
+            block.head.map((cell, column) =>
+              Math.max(
+                inlineText(cell).length * 7.9,
+                ...block.rows.map((row) => inlineText(row[column] ?? []).length * 7.3),
+              ),
+            )
+          }
+          theme={theme}
+          onDone={() => setPicture(false)}
+        />
+      ) : null}
     </View>
   );
   findDone();
   return table;
 }
+
+/**
+ * A table's ⋯ menu: the ways to copy it beyond MD and CSV, as on the desktop (`table_menu_rows` in
+ * apps/desktop/src/app/native_chat/rich_markdown.rs).
+ *
+ * CDXC:SessionChat 2026-12-03 DECISION:
+ * The user picked "MD and CSV stay, a ... button holds the new two" (Q5870, "more menu") and the same on the phone (Q5876, "both"): Copy for chat apps (lined-up columns in a code block, `tableChatText`) and Copy as picture (`TablePicture`).
+ */
+const TABLE_MENU_ROWS: MenuRow[] = [
+  { label: 'Copy for chat apps', iconPath: 'titlebar/copy.svg', command: { local: 'copyForChatApps' } },
+  { label: 'Copy as picture', iconPath: 'titlebar/photo.svg', command: { local: 'copyAsPicture' } },
+];
 
 function TableAction({
   label,
@@ -951,6 +999,12 @@ function Blocks({ blocks, context, color, depth, listDepth, lead }: BlockProps) 
             return (
               <View key={key} style={spacing}>
                 <VisualBlock source={block.source} />
+              </View>
+            );
+          case 'math':
+            return (
+              <View key={key} style={spacing}>
+                <MathBlock latex={block.latex} theme={theme} color={context.body} />
               </View>
             );
           case 'questions':

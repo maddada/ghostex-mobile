@@ -273,6 +273,12 @@ const GLYPHS = {
     'M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2',
     'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
   ],
+  /** A table's ⋯ copy menu (`Markdown.tsx`), the desktop's titlebar/dots.svg. */
+  dots: [
+    'M4 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0',
+    'M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0',
+    'M18 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0',
+  ],
   maximize: [
     'M4 8v-2a2 2 0 0 1 2 -2h2',
     'M4 16v2a2 2 0 0 0 2 2h2',

@@ -126,6 +126,74 @@ function CopyAction({ label, onPress }: { label: string; onPress: () => void }) 
   );
 }
 
+/** The table's rows as their cells read (header first), for the table's Copy as picture (`Markdown.tsx`). */
+export function tableTextRows(source: string): string[][] {
+  return tableRows(source).map((cells) => cells.map(tableCellText));
+}
+
+/** Which columns the delimiter row aligns to the right (`--:`). */
+export function tableRightAligned(source: string): boolean[] {
+  const line = source.split('\n').find((row) => row.includes('|') && isTableDelimiterRow(row));
+  return line === undefined ? [] : tableRowCells(line).map((cell) => cell.endsWith(':') && !cell.startsWith(':'));
+}
+
+/** How many monospace columns `text` takes: two for a wide character (CJK, full-width forms, most emoji). */
+function monospaceWidth(text: string): number {
+  let width = 0;
+  for (const character of text) {
+    const code = character.codePointAt(0) ?? 0;
+    const wide =
+      (code >= 0x1100 && code <= 0x115f) ||
+      (code >= 0x2e80 && code <= 0x303e) ||
+      (code >= 0x3041 && code <= 0x33ff) ||
+      (code >= 0x3400 && code <= 0x4dbf) ||
+      (code >= 0x4e00 && code <= 0x9fff) ||
+      (code >= 0xa000 && code <= 0xa4cf) ||
+      (code >= 0xac00 && code <= 0xd7a3) ||
+      (code >= 0xf900 && code <= 0xfaff) ||
+      (code >= 0xfe30 && code <= 0xfe4f) ||
+      (code >= 0xff00 && code <= 0xff60) ||
+      (code >= 0xffe0 && code <= 0xffe6) ||
+      (code >= 0x1f300 && code <= 0x1faff) ||
+      (code >= 0x20000 && code <= 0x3fffd);
+    width += wide ? 2 : 1;
+  }
+  return width;
+}
+
+/**
+ * The table as lined-up plain text in a code block, which chat apps (Slack, Discord, Teams) show in
+ * a monospace box, so its columns stay straight when pasted there: the header, a dashed rule, then
+ * one line per row, two spaces between columns, a right-aligned column padded on the left. The same
+ * text as the desktop's `table_chat_text` (apps/desktop/src/app/helpers/markdown_table_csv.rs).
+ *
+ * CDXC:SessionChat 2026-12-03 DECISION:
+ * The user picked "Lined-up columns in a code block" for For chat apps (Q5872, "code block") and the table copy menu on the phone too (Q5876, "both").
+ */
+export function tableChatText(source: string): string {
+  const rows = tableTextRows(source);
+  const columns = Math.max(0, ...rows.map((row) => row.length));
+  const widths = Array.from({ length: columns }, (_, column) =>
+    Math.max(0, ...rows.map((row) => monospaceWidth(row[column] ?? ''))),
+  );
+  const right = tableRightAligned(source);
+  const line = (cells: string[]) =>
+    widths
+      .map((width, column) => {
+        const cell = cells[column] ?? '';
+        const pad = ' '.repeat(Math.max(0, width - monospaceWidth(cell)));
+        return right[column] === true ? pad + cell : cell + pad;
+      })
+      .join('  ')
+      .trimEnd();
+  const [head, ...body] = rows;
+  const lines =
+    head === undefined
+      ? []
+      : [line(head), widths.map((width) => '-'.repeat(Math.max(1, width))).join('  '), ...body.map(line)];
+  return '```\n' + lines.join('\n') + '\n```';
+}
+
 /** The table's content rows (the delimiter row dropped), each split into cells. */
 function tableRows(source: string): string[][] {
   return source
