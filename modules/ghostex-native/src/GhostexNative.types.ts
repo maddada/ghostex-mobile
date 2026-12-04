@@ -509,3 +509,10 @@ export type GhostexImageIntakeViewProps = import('react-native').ViewProps & {
   /** An image is held over the drop target (`dropTarget`). */
   onDropActive?: (event: { nativeEvent: { active: boolean } }) => void;
 };
+
+export type GhostexHardwareKeyViewProps = import('react-native').ViewProps & {
+  /** True: hardware Return sends (Shift+Return adds a line). False: Cmd/Ctrl+Return sends (Return adds a line). */
+  enterSends?: boolean;
+  /** Fired when a hardware keyboard send chord is pressed while a child text input is focused. */
+  onHardwareSend?: () => void;
+};

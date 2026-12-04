@@ -410,6 +410,17 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   },
   {
     page: 'chat',
+    section: 'settings:chat:keyboard',
+    group: 'Hardware keyboard',
+    title: 'Send with',
+    description:
+      'With a hardware keyboard in the chat box, choose whether Return sends and Shift+Return adds a line, or Cmd+Return / Ctrl+Return sends and Return adds a line.',
+    catalog: 'chatEnterSends',
+    options: ['Return', 'Cmd+Return', 'Ctrl+Return'],
+    keywords: ['enter sends', 'return sends', 'hardware keyboard', 'shift+return', 'cmd+return', 'ctrl+return'],
+  },
+  {
+    page: 'chat',
     section: 'settings:chat:marked-sections',
     title: 'Marked sections',
     anchor: header('Marked sections'),

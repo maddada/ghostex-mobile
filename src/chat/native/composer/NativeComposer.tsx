@@ -37,6 +37,7 @@ import { Glyph as CardGlyph } from '../cards/icons';
 import { attachIntakeImages } from './imageIntake';
 import { isTrue, obj, str, type JsonRecord } from './json';
 import { useInventoryStore } from '../../../inventory/store';
+import { useChatEnterSends } from '../../../settingsSync/chatEnterSends';
 import { sessionMenuLayoutNow } from '../../../session-menu/layout';
 import { sessionMenuInputFromSummary, sessionMenuPlaces } from '../../../screens/sessions-screen/sidebar-menus';
 import { delayedSendOnIn } from '../../../sessions/delayedActionsSwitch';
@@ -485,6 +486,7 @@ export function NativeComposer({
   // `styles.cardInner` sits inside `styles.card`'s border, so the animated container has no border.
   const motion = useComposerMotion(requestedCollapsed, 0, COLLAPSED_CARD_ESTIMATE);
   const field = useRef<ComposerInputHandle>(null);
+  const chatEnterSends = useChatEnterSends();
   const [text, setText] = useState(model?.text ?? '');
   const [caret, setCaret] = useState(0);
   const [menu, setMenu] = useState<OpenMenu>(null);
@@ -1494,6 +1496,25 @@ export function NativeComposer({
                             onImages={(event) => {
                               if (chat.machine !== null) markDraftTouched(attachSessionKey(chat.machine.id, sessionId));
                               receiveImages(event);
+                            }}
+                            enterSends={chatEnterSends}
+                            onHardwareSend={() => {
+                              const popup = obj(document?.suggestions);
+                              if (popup !== null && Array.isArray(popup.rows) && popup.rows.length > 0) {
+                                if (isTrue(popup, 'sendOnEnter')) {
+                                  submitDraft('send');
+                                } else {
+                                  dispatch({ type: 'suggestionKey', key: 'enter' });
+                                }
+                                return;
+                              }
+                              if (
+                                model.ready &&
+                                !holdSend &&
+                                (hasDraft || draftCoordinatorMode || (document?.pendingAttachments ?? 0) > 0)
+                              ) {
+                                submitDraft('send');
+                              }
                             }}
                           />
                         </View>

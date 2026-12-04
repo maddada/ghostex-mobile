@@ -1338,6 +1338,15 @@ public class GhostexNativeModule: Module {
         View(GhostexSelectionMenuView.self) {
             Events("onSelectionAction", "onHold")
         }
+
+        // Hardware keyboard Return / Cmd+Return in the chat box (Q5440).
+        View(GhostexHardwareKeyView.self) {
+            Events("onHardwareSend")
+
+            Prop("enterSends") { (view: GhostexHardwareKeyView, enterSends: Bool) in
+                view.enterSends = enterSends
+            }
+        }
     }
 
     // MARK: - Helpers

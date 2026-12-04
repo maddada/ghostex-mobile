@@ -909,6 +909,15 @@ class GhostexNativeModule : Module() {
       }
     }
 
+    // Hardware keyboard Return / Ctrl+Return in the chat box (Q5440).
+    View(GhostexHardwareKeyView::class) {
+      Events("onHardwareSend")
+
+      Prop("enterSends") { view: GhostexHardwareKeyView, enterSends: Boolean ->
+        view.enterSends = enterSends
+      }
+    }
+
     OnDestroy {
       GhostexVoice.emitter = null
       GhostexVoiceRecorder.emitter = null

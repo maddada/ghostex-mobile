@@ -151,6 +151,21 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "options": [],
     "keywords": []
   },
+  "chatEnterSends": {
+    "title": "Send with",
+    "subtitle": "Enter: Enter sends your message and Shift+Enter adds a new line. Cmd+Enter (Ctrl+Enter on Linux and Windows): Cmd+Enter sends and Enter adds a new line. Also applies to a hardware keyboard on the phone.",
+    "options": [],
+    "keywords": [
+      "enter sends",
+      "return sends",
+      "cmd+enter",
+      "ctrl+enter",
+      "shift+enter",
+      "newline",
+      "new line",
+      "hardware keyboard"
+    ]
+  },
   "chatQuietViewCalm": {
     "title": "Calm Quiet View",
     "subtitle": "Keep the turn that is running as one line that counts its time (Working · 1m 12s), and have each line name only its reports; open a line to see the tool calls and messages sent inside it. Experience's Chill turns it on.",

@@ -1,6 +1,7 @@
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useEffect, useState } from 'react';
+import { Platform } from 'react-native';
 
 import type { RootStackParamList } from '../../navigation/types';
 import {
@@ -9,13 +10,22 @@ import {
   type MarkedHandoversStyle,
   type PreferredAgentInterface,
 } from '../../settings/store';
+import { setChatEnterSends, useChatEnterSends } from '../../settingsSync/chatEnterSends';
 import { VOICE_SUPPORTED } from '../../voice/conversation';
 import { readAloudVoices, useReadAloudOnAnywhere } from '../../voice/readAloud';
 import { AgentSessionModeRows } from './AgentSessionModeRows';
 import { ClaudeCompactionRows } from './ClaudeCompactionRows';
 import { voiceLabel } from './ReadAloudVoicePage';
 import { SettingsSection } from './SectionBoundary';
-import { Caption, LinkRow, PickerRow, SectionHeader, SettingsScreenLayout, SettingToggle } from './SettingsControls';
+import {
+  BoolChoiceRow,
+  Caption,
+  LinkRow,
+  PickerRow,
+  SectionHeader,
+  SettingsScreenLayout,
+  SettingToggle,
+} from './SettingsControls';
 
 /** Same option order as the desktop app's Default Agent View control. */
 const PREFERRED_AGENT_INTERFACE_ROWS: { value: PreferredAgentInterface; label: string }[] = [
@@ -35,6 +45,7 @@ export default function ChatPage() {
   const preferredAgentInterface = useSettingsStore((state) => state.settings.preferredAgentInterface);
   const markedHandoversStyle = useSettingsStore((state) => state.settings.markedHandoversStyle);
   const setSetting = useSettingsStore((state) => state.setSetting);
+  const chatEnterSends = useChatEnterSends();
 
   return (
     <SettingsScreenLayout>
@@ -71,6 +82,23 @@ export default function ChatPage() {
           Draw each run of an agent's tool calls as one quiet line that says what it is doing or did, with the calls as
           rows under it. Detailed view opens the lines, Simple keeps them shut. Off keeps the tool rows. When the computer's
           Agent work is Reduced or Quiet, that look replaces these lines here too.
+        </Caption>
+      </SettingsSection>
+      <SettingsSection name="settings:chat:keyboard">
+        <SectionHeader title="Hardware keyboard" />
+        <BoolChoiceRow
+          label="Send with"
+          choices={[
+            ['Return', true],
+            [Platform.OS === 'ios' ? 'Cmd+Return' : 'Ctrl+Return', false],
+          ]}
+          value={chatEnterSends}
+          onChange={setChatEnterSends}
+        />
+        <Caption>
+          {Platform.OS === 'ios'
+            ? 'With a hardware keyboard in the chat box, Return sends and Shift+Return adds a line, or Cmd+Return sends and Return adds a line. Syncs with your computers. The on-screen keyboard is unchanged.'
+            : 'With a hardware keyboard in the chat box, Return sends and Shift+Return adds a line, or Ctrl+Return sends and Return adds a line. Syncs with your computers. The on-screen keyboard is unchanged.'}
         </Caption>
       </SettingsSection>
       <SettingsSection name="settings:chat:marked-sections">
