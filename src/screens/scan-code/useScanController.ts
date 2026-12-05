@@ -3,7 +3,7 @@
  * string goes through `readPairingCode`; the user never picks a code type.
  *
  * - easyConnect → the waiting screen (`pairEasyConnect`: "Reaching…", then the
- *   three words), then Sessions; a failure stays on its own screen until the
+ *   three words), then Sessions and a ready chat on it; a failure stays on its own screen until the
  *   person picks Scan again or Paste a code.
  * - tailscale → freeze, then the password sheet; "Save and connect" saves the
  *   machine with the password in the secure keystore, then Sessions.
@@ -92,7 +92,8 @@ export function useScanController(
     void Haptics.notificationAsync(type).catch(() => undefined);
   };
 
-  const finish = useOpenSessionsAfterPairing(navigation);
+  // A computer paired again (rePairMachineId) lands on Sessions; a new one goes on to a ready chat (justPaired.ts).
+  const finish = useOpenSessionsAfterPairing(navigation, { landInChat: rePairMachineId === null });
 
   const runEasyConnect = useCallback(
     async (code: EasyConnectCode): Promise<void> => {

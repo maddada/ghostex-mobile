@@ -9,6 +9,8 @@
  * I think we just need a download button there. [...] We need to show this update button even when
  * there is an OTA, so I click it to reload the app. Let's not show 'Settings: Update available.' in the
  * menu." The menu no longer carries the notice; this button is the one place on the screen.
+ * Since 2026-12-06 it steps aside while the Update the Ghostex app card offers the same newer app
+ * (CDXC:Updates 2026-12-06 in src/updates/storeUpdateCard.ts) and returns once that card is closed.
  * SEE-ALSO: src/updates/updateNotice.ts, src/screens/settings/UpdatesPage.tsx.
  */
 
@@ -19,6 +21,7 @@ import ErrorBoundary from '../../components/common/ErrorBoundary';
 import { DownloadGlyph, LoaderGlyph, RefreshGlyph } from '../../components/sessions/icons';
 import type { Appearance } from '../../theme/useAppearance';
 import { useAppearance } from '../../theme/useAppearance';
+import { useStoreUpdateCard } from '../../updates/storeUpdateCard';
 import { takeUpdateAction, updateActionLabel, useUpdateAction, type UpdateAction } from '../../updates/updateNotice';
 
 export const UpdateButtonCopy = { label: 'Update' } as const;
@@ -34,7 +37,9 @@ function UpdatePill() {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const action = useUpdateAction();
-  if (action === null) return null;
+  // The Update the Ghostex app card shows the same action while it is up (src/updates/storeUpdateCard.ts).
+  const cardShown = useStoreUpdateCard() !== null;
+  if (action === null || cardShown) return null;
   const downloading = action.kind === 'newApp' && action.downloadPercent !== null;
   return (
     <Pressable
