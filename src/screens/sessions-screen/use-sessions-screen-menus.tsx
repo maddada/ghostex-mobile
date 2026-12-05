@@ -60,6 +60,7 @@ import {
   WorldGlyph,
   XGlyph,
 } from '../../components/sessions/icons';
+import { agentDefaultsFor } from '../../agents/agentDefaults';
 import { resolveAgentChoice, type AgentChoiceContext, type AgentChoices } from '../../components/sessions/agentChoice';
 import { useLauncherStore, lastActionKey } from '../../components/sessions/launcherStore';
 import {
@@ -1756,11 +1757,14 @@ export function useSessionsScreenMenus({
 
   // Desktop agent split-button + actions button menus -----------------------
 
-  /** The agent a project's button starts: its remembered pick while offered, else the last pick, else the first agent. */
+  /**
+   * The agent a project's button starts: its remembered pick while offered, else the last pick, else the computer's
+   * default agent, then Claude (src/agents/agentDefaults.ts).
+   */
   const resolvePrimaryAgent = useCallback(
     (header: ProjectHeaderItem): GhostexAgentLauncher | null => {
       const { scope, place } = agentChoiceContext(header.machineId, header.projectId);
-      return resolveAgentChoice(header.agents, agentChoices, scope, place);
+      return resolveAgentChoice(header.agents, agentChoices, scope, place, agentDefaultsFor(header.machineId));
     },
     [agentChoiceContext, agentChoices],
   );
@@ -1912,6 +1916,37 @@ export function useSessionsScreenMenus({
     } else {
       setOverlay({ kind: 'agentMenu', ctx: resolved });
     }
+    return true;
+  };
+
+  /**
+   * After pairing (use-pairing-landing.ts): an empty Native Chat draft on that computer only, in its No project, else
+   * its top project, on the agent New session would pick. It starts nothing and opens no menu: false (stay on
+   * Sessions) when the computer has no project to start in, no agent to start, or the agent would open in a terminal.
+   */
+  const openPairingChat = (machineId: string): boolean => {
+    const machine = enabledMachines(useMachinesStore.getState()).find((entry) => entry.id === machineId) ?? null;
+    const inventory = useInventoryStore.getState().inventoriesByMachineId[machineId];
+    const summary = inventory?.summary ?? null;
+    if (machine === null || summary === null || (inventory?.lastError ?? null) !== null) return false;
+    const headerOf = (projectId: string): ProjectHeaderItem | null =>
+      projectHeaderOf(machineId, summary, projectId, { throughCollections: true });
+    const homeId = noProjectIdIn(summary);
+    let header = homeId === null ? null : headerOf(homeId);
+    if (header === null) {
+      const target = unifiedNewSessionTarget({ repos: [] }, projectChoicesNow(machineId), null);
+      if (target === null || target.machineId !== machineId) return false;
+      header = headerOf(target.projectId);
+    }
+    if (header === null || header.projectId.length === 0) return false;
+    const agent = resolvePrimaryAgent(header);
+    if (agent === null) return false;
+    const agentName = agent.name !== undefined && agent.name.length > 0 ? agent.name : agent.agentId;
+    const opensInChat =
+      useSettingsStore.getState().settings.preferredAgentInterface === 'chat' &&
+      isSessionChatSupportedAgent(resolveAgentIconId(agent.icon, agentName));
+    if (!opensInChat) return false;
+    launchAgent(machine, header, agent);
     return true;
   };
 
@@ -2241,6 +2276,7 @@ export function useSessionsScreenMenus({
     agentMenuItems,
     placeItems,
     openAgentMenuAt,
+    openPairingChat,
     openNewSessionMenu,
     closeAgentMenuThen,
     onAgentMenuDismissed,

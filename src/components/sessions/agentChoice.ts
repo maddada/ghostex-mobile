@@ -5,13 +5,21 @@
  * CDXC:AgentLauncher 2026-10-30 DECISION: User: the phone remembers its agent pick per project too,
  * following the same "Remember the agent you pick" setting (Per project, Per Space, Everywhere), with
  * the desktop's fallbacks: a project with no pick yet starts the last agent picked anywhere, and a
- * turned-off agent falls back to the last pick, then the first agent offered. The setting reaches the
+ * turned-off agent falls back to the last pick, then the computer's default agent (since 2026-12-06,
+ * see below). The setting reaches the
  * phone in the computer's session summary (`newSessionAgentScope`, absent = per project). Every pick
  * is remembered for its project, its Space and as the last pick, so changing the setting later starts
  * from what was really picked; with Spaces off there is no Space, so Per Space reads as Everywhere.
  * SEE-ALSO: packages/gx-core/src/sidebar_menu/agent_choice.rs (the desktop's same rule),
  * server/src/ghostex_cli/sessions/mobile_summary.rs (`newSessionAgentScope`).
+ *
+ * CDXC:AgentLauncher 2026-12-06 DECISION: supersedes "then the first agent offered" above (Q6
+ * `phone_agent_fallback`): with no remembered pick offered, a launch takes the computer's default agent,
+ * then Claude, then the others in order, and skips a remembered pick or fallback whose CLI the computer
+ * says is missing (src/agents/agentDefaults.ts).
  */
+
+import { fallbackAgent, knownMissing, UNKNOWN_AGENT_DEFAULTS, type AgentDefaults } from '../../agents/agentFallback';
 
 /** The computer's `newSessionAgentScope`. */
 export type AgentChoiceScope = 'project' | 'space' | 'everywhere';
@@ -77,18 +85,23 @@ export function agentChoiceCandidates(
   return candidates;
 }
 
-/** The agent a project's button starts: the first candidate still offered, else the first agent. */
+/**
+ * The agent a project's button starts: the first candidate still offered and not known to be missing,
+ * else the computer's fallback (`fallbackAgent`: its default agent, then Claude), or null when every
+ * offered agent is known to be missing.
+ */
 export function resolveAgentChoice<T extends { agentId: string }>(
   agents: readonly T[],
   choices: AgentChoices,
   scope: AgentChoiceScope,
   place: AgentChoicePlace,
+  defaults: AgentDefaults = UNKNOWN_AGENT_DEFAULTS,
 ): T | null {
   for (const agentId of agentChoiceCandidates(choices, scope, place)) {
     const agent = agents.find((candidate) => candidate.agentId === agentId);
-    if (agent !== undefined) return agent;
+    if (agent !== undefined && !knownMissing(agent.agentId, defaults)) return agent;
   }
-  return agents[0] ?? null;
+  return fallbackAgent(agents, defaults);
 }
 
 function withBounded(map: Record<string, string>, key: string | null, agentId: string): Record<string, string> {

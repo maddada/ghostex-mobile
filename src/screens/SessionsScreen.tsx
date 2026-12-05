@@ -17,6 +17,7 @@ import {
 } from './sessions-screen/new-session-place';
 import { NewSessionButton, newSessionEmptyList } from './sessions-screen/new-session-button';
 import { UpdateButton } from './sessions-screen/UpdateButton';
+import { useAgentDefaultsRefresh } from '../agents/agentDefaults';
 import {
   AppState,
   BackHandler,
@@ -144,6 +145,8 @@ import {
 } from '../copy';
 import ExperienceCard from './sessions-screen/ExperienceCard';
 import JustPairedLine from './sessions-screen/JustPairedLine';
+import StoreUpdateCard from './sessions-screen/StoreUpdateCard';
+import { usePairingLanding } from './sessions-screen/use-pairing-landing';
 import { MachineNoticeLine, useNoticeClock, useShownNotices } from './sessions-screen/MachineNotice';
 import ComputerStatusIcons from '../components/sessions/ComputerStatusIcons';
 import { useConnectionEntries } from '../components/sessions/useConnectionEntries';
@@ -963,6 +966,15 @@ export default function SessionsScreen({ navigation }: Props) {
     workChipActions,
   });
   const { resolvePrimaryAgent, launchAgent, createProjectTerminal, openNewSessionMenu, forgetAgentMenuWork } = menus;
+  // A newly paired computer: on to its newest chat, or an empty chat on it (./sessions-screen/use-pairing-landing.ts).
+  usePairingLanding({
+    focused: isFocused,
+    inventoriesByMachineId,
+    openSession: (target, session) => void attach(target, session),
+    openNewChat: menus.openPairingChat,
+  });
+  // The new-chat fallback's default agent and installed CLIs, per connected computer (src/agents/agentDefaults.ts).
+  useAgentDefaultsRefresh(inventoriesByMachineId);
   // A pick in an agent menu that never reported its dismissal (iOS) must not run when this one closes.
   const agentMenuOpen = overlay.kind === 'agentMenu';
   useEffect(() => {
@@ -1609,6 +1621,7 @@ export default function SessionsScreen({ navigation }: Props) {
           onAdd={() => navigation.navigate('ConnectChoose')}
         />
       ) : null}
+      <StoreUpdateCard appearance={sidebarAppearance} />
       {machine !== null ? <ExperienceCard appearance={sidebarAppearance} /> : null}
       {machine !== null ? (
         <JustPairedLine

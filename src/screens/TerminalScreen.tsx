@@ -42,6 +42,7 @@ import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GhostexNative, GhostexTerminalView } from '../../modules/ghostex-native/src';
+import { reportTerminalSurface } from '../analytics/clientView';
 import ProgressOverlay from '../components/common/ProgressOverlay';
 import PromptDialog from '../components/common/PromptDialog';
 import { useKeyboardState, useKeyboardTop } from '../components/common/keyboard/keyboardFrame';
@@ -448,6 +449,12 @@ export default function TerminalScreen({ navigation, route }: Props) {
     chatSession?.sessionId,
     twoPanes === null ? chatModeActive : paneChatKey !== null,
   );
+  // Usage analytics: Native Chat and the terminal count as two screens (`mobile_chat`, `mobile_terminal`).
+  const surfaceMachineId = activeTab?.machineId ?? null;
+  useEffect(() => {
+    reportTerminalSurface({ machineId: surfaceMachineId, chat: chatModeActive });
+  }, [surfaceMachineId, chatModeActive]);
+  useEffect(() => () => reportTerminalSurface(null), []);
   // iOS terminal mode: the terminal view keeps its size, so its grid and the pty stay put, and slides with
   // the keyboard instead (terminal-screen.md §2), on every iPhone (decision Q761 in terminalKeyboardSlide.ts).
   // With two panes the panes take the keyboard so, whatever the active one shows: a chat in a pane ends where its pane

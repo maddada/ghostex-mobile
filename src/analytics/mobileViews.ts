@@ -6,12 +6,23 @@
  * a project or a session. gxserver accepts exactly this list (`SURFACES`,
  * `mobile_*`, in server/src/telemetry/taxonomy.rs) and drops anything else.
  * Kept free of native imports so `bun test` can check it.
+ *
+ * CDXC:Telemetry 2026-12-06 DECISION: the user approved (Q6 `phone_reliability_telemetry`) counting the
+ * phone's Native Chat apart from its terminal (`mobile_chat`, reported by the Terminal screen itself,
+ * `reportTerminalSurface` in clientView.ts) and the screens nobody could see: Can't reach
+ * (`mobile_cant_reach`), Approvals (`mobile_approvals`), Attention (`mobile_attention`) and Usage
+ * (`mobile_usage`). A gxserver whose `SURFACES` lacks a name drops it silently, so an older computer
+ * records nothing for these and shows no error.
  */
 
 export type MobileView =
   | 'mobile_add_project'
+  | 'mobile_approvals'
+  | 'mobile_attention'
   | 'mobile_browser'
+  | 'mobile_cant_reach'
   | 'mobile_changes'
+  | 'mobile_chat'
   | 'mobile_beads'
   | 'mobile_files'
   | 'mobile_find'
@@ -19,11 +30,17 @@ export type MobileView =
   | 'mobile_sessions'
   | 'mobile_settings'
   | 'mobile_terminal'
+  | 'mobile_usage'
   | 'mobile_voice';
+
+/**
+ * The route that shows a session's Native Chat or its terminal. It has no fixed view: the Terminal
+ * screen says which one is on screen (`mobile_chat` or `mobile_terminal`) whenever it changes.
+ */
+export const SESSION_ROUTE = 'Terminal';
 
 const VIEW_BY_ROUTE: Record<string, MobileView> = {
   Sessions: 'mobile_sessions',
-  Terminal: 'mobile_terminal',
   Docs: 'mobile_files',
   DocViewer: 'mobile_files',
   Changes: 'mobile_changes',
@@ -49,9 +66,13 @@ const VIEW_BY_ROUTE: Record<string, MobileView> = {
   AddProjectLocal: 'mobile_add_project',
   AddProjectRepository: 'mobile_add_project',
   AddProjectDestination: 'mobile_add_project',
+  CantReach: 'mobile_cant_reach',
+  Approvals: 'mobile_approvals',
+  AttentionList: 'mobile_attention',
+  Usage: 'mobile_usage',
 };
 
-/** The view a route counts as, or null for setup and one-off screens (pairing, feedback). */
+/** The view a route counts as, or null for setup and one-off screens (pairing, feedback) and the session route. */
 export function mobileViewForRoute(routeName: string | undefined): MobileView | null {
   if (routeName === undefined) return null;
   return Object.prototype.hasOwnProperty.call(VIEW_BY_ROUTE, routeName) ? VIEW_BY_ROUTE[routeName] : null;
@@ -59,6 +80,10 @@ export function mobileViewForRoute(routeName: string | undefined): MobileView | 
 
 const VIEW_BY_PANE_KIND: Record<string, MobileView> = {
   session: 'mobile_terminal',
+  /** A session pane showing its Native Chat (PaneContentView passes `chat` for it). */
+  chat: 'mobile_chat',
+  attention: 'mobile_attention',
+  usage: 'mobile_usage',
   browser: 'mobile_browser',
   files: 'mobile_files',
   git: 'mobile_changes',
