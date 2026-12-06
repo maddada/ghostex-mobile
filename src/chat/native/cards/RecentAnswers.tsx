@@ -78,8 +78,10 @@ export function RecentRow({ row, onPress }: { row: JsonRecord; onPress: () => vo
   const styles = useStyles();
   const P = useTranscriptTheme();
   const glyph = recentGlyph(row);
+  // The answer on one line with no box behind it; the core leaves out generic words and folds line
+  // breaks (gx-chat-core extras/recent_answers.rs `outcome`, where the user's decision lives).
   const outcome = str(row, 'outcome').trim();
-  const showOutcome = outcome.length > 0 && !['answered', 'handled', 'done'].includes(outcome.toLowerCase());
+  const showOutcome = outcome.length > 0;
   const age = str(row, 'age');
   const pressable =
     obj(row.open) !== null || obj(row.readOnly) !== null || obj(row.showInChat) !== null;
@@ -315,13 +317,8 @@ const useStyles = themedStyles((P) => ({
   rowOutcome: {
     flexShrink: 0,
     maxWidth: 130,
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: 5,
-    backgroundColor: P.ink(0.05),
-    fontSize: PROSE_SIZE - 2,
+    fontSize: PROSE_SIZE - 1,
     color: P.muted,
-    overflow: 'hidden',
   },
   rowAge: { flexShrink: 0, fontSize: PROSE_SIZE - 1, color: P.muted },
   history: { paddingHorizontal: 8, paddingBottom: 8, gap: 8 },
