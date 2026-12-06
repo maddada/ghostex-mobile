@@ -484,45 +484,93 @@ function AccountSection({
   );
 }
 
+/** A limit's name column before the card has measured its names. */
+const LIMIT_NAME_WIDTH = 84;
+/** The shortest a bar may get beside the names before the card puts each name on its own line. */
+const LIMIT_MIN_BAR = 40;
+/** The value and reset columns and the three gaps between a row's four columns (`limitValue`, `limitReset`, `limitRow`). */
+const LIMIT_FIXED_COLUMNS = 64 + 70 + 3 * 10;
+
 /**
  * A Limits card's limits (CDXC:AgentProviders 2026-12-06 in gx-chat-core `menus/limits_cards.rs`, Q687): every limit the
- * same row in fixed columns, so the bars start and end at the same x, the numbers sit right-aligned in one column and
+ * same row in the same columns, so the bars start and end at the same x, the numbers sit right-aligned in one column and
  * the reset time in the same place on every row, as on the computer. A bar fills with what is used; a nearly used-up
  * limit has a full-strength bar and a bold number, and a used-up one also a bold name. No colour.
+ *
+ * CDXC:AgentProviders 2026-12-07 DECISION: User, of long limit names cut off on Usage's Limits cards ("Claude/GPT…" on
+ * an Antigravity card; "wtf is this.. very bad man ... pls fix"), and yes to the same fix on the phone: names show in
+ * full. The name column is as wide as the card's widest name (measured by a hidden copy the screen reader skips), so the
+ * bars, numbers and reset times still line up within the card; when that would leave a bar shorter than
+ * `LIMIT_MIN_BAR` (a narrow phone), every limit on the card puts its name on its own line with the bar, number and reset
+ * under it, still in one set of columns. The computer's cards (usage_window/limits.rs) measure their names the same way.
  */
 function LimitsList({ limits }: { limits: readonly LimitBar[] }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
+  const [names, setNames] = useState<number | null>(null);
+  const [width, setWidth] = useState<number | null>(null);
+  const nameWidth = names === null ? LIMIT_NAME_WIDTH : Math.ceil(names) + 1;
+  const stacked = width !== null && width - nameWidth - LIMIT_FIXED_COLUMNS < LIMIT_MIN_BAR;
   return (
-    <View style={styles.limits}>
-      {limits.map((bar, index) => (
-        <View
-          key={`${index}:${bar.name}`}
-          style={styles.limitRow}
-          accessible
-          accessibilityLabel={UsageCopy.limitUsed(bar.name, bar.value, bar.usedUp, bar.resetIn)}
-        >
-          <Text style={[styles.limitName, bar.usedUp && styles.limitNameUsedUp]} numberOfLines={1}>
+    <View style={styles.limits} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+      <View
+        style={styles.limitNamesProbe}
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        onLayout={(event) => setNames(event.nativeEvent.layout.width)}
+      >
+        {limits.map((bar, index) => (
+          <Text key={`${index}:${bar.name}`} style={[styles.limitName, styles.limitNameUsedUp, styles.limitNameFull]}>
             {bar.name}
           </Text>
-          <View style={styles.limitMeter}>
-            <LimitMeter bar={bar} />
-          </View>
-          <Text style={[styles.limitValue, bar.nearlyUsedUp && styles.limitValueHigh]} numberOfLines={1}>
-            {bar.value}
+        ))}
+      </View>
+      {limits.map((bar, index) => {
+        const name = (
+          <Text
+            style={[
+              styles.limitName,
+              stacked ? styles.limitNameFull : { width: nameWidth },
+              bar.usedUp && styles.limitNameUsedUp,
+            ]}
+            numberOfLines={stacked ? undefined : 1}
+          >
+            {bar.name}
           </Text>
-          <View style={styles.limitReset}>
-            {bar.resetIn !== null ? (
-              <>
-                <COMMAND_ICONS.refresh size={11} color={appearance.muted} />
-                <Text style={styles.limitResetText} numberOfLines={1}>
-                  {UsageCopy.resetTime(bar.resetIn)}
-                </Text>
-              </>
-            ) : null}
+        );
+        const meter = (
+          <>
+            <View style={styles.limitMeter}>
+              <LimitMeter bar={bar} />
+            </View>
+            <Text style={[styles.limitValue, bar.nearlyUsedUp && styles.limitValueHigh]} numberOfLines={1}>
+              {bar.value}
+            </Text>
+            <View style={styles.limitReset}>
+              {bar.resetIn !== null ? (
+                <>
+                  <COMMAND_ICONS.refresh size={11} color={appearance.muted} />
+                  <Text style={styles.limitResetText} numberOfLines={1}>
+                    {UsageCopy.resetTime(bar.resetIn)}
+                  </Text>
+                </>
+              ) : null}
+            </View>
+          </>
+        );
+        return (
+          <View
+            key={`${index}:${bar.name}`}
+            style={stacked ? styles.limitStacked : styles.limitRow}
+            accessible
+            accessibilityLabel={UsageCopy.limitUsed(bar.name, bar.value, bar.usedUp, bar.resetIn)}
+          >
+            {name}
+            {stacked ? <View style={styles.limitRow}>{meter}</View> : meter}
           </View>
-        </View>
-      ))}
+        );
+      })}
     </View>
   );
 }
@@ -756,8 +804,12 @@ const createStyles = (appearance: Appearance) =>
     manageLabel: { color: appearance.foreground, fontSize: 13, fontWeight: '600' },
     limits: { gap: 10, marginTop: 2 },
     limitRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-    limitName: { width: 84, color: appearance.muted, fontSize: 13 },
+    limitName: { color: appearance.muted, fontSize: 13 },
     limitNameUsedUp: { color: appearance.foreground, fontWeight: '600' },
+    /** A name at its own width: in the hidden measuring copy, and on its own line in a stacked card. */
+    limitNameFull: { alignSelf: 'flex-start' },
+    limitNamesProbe: { position: 'absolute', top: 0, left: 0, opacity: 0, alignItems: 'flex-start' },
+    limitStacked: { gap: 4 },
     limitMeter: { flex: 1, minWidth: 0 },
     limitValue: {
       width: 64,
