@@ -118,24 +118,34 @@ export function StatusesSection({
             const openCommand = obj(row.open);
             const seenCommand = obj(row.seen);
             const note = isTrue(row, 'note');
+            const suggestion = note && str(row, 'noteKind') === 'suggestion';
+            const thread = str(row, 'thread');
             const key = str(row, 'key');
             const sent = str(row, 'sent');
             const seenLabel = str(row, 'seenLabel') || 'Seen';
+            const rowLabel = [str(row, 'title'), thread, sent].filter((part) => part.length > 0).join(', ');
             return (
               <View key={key} style={styles.rowLine}>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={sent.length > 0 ? `${str(row, 'title')}, ${sent}` : str(row, 'title')}
+                  accessibilityLabel={rowLabel}
                   style={({ pressed }) => [styles.row, pressed && { backgroundColor: P.ink(0.04) }]}
                   onPress={() => {
                     if (note) onShow(key);
                     else if (openCommand !== null) dispatch(openCommand as never);
                   }}
                 >
-                  <Glyph name={note ? 'checkbox' : 'file'} size={13} color={P.cardMuted} />
-                  <Text style={styles.rowTitle} numberOfLines={1}>
-                    {str(row, 'title')}
-                  </Text>
+                  <Glyph name={note ? (suggestion ? 'bulb' : 'checkbox') : 'file'} size={13} color={P.cardMuted} />
+                  <View style={styles.rowText}>
+                    <Text style={styles.rowTitle} numberOfLines={1}>
+                      {str(row, 'title')}
+                    </Text>
+                    {thread.length > 0 ? (
+                      <Text style={styles.rowThread} numberOfLines={1}>
+                        {thread}
+                      </Text>
+                    ) : null}
+                  </View>
                   {sent.length > 0 ? <Text style={styles.rowSent}>{sent}</Text> : null}
                 </Pressable>
                 {/* Seen, at the row's end: the phone has no hover, so it always shows (Q706). */}
@@ -195,7 +205,9 @@ const useStyles = themedStyles((P) => ({
     borderRadius: 8,
   },
   seen: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center', borderRadius: 7, flexShrink: 0 },
-  rowTitle: { flex: 1, minWidth: 0, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.foreground },
+  rowText: { flex: 1, minWidth: 0 },
+  rowTitle: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.foreground },
+  rowThread: { fontSize: 12.5, lineHeight: 17, color: P.cardMuted },
   rowSent: { flexShrink: 0, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted, fontVariant: ['tabular-nums'] },
   more: { paddingLeft: 31, paddingRight: 8, paddingTop: 2, paddingBottom: 6, fontSize: PROSE_SIZE, color: P.muted },
   count: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0, paddingHorizontal: 4 },
