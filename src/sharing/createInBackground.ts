@@ -1,0 +1,58 @@
+/**
+ * Makes a share link after the Share link sheet has closed, and says how it went in the app's toast.
+ *
+ * CDXC:Sharing 2026-12-07 DECISION:
+ * User: "creating a link to share it takes like 20 seconds after i click the button wish we can make it faster. OR we can move it to the "optimistic updates" dropdown in the top of the sidebar and have the user get a toast when one with a button to copy the link". The phone matches the desktop (share_link_popover.rs): Create closes the sheet at once, "Creating share link" shows only while the link takes a moment, a ready link shows "Share link ready" with Copy link (nothing is copied on its own), and a failed one shows why with Retry. The phone has no sidebar list of pending actions, so the toast carries both. JavaScript only, so it ships over the air.
+ */
+
+import * as Clipboard from 'expo-clipboard';
+
+import { clearToast, showToast } from '../components/common/appToast';
+import type { MachineConnectionTarget } from '../machines/credentials';
+import { sharingRpc, type ShareItem, type SharingState } from './api';
+
+/** A link made in this time shows no "Creating share link" notice, so a quick one doesn't flash. */
+const QUIET_MS = 600;
+
+type CreateAnswer = { share?: ShareItem; status?: SharingState; state?: SharingState };
+
+export function createShareLinkInBackground(
+  machine: MachineConnectionTarget,
+  subject: string,
+  payload: Record<string, unknown>,
+): void {
+  void create(machine, subject, payload);
+}
+
+async function create(machine: MachineConnectionTarget, subject: string, payload: Record<string, unknown>) {
+  let waiting = 0;
+  const slow = setTimeout(() => {
+    waiting = showToast(subject, { title: 'Creating share link', lasting: true });
+  }, QUIET_MS);
+  const answer = await sharingRpc<CreateAnswer>(machine, payload);
+  clearTimeout(slow);
+  if (waiting !== 0) clearToast(waiting);
+  const url = answer.error === null ? answer.result.share?.url : undefined;
+  if (url === undefined || url.length === 0) {
+    const why = answer.error ?? 'Ghostex could not create the link.';
+    showToast(`${subject}. ${why}`, {
+      error: true,
+      title: 'Share link not created',
+      lasting: true,
+      action: { label: 'Retry', onPress: () => createShareLinkInBackground(machine, subject, payload) },
+    });
+    return;
+  }
+  const passcode = answer.result?.share?.passcode;
+  showToast(passcode ? `${subject}. Passcode ${passcode}.` : `${subject}.`, {
+    title: 'Share link ready',
+    lasting: true,
+    action: {
+      label: 'Copy link',
+      onPress: () => {
+        void Clipboard.setStringAsync(url);
+        showToast(subject, { title: 'Link copied' });
+      },
+    },
+  });
+}

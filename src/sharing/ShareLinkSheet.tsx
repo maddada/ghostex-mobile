@@ -3,7 +3,9 @@
  *
  * JS-only and OTA-safe: uses standard React Native controls, `SwitchRow`, `expo-clipboard`, and
  * React Native's built-in `Share` sheet. Matches the desktop Share link popover
- * (`apps/desktop/src/app/window/share_link_popover.rs`).
+ * (`apps/desktop/src/app/window/share_link_popover.rs`): opening it asks the computer to get its tunnel ready
+ * (`prepare`, ignored by an older gxserver), and Create closes it at once while the link is made
+ * (`createInBackground.ts`).
  */
 
 import * as Clipboard from 'expo-clipboard';
@@ -31,6 +33,7 @@ import {
   type ShareItem,
   type SharingState,
 } from './api';
+import { createShareLinkInBackground } from './createInBackground';
 
 export type ShareSheetTarget =
   | { kind: 'page'; pageId: string; title: string }
@@ -69,7 +72,7 @@ export function ShareLinkSheet({
     if (!machine) return;
     setLoading(true);
     setError(null);
-    const answer = await sharingRpc<SharingState>(machine, { op: 'read' });
+    const answer = await sharingRpc<SharingState>(machine, { op: 'read', prepare: true });
     setLoading(false);
     if (answer.error !== null) {
       setError(answer.error);
@@ -115,34 +118,15 @@ export function ShareLinkSheet({
     setState(answer.result);
   };
 
-  const createShare = async () => {
+  const createShare = () => {
     if (!machine || !target || busy) return;
-    setBusy(true);
-    setError(null);
     const payload =
       target.kind === 'page'
         ? { op: 'createPage', pageId: target.pageId, expiry, requirePasscode: passcodeOn }
         : { op: 'createPort', port: target.port, title: target.title, expiry, requirePasscode: passcodeOn };
-    const answer = await sharingRpc<{ share?: ShareItem; status?: SharingState; state?: SharingState }>(
-      machine,
-      payload,
-    );
-    setBusy(false);
-    if (answer.error !== null) {
-      setError(answer.error);
-      return;
-    }
-    const nextState = answer.result.status ?? answer.result.state;
-    if (nextState) {
-      setState(nextState);
-    } else {
-      void reload();
-    }
-    if (answer.result.share?.url) {
-      void Clipboard.setStringAsync(answer.result.share.url);
-      setCopied('link');
-      setTimeout(() => setCopied((prev) => (prev === 'link' ? null : prev)), 2000);
-    }
+    const subject = target.kind === 'page' || target.title.trim().length > 0 ? target.title : `Port ${target.port}`;
+    createShareLinkInBackground(machine, subject, payload);
+    onClose();
   };
 
   const stopShare = async (shareId: string) => {
@@ -394,16 +378,13 @@ export function ShareLinkSheet({
               <Pressable
                 accessibilityRole="button"
                 disabled={busy}
-                onPress={() => void createShare()}
+                onPress={createShare}
                 style={({ pressed }) => [
                   styles.primaryBtn,
                   { backgroundColor: primaryBg, opacity: busy || pressed ? 0.75 : 1 },
                 ]}
               >
-                {busy ? <ActivityIndicator size="small" color={primaryFg} /> : null}
-                <Text style={[styles.primaryBtnText, { color: primaryFg }]}>
-                  {busy ? 'Creating link…' : 'Create share link'}
-                </Text>
+                <Text style={[styles.primaryBtnText, { color: primaryFg }]}>Create share link</Text>
               </Pressable>
             </View>
           )}

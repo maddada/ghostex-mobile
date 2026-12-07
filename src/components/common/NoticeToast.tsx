@@ -3,10 +3,12 @@
  * notes, or a failure. Each new `notice` (a new `id`) shows anew. A
  * `lasting` notice (a file being fetched for Share…) stays until the next notice replaces it or `null` clears it.
  * With the system's Reduce Motion on (followed live) a notice appears and leaves at once, without a fade.
+ * A notice with an `action` (Copy link on a ready share link, Retry on a failed one) takes touches: its button and a
+ * close button, which `onDismiss` answers; every other notice lets touches through.
  */
 
 import { useMemo, useEffect, useEffectEvent, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Platform, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
 import { useReduceMotion } from './reduceMotion';
@@ -21,12 +23,23 @@ export type Notice = {
   durationMs?: number;
   /** An accessible alert, with an explicit iOS announcement where live regions do not apply. */
   announce?: boolean;
+  /** One button at the notice's end; the notice then also has a close button. */
+  action?: { label: string; onPress: () => void };
 };
 
 /** How long a notice stays before it fades out. */
 const NOTICE_SHOWN_MS = 3200;
 
-export default function NoticeToast({ notice, bottom }: { notice: Notice | null; bottom: number }) {
+export default function NoticeToast({
+  notice,
+  bottom,
+  onDismiss,
+}: {
+  notice: Notice | null;
+  bottom: number;
+  /** The close button of a notice with an `action`. */
+  onDismiss?: () => void;
+}) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const opacity = useRef(new Animated.Value(0)).current;
@@ -70,19 +83,42 @@ export default function NoticeToast({ notice, bottom }: { notice: Notice | null;
     return () => clearTimeout(timer);
   }, [notice, opacity]);
   if (shown === null) return null;
+  const action = shown.action;
   return (
     <Animated.View
-      pointerEvents="none"
+      pointerEvents={action === undefined ? 'none' : 'box-none'}
       style={[styles.toastRow, { bottom, opacity }]}
       accessible={shown.announce === true ? true : undefined}
       accessibilityRole={shown.announce === true ? 'alert' : undefined}
       accessibilityLiveRegion="polite"
     >
-      <View style={styles.toast}>
-        {shown.title !== undefined ? <Text style={styles.toastTitle}>{shown.title}</Text> : null}
-        <Text style={[styles.toastText, shown.error && styles.toastError]} numberOfLines={3}>
-          {shown.message}
-        </Text>
+      <View style={[styles.toast, action !== undefined && styles.toastWithAction]}>
+        <View style={styles.toastCopy}>
+          {shown.title !== undefined ? <Text style={styles.toastTitle}>{shown.title}</Text> : null}
+          <Text style={[styles.toastText, shown.error && styles.toastError]} numberOfLines={3}>
+            {shown.message}
+          </Text>
+        </View>
+        {action !== undefined ? (
+          <>
+            <Pressable
+              accessibilityRole="button"
+              onPress={action.onPress}
+              hitSlop={6}
+              style={({ pressed }) => [
+                styles.actionButton,
+                { backgroundColor: pressed ? appearance.neutralFillPressed : appearance.neutralFill },
+              ]}
+            >
+              <Text style={styles.actionText}>{action.label}</Text>
+            </Pressable>
+            {onDismiss !== undefined ? (
+              <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onDismiss} hitSlop={10}>
+                <Text style={styles.closeText}>✕</Text>
+              </Pressable>
+            ) : null}
+          </>
+        ) : null}
       </View>
     </Animated.View>
   );
@@ -100,6 +136,11 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
     gap: 2,
     backgroundColor: appearance.cardActive,
   },
+  toastWithAction: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  toastCopy: { flexShrink: 1, gap: 2 },
+  actionButton: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8 },
+  actionText: { color: appearance.foreground, fontSize: 13, fontWeight: '600' },
+  closeText: { color: appearance.muted, fontSize: 13, fontWeight: '600' },
   toastTitle: { color: appearance.foreground, fontSize: 13, fontWeight: '600' },
   toastText: { color: appearance.muted, fontSize: 13, lineHeight: 18 },
   toastError: { color: appearance.danger },

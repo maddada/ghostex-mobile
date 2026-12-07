@@ -18,9 +18,26 @@ let notice: Notice | null = null;
 let nextId = 1;
 const listeners = new Set<() => void>();
 
-export function showToast(message: string, { error = false, title }: { error?: boolean; title?: string } = {}): void {
-  if (message.length === 0) return;
-  notice = { id: nextId++, title, message, error, announce: true };
+export function showToast(
+  message: string,
+  {
+    error = false,
+    title,
+    action,
+    lasting,
+  }: { error?: boolean; title?: string; action?: Notice['action']; lasting?: boolean } = {},
+): number {
+  if (message.length === 0) return 0;
+  const id = nextId++;
+  notice = { id, title, message, error, announce: true, action, lasting };
+  for (const listener of listeners) listener();
+  return id;
+}
+
+/** Takes the notice `showToast` returned `id` for away, if it is still the one shown. */
+export function clearToast(id: number): void {
+  if (notice === null || notice.id !== id) return;
+  notice = null;
   for (const listener of listeners) listener();
 }
 
@@ -36,5 +53,5 @@ export function ToastHost() {
   const windowHeight = useWindowDimensions().height;
   const keyboardTop = useKeyboardTop();
   const bottom = keyboardTop !== null ? windowHeight - keyboardTop + 16 : insets.bottom + 96;
-  return <NoticeToast notice={shown} bottom={bottom} />;
+  return <NoticeToast notice={shown} bottom={bottom} onDismiss={() => shown !== null && clearToast(shown.id)} />;
 }
