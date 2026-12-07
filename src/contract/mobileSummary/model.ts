@@ -226,6 +226,13 @@ export type GhostexSidebarSpace = {
   /** Hidden with the desktop's Hide Space: off the Space row, its projects still its members. */
   hidden?: boolean;
   /**
+   * The logo uploaded in the desktop's Space editor, a PNG data URL drawn in the tile in place of the icon
+   * (gx-protocol `is_space_logo`); a phone that asked for icon refs gets `logoRef` instead, fetched like a
+   * project icon (inventory/projectIcons.ts).
+   */
+  logo?: string;
+  logoRef?: string;
+  /**
    * Set by `filterSummaryForWorkspace` (never on the wire) on a Space of another workspace the shown
    * one shows (`showSpacesFrom`): that workspace's name, for the hairline before it and its labels.
    */

@@ -31,6 +31,7 @@
 
 import { Fragment, useEffect, useRef, type ReactElement, type ReactNode } from 'react';
 import {
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -41,6 +42,7 @@ import {
 } from 'react-native';
 
 import { COMMAND_ICONS } from '../../assets/tablerIcons.generated';
+import { useDiscoveredIconUri } from '../../inventory/projectIcons';
 import { ACTIVE_SPACE_COLOR, ACTIVE_SPACE_ICON, ACTIVE_SPACE_ID } from '../../spaces/activeProjects';
 import { OTHER_SIDEBAR_SPACE_ICON, OTHER_SIDEBAR_SPACE_ID, OTHER_SIDEBAR_SPACE_LABEL } from '../../spaces/otherSpace';
 import { tileStatusLines, type TileStatusCounts } from '../../contract/grouping';
@@ -203,7 +205,10 @@ export default function SpaceTabs({
               {star ? (
                 <StarGlyph size={SPACE_ICON_SIZE} color={ACTIVE_SPACE_COLOR} filled />
               ) : (
-                <Icon size={SPACE_ICON_SIZE} color={spaceIconColor(item.color, ink)} />
+                <SpaceGlyph
+                  item={item}
+                  fallback={<Icon size={SPACE_ICON_SIZE} color={spaceIconColor(item.color, ink)} />}
+                />
               )}
             </View>
             {hasStatus ? (
@@ -271,6 +276,25 @@ function AutopilotTile({
  */
 export const SPACE_CHIP_HEIGHT = 34;
 const SPACE_ICON_SIZE = 20;
+/** The logo's side, a little larger than the desktop tile's 20pt logo (native_sidebar/space_drag.rs). */
+const SPACE_LOGO_SIZE = 22;
+
+/**
+ * A Space's uploaded logo in its own colours, or `fallback` (its icon) while it has none or the logo's ref is
+ * still being fetched.
+ *
+ * CDXC:Spaces 2026-12-07 SEE-ALSO: the DECISION at `is_space_logo` in packages/gx-protocol/src/side_state.rs.
+ */
+function SpaceGlyph({ item, fallback }: { item: SpaceRowItem; fallback: ReactElement }): ReactElement {
+  const uri = useDiscoveredIconUri({ discoveredIconDataUrl: item.logo ?? '', discoveredIconRef: item.logoRef ?? '' });
+  if (uri.length === 0) return fallback;
+  return <Image accessibilityIgnoresInvertColors source={{ uri }} style={logoStyles.logo} />;
+}
+
+const logoStyles = StyleSheet.create({
+  logo: { width: SPACE_LOGO_SIZE, height: SPACE_LOGO_SIZE, borderRadius: 4 },
+});
+
 /** The narrowest a tile gets before the row scrolls instead (the desktop's 28, grown with the tile). */
 const SPACE_TILE_MIN_WIDTH = 40;
 
