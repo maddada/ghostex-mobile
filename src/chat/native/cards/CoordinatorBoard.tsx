@@ -54,6 +54,7 @@ import {
 import { replyDraftScopeOf, type ReplyDraftScope } from './replyDrafts';
 import { remoteWorkerNotice } from './remoteWorker';
 import { AgentMark } from './agentMark';
+import { ChatButton } from './primitives';
 import { BoardRelayButtons } from './RelayedApprovalCard';
 import { openRelayedCardForThread } from './relayedApprovals';
 import { showAlert } from '../../../components/common/dialog/alert';
@@ -747,10 +748,11 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
   );
   if (board === null) return null;
   const topic = str(obj(board.topic), 'text');
-  // Saved on Return or when the field loses the keyboard; unchanged words send nothing.
+  // Saved when the field loses the keyboard (Return blurs it); unchanged words send nothing. One
+  // line: a line break reads as a space.
   const saveTopic = () => {
     if (topicDraft === null) return;
-    const words = topicDraft.trim();
+    const words = topicDraft.replace(/\s+/g, ' ').trim();
     setTopicDraft(null);
     if (words !== topic) chat.dispatch({ type: 'setWorkTopic', text: words } as unknown as UserAction);
   };
@@ -798,33 +800,49 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
       <Text style={styles.meta} numberOfLines={1}>
         {isTrue(board, 'empty') ? 'Nothing open' : str(board, 'meta')}
       </Text>
-      {/* The Topic: what the session is about, in one line; a tap rewrites it (desktop
-          `native_chat/work_topic.rs`). Only where the computer keeps one (the core's `topicEditable`). */}
+      {/* The Topic (desktop `native_chat/work_topic.rs`): "Add a topic" is a button; a tap turns it
+          into the "Topic" heading with a text area under it. A set Topic shows under its heading and
+          a tap rewrites it. Only where the computer keeps one (the core's `topicEditable`).
+          CDXC:Coordinators 2026-12-07 DECISION: User: "make the add a topic thingy a button left
+          aligned there when he clicks on it turns into a "Topic" heading and below it there's text
+          area to type the topic in". */}
       {isTrue(board, 'topicEditable') &&
-        (topicDraft !== null ? (
-          <TextInput
-            accessibilityLabel="Topic"
-            autoFocus
-            value={topicDraft}
-            onChangeText={setTopicDraft}
-            onSubmitEditing={saveTopic}
-            onBlur={saveTopic}
-            returnKeyType="done"
-            maxLength={200}
-            placeholder="What this session is about, in one line"
-            placeholderTextColor={P.cardMuted}
-            style={[styles.topic, styles.topicField]}
-          />
+        (topicDraft === null && topic.length === 0 ? (
+          <View style={styles.topicAdd}>
+            <ChatButton label="Add a topic" onPress={() => setTopicDraft('')} />
+          </View>
         ) : (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={topic ? `Topic: ${topic}. Tap to rewrite it` : 'Add a topic'}
-            onPress={() => setTopicDraft(topic)}
-          >
-            <Text style={[styles.topic, topic ? null : styles.topicEmpty]} numberOfLines={2}>
-              {topic || 'Add a topic'}
+          <View style={styles.topicBlock}>
+            <Text accessibilityRole="header" style={styles.topicHeading}>
+              Topic
             </Text>
-          </Pressable>
+            {topicDraft !== null ? (
+              <TextInput
+                accessibilityLabel="Topic"
+                autoFocus
+                multiline
+                submitBehavior="blurAndSubmit"
+                value={topicDraft}
+                onChangeText={setTopicDraft}
+                onBlur={saveTopic}
+                returnKeyType="done"
+                maxLength={200}
+                placeholder="What this session is about"
+                placeholderTextColor={P.cardMuted}
+                style={[styles.topic, styles.topicField]}
+              />
+            ) : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Topic: ${topic}. Tap to rewrite it`}
+                onPress={() => setTopicDraft(topic)}
+              >
+                <Text style={styles.topic} numberOfLines={2}>
+                  {topic}
+                </Text>
+              </Pressable>
+            )}
+          </View>
         ))}
       {/* The list reaches GROUP_BLINK_ROOM past the menu's padding on each side, and pads its
           content back by as much, so a jumped-to group's outline has room to draw unclipped while
@@ -1312,12 +1330,26 @@ const useStyles = themedStyles((P) => ({
     fontSize: PROSE_SIZE,
     paddingVertical: 4,
   },
-  topicEmpty: {
+  topicAdd: {
+    flexDirection: 'row',
+  },
+  topicBlock: {
+    gap: 4,
+  },
+  topicHeading: {
     color: P.cardMuted,
+    fontSize: PROSE_SIZE,
+    fontWeight: '300',
   },
   topicField: {
-    borderBottomWidth: 1,
-    borderBottomColor: P.cardMuted,
+    minHeight: 64,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: P.border,
+    backgroundColor: P.neutralFill,
+    textAlignVertical: 'top',
   },
   rows: {
     flexShrink: 1,
