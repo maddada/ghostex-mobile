@@ -92,7 +92,7 @@ import { loadReplyDrafts, pruneReplyDrafts, registerReplyDraftScope, type ReplyD
 import { FoldChevron } from '../transcript/foldChevron';
 import { BeingBuiltGroup, dockBeingBuilt } from './BeingBuilt';
 import { PingsHeader, dockPings, pingsOpen } from './InboxPings';
-import { StatusCount, StatusesSection, dockStatusCount, dockStatuses } from './InboxStatuses';
+import { StatusCount, StatusesSection, SuggestionFoot, dockStatusCount, dockStatuses } from './InboxStatuses';
 import { CatchUpButton, CatchUpSheet, CatchUpStrip, dockCatchUp, dockCatchUpButton, useCatchUpRun } from './InboxCatchUp';
 import { animateNextFold } from '../transcript/foldMotion';
 import { useTranscriptBottomStore } from '../transcript/bottomStore';
@@ -1469,8 +1469,12 @@ function DockRow({
   const answerButtons = answerButtonsFor();
   // An approval Autopilot has a line on takes its buttons on that line's row, at the row's bottom (`AutopilotLine`).
   const autopilotButtons = answerButtons !== null && hasAutopilotLine(row.autopilot);
+  // A coordinator's suggestion: Not now, Reply and Do it, or the Reply box (InboxStatuses.tsx).
+  const suggestion = opened ? obj(row.suggestion) : null;
   const answerLine =
-    answerButtons !== null && !autopilotButtons ? (
+    suggestion !== null ? (
+      <SuggestionFoot actions={suggestion} busy={busy} dispatch={dispatch} />
+    ) : answerButtons !== null && !autopilotButtons ? (
       <View style={opened ? styles.dockAnswersOpen : styles.dockAnswers}>{answerButtons}</View>
     ) : answerButtons === null && logos !== null ? (
       // No answers to stand beside: the logos alone, at the left of their line.
