@@ -1769,7 +1769,7 @@ export default function SessionsScreen({ navigation }: Props) {
               kind: 'item',
               key: 'remove-active-projects',
               label: 'Remove Active projects',
-              info: 'Turn it back on in Settings > Sidebar & Sessions > Spaces on the computer.',
+              info: 'Turn it back on in Settings > Sidebar on the computer.',
               onPress: () => {
                 setActiveProjectsMenuOpen(false);
                 void removeActiveProjects(machine).catch((error: unknown) =>
