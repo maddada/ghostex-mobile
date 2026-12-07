@@ -140,15 +140,42 @@ function rulesLine(coordinator: Coordinator): string {
   return changed === null ? 'Rules changed, not read yet' : `Rules changed ${changed}, not read yet`;
 }
 
-/** The overrides' first line, or what stands in for them. */
-function overridesLine(playbook: { overrides?: { text?: string }; oldCopies?: unknown[] } | null): string {
+type PlaybookSection = {
+  id: string;
+  heading: string;
+  text: string;
+  overridden?: boolean;
+  defaultChanged?: boolean;
+  orphaned?: boolean;
+};
+type PlaybookView = {
+  overrides?: { text?: string };
+  sections?: PlaybookSection[];
+  oldCopies?: unknown[];
+};
+
+/** Status line for one named `## ` playbook section override. */
+function sectionStatusLine(section: PlaybookSection): string {
+  if (section.orphaned) return 'Removed upstream · Clear text to remove';
+  if (section.overridden && section.defaultChanged) return 'Overridden · Default updated upstream';
+  if (section.overridden) return 'Overridden (all projects)';
+  return 'Shipped default';
+}
+
+/** The overrides summary, matching desktop `orchestrator_playbook.rs`. */
+function overridesLine(playbook: PlaybookView | null): string {
   if (playbook === null) return 'Reading…';
   if ((playbook.oldCopies ?? []).length > 0) return 'Old edited playbook in use';
+  const sections = playbook.sections ?? [];
+  const overridden = sections.filter((section) => section.overridden);
+  const updated = overridden.some((section) => section.defaultChanged) ? ' (update available)' : '';
   const first = (playbook.overrides?.text ?? '')
     .split('\n')
     .map((line) => line.trim())
     .find((line) => line.length > 0);
-  return first ?? 'No overrides';
+  if (overridden.length === 0) return first ?? 'No overrides';
+  const countText = overridden.length === 1 ? '1 section' : `${overridden.length} sections`;
+  return first ? `${countText} · ${first}` : `${countText} overridden${updated}`;
 }
 
 export default function CoordinatorsPage() {
@@ -302,9 +329,11 @@ function CoordinatorsBody({
         })),
   );
 
-  const [playbook, setPlaybook] = useState<{ overrides?: { text?: string }; oldCopies?: unknown[] } | null>(null);
+  const [playbook, setPlaybook] = useState<PlaybookView | null>(null);
   const [viewing, setViewing] = useState(false);
+  const [sectionsOpen, setSectionsOpen] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [editingSection, setEditingSection] = useState<PlaybookSection | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
   /** Coordinators told to re-read, each with the change it was told about (`project:session@since`). */
   const [told, setTold] = useState<string[]>([]);
@@ -333,10 +362,28 @@ function CoordinatorsBody({
   }, [view.coordinators]);
 
   const saveOverrides = async (text: string) => {
-    const answer = await call<typeof playbook>(machine, 'setCoordinatorPlaybook', { overrides: text });
+    const answer = await call<PlaybookView>(machine, 'setCoordinatorPlaybook', { overrides: text });
     if (answer.result !== null) {
       setPlaybook(answer.result);
       setEditing(false);
+      setEditError(null);
+      reread();
+    } else {
+      setEditError(answer.error);
+    }
+  };
+
+  const saveSectionOverride = async (sectionId: string, text: string) => {
+    const trimmed = text.trim();
+    const answer = await call<PlaybookView>(machine, 'setCoordinatorPlaybook', {
+      sectionOverride:
+        trimmed.length === 0
+          ? { section: sectionId, reset: true, scope: 'allProjects' }
+          : { section: sectionId, text: trimmed, scope: 'allProjects' },
+    });
+    if (answer.result !== null) {
+      setPlaybook(answer.result);
+      setEditingSection(null);
       setEditError(null);
       reread();
     } else {
@@ -456,10 +503,45 @@ function CoordinatorsBody({
         <SectionHeader title="Playbook" />
         <LinkRow
           title="View playbook"
-          description="How your coordinators work: Ghostex's playbook, then your overrides, which they follow over it."
+          description="How your coordinators work: Ghostex's playbook (with your section overrides), then any extra rules."
           onPress={() => setViewing(true)}
         />
-        <LinkRow title="Edit overrides" description={overridesLine(playbook)} onPress={() => setEditing(true)} />
+        {(playbook?.sections?.length ?? 0) > 0 ? (
+          <>
+            <LinkRow
+              title="Playbook sections"
+              description={(() => {
+                const list = playbook?.sections ?? [];
+                const count = list.filter((entry) => entry.overridden).length;
+                if (count === 0) return `${list.length} sections · Tap to override one in place`;
+                const word = count === 1 ? '1 overridden' : `${count} overridden`;
+                return `${word} of ${list.length} · Untouched sections keep updates`;
+              })()}
+              onPress={() => setSectionsOpen((open) => !open)}
+            />
+            {sectionsOpen
+              ? (playbook?.sections ?? []).map((section) => (
+                  <LinkRow
+                    key={section.id}
+                    title={`## ${section.heading}`}
+                    description={sectionStatusLine(section)}
+                    onPress={() => {
+                      setEditError(null);
+                      setEditingSection(section);
+                    }}
+                  />
+                ))
+              : null}
+          </>
+        ) : null}
+        <LinkRow
+          title={(playbook?.sections?.length ?? 0) > 0 ? 'Extra rules' : 'Edit overrides'}
+          description={overridesLine(playbook)}
+          onPress={() => {
+            setEditError(null);
+            setEditing(true);
+          }}
+        />
       </SettingsSection>
       <SettingsSection name="settings:coordinators:yours">
         <SectionHeader title="Your coordinators" />
@@ -511,9 +593,9 @@ function CoordinatorsBody({
       ) : null}
       <PromptDialog
         visible={editing}
-        title="Playbook overrides"
-        body="Your coordinators follow these over Ghostex's playbook. Leave it empty to remove them."
-        placeholder="Write your overrides"
+        title={(playbook?.sections?.length ?? 0) > 0 ? 'Extra playbook rules' : 'Playbook overrides'}
+        body="Appended after Ghostex's playbook for every coordinator. Leave empty to remove."
+        placeholder="Write extra rules"
         initialValue={playbook?.overrides?.text ?? ''}
         multiline
         error={editError}
@@ -524,6 +606,24 @@ function CoordinatorsBody({
           setEditError(null);
         }}
       />
+      {editingSection !== null ? (
+        <PromptDialog
+          key={editingSection.id}
+          visible
+          title={editingSection.heading}
+          body="Replaces only this section for all projects; other sections keep Ghostex's updates. Clear all text to restore Ghostex's default."
+          placeholder="Replacement text for this section"
+          initialValue={editingSection.text}
+          multiline
+          error={editError}
+          confirmLabel="Save"
+          onSubmit={(text) => void saveSectionOverride(editingSection.id, text)}
+          onCancel={() => {
+            setEditingSection(null);
+            setEditError(null);
+          }}
+        />
+      ) : null}
     </>
   );
 }

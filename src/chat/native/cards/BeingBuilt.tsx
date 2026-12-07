@@ -1,8 +1,9 @@
 /**
  * The Inbox's Being built group (gx-chat-core `extras::being_built`, the dock's `beingBuilt`): the
- * Live pages the user asked for that are not shown yet. Its header folds open in place like
- * Snoozed and Recent, and each page under it shows its title, the user's words, who is making it
- * and when it was asked, then Read message, and Restart and Drop on a stopped one. Read message
+ * Live pages the user asked for that are not shown yet, plus active work items (`kind: "work"`).
+ * Its header folds open in place like Snoozed and Recent, and each entry under it shows its title,
+ * its current line or user words, who is working on it and when it was started/asked, then Read
+ * message (for pages), and Restart and Drop on a stopped page. Read message
  * shows the user's whole message inside the same fold, drawn as the chat draws a sent message.
  * The phone only lays out what the core gives; an older core sends no `beingBuilt` and nothing
  * is drawn.
@@ -109,7 +110,7 @@ function Entry({ entry, send }: { entry: JsonRecord; send: (command: JsonRecord 
   return (
     <View style={styles.entry}>
       <View style={styles.entryTop}>
-        <Glyph name="file" size={13} color={P.cardMuted} />
+        <Glyph name={str(entry, 'kind') === 'work' ? 'tool' : 'file'} size={13} color={P.cardMuted} />
         <Text style={styles.entryTitle} numberOfLines={2}>
           {str(entry, 'title')}
         </Text>
