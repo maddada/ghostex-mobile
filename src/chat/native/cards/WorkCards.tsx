@@ -1457,6 +1457,10 @@ function DockRow({
             ) : isTrue(row, 'note') ? (
               // A to-do style status: the to-do's checkbox, gray as the Statuses marks are.
               <Glyph name="checkbox" size={14} color={P.cardMuted} />
+            ) : isTrue(row, 'reminder') && str(row, 'status') === 'needs' ? (
+              // Only a reminder of something already asked (gx-chat-core `work_cards::reminder_of`,
+              // where the user's decision is; desktop `row_mark`): a clock in the same pink.
+              <Glyph name="clock" size={14} color={STATUS_COLOR.needs} />
             ) : markStatus === 'page' ? (
               <Glyph name="file" size={14} color={STATUS_COLOR.needs} />
             ) : markStatus === 'form' ? (
