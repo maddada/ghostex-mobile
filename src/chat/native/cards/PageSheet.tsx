@@ -57,6 +57,7 @@ import { ImageViewerModal, type ImageViewerList } from './ImageViewer';
 import { CardMoreMenu, pageMenuRows } from './CardMoreMenu';
 import { useMachineShares, useShareLinksSupported } from '../../../sharing/api';
 import { ShareLinkSheet } from '../../../sharing/ShareLinkSheet';
+import { queuePageAnswers } from './pageAnswers';
 import { forgetUnsavedDraft, keepUnsavedDraft, sendUnsavedDraft } from './pageDrafts';
 import { PAGE_DICTATION_SCRIPT, usePageDictation } from './pageDictation';
 import { usePageArtBackdrop, type PageOrigin, type SheetSize } from './pageArtBackdrop';
@@ -448,6 +449,21 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
     });
   }, [keepPendingDraft, onClose, pageId]);
 
+  /**
+   * The page's Send or Archive: its answers go to the phone's queue (pageAnswers.ts) and the sheet
+   * closes now. The page counts as answered, so it has no draft left to keep.
+   */
+  const handOff = useCallback(
+    (path: string, body: string, pageTitle: string) => {
+      if (page === null || pageId === null || pageIdOfPath(path) !== pageId) return;
+      setPictures(null);
+      sendingRef.current = null;
+      queuePageAnswers(machineRef.current, page, pageId, body, title.length > 0 ? title : pageTitle);
+      onClose();
+    },
+    [onClose, page, pageId, title],
+  );
+
   /** Hide: closes the same way, then leaves the page as a pill (`hiddenPages.ts`). */
   const hide = useCallback(() => {
     if (onHide === undefined) return;
@@ -533,12 +549,13 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
       else if (message.type === 'draft') draftReplyRef.current?.({ draft: message.draft, editedAt: message.editedAt });
       else if (message.type === 'sending') sendingRef.current = message.body;
       else if (message.type === 'sendEnded') sendingRef.current = null;
+      else if (message.type === 'submit') handOff(message.path, message.body, message.title);
       else if (message.type === 'dictate') askDictation(message.action);
       else if (message.type === 'blurredArt') receiveBlurredArt(message);
       else if (message.type === 'theme') setPageTheme(message.switchable ? message.theme : null);
       else close();
     },
-    [askDictation, close, receiveBlurredArt],
+    [askDictation, close, handOff, receiveBlurredArt],
   );
 
   if (page === null) return null;
