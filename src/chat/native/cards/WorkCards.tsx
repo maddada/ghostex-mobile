@@ -21,6 +21,7 @@ import {
   Text,
   View,
   useWindowDimensions,
+  type ScrollViewInstance,
 } from 'react-native';
 
 import type { ChatDocument, WorkingCard as WorkingCardValue } from '../../rust/document';
@@ -52,7 +53,12 @@ import { AutopilotLine, hasAutopilotLine, type AutopilotLeave } from './Autopilo
 import { BoardRelayButtons } from './RelayedApprovalCard';
 import { openRelayedCardForThread } from './relayedApprovals';
 import { toneColor } from './CoordinatorBoard';
-import { QuestionFlashFrame } from '../transcript/OpenQuestions';
+import {
+  QuestionFlashFrame,
+  QuestionFlashProvider,
+  useQuestionFlash,
+  type QuestionFlash,
+} from '../transcript/OpenQuestions';
 import { useDropWaitingReply } from '../transcript/QuestionReply';
 import { CODE_SIZE, MONO_FONT, PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
 import {
@@ -246,7 +252,8 @@ function dockMoreLabel(hiddenRows: JsonRecord[]): string {
  * The dock directly on the chat box (gx-chat-core `work_cards::dock`, which holds the user's
  * decisions; desktop `render_work_dock`): one surface with a header bar, then compact rows, what
  * needs him first, then blocked work and what the newest turn finished. The header counts what
- * needs him, what is blocked and what is in progress, opens the Work sheet, and collapses the dock to
+ * needs him, what is blocked and what is in progress, opens the Work sheet (its blocked count opens
+ * the Inbox at the blocked rows instead, `openBlocked`), and collapses the dock to
  * itself; a collapsed dock opens by itself when something new needs him (the core's `hidden`). At
  * most `phoneLimit` rows show, then "N more" by what is hidden (`dockMoreLabel`), which opens the rest in place. A tap shows a
  * row's ask in a sheet (`DockRow` with `onClose`). It sits outside the transcript, so it carries the
@@ -367,6 +374,18 @@ export function WorkDock({
    * turns (`FoldChevron`), as the desktop's dock does (`native_chat/work_cards.rs` `dock_fold`).
    */
   const [all, setAll] = useState(false);
+  // The blocked chip's jump to the first of several blocked rows (`openBlocked`): the row it
+  // outlines, where each row sits in the list, and the row still to scroll to once it is laid out.
+  const outerFlash = useQuestionFlash();
+  const [blockedFlash, setBlockedFlash] = useState<QuestionFlash | null>(null);
+  const dockScroll = useRef<ScrollViewInstance>(null);
+  const rowTops = useRef(new Map<string, number>());
+  const scrollToRow = useRef<string | null>(null);
+  useEffect(() => {
+    if (blockedFlash === null) return;
+    const timer = setTimeout(() => setBlockedFlash(null), 2000);
+    return () => clearTimeout(timer);
+  }, [blockedFlash]);
   const [snoozedOpen, setSnoozedOpen] = useState(false);
   const [recentOpen, setRecentOpen] = useState(false);
   // The history list or one read-only answer of the Recent drawer (RecentAnswers.tsx).
@@ -518,6 +537,40 @@ export function WorkDock({
   const limit = typeof dock?.phoneLimit === 'number' ? dock.phoneLimit : 3;
   const hidden = Math.max(0, rows.length - limit);
   const shown = all && hidden > 0 ? rows : rows.slice(0, limit);
+  /**
+   * The header's blocked count: opens the Inbox, not the Work sheet. One blocked row opens as a
+   * tap on it does (its sheet, or its page, form or thread); with more, the list scrolls to the
+   * first and outlines it.
+   *
+   * CDXC:Coordinators 2026-12-07 DECISION: User, of the "1 blocked" chip: "when i click on blocked
+   * here open the inbox and then open what's blocked if ther'es just one ... don't open the full
+   * work items sidebar/columns view", and "Yes, same on the phone" (Q749). The desktop's is
+   * `native_chat/inbox_blocked.rs`. The needs you and in progress counts still open the Work sheet.
+   */
+  const openBlocked = () => {
+    if (collapsed) {
+      if (errorShown) setErrorPeek(true);
+      if (typing) setPeek(true);
+      if (hiddenInCore) dispatch({ type: 'showWorkDock' } as never);
+    }
+    const blocked = rows.filter((row) => str(row, 'status') === 'blocked' && !isTrue(row, 'settled'));
+    if (blocked.length === 1) {
+      const only = blocked[0];
+      if (dockRowOpensDirectly(only)) dispatch(only.open as never);
+      else setSheetKey(str(only, 'key'));
+      return;
+    }
+    if (blocked.length === 0) return;
+    const first = str(blocked[0], 'key');
+    if (rows.indexOf(blocked[0]) >= limit) setAll(true);
+    setBlockedFlash({ target: first, question: null, key: Date.now() });
+    const top = rowTops.current.get(first);
+    if (top !== undefined && !collapsed) {
+      dockScroll.current?.scrollTo({ y: top, animated: true });
+    } else {
+      scrollToRow.current = first;
+    }
+  };
   const sheetRow =
     sheetKey === null
       ? null
@@ -543,7 +596,11 @@ export function WorkDock({
               working={document.workingCard?.working === true}
               collapsible={collapsible}
               open={!collapsed}
-              onOpenGroup={(group) => dispatch({ type: 'showCoordinatorBoardGroup', group } as never)}
+              onOpenGroup={(group) =>
+                group === 'blocked'
+                  ? openBlocked()
+                  : dispatch({ type: 'showCoordinatorBoardGroup', group } as never)
+              }
               onMore={clearInbox !== null ? () => setHeadMenu(true) : undefined}
               moreOpen={headMenu}
               onOpenWork={
@@ -569,39 +626,52 @@ export function WorkDock({
                       ? DOCK_MAX_HEIGHT
                       : Math.max(DOCK_MIN_ROWS, Math.min(DOCK_MAX_HEIGHT, maxHeight - DOCK_HEAD_HEIGHT)),
                 }}
+                ref={dockScroll}
                 contentContainerStyle={styles.dockRows}
                 nestedScrollEnabled
               >
-                {shown.map((row) => {
-                  const rowKey = str(row, 'key');
-                  const dismissCmd = obj(row.dismiss);
-                  const rowSnooze = arr(row.snooze)
-                    .map(obj)
-                    .filter((choice): choice is JsonRecord => choice !== null);
-                  const rowContent = (
-                    <DockRow row={row} chat={chat} scope={scope} onShow={() => setSheetKey(rowKey)} />
-                  );
-                  // The swipe says what the row's menu says (gx-chat-core `dismissLabel`, Q4918):
-                  // Seen on a page, Not needed on a to-do, All seen on a group, Dismiss on a question.
-                  const rowDismissLabel = str(row, 'dismissLabel') || 'Dismiss';
-                  return (
-                    <View key={rowKey}>
-                      <QuestionFlashFrame target={rowKey} light={P.light}>
-                        <SwipeableInboxRow
-                          canDismiss={dismissCmd !== null}
-                          dismissLabel={rowDismissLabel}
-                          canSnooze={rowSnooze.length > 0}
-                          onDismiss={() => {
-                            if (dismissCmd !== null) dispatch(dismissCmd as never);
-                          }}
-                          onSnooze={() => setSwipeSnoozeRow(row)}
-                        >
-                          {rowContent}
-                        </SwipeableInboxRow>
-                      </QuestionFlashFrame>
-                    </View>
-                  );
-                })}
+                <QuestionFlashProvider value={blockedFlash ?? outerFlash}>
+                  {shown.map((row) => {
+                    const rowKey = str(row, 'key');
+                    const dismissCmd = obj(row.dismiss);
+                    const rowSnooze = arr(row.snooze)
+                      .map(obj)
+                      .filter((choice): choice is JsonRecord => choice !== null);
+                    const rowContent = (
+                      <DockRow row={row} chat={chat} scope={scope} onShow={() => setSheetKey(rowKey)} />
+                    );
+                    // The swipe says what the row's menu says (gx-chat-core `dismissLabel`, Q4918):
+                    // Seen on a page, Not needed on a to-do, All seen on a group, Dismiss on a question.
+                    const rowDismissLabel = str(row, 'dismissLabel') || 'Dismiss';
+                    return (
+                      <View
+                        key={rowKey}
+                        onLayout={(event) => {
+                          const top = event.nativeEvent.layout.y;
+                          rowTops.current.set(rowKey, top);
+                          if (scrollToRow.current === rowKey) {
+                            scrollToRow.current = null;
+                            dockScroll.current?.scrollTo({ y: top, animated: true });
+                          }
+                        }}
+                      >
+                        <QuestionFlashFrame target={rowKey} light={P.light}>
+                          <SwipeableInboxRow
+                            canDismiss={dismissCmd !== null}
+                            dismissLabel={rowDismissLabel}
+                            canSnooze={rowSnooze.length > 0}
+                            onDismiss={() => {
+                              if (dismissCmd !== null) dispatch(dismissCmd as never);
+                            }}
+                            onSnooze={() => setSwipeSnoozeRow(row)}
+                          >
+                            {rowContent}
+                          </SwipeableInboxRow>
+                        </QuestionFlashFrame>
+                      </View>
+                    );
+                  })}
+                </QuestionFlashProvider>
                 {/* Clear Inbox is in the header's ⋯ and its Undo is the chat's toast (Q4932, Q4931). */}
                 {hidden > 0 ? (
                   <View style={styles.dockFoot}>
@@ -1068,11 +1138,15 @@ function DockHeader({
         {counts.map(({ group, count }) => {
           const groupTitle = group.id === 'needs' ? ASKS_GROUP_NAME : group.id === 'blocked' ? 'Blocked' : 'In progress';
           const chipLabel = `${count} ${count === 1 ? group.one : group.many}`;
-          return board !== null ? (
+          // Blocked shows its rows in the Inbox itself (`openBlocked`); the others open the Work sheet.
+          const blockedChip = group.id === 'blocked';
+          return board !== null || blockedChip ? (
             <Pressable
               key={group.id}
               accessibilityRole="button"
-              accessibilityLabel={`Open ${groupTitle} in Work: ${chipLabel}`}
+              accessibilityLabel={
+                blockedChip ? `Show Blocked in ${INBOX_NAME}: ${chipLabel}` : `Open ${groupTitle} in Work: ${chipLabel}`
+              }
               hitSlop={{ top: 6, bottom: 6, left: 3, right: 3 }}
               onPress={(event) => {
                 event.stopPropagation?.();
@@ -1137,6 +1211,18 @@ function DockHeader({
 }
 
 /**
+ * Whether a tap on a dock row opens its target at once (a page, a form, a thread) instead of its
+ * sheet. Shared by the row (`DockRow`) and the header's blocked count (`openBlocked`), so both open
+ * the same thing; the desktop's is `dock_row_opens_directly` (native_chat/inbox_blocked.rs).
+ */
+function dockRowOpensDirectly(row: JsonRecord): boolean {
+  const kind = str(row, 'kind');
+  return (
+    obj(row.open) !== null && (isTrue(row, 'page') || kind === 'form' || kind === 'thread' || kind === 'threadWait')
+  );
+}
+
+/**
  * One dock row (desktop `dock_row`): its mark, its question (two lines at most), its age and the ⋯
  * that opens its menu, then its answers and Reply on one line; a tap shows it in its sheet
  * (`onShow`). In the sheet (`onClose`, desktop `dock_ask_modal`): the title whole, the work it
@@ -1186,7 +1272,7 @@ function DockRow({
   usePageCountRefresh(chat.dispatch, page ? [str(row, 'pageId')] : []);
   // A form's or thread-wait row opens its target at once, as a page's opens the page (gx-chat-core
   // `details_fields`, Q4477): no sheet with only another Open in it.
-  const direct = page || ((kind === 'form' || kind === 'thread' || isThreadWait) && obj(row.open) !== null);
+  const direct = dockRowOpensDirectly(row);
   const opened = onClose !== undefined && !direct;
   // A question with details shows Details on its closed row, its answers only in its sheet under
   // the details. A computer too old to send `details` keeps today's row.
