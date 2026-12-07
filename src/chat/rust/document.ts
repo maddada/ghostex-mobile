@@ -1236,6 +1236,14 @@ export type CompactBeforeSendOffer = {
   idleLabel?: string | null;
   title: string;
   detail: string;
+  /** What the countdown runs when it ends: the user's last pick (`compact` before any). Absent from older cores. */
+  choice?: 'compact' | 'send';
+  /** Whole seconds left while the countdown runs; absent once the user typed or pressed the card. */
+  countdownSeconds?: number | null;
+  /** The label the button for `choice` shows while counting, e.g. "Compacting in 7s". */
+  countdownLabel?: string | null;
+  /** The opening whose countdown ran out: run `choice` once per new value, as if its button was pressed. */
+  autoRun?: number | null;
 };
 
 /** The "Switch to Native" strip chip and `•••` menu offer (`extras/native_switch.rs`, `Q4768`–`Q4772`). */

@@ -12,9 +12,13 @@
  *
  * Eligibility and card state live in `packages/gx-chat-core/src/composer/compact_prompt.rs` so
  * desktop, web and phone share the exact rule. Port of desktop `native_chat/compact_prompt.rs`.
+ *
+ * CDXC:SessionChat 2026-12-07 SEE-ALSO: the card counts down 10 seconds and then runs the user's
+ * last pick, shown as "Compacting in 7s" or "Sending in 7s" on the button that will run; a touch
+ * anywhere on the card stops it (the rule and the user's words are in the core's compact_prompt.rs).
  */
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { BackHandler, Platform, Pressable, Text, View } from 'react-native';
 
 import type { UserAction } from '../../rust/actions';
@@ -46,6 +50,10 @@ export function CompactPromptCard({
   const styles = useStyles();
   const P = useTranscriptTheme();
   const open = offer !== null && offer !== undefined && offer.open === true;
+  const choice = offer?.choice === 'send' ? 'send' : 'compact';
+  const autoRun = open ? (offer?.autoRun ?? null) : null;
+  const countdownLabel = open ? (offer?.countdownLabel ?? null) : null;
+  const autoRan = useRef<number | null>(null);
 
   // Android hardware Back closes an open compact prompt instead of leaving the chat.
   useEffect(() => {
@@ -56,6 +64,19 @@ export function CompactPromptCard({
     });
     return () => subscription.remove();
   }, [composer, open]);
+
+  // The countdown ended with no pick: run the saved one once, as if its button was pressed.
+  useEffect(() => {
+    if (autoRun === null || autoRan.current === autoRun) return;
+    autoRan.current = autoRun;
+    composer.clearCompactPromptGuard();
+    if (!composer.hasDraftToSend()) {
+      composer.dismissCompactPrompt();
+      return;
+    }
+    if (choice === 'send') composer.submit('send', { bypassCompactPrompt: true });
+    else composer.submit('compact');
+  }, [autoRun, choice, composer]);
 
   if (!open || offer === null || offer === undefined) return null;
 
@@ -113,30 +134,41 @@ export function CompactPromptCard({
     </View>
   );
 
+  const labelFor = (mode: 'compact' | 'send', label: string) =>
+    countdownLabel !== null && countdownLabel.length > 0 && mode === choice ? countdownLabel : label;
+
+  // A touch anywhere on the card stops the countdown; the touch still reaches the card's buttons.
+  const holdCountdown = () => {
+    if (countdownLabel !== null) dispatch({ type: 'compactPromptHold' });
+    return false;
+  };
+
   return (
-    <ToneCard
-      tone="info"
-      icon="arrows-diagonal-minimize"
-      title={title}
-      detail={subtitle}
-      trailing={<ToneDismiss onPress={onClose} />}
-      body={[
-        <Text key="body" style={styles.bodyText}>
-          {detail}
-        </Text>,
-      ]}
-      footerStart={[dontAskControls]}
-      footerEnd={[
-        <ToneButton key="send-now" label="Send now" kind="secondary" onPress={onSendNow} />,
-        <ToneButton
-          key="compact-then-send"
-          label="Compact, then send"
-          icon="arrows-diagonal-minimize"
-          kind="primary"
-          onPress={onCompactThenSend}
-        />,
-      ]}
-    />
+    <View onStartShouldSetResponderCapture={holdCountdown}>
+      <ToneCard
+        tone="info"
+        icon="arrows-diagonal-minimize"
+        title={title}
+        detail={subtitle}
+        trailing={<ToneDismiss onPress={onClose} />}
+        body={[
+          <Text key="body" style={styles.bodyText}>
+            {detail}
+          </Text>,
+        ]}
+        footerStart={[dontAskControls]}
+        footerEnd={[
+          <ToneButton key="send-now" label={labelFor('send', 'Send now')} kind="secondary" onPress={onSendNow} />,
+          <ToneButton
+            key="compact-then-send"
+            label={labelFor('compact', 'Compact, then send')}
+            icon="arrows-diagonal-minimize"
+            kind="primary"
+            onPress={onCompactThenSend}
+          />,
+        ]}
+      />
+    </View>
   );
 }
 

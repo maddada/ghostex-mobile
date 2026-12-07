@@ -1315,6 +1315,27 @@ export class RustChatHost {
           )
           .catch(() => undefined);
         return;
+      // The compact card's pick, kept app-wide on this chat's computer for the card's countdown
+      // (CDXC:SessionChat 2026-12-07 in packages/gx-chat-core/src/composer/compact_prompt.rs). An
+      // older computer refuses the key, and the countdown then keeps Compact, then send.
+      case 'rememberCompactBeforeSendingChoice': {
+        const choice = fields.choice;
+        if (choice !== 'compact' && choice !== 'send') return;
+        void chatMachineLink(this.target.machine)
+          .rpc(
+            'dispatchRendererCommand',
+            {
+              action: 'updateSettingsPatch',
+              payload: {
+                patch: { compactBeforeSendingChoice: choice },
+                source: 'chat:compactBeforeSend',
+              },
+            },
+            15_000,
+          )
+          .catch(() => undefined);
+        return;
+      }
       default:
         this.view({ kind: 'hostAction', action, params });
     }
