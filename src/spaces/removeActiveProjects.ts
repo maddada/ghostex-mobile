@@ -1,7 +1,7 @@
 /**
  * Turns Active projects off (`sidebarActiveProjects`), as the desktop star's Remove Active projects does: in Sidebar
  * organization sync, so the star leaves the phone at once and every syncing computer, and on this computer itself,
- * which also covers a computer without the sync. Settings > Sidebar & Sessions > Spaces turns it back on, on the phone
+ * which also covers a computer without the sync. Settings > Sidebar turns it back on, on the phone
  * or a computer (./activeProjects.ts).
  */
 

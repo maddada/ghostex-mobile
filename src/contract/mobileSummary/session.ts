@@ -423,7 +423,7 @@ export type GhostexMobileSummary = {
    */
   newSessionAgentScope?: 'space' | 'everywhere';
   /**
-   * The computer's Settings > Sidebar & Sessions > Sidebar: `unified` draws the session list as the
+   * The computer's Settings > Sidebar > Sidebar: `unified` draws the session list as the
    * Unified sidebar (contract/unified/); absent means the Project sidebar, the default.
    */
   sidebarView?: 'project' | 'unified';

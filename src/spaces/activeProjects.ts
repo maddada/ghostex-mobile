@@ -7,7 +7,7 @@
  * attention) or still runs something in the background, or was used in the last 8 hours, and the project of the
  * session open now always stays; it leaves as soon as neither holds. The list is flat, in the Space row's order and
  * each Space's own project order, with every session of a project. The computer's `sidebarActiveProjects` switch
- * (Settings > Sidebar & Sessions > Spaces, on by default) shows or hides the star; a long press on it turns that
+ * (Settings > Sidebar, on by default) shows or hides the star; a long press on it turns that
  * switch off on the computer.
  */
 
