@@ -29,7 +29,13 @@ import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 
 import { AGENT_ICONS } from '../../assets/agentIcons.generated';
-import { isWorker, type CoordinatorBadge, type FoldedStatus, type RowNesting } from '../../contract/coordinatorTree';
+import {
+  isWorker,
+  showsWorkerWorkingDot,
+  type CoordinatorBadge,
+  type FoldedStatus,
+  type RowNesting,
+} from '../../contract/coordinatorTree';
 import type { MachineFoldInfo } from '../../contract/grouping';
 import {
   agentIconTint,
@@ -549,9 +555,11 @@ export default function SessionRow({
   const nowMs = useRowLabelClock(session);
   const flashOpacity = useCompletionFlash(session);
   const renameShake = useRenameShake(session);
-  // A worker's row draws no status dot: its coordinator's row shows what needs the user (coordinatorTree.ts
-  // `isWorker`, CDXC:Coordinators 2026-12-04 in gx-core view.rs `SessionRow::is_worker`).
+  // A worker's row draws no status dot but the yellow working one while its thread works: its coordinator's row shows
+  // what needs the user (coordinatorTree.ts `isWorker` and `showsWorkerWorkingDot`, CDXC:Coordinators 2026-12-07 in
+  // gx-core view.rs `SessionRow::is_worker`).
   const hidesStatus = isWorker(session);
+  const workerWorkingDot = showsWorkerWorkingDot(session);
   // The red approval dot wins over every other status (sessionStatus.ts `isAwaitingApproval`).
   const approval = !hidesStatus && isAwaitingApproval(session);
   // What a row with threads draws in place of its own dot (coordinatorTree.ts `teamStatus`).
@@ -563,12 +571,16 @@ export default function SessionRow({
     !approval;
   const quotaBadge =
     !hidesStatus && !question && foldedStatus === undefined && !approval ? quotaCountdownBadge(session, nowMs) : null;
-  const indicator = hidesStatus || question || foldedStatus !== undefined ? null : rowActivityIndicator(session);
+  const indicator = workerWorkingDot
+    ? 'working'
+    : hidesStatus || question || foldedStatus !== undefined
+      ? null
+      : rowActivityIndicator(session);
   // Settings › Experience's Sessions list (src/settings/experience.ts): without last-active times a row keeps only
   // its countdowns (Delayed Send, Close After Done); without agent icons the leading slot keeps only its marks.
   const showLastActive = useSettingsStore((state) => state.settings.sessionsShowLastActive);
   const showAgentIcon = useSettingsStore((state) => state.settings.sessionsShowAgentIcons);
-  const rowTime = foldedStatus !== undefined ? null : rowTimeLabel(session, capabilities, nowMs);
+  const rowTime = foldedStatus !== undefined || workerWorkingDot ? null : rowTimeLabel(session, capabilities, nowMs);
   const timeLabel = rowTime !== null && !showLastActive && timerTrailingLabel(session, nowMs) === null ? null : rowTime;
   /*
    * Desktop leading-slot order (icons.rs render_session_icon): an armed Delayed
