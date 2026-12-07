@@ -4,12 +4,15 @@
  * fingerprint.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useCallback, useEffect, useState } from 'react';
 
 import { LevelChoices, SkipNoticeSheet } from '../../components/permissions/LevelChoices';
 import { PermissionsCopy } from '../../copy/permissions';
-import { isDemoMachine } from '../../demo/identity';
-import { isMachineEnabled, machineDisplayLabel, machineName, useMachinesStore } from '../../machines/store';
+import { machineDisplayLabel, machineName } from '../../machines/store';
+import type { RootStackParamList } from '../../navigation/types';
+import { readAllowedFolders, type AllowedFoldersReading } from '../../settings/allowedFolders';
 import {
   readPermissionLevel,
   savePermissionLevel,
@@ -17,20 +20,15 @@ import {
   type PermissionLevel,
 } from '../../settings/permissionLevel';
 import { openAddComputer } from './openAddComputer';
+import { usePermissionsComputer } from './permissionsComputer';
 import { SettingsSection } from './SectionBoundary';
-import { Caption, NoticeCard, PickerRow, SectionHeader, SettingsScreenLayout } from './SettingsControls';
+import { Caption, LinkRow, NoticeCard, PickerRow, SectionHeader, SettingsScreenLayout } from './SettingsControls';
 
 export default function PermissionsPage() {
-  const all = useMachinesStore((state) => state.machines);
-  const selectedId = useMachinesStore((state) => state.selectedMachineId);
-  const machines = useMemo(() => all.filter((entry) => isMachineEnabled(entry) && !isDemoMachine(entry)), [all]);
-  const [pickedId, setPickedId] = useState<string | null>(null);
-  const machine =
-    machines.find((entry) => entry.id === pickedId) ??
-    machines.find((entry) => entry.id === selectedId) ??
-    machines[0] ??
-    null;
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const { machine, machines, pick: setPickedId } = usePermissionsComputer();
   const [reading, setReading] = useState<LevelReading | null>(null);
+  const [folders, setFolders] = useState<AllowedFoldersReading | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [noticeOpen, setNoticeOpen] = useState(false);
@@ -42,9 +40,22 @@ export default function PermissionsPage() {
 
   useEffect(() => {
     setReading(null);
+    setFolders(null);
     setError(null);
     void read();
   }, [read]);
+
+  // Read again on coming back from the Allowed folders page, so the row's count is the computer's.
+  useFocusEffect(
+    useCallback(() => {
+      if (machine === null) return;
+      let live = true;
+      void readAllowedFolders(machine).then((next) => live && setFolders(next));
+      return () => {
+        live = false;
+      };
+    }, [machine]),
+  );
 
   const save = useCallback(
     async (level: PermissionLevel) => {
@@ -126,6 +137,16 @@ export default function PermissionsPage() {
           />
           {values?.custom === true ? <Caption>{PermissionsCopy.customNote(computer)}</Caption> : null}
           <Caption>{PermissionsCopy.footer}</Caption>
+        </SettingsSection>
+      ) : null}
+      {/* Only while a hard limit it lifts still holds, on a computer that sends the list (settings/allowedFolders.ts). */}
+      {folders?.kind === 'values' && folders.applies ? (
+        <SettingsSection name="settings:permissions:allowed-folders">
+          <LinkRow
+            title={PermissionsCopy.allowedFolders.title}
+            description={PermissionsCopy.allowedFolders.row(folders.folders.length)}
+            onPress={() => navigation.navigate('SettingsPage', { page: 'allowedFolders' })}
+          />
         </SettingsSection>
       ) : null}
       <SkipNoticeSheet
