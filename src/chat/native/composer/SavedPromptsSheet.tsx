@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 
+import { reportSavedPromptUsed } from '../../../analytics/featureUsed';
 import { shellQuote } from '../../../commands/ghostexCli';
 import type { MachineConnectionTarget } from '../../../machines/credentials';
 import { execRemoteCommand } from '../../../remote/commands';
@@ -180,6 +181,7 @@ export function SavedPromptsSheet({
               <Pressable
                 onPress={() => {
                   onInsert(prompt.content);
+                  reportSavedPromptUsed(machine);
                   onClose();
                 }}
                 accessibilityRole="button"
