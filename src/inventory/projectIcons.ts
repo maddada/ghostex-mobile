@@ -92,6 +92,11 @@ export function summaryIconRefs(summary: GhostexMobileSummary): string[] {
     const ref = project.icon.discoveredIconRef;
     if (ref.length > 0 && !refs.includes(ref)) refs.push(ref);
   }
+  // The Spaces' uploaded logos travel by ref the same way (gxserver icon_refs.rs `swap_space_logos_for_refs`).
+  for (const space of Object.values(summary.sidebarSpaces.spaces)) {
+    const ref = space.logoRef ?? '';
+    if (ref.length > 0 && !refs.includes(ref)) refs.push(ref);
+  }
   return refs;
 }
 
