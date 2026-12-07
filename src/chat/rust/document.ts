@@ -1100,7 +1100,7 @@ export type FirstMessageCard = {
   showAllLabel: string;
   showLessLabel: string;
   placeholder: string;
-  /** "This model might give a degraded experience." while the model and effort it would start on are low-end; absent from an older core. */
+  /** "Low effort might give a degraded experience." while the effort it would start on is Low or below; absent from an older core. */
   degradedText?: string | null;
   /** The user confirmed that model and effort. */
   degradedConfirmed?: boolean;
@@ -1638,6 +1638,11 @@ export type ChatPill = {
   switch?: boolean;
   /** A switch pill's sheet rows, in the chat menus' row shape (`label`, `iconPath`, `command`, `separator`). */
   menu?: { [key: string]: unknown }[];
+  /**
+   * A pill the user can fold to its icon (the coordinator's Low effort warning): true while folded
+   * to a small "i", false while open with its X; absent on every other pill and from an older core.
+   */
+  collapsed?: boolean;
 };
 
 /** One status chip at the left of the pill strip (gx-chat-core `extras/chat_pills.rs` `view_chips`). */

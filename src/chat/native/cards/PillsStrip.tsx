@@ -41,7 +41,7 @@ import { Glyph as ComposerGlyph } from '../composer/icons';
 import { sessionLinksChatPill } from '../sessionLinks';
 import { SessionDetailsPill, sessionDetailsRingOf } from './SessionDetailsSheet';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
-import { LinksPill, PagePill, Pill, QuestionPill } from './ChatPills';
+import { LinksPill, PagePill, Pill, QUALITY_PILL, QualityPill, QuestionPill } from './ChatPills';
 import type { HiddenPage } from './hiddenPages';
 import { BoostPill, BoostSheet, registerBoostSheetOpener } from './Boosts';
 import { NativeSwitchPill } from './NativeSwitchPill';
@@ -289,10 +289,14 @@ export function PillsStrip({
   }, [shown, reduceMotion, open]);
   const linksPill = links ? sessionLinksChatPill(links.links, P.cardMuted, P.light, links.showSuggested ?? true) : null;
   const card = document.workingCard;
-  const pills = (card?.pills ?? [])
+  const cardPills = (card?.pills ?? [])
     .filter((id) => !omitPills.includes(id))
     .map((id) => (document.chatPills ?? []).find((pill) => pill.id === id))
     .filter((pill) => pill !== undefined);
+  // A coordinator's Low effort warning sits right after History (`QualityPill`); from a core
+  // without its fold (no `collapsed`) it stays the plain pill it was.
+  const quality = cardPills.find((pill) => pill.id === QUALITY_PILL && pill.collapsed !== undefined) ?? null;
+  const pills = cardPills.filter((pill) => pill !== quality);
   const pressPill = (pill: ChatPill) =>
     // Autopilot's pill opens its sheet like any other (its rows are the pill's `menu`, gx-chat-core
     // `extras/autopilot.rs`); a tap never toggles it.
@@ -395,6 +399,14 @@ export function PillsStrip({
               <SentHistoryPill
                 open={document.sentHistory.open}
                 onPress={() => chat.dispatch({ type: 'sentHistory' })}
+              />
+            ) : null}
+            {shown && quality !== null ? (
+              <QualityPill
+                pill={quality}
+                open={quality.id === menu}
+                onPress={() => onMenuChange(quality.id)}
+                onCollapse={(collapsed) => chat.dispatch({ type: 'setCoordinatorQualityCollapsed', collapsed })}
               />
             ) : null}
             {armed.map((action) => (

@@ -76,10 +76,7 @@ export function coordinatorAgentWarnings(json: unknown): Record<string, string> 
     const models = records(agent.models);
     const startValue = text(agent.defaultModel);
     const start = models.find((model) => text(model.value) === startValue);
-    const warning = coordinatorQualityWarning(
-      { value: startValue, label: start === undefined ? '' : text(start.label) },
-      start === undefined ? undefined : text(start.defaultEffort),
-    );
+    const warning = coordinatorQualityWarning(start === undefined ? undefined : text(start.defaultEffort));
     if (warning !== null) warnings[agentId] = warning;
   }
   return warnings;

@@ -66,8 +66,8 @@ export type ActionFields = {
   dismissNextMessage: {};
   /** Selected words become one of the user's Boosts, named by their first words. */
   saveAsBoost: { text: string };
-  /** "Hide for this chat" on a coordinator's model warning pill (gx-chat-core `extras/coordinator_quality.rs`). */
-  dismissCoordinatorQuality: {};
+  /** A coordinator's Low effort warning: its X folds it to an "i" icon (`collapsed: true`), a tap on the icon opens it again (gx-chat-core `extras/coordinator_quality.rs`). Phone: `cards/ChatPills.tsx` `QualityPill`. */
+  setCoordinatorQualityCollapsed: { collapsed: boolean };
   /** The owner's Send, Edit or Decline on a guest's message (gx-chat-core `extras/collab.rs`). Desktop: `collab.rs`. */
   resolveCollabMessage: { heldId: string; action: 'send' | 'edit' | 'decline' };
   /** A coordinator tip's example put in the chat box at the caret; nothing is sent. */

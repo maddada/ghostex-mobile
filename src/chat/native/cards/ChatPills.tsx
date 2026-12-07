@@ -448,9 +448,68 @@ function QuestionsSection({
 /** A starred page's star (desktop `page_card.rs` `STAR_YELLOW`). */
 const STAR_YELLOW = '#f3cd5f';
 
-/** The coordinator model warning's pill (gx-chat-core `extras/coordinator_quality.rs`), drawn in amber. */
-const QUALITY_PILL = 'coordinatorQuality';
+/** The coordinator's Low effort warning pill (gx-chat-core `extras/coordinator_quality.rs`), drawn in amber. */
+export const QUALITY_PILL = 'coordinatorQuality';
 const QUALITY_COLOR = '#f5a524';
+
+/**
+ * The coordinator's Low effort warning, right after the History pill (`PillsStrip.tsx`): open, the
+ * amber pill with its words and an X (a tap on its words opens its sheet with the advice); folded
+ * (`collapsed`), a small amber "i" pill whose tap opens it again. The fold is kept per chat by the
+ * core.
+ *
+ * CDXC:Coordinators 2026-12-07 SEE-ALSO: gx-chat-core `extras/coordinator_quality.rs` (the user's words: "It needs an X. Clicking X collapses it into a small warning 'i' icon ... placed right after the History pill"), desktop `chat_pills.rs` `coordinator_quality_pill`.
+ */
+export function QualityPill({
+  pill,
+  open,
+  onPress,
+  onCollapse,
+}: {
+  pill: ChatPill;
+  open: boolean;
+  onPress: () => void;
+  onCollapse: (collapsed: boolean) => void;
+}) {
+  const styles = useStyles();
+  if (pill.collapsed === true) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Show warning. ${pill.ariaLabel}`}
+        onPress={() => onCollapse(false)}
+        hitSlop={4}
+        style={({ pressed }) => [styles.pill, styles.iconPill, styles.warningPill, pressed && styles.pillPressed]}
+      >
+        <Glyph name="info-circle" size={16} color={QUALITY_COLOR} />
+      </Pressable>
+    );
+  }
+  return (
+    <View style={[styles.pill, styles.qualityPill, styles.warningPill, open && styles.pillPressed]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={pill.ariaLabel}
+        accessibilityState={{ expanded: open }}
+        onPress={onPress}
+        hitSlop={4}
+        style={styles.qualityBody}
+      >
+        <Glyph name="alert-triangle" size={14} color={QUALITY_COLOR} />
+        <Text style={[styles.label, { color: QUALITY_COLOR }]}>{pill.label}</Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Fold the warning"
+        onPress={() => onCollapse(true)}
+        hitSlop={8}
+        style={({ pressed }) => [styles.qualityX, pressed && styles.pillPressed]}
+      >
+        <Glyph name="x" size={12} color={QUALITY_COLOR} />
+      </Pressable>
+    </View>
+  );
+}
 
 /** The glyph of a panel pill (desktop `chat_pills.rs` `pill_icon`). */
 function pillGlyph(id: string) {
@@ -862,7 +921,9 @@ export function PillMenuSheet({
         </View>
       ) : open === QUALITY_PILL ? (
         <View>
-          <Text style={styles.qualityAdvice}>{shown?.label}. {shown?.meta}</Text>
+          <Text style={styles.qualityAdvice}>
+            {shown?.label} {shown?.meta}
+          </Text>
           {(shown?.menu ?? []).map((row, index) => (
             <MenuRowView
               key={`${index}:${typeof row.label === 'string' ? row.label : 'row'}`}
@@ -942,6 +1003,22 @@ const useStyles = themedStyles((P) => ({
   },
   warningPill: {
     borderColor: 'rgba(245, 165, 36, 0.45)',
+  },
+  // The open Low effort warning: its words, then its X in a round spot of its own at the end.
+  qualityPill: {
+    paddingRight: 3,
+  },
+  qualityBody: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  qualityX: {
+    width: 19,
+    height: 19,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   approvalPill: {
     borderColor: 'rgba(239, 68, 68, 0.45)',
