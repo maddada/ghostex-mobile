@@ -15,24 +15,17 @@ import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 export function SecretSendWarning({
   model,
   cardOpen,
-  keptOnDevice,
 }: {
   model: ComposerModelState | null;
   cardOpen: boolean;
-  keptOnDevice: boolean;
 }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
   const held = model?.secretHeld ?? null;
+  // A draft that looks like it holds a key stays on this device (`draftKeptOnDevice`) without a note saying so
+  // (user, 7 Dec: "just hold the draft without saying this please"; CDXC:Secrets 2026-12-07 in desktop box_notes.rs).
   if (model === null || held === null || held.draftId !== model.draftId || held.revision !== model.revision) {
-    // While the chat box holds a key or a piece of one, its draft stays on this device (`draftKeptOnDevice`).
-    if (!keptOnDevice) return null;
-    return (
-      <View style={styles.row} accessibilityRole="text">
-        <Glyph name="lock" size={12} color={P.muted} />
-        <Text style={styles.note}>This draft stays on this device because it looks like it holds a key or token.</Text>
-      </View>
-    );
+    return null;
   }
   const words = cardOpen
     ? 'This looks like a key or token. Paste it into the private card above to keep it out of the chat, or send again to post it here.'
@@ -51,12 +44,6 @@ const useStyles = themedStyles((P) => ({
     alignItems: 'flex-start',
     gap: 6,
     paddingTop: 4,
-  },
-  note: {
-    flex: 1,
-    color: P.muted,
-    fontSize: CARD_TEXT_SIZE - 2,
-    lineHeight: 16,
   },
   text: {
     flex: 1,

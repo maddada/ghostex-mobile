@@ -1554,7 +1554,6 @@ export function NativeComposer({
                     <SecretSendWarning
                       model={model}
                       cardOpen={secretRequestOpen(document)}
-                      keptOnDevice={document?.draftKeptOnDevice === true}
                     />
                   ) : null}
                   {!collapsed && document !== null ? <BoxNotes document={document} /> : null}
