@@ -84,7 +84,7 @@ import { STACK_GAP } from './NativeChatCards';
 import { RecentAllRow, RecentRow, RecentSheet, pressRecentRow, type RecentView } from './RecentAnswers';
 import { loadReplyDrafts, pruneReplyDrafts, registerReplyDraftScope, type ReplyDraftScope } from './replyDrafts';
 import { FoldChevron } from '../transcript/foldChevron';
-import { BeingBuiltRow, BeingBuiltSheet, dockBeingBuilt } from './BeingBuilt';
+import { BeingBuiltGroup, dockBeingBuilt } from './BeingBuilt';
 import { StatusCount, StatusesSection, dockStatusCount, dockStatuses } from './InboxStatuses';
 import { CatchUpButton, CatchUpSheet, CatchUpStrip, dockCatchUp, dockCatchUpButton, useCatchUpRun } from './InboxCatchUp';
 import { animateNextFold } from '../transcript/foldMotion';
@@ -625,7 +625,7 @@ export function WorkDock({
                   // A to-do style status opens in the dock's sheet, as a to-do does.
                   <StatusesSection value={statuses} dispatch={dispatch} onShow={setSheetKey} />
                 ) : null}
-                {beingBuilt !== null ? <BeingBuiltRow value={beingBuilt} dispatch={dispatch} /> : null}
+                {beingBuilt !== null ? <BeingBuiltGroup value={beingBuilt} dispatch={dispatch} /> : null}
                 {snoozed.length > 0 ? (
                   <Pressable
                     accessibilityRole="button"
@@ -720,7 +720,6 @@ export function WorkDock({
             </ScrollView>
           ) : null}
         </Sheet>
-        <BeingBuiltSheet value={beingBuilt} dispatch={dispatch} />
         <CatchUpSheet value={catchUp} dispatch={dispatch} />
         <RecentSheet view={recentView} recent={recent} chat={chat} show={setRecentView} />
         <Sheet
