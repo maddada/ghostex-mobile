@@ -295,6 +295,14 @@ export function parseProjectCollections(value: unknown): GhostexProjectCollectio
   return collections;
 }
 
+/** A Space's logo or its ref (gxserver `to_mobile_sidebar_spaces`); an older gxserver sends neither. */
+function spaceLogo(entry: JsonObject): { logo?: string; logoRef?: string } {
+  const logo = trimmedValue(entry, 'logo');
+  if (logo.startsWith('data:image/png;base64,')) return { logo };
+  const logoRef = trimmedValue(entry, 'logoRef');
+  return /^[0-9a-f]{16}$/.test(logoRef) ? { logoRef } : {};
+}
+
 /**
  * Parse the `sidebarSpaces` wire key ({order, spaces}) emitted by
  * `to_mobile_sidebar_spaces` in server/src/ghostex_cli/sessions.rs. The server
@@ -330,6 +338,7 @@ export function parseSidebarSpaces(value: unknown): GhostexSidebarSpaces {
       memberProjectIds: stringArray(entry, 'memberProjectIds'),
       workspaceId: trimmedValue(entry, 'workspaceId') || undefined,
       ...(entry.hidden === true ? { hidden: true } : {}),
+      ...spaceLogo(entry),
     };
   }
   const order: string[] = [];

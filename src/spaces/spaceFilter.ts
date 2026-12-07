@@ -20,6 +20,9 @@ export type SpaceRowItem = {
   /** COMMAND_ICONS glyph name. */
   icon: string;
   color: string;
+  /** The Space's uploaded logo, or its ref (GhostexSidebarSpace), drawn in place of the icon. */
+  logo?: string;
+  logoRef?: string;
   /** Another workspace's Space this workspace shows (`showSpacesFrom`): that workspace's name. */
   joinedWorkspaceName?: string;
 };
@@ -183,6 +186,8 @@ export function spaceRowItems(spaces: GhostexSidebarSpaces): SpaceRowItem[] {
     name: space.name,
     icon: space.icon,
     color: space.color,
+    ...(space.logo === undefined ? {} : { logo: space.logo }),
+    ...(space.logoRef === undefined ? {} : { logoRef: space.logoRef }),
     ...(space.joinedWorkspaceName === undefined ? {} : { joinedWorkspaceName: space.joinedWorkspaceName }),
   }));
 }
