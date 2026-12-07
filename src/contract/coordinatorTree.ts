@@ -261,17 +261,31 @@ export function staysUnderCoordinator(session: {
 }
 
 /**
- * A coordinator's worker (its thread, at any depth): its row draws no status dot, and the computer tabs, Spaces and
- * headers count it only while it waits on something only the user can fix (`needsUserOnly`), which its coordinator's
- * row draws as the red dot instead (gx-core `SessionRow::is_worker`).
+ * A coordinator's worker (its thread, at any depth): its row draws only the yellow working dot (`showsWorkerWorkingDot`),
+ * and the computer tabs, Spaces and headers count it only while it waits on something only the user can fix
+ * (`needsUserOnly`), which its coordinator's row draws as the red dot instead (gx-core `SessionRow::is_worker`).
  *
- * CDXC:Coordinators 2026-12-04 SEE-ALSO: the user's decision on gx-core `SessionRow::is_worker` in
- * packages/gx-core/src/sidebar_view/view.rs ("the status dots of the worker threads don't matter and shouldn't be ever
- * surfaced to the user in the sidebar"; worker rows draw no dot, the coordinator turns red while a worker waits on the
- * user alone, tabs and Spaces stop counting workers, and the phone does the same).
+ * CDXC:Coordinators 2026-12-07 SEE-ALSO: the user's decision on gx-core `SessionRow::is_worker` in
+ * packages/gx-core/src/sidebar_view/view.rs ("pls show yellow (working) dot for the workers that are running here in
+ * the sidebar", and of the phone, Q751 "Yes, same on the phone"): a worker row draws the yellow working dot while its
+ * thread works and no other dot, the coordinator turns red while a worker waits on the user alone, and tabs, Spaces and
+ * headers don't count workers. It replaces the 2026-12-04 rule that worker rows draw no dot.
  */
 export function isWorker(session: Parameters<typeof staysUnderCoordinator>[0]): boolean {
   return staysUnderCoordinator(session);
+}
+
+/**
+ * Whether a worker's row draws the yellow working dot: while its thread works, as its coordinator's crew badge counts
+ * it (gx-core `SessionRow::shows_worker_working_dot`).
+ */
+export function showsWorkerWorkingDot(
+  session: Parameters<typeof staysUnderCoordinator>[0] & {
+    coordinatorThreadState?: string | null;
+    activity?: string | null;
+  },
+): boolean {
+  return isWorker(session) && (session.coordinatorThreadState === 'working' || session.activity === 'working');
 }
 
 /**
