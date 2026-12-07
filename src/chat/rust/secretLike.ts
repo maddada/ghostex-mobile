@@ -1,13 +1,18 @@
 /**
  * Whether chat box text looks like it holds a key or token, so Send asks once more before it goes into the chat.
  * Passwords are not recognised: they look like ordinary words. A line-for-line copy of the chat core's rule
- * (`packages/gx-chat-core/src/composer/secret_like.rs`, where the CDXC:Secrets 2026-11-19 DECISION is); change both
- * together. Both are checked against `packages/gx-chat-core/tests/fixtures/secret_like.json`
+ * (`packages/gx-chat-core/src/composer/secret_like.rs`, where the CDXC:Secrets 2026-11-19 and 2026-12-07 DECISIONs
+ * live); change both together. Both are checked against `packages/gx-chat-core/tests/fixtures/secret_like.json`
  * (`packages/gx-chat-core/tests/secret_like_phone_copy.test.ts` runs this copy).
  *
  * CDXC:Secrets 2026-11-19 WHY:
  * Send decides at once, before the field empties (`ComposerModel.submit`), and the phone reaches the core only through
  * its hidden page, a moment later; asking it there would let a key pasted and sent at once slip past the warning.
+ *
+ * CDXC:Secrets 2026-12-07 DECISION:
+ * User: "also in this case it wasn't a secret it was a link so we should detect if it's a link and not hold it".
+ * URLs (including their query parameters, paths and fragments) are skipped whole before splitting on `:` and `=`, so a
+ * link never holds Send; keys pasted on their own (outside a link) are still caught.
  */
 
 /**
@@ -54,19 +59,125 @@ export function looksLikeSecret(text: string): boolean {
 
 /**
  * A known prefix's key or an AWS key id at the start of `token` or of one of its pieces split at `/`, `?`, `&` and `@`,
- * where a key sits in a link or path (`https://host/hook/<key>`, `?<key>&x=1`, `https://<key>@host`). The core's
- * `url_pieces` has the CDXC:Secrets 2026-11-20 WHY.
+ * where a key sits inside a local path (`~/notes/<key>`) or after `@`. URLs are already skipped by `tokens`
+ * (CDXC:Secrets 2026-12-07).
  */
 function knownKey(token: string): boolean {
   return token.split(/[/?&@]/).some((piece) => knownPrefix(piece) || awsKeyId(piece));
 }
 
+const SEP = /[\s\u0085\ufeff"'`=:,;()[\]{}<>]/;
+const URL_STOP = /[\s\u0085\ufeff"'`<>{}]/;
+
 /**
- * The words of `text`, split at whitespace (U+FEFF and U+0085 included, as the core's copy splits), quotes, brackets
- * and the `=`/`:` of `KEY=value`.
+ * The words of `text` outside URLs, split at whitespace (U+FEFF and U+0085 included, as the core's copy splits),
+ * quotes, brackets and the `=`/`:` of `KEY=value`. URLs are skipped whole before splitting on `:` and `=`, so a link
+ * and its query parameters (`?sk=…`, `?token=…`) never count as a key (CDXC:Secrets 2026-12-07).
  */
 function tokens(text: string): string[] {
-  return text.split(/[\s\u0085﻿"'`=:,;()[\]{}<>]+/).filter((token) => token.length > 0);
+  const out: string[] = [];
+  let i = 0;
+  while (i < text.length) {
+    if (SEP.test(text[i])) {
+      i += 1;
+      continue;
+    }
+    const urlLen = urlPrefixLen(text, i);
+    if (urlLen > 0) {
+      i += urlLen;
+      continue;
+    }
+    let end = i;
+    while (end < text.length && !SEP.test(text[end])) end += 1;
+    out.push(text.slice(i, end));
+    i = end;
+  }
+  return out;
+}
+
+/** If `text` at `start` begins with a URL, its length; otherwise 0. */
+function urlPrefixLen(text: string, start: number): number {
+  const end = urlEnd(text, start);
+  return end > start && isUrl(text.slice(start, end)) ? end - start : 0;
+}
+
+/**
+ * End offset of the URL-shaped run starting at `start`: stops at whitespace, quotes, `<`/`>`, `{`/`}`, and an
+ * unmatched `)` or `]` (so `[label](https://…)` and `[https://…]` end before their closing bracket while balanced
+ * parens or an IPv6 `[::1]` stay inside the URL).
+ */
+function urlEnd(text: string, start: number): number {
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  for (let i = start; i < text.length; i += 1) {
+    const c = text[i];
+    if (URL_STOP.test(c)) return i;
+    if (c === '(') {
+      parenDepth += 1;
+    } else if (c === ')') {
+      if (parenDepth === 0) return i;
+      parenDepth -= 1;
+    } else if (c === '[') {
+      bracketDepth += 1;
+    } else if (c === ']') {
+      if (bracketDepth === 0) return i;
+      bracketDepth -= 1;
+    }
+  }
+  return text.length;
+}
+
+/**
+ * Whether `candidate` is a URL: a `scheme://…` link, a `www.<domain>` link, or a bare lowercase
+ * `domain[:port]/…`, `domain[:port]?…`, `localhost[:port]/…` or `localhost[:port]?…` link.
+ */
+function isUrl(candidate: string): boolean {
+  const sep = candidate.indexOf('://');
+  if (sep > 0) {
+    const scheme = candidate.slice(0, sep);
+    const after = candidate.slice(sep + 3);
+    if (isUrlScheme(scheme) && after.length > 0) return true;
+  }
+  return isBareUrl(candidate);
+}
+
+/**
+ * An RFC 3986 scheme (`https`, `http`, `ws`, `vscode-insiders`, …): 2 to 20 ASCII characters starting with a letter,
+ * holding only letters, digits, `+`, `-` and `.`.
+ */
+function isUrlScheme(scheme: string): boolean {
+  return scheme.length >= 2 && scheme.length <= 20 && /^[A-Za-z][A-Za-z0-9+.-]*$/.test(scheme);
+}
+
+/**
+ * A scheme-less link: `www.<domain>` (even bare, or with `/`, `?`, `#`, `:port`), or a lowercase `<domain>` /
+ * `localhost` followed by an optional `:port` and `/` or `?`.
+ */
+function isBareUrl(candidate: string): boolean {
+  const match = /[/?#:]/.exec(candidate);
+  const hostEnd = match === null ? candidate.length : match.index;
+  const host = candidate.slice(0, hostEnd);
+  let tail = candidate.slice(hostEnd);
+  const www = host.length >= 4 && host.slice(0, 4).toLowerCase() === 'www.';
+  const validHost = www ? isDomain(host.toLowerCase()) : host === 'localhost' || isDomain(host);
+  if (!validHost) return false;
+  if (tail.startsWith(':')) {
+    const port = /^:([0-9]{1,5})(?![0-9])/.exec(tail);
+    if (port === null) return false;
+    tail = tail.slice(port[0].length);
+  }
+  return tail.startsWith('/') || tail.startsWith('?') || (www && (tail.length === 0 || tail.startsWith('#')));
+}
+
+/** A lowercase dotted domain name whose TLD is 2 to 24 ASCII letters (`claude.ai`, `www.example.com`). */
+function isDomain(host: string): boolean {
+  const labels = host.split('.');
+  if (labels.length < 2) return false;
+  for (const label of labels) {
+    if (label.length === 0 || !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label)) return false;
+  }
+  const tld = labels[labels.length - 1];
+  return tld.length >= 2 && tld.length <= 24 && /^[a-z]+$/.test(tld);
 }
 
 function knownPrefix(token: string): boolean {
