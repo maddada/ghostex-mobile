@@ -11,8 +11,7 @@
  * packages/gx-chat-core/src/extras/inbox_statuses.rs; the desktop draws the same section
  * (apps/desktop/src/app/native_chat/inbox_statuses.rs).
  */
-import { useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import { CountBadge } from '../../../components/common/CountBadge';
 import type { ChatDocument } from '../../rust/document';
@@ -22,7 +21,9 @@ import { PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../tra
 import { Glyph } from './icons';
 import { VISUAL as WORKING_VISUAL } from './WorkingStrip';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
-import { WorkButton } from './workItemParts';
+import { SESSION_REPLY_ROW, useReplyDraft, type ReplyDraftScope } from './replyDrafts';
+import { WorkButton, openWorkReply } from './workItemParts';
+import { useQuestionReplyOwner } from '../transcript/QuestionReply';
 
 /** The dock's Statuses section, or null when no status is unread. */
 export function dockStatuses(document: ChatDocument | null): JsonRecord | null {
@@ -185,53 +186,42 @@ export function StatusesSection({
 
 /**
  * A coordinator suggestion's foot in the dock's sheet (gx-chat-core `suggestion_actions`): Not now
- * as plain text at the left, Reply and Do it at the right in the dock's neutral buttons. Reply turns
- * the foot into a box with Send; the keyboard's Send key sends too. The desktop draws the same foot
- * (apps/desktop/src/app/native_chat/suggestion_card.rs); the user's decision lives in the main
- * repo's server/src/session_needs_you/suggestion_answers.rs.
+ * as plain text at the left, Reply and Do it at the right in the dock's neutral buttons. Reply is
+ * every ping's Reply: it opens the usual Reply sheet (`openWorkReply`, QuestionReply.tsx) on the
+ * session's one Reply draft, which sends the words through the suggestion's `send` (the user's
+ * 2026-12-08 decision in the main repo's packages/gx-chat-core/src/extras/inbox_statuses.rs). The
+ * desktop draws the same foot (apps/desktop/src/app/native_chat/suggestion_card.rs).
  */
 export function SuggestionFoot({
   actions,
   busy,
   dispatch,
+  scope,
+  before,
+  afterSheet,
 }: {
   actions: JsonRecord;
   busy: boolean;
   dispatch: (action: never) => void;
+  scope: ReplyDraftScope | null;
+  /** Closes the sheet the foot stands in before its Reply opens. */
+  before?: () => void;
+  /** Runs the Reply's opening once that sheet has gone (iOS cannot present over a closing sheet). */
+  afterSheet?: (open: () => void) => void;
 }) {
-  const P = useTranscriptTheme();
   const styles = useStyles();
-  const [replying, setReplying] = useState(false);
-  const [words, setWords] = useState('');
+  const owner = useQuestionReplyOwner();
   const notNow = obj(actions.notNow);
   const reply = obj(actions.reply);
   const doIt = obj(actions.doIt);
-  const send = () => {
-    const command = obj(reply?.command);
-    const text = words.trim();
-    if (command === null || text.length === 0) return;
-    dispatch({ ...command, text } as never);
+  const draft = useReplyDraft(scope, reply !== null ? SESSION_REPLY_ROW : null);
+  const openReply = () => {
+    if (reply === null) return;
+    before?.();
+    const open = () => openWorkReply(reply, owner, scope);
+    if (afterSheet !== undefined) afterSheet(open);
+    else open();
   };
-  if (replying && reply !== null) {
-    return (
-      <View style={styles.suggestionFoot}>
-        <TextInput
-          style={styles.suggestionField}
-          value={words}
-          onChangeText={setWords}
-          autoFocus
-          multiline={false}
-          submitBehavior="submit"
-          returnKeyType="send"
-          onSubmitEditing={send}
-          placeholder={str(reply, 'placeholder')}
-          placeholderTextColor={P.placeholder}
-          accessibilityLabel={str(reply, 'placeholder')}
-        />
-        <WorkButton label={str(reply, 'send')} disabled={busy} onPress={send} />
-      </View>
-    );
-  }
   return (
     <View style={styles.suggestionFoot}>
       {notNow !== null ? (
@@ -246,7 +236,14 @@ export function SuggestionFoot({
       ) : null}
       <View style={styles.suggestionRight}>
         {reply !== null ? (
-          <WorkButton label={str(reply, 'label')} disabled={busy} onPress={() => setReplying(true)} />
+          <WorkButton
+            keep
+            label="Reply"
+            icon="arrow-back-up"
+            hasDot={draft.trim().length > 0}
+            disabled={busy}
+            onPress={openReply}
+          />
         ) : null}
         {doIt !== null ? (
           <WorkButton label={str(doIt, 'label')} disabled={busy} onPress={() => dispatch(doIt.command as never)} />
@@ -290,15 +287,4 @@ const useStyles = themedStyles((P) => ({
   suggestionFoot: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 31, paddingRight: 8, paddingBottom: 8 },
   suggestionRight: { flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 'auto' },
   notNow: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted, paddingHorizontal: 4 },
-  suggestionField: {
-    flex: 1,
-    minWidth: 0,
-    color: P.foreground,
-    fontSize: PROSE_SIZE,
-    borderWidth: 1,
-    borderColor: P.inputBorder,
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-  },
 }));
