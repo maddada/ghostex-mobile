@@ -53,6 +53,11 @@ export type QuestionReplyTarget = {
    */
   questions?: string;
   to?: string;
+  /**
+   * A command the words go through as its `text`, for a Reply that is none of the above (a
+   * coordinator suggestion's, gx-chat-core `suggestion_actions`).
+   */
+  send?: Record<string, unknown>;
   /** The chat it belongs to, so its draft is kept (a work item's Reply). */
   scope?: ReplyDraftScope | null;
   /**
@@ -114,7 +119,13 @@ export function useQuestionReplyOwner(): ReplyOwner | null {
 export function openQuestionReply(target: QuestionReplyTarget, owner: ReplyOwner | null): void {
   if (owner === null) return;
   // A work item's own Reply (no question tag) answers the item: "W7: words".
-  if (target.tag.length === 0 && (target.item ?? '').length === 0 && (target.questions ?? '').length === 0) return;
+  if (
+    target.tag.length === 0 &&
+    (target.item ?? '').length === 0 &&
+    (target.questions ?? '').length === 0 &&
+    target.send === undefined
+  )
+    return;
   const scope = target.scope ?? null;
   const row = replyDraftRow(target) ?? SESSION_REPLY_ROW;
   useQuestionReply.setState({ opened: { target, owner, row, initial: replyDraft(scope, row) } });
@@ -237,6 +248,11 @@ export function QuestionReplyHost({ chat }: { chat: RustChat }) {
         if (text.length === 0) return;
         // Sent: the draft has done its job.
         if (scope !== null && row !== null) dropReplyDrafts(scope, [row]);
+        // Its own command (a suggestion's Reply): the words as its `text`.
+        if (target.send !== undefined) {
+          dispatch({ ...target.send, text } as never);
+          return;
+        }
         // A whole form or page: the words go after its open tags, as one message.
         if (target.questions !== undefined && target.questions.length > 0) {
           const to = target.to ?? '';

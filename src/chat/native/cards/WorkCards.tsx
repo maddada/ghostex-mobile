@@ -1469,11 +1469,18 @@ function DockRow({
   const answerButtons = answerButtonsFor();
   // An approval Autopilot has a line on takes its buttons on that line's row, at the row's bottom (`AutopilotLine`).
   const autopilotButtons = answerButtons !== null && hasAutopilotLine(row.autopilot);
-  // A coordinator's suggestion: Not now, Reply and Do it, or the Reply box (InboxStatuses.tsx).
+  // A coordinator's suggestion: Not now, Reply and Do it (InboxStatuses.tsx).
   const suggestion = opened ? obj(row.suggestion) : null;
   const answerLine =
     suggestion !== null ? (
-      <SuggestionFoot actions={suggestion} busy={busy} dispatch={dispatch} />
+      <SuggestionFoot
+        actions={suggestion}
+        busy={busy}
+        dispatch={dispatch}
+        scope={scope}
+        before={onClose}
+        afterSheet={afterSheet}
+      />
     ) : answerButtons !== null && !autopilotButtons ? (
       <View style={opened ? styles.dockAnswersOpen : styles.dockAnswers}>{answerButtons}</View>
     ) : answerButtons === null && logos !== null ? (
