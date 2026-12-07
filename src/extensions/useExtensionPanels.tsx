@@ -19,7 +19,17 @@
  */
 
 import { useCallback, useMemo, useState, type ReactElement, type ReactNode } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import {
+  Linking,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type RefreshControlProps,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
+import { ScrollView as GestureScrollView } from 'react-native-gesture-handler';
 
 import { chatMachineLink } from '../chat/rust/machine-link';
 import { createAgentCommand } from '../commands/ghostexCli';
@@ -484,8 +494,12 @@ export function useExtensionPanels(deps: ExtensionPanelsDeps) {
           );
         });
 
-  /** The extension's mode in the project list's place: its title, its tabs and the blocks of the tab. */
-  const modeView = (refreshControl?: ReactElement): ReactElement | null => {
+  /**
+   * The extension's mode in the project list's place: its title, its tabs and the blocks of the tab.
+   * Uses gesture-handler's ScrollView (`InterceptingGestureDetector`) because SessionsScreen passes
+   * gesture-handler's RefreshControl (`VirtualGestureDetector`), which throws inside RN's plain ScrollView.
+   */
+  const modeView = (refreshControl?: ReactElement<RefreshControlProps>): ReactElement | null => {
     if (active === null || machine === null) return null;
     const sidebar = active.sidebar!;
     const place = placeOf(machine.id, active);
@@ -493,7 +507,7 @@ export function useExtensionPanels(deps: ExtensionPanelsDeps) {
     const tab = selectedTab(sidebar.document, tabs[tabKey]);
     const blocks = blocksOfTab(sidebar.document, tab);
     return (
-      <ScrollView
+      <GestureScrollView
         style={styles.mode}
         contentContainerStyle={styles.modeContent}
         refreshControl={refreshControl}
@@ -519,7 +533,7 @@ export function useExtensionPanels(deps: ExtensionPanelsDeps) {
         {blocks.map((block) => (
           <PanelBlockView key={block.id} block={block} place={place} handlers={handlers} />
         ))}
-      </ScrollView>
+      </GestureScrollView>
     );
   };
 
