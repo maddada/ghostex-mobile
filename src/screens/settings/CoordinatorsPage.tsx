@@ -69,6 +69,8 @@ type Coordinator = {
   title: string;
   project: string;
   rules?: { state?: string; since?: string | null };
+  /** The coordinator's version (`2.1`); a computer from before 2026-12-07 answers none. */
+  version?: string;
 };
 type View_ = {
   setup: {
@@ -79,6 +81,8 @@ type View_ = {
   agents: Agent[];
   computers: { name: string; local?: boolean; allowed?: boolean }[];
   coordinators: Coordinator[];
+  /** "Use Coordinator v2" on that computer; a computer from before 2026-12-07 answers none. */
+  useCoordinatorV2?: boolean;
 };
 type Answer<T> = { result: T | null; error: string | null; outdated: boolean };
 
@@ -133,11 +137,35 @@ function day(since: string | null | undefined): string | null {
 }
 
 function rulesLine(coordinator: Coordinator): string {
+  const version = coordinator.version ? `Coordinator ${coordinator.version} · ` : '';
   const state = coordinator.rules?.state ?? 'current';
-  if (state === 'current') return 'Rules up to date';
-  if (state === 'unread') return 'Has not read its rules yet';
+  if (state === 'current') return `${version}Rules up to date`;
+  if (state === 'unread') return `${version}Has not read its rules yet`;
   const changed = day(coordinator.rules?.since);
-  return changed === null ? 'Rules changed, not read yet' : `Rules changed ${changed}, not read yet`;
+  return `${version}${changed === null ? 'Rules changed, not read yet' : `Rules changed ${changed}, not read yet`}`;
+}
+
+/**
+ * Turns "Use Coordinator v2" on or off on that computer: a key of its settings file, saved the way the phone's other
+ * computer settings are (`updateSettingsPatch`). Answers null when it was saved, else why not.
+ *
+ * CDXC:Coordinators 2026-12-07 SEE-ALSO: the user's "Use Coordinator v2" decision is on `new_coordinator_generation`
+ * in server/src/coordinators/versions.rs (main repo); gxserver answers the switch as `useCoordinatorV2`.
+ */
+async function saveUseCoordinatorV2(machine: MachineRecord, on: boolean): Promise<string | null> {
+  try {
+    const answer = await chatMachineLink(machine).rpc(
+      'dispatchRendererCommand',
+      {
+        action: 'updateSettingsPatch',
+        payload: { patch: { coordinatorUseV2: on }, source: 'mobile:coordinatorUseV2' },
+      },
+      CALL_TIMEOUT_MS,
+    );
+    return answer.error === null ? null : answer.error.message;
+  } catch (error) {
+    return error instanceof Error ? error.message : unreachableMessage(machineName(machine));
+  }
 }
 
 type PlaybookSection = {
@@ -335,6 +363,13 @@ function CoordinatorsBody({
   const [editing, setEditing] = useState(false);
   const [editingSection, setEditingSection] = useState<PlaybookSection | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
+  /** "Use Coordinator v2" as last read or just switched; null when the computer does not answer it. */
+  const [useV2, setUseV2] = useState<boolean | null>(
+    typeof view.useCoordinatorV2 === 'boolean' ? view.useCoordinatorV2 : null,
+  );
+  useEffect(() => {
+    if (typeof view.useCoordinatorV2 === 'boolean') setUseV2(view.useCoordinatorV2);
+  }, [view.useCoordinatorV2]);
   /** Coordinators told to re-read, each with the change it was told about (`project:session@since`). */
   const [told, setTold] = useState<string[]>([]);
 
@@ -501,6 +536,22 @@ function CoordinatorsBody({
       </SettingsSection>
       <SettingsSection name="settings:coordinators:playbook">
         <SectionHeader title="Playbook" />
+        {useV2 !== null ? (
+          <ToggleRow
+            label="Use Coordinator v2"
+            detail="New coordinators start on Coordinator v2: work items, an Inbox for what needs you, and Live pages for status. Off, they start on v1. Coordinators you already have keep their version; while this is on, a v1 coordinator offers Upgrade to v2."
+            value={useV2}
+            onValueChange={(next) => {
+              setUseV2(next);
+              void saveUseCoordinatorV2(machine, next).then((failed) => {
+                if (failed !== null) {
+                  setUseV2(!next);
+                  onError(failed);
+                } else reread();
+              });
+            }}
+          />
+        ) : null}
         <LinkRow
           title="View playbook"
           description="How your coordinators work: Ghostex's playbook (with your section overrides), then any extra rules."

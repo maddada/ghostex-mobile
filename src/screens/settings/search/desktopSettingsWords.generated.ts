@@ -361,6 +361,12 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "options": [],
     "keywords": []
   },
+  "coordinatorUseV2": {
+    "title": "Use Coordinator v2",
+    "subtitle": "New coordinators start on Coordinator v2: work items, an Inbox for what needs you, and Live pages for status. Off, they start on v1. Coordinators you already have keep their version; while this is on, a v1 coordinator offers Upgrade to v2.",
+    "options": [],
+    "keywords": []
+  },
   "coordinatorWeeklyCap": {
     "title": "Keep every account under",
     "subtitle": "No cap, or a share of the weekly limit no new thread starts above (85% of weekly and the like). Also ghostex coordinator setup weekly-cap.",
