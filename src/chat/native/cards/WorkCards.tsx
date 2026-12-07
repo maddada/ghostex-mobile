@@ -599,6 +599,7 @@ export function WorkDock({
               rows={rows}
               board={board}
               statusCount={dockStatusCount(document)}
+              pingCount={dockPingCount(document)}
               catchUp={dockCatchUpButton(document)}
               onCatchUp={(command) => dispatch(command as never)}
               status={status}
@@ -933,20 +934,29 @@ function dockAnswered(document: ChatDocument | null): JsonRecord[] {
 function dockCounts(
   rows: JsonRecord[],
   board: JsonRecord | null,
+  pingCount: number | null = null,
 ): { group: (typeof HEADER_GROUPS)[number]; count: number }[] {
   return HEADER_GROUPS.map((group) => {
     if (board !== null) {
       const pair = arr(board.pillCounts).find((entry) => Array.isArray(entry) && entry[0] === group.id);
       return { group, count: Array.isArray(pair) && typeof pair[1] === 'number' ? pair[1] : 0 };
     }
+    // The core's count leaves out the pings marked read (gx-chat-core `inbox_pings`); an older core
+    // sends none and the rows are counted here.
     const count =
       group.id === 'needs'
-        ? rows.filter((row) => isTrue(row, 'needs') && !isTrue(row, 'opened')).length
+        ? (pingCount ?? rows.filter((row) => isTrue(row, 'needs') && !isTrue(row, 'opened')).length)
         : group.id === 'blocked'
           ? rows.filter((row) => str(row, 'status') === 'blocked').length
           : 0;
     return { group, count };
   }).filter((entry) => entry.count > 0);
+}
+
+/** The core's pink number for a chat with no board, `null` from a core that predates it. */
+function dockPingCount(document: ChatDocument | null): number | null {
+  const count = obj(document?.workDock)?.pingCount;
+  return typeof count === 'number' ? count : null;
 }
 
 /**
@@ -1086,6 +1096,7 @@ function DockHeader({
   rows,
   board,
   statusCount = 0,
+  pingCount = null,
   catchUp = null,
   onCatchUp,
   status,
@@ -1102,6 +1113,8 @@ function DockHeader({
   board: JsonRecord | null;
   /** The unread statuses: a gray number of its own beside the pings, never among them (Q648). */
   statusCount?: number;
+  /** The pings that count (`workDock.pingCount`): the pink number on a chat with no board. */
+  pingCount?: number | null;
   /** The Catch up button (InboxCatchUp.tsx), there whether the Inbox is open or folded. */
   catchUp?: JsonRecord | null;
   onCatchUp?: (command: JsonRecord) => void;
@@ -1122,7 +1135,7 @@ function DockHeader({
   const { width } = useWindowDimensions();
   const awayFromBottom = useTranscriptBottomStore((store) => store.awayFromBottom);
   const jumpToBottom = useTranscriptBottomStore((store) => store.jumpToBottom);
-  const counts = dockCounts(rows, board);
+  const counts = dockCounts(rows, board, pingCount);
   // CDXC:Coordinators 2026-11-26 DECISION: the left always has the status (working, "Worked for
   // 26s" or "Idle") and the Inbox label and counts stay at the right end; whether they show their
   // words follows the bar's width with room kept for a long "Worked for" line, never the status's
