@@ -218,6 +218,8 @@ export type ActionFields = {
   compactPromptOpen: {};
   compactPromptClose: {};
   compactPromptDismiss: { scope: 'session' | 'always' };
+  /** Stops the compact card's countdown (a press on the card). */
+  compactPromptHold: {};
   /** A terminal key: `enter`, `shift-tab`, `shift-up`, `shift-down`. */
   sendKey: { key: string; marker?: string };
   interrupt: {};
