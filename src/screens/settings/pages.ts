@@ -43,6 +43,7 @@ export type SettingsPageId =
   | 'demo'
   | 'readAloudVoice'
   | 'dictateLanguage'
+  | 'allowedFolders'
   | 'finishedSound'
   | 'needsYouSound'
   | 'terminalPaletteDark'
@@ -93,6 +94,11 @@ export const SETTINGS_PAGES: Readonly<Record<SettingsPageId, { title: string; de
   readAloudVoice: { title: 'Read aloud voice', description: "Which of this phone's voices reads replies aloud." },
   // Opened from Settings › Voice, for the computer picked there; not listed on the Settings home.
   dictateLanguage: { title: 'Language', description: 'The language Dictate listens for.' },
+  // Opened from Settings › Permissions, for the computer picked there; not listed on the Settings home.
+  allowedFolders: {
+    title: 'Allowed folders',
+    description: 'Folders outside the project where Autopilot may change and delete files.',
+  },
   // Opened from Settings › Notifications' Sound rows, not listed on the Settings home.
   finishedSound: { title: NotificationSoundsCopy.finished, description: NotificationSoundsCopy.finishedDescription },
   needsYouSound: { title: NotificationSoundsCopy.needsYou, description: NotificationSoundsCopy.needsYouDescription },

@@ -54,6 +54,24 @@ export const PermissionsCopy = localized({
     confirm: 'Use Skip permissions',
     reason: 'Turn on Skip permissions',
   },
+  allowedFolders: {
+    title: 'Allowed folders',
+    row: (count: number) =>
+      count === 0
+        ? 'Folders outside the project where Autopilot may change and delete files.'
+        : `${count === 1 ? '1 folder' : `${count} folders`} outside the project where Autopilot may change and delete files.`,
+    intro: (computer: string) =>
+      `Autopilot may change and delete files in these folders on ${computer}, as if they were inside the project.`,
+    empty: 'No folders yet. Add one, and Autopilot may clean it up.',
+    add: 'Add folder',
+    entry: 'New folder',
+    placeholder: '~/Library/Caches/my-build-tool',
+    remove: (folder: string) => `Remove ${folder}`,
+    footer: (computer: string) =>
+      `Type a folder's path on ${computer}; ~ is its home folder. Keys, logins and settings files stay protected inside these folders. Only you can add a folder; agents can't.`,
+    refused: "Your home folder and the top folder of the disk can't be allowed. Pick a folder inside them.",
+    failed: 'Folders not changed',
+  },
   sheet: {
     title: (computer: string) => `How should agents on ${computer} ask?`,
     body: 'Pick a level. You can change it anytime in Settings › Permissions.',

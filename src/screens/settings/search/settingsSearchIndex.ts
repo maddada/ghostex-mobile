@@ -1120,6 +1120,13 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     catalog: 'agentPermissionLevel',
     keywords: ['approvals', 'full permissions', 'skip permissions', 'yolo', 'agent approvals'],
   },
+  {
+    page: 'permissions',
+    section: 'settings:permissions:allowed-folders',
+    title: 'Allowed folders',
+    description: 'Folders outside the project where Autopilot may change and delete files.',
+    keywords: ['autopilot', 'outside the project', 'delete', 'clean up', 'cache', 'temporary folders'],
+  },
 
   // Autopilot
   {

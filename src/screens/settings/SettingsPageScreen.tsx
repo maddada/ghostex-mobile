@@ -3,6 +3,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../navigation/types';
 import DemoSettingsPage from '../../demo/DemoSettingsPage';
 import AdvancedPage from './AdvancedPage';
+import AllowedFoldersPage from './AllowedFoldersPage';
 import AutopilotPage from './AutopilotPage';
 import PermissionsPage from './PermissionsPage';
 import CollabPage from './CollabPage';
@@ -109,6 +110,8 @@ function SettingsPageBody({ page }: { page: SettingsPageId }) {
       return <ReadAloudVoicePage />;
     case 'dictateLanguage':
       return <DictateLanguagePage />;
+    case 'allowedFolders':
+      return <AllowedFoldersPage />;
     case 'finishedSound':
       return <SoundPickerPage kind="finished" />;
     case 'needsYouSound':
