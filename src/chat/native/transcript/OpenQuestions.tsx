@@ -70,6 +70,11 @@ export type QuestionFlash = { target: string; question: string | null; key: numb
 const FlashContext = createContext<QuestionFlash | null>(null);
 export const QuestionFlashProvider = FlashContext.Provider;
 
+/** The flash in effect here, so a nested provider (the Inbox's blocked chip) can fall back to it. */
+export function useQuestionFlash(): QuestionFlash | null {
+  return useContext(FlashContext);
+}
+
 /**
  * Where the jump's card and question are drawn, for Transcript.tsx to measure once the row is on
  * screen: the card under its id, the named form question under `questionAnchorKey`.
