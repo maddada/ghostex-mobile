@@ -7,12 +7,18 @@
  * itself. The end card closes itself after `closeAfterMs`. The phone only lays out what the core
  * gives; an older core sends neither and nothing is drawn.
  *
+ * Since 2026-12-08 (the user's decision on gx-chat-core's inbox_catch_up.rs: Catch up centered,
+ * the Live page inside it, the next cards along its top) the sheet takes the whole screen and
+ * carries the strip of what comes next (`queue`, the current card marked, a tap jumps there). The
+ * page itself opens in the app's own page sheet over it (PageSheet.tsx), never a browser tab; a
+ * core from before sends no `queue` and the progress bar shows instead.
+ *
  * CDXC:Coordinators 2026-12-06 SEE-ALSO: the user's decision lives in the main repo's
  * packages/gx-chat-core/src/extras/inbox_catch_up.rs; the desktop draws the same run
  * (apps/desktop/src/app/native_chat/inbox_catch_up.rs).
  */
 import { useEffect, useMemo, useRef } from 'react';
-import { Animated, PanResponder, Pressable, Text, View } from 'react-native';
+import { Animated, PanResponder, Pressable, ScrollView, Text, View } from 'react-native';
 
 import type { ChatDocument } from '../../rust/document';
 import { Sheet } from '../composer/Sheet';
@@ -110,13 +116,18 @@ export function CatchUpStrip({ value, dispatch }: { value: JsonRecord | null; di
       <Pressable
         accessibilityRole="button"
         onPress={() => later !== null && dispatch(later as never)}
-        style={({ pressed }) => [styles.smallButton, { backgroundColor: pressed ? P.neutralFillPressed : P.neutralFill }]}
+        style={({ pressed }) => [
+          styles.smallButton,
+          { backgroundColor: pressed ? P.neutralFillPressed : P.neutralFill },
+        ]}
       >
         <Text style={styles.smallButtonText}>{str(obj(ask?.later), 'label') || 'Later'}</Text>
       </Pressable>
       <Pressable accessibilityRole="button" hitSlop={8} onPress={() => stop !== null && dispatch(stop as never)}>
         {({ pressed }) => (
-          <Text style={[styles.stopText, pressed && { color: P.foreground }]}>{str(obj(ask?.stop), 'label') || 'Stop'}</Text>
+          <Text style={[styles.stopText, pressed && { color: P.foreground }]}>
+            {str(obj(ask?.stop), 'label') || 'Stop'}
+          </Text>
         )}
       </Pressable>
     </View>
@@ -134,7 +145,7 @@ export function CatchUpSheet({ value, dispatch }: { value: JsonRecord | null; di
       onClose={() => close !== null && dispatch(close as never)}
       title={str(value, 'title') || 'Catch up'}
       subtitle={str(value, 'counts')}
-      maxHeight="90%"
+      maxHeight="100%"
     >
       {value !== null ? <CatchUpBody value={value} dispatch={dispatch} /> : null}
     </Sheet>
@@ -147,12 +158,59 @@ function CatchUpBody({ value, dispatch }: { value: JsonRecord; dispatch: Dispatc
   const undo = obj(value.undo);
   return (
     <View style={styles.body}>
-      <Progress value={value} />
+      {arr(value.queue).length > 0 ? <Queue value={value} dispatch={dispatch} /> : <Progress value={value} />}
       {phase === 'status' ? <StatusCard value={value} dispatch={dispatch} /> : null}
       {phase === 'pause' ? <Pause pause={obj(value.pause)} dispatch={dispatch} /> : null}
       {phase === 'end' ? <End end={obj(value.end)} dispatch={dispatch} /> : null}
       {undo !== null && phase === 'status' ? <Undo undo={undo} dispatch={dispatch} /> : null}
     </View>
+  );
+}
+
+/** The cards still to come: the current one marked, each a jump to it, and how many more. */
+function Queue({ value, dispatch }: { value: JsonRecord; dispatch: Dispatch }) {
+  const P = useTranscriptTheme();
+  const styles = useStyles();
+  const more = typeof value.queueMore === 'number' ? value.queueMore : 0;
+  const items = arr(value.queue)
+    .map(obj)
+    .filter((item): item is JsonRecord => item !== null);
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.queue}>
+      {items.map((item) => {
+        const current = isTrue(item, 'current');
+        const command = obj(item.command);
+        const thread = str(item, 'thread');
+        const status = str(item, 'kind') === 'status';
+        const label = thread.length > 0 ? `${str(item, 'label')} · ${thread}` : str(item, 'label');
+        return (
+          <Pressable
+            key={str(item, 'id')}
+            accessibilityRole="button"
+            accessibilityLabel={`${label}: ${str(item, 'title')}`}
+            accessibilityState={{ selected: current }}
+            onPress={() => command !== null && dispatch(command as never)}
+            style={({ pressed }) => [
+              styles.queueCard,
+              current
+                ? { borderColor: P.ink(0.55), backgroundColor: P.ink(0.08) }
+                : { borderColor: P.inputBorder, backgroundColor: pressed ? P.neutralFillPressed : P.neutralFill },
+            ]}
+          >
+            <View style={styles.queueLabel}>
+              <Glyph name={status ? 'file' : 'help-circle'} size={11} color={status ? P.cardMuted : '#f472b6'} />
+              <Text style={styles.queueLabelText} numberOfLines={1}>
+                {label}
+              </Text>
+            </View>
+            <Text style={[styles.queueTitle, current && { fontWeight: '600' }]} numberOfLines={1}>
+              {str(item, 'title')}
+            </Text>
+          </Pressable>
+        );
+      })}
+      {more > 0 ? <Text style={[styles.muted, styles.queueMore]}>{`+${more} more`}</Text> : null}
+    </ScrollView>
   );
 }
 
@@ -204,8 +262,8 @@ function StatusCard({ value, dispatch }: { value: JsonRecord; dispatch: Dispatch
             Animated.spring(tx, { toValue: 0, useNativeDriver: true, bounciness: 4 }).start();
             return;
           }
-          Animated.timing(tx, { toValue: gesture.dx > 0 ? 480 : -480, duration: 160, useNativeDriver: true }).start(() =>
-            dispatch(command as never),
+          Animated.timing(tx, { toValue: gesture.dx > 0 ? 480 : -480, duration: 160, useNativeDriver: true }).start(
+            () => dispatch(command as never),
           );
         },
         onPanResponderTerminate: () => Animated.spring(tx, { toValue: 0, useNativeDriver: true }).start(),
@@ -224,12 +282,12 @@ function StatusCard({ value, dispatch }: { value: JsonRecord; dispatch: Dispatch
         </View>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={str(card, 'openLabel') || 'Open page'}
+          accessibilityLabel="Open page"
           onPress={() => open !== null && dispatch(open as never)}
           style={({ pressed }) => [styles.picture, pressed && { backgroundColor: P.ink(0.06) }]}
         >
           <Glyph name="file" size={22} color={P.cardMuted} />
-          <Text style={styles.muted}>{str(card, 'openLabel') || 'Open page'}</Text>
+          <Text style={styles.muted}>Open page</Text>
         </Pressable>
         <Text style={styles.cardTitle}>{str(card, 'title')}</Text>
         <View style={styles.sentLine}>
@@ -239,8 +297,14 @@ function StatusCard({ value, dispatch }: { value: JsonRecord; dispatch: Dispatch
       </Animated.View>
       <Text style={styles.hint}>{str(card, 'hint')}</Text>
       <View style={styles.buttons}>
-        <FilledButton label={str(card, 'laterLabel') || 'Later'} onPress={() => later !== null && dispatch(later as never)} />
-        <FilledButton label={str(card, 'readLabel') || 'Read'} onPress={() => read !== null && dispatch(read as never)} />
+        <FilledButton
+          label={str(card, 'laterLabel') || 'Later'}
+          onPress={() => later !== null && dispatch(later as never)}
+        />
+        <FilledButton
+          label={str(card, 'readLabel') || 'Read'}
+          onPress={() => read !== null && dispatch(read as never)}
+        />
       </View>
     </View>
   );
@@ -392,6 +456,12 @@ const useStyles = themedStyles((P) => ({
   stopText: { fontSize: PROSE_SIZE, color: P.muted, paddingHorizontal: 4 },
   body: { paddingHorizontal: 16, paddingBottom: 16, gap: 12 },
   progress: { flexDirection: 'row', gap: 4 },
+  queue: { gap: 8, paddingRight: 4 },
+  queueCard: { width: 168, gap: 2, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 8, borderWidth: 1 },
+  queueLabel: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  queueLabelText: { flex: 1, minWidth: 0, fontSize: 11.5, color: P.cardMuted },
+  queueTitle: { fontSize: 12.5, color: P.foreground },
+  queueMore: { alignSelf: 'center', paddingHorizontal: 6 },
   segment: { flex: 1, height: 3, borderRadius: 2 },
   card: {
     gap: 10,
@@ -431,7 +501,14 @@ const useStyles = themedStyles((P) => ({
   },
   doneTitle: { fontSize: 18, fontWeight: '600', color: P.foreground },
   chips: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 6 },
-  chip: { flexDirection: 'row', gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, backgroundColor: P.ink(0.06) },
+  chip: {
+    flexDirection: 'row',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    backgroundColor: P.ink(0.06),
+  },
   chipCount: { fontSize: PROSE_SIZE, color: P.foreground },
   prose: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.prose, textAlign: 'center' },
   kept: { alignSelf: 'stretch', borderRadius: 8, borderWidth: 1, borderColor: P.inputBorder },
