@@ -19,6 +19,7 @@ import { onLanguageFileLoaded, sanitizeLanguage, setLanguage, type LanguageCode 
 import type { CursorStyle } from '../../modules/ghostex-native/src/GhostexNative.types';
 import {
   DEFAULT_NOTIFICATION_SETTINGS,
+  notificationSettingsForStorage,
   sanitizeNotificationSettings,
   type NotificationSettings,
 } from '../notifications/settings';
@@ -66,7 +67,8 @@ export type PhoneQuietView = { coordinators: boolean; chats: boolean; expandLast
 function sanitizePhoneQuietView(value: unknown): PhoneQuietView | null {
   if (value === null || typeof value !== 'object') return null;
   const record = value as Record<string, unknown>;
-  const flag = (key: string, fallback: boolean) => (typeof record[key] === 'boolean' ? (record[key] as boolean) : fallback);
+  const flag = (key: string, fallback: boolean) =>
+    typeof record[key] === 'boolean' ? (record[key] as boolean) : fallback;
   return {
     coordinators: flag('coordinators', true),
     chats: flag('chats', true),
@@ -622,11 +624,12 @@ function isUntouchedPrePolarTheme(
   if (Object.hasOwn(record, 'polarDefaultThemeApplied')) return false;
   const hasAnyColourKey = COLOUR_MODEL_STORED_KEYS.some((key) => Object.hasOwn(record, key));
   if (!hasAnyColourKey) {
-    return (legacyTint === '#ffffff' || legacyTint === DEFAULT_THEME_TINT) && legacyContrast === LEGACY_DEFAULT_CONTRAST;
+    return (
+      (legacyTint === '#ffffff' || legacyTint === DEFAULT_THEME_TINT) && legacyContrast === LEGACY_DEFAULT_CONTRAST
+    );
   }
   const roles = sanitizeThemeRoles(record.themeRoles);
-  const rolesEmpty =
-    Object.keys(roles.dark ?? {}).length === 0 && Object.keys(roles.light ?? {}).length === 0;
+  const rolesEmpty = Object.keys(roles.dark ?? {}).length === 0 && Object.keys(roles.light ?? {}).length === 0;
   const strOr = (key: string, fallback: string) =>
     typeof record[key] === 'string' && record[key].trim() !== '' ? record[key].trim() : fallback;
   const numOr = (key: string, fallback: number) =>
@@ -648,7 +651,8 @@ function isUntouchedPrePolarTheme(
     sanitizeWindowArt(record.windowArtLight, 'none') === 'none' &&
     strOr('windowLiveStyle', 'none').toLowerCase() === 'none' &&
     strOr('terminalGhosttyTheme', LEGACY_DEFAULT_TERMINAL_PALETTE.dark) === LEGACY_DEFAULT_TERMINAL_PALETTE.dark &&
-    strOr('terminalGhosttyLightTheme', LEGACY_DEFAULT_TERMINAL_PALETTE.light) === LEGACY_DEFAULT_TERMINAL_PALETTE.light &&
+    strOr('terminalGhosttyLightTheme', LEGACY_DEFAULT_TERMINAL_PALETTE.light) ===
+      LEGACY_DEFAULT_TERMINAL_PALETTE.light &&
     (!Object.hasOwn(record, 'terminalBackgroundMode') || record.terminalBackgroundMode === 'pure') &&
     (!Object.hasOwn(record, 'workspaceBackgroundColor') ||
       record.workspaceBackgroundColor === '' ||
@@ -672,7 +676,8 @@ function themeSettingsFromRecord(
       customSidebarTitlebarBackgroundTintColor: defaults.customSidebarTitlebarBackgroundTintColor,
       customSidebarTitlebarLightBackgroundTintColor: defaults.customSidebarTitlebarLightBackgroundTintColor,
       customSidebarTitlebarBackgroundDarknessPercent: defaults.customSidebarTitlebarBackgroundDarknessPercent,
-      customSidebarTitlebarLightBackgroundLightnessPercent: defaults.customSidebarTitlebarLightBackgroundLightnessPercent,
+      customSidebarTitlebarLightBackgroundLightnessPercent:
+        defaults.customSidebarTitlebarLightBackgroundLightnessPercent,
       themeSidebarContrast: defaults.themeSidebarContrast,
       themeSidebarContrastLight: defaults.themeSidebarContrastLight,
       themeWorkAreaContrast: defaults.themeWorkAreaContrast,
@@ -723,16 +728,11 @@ function themeSettingsFromRecord(
   const resolvedDarkPreset =
     oneOf<DarkThemePreset>('darkThemePreset', DARK_THEME_PRESETS) ?? (darkDefault ? 'gray' : 'custom');
   const resolvedLightPreset = oneOf<LightThemePreset>('lightThemePreset', LIGHT_THEME_PRESETS) ?? 'gray';
-  const resolvedLightTint = normalizeHexColor(
-    record.customSidebarTitlebarLightBackgroundTintColor,
-    DEFAULT_THEME_TINT,
-  );
+  const resolvedLightTint = normalizeHexColor(record.customSidebarTitlebarLightBackgroundTintColor, DEFAULT_THEME_TINT);
   let resolvedRoles = sanitizeThemeRoles(record.themeRoles);
   if (record.defaultAccentBlueMigrated !== true) {
-    const darkIsDefault =
-      resolvedDarkPreset === 'custom' && darkTint.toLowerCase() === '#404e78';
-    const lightIsDefault =
-      resolvedLightPreset === 'custom' && resolvedLightTint.toLowerCase() === '#fcf3da';
+    const darkIsDefault = resolvedDarkPreset === 'custom' && darkTint.toLowerCase() === '#404e78';
+    const lightIsDefault = resolvedLightPreset === 'custom' && resolvedLightTint.toLowerCase() === '#fcf3da';
     if (darkIsDefault && resolvedRoles.dark?.accent?.trim().toLowerCase() === '#5581a9') {
       resolvedRoles = {
         ...resolvedRoles,
@@ -1003,7 +1003,10 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     set({ settings });
     void (async () => {
       try {
-        await AsyncStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+        await AsyncStorage.setItem(
+          SETTINGS_STORAGE_KEY,
+          JSON.stringify({ ...settings, notifications: notificationSettingsForStorage(settings.notifications) }),
+        );
       } catch {
         // The change holds for this run only; the log says so instead of losing it silently.
         logAppEvent('Settings: a change was not saved; it holds until Ghostex closes');

@@ -2139,6 +2139,7 @@ export const NotificationsCopy = localized({
   /** The line under "agent · project" in a notification. */
   event: {
     finished: 'Finished',
+    approval: 'Waiting for approval',
     waiting: 'Waiting for you',
     question: 'Has a question',
     failed: 'Ended with an error',
@@ -2302,7 +2303,7 @@ export const NotificationsCopy = localized({
     openSettings: 'Open iOS Settings',
     hideProjectNamesToggle: 'Hide project names in notifications',
     hideProjectNamesCaption:
-      'Omits folder and project names from Apple/Expo push alerts and Lock Screen Live Activities. Turning this on shows only the agent or session name.',
+      'Omits folder and project names from push alerts and Lock Screen Live Activities. Turning this on shows only the agent or session name.',
     quietWhileAtComputerToggle: "Quiet the phone while I'm at a computer",
     quietWhileAtComputerCaption:
       'Pauses phone push notifications while you are typing, clicking or focusing Ghostex on a connected computer. Pushes resume after 2 minutes away. Approval requests, alerts to check an action was you, and the Lock Screen Live Activity still go through.',
@@ -2326,7 +2327,7 @@ export const NotificationSoundsCopy = {
 } as const;
 
 /**
- * Settings › Notifications, the choice for each kind of notice (CDXC:Notifications 2026-11-11 in
+ * Settings › Notifications, the choice for each kind of notice (CDXC:Notifications 2026-11-27 in
  * src/notifications/settings.ts): Sound, Silent or Off.
  */
 export const NotificationChoicesCopy = localized({
@@ -2334,8 +2335,15 @@ export const NotificationChoicesCopy = localized({
   choiceSound: 'Sound',
   choiceSilent: 'Silent',
   choiceOff: 'Off',
-  needsYou: 'Needs you',
-  needsYouDetail: 'A question, an approval or permission, or an agent waiting for you.',
+  approvals: 'Approvals',
+  approvalsDetail:
+    'An agent needs your permission to run a command or edit a file. Approvals also stay visible in widgets and Live Activity.',
+  questions: 'Questions',
+  questionsDetail: 'An agent asked you a question.',
+  workerQuestions: 'Include worker questions',
+  workerQuestionsDetail: 'Also notify when a coordinator’s worker asks a question, even while Workers is Off.',
+  waiting: 'Waiting',
+  waitingDetail: 'An agent is waiting for your reply (not an approval or a question).',
   finished: 'Finished',
   finishedDetail:
     'A session you talk to finished its turn. A coordinator notifies once none of its workers is still working.',
@@ -2343,14 +2351,24 @@ export const NotificationChoicesCopy = localized({
   errorsDetail: 'A session stopped on an error, is stuck, or is out of usage on every account.',
   threadReports: 'Workers',
   threadReportsDetail:
-    'A coordinator’s worker finished, asked a question, stopped moving or hit an error. Its coordinator is told, so this is Off unless you want them too. An approval always notifies under Needs you.',
+    'A coordinator’s worker finished, asked a question, stopped moving or hit an error. Its coordinator is told first, so this is Off unless you want them too. Approvals use Approvals; worker questions can be enabled under Questions.',
   kindsCaption:
-    'Silent shows the notification without a sound. Several notices close together come as one sound, and the notices of one session stack together. Nothing notifies for a session open on screen, or for an agent starting or working.',
+    'Turned-off kinds stay quiet even when an agent waits; check widgets, Live Activity, or the bell. Silent shows a notice without sound. Security notices never turn off and follow Approvals’ sound; an older Ghostex on a computer can still play a sound for them. Nothing notifies for a session open on screen, or for an agent starting or working.',
   pushCaption:
-    'A computer that accepted this iPhone for push follows these choices too, also while Ghostex is closed. iOS decides when a push arrives, and one can come late or not at all.',
+    'A computer that accepted this iPhone for push follows these choices too, also while Ghostex is closed. An older Ghostex on a computer can still push a kind set to Silent or Off, with sound. iOS decides when a push arrives, and one can come late or not at all.',
   quietHours:
     'For quiet hours, use an iOS Focus (iOS Settings › Focus): it holds Ghostex’s notifications until it ends.',
+  olderComputerTitle: (names: readonly string[]) =>
+    names.length === 1
+      ? `${names[0]} needs a Ghostex update`
+      : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} need a Ghostex update`,
+  olderComputerDetail: (names: readonly string[], effective: string) =>
+    names.length === 1
+      ? `Until Ghostex on ${names[0]} is updated, it bundles Approvals, Questions, and Waiting under one choice (currently ${effective}).`
+      : `Until Ghostex on ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} is updated, they bundle Approvals, Questions, and Waiting under one choice (currently ${effective}).`,
   test: 'Send a test notification',
+  testWithSound: 'With sound',
+  testSilent: 'Silent',
   testSent: 'Sent. Leave Ghostex or lock the phone: it shows in 5 seconds.',
   testFailed: 'iOS did not take the test notification. Check iOS Settings › Apps › Ghostex › Notifications.',
   testTitle: 'Ghostex',

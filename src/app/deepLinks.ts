@@ -11,7 +11,7 @@
  * opens the app here; the Scan code screen then pairs exactly as if its scanner had read the QR.
  */
 
-import { createNavigationContainerRef } from '@react-navigation/native';
+import { CommonActions, createNavigationContainerRef } from '@react-navigation/native';
 import { Linking } from 'react-native';
 
 import { useInventoryStore } from '../inventory/store';
@@ -25,7 +25,7 @@ import { attachSessionKey, TerminalOpenTimedOut, useTerminalStore } from '../ter
 import { holdTerminal } from '../terminal/terminalHold';
 import { revealSessionWorkspace } from '../workspaces/store';
 import { beginOpening, noteNavigation } from './currentOpening';
-import { handleDeepLink, type DeepLinkDeps } from './deepLinkHandler';
+import { handleDeepLink, settingsPageStack, type DeepLinkDeps } from './deepLinkHandler';
 
 /**
  * What a tapped Android persistent notification row marks read (`DeepLinkDeps.markOpened`), set by the attention feed
@@ -166,7 +166,14 @@ const appDeps: DeepLinkDeps = {
       else if (route.name === 'Voice') navigationRef.navigate('Voice');
       else if (route.name === 'Accounts') navigationRef.navigate('Accounts', route.params);
       else if (route.name === 'Approvals') navigationRef.navigate('Approvals', route.params);
-      else
+      else if (route.name === 'SettingsPage') {
+        // The page over the Settings list, as the list's own row opens it: two columns on a wide screen.
+        const routes = settingsPageStack(
+          (navigationRef.getRootState()?.routes ?? []).map(({ key, name, params }) => ({ key, name, params })),
+          route.params.page,
+        );
+        navigationRef.dispatch(CommonActions.reset({ index: routes.length - 1, routes }));
+      } else
         navigationRef.navigate({
           name: 'ScanCode',
           params: { incomingCode: { payload: route.url, at: Date.now() } },

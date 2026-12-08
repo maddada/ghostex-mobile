@@ -1,11 +1,11 @@
 /**
- * Settings > Notifications (was Sounds; the notifications design, states settings,
- * settings-master-off, settings-denied): one master switch and one each for finished, waiting and
- * error, the delivery limit without push in words (no promise for a locked or
- * paused phone), and the attention sound that was this page's only row before, with the Agent finished and Agent
- * needs you sounds. With the master off the
- * three stay visible and keep their values, dimmed. When iOS blocks notifications the page says so
- * and leads to iOS Settings, because iOS asks only once.
+ * Settings > Notifications (was Sounds): one master switch and separate Sound, Silent or Off choices for
+ * Approvals, Questions (with an Include worker questions sub-switch while Questions is not Off), Waiting,
+ * Finished, Errors and Workers, plus the older-computer notice when a push computer predates separate kinds,
+ * the delivery text, test notification, quiet the phone while at a computer, hide project names and the attention
+ * sound with the Agent finished and Agent needs you sounds. When the master switch is off, the per-kind controls
+ * stay hidden (while keeping their stored choices). When iOS blocks notifications the page says so and leads to
+ * iOS Settings, because iOS asks only once.
  * Agent notifications are iOS only; on Android the page keeps the sound.
  *
  * The delivery text follows what the app knows: while an enabled computer confirmed it accepted this phone's push
@@ -14,7 +14,7 @@
  * running app.
  */
 
-import { useCallback, useState } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Linking, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
@@ -22,7 +22,7 @@ import { Linking, Pressable, StyleSheet, Switch, Text, View } from 'react-native
 import { SwitchRow as RowToggle } from '../../components/common/SwitchRow';
 import type { RootStackParamList } from '../../navigation/types';
 import { NotificationChoicesCopy, NotificationSoundsCopy, NotificationsCopy } from '../../copy';
-import { enabledMachines, useMachinesStore } from '../../machines/store';
+import { enabledMachines, machineDisplayLabel, useMachinesStore } from '../../machines/store';
 import {
   askForNotificationsOnce,
   refreshNotificationPermission,
@@ -31,14 +31,23 @@ import {
 import { BellOffGlyph } from '../../notifications/icons';
 import { NOTIFICATIONS_SUPPORTED, postTestNotification } from '../../notifications/notificationCentre';
 import {
+  hasAnySoundChoice,
+  olderComputerNotice,
   type AlertChoice,
   type AlertKindKey,
   type NotificationSettings,
+  testNotificationSound,
   withAlertChoices,
 } from '../../notifications/settings';
 import { soundLabel } from '../../notifications/sounds';
 import { useSettingsStore } from '../../settings/store';
-import { BLOCKED_CARD_WASH, colorOver, neutralButtonFills } from '../../theme/palette';
+import {
+  BLOCKED_CARD_WASH,
+  colorOver,
+  GhostexStrokeWidth,
+  neutralButtonFills,
+  SidebarPalette,
+} from '../../theme/palette';
 import { readableSecondaryText } from '../../theme/sidebarAppearance';
 import { useAppearance } from '../../theme/useAppearance';
 import {
@@ -53,11 +62,49 @@ import {
 } from './SettingsControls';
 import { SettingsSearchAnchor } from './search/SettingsSearchAnchor';
 
-/** The choice rows, in the page's order: what needs you first, then the turns you wait for, errors, thread reports. */
-const KIND_ROWS: readonly { key: AlertKindKey; label: string; detail: string }[] = [
-  { key: 'needsYou', label: NotificationChoicesCopy.needsYou, detail: NotificationChoicesCopy.needsYouDetail },
+type KindDot = 'approval' | 'question' | 'waiting' | 'error';
+
+/** Status dot colour for each kind card, keeping card titles strictly neutral in both dark and light appearances. */
+function kindDotColor(dot: KindDot, light: boolean): string {
+  switch (dot) {
+    case 'approval':
+      return SidebarPalette.ROW_APPROVAL;
+    case 'question':
+      return light ? '#BE185D' : SidebarPalette.ROW_QUESTION;
+    case 'waiting':
+      return light ? '#0369A1' : SidebarPalette.ROW_ATTENTION;
+    case 'error':
+      return SidebarPalette.ROW_FAILED;
+  }
+}
+
+/** The choice rows in urgency order: Approvals, Questions, Waiting, Finished, Errors, Workers. */
+const KIND_ROWS: readonly { key: AlertKindKey; label: string; detail: string; dot?: KindDot }[] = [
+  {
+    key: 'approvals',
+    label: NotificationChoicesCopy.approvals,
+    detail: NotificationChoicesCopy.approvalsDetail,
+    dot: 'approval',
+  },
+  {
+    key: 'questions',
+    label: NotificationChoicesCopy.questions,
+    detail: NotificationChoicesCopy.questionsDetail,
+    dot: 'question',
+  },
+  {
+    key: 'waiting',
+    label: NotificationChoicesCopy.waiting,
+    detail: NotificationChoicesCopy.waitingDetail,
+    dot: 'waiting',
+  },
   { key: 'finished', label: NotificationChoicesCopy.finished, detail: NotificationChoicesCopy.finishedDetail },
-  { key: 'errors', label: NotificationChoicesCopy.errors, detail: NotificationChoicesCopy.errorsDetail },
+  {
+    key: 'errors',
+    label: NotificationChoicesCopy.errors,
+    detail: NotificationChoicesCopy.errorsDetail,
+    dot: 'error',
+  },
   {
     key: 'threadReports',
     label: NotificationChoicesCopy.threadReports,
@@ -71,17 +118,21 @@ const CHOICE_OPTIONS: readonly { value: AlertChoice; label: string }[] = [
   { value: 'off', label: NotificationChoicesCopy.choiceOff },
 ];
 
-/** One kind: its name and what it covers, over Sound, Silent and Off. Shown only while the master is on. */
+/** One kind: its name (with optional status dot) and detail, over Sound, Silent and Off. Shown only while master is on. */
 function KindChoice({
   label,
   detail,
+  dot,
   value,
   onChange,
+  children,
 }: {
   label: string;
   detail: string;
+  dot?: KindDot;
   value: AlertChoice;
   onChange: (value: AlertChoice) => void;
+  children?: ReactNode;
 }) {
   const styles = useSettingsStyles();
   const appearance = useAppearance();
@@ -89,22 +140,36 @@ function KindChoice({
     <SettingsSearchAnchor label={label}>
       <View style={styles.card}>
         <View style={local.kindText}>
-          <Text style={styles.cardLabel}>{label}</Text>
+          <View style={local.kindTitleRow}>
+            {dot !== undefined ? (
+              <View
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+                style={[local.kindDot, { backgroundColor: kindDotColor(dot, appearance.light) }]}
+              />
+            ) : null}
+            <Text style={[styles.cardLabel, local.kindTitleText]}>{label}</Text>
+          </View>
           <Text style={[local.detail, { color: appearance.muted }]}>{detail}</Text>
         </View>
         <SegmentedRow label={label} options={CHOICE_OPTIONS} value={value} onChange={onChange} />
+        {children}
       </View>
     </SettingsSearchAnchor>
   );
 }
 
-/** Settings › Notifications › Send a test notification: a local notice in 5 seconds, with Needs you's sound. */
+/**
+ * Settings › Notifications › Send a test notification: a local notice in 5 seconds, with sound when any kind is Sound,
+ * the sound of a kind set to Sound.
+ */
 function TestNotification({ settings }: { settings: NotificationSettings }) {
   const styles = useSettingsStyles();
   const [outcome, setOutcome] = useState<'sent' | 'failed' | null>(null);
+  const withSound = hasAnySoundChoice(settings.choices);
   const send = () => {
     const copy = NotificationChoicesCopy;
-    void postTestNotification(copy.testTitle, copy.testBody, settings.choices.needsYou === 'sound')
+    void postTestNotification(copy.testTitle, copy.testBody, testNotificationSound(settings.choices))
       .then(() => setOutcome('sent'))
       .catch(() => setOutcome('failed'));
   };
@@ -117,6 +182,9 @@ function TestNotification({ settings }: { settings: NotificationSettings }) {
           style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
         >
           <Text style={styles.rowLabel}>{NotificationChoicesCopy.test}</Text>
+          <Text style={styles.value}>
+            {withSound ? NotificationChoicesCopy.testWithSound : NotificationChoicesCopy.testSilent}
+          </Text>
         </Pressable>
       </SettingsSearchAnchor>
       {outcome === 'sent' ? <Caption>{NotificationChoicesCopy.testSent}</Caption> : null}
@@ -131,12 +199,14 @@ function SwitchRow({
   detail,
   value,
   disabled = false,
+  nested = false,
   onValueChange,
 }: {
   label: string;
   detail?: string;
   value: boolean;
   disabled?: boolean;
+  nested?: boolean;
   onValueChange: (value: boolean) => void;
 }) {
   const styles = useSettingsStyles();
@@ -148,7 +218,10 @@ function SwitchRow({
         disabled={disabled}
         onValueChange={onValueChange}
         label={label}
-        style={[styles.row, disabled && styles.rowDisabled]}
+        style={[
+          nested ? [local.subSwitch, { borderTopColor: appearance.border }] : styles.row,
+          disabled && styles.rowDisabled,
+        ]}
         pressedStyle={styles.rowPressed}
       >
         <View style={local.label}>
@@ -160,7 +233,7 @@ function SwitchRow({
           disabled={disabled}
           onValueChange={onValueChange}
           trackColor={{ false: appearance.control, true: appearance.accent }}
-          thumbColor={value ? appearance.foreground : appearance.controlThumb}
+          thumbColor={value ? (appearance.light ? '#ffffff' : appearance.foreground) : appearance.controlThumb}
           ios_backgroundColor={appearance.control}
         />
       </RowToggle>
@@ -202,9 +275,16 @@ function AgentNotifications() {
   const setSetting = useSettingsStore((state) => state.setSetting);
   const permission = useAttentionFeedStore((state) => state.permission);
   const pushComputers = useAttentionFeedStore((state) => state.pushComputers);
+  const legacySplitComputers = useAttentionFeedStore((state) => state.legacySplitComputers);
   const machines = useMachinesStore((state) => state.machines);
-  const pushing =
-    pushComputers === null || enabledMachines({ machines }).some((machine) => pushComputers.includes(machine.id));
+  const enabled = enabledMachines({ machines });
+  const pushing = pushComputers === null || enabled.some((machine) => pushComputers.includes(machine.id));
+  const olderComputers = olderComputerNotice(
+    notifications,
+    enabled.map((machine) => ({ id: machine.id, label: machineDisplayLabel(machine) })),
+    legacySplitComputers,
+    pushComputers,
+  );
   const copy = NotificationsCopy.settings;
 
   useFocusEffect(
@@ -225,6 +305,9 @@ function AgentNotifications() {
   return (
     <>
       {permission === 'denied' ? <BlockedCard /> : null}
+      {olderComputers !== null ? (
+        <NoticeCard tone="info" title={olderComputers.title} detail={olderComputers.detail} />
+      ) : null}
       <SectionHeader title={copy.sectionAgents} />
       <SwitchRow label={copy.master} value={notifications.enabled} onValueChange={setMaster} />
       <Caption>{pushing ? NotificationChoicesCopy.pushCaption : copy.limit}</Caption>
@@ -238,9 +321,20 @@ function AgentNotifications() {
               key={row.key}
               label={row.label}
               detail={row.detail}
+              dot={row.dot}
               value={notifications.choices[row.key]}
               onChange={(choice) => choose(row.key, choice)}
-            />
+            >
+              {row.key === 'questions' && notifications.choices.questions !== 'off' ? (
+                <SwitchRow
+                  nested
+                  label={NotificationChoicesCopy.workerQuestions}
+                  detail={NotificationChoicesCopy.workerQuestionsDetail}
+                  value={notifications.workerQuestions}
+                  onValueChange={(next) => set({ workerQuestions: next })}
+                />
+              ) : null}
+            </KindChoice>
           ))}
           <Caption>{NotificationChoicesCopy.kindsCaption}</Caption>
           <Caption>{NotificationChoicesCopy.quietHours}</Caption>
@@ -322,6 +416,19 @@ const local = StyleSheet.create({
   label: { flex: 1, gap: 2, paddingVertical: 4 },
   detail: { fontSize: 12 },
   kindText: { gap: 2 },
+  kindTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  kindTitleText: { fontWeight: '600' },
+  kindDot: { width: 8, height: 8, borderRadius: 4 },
+  subSwitch: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 44,
+    paddingTop: 10,
+    gap: 10,
+    borderTopWidth: GhostexStrokeWidth,
+    borderRadius: 6,
+  },
   blocked: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 12, borderRadius: 8 },
   blockedText: { flex: 1, minWidth: 0, gap: 4, alignItems: 'flex-start' },
   blockedTitle: { fontSize: 14, fontWeight: '600' },

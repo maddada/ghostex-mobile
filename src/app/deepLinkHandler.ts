@@ -3,6 +3,8 @@
  * (`DeepLinkDeps`, wired in `deepLinks.ts`), so the rules are testable under `bun test`.
  *
  * - `ghostex://voice` opens the voice screen (the "Voice mode on" notification).
+ * - `ghostex://settings/notifications` opens Settings › Notifications (iOS in-app notification settings) on top of the
+ *   Settings list, as the list's own row opens it (`settingsPageStack`).
  * - A pairing link (`https://ghostex.dev/pair#…`) opens the scanner with it.
  * - `ghostex://session?machineId=…&sessionId=…[&title=…][&view=question]` opens the session as a tap in
  *   the Sessions list does: in its Chat View when it opens there, else its terminal (attached first).
@@ -30,6 +32,7 @@ import { readPairingCode } from '../machines/pairingCodes';
 const SESSION_LINK = 'ghostex://session';
 const ACCOUNTS_LINK = 'ghostex://accounts';
 const APPROVALS_LINK = 'ghostex://approvals';
+const NOTIFICATIONS_SETTINGS_LINK = 'ghostex://settings/notifications';
 
 export type SessionLinkView = 'question';
 
@@ -41,6 +44,34 @@ export type SessionLink = {
   /** `notification`: a row of the Android persistent notification, which opens the session as the bell's row does. */
   source: 'notification' | null;
 };
+
+/** The link that opens Settings › Notifications (iOS's in-app notification settings button). */
+export function notificationsSettingsDeepLink(): string {
+  return NOTIFICATIONS_SETTINGS_LINK;
+}
+
+/** Whether `url` asks for Settings › Notifications (`ghostex://settings/notifications`). */
+function isNotificationsSettingsLink(url: string): boolean {
+  return (
+    url === NOTIFICATIONS_SETTINGS_LINK ||
+    url.startsWith(`${NOTIFICATIONS_SETTINGS_LINK}?`) ||
+    url.startsWith(`${NOTIFICATIONS_SETTINGS_LINK}/`)
+  );
+}
+
+/** A route of the root stack as a reset takes it: one that keeps its key keeps its screen. */
+export type StackRoute = { key?: string; name: string; params?: object };
+
+/**
+ * The root stack that shows Settings › `page` with the Settings list under it, as the list's own row opens a page:
+ * every route stays (their keys keep those screens), a new Settings follows unless Settings is on top, then the page.
+ * Two columns show the list beside the page only with Settings under it (`settingsColumnsFor`); on a narrow screen
+ * Back goes to the list first, then to the screen the link came over.
+ */
+export function settingsPageStack(routes: readonly StackRoute[], page: 'notifications'): StackRoute[] {
+  const kept = routes.at(-1)?.name === 'Settings' ? [...routes] : [...routes, { name: 'Settings' }];
+  return [...kept, { name: 'SettingsPage', params: { page } }];
+}
 
 /** The link that opens the Accounts & usage screen (for a specific computer when `machineId` is given). */
 export function accountsDeepLink(machineId?: string): string {
@@ -180,6 +211,7 @@ export type DeepLinkDeps = {
       | { name: 'Voice' }
       | { name: 'Accounts'; params: { machineId: string } }
       | { name: 'Approvals'; params: { machineId: string } }
+      | { name: 'SettingsPage'; params: { page: 'notifications' } }
       | { name: 'ScanCode'; url: string },
     current?: () => boolean,
   ): void;
@@ -354,6 +386,10 @@ export function handleDeepLink(
   if (url === null) return;
   if (url.startsWith('ghostex://voice')) {
     deps.navigate({ name: 'Voice' });
+    return;
+  }
+  if (isNotificationsSettingsLink(url)) {
+    deps.navigate({ name: 'SettingsPage', params: { page: 'notifications' } }, current);
     return;
   }
   const accounts = parseAccountsLink(url);

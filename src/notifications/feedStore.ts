@@ -20,11 +20,15 @@
  * read again at once and the rows that read brings count as read out of front, because iOS may have shown their
  * pushes itself; every later read is in front again. A push iOS showed while the app was in the background is
  * handed to the record as that event's notification by the background run (`recordPushShownByIos`, `pushStore.ts`),
- * with the channels it used. A tapped notification opens its session and a tapped push marks its row read like a
+ * with the channels it used; so is a worker's push iOS shows while the app is in front, unless its event had its
+ * notification already, which the app then takes (`takeForegroundPush`).
+ * A tapped notification opens its session and a tapped push marks its row read like a
  * tapped notification of the app; a waiting event's push opens the question card when the session's fresh list
  * shows a pending question (`openWaitingPush`). A tap's opening holds while no later tap came and the person did
  * not leave for another screen or session (`personNavigations`), and each of its steps checks that. At a cold start
- * both wait for the saved computers.
+ * both wait for the saved computers. A needs-input event that an Off choice kept quiet is held while the app runs and
+ * mapped again after every read of its computer's session list, so a wait that turns out to be a question notifies
+ * once Questions lets it (`heldByChoice`).
  *
  * Host contracts it reads (feature-detected): the feed endpoints over the
  * warm link (an older computer on the exec route has no feed for the phone: `legacy`), the
@@ -41,6 +45,7 @@ import { logAppEvent } from '../app/appLog';
 import {
   accountsDeepLink,
   approvalsDeepLink,
+  notificationsSettingsDeepLink,
   parseAccountsLink,
   parseApprovalsLink,
   sessionDeepLink,
@@ -62,7 +67,15 @@ import {
   unreadRowIds,
   type AttentionRow,
 } from './attentionRows';
-import { HOST_EVENT_KINDS, hostEventFromFeedRow, sessionFacts, type HostEvent } from './events';
+import {
+  HOST_EVENT_KINDS,
+  hostEventFromFeedRow,
+  mapEvent,
+  sessionFacts,
+  type HostEvent,
+  type HostEventKind,
+  type SessionFacts,
+} from './events';
 import { FeedEventSource, FeedUnavailableError, type FeedReadFailure } from './eventSource';
 import {
   FeedRequestError,
@@ -83,13 +96,14 @@ import { redialAfterServerStop } from '../app/autoReconnect';
 import { installAskAfterPairing } from './askAfterPairing';
 import { runFirstAsk, type PermissionState } from './firstAsk';
 import {
+  ensureProvidesAppNotificationSettings,
   expoNotificationCentre,
   expoPermission,
   installNotificationCentre,
   NOTIFICATIONS_SUPPORTED,
 } from './notificationCentre';
 import { announcedEvents, provenAttention, type AnnouncedEventsStorage, type EventIdentity } from './eventIdentity';
-import { processHostEvents, type NotificationData, type NotifyDeps } from './notify';
+import { processHostEvents, type NotificationData, type NotificationOutcome, type NotifyDeps } from './notify';
 import { pushEventFromData, pushMachineId, type PushEvent } from './pushMessage';
 import { alertChoiceFor } from './settings';
 
@@ -117,6 +131,11 @@ type AttentionFeedState = {
    */
   pushComputers: readonly string[] | null;
   /**
+   * Enabled push computers that registered without `pushSeparateNeedsYou` in this launch, so Settings › Notifications
+   * can name them when Approvals, Questions and Waiting do not share one choice.
+   */
+  legacySplitComputers: readonly string[];
+  /**
    * Per computer: the sessions it lists as closed, read for the attention list when it shows sessions its session
    * list does not hold (`endedCandidates`), the last good read kept through a failed one (`readClosedSessions`); a
    * Done or Failed session reads "Ended" only when it is here.
@@ -130,6 +149,7 @@ export const useAttentionFeedStore = create<AttentionFeedState>()(() => ({
   feeds: {},
   permission: null,
   pushComputers: null,
+  legacySplitComputers: [],
   closed: {},
   restores: {},
 }));
@@ -343,6 +363,23 @@ export function pushAccepted(machineId: string, holds: boolean): void {
   });
 }
 
+/**
+ * Records whether a registered push computer supports separate Approvals, Questions and Waiting choices
+ * (`pushSeparateNeedsYou`): false lists it for the older-computer notice in Settings › Notifications.
+ */
+export function setPushSplitSupported(machineId: string, supported: boolean): void {
+  useAttentionFeedStore.setState((state) => {
+    const has = state.legacySplitComputers.includes(machineId);
+    if (supported && !has) return state;
+    if (!supported && has) return state;
+    return {
+      legacySplitComputers: supported
+        ? state.legacySplitComputers.filter((id) => id !== machineId)
+        : [...state.legacySplitComputers, machineId],
+    };
+  });
+}
+
 function sessionFactsFor(machineId: string, sessionId: string) {
   return sessionFacts(useInventoryStore.getState().inventoriesByMachineId[machineId]?.summary, sessionId);
 }
@@ -447,11 +484,129 @@ async function notifyHostEvents(
   announcedEvents.whenLoaded(() => {
     const outOfFront = route === 'feed' && (front === null || front !== frontNow());
     if (outOfFront && announcedEvents.acceptsPush(machineId)) return;
-    processHostEvents(events, sessionFactsFor, notifyDeps, arrival);
+    processHostEvents(events, sessionFactsFor, notifyDeps, arrival, noteOutcome);
   }, arrival);
 }
 
-/** A push of a thread's turn under a coordinator (`threadReport`, CDXC:Notifications 2026-11-11 in pushToken.ts). */
+/*
+CDXC:Notifications 2026-12-01 DECISION: User picked, for a question whose details reach the phone after the 5 s a new
+event waits for the session list: notify it late once its question facts arrive ("notify late, cleanly"; option
+"notify again on later question facts"), not a longer wait. With Waiting Off and Questions not Off such a question
+would otherwise never notify.
+*/
+/*
+CDXC:Notifications 2026-12-04 WHY: a wait can turn out to be a question only once the session list shows the
+question: the list answered later than the 5 s a new event waits for it, or the question came with a later read.
+So a needs-input event that an Off choice kept quiet is held while the app runs and mapped again after each finished, successful read of its computer's session
+list, with the facts that read brought and its feed row's approval card as the feed shows it then. Only new facts
+notify late: a held event that was no question and now maps to one goes through the same gate as a new event and
+notifies once when Questions lets it. A changed choice alone notifies nothing late, as on `main`: a held question stays
+quiet when Questions is turned on, a held wait or approval when Waiting or Approvals is. A read that failed, that the
+phone cut off itself or that a re-pair made void maps nothing.
+Held are only needs-input events with a feed row id that an Off choice kept quiet; none that the rate limit, the
+session open on screen or an earlier announcement held back. Nothing is stored and no clock decides: a held event
+goes when it is announced or held back for another reason, when its row is no longer an unread needs-input row of
+the computer's feed as read, when the session list does not list its session, when the computer is removed, or when
+the app leaves the front for a computer whose pushes then announce its events. A hidden computer keeps its held
+events, unmapped, until it is shown again.
+*/
+/** A needs-input event an Off choice kept quiet, and whether it mapped to a question when it was last mapped. */
+type HeldEvent = { event: HostEvent; question: boolean };
+
+/** Per computer, by `sessionId\nrowId`: the needs-input events an Off choice kept quiet. */
+const heldByChoice = new Map<string, Map<string, HeldEvent>>();
+
+function heldKey(event: Pick<HostEvent, 'sessionId' | 'eventId'>): string {
+  return `${event.sessionId}\n${event.eventId}`;
+}
+
+/** Lets one held event of a computer go (`key`), or all of them. */
+function dropHeld(machineId: string, key?: string): void {
+  const held = heldByChoice.get(machineId);
+  if (held === undefined) return;
+  if (key !== undefined) held.delete(key);
+  if (key !== undefined && held.size > 0) return;
+  heldByChoice.delete(machineId);
+}
+
+/** Holds a needs-input event with a row id that an Off choice kept quiet; any other outcome lets it go. */
+function noteOutcome(event: HostEvent, outcome: NotificationOutcome): void {
+  if (event.kind !== 'needsInput' || event.eventId.length === 0) return;
+  if (outcome !== 'choiceOff') {
+    dropHeld(event.machineId, heldKey(event));
+    return;
+  }
+  let held = heldByChoice.get(event.machineId);
+  if (held === undefined) {
+    held = new Map();
+    heldByChoice.set(event.machineId, held);
+  }
+  // The Off choice was judged right now, on the event as mapped with the facts there are now (`processHostEvents`).
+  const question = mapEvent(event, sessionFactsFor(event.machineId, event.sessionId))?.kind === 'question';
+  held.set(heldKey(event), { event, question });
+}
+
+/** The held event's row while it is still an unread needs-input row of `rows`. */
+function waitingRow(rows: readonly FeedRow[], event: HostEvent): FeedRow | undefined {
+  return rows.find((row) => row.id === event.eventId && row.kind === 'needsInput' && !row.read);
+}
+
+/** The held event with its row's approval card as the feed shows it now: the card can close without a new row. */
+function withCurrentApproval(event: HostEvent, row: FeedRow): HostEvent {
+  if ((event.awaitingApproval === true) === (row.awaitingApproval === true)) return event;
+  const current: HostEvent = { ...event };
+  if (row.awaitingApproval === true) current.awaitingApproval = true;
+  else delete current.awaitingApproval;
+  return current;
+}
+
+/**
+ * After a successful read of the computer's session list: its held events (`heldByChoice`) whose rows still wait are
+ * mapped again, with their rows' approval cards as they are now. One that was no question and now maps to a question
+ * goes the way of a new event again (`processHostEvents`), so it is announced once when Questions lets it; the others
+ * stay held as they map now. One whose row no longer waits, or whose session the list no longer lists, goes.
+ */
+function announceHeld(machineId: string): void {
+  const held = heldByChoice.get(machineId);
+  if (held === undefined) return;
+  // Out of front, a computer that accepted this phone's push registration announces its events by push.
+  if (AppState.currentState !== 'active' && announcedEvents.acceptsPush(machineId)) {
+    dropHeld(machineId);
+    return;
+  }
+  // A hidden computer has no feed here (its feed is read no more): its held events wait, unmapped, until it is shown
+  // and its feed read again; so does one whose feed was not read yet.
+  const feed = useAttentionFeedStore.getState().feeds[machineId];
+  if (feed === undefined || feed.status === 'loading') return;
+  // With notifications off nothing is announced: a question that shows meanwhile is no news once they are on again.
+  const settings = useSettingsStore.getState().settings.notifications;
+  const notifying = NOTIFICATIONS_SUPPORTED && settings.askedAt !== undefined && settings.enabled;
+  const questions: HostEvent[] = [];
+  for (const [key, entry] of held) {
+    const row = waitingRow(feed.rows, entry.event);
+    if (row === undefined) {
+      held.delete(key);
+      continue;
+    }
+    const event = withCurrentApproval(entry.event, row);
+    const mapped = mapEvent(event, sessionFactsFor(machineId, event.sessionId));
+    if (mapped === null) {
+      held.delete(key);
+      continue;
+    }
+    const question = mapped.kind === 'question';
+    if (question && !entry.question && notifying) questions.push(event);
+    else held.set(key, { event, question });
+  }
+  if (held.size === 0) {
+    dropHeld(machineId);
+    return;
+  }
+  if (questions.length === 0) return;
+  processHostEvents(questions, sessionFactsFor, notifyDeps, announcedEvents.arrive(), noteOutcome);
+}
+
+/** A push of a thread's turn under a coordinator (`threadReport`, CDXC:Notifications 2026-11-27 in pushToken.ts). */
 const THREAD_REPORT_KIND = 'threadReport';
 
 /** The kinds a push can notify with (a push without alert, when an agent starts, never does). */
@@ -468,31 +623,47 @@ function pushHostEvent(push: PushEvent): HostEvent | null {
     push.notificationId.length > 0
       ? useAttentionFeedStore.getState().feeds[machineId]?.rows.find((entry) => entry.id === push.notificationId)
       : undefined;
+  const openSessionId = push.openSessionId ?? row?.openSessionId;
   return {
     machineId,
     sessionId: push.sessionId,
     kind: push.kind,
     eventId: push.notificationId,
     occurredAt: row?.createdAt ?? new Date().toISOString(),
+    ...(row?.awaitingApproval === true ? { awaitingApproval: true } : {}),
+    ...(openSessionId !== undefined && openSessionId.length > 0 ? { openSessionId } : {}),
   };
 }
 
 /**
- * A push iOS asks the app about (the app is in front, or inactive): true when the app takes it (iOS then shows
- * nothing of it), false when iOS is to show it as it came (data the app cannot read, a computer it cannot name:
- * nothing is lost).
+ * A push iOS asks the app about (the app is in front, or inactive), with `sound` when it carries one: true when the
+ * app takes it (iOS then shows nothing of it), false when iOS is to show it as it came (data the app cannot read, a
+ * computer it cannot name: nothing is lost).
  */
-function takeForegroundPush(data: unknown): boolean {
+function takeForegroundPush(data: unknown, sound: boolean): boolean {
   const push = pushEventFromData(data);
   if (push === null) return false;
   if (push.kind === THREAD_REPORT_KIND || push.worker === true) {
     // A worker's news (a thread's turn, question or error under a coordinator): the computer sends it only for a
-    // Workers choice that is not Off, and with or without its sound as chosen, so iOS shows it as it came, unless the
-    // choice is Off by now or its session is open here.
+    // Workers choice that is not Off (a worker's question also for Questions while Include worker questions is on,
+    // the more alerting of the two), and with or without its sound as chosen, so iOS shows it as it came, unless that
+    // choice is Off by now or its session is open here. A worker's question, finished turn or error gets one notice:
+    // when its feed row announced it already the app takes the push, else iOS shows it and it is the event's
+    // notification in the record, so its feed row announces nothing again.
     const settings = useSettingsStore.getState().settings.notifications;
     const machineId = pushMachineId(push.machineId, enabledMachines(useMachinesStore.getState()));
-    if (alertChoiceFor('threadReport', settings) === 'off' || !settings.enabled) return true;
-    return machineId !== null && sessionOnScreen(machineId, push.sessionId);
+    const choice =
+      push.worker === true && push.kind === 'needsInput'
+        ? alertChoiceFor('question', settings, { worker: true })
+        : alertChoiceFor('threadReport', settings);
+    if (choice === 'off' || !settings.enabled) return true;
+    if (machineId !== null && sessionOnScreen(machineId, push.sessionId)) return true;
+    const kind = HOST_EVENT_KINDS.find((known) => known === push.kind);
+    const event = kind === undefined ? null : pushHostEvent(push);
+    if (kind === undefined || event === null) return false;
+    if (announcedEvents.hadNotification(pushIdentity(event, kind))) return true;
+    recordPushShownByIos(push, sound, false, true);
+    return false;
   }
   if (!NOTIFYING_KINDS.has(push.kind)) return true;
   // A per-pool account push (`account:pool:<provider>`) belongs to no session, so let iOS display
@@ -514,24 +685,30 @@ function takeForegroundPush(data: unknown): boolean {
  * record of announced events takes it as its event's notification whatever the switches and the rate limit say
  * now (`shownBySystem`), so a copy of the event that comes later, from the feed or the Sessions list, announces
  * nothing more, and a push without a sound leaves the event's attention sound to the Sessions list. It counts as
- * shown from now (its arrival), once: `again` is the same presentation recorded once more.
+ * shown from now (its arrival), once: `again` is the same presentation recorded once more. A worker's push iOS shows
+ * while the app is in front (`inFront`, `takeForegroundPush`) is not counted itself: its event's later copies (the
+ * Sessions list's sound, the feed row) count as they count when no push was shown.
  */
-export function recordPushShownByIos(push: PushEvent, sound: boolean, again: boolean): void {
+export function recordPushShownByIos(push: PushEvent, sound: boolean, again: boolean, inFront = false): void {
   const kind = HOST_EVENT_KINDS.find((known) => known === push.kind);
   if (kind === undefined) return;
   const event = pushHostEvent(push);
   if (event === null) return;
   const arrival = announcedEvents.arrive();
   announcedEvents.whenLoaded(() => {
-    const identity: EventIdentity = {
-      machineId: event.machineId,
-      sessionId: event.sessionId,
-      kind,
-      rowId: event.eventId,
-      episode: provenAttention(event.occurredAt, sessionFactsFor(event.machineId, event.sessionId)),
-    };
-    announcedEvents.shownBySystem(identity, sound, { at: arrival.at, again });
+    announcedEvents.shownBySystem(pushIdentity(event, kind), sound, { at: arrival.at, again, inFront });
   }, arrival);
+}
+
+/** The record's identity of a push's event, in the attention the session list shows it came in (rules 1 to 3). */
+function pushIdentity(event: HostEvent, kind: HostEventKind): EventIdentity {
+  return {
+    machineId: event.machineId,
+    sessionId: event.sessionId,
+    kind,
+    rowId: event.eventId,
+    episode: provenAttention(event.occurredAt, sessionFactsFor(event.machineId, event.sessionId)),
+  };
 }
 
 /** Open live feed channels per computer, as their close functions. */
@@ -1069,7 +1246,9 @@ export function removeEndedRow(machineId: string, sessionId: string): void {
 export async function refreshNotificationPermission(): Promise<void> {
   if (!NOTIFICATIONS_SUPPORTED) return;
   try {
-    useAttentionFeedStore.setState({ permission: await expoPermission.current() });
+    const permission = await expoPermission.current();
+    useAttentionFeedStore.setState({ permission });
+    if (permission === 'granted') void ensureProvidesAppNotificationSettings();
   } catch {
     // The page keeps the last known state.
   }
@@ -1099,7 +1278,8 @@ let taps = 0;
 
 /**
  * A waiting event's push carries no link: the session opens at its question card when the session's fresh list
- * shows a pending question (`hasQuestion`, the rule of a "has a question" notification), else as a tap in the
+ * shows a pending question (`hasQuestion`, the rule of a "has a question" notification) and no open approval card
+ * (an approval comes first, as `mapEvent` files it), else as a tap in the
  * Sessions list opens it. The list is read anew at the tap and waited for at most `SESSION_LIST_WAIT_MS`, so the
  * session never waits longer to open. When the read ends within that, the session opens once, as the list then
  * says. When it does not, the session opens then, as the list last read says, and the tap keeps its question
@@ -1124,12 +1304,13 @@ async function openWaitingPush(
       opening,
     );
   };
+  const asksQuestion = (facts: SessionFacts | undefined): boolean =>
+    facts?.awaitingApproval !== true && hasQuestion(facts?.pendingQuestionCount ?? 0, facts?.awaitingAnswer ?? false);
   // Superseded while it waited for the saved computers: no session list is read for it.
   if (!current()) return;
   const machine = machineById(machineId);
   if (machine === undefined) {
-    const facts = sessionFactsFor(machineId, sessionId);
-    open(hasQuestion(facts?.pendingQuestionCount ?? 0, facts?.awaitingAnswer ?? false));
+    open(asksQuestion(sessionFactsFor(machineId, sessionId)));
     return;
   }
   let ended = false;
@@ -1150,13 +1331,11 @@ async function openWaitingPush(
       ended = true;
     });
   await within(fresh, SESSION_LIST_WAIT_MS);
-  const facts = sessionFactsFor(machineId, sessionId);
-  const question = hasQuestion(facts?.pendingQuestionCount ?? 0, facts?.awaitingAnswer ?? false);
+  const question = asksQuestion(sessionFactsFor(machineId, sessionId));
   open(question);
   if (ended || question) return;
   if (!(await fresh)) return;
-  const latest = sessionFactsFor(machineId, sessionId);
-  if (!hasQuestion(latest?.pendingQuestionCount ?? 0, latest?.awaitingAnswer ?? false)) return;
+  if (!asksQuestion(sessionFactsFor(machineId, sessionId))) return;
   open(true);
 }
 
@@ -1215,7 +1394,7 @@ let installed = false;
 export function initAttentionNotifications(): void {
   if (installed) return;
   installed = true;
-  installNotificationCentre(openTapped, takeForegroundPush);
+  installNotificationCentre(openTapped, takeForegroundPush, () => openDeepLink(notificationsSettingsDeepLink()));
   // A tapped Android persistent notification row opens its session as the bell's row does.
   setSessionOpenedMarker(markSessionOpened);
   // What was announced before this launch, so a late copy of it stays silent (`eventIdentity.ts`, rule 4).
@@ -1237,12 +1416,16 @@ export function initAttentionNotifications(): void {
   // The notifications question waits for the first paired computer and says why first (askAfterPairing.ts).
   installAskAfterPairing(askForNotificationsOnce);
   // A removed or hidden computer leaves the list and closes its channel; the event record keeps a hidden one's
-  // record and a removed one's events of the last two hours (`eventIdentity.ts`, rule 4).
+  // record and a removed one's events of the last two hours (`eventIdentity.ts`, rule 4). A removed computer's held
+  // events go; a hidden one keeps them (`heldByChoice`).
   useMachinesStore.subscribe(() => {
+    const saved = new Set(useMachinesStore.getState().machines.map((machine) => machine.id));
+    for (const id of [...heldByChoice.keys()]) if (!saved.has(id)) dropHeld(id);
     keepKnownComputers();
     const ids = new Set(enabledMachines(useMachinesStore.getState()).map((machine) => machine.id));
     const feeds = useAttentionFeedStore.getState().feeds;
-    if (Object.keys(feeds).some((id) => !ids.has(id))) {
+    const legacySplit = useAttentionFeedStore.getState().legacySplitComputers;
+    if (Object.keys(feeds).some((id) => !ids.has(id)) || legacySplit.some((id) => !ids.has(id))) {
       for (const id of Object.keys(feeds)) {
         if (ids.has(id)) continue;
         feedSnapshots.delete(id);
@@ -1250,11 +1433,21 @@ export function initAttentionNotifications(): void {
       }
       useAttentionFeedStore.setState((state) => ({
         feeds: Object.fromEntries(Object.entries(feeds).filter(([id]) => ids.has(id))),
+        legacySplitComputers: state.legacySplitComputers.filter((id) => ids.has(id)),
         closed: Object.fromEntries(Object.entries(state.closed).filter(([id]) => ids.has(id))),
       }));
     }
     // A hidden or removed computer's feed is read no more.
     for (const [id, close] of [...streams]) if (!ids.has(id)) close();
+  });
+  // After each successful read of a computer's session list its held events are mapped again (`announceHeld`). Only
+  // a successful read sets `loadedAt`: the start of a read, a failed one, one the phone cut off itself and one a
+  // re-pair made void keep it, with the facts of the last read.
+  useInventoryStore.subscribe((state, previous) => {
+    for (const id of [...heldByChoice.keys()]) {
+      const loadedAt = state.inventoriesByMachineId[id]?.loadedAt ?? null;
+      if (loadedAt !== null && loadedAt !== previous.inventoriesByMachineId[id]?.loadedAt) announceHeld(id);
+    }
   });
   // Back from the background iOS goes through `inactive` before `active`: the source forgets what it saw at
   // the first state that is no longer `background`, so no read from then on (the return's own, the poll
@@ -1271,7 +1464,11 @@ export function initAttentionNotifications(): void {
   // again, also while the stored record is still read.
   let inactiveInFront = AppState.currentState === 'inactive';
   AppState.addEventListener('change', (next) => {
-    if (next !== 'active') frontStretch += 1;
+    if (next !== 'active') {
+      frontStretch += 1;
+      // Out of front a computer that accepted this phone's push registration announces its events by push.
+      for (const id of [...heldByChoice.keys()]) if (announcedEvents.acceptsPush(id)) dropHeld(id);
+    }
     if (next === 'background') {
       away = true;
       inactiveInFront = false;
