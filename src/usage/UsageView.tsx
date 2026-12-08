@@ -1,7 +1,7 @@
 /**
  * The usage of a computer's accounts, in a usage pane and full screen: the chat Accounts panel's head ("Accounts &
- * limits on <computer>" and Refresh) and a card per saved account, closest to a limit first (the chat core's
- * `limitsCards`): its logo, name and email, then every limit as the same row (name, a bar filled with what is used, the
+ * limits on <computer>" and Refresh) and a card per saved account, in the order the user arranged them, closest to a
+ * limit first until then (the chat core's `limitsCards`; holding a card and dragging it moves it, limitsDrag.ts): its logo, name and email, then every limit as the same row (name, a bar filled with what is used, the
  * % used and when it resets), and how many limit resets are left. An account whose limits could not be read says so with Try again; a login without
  * usage says "Usage is unavailable for this login." instead.
  *
@@ -23,10 +23,11 @@
 
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useMemo, useCallback, useEffect, useRef, useState } from 'react';
+import { useMemo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
 
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, type ViewInstance } from 'react-native';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 
 import { AGENT_ICONS } from '../assets/agentIcons.generated';
 import { COMMAND_ICONS } from '../assets/tablerIcons.generated';
@@ -34,6 +35,7 @@ import { COMMAND_ICONS } from '../assets/tablerIcons.generated';
 import { randomUuid } from '../chat/rust/host-records';
 import { unreachableMessage } from '../chat/rust/machine-link';
 import { FoldListFrame } from '../components/common/foldGap';
+import { measureInWindow } from '../components/common/measureInWindow';
 import { ChevronDownGlyph } from '../components/sessions/icons';
 import { CornerDot } from '../components/sessions/StatusDotStack';
 import { useLaptopFold } from '../components/common/verticalBar/laptopFold';
@@ -48,7 +50,8 @@ import { GhostexRadii } from '../theme/palette';
 
 import SegmentedStrip from '../components/common/SegmentedStrip';
 
-import { readAccountUsage, readAccountUsageNow, redeemLimitReset, setSignInIgnored } from './client';
+import { readAccountUsage, readAccountUsageNow, redeemLimitReset, setLimitsOrder, setSignInIgnored } from './client';
+import { cardUnderFinger, orderAfterDrop, type CardFrame } from './limitsDrag';
 import CostView from './CostView';
 import { useUsageTab, type UsageTab } from './usageTabStore';
 import {
@@ -63,6 +66,9 @@ import {
 /** Settings > Accounts' "Needs sign-in" amber on the computer (settings_modal/tabs/accounts/widgets.rs). */
 const NEEDS_SIGN_IN_AMBER = { dark: '#fcd34d', light: '#b45309' } as const;
 
+/** How long a card is held before it lifts and follows the finger, as a Session Tags row's handle. */
+const LIFT_HOLD_MS = 250;
+
 /** How often the usage is read again while the view is open: the chat Accounts panel's poll. */
 const READ_EVERY_MS = 30_000;
 const PADDING = 12;
@@ -72,6 +78,8 @@ export type UsagePlacement = { kind: 'pane'; controlInset: PaneBarInset } | { ki
 type Reading = {
   /** Null until the first answer. */
   readonly accounts: readonly LimitsAccount[] | null;
+  /** The computer's saved Limits order; null when it can't keep one, which leaves the cards where they are. */
+  readonly order: readonly string[] | null;
   /** The last read's failure, in the computer's or the route's words. */
   readonly error: string | null;
   readonly busy: boolean;
@@ -97,7 +105,7 @@ export default function UsageView({
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [tab, setTab] = useUsageTab(paneKey);
   const limits = tab === 'limits';
-  const [reading, setReading] = useState<Reading>({ accounts: null, error: null, busy: known });
+  const [reading, setReading] = useState<Reading>({ accounts: null, order: null, error: null, busy: known });
   // Only a read of this view's current computer may change what is shown; none after the view is gone.
   const latest = useRef(0);
   // An answer is out: a poll meanwhile starts no other read.
@@ -112,16 +120,16 @@ export default function UsageView({
       answerOut.current = true;
       setReading((current) => ({ ...current, busy: true }));
       readAccountUsage(machine, refresh).then(
-        (accounts) => {
+        ({ accounts, order }) => {
           if (ticket !== latest.current) return;
           answerOut.current = false;
-          setReading({ accounts, error: null, busy: false });
+          setReading({ accounts, order, error: null, busy: false });
         },
         (error: unknown) => {
           if (ticket !== latest.current) return;
           answerOut.current = false;
           const message = error instanceof Error ? error.message : String(error);
-          setReading((current) => ({ accounts: current.accounts, error: message, busy: false }));
+          setReading((current) => ({ ...current, error: message, busy: false }));
         },
       );
     },
@@ -166,6 +174,39 @@ export default function UsageView({
       answerOut.current = false;
     };
   }, [read, limits]);
+
+  // A card held and dragged onto another takes its place (limitsDrag.ts): drawn there at once and saved on the
+  // computer, which keeps the order for every client; a read already out is dropped so it can't put the old order back.
+  const listRef = useRef<ViewInstance | null>(null);
+  const cardFrames = useRef(new Map<string, CardFrame>());
+  const [drag, setDrag] = useState<{ key: string; dy: number } | null>(null);
+  const movable = known && reading.order !== null;
+  const moveCard = useCallback(
+    (key: string, finger: { x: number; y: number }) => {
+      setDrag(null);
+      const shown = (reading.accounts ?? []).map((account) => account.limitsKey).filter((k) => k.length > 0);
+      measureInWindow(listRef, (frame) => {
+        const target = cardUnderFinger(shown, cardFrames.current, frame, finger);
+        const order = target === null ? null : orderAfterDrop(shown, key, target);
+        const machine = machineTargetFor(machineId);
+        if (order === null || machine === null) return;
+        latest.current += 1;
+        answerOut.current = false;
+        setReading((current) => ({
+          ...current,
+          accounts:
+            current.accounts === null
+              ? null
+              : current.accounts.slice().sort((a, b) => placeIn(order, a.limitsKey) - placeIn(order, b.limitsKey)),
+        }));
+        setLimitsOrder(machine, order).then(
+          () => read(false),
+          () => read(false),
+        );
+      });
+    },
+    [machineId, read, reading.accounts],
+  );
 
   const inPane = placement.kind === 'pane';
   const laptopFold = useLaptopFold();
@@ -238,9 +279,21 @@ export default function UsageView({
         {accounts !== null && accounts.length === 0 ? (
           <Text style={styles.paragraph}>{UsageCopy.noAccounts(computer)}</Text>
         ) : null}
-        {accounts?.map((account) => (
-          <AccountSection
+        {/* The cards' frame is the cards and nothing else, which a drop's place (limitsDrag.ts) relies on. */}
+        {accounts !== null && accounts.length > 0 ? (
+        <View ref={listRef} collapsable={false} style={styles.cards}>
+        {accounts.map((account) => (
+          <MovableCard
             key={`${account.provider}:${account.id}`}
+            movable={movable && account.limitsKey.length > 0}
+            dy={drag !== null && drag.key === account.limitsKey ? drag.dy : null}
+            onLayout={(frame) => cardFrames.current.set(account.limitsKey, frame)}
+            onLift={() => setDrag({ key: account.limitsKey, dy: 0 })}
+            onMove={(dy) => setDrag((was) => (was === null || was.key !== account.limitsKey ? was : { ...was, dy }))}
+            onDrop={(finger) => moveCard(account.limitsKey, finger)}
+            onCancel={() => setDrag(null)}
+          >
+          <AccountSection
             account={account}
             refreshing={refreshing === account.id || (account.usageOnly && busy)}
             onRefresh={
@@ -282,7 +335,10 @@ export default function UsageView({
                 : null
             }
           />
+          </MovableCard>
         ))}
+        </View>
+        ) : null}
         {known ? (
           <View style={styles.footerRow}>
             <Pressable
@@ -307,6 +363,64 @@ export default function UsageView({
     </FoldListFrame>
   );
 }
+
+/** A key's place in `order`; keys it lacks go after, keeping their order (a stable sort). */
+function placeIn(order: readonly string[], key: string): number {
+  const at = order.indexOf(key);
+  return at < 0 ? order.length : at;
+}
+
+/**
+ * A Limits card that a hold then drag moves (the Session Tags rows' gesture: a pan that starts after a hold, its
+ * callbacks on the JS thread). A short touch still reaches the card's buttons, and a swipe before the hold scrolls.
+ */
+function MovableCard({
+  movable,
+  dy,
+  onLayout,
+  onLift,
+  onMove,
+  onDrop,
+  onCancel,
+  children,
+}: {
+  movable: boolean;
+  /** How far the held card follows the finger; null while it isn't held. */
+  dy: number | null;
+  onLayout: (frame: CardFrame) => void;
+  onLift: () => void;
+  onMove: (dy: number) => void;
+  onDrop: (finger: { x: number; y: number }) => void;
+  onCancel: () => void;
+  children: ReactNode;
+}) {
+  const pan = usePanGesture({
+    enabled: movable,
+    activateAfterLongPress: LIFT_HOLD_MS,
+    runOnJS: true,
+    onActivate: onLift,
+    onUpdate: (event) => onMove(event.translationY),
+    onDeactivate: (event) => (event.canceled ? onCancel() : onDrop({ x: event.absoluteX, y: event.absoluteY })),
+    // A touch the system took: the card goes back and nothing is saved.
+    onFinalize: onCancel,
+  });
+  return (
+    <GestureDetector gesture={pan}>
+      <View
+        collapsable={false}
+        onLayout={(event) => {
+          const { y, height } = event.nativeEvent.layout;
+          onLayout({ y, height });
+        }}
+        style={dy === null ? null : [liftedStyles.lifted, { transform: [{ translateY: dy }] }]}
+      >
+        {children}
+      </View>
+    </GestureDetector>
+  );
+}
+
+const liftedStyles = StyleSheet.create({ lifted: { zIndex: 1, opacity: 0.92 } });
 
 function AccountSection({
   account,
@@ -752,6 +866,7 @@ const createStyles = (appearance: Appearance) =>
     scroll: { flex: 1, backgroundColor: appearance.background },
     tabs: { paddingTop: 8, paddingBottom: 4, backgroundColor: appearance.background },
     content: { padding: PADDING, gap: 12, paddingBottom: 28 },
+    cards: { gap: 12 },
     head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingLeft: 4 },
     // Takes the room the Refresh button leaves, so a long computer name wraps instead of pushing Refresh off-screen.
     headTitle: { flex: 1, minWidth: 0, color: appearance.foreground, fontSize: 16, fontWeight: '600' },
