@@ -58,6 +58,11 @@ export type QuestionReplyTarget = {
    * coordinator suggestion's, gx-chat-core `suggestion_actions`).
    */
   send?: Record<string, unknown>;
+  /**
+   * With `send`: what Reply in chat box puts before the words, instead of an answer pill (Read
+   * message's Mention: the message's reference, gx-chat-core `extras::being_built_reading`).
+   */
+  pill?: string;
   /** The chat it belongs to, so its draft is kept (a work item's Reply). */
   scope?: ReplyDraftScope | null;
   /**
@@ -242,6 +247,11 @@ export function QuestionReplyHost({ chat }: { chat: RustChat }) {
         // `questions/answer_pills.rs`, CDXC:Coordinators 2026-11-16 DECISION). It goes also with
         // no words yet, to say them in the chat box, beside other answers.
         if (action === 'add') {
+          if (target.send !== undefined && target.pill !== undefined) {
+            if (scope !== null && row !== null) dropReplyDrafts(scope, [row]);
+            dispatch({ type: 'appendToDraft', text: `${target.pill}${text}`, draft: chat.state?.composer.text ?? '' });
+            return;
+          }
           addToChatBox(chat, target, text, scope, row);
           return;
         }
