@@ -114,9 +114,7 @@ export function BeingBuiltGroup({
         <FoldChevron open={open} half size={12} color={P.cardMuted} />
       </Pressable>
       <ReadingSheet reading={reading} chat={chat} scope={scope} />
-      {open
-        ? entries.map((entry) => <Entry key={str(entry, 'id')} entry={entry} send={send} />)
-        : null}
+      {open ? entries.map((entry) => <Entry key={str(entry, 'id')} entry={entry} send={send} />) : null}
     </>
   );
 }
