@@ -23,6 +23,8 @@
  *   `lost` (`wasm-core/bridge.ts`).
  */
 
+import type { ChatCoreClockFormat } from './clockFormat';
+
 /** A client-storage record the chat owns: the catalog store id plus the per-session suffix. */
 export type ChatStorageKey = { store: string; suffix: string };
 
@@ -173,6 +175,8 @@ export type ChatCoreContext = {
   randomUnits?: [number, number];
   /** Two UUID strings (or 32-hex-digit strings). Omit to let the core draw them. */
   randomIds?: [string, string];
+  /** The device's date order and 24-hour clock for chat times; omit for the old day/month, 12-hour look. */
+  clockFormat?: ChatCoreClockFormat;
   /** Stamps already rendered in the user's locale; omit for the core's own en-US rendering. */
   formattedTimes?: {
     style: 'contextStartedAt' | 'accountDateTime';
