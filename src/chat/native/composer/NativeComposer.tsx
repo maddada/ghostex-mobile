@@ -90,7 +90,7 @@ import { reportMissingAgentError } from '../../../agents/missingAgent';
 import { MachinePickerSheet } from './MachinePickerSheet';
 import { repoKeyOfProject } from '../../../screens/sessions-screen/new-session-place';
 import { machineTargetFor } from '../../../screens/terminal-screen/session-lookups';
-import type { UnifiedProjectChoice } from '../../../contract/unified/choices';
+import { addListedWorktrees, type UnifiedProjectChoice } from '../../../contract/unified/choices';
 import { enabledMachines, machineDisplayLabel, useMachinesStore } from '../../../machines/store';
 import { WorktreeTray } from './WorktreeTray';
 import { useOptionalNativeChatUi } from '../transcript/context';
@@ -339,7 +339,12 @@ export function NativeComposer({
   const [projectChoices, setProjectChoices] = useState<UnifiedProjectChoice[] | null>(null);
   const [draftCoordinatorMode, setDraftCoordinatorMode] = useState<boolean>(() => takeCarryCoordinatorDraft());
   const [pendingTarget, setPendingTarget] = useState<PendingDraftTarget | null>(null);
-  const [pendingTrayAnswer, setPendingTrayAnswer] = useState<{ projectId: string; currentBranch: string | null } | null>(null);
+  const [pendingTrayAnswer, setPendingTrayAnswer] = useState<{
+    projectId: string;
+    currentBranch: string | null;
+    /** The target is a worktree: its own name (the computer's `worktreeName`), for the where part. */
+    worktreeName: string | null;
+  } | null>(null);
   const [pendingMoveInFlight, setPendingMoveInFlight] = useState(false);
   const pendingTrayGen = useRef(0);
   const rememberedProject = useRef<PendingDraftTarget | null>(null);
@@ -384,9 +389,21 @@ export function NativeComposer({
             const payload = obj(answer.result);
             if (payload === null) return;
             const returnedName = str(payload, 'projectName').trim();
-            if (returnedName.length > 0 && target.label.length > 0 && returnedName !== target.label) return;
+            // A worktree's answer names its parent project and comes from a computer that reads the target.
+            const worktreeName = str(payload, 'worktreeName').trim();
+            if (
+              worktreeName.length === 0 &&
+              returnedName.length > 0 &&
+              target.label.length > 0 &&
+              returnedName !== target.label
+            )
+              return;
             const branch = str(payload, 'currentBranch').trim();
-            setPendingTrayAnswer({ projectId: target.projectId, currentBranch: branch.length > 0 ? branch : null });
+            setPendingTrayAnswer({
+              projectId: target.projectId,
+              currentBranch: branch.length > 0 ? branch : null,
+              worktreeName: worktreeName.length > 0 ? worktreeName : null,
+            });
           })
           .catch(() => undefined);
       }
@@ -1314,7 +1331,13 @@ export function NativeComposer({
               const picked = choice.machines[machineIndex];
               // The chat's own project on its own computer: nothing to change. (The sheet hands over the choice
               // with `selected` set to the picked computer, so `selected` can't tell a pick on another computer.)
-              if (picked?.machineId === effectiveMachineId && picked.projectId === effectiveProjectId) return;
+              if (picked?.machineId === effectiveMachineId && picked.projectId === effectiveProjectId) {
+                // The project's own row while one of its worktrees is picked in the Existing list: back to its own folder.
+                if (pendingTarget === null && document?.worktreeTray?.mode === 'existingWorktree') {
+                  void runCommand({ type: 'setDraftWorktree', mode: 'folder' });
+                }
+                return;
+              }
               if (picked !== undefined && picked.connected) {
                 setPendingTargetHere({
                   repoKey: choice.repoKey,
@@ -1324,6 +1347,25 @@ export function NativeComposer({
                   isMainHub: choice.repoKey === NO_PROJECT_REPO_KEY || isHomeProject(picked.machineId, picked.projectId),
                 });
               }
+            }}
+            onPickWorktree={(choice, worktree) => {
+              setProjectChoices(null);
+              // A worktree that is no project yet is picked in the chat's Existing list; the computer makes it a
+              // project when the first message is sent.
+              if (worktree.key !== null) {
+                void runCommand({ type: 'setDraftWorktree', mode: 'existingWorktree', worktreeKey: worktree.key });
+                return;
+              }
+              const machine = choice.machines[choice.selected];
+              if (machine === undefined || !machine.connected) return;
+              if (machine.machineId === effectiveMachineId && worktree.projectId === effectiveProjectId) return;
+              setPendingTargetHere({
+                repoKey: choice.repoKey,
+                machineId: machine.machineId,
+                projectId: worktree.projectId,
+                label: choice.label,
+                isMainHub: false,
+              });
             }}
           />
           <MachinePickerSheet
@@ -1354,7 +1396,12 @@ export function NativeComposer({
                       projectName: pendingTarget.label,
                       busy: pendingMoveInFlight,
                       status: null,
-                      where: null,
+                      where:
+                        !pendingTarget.isMainHub &&
+                        pendingTrayAnswer?.projectId === pendingTarget.projectId &&
+                        pendingTrayAnswer.worktreeName !== null
+                          ? { label: pendingTrayAnswer.worktreeName, glyph: 'stack', menu: [] }
+                          : null,
                       detail:
                         !pendingTarget.isMainHub &&
                         pendingTrayAnswer?.projectId === pendingTarget.projectId &&
@@ -1374,9 +1421,25 @@ export function NativeComposer({
               runCommand={(command) => void runCommand(command)}
               retry={() => submitDraft('send')}
               projectLabel={projectChipLabel}
-              openProjects={() =>
-                setProjectChoices(effectiveMachineId.length === 0 ? [] : draftProjectChoices(effectiveMachineId))
-              }
+              openProjects={() => {
+                if (effectiveMachineId.length === 0) {
+                  setProjectChoices([]);
+                  return;
+                }
+                // The chat's own worktree list goes under its project too: it has the worktrees that are no project yet.
+                const listed =
+                  pendingTarget === null
+                    ? (document?.worktreeTray?.worktrees ?? []).map((worktree) => ({
+                        projectId: '',
+                        label: worktree.name,
+                        branch: worktree.branch.length > 0 ? worktree.branch : null,
+                        key: worktree.worktreeKey,
+                      }))
+                    : [];
+                setProjectChoices(
+                  addListedWorktrees(draftProjectChoices(effectiveMachineId), effectiveMachineId, effectiveProjectId, listed),
+                );
+              }}
               machineLabel={machineChipLabel}
               openMachines={openMachines}
               noProject={noProjectOn}

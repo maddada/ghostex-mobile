@@ -13,6 +13,12 @@
  * Supersedes 2026-11-04 (Q1224), the computers as chips under each project's name, which made rows tall.
  * SEE-ALSO: CDXC:Sidebar 2026-11-03 in components/sessions/NewSessionPlace.tsx (why the computers
  * moved here).
+ *
+ * CDXC:Worktrees 2026-12-08 DECISION:
+ * User (decision page "Worktrees: hard to find", picked "List worktrees under each project in the picker"): with
+ * `onPickWorktree` (the composer's Choose a project) each project's worktrees are listed under it, indented, with the
+ * branch at the right, and the search finds them by name or branch (gx-core `project_picker_rows`, the desktop tray's
+ * `draft_project_picker.rs`).
  */
 
 import { useMemo, useState } from 'react';
@@ -20,7 +26,7 @@ import { FlatList, Pressable, Text, TextInput, View } from 'react-native';
 
 import SegmentedStrip from '../../../components/common/SegmentedStrip';
 import { MessageGlyph } from '../../../components/sessions/icons';
-import { type UnifiedProjectChoice } from '../../../contract/unified/choices';
+import { type UnifiedChoiceWorktree, type UnifiedProjectChoice } from '../../../contract/unified/choices';
 import { projectPickerRows } from '../../../contract/unified/projectList';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { Sheet } from './Sheet';
@@ -30,7 +36,9 @@ type Computer = { machineId: string; label: string; connected: boolean };
 type PickerRow =
   | { kind: 'heading'; key: string; label: string }
   /** `place`: the computer's name at the row's right, for a match on another computer. */
-  | { kind: 'project'; key: string; choice: UnifiedProjectChoice; place?: string };
+  | { kind: 'project'; key: string; choice: UnifiedProjectChoice; place?: string }
+  /** A worktree under its project's row. */
+  | { kind: 'worktree'; key: string; choice: UnifiedProjectChoice; worktree: UnifiedChoiceWorktree };
 
 /** Every word of the search is in the project's name or its `owner/repo`. */
 function nameMatches(choice: UnifiedProjectChoice, query: string): boolean {
@@ -57,6 +65,7 @@ export function ProjectPickerSheet({
   onClose,
   onDismissed,
   onPick,
+  onPickWorktree,
 }: {
   visible: boolean;
   choices: UnifiedProjectChoice[];
@@ -73,6 +82,8 @@ export function ProjectPickerSheet({
   onDismissed?: () => void;
   /** The picked project and the index of its computer in `choice.machines`. */
   onPick: (choice: UnifiedProjectChoice, machineIndex: number) => void;
+  /** A worktree row under `choice`'s row, on its picked computer; with it, the list shows each project's worktrees. */
+  onPickWorktree?: (choice: UnifiedProjectChoice, worktree: UnifiedChoiceWorktree) => void;
 }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
@@ -113,9 +124,10 @@ export function ProjectPickerSheet({
   const several = computers.length > 1;
   const shownComputer = several ? (pickedComputer ?? defaultComputer) : null;
   const computer = computers.find((item) => item.machineId === shownComputer) ?? null;
+  const withWorktrees = onPickWorktree !== undefined;
   const rows = useMemo((): PickerRow[] => {
     if (shownComputer === null) {
-      const projects: PickerRow[] = projectPickerRows(choices, query);
+      const projects: PickerRow[] = projectPickerRows(choices, query, withWorktrees);
       if (newChat === null || !nameMatches(newChat, query)) return projects;
       return [{ kind: 'project', key: newChat.repoKey, choice: newChat }, ...projects];
     }
@@ -126,10 +138,12 @@ export function ProjectPickerSheet({
       newChatHere !== null && nameMatches(newChatHere, query)
         ? [{ kind: 'project', key: newChatHere.repoKey, choice: newChatHere }]
         : [];
-    if (query.trim().length === 0) return [...lead, ...projectPickerRows(here, '')];
-    const found: PickerRow[] = here
-      .filter((choice) => nameMatches(choice, query))
-      .map((choice) => ({ kind: 'project', key: choice.repoKey, choice }));
+    if (query.trim().length === 0) return [...lead, ...projectPickerRows(here, '', withWorktrees)];
+    const found: PickerRow[] = withWorktrees
+      ? projectPickerRows(here, query, true)
+      : here
+          .filter((choice) => nameMatches(choice, query))
+          .map((choice) => ({ kind: 'project', key: choice.repoKey, choice }));
     const elsewhere: PickerRow[] = choices.flatMap((choice) =>
       nameMatches(choice, query)
         ? choice.machines.flatMap((machine, index): PickerRow[] =>
@@ -153,7 +167,7 @@ export function ProjectPickerSheet({
         ? [{ kind: 'heading' as const, key: 'heading:elsewhere', label: 'On other computers' }, ...elsewhere]
         : []),
     ];
-  }, [choices, computer, newChat, query, shownComputer]);
+  }, [choices, computer, newChat, query, shownComputer, withWorktrees]);
   const away = computer !== null && !computer.connected;
   return (
     <Sheet visible={visible} onClose={onClose} onDismissed={onDismissed} title={title} maxHeight="70%">
@@ -190,6 +204,39 @@ export function ProjectPickerSheet({
         }
         renderItem={({ item }) => {
           if (item.kind === 'heading') return <Text style={styles.heading}>{item.label}</Text>;
+          if (item.kind === 'worktree') {
+            const { worktree } = item;
+            const machine = item.choice.machines[item.choice.selected];
+            const away = machine !== undefined && !machine.connected;
+            return (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  worktree.branch !== null
+                    ? `${worktree.label}, worktree of ${item.choice.label}, on ${worktree.branch}`
+                    : `${worktree.label}, worktree of ${item.choice.label}`
+                }
+                accessibilityState={{ disabled: away }}
+                disabled={away}
+                onPress={() => onPickWorktree?.(item.choice, worktree)}
+                style={({ pressed }) => [
+                  styles.row,
+                  styles.worktreeRow,
+                  pressed ? styles.pressed : null,
+                  away ? styles.away : null,
+                ]}
+              >
+                <Text numberOfLines={1} style={styles.label}>
+                  {worktree.label}
+                </Text>
+                {worktree.branch !== null ? (
+                  <Text numberOfLines={1} ellipsizeMode="middle" style={styles.place}>
+                    {worktree.branch}
+                  </Text>
+                ) : null}
+              </Pressable>
+            );
+          }
           const machine = item.choice.machines[item.choice.selected];
           const disabled = machine !== undefined && !machine.connected;
           return (
@@ -257,6 +304,8 @@ const useStyles = themedStyles((P) => ({
     gap: 10,
   },
   computers: { marginBottom: 6 },
+  /** Under its project's name, past the project's letter tile (20 wide, 2 margin, 10 gap). */
+  worktreeRow: { minHeight: 40, paddingLeft: 12 + 32 },
   detail: { color: P.muted, fontSize: 12 },
   place: { color: P.muted, fontSize: 12, maxWidth: 160 },
   away: { opacity: 0.45 },
