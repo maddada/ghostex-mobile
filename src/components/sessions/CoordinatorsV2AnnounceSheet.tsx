@@ -60,6 +60,8 @@ export type CoordinatorsV2AnnounceSheetProps = {
   canPresent: boolean;
   onOpenNumbersPage: (machine: MachineConnectionTarget, page: ComputerAddress) => void;
   onError: (message: string) => void;
+  /** Whether it is checking a computer or showing, so another one-time sheet waits (`GhostexTourSheet`). */
+  onActiveChange?: (active: boolean) => void;
 };
 
 export function CoordinatorsV2AnnounceSheet({
@@ -67,6 +69,7 @@ export function CoordinatorsV2AnnounceSheet({
   canPresent,
   onOpenNumbersPage,
   onError,
+  onActiveChange,
 }: CoordinatorsV2AnnounceSheetProps) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
@@ -74,6 +77,11 @@ export function CoordinatorsV2AnnounceSheet({
   const [busy, setBusy] = useState(false);
   const [handshakeTick, setHandshakeTick] = useState(0);
   const checkedRef = useRef<Set<string>>(new Set());
+  const [checking, setChecking] = useState(false);
+  const active = checking || target !== null;
+  useEffect(() => {
+    onActiveChange?.(active);
+  }, [active, onActiveChange]);
 
   useEffect(() => {
     return onChatLinkHandshake(() => {
@@ -95,6 +103,7 @@ export function CoordinatorsV2AnnounceSheet({
 
     let cancelled = false;
     checkedRef.current.add(machine.id);
+    setChecking(true);
 
     void (async () => {
       const seen = await readSeenMachines();
@@ -125,7 +134,7 @@ export function CoordinatorsV2AnnounceSheet({
         // Ignore transient disconnect without interrupting the user.
         checkedRef.current.delete(machine.id);
       }
-    })();
+    })().finally(() => setChecking(false));
 
     return () => {
       cancelled = true;

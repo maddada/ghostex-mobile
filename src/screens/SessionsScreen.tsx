@@ -93,6 +93,7 @@ import { useExtensionPanels } from '../extensions/useExtensionPanels';
 import ChiefRow, { CHIEF_LABEL, CHIEF_NAME } from '../components/sessions/ChiefRow';
 import ChiefEarlierChatsSheet from '../components/sessions/ChiefEarlierChatsSheet';
 import { CoordinatorsV2AnnounceSheet } from '../components/sessions/CoordinatorsV2AnnounceSheet';
+import { GhostexTourSheet } from '../components/sessions/GhostexTourSheet';
 import { NativeModeAnnounceSheet } from '../components/sessions/NativeModeAnnounceSheet';
 import { PairingLevelSheet } from '../components/permissions/PairingLevelSheet';
 import { PermissionsCopy } from '../copy/permissions';
@@ -356,6 +357,11 @@ export default function SessionsScreen({ navigation }: Props) {
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
   // The level sheet after pairing goes first; the Native mode sheet waits for it to close.
   const [levelSheetOpen, setLevelSheetOpen] = useState(false);
+  // The one-time sheets take turns (CDXC:ExplainGhostex 2026-12-08 in GhostexTourSheet.tsx): the tour
+  // waits while an announcement is checking or showing, and the announcements wait while it is open.
+  const [nativeModeAnnounceActive, setNativeModeAnnounceActive] = useState(false);
+  const [coordinatorsV2AnnounceActive, setCoordinatorsV2AnnounceActive] = useState(false);
+  const [tourOpen, setTourOpen] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
   /*
    * Pull-to-refresh replaces the old header Refresh button, and owns its own
@@ -2087,7 +2093,8 @@ export default function SessionsScreen({ navigation }: Props) {
       <NativeModeAnnounceSheet
         machine={selectedComputer}
         machineName={selectedComputer !== null ? machineDisplayLabel(selectedComputer) : ''}
-        canPresent={isFocused && overlay.kind === 'none' && !levelSheetOpen}
+        canPresent={isFocused && overlay.kind === 'none' && !levelSheetOpen && !tourOpen}
+        onActiveChange={setNativeModeAnnounceActive}
         onEnabled={(summary) => setTransientStatus(summary, { title: 'Native mode is on' })}
         onError={(message) =>
           setTransientStatus(message, { title: 'Could not turn on Native mode', error: true })
@@ -2095,7 +2102,8 @@ export default function SessionsScreen({ navigation }: Props) {
       />
       <CoordinatorsV2AnnounceSheet
         machine={selectedComputer}
-        canPresent={isFocused && overlay.kind === 'none' && !levelSheetOpen}
+        canPresent={isFocused && overlay.kind === 'none' && !levelSheetOpen && !tourOpen}
+        onActiveChange={setCoordinatorsV2AnnounceActive}
         onOpenNumbersPage={(targetMachine, page) => {
           navigation.navigate('WebPreview', {
             machineId: targetMachine.id,
@@ -2107,6 +2115,16 @@ export default function SessionsScreen({ navigation }: Props) {
         onError={(message) =>
           setTransientStatus(message, { title: 'Coordinators v2', error: true })
         }
+      />
+      <GhostexTourSheet
+        canPresent={
+          isFocused &&
+          overlay.kind === 'none' &&
+          !levelSheetOpen &&
+          !nativeModeAnnounceActive &&
+          !coordinatorsV2AnnounceActive
+        }
+        onOpenChange={setTourOpen}
       />
     </SafeAreaView>
   );

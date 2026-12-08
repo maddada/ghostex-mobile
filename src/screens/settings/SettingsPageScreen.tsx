@@ -26,6 +26,7 @@ import SessionsListPage from './SessionsListPage';
 import ShortRepliesPage from './ShortRepliesPage';
 import SyncPage from './SyncPage';
 import TerminalPage from './TerminalPage';
+import TourPage from './TourPage';
 import { SettingsPageBoundary } from './SectionBoundary';
 import TerminalPalettePage from './TerminalPalettePage';
 import ThemePage, { ThemeResetHeaderButton } from './ThemePage';
@@ -66,6 +67,8 @@ export function SettingsPageContent({ page, focus }: { page: SettingsPageId; foc
 
 function SettingsPageBody({ page }: { page: SettingsPageId }) {
   switch (page) {
+    case 'tour':
+      return <TourPage />;
     case 'updates':
       return <UpdatesPage />;
     case 'experience':
