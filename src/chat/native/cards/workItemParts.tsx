@@ -1083,7 +1083,8 @@ export function rowMarkdown(row: JsonRecord, forms: { [id: string]: unknown } | 
 }
 
 /**
- * An item's menu rows from its actions (desktop `row_menu`): Show in chat, Mark answered, Dismiss (or Mark as read), Snooze with its
+ * An item's menu rows from its actions (desktop `row_menu`): Show in chat, Mark as unread (a Recent
+ * row's), Mark answered, Dismiss (or Mark as read), Snooze with its
  * lengths, Copy as Markdown when `markdown` has words (`rowMarkdown`), then Copy reference, which
  * copies the row's `reference` (its `mention` when an older computer sends none), and Reference in
  * chat, which puts the row's `mention` (the item, form or page) in the chat box (gx-chat-core
@@ -1116,6 +1117,10 @@ export function workMenuRows(
   }
   const show = obj(actions.showInChat);
   if (show !== null) rows.push({ label: 'Show in chat', icon: 'message-share', command: show });
+  // A Recent row's Mark as unread: back where it came from, unread (gx-chat-core
+  // extras/recent_answers.rs, CDXC:Coordinators 2026-12-08 DECISION there).
+  const markUnread = obj(actions.markUnread);
+  if (markUnread !== null) rows.push({ label: 'Mark as unread', icon: 'circle-dot', command: markUnread });
   // Mark answered, beside Dismiss: one answered in the chat box closes by hand (gx-chat-core
   // `questions::later::mark_answered`, CDXC:Coordinators 2026-11-16 DECISION).
   const markAnswered = obj(actions.markAnswered);
