@@ -879,7 +879,19 @@ export function PillMenuSheet({
                   boardTitle(document)
                 : (shown?.label ?? '')
       }
-      subtitle={open === 'approvals' && shown !== undefined ? approvalsWaitingLine(document) : undefined}
+      subtitle={
+        open === 'approvals' && shown !== undefined
+          ? approvalsWaitingLine(document)
+          : open === 'autopilot' && shown?.hint
+            ? /*
+               * CDXC:ExplainGhostex 2026-12-08 DECISION:
+               * The user picked "Hover text and a one-page tour": the desktop's Autopilot pill says
+               * what Autopilot does on hover. A phone has no hover, so the sheet says it under its
+               * title. An older core sends no `hint` and the sheet stays as it was.
+               */
+              shown.hint
+            : undefined
+      }
       accessory={
         questions ? (
           <QuestionsFilterTrigger document={document} onPress={() => setFiltersOpen((was) => !was)} />

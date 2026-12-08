@@ -1643,6 +1643,11 @@ export type ChatPill = {
    * to a small "i", false while open with its X; absent on every other pill and from an older core.
    */
   collapsed?: boolean;
+  /**
+   * What the pill is for, in a plain sentence (gx-chat-core `ChatPill::hint`): the desktop's hover
+   * text, and here the line under the sheet's title. Absent from an older core.
+   */
+  hint?: string;
 };
 
 /** One status chip at the left of the pill strip (gx-chat-core `extras/chat_pills.rs` `view_chips`). */
@@ -1740,7 +1745,8 @@ export type BoostRow = {
 /** `boosts` (gx-chat-core `extras/boosts.rs` `document`). Actions: `toggleBoost {id}`,
  * `setBoostTab {tab}`, `refreshBoosts`, `dismissBoostHint`, `saveAsBoost {text}`. */
 export type BoostsDocument = {
-  pill: { id: string; label: string; ariaLabel: string; active: boolean };
+  /** `hint`: what Boosts are, the sheet's line under its title (absent from an older core). */
+  pill: { id: string; label: string; ariaLabel: string; hint?: string; active: boolean };
   /** Show, Actions, Work, and Custom once the user has a Boost of their own. */
   tabs: { id: string; label: string; count: number }[];
   /** The open tab. */

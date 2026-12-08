@@ -44,6 +44,7 @@ import { notePairingChanged } from './pairingEpoch';
 import { forgetProvenServerKeys, loadMachineProofs, PROVEN_SERVER_KEYS_STORAGE_KEY } from './provenComputer';
 import { demoMachineRecord, DEMO_MACHINE_ID, DEMO_MACHINE_NAME, isDemoMachine } from '../demo/identity';
 import { resetDemoWorld } from '../demo/world';
+import { queueGhostexTour } from '../components/tour/tourPending';
 
 /** How old a machine's `lastConnectedAt` gets before a read that answered writes a new one (`markConnected`). */
 const CONNECTED_REFRESH_MS = 30_000;
@@ -592,6 +593,9 @@ export const useMachinesStore = create<MachinesState>()((set, get) => ({
     };
     await persistPassword(machine.id, normalized.savePassword, normalized.password);
     await persistTailcatToken(machine.id, normalized.transport, normalized.tailcatToken);
+    // The phone's first computer: "Ghostex in one minute" shows once (CDXC:ExplainGhostex 2026-12-08
+    // in components/sessions/GhostexTourSheet.tsx).
+    if (get().machines.length === 0) queueGhostexTour();
     const nextMachines = [...get().machines, machine];
     const selectedMachineId = get().selectedMachineId ?? machine.id;
     set({ machines: nextMachines, selectedMachineId });

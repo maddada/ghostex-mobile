@@ -93,6 +93,7 @@ import { useExtensionPanels } from '../extensions/useExtensionPanels';
 import ChiefRow, { CHIEF_LABEL, CHIEF_NAME } from '../components/sessions/ChiefRow';
 import ChiefEarlierChatsSheet from '../components/sessions/ChiefEarlierChatsSheet';
 import { CoordinatorsV2AnnounceSheet } from '../components/sessions/CoordinatorsV2AnnounceSheet';
+import { GhostexTourSheet } from '../components/sessions/GhostexTourSheet';
 import { NativeModeAnnounceSheet } from '../components/sessions/NativeModeAnnounceSheet';
 import { PairingLevelSheet } from '../components/permissions/PairingLevelSheet';
 import { PermissionsCopy } from '../copy/permissions';
@@ -2108,6 +2109,7 @@ export default function SessionsScreen({ navigation }: Props) {
           setTransientStatus(message, { title: 'Coordinators v2', error: true })
         }
       />
+      <GhostexTourSheet canPresent={isFocused && overlay.kind === 'none' && !levelSheetOpen} />
     </SafeAreaView>
   );
 }

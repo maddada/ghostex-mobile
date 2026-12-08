@@ -188,7 +188,8 @@ export function BoostSheet({
           if (row !== null) setPrompt(row);
         }}
         title="Boosts"
-        subtitle="The agent answers with a page, a chart, a browser run and more"
+        // What Boosts are, from the core (the desktop's hover text); an older core sends none.
+        subtitle={boosts?.pill.hint || 'The agent answers with a page, a chart, a browser run and more'}
       >
         <ScrollView
           ref={scroll}
