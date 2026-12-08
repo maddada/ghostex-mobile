@@ -17,6 +17,7 @@ import {
   buildUsageMeters,
   orderByLimitsCards,
   savedAccountRows,
+  savedLimitsOrder,
   withHubAccounts,
   withUsageAccounts,
   type LimitsAccount,
@@ -97,11 +98,14 @@ export async function setSignInIgnored(
   if (answer.error !== null) throw new Error(answer.error.message);
 }
 
+/** The Limits tab's reading: the cards' accounts, and the computer's saved order (null: it can't keep one). */
+export type LimitsReading = { readonly accounts: LimitsAccount[]; readonly order: string[] | null };
+
 /**
  * The accounts with core-projected meters at the time of the answer, for the usage pane's Limits: in the core's
- * `limitsCards` order (closest to a limit first), each with its limits.
+ * `limitsCards` order (the user's saved order, then closest to a limit first), each with its limits.
  */
-export async function readAccountUsage(machine: MachineConnectionTarget, refresh: boolean): Promise<LimitsAccount[]> {
+export async function readAccountUsage(machine: MachineConnectionTarget, refresh: boolean): Promise<LimitsReading> {
   // The computer's CLIProxyAPI hub accounts and usage-only accounts (Cursor, Copilot, etc.)
   // show under its Claude and Codex accounts (`withHubAccounts`, `withUsageAccounts`).
   const answer = withUsageAccounts(withHubAccounts(await readAccountsAnswer(machine, refresh)));
@@ -110,9 +114,20 @@ export async function readAccountUsage(machine: MachineConnectionTarget, refresh
     op: 'accountUsageColumns',
     args: [JSON.stringify(answer), nowMs],
   });
+  const order = savedLimitsOrder(answer);
   const cards = await wasmCoreBridge.call({
     op: 'limitsCards',
-    args: [JSON.stringify(savedAccountRows(answer)), nowMs],
+    args: [JSON.stringify(savedAccountRows(answer)), nowMs, ...(order === null ? [] : [JSON.stringify(order)])],
   });
-  return orderByLimitsCards(buildUsageMeters(answer, columns, nowMs), cards);
+  return { accounts: orderByLimitsCards(buildUsageMeters(answer, columns, nowMs), cards), order };
+}
+
+/**
+ * Saves the Limits cards' new order on the computer (`setLimitsOrder`, gxserver's accounts/limits_order.rs): `shown` is
+ * the cards this tab shows, in their new order; the computer keeps the rest of its saved order after them, and every
+ * client of the computer (its own app, other computers, the web build) shows the cards in it.
+ */
+export async function setLimitsOrder(machine: MachineConnectionTarget, shown: readonly string[]): Promise<void> {
+  const answer = await sessionChatRpc(machine, 'agentAccounts', { operation: 'setLimitsOrder', order: shown }, 30_000);
+  if (answer.error !== null) throw new Error(answer.error.message);
 }

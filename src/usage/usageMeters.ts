@@ -117,6 +117,8 @@ export type LimitsAccount = UsageAccount & {
   readonly limitResets: readonly LimitReset[];
   /** No limit could be read and Try again can read it again (the core's rule, the computer's too). */
   readonly tryAgain: boolean;
+  /** The card's name in the computer's saved Limits order (the core's `limits_card_key`); empty when it has none. */
+  readonly limitsKey: string;
 };
 
 const LIGHT_MONOCHROME_ICONS = new Set<AgentIconId>([
@@ -388,8 +390,19 @@ export function savedAccountRows(answer: unknown): unknown[] {
 }
 
 /**
- * The accounts in the order of the core's `limitsCards` (closest to a limit first, then the ones without a readable
- * limit), each with its card's limits. `cards[i].index` is the account's position in `accounts`.
+ * The order the user arranged the Limits cards in, as the computer keeps it (`limitsOrder`, gxserver's
+ * accounts/limits_order.rs); null from a computer too old to keep one, which can't save a moved card either.
+ */
+export function savedLimitsOrder(answer: unknown): string[] | null {
+  const order = obj(answer)?.limitsOrder;
+  if (!Array.isArray(order)) return null;
+  return order.filter((key): key is string => typeof key === 'string' && key.length > 0);
+}
+
+/**
+ * The accounts in the order of the core's `limitsCards` (the user's saved order, then the rest closest to a limit
+ * first, then the ones without a readable limit), each with its card's limits. `cards[i].index` is the account's
+ * position in `accounts`.
  */
 export function orderByLimitsCards(accounts: readonly UsageAccount[], cards: unknown): LimitsAccount[] {
   const ordered: LimitsAccount[] = [];
@@ -402,7 +415,7 @@ export function orderByLimitsCards(accounts: readonly UsageAccount[], cards: unk
     const limitResets = arr(obj(card)?.resets)
       .map(limitReset)
       .filter((reset): reset is LimitReset => reset !== null);
-    ordered.push({ ...account, limits, limitResets, tryAgain: isTrue(card, 'tryAgain') });
+    ordered.push({ ...account, limits, limitResets, tryAgain: isTrue(card, 'tryAgain'), limitsKey: str(card, 'key') });
   }
   return ordered;
 }
