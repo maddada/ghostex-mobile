@@ -109,7 +109,6 @@ export function NativeModeAnnounceSheet({
   canPresent,
   onEnabled,
   onError,
-  onActiveChange,
 }: {
   machine: MachineConnectionTarget | null;
   machineName: string;
@@ -117,8 +116,6 @@ export function NativeModeAnnounceSheet({
   canPresent: boolean;
   onEnabled: (summary: string) => void;
   onError: (message: string) => void;
-  /** Whether it is checking a computer or showing, so another one-time sheet waits (`GhostexTourSheet`). */
-  onActiveChange?: (active: boolean) => void;
 }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
@@ -126,11 +123,6 @@ export function NativeModeAnnounceSheet({
   const [busy, setBusy] = useState(false);
   const [handshakeTick, setHandshakeTick] = useState(0);
   const checkedRef = useRef<Set<string>>(new Set());
-  const [checking, setChecking] = useState(false);
-  const active = checking || target !== null;
-  useEffect(() => {
-    onActiveChange?.(active);
-  }, [active, onActiveChange]);
 
   useEffect(() => {
     return onChatLinkHandshake((connectedMachine, capabilities) => {
@@ -152,7 +144,6 @@ export function NativeModeAnnounceSheet({
 
     let cancelled = false;
     checkedRef.current.add(machine.id);
-    setChecking(true);
 
     void (async () => {
       const seen = await readSeenMachines();
@@ -179,7 +170,7 @@ export function NativeModeAnnounceSheet({
       } catch {
         checkedRef.current.delete(machine.id);
       }
-    })().finally(() => setChecking(false));
+    })();
 
     return () => {
       cancelled = true;
