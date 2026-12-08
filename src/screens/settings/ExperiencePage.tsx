@@ -11,12 +11,12 @@ import { useSettingsStore } from '../../settings/store';
 import { SettingsSection } from './SectionBoundary';
 import {
   Caption,
-  NoticeCard,
   PickerRow,
   SectionHeader,
   SegmentedRow,
   SettingsScreenLayout,
   ToggleRow,
+  type RowCardSpec,
 } from './SettingsControls';
 import { LANGUAGES, loadLanguageFile, t } from '../../i18n';
 import { useLanguageFileStatus, type LanguageFileStatus } from '../../i18n/languageFile';
@@ -42,6 +42,7 @@ export default function ExperiencePage() {
   const settings = useSettingsStore((state) => state.settings);
   const patchSettings = useSettingsStore((state) => state.patchSettings);
   const setSetting = useSettingsStore((state) => state.setSetting);
+  const languageFile = useLanguageFileStatus();
   const overall = overallPreset(settings);
   const described = EXPERIENCE_PRESETS.find((preset) => preset.value === overall)?.description;
 
@@ -59,8 +60,9 @@ export default function ExperiencePage() {
           value={settings.language}
           options={LANGUAGE_OPTIONS}
           onChange={(next) => setSetting('language', next)}
+          card={languageFileCard(languageFile, settings.language)}
         />
-        <LanguageFileStatusLine language={settings.language} />
+        <LanguageFileStatusLine status={languageFile} language={settings.language} />
       </SettingsSection>
       <SettingsSection name="settings:experience:preset">
         <SectionHeader title="Experience" />
@@ -151,31 +153,35 @@ function sizeLabel(bytes: number): string {
 }
 
 /**
- * Under the Language row while the picked language's file downloads, or after it failed (src/i18n/languageFile.ts).
+ * Under the Language row while the picked language's file downloads (src/i18n/languageFile.ts); a failed download is
+ * the row's own error card (`languageFileCard`).
  *
  * CDXC:Languages 2026-12-03 DECISION: the user picked "Language row while downloading: status line", and the phone
  * follows the computer: "Downloading Deutsch (220 KB)…", then on failure "Couldn't download Deutsch, so Ghostex stays
- * in English." with Try again. The failure is a NoticeCard, the one way a phone Settings page shows an error
- * (CDXC:Settings 2026-11-19 in SettingsControls.tsx).
+ * in English." with Try again. The failure is a notice card inside the Language row since 2026-12-09
+ * (CDXC:Settings 2026-12-09 on `RowCard` in SettingsControls.tsx).
  */
-function LanguageFileStatusLine({ language }: { language: string }) {
-  const status: LanguageFileStatus = useLanguageFileStatus();
-  if (status.phase === 'idle' || status.code !== language) return null;
-  const name = languageName(status.code);
-  if (status.phase === 'downloading') {
-    return (
-      <Caption>
-        {t('Downloading {language} ({size})…')
-          .replace('{language}', name)
-          .replace('{size}', sizeLabel(status.sizeBytes))}
-      </Caption>
-    );
-  }
+function LanguageFileStatusLine({ status, language }: { status: LanguageFileStatus; language: string }) {
+  if (status.phase !== 'downloading' || status.code !== language) return null;
   return (
-    <NoticeCard
-      title={t("Couldn't download {language}, so Ghostex stays in English.").replace('{language}', name)}
-      detail={status.error}
-      actions={[{ label: 'Try again', onPress: loadLanguageFile }]}
-    />
+    <Caption>
+      {t('Downloading {language} ({size})…')
+        .replace('{language}', languageName(status.code))
+        .replace('{size}', sizeLabel(status.sizeBytes))}
+    </Caption>
   );
+}
+
+/** The Language row's error card after the picked language's file failed to download, with Try again. */
+function languageFileCard(status: LanguageFileStatus, language: string): RowCardSpec | null {
+  if (status.phase !== 'failed' || status.code !== language) return null;
+  return {
+    tone: 'error',
+    title: t("Couldn't download {language}, so Ghostex stays in English.").replace(
+      '{language}',
+      languageName(status.code),
+    ),
+    detail: status.error,
+    action: { label: 'Try again', onPress: loadLanguageFile },
+  };
 }

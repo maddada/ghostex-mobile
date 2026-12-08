@@ -41,11 +41,13 @@ const TONE_ICON: Record<NoticeTone, GlyphName> = {
 export function NoticeCard({
   tone = 'neutral',
   icon,
+  iconColor,
   title,
   detail,
   action,
   secondaryAction,
   actions,
+  moreActions,
   children,
   style,
   testID,
@@ -54,6 +56,8 @@ export function NoticeCard({
   tone?: NoticeTone;
   /** The glyph beside the title; the tone's own when absent. */
   icon?: GlyphName;
+  /** The icon's colour in place of the tone's (a Settings row card's yellow warning or grey error). */
+  iconColor?: string;
   /** Two to six words: what happened. */
   title: string;
   /** At most two plain sentences: what happened, what to do. */
@@ -67,6 +71,8 @@ export function NoticeCard({
    * when `action` is absent.
    */
   actions?: NoticeAction[];
+  /** Further quiet buttons after the second one (a Settings row card's Dismiss). */
+  moreActions?: NoticeAction[];
   /** Anything a notice needs between its text and its buttons (a command to copy, a progress bar). */
   children?: ReactNode;
   style?: StyleProp<ViewStyle>;
@@ -76,11 +82,12 @@ export function NoticeCard({
   const styles = useMemo(() => noticeStyles(appearance), [appearance]);
   const main = action ?? actions?.[0] ?? null;
   const second = action != null ? (secondaryAction ?? null) : (secondaryAction ?? actions?.[1] ?? null);
-  const iconColor = tone === 'error' ? appearance.danger : appearance.mutedGlyph;
+  const more = moreActions ?? [];
+  const glyphColor = iconColor ?? (tone === 'error' ? appearance.danger : appearance.mutedGlyph);
   return (
     <View testID={testID} accessibilityRole={tone === 'error' ? 'alert' : undefined} style={[styles.card, style]}>
       <View style={styles.head}>
-        <Glyph name={icon ?? TONE_ICON[tone]} size={18} color={iconColor} />
+        <Glyph name={icon ?? TONE_ICON[tone]} size={18} color={glyphColor} />
         <Text style={styles.title}>{t(title)}</Text>
       </View>
       {detail != null && detail.length > 0 ? (
@@ -89,12 +96,15 @@ export function NoticeCard({
         </Text>
       ) : null}
       {children}
-      {main !== null || second !== null ? (
+      {main !== null || second !== null || more.length > 0 ? (
         <View style={styles.actions}>
           {main !== null ? <NoticeButton action={main} primary styles={styles} appearance={appearance} /> : null}
           {second !== null ? (
             <NoticeButton action={second} primary={false} styles={styles} appearance={appearance} />
           ) : null}
+          {more.map((extra) => (
+            <NoticeButton key={extra.label} action={extra} primary={false} styles={styles} appearance={appearance} />
+          ))}
         </View>
       ) : null}
     </View>

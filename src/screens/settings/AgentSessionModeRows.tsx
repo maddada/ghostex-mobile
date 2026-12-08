@@ -34,13 +34,7 @@ import {
 } from '../../settings/agentSessionMode';
 import { SetupPalette } from '../../theme/palette';
 import { useAppearance } from '../../theme/useAppearance';
-import {
-  Caption,
-  NoticeCard,
-  SectionHeader,
-  SegmentedRow,
-  useSettingsStyles,
-} from './SettingsControls';
+import { Caption, NoticeCard, RowCard, SectionHeader, SegmentedRow, useSettingsStyles } from './SettingsControls';
 import { UpdateComputerCard } from '../../machines/UpdateComputerCard';
 import { SettingsSearchAnchor } from './search/SettingsSearchAnchor';
 
@@ -67,7 +61,8 @@ export function AgentSessionModeRows() {
   const [pickedId, setPickedId] = useState<string | null>(null);
   const { machine, machines } = useSessionModeComputer(pickedId);
   const [loaded, setLoaded] = useState<Loaded>({ kind: 'loading' });
-  const [saveError, setSaveError] = useState<string | null>(null);
+  // The agent whose save failed, and why: its error card sits under that agent's control.
+  const [saveError, setSaveError] = useState<{ family: NativeModeFamily; message: string } | null>(null);
   const [openLegacyTip, setOpenLegacyTip] = useState<NativeModeFamily | null>(null);
   const appearance = useAppearance();
   const machineId = machine?.id ?? null;
@@ -103,7 +98,7 @@ export function AgentSessionModeRows() {
     void saveAgentSessionMode(machine, family, mode, before).then((error) => {
       if (error === null) return;
       setLoaded({ kind: 'values', modes: before });
-      setSaveError(`Couldn't save it on ${machineDisplayLabel(machine)}: ${error}`);
+      setSaveError({ family, message: `Couldn't save it on ${machineDisplayLabel(machine)}: ${error}` });
     });
   };
 
@@ -175,6 +170,13 @@ export function AgentSessionModeRows() {
                     </Text>
                   </Pressable>
                 ) : null}
+                {saveError?.family === agent.family ? (
+                  <View style={styles.rowCard}>
+                    <RowCard
+                      card={{ tone: 'error', title: 'Could not save Session mode', detail: saveError.message }}
+                    />
+                  </View>
+                ) : null}
               </View>
             );
           })}
@@ -183,7 +185,6 @@ export function AgentSessionModeRows() {
             runs through a structured host for faster mobile chat and live approvals; Native Antigravity needs
             Antigravity CLI 1.5.1 or newer. Applies to chats started or resumed after you change it.
           </Caption>
-          {saveError !== null ? <NoticeCard tone="error" title="Could not save Session mode" detail={saveError} /> : null}
         </>
       ) : null}
     </>
@@ -280,5 +281,9 @@ const styles = StyleSheet.create({
   legacyTooltipText: {
     fontSize: 12.5,
     lineHeight: 17.5,
+  },
+  /** The gap above an agent's error card matches the gap between the agent's label and its control plus a row's padding. */
+  rowCard: {
+    marginTop: 6,
   },
 });

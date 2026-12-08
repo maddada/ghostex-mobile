@@ -22,7 +22,15 @@ import {
 import { openAddComputer } from './openAddComputer';
 import { usePermissionsComputer } from './permissionsComputer';
 import { SettingsSection } from './SectionBoundary';
-import { Caption, LinkRow, NoticeCard, PickerRow, SectionHeader, SettingsScreenLayout } from './SettingsControls';
+import {
+  Caption,
+  LinkRow,
+  NoticeCard,
+  PickerRow,
+  RowCard,
+  SectionHeader,
+  SettingsScreenLayout,
+} from './SettingsControls';
 
 export default function PermissionsPage() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -30,7 +38,8 @@ export default function PermissionsPage() {
   const [reading, setReading] = useState<LevelReading | null>(null);
   const [folders, setFolders] = useState<AllowedFoldersReading | null>(null);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // The level whose save failed, and why: its error card sits inside that level's choice.
+  const [error, setError] = useState<{ level: PermissionLevel; message: string } | null>(null);
   const [noticeOpen, setNoticeOpen] = useState(false);
 
   const read = useCallback(async () => {
@@ -64,10 +73,10 @@ export default function PermissionsPage() {
       setError(null);
       try {
         const refused = await savePermissionLevel(machine, level, PermissionsCopy.notice.reason);
-        if (refused !== null) setError(refused);
+        if (refused !== null) setError({ level, message: refused });
       } catch (thrown) {
         // Face ID or the fingerprint was cancelled or failed: nothing was sent.
-        setError(thrown instanceof Error ? thrown.message : String(thrown));
+        setError({ level, message: thrown instanceof Error ? thrown.message : String(thrown) });
       } finally {
         setSaving(false);
         setNoticeOpen(false);
@@ -111,7 +120,10 @@ export default function PermissionsPage() {
           onChange={setPickedId}
         />
       </SettingsSection>
-      {error !== null ? <NoticeCard tone="error" title={PermissionsCopy.failed} detail={error} /> : null}
+      {/* The level choices are hidden after a read that failed: a failed save then says so here, beside that card. */}
+      {error !== null && reading !== null && values === null ? (
+        <NoticeCard tone="error" title={PermissionsCopy.failed} detail={error.message} />
+      ) : null}
       {reading !== null && reading.kind !== 'values' ? (
         <NoticeCard
           tone={reading.kind === 'failed' ? 'error' : 'neutral'}
@@ -134,6 +146,14 @@ export default function PermissionsPage() {
             level={values?.custom === true ? null : (values?.level ?? null)}
             disabled={values === null || saving}
             onPick={pick}
+            notice={
+              error === null
+                ? null
+                : {
+                    level: error.level,
+                    node: <RowCard card={{ tone: 'error', title: PermissionsCopy.failed, detail: error.message }} />,
+                  }
+            }
           />
           {values?.custom === true ? <Caption>{PermissionsCopy.customNote(computer)}</Caption> : null}
           <Caption>{PermissionsCopy.footer}</Caption>

@@ -15,7 +15,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { StyleSheet, Text, type StyleProp, type ViewStyle } from 'react-native';
 
 import { navigationRef } from '../app/deepLinks';
 import { NoticeCard, type NoticeAction } from '../components/common/NoticeCard';
@@ -29,6 +29,7 @@ export function UpdateComputerCard({
   title,
   detail,
   secondaryAction,
+  style,
   testID,
 }: {
   /** The computer to update; without one (the phone no longer has it) the card has no button. */
@@ -38,6 +39,8 @@ export function UpdateComputerCard({
   /** One sentence: what the old Ghostex keeps from working here. */
   detail: string;
   secondaryAction?: NoticeAction | null;
+  /** The card's look where it sits inside a Settings row (`RowCardSpec.render`). */
+  style?: StyleProp<ViewStyle>;
   testID?: string;
 }) {
   const appearance = useAppearance();
@@ -50,6 +53,7 @@ export function UpdateComputerCard({
       detail={detail}
       action={action}
       secondaryAction={secondaryAction}
+      style={style}
     >
       {status !== null && status.length > 0 ? (
         <Text selectable style={[styles.status, { color: appearance.muted }]}>
