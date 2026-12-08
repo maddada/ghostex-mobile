@@ -1107,13 +1107,6 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     description: 'Your own rules, which coordinators follow over the playbook.',
     keywords: ['playbook', 'overrides', 'instructions'],
   },
-  {
-    page: 'coordinators',
-    section: 'settings:coordinators:yours',
-    title: 'Your coordinators',
-    description: 'Whether each coordinator read its newest rules, and telling it to re-read them.',
-    catalog: 'coordinatorRules',
-  },
   // Permissions
   {
     page: 'permissions',

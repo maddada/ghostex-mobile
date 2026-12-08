@@ -1,21 +1,21 @@
 /**
  * Settings › Coordinators: the computer's Settings › Coordinators for one computer (the setup is each computer's own:
  * its gxserver keeps it and every coordinator there starts threads from it). Read and saved through that computer's
- * `/api/readCoordinatorSettings`, `/api/setCoordinatorSettings` and `/api/tellCoordinatorReread`
- * (server/src/coordinators/settings.rs); the overrides through `/api/readCoordinatorPlaybook` and
+ * `/api/readCoordinatorSettings` and `/api/setCoordinatorSettings` (server/src/coordinators/settings.rs); the overrides through `/api/readCoordinatorPlaybook` and
  * `/api/setCoordinatorPlaybook` (server/src/coordinators/playbook.rs). A computer whose Ghostex predates the page
  * answers none of them, so the page shows one card asking to update it; a coordinator's View playbook sheet keeps
  * working there.
  *
  * CDXC:Coordinators 2026-12-05 DECISION: User: "YES to a phone Coordinators screen": the same sections and behaviour
  * as the computer's Settings › Coordinators (Q401 to Q405), leaving out what a phone cannot do (opening a page on the
- * computer, the board's layout, which is a desktop button).
+ * computer, the board's layout, which is a desktop button). Since 2026-12-08 (user: "remove this section please") there
+ * is no Your coordinators list with Tell it to re-read, matching the computer.
  * SEE-ALSO: apps/desktop/src/app/window/settings_modal/tabs/coordinators.rs (the desktop page, its effort window and
  * its words).
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { chatMachineLink, unreachableMessage } from '../../chat/rust/machine-link';
 import {
@@ -26,8 +26,6 @@ import {
   type MachineRecord,
 } from '../../machines/store';
 import PromptDialog from '../../components/common/PromptDialog';
-import { GhostexRadii } from '../../theme/palette';
-import { useAppearance } from '../../theme/useAppearance';
 import CoordinatorPlaybookSheet from '../sessions-screen/CoordinatorPlaybookSheet';
 import { SettingsSection } from './SectionBoundary';
 import {
@@ -63,15 +61,6 @@ type Agent = {
   name: string;
   models: { value: string; label: string; efforts?: { value: string; label: string }[] }[];
 };
-type Coordinator = {
-  projectId: string;
-  sessionId: string;
-  title: string;
-  project: string;
-  rules?: { state?: string; since?: string | null };
-  /** The coordinator's version (`2.1`); a computer from before 2026-12-07 answers none. */
-  version?: string;
-};
 type View_ = {
   setup: {
     work: Partial<Record<'large' | 'hard' | 'simple', WorkPick>>;
@@ -80,7 +69,6 @@ type View_ = {
   };
   agents: Agent[];
   computers: { name: string; local?: boolean; allowed?: boolean }[];
-  coordinators: Coordinator[];
   /** "Use Coordinator v2" on that computer; a computer from before 2026-12-07 answers none. */
   useCoordinatorV2?: boolean;
 };
@@ -127,22 +115,6 @@ function effortOptions(agents: Agent[], pick: WorkPick | undefined, index: numbe
   else if (picked >= start + EFFORT_WINDOW) start = picked + 1 - EFFORT_WINDOW;
   start = Math.min(start, efforts.length - EFFORT_WINDOW);
   return efforts.slice(start, start + EFFORT_WINDOW);
-}
-
-/** "Dec 4" for a rules change. */
-function day(since: string | null | undefined): string | null {
-  if (!since) return null;
-  const date = new Date(since);
-  return Number.isNaN(date.getTime()) ? null : date.toLocaleDateString([], { month: 'short', day: 'numeric' });
-}
-
-function rulesLine(coordinator: Coordinator): string {
-  const version = coordinator.version ? `Coordinator ${coordinator.version} · ` : '';
-  const state = coordinator.rules?.state ?? 'current';
-  if (state === 'current') return `${version}Rules up to date`;
-  if (state === 'unread') return `${version}Has not read its rules yet`;
-  const changed = day(coordinator.rules?.since);
-  return `${version}${changed === null ? 'Rules changed, not read yet' : `Rules changed ${changed}, not read yet`}`;
 }
 
 /**
@@ -337,12 +309,11 @@ function CoordinatorsBody({
   machine: MachineRecord;
   view: View_;
   set: (change: Record<string, unknown>) => void;
-  /** Reads the setup again: saving overrides changes which coordinators are behind. */
+  /** Reads the setup again after the overrides change. */
   reread: () => void;
   onError: (message: string) => void;
 }) {
   const styles = useSettingsStyles();
-  const appearance = useAppearance();
   const agents = view.agents ?? [];
   const low = view.setup.lowUsage ?? {};
   const choice = low.choice === 'switch' || low.choice === 'stay' ? low.choice : 'ask';
@@ -370,9 +341,6 @@ function CoordinatorsBody({
   useEffect(() => {
     if (typeof view.useCoordinatorV2 === 'boolean') setUseV2(view.useCoordinatorV2);
   }, [view.useCoordinatorV2]);
-  /** Coordinators told to re-read, each with the change it was told about (`project:session@since`). */
-  const [told, setTold] = useState<string[]>([]);
-
   useEffect(() => {
     let cancelled = false;
     void call<typeof playbook>(machine, 'readCoordinatorPlaybook', {}).then((answer) => {
@@ -382,19 +350,6 @@ function CoordinatorsBody({
       cancelled = true;
     };
   }, [machine]);
-
-  // A coordinator that caught up, or whose rules changed again, gets its button back.
-  useEffect(() => {
-    const waiting = new Set(
-      view.coordinators
-        .filter((entry) => (entry.rules?.state ?? 'current') !== 'current')
-        .map((entry) => `${entry.projectId}:${entry.sessionId}@${entry.rules?.since ?? ''}`),
-    );
-    setTold((current) => {
-      const kept = current.filter((key) => waiting.has(key));
-      return kept.length === current.length ? current : kept;
-    });
-  }, [view.coordinators]);
 
   const saveOverrides = async (text: string) => {
     const answer = await call<PlaybookView>(machine, 'setCoordinatorPlaybook', { overrides: text });
@@ -424,15 +379,6 @@ function CoordinatorsBody({
     } else {
       setEditError(answer.error);
     }
-  };
-
-  const tell = async (coordinator: Coordinator, key: string) => {
-    const answer = await call<unknown>(machine, 'tellCoordinatorReread', {
-      projectId: coordinator.projectId,
-      sessionId: coordinator.sessionId,
-    });
-    if (answer.error === null) setTold((current) => [...current, key]);
-    else onError(answer.error);
   };
 
   return (
@@ -594,43 +540,6 @@ function CoordinatorsBody({
           }}
         />
       </SettingsSection>
-      <SettingsSection name="settings:coordinators:yours">
-        <SectionHeader title="Your coordinators" />
-        {view.coordinators.length === 0 ? (
-          <Caption>No coordinators yet. Start one from a project&apos;s New menu.</Caption>
-        ) : (
-          view.coordinators.map((coordinator) => {
-            const key = `${coordinator.projectId}:${coordinator.sessionId}@${coordinator.rules?.since ?? ''}`;
-            const behind = (coordinator.rules?.state ?? 'current') !== 'current';
-            const isTold = told.includes(key);
-            return (
-              <View key={key} style={styles.row}>
-                <View style={styles.rowText}>
-                  <Text style={styles.cardLabel} numberOfLines={1}>
-                    {coordinator.title || 'Coordinator'}
-                    <Text style={styles.linkDescription}>{`  ${coordinator.project}`}</Text>
-                  </Text>
-                  <Text style={styles.linkDescription}>{rulesLine(coordinator)}</Text>
-                </View>
-                {behind ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={isTold ? 'Told' : `Tell ${coordinator.title || 'the coordinator'} to re-read`}
-                    disabled={isTold}
-                    style={({ pressed }) => [
-                      rowStyles.button,
-                      { backgroundColor: pressed ? appearance.neutralFillPressed : appearance.neutralFill },
-                    ]}
-                    onPress={() => void tell(coordinator, key)}
-                  >
-                    <Text style={styles.cardLabel}>{isTold ? 'Told' : 'Tell it to re-read'}</Text>
-                  </Pressable>
-                ) : null}
-              </View>
-            );
-          })
-        )}
-      </SettingsSection>
       {viewing ? (
         <CoordinatorPlaybookSheet
           computer={machineName(machine)}
@@ -678,7 +587,3 @@ function CoordinatorsBody({
     </>
   );
 }
-
-const rowStyles = StyleSheet.create({
-  button: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 14, borderRadius: GhostexRadii.row },
-});
