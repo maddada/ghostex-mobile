@@ -19,6 +19,7 @@ import { AppState, type AppStateStatus, type NativeEventSubscription } from 'rea
 
 import {
   ChatCoreError,
+  type ChatCoreContext,
   type ChatCoreEffect,
   type ChatCoreEvent,
   type ChatCoreQuery,
@@ -42,6 +43,7 @@ import {
   type TranscriptItem,
 } from './document';
 import type { ChatViewRequest, EffectType } from './effects';
+import { deviceClockFormat } from './clockFormat';
 import type { ChatStorageKey } from './events';
 import {
   acknowledgeDraftSaves,
@@ -1062,8 +1064,13 @@ export class RustChatHost {
    * The host's clock and locale for this turn. The two random draws and ids are left to the
    * core, which the page seeds from `crypto.getRandomValues`.
    */
-  private context(): { nowMs: number; utcOffsetMinutes: number } {
-    return { nowMs: Date.now(), utcOffsetMinutes: -new Date().getTimezoneOffset() };
+  private context(): ChatCoreContext {
+    const nowMs = Date.now();
+    return {
+      nowMs,
+      utcOffsetMinutes: -new Date().getTimezoneOffset(),
+      clockFormat: deviceClockFormat(nowMs),
+    };
   }
 
   // ---- effects -----------------------------------------------------------------------------------
