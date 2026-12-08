@@ -898,7 +898,9 @@ export class RustChatHost {
           if (this.longPaste.path !== null && looksLikeSecret(this.longPaste.text))
             this.composer.noteSecretReference(this.longPaste.path);
         }
-        this.dispatch({ type: 'attachmentsFinished', id, paths: claimed ? paths : [] });
+        // One whose stand-in was deleted before the send took it goes nowhere.
+        const dropped = claimed && this.composer.takeDropped(token);
+        this.dispatch({ type: 'attachmentsFinished', id, paths: claimed && !dropped ? paths : [] });
         return;
       } catch (error) {
         failure = error;
@@ -906,6 +908,11 @@ export class RustChatHost {
     }
     const reason = failure instanceof Error && failure.message.trim().length > 0 ? failure.message.trim() : null;
     const claimed = this.composer.uploadFinished(id, false);
+    if (claimed && token !== undefined && this.composer.takeDropped(token)) {
+      // Deleted before the send took it: nothing to retry and nothing for the message to wait on.
+      this.dispatch({ type: 'attachmentsFinished', id, paths: [] });
+      return;
+    }
     this.composer.uploadFailed({
       uri: file.uri,
       ...(file.name !== undefined ? { name: file.name } : {}),
