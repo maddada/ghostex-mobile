@@ -1,17 +1,24 @@
 /**
  * The Inbox's Being built group (gx-chat-core `extras::being_built`, the dock's `beingBuilt`): the
  * Live pages the user asked for that are not shown yet, plus active work items (`kind: "work"`).
- * Its header folds open in place like Snoozed and Recent, and each entry under it shows its title,
- * its current line or user words, who is working on it and when it was started/asked, then Read
- * message (for pages), and Restart and Drop on a stopped page. Read message
+ * Its header folds open in place like Snoozed and Recent, and each entry under it shows its title
+ * with its short age (and the agent's icon on a task) at the line's end, its current line or user
+ * words, then Read message (for pages), and Restart and Drop on a stopped page. Read message
  * opens the user's whole message in a sheet over the chat (`ReadingSheet`).
  * The phone only lays out what the core gives; an older core sends no `beingBuilt` and nothing
  * is drawn.
  *
  * CDXC:Coordinators 2026-12-07 DECISION: User (Q750, "Yes, same on the phone"): the phone's Being
  * built matches the desktop's. A page that is simply being built shows no state (the group's header
- * says it), and the group opens in place in the Inbox instead of a sheet. Read message's sheet is
- * the 2026-12-08 decision in gx-chat-core `extras/being_built_reading.rs`. The fold follows the core's `open`.
+ * says it), and the group opens in place in the Inbox instead of a sheet. The fold follows the
+ * core's `open`. Read message's sheet is the 2026-12-08 decision in gx-chat-core
+ * `extras/being_built_reading.rs`.
+ *
+ * CDXC:Coordinators 2026-12-08 DECISION: User picked A on "Being built row options": "name of the
+ * thread doing the work isn't important in most cases so let's hide it" and "the minutes since asked
+ * can be moved". The grey line under the words is gone; the core's short `age` ("33m", "2h") sits at
+ * the title line's end with the agent's icon beside it. The phone does not show the thread's name
+ * (no hover here); the desktop has it in the age's tooltip.
  * SEE-ALSO: the main repo's server/src/coordinators/coming_pages.rs (the pages) and
  * apps/desktop/src/app/native_chat/being_built.rs (the desktop's group).
  */
@@ -114,7 +121,7 @@ export function BeingBuiltGroup({
   );
 }
 
-/** One page: its title (and where it stands, unless it is simply being built), the user's words, who and when, then its buttons. */
+/** One page: its title (and where it stands, unless it is simply being built) with its short age, the user's words, then its buttons. */
 function Entry({ entry, send }: { entry: JsonRecord; send: (command: JsonRecord | null) => void }) {
   const P = useTranscriptTheme();
   const styles = useStyles();
@@ -122,8 +129,10 @@ function Entry({ entry, send }: { entry: JsonRecord; send: (command: JsonRecord 
   const buttons = [obj(entry.read), ...arr(entry.buttons).map(obj)].filter(
     (button): button is JsonRecord => button !== null,
   );
-  const meta = [str(entry, 'who'), str(entry, 'asked'), str(entry, 'why')].filter((part) => part.length > 0);
   const agent = str(entry, 'agent');
+  // A core from before `age` sends none: the old grey line (who · asked · why) shows, as it did.
+  const age = typeof entry.age === 'string' ? entry.age : null;
+  const meta = [str(entry, 'who'), str(entry, 'asked'), str(entry, 'why')].filter((part) => part.length > 0);
   // A core from before `stateShown` sends none: the state shows, as it did.
   const stateShown = entry.stateShown !== false;
   return (
@@ -139,12 +148,20 @@ function Entry({ entry, send }: { entry: JsonRecord; send: (command: JsonRecord 
             <Text style={styles.stateLabel}>{str(entry, 'stateLabel')}</Text>
           </View>
         ) : null}
+        {age !== null && (age.length > 0 || agent.length > 0) ? (
+          <View style={styles.age}>
+            {agent.length > 0 ? <AgentMark icon={agent} size={12} /> : null}
+            {age.length > 0 ? <Text style={styles.ageText}>{age}</Text> : null}
+          </View>
+        ) : null}
       </View>
       {str(entry, 'ask').length > 0 ? <Text style={styles.ask}>{str(entry, 'ask')}</Text> : null}
-      <View style={styles.meta}>
-        {agent.length > 0 ? <AgentMark icon={agent} size={12} /> : null}
-        <Text style={styles.metaText}>{meta.join(' · ')}</Text>
-      </View>
+      {age === null ? (
+        <View style={styles.meta}>
+          {agent.length > 0 ? <AgentMark icon={agent} size={12} /> : null}
+          <Text style={styles.metaText}>{meta.join(' · ')}</Text>
+        </View>
+      ) : null}
       {buttons.length > 0 ? (
         <View style={styles.buttons}>
           {buttons.map((button) => (
@@ -328,6 +345,8 @@ const useStyles = themedStyles((P) => ({
   },
   state: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   stateLabel: { fontSize: 13, color: P.cardMuted },
+  age: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  ageText: { fontSize: 12, color: P.cardMuted },
   ask: { paddingLeft: LEAD, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.prose },
   meta: { paddingLeft: LEAD, flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
   metaText: { fontSize: 12.5, lineHeight: 19, color: P.cardMuted, flexShrink: 1 },

@@ -113,6 +113,9 @@ import { useChatPlacement } from '../chatPlacement';
 import { useVoiceStore, voiceActive } from '../../../voice/conversation';
 import { showAlert } from '../../../components/common/dialog/alert';
 
+/** The words after "Coordinator" on the new chat's one line (the desktop's `DRAFT_COORDINATOR_LINE`). */
+const DRAFT_COORDINATOR_LINE = '· you talk to it, it hands the work to threads';
+
 export type NativeComposerProps = {
   /** The draft's own place, which the tray's project chip moves it from. */
   projectId: string;
@@ -1420,15 +1423,21 @@ export function NativeComposer({
                   {/* A new coordinator's first message, waiting for Start (`FirstMessageCard.tsx`); desktop draws it above the image tiles too. */}
                   {!collapsed && document !== null ? <FirstMessageCard document={document} dispatch={dispatch} /> : null}
                   {!collapsed && document?.worktreeTray && document.firstMessageCard == null && draftCoordinatorMode ? (
-                    <View style={styles.coordinatorDraftCard}>
-                      <View style={styles.coordinatorDraftHeader}>
-                        <Glyph name="coordinator-crown-points" size={13} color={P.foreground} />
-                        <Text style={styles.coordinatorDraftTitle}>Coordinator first message</Text>
-                      </View>
-                      <Text style={styles.coordinatorDraftLine} selectable>
-                        {FIRST_LINE}
+                    /* CDXC:Coordinators 2026-12-08 DECISION: User (Coordinator start card options, Q2 "A"): one line, "Coordinator · you talk to it, it hands the work to threads", with an ⓘ that shows the four Recommended points (hover on the desktop, tap here). The hidden first line (FIRST_LINE) is still sent but no longer shown: "the user doesn't need to know about the 1st message we're attaching". SEE-ALSO: apps/desktop/src/app/native_chat/first_message_card.rs `render_draft_coordinator_card`. */
+                    <View style={styles.coordinatorDraftLine} accessibilityLabel={`Coordinator ${DRAFT_COORDINATOR_LINE}`}>
+                      <Glyph name="coordinator-crown-points" size={13} color={P.muted} />
+                      <Text style={styles.coordinatorDraftTitle}>Coordinator</Text>
+                      <Text style={styles.coordinatorDraftWords} numberOfLines={1}>
+                        {DRAFT_COORDINATOR_LINE}
                       </Text>
-                      <Text style={styles.coordinatorDraftBenefits}>{NEW_ORCHESTRATOR_BENEFITS}</Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={NEW_ORCHESTRATOR_BENEFITS}
+                        hitSlop={10}
+                        onPress={() => showAlert('Coordinator', NEW_ORCHESTRATOR_BENEFITS)}
+                      >
+                        <Glyph name="info-circle" size={14} color={P.muted} />
+                      </Pressable>
                     </View>
                   ) : null}
                   {!collapsed && document !== null ? (
@@ -1873,18 +1882,7 @@ const useStyles = themedStyles((P) => ({
   },
   badgeText: { color: P.background, fontSize: 9, lineHeight: 11, fontWeight: '600' },
   measure: { position: 'absolute', left: 0, top: 0, opacity: 0, flexDirection: 'row' },
-  coordinatorDraftCard: {
-    gap: 5,
-    marginBottom: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: P.border,
-    backgroundColor: P.composerBackground,
-  },
-  coordinatorDraftHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  coordinatorDraftLine: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4, paddingHorizontal: 4 },
   coordinatorDraftTitle: { color: P.foreground, fontSize: 12.5, lineHeight: 18, fontWeight: '600' },
-  coordinatorDraftLine: { color: P.primary, fontSize: 13.5, lineHeight: 19 },
-  coordinatorDraftBenefits: { color: P.muted, fontSize: 12, lineHeight: 17 },
+  coordinatorDraftWords: { flexShrink: 1, color: P.muted, fontSize: 12.5, lineHeight: 18 },
 }));
