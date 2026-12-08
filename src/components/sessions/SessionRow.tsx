@@ -61,6 +61,7 @@ import {
   STATUS_DOT_SIZE,
   TOUCH_ROW_HEIGHT,
   useSidebarInk,
+  ROW_RADIUS,
 } from './rows';
 import CloudBoxBadge from './CloudBoxBadge';
 import { CoordinatorFold } from './CoordinatorFold';
@@ -1063,7 +1064,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   rowBox: {
-    borderRadius: ds(5),
+    borderRadius: ds(ROW_RADIUS),
   },
   row: {
     height: TOUCH_ROW_HEIGHT,

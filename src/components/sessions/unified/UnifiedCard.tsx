@@ -44,6 +44,7 @@ import {
   selectedFill,
   useSidebarInk,
   type SidebarInk,
+  ROW_RADIUS,
 } from '../rows';
 import { lastInteractionLabel, quotaBadgeAccessibilityLabel, quotaCountdownBadge } from '../sessionStatus';
 import { QuotaCountdownBadge } from '../QuotaCountdownBadge';
@@ -649,7 +650,7 @@ const unifiedStyles = inkStyleSheets((ink) =>
     card: {
       paddingHorizontal: ds(8),
       paddingVertical: ds(7),
-      borderRadius: ds(5),
+      borderRadius: ds(ROW_RADIUS),
       gap: ds(3),
     },
     lineOne: { height: ds(18), flexDirection: 'row', alignItems: 'center', gap: ds(6) },
@@ -684,7 +685,7 @@ const unifiedStyles = inkStyleSheets((ink) =>
       alignItems: 'center',
       justifyContent: 'center',
       gap: ds(4),
-      borderRadius: ds(5),
+      borderRadius: ds(ROW_RADIUS),
       backgroundColor: inkWash(ink, 0.06),
     },
     actionWord: { color: ink.text, fontSize: ds(12), fontWeight: '400' },
@@ -695,7 +696,7 @@ const unifiedStyles = inkStyleSheets((ink) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: ds(8),
-      borderRadius: ds(5),
+      borderRadius: ds(ROW_RADIUS),
     },
     slimTitle: { opacity: 0.8 },
     shelfHeader: {
@@ -705,7 +706,7 @@ const unifiedStyles = inkStyleSheets((ink) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: ds(6),
-      borderRadius: ds(5),
+      borderRadius: ds(ROW_RADIUS),
     },
     shelfPressed: { backgroundColor: inkWash(ink, 0.06) },
     shelfLabel: { flex: 1, color: ink.muted, fontSize: ds(13), fontWeight: '400' },

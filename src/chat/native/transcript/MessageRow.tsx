@@ -19,6 +19,7 @@ import Animated, {
 
 import type { ProjectedMessage } from '../../rust/document';
 import { ApiErrorCard, ApiErrorNote, QuestionExchangeCards } from '../cards';
+import { GhostexUiScale } from '../../../theme/palette';
 import { cardStackMargin } from './cardSpacing';
 import {
   quietStyle,
@@ -789,7 +790,7 @@ const styles = chatTextSheet({
   afterWorkLine: { marginTop: -MESSAGE_PART_GAP },
   userColumn: { alignItems: 'flex-end', gap: 4 },
   bubbleRow: { alignSelf: 'stretch', flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'flex-end', gap: 6 },
-  bubble: { maxWidth: '80%', flexShrink: 1, borderRadius: 16, padding: 12 },
+  bubble: { maxWidth: '80%', flexShrink: 1, borderRadius: GhostexUiScale.chat, padding: 12 },
   heading: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
   headingBody: { flex: 1, minWidth: 0 },
   headingPress: { borderRadius: 4, paddingRight: 5 },
@@ -846,7 +847,7 @@ const styles = chatTextSheet({
   slashCommand: { fontFamily: MONO_FONT, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE },
   showMore: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   showMoreText: { fontSize: PROSE_SIZE },
-  pendingBubble: { alignSelf: 'flex-end', width: '42%', height: 60, borderRadius: 16 },
+  pendingBubble: { alignSelf: 'flex-end', width: '42%', height: 60, borderRadius: GhostexUiScale.chat },
   pendingBubbleLeft: { alignSelf: 'flex-start' },
   pendingBand: { alignSelf: 'stretch', width: '100%', borderRadius: 8 },
   pendingLines: { gap: 12 },

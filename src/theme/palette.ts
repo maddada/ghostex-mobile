@@ -239,15 +239,30 @@ export const SetupPalette = {
   GRABBER: '#3a3a3a',
 } as const;
 
-/** Radii per spec §0: cards/rows/inputs 8dp; pills/chips fully rounded. */
+/**
+ * The app's small UI scale, the same three corners as the desktop (`native_modal_kit/scale.rs`):
+ * 6dp for tabs, rows, menu items and small buttons; 10dp for menus, popovers, cards and dialogs;
+ * 18dp for the chat bubbles only.
+ *
+ * CDXC:DesignSystem 2026-12-08 DECISION:
+ * User picked "A small scale, applied to the ten most visible places" on the UI consistency
+ * decision page: three corner sizes, one hover wash and one focus ring, on the desktop and here.
+ */
+export const GhostexUiScale = {
+  small: 6,
+  panel: 10,
+  chat: 18,
+} as const;
+
+/** Radii from the UI scale: rows, inputs and controls small; cards and sections panel-sized; pills fully rounded. */
 export const GhostexRadii = {
-  card: 8,
-  row: 8,
-  input: 8,
+  card: GhostexUiScale.panel,
+  row: GhostexUiScale.small,
+  input: GhostexUiScale.small,
   /** Setup-flow controls (buttons, inputs, small icon tiles). */
-  control: 8,
+  control: GhostexUiScale.small,
   /** Setup-flow sections (cards, row groups, callouts). */
-  section: 12,
+  section: GhostexUiScale.panel,
   /** "Fully rounded" pill/chip radius. */
   pill: 999,
 } as const;
