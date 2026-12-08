@@ -445,11 +445,10 @@ function ClosedAnswers({
   const widths = answers.map(
     (answer, index) =>
       measured[answerKey(answer, index)] ??
-      segmentWidth(
-        str(answer, 'label'),
-        (isTrue(answer, 'recommended') ? 13 : 0) + (isTrue(answer, 'picked') ? 15 : 0),
-        fontScale,
-      ),
+      // A picked answer is its check alone (workItemParts.tsx `answerButton`).
+      (isTrue(answer, 'picked')
+        ? 34
+        : segmentWidth(str(answer, 'label'), isTrue(answer, 'recommended') ? 13 : 0, fontScale)),
   );
   // The pill's own border, around its segments.
   const frame = 2;
@@ -498,7 +497,11 @@ function ClosedAnswers({
     <Pressable
       key={`answer:${answerIndex}`}
       accessibilityRole="button"
-      accessibilityLabel={`Answer ${str(answer, 'label')}${isTrue(answer, 'recommended') ? ', Recommended' : ''}`}
+      accessibilityLabel={
+        isTrue(answer, 'picked')
+          ? `Answered: ${str(answer, 'label')}`
+          : `Answer ${str(answer, 'label')}${isTrue(answer, 'recommended') ? ', Recommended' : ''}`
+      }
       disabled={isTrue(answer, 'locked')}
       hitSlop={{ top: 10, bottom: 10 }}
       onPress={() => {
@@ -512,14 +515,17 @@ function ClosedAnswers({
         isTrue(answer, 'locked') && !isTrue(answer, 'picked') && styles.answerFaded,
       ]}
     >
+      {/* The answer picked here is its check alone, never its words wrapping (workItemParts.tsx). */}
       {isTrue(answer, 'picked') ? <Glyph name="check" size={11} color={P.foreground} /> : null}
-      {/* Never cut: past the line the answers fold, and a given one wraps. */}
-      <Text
-        style={[styles.tagText, (isTrue(answer, 'picked') || isTrue(answer, 'recommended')) && styles.answerStrong]}
-      >
-        {str(answer, 'label')}
-      </Text>
-      {isTrue(answer, 'recommended') ? <Glyph name="star" size={9} color={tint(askColor(P.light), 0.75)} /> : null}
+      {/* Never cut: past the line the answers fold. */}
+      {isTrue(answer, 'picked') ? null : (
+        <Text style={[styles.tagText, isTrue(answer, 'recommended') && styles.answerStrong]}>
+          {str(answer, 'label')}
+        </Text>
+      )}
+      {isTrue(answer, 'recommended') && !isTrue(answer, 'picked') ? (
+        <Glyph name="star" size={9} color={tint(askColor(P.light), 0.75)} />
+      ) : null}
     </Pressable>
   );
   const replySegment = (target: Record<string, unknown>) => (

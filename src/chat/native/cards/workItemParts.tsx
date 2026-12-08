@@ -832,12 +832,31 @@ export function WorkAnswerLine({
     const picked = isTrue(choice, 'picked');
     const recommended = isTrue(choice, 'recommended');
     const command = obj(choice.command);
+    /*
+     * CDXC:Coordinators 2026-12-08 DECISION:
+     * User, of a ping whose picked answer filled its button over three lines: "show check mark icon
+     * instead of the whole text of my answer inside the actual button which wraps (looks ugly)". The
+     * answer picked here is a square check alone; a screen reader says its words.
+     * SEE-ALSO: apps/desktop/src/app/native_chat/work_actions.rs (`picked_tooltip`).
+     */
+    if (picked) {
+      return (
+        <WorkButton
+          key={`answer:${index}`}
+          keep={keep}
+          iconOnly
+          label={str(choice, 'label')}
+          icon="check"
+          accessibilityLabel={`Answered: ${str(choice, 'label')}`}
+          onPress={() => undefined}
+        />
+      );
+    }
     return (
       <WorkButton
         key={`answer:${index}`}
         keep={keep}
         label={str(choice, 'label')}
-        icon={picked ? 'check' : undefined}
         trailing={recommended ? <Star /> : undefined}
         accessibilityLabel={recommended ? `${str(choice, 'label')}, Recommended` : undefined}
         disabled={(busy || locked) && !picked}
@@ -870,7 +889,9 @@ export function WorkAnswerLine({
   const widths = answers.map(
     (choice) =>
       measured[answerKey(choice)] ??
-      buttonWidth(str(choice, 'label'), isTrue(choice, 'picked'), isTrue(choice, 'recommended'), fontScale),
+      (isTrue(choice, 'picked')
+        ? ICON_BUTTON
+        : buttonWidth(str(choice, 'label'), false, isTrue(choice, 'recommended'), fontScale)),
   );
   const replyAlone =
     reply !== null ? (measured[replyKey] ?? (iconOnly ? ICON_BUTTON : replyWidthOf(replied, fontScale))) : 0;
