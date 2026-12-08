@@ -1256,7 +1256,7 @@ export function ProjectMachineIcons({ machineIds }: { machineIds: readonly strin
 
 // ---------------------------------------------------------------------------
 // PROJECT_EMPTY: an open project with no sessions (desktop native_sidebar/rows.rs):
-// a "New Session" row in the session-row geometry whose tap opens a terminal.
+// a "New Session" row in the session-row geometry whose tap starts the project's remembered agent.
 // ---------------------------------------------------------------------------
 
 export function ProjectEmptyRow({ text, onPress }: { text: string; onPress?: () => void }) {

@@ -193,14 +193,21 @@ export default function DrawerBlockView(props: DrawerBlockViewProps): ReactEleme
 
   const childRow = (child: DrawerItem, header: ProjectHeaderItem, treeAnchor?: number): ReactElement | null => {
     switch (child.type) {
-      case 'PROJECT_EMPTY':
+      case 'PROJECT_EMPTY': {
+        // The project's remembered agent, the header's launch (GitHub #1426); a terminal only when no agent is offered.
+        const primaryAgent = props.primaryAgent(header);
         return (
           <ProjectEmptyRow
             key={child.key}
             text={child.text}
-            onPress={() => actions.createProjectTerminal(...acting(header))}
+            onPress={() =>
+              primaryAgent !== null
+                ? actions.launchPrimary(...acting(header), primaryAgent)
+                : actions.createProjectTerminal(...acting(header))
+            }
           />
         );
+      }
       case 'SESSION':
         return sessionRow(child, undefined, treeAnchor);
       case 'SESSION_KIND_LABEL':

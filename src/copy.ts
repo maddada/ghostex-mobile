@@ -243,7 +243,7 @@ export const SessionCopy = localized({
   /** Tapping a cloud row when the phone could not open its claude.ai page. */
   claudeCloudOpenFailed: "Couldn't open Claude's page for this session",
   /** Desktop parity: project cards say exactly "No sessions". */
-  /** The row an open project with no sessions shows; a tap opens a terminal there (desktop rows.rs "New Session"). */
+  /** The row an open project with no sessions shows; a tap starts the project's remembered agent there (desktop rows.rs "New Session"). */
   emptyProjectRow: 'New Session',
   /**
    * What a coordinator's older-threads row reads: `finished` of its `count` older threads are finished (merged or
