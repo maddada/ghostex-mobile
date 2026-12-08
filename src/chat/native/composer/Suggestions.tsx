@@ -88,7 +88,10 @@ export function Suggestions({ data, dispatch }: { data: unknown; dispatch: (acti
                 onPress={() => dispatch({ type: 'suggestionPick', index })}
                 style={({ pressed }) => [styles.row, index === selected || pressed ? styles.rowSelected : null]}
               >
-                {files ? <Glyph name="file" size={16} color={P.muted} strokeWidth={1.6} /> : null}
+                {/* A folder row (gx-chat-core `project_folders`) leads with the folder and ends with "Folder". */}
+                {files ? (
+                  <Glyph name={isTrue(row, 'folder') ? 'folder' : 'file'} size={16} color={P.muted} strokeWidth={1.6} />
+                ) : null}
                 {/* A Boost (the `*` list) leads with the sparkles in the Boosts' gold (cards/Boosts.tsx). */}
                 {str(popup, 'kind') === 'boost' ? <Glyph name="sparkles" size={16} color={P.link.boost} strokeWidth={1.6} /> : null}
                 {sessions ? (
@@ -117,6 +120,7 @@ export function Suggestions({ data, dispatch }: { data: unknown; dispatch: (acti
                 >
                   {peeking ? computer : str(row, 'detail')}
                 </Text>
+                {files && isTrue(row, 'folder') ? <Text style={styles.folderWord}>Folder</Text> : null}
                 {serverId.length > 0 ? <RowComputer serverId={serverId} name={computer} /> : null}
               </Pressable>
             </Fragment>
@@ -179,4 +183,5 @@ const useStyles = themedStyles((P) => ({
   label: { color: P.foreground, fontSize: 14, flexShrink: 0, maxWidth: '60%' },
   sessionLabel: { flexShrink: 1, maxWidth: '70%' },
   detail: { flex: 1, color: P.muted, fontSize: 13 },
+  folderWord: { flexShrink: 0, color: P.muted, fontSize: 12 },
 }));
