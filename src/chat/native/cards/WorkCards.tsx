@@ -93,7 +93,7 @@ import { FoldChevron } from '../transcript/foldChevron';
 import { BeingBuiltGroup, dockBeingBuilt } from './BeingBuilt';
 import { PingsHeader, dockPings, pingsOpen } from './InboxPings';
 import { StatusCount, StatusesSection, SuggestionFoot, dockStatusCount, dockStatuses } from './InboxStatuses';
-import { CatchUpButton, CatchUpSheet, CatchUpStrip, dockCatchUp, dockCatchUpButton, useCatchUpRun } from './InboxCatchUp';
+import { CatchUpRow, CatchUpSheet, CatchUpStrip, dockCatchUp, dockCatchUpButton, useCatchUpRun } from './InboxCatchUp';
 import { animateNextFold } from '../transcript/foldMotion';
 import { useTranscriptBottomStore } from '../transcript/bottomStore';
 import { IdleLine, WorkingLine } from './WorkingCard';
@@ -463,7 +463,7 @@ export function WorkDock({
   // The Pings header over the asks: its fold, Snooze all and Mark all read (InboxPings.tsx).
   const pings = dockPings(document);
   const showPings = pingsOpen(pings);
-  // Catch up: its header button and the run it starts (InboxCatchUp.tsx); an ask it reaches opens
+  // Catch up: its Inbox row and the run it starts (InboxCatchUp.tsx); an ask it reaches opens
   // in the dock's sheet.
   const catchUp = dockCatchUp(document);
   useCatchUpRun(catchUp, chat.dispatch, setSheetKey);
@@ -471,6 +471,8 @@ export function WorkDock({
   const recentShownValue = obj(document?.workDock)?.recentShown;
   const recentShown = typeof recentShownValue === 'number' ? recentShownValue : recent.length;
   const clearInbox = obj(dock?.clearInbox);
+  // Catch up's row at the top of the open Inbox and its item in the ⋯ sheet (Q776 C, `DockHeader`).
+  const catchUpButton = dockCatchUpButton(document);
   const [headMenu, setHeadMenu] = useState(false);
   const board = obj(boardValue);
   // CDXC:Coordinators 2026-11-25 DECISION:
@@ -600,8 +602,6 @@ export function WorkDock({
               board={board}
               statusCount={dockStatusCount(document)}
               pingCount={dockPingCount(document)}
-              catchUp={dockCatchUpButton(document)}
-              onCatchUp={(command) => dispatch(command as never)}
               status={status}
               working={document.workingCard?.working === true}
               collapsible={collapsible}
@@ -611,7 +611,7 @@ export function WorkDock({
                   ? openBlocked()
                   : dispatch({ type: 'showCoordinatorBoardGroup', group } as never)
               }
-              onMore={clearInbox !== null ? () => setHeadMenu(true) : undefined}
+              onMore={clearInbox !== null || catchUpButton !== null ? () => setHeadMenu(true) : undefined}
               moreOpen={headMenu}
               onOpenWork={
                 onOpenWork ?? (() => dispatch({ type: 'showCoordinatorBoardGroup', group: 'needs' } as never))
@@ -640,6 +640,9 @@ export function WorkDock({
                 contentContainerStyle={styles.dockRows}
                 nestedScrollEnabled
               >
+                {catchUpButton !== null ? (
+                  <CatchUpRow value={catchUpButton} dispatch={(command) => dispatch(command as never)} />
+                ) : null}
                 {pings !== null ? (
                   <PingsHeader value={pings} dispatch={dispatch} onSnoozeAll={setSnoozeAllValue} />
                 ) : null}
@@ -858,18 +861,34 @@ export function WorkDock({
             ))}
           </View>
         </Sheet>
-        {/* The Inbox header's ⋯ (desktop `work_dock_header_menu`): Clear Inbox, with the line
-            saying what it marks and that nothing is deleted (gx-chat-core `clear_inbox_hint`). */}
-        {clearInbox !== null ? (
+        {/* The Inbox header's ⋯ (desktop `work_dock_header_menu`): Catch up, then Clear Inbox with
+            the line saying what it marks and that nothing is deleted (gx-chat-core `clear_inbox_hint`). */}
+        {clearInbox !== null || catchUpButton !== null ? (
           <Sheet visible={headMenu} onClose={() => setHeadMenu(false)} title={INBOX_NAME}>
             <WorkMenuList
               rows={[
-                {
-                  label: str(clearInbox, 'label') || 'Clear Inbox',
-                  hint: str(clearInbox, 'hint'),
-                  icon: 'check',
-                  ...(obj(clearInbox.command) !== null ? { command: obj(clearInbox.command) as JsonRecord } : {}),
-                },
+                ...(catchUpButton !== null
+                  ? [
+                      {
+                        label: str(catchUpButton, 'label') || 'Catch up',
+                        hint: `${str(catchUpButton, 'hint')}, one at a time`,
+                        icon: 'stack' as const,
+                        ...(obj(catchUpButton.command) !== null
+                          ? { command: obj(catchUpButton.command) as JsonRecord }
+                          : {}),
+                      },
+                    ]
+                  : []),
+                ...(clearInbox !== null
+                  ? [
+                      {
+                        label: str(clearInbox, 'label') || 'Clear Inbox',
+                        hint: str(clearInbox, 'hint'),
+                        icon: 'check' as const,
+                        ...(obj(clearInbox.command) !== null ? { command: obj(clearInbox.command) as JsonRecord } : {}),
+                      },
+                    ]
+                  : []),
               ]}
               onPick={(command) => {
                 setHeadMenu(false);
@@ -882,6 +901,18 @@ export function WorkDock({
     </TranscriptFlagsProvider>
   );
 }
+
+/** The Inbox bar's gap between its items, and the padding inside each count and the Inbox label:
+ * together one even space between everything on the bar (desktop `HEAD_GAP`, `HEAD_CHIP_PAD`). */
+const HEAD_GAP = 2;
+const HEAD_CHIP_PAD = 4;
+/** What the bar shows, widest first: [statuses count, words, Inbox word, In progress] (Q776 C). */
+const HEAD_STAGES: readonly (readonly [boolean, boolean, boolean, boolean])[] = [
+  [true, true, true, true],
+  [false, true, true, true],
+  [false, false, true, true],
+  [false, false, false, true],
+];
 
 /** The header's counts and their marks, with their words (desktop `work_dock_header`). */
 const HEADER_GROUPS: { id: string; status: string; one: string; many: string }[] = [
@@ -1097,8 +1128,6 @@ function DockHeader({
   board,
   statusCount = 0,
   pingCount = null,
-  catchUp = null,
-  onCatchUp,
   status,
   working,
   collapsible,
@@ -1115,9 +1144,6 @@ function DockHeader({
   statusCount?: number;
   /** The pings that count (`workDock.pingCount`): the pink number on a chat with no board. */
   pingCount?: number | null;
-  /** The Catch up button (InboxCatchUp.tsx), there whether the Inbox is open or folded. */
-  catchUp?: JsonRecord | null;
-  onCatchUp?: (command: JsonRecord) => void;
   status: WorkingCardValue | null;
   /** The agent works while `status` is null: Status line in the chat draws its line in the transcript. */
   working: boolean;
@@ -1126,7 +1152,7 @@ function DockHeader({
   onOpenGroup: (group: string) => void;
   onOpenWork: () => void;
   onToggle: () => void;
-  /** Opens the header's ⋯ (Clear Inbox); no ⋯ while nothing can be cleared. */
+  /** Opens the header's ⋯ (Catch up, Clear Inbox); no ⋯ while it would be empty. */
   onMore?: (() => void) | undefined;
   moreOpen?: boolean;
 }) {
@@ -1135,29 +1161,48 @@ function DockHeader({
   const { width } = useWindowDimensions();
   const awayFromBottom = useTranscriptBottomStore((store) => store.awayFromBottom);
   const jumpToBottom = useTranscriptBottomStore((store) => store.jumpToBottom);
-  const counts = dockCounts(rows, board, pingCount);
+  // CDXC:Coordinators 2026-12-08 DECISION: User, of the Inbox bar overflowing on the phone and
+  // a narrow chat: "The num of status pages doesn't matter on inbox bar when there's no space", "move
+  // the catch up button". They picked Q776 C: the counts show only while the Inbox is folded (open,
+  // each section counts itself), Catch up is the first row of the open Inbox and the first item of
+  // the ⋯ sheet, the items sit one even gap apart, and a short bar drops things in a fixed order
+  // instead of overflowing: the statuses count, then the words, then the Inbox word, then In
+  // progress; pings and blocked always stay. Supersedes Q649 B's Catch up button in the bar. Same
+  // as the desktop's `work_dock_header`.
   // CDXC:Coordinators 2026-11-26 DECISION: the left always has the status (working, "Worked for
-  // 26s" or "Idle") and the Inbox label and counts stay at the right end; whether they show their
-  // words follows the bar's width with room kept for a long "Worked for" line, never the status's
-  // own words, so nothing on the right moves as the status changes (desktop `work_dock_header`).
+  // 26s" or "Idle") and the Inbox label and counts stay at the right end; what they show follows
+  // the bar's width with room kept for a long "Worked for" line, never the status's own words, so
+  // nothing on the right moves as the status changes.
+  const allCounts = open ? [] : dockCounts(rows, board, pingCount);
+  const allStatuses = open ? 0 : statusCount;
   const statusWidth = 24 + 'Worked for 59m 59s'.length * 7.4 + 12;
-  const inboxLabelWidth = 18 + INBOX_NAME.length * 7.6 + 10;
   const room =
-    width - 24 - 12 - 5 - (catchUp !== null ? 92 : 0) - (board !== null ? 32 : 0) - (onMore !== undefined ? 32 : 0) - (collapsible ? 30 : 0) - 16 - statusWidth;
-  const showInboxLabel = room >= inboxLabelWidth + 80;
-  const named =
-    (showInboxLabel ? inboxLabelWidth : 22) +
-      counts.reduce(
-        (sum, entry) =>
-          sum +
-          28 +
-          String(entry.count).length * 8 +
-          4 +
-          (entry.count === 1 ? entry.group.one : entry.group.many).length * 7.4,
-        0,
-      ) +
-      6 * Math.max(0, counts.length - 1) <=
-    room;
+    width -
+    24 -
+    12 -
+    6 -
+    (board !== null ? 28 + HEAD_GAP : 0) -
+    (onMore !== undefined ? 28 + HEAD_GAP : 0) -
+    (collapsible ? 28 + HEAD_GAP : 0) -
+    HEAD_GAP -
+    statusWidth;
+  const chipWidth = (count: number, word: string | null) =>
+    HEAD_CHIP_PAD * 2 + 13 + 5 + String(count).length * 8 + (word !== null ? 4 + word.length * 7.4 : 0);
+  // What fits, tried in the order things drop: [statuses count, words, Inbox word, In progress].
+  const fits = ([statuses, words, inboxWord, moving]: readonly boolean[]) => {
+    const shownCounts = allCounts.filter((entry) => moving || entry.group.id !== 'moving');
+    const widths = [HEAD_CHIP_PAD * 2 + 14 + (inboxWord ? 5 + INBOX_NAME.length * 7.6 : 0)];
+    for (const entry of shownCounts) {
+      widths.push(chipWidth(entry.count, words ? (entry.count === 1 ? entry.group.one : entry.group.many) : null));
+    }
+    if (statuses && allStatuses > 0) {
+      widths.push(chipWidth(allStatuses, words && shownCounts.length === 0 ? 'statuses' : null));
+    }
+    return widths.reduce((sum, value) => sum + value, 0) + HEAD_GAP * Math.max(0, widths.length - 1) <= room;
+  };
+  const [showStatuses, named, showInboxLabel, showMoving] = HEAD_STAGES.find(fits) ?? [false, false, false, false];
+  const counts = allCounts.filter((entry) => showMoving || entry.group.id !== 'moving');
+  const shownStatusCount = showStatuses ? allStatuses : 0;
   const jump = !collapsible && awayFromBottom && jumpToBottom !== null ? () => jumpToBottom() : undefined;
   return (
     <Pressable
@@ -1179,10 +1224,7 @@ function DockHeader({
         {status !== null ? <WorkingLine card={status} /> : working ? null : <IdleLine />}
       </View>
       <View style={styles.dockCountsBeside}>
-        {catchUp !== null && onCatchUp !== undefined ? (
-          <CatchUpButton value={catchUp} dispatch={(command) => onCatchUp(command as unknown as JsonRecord)} />
-        ) : null}
-        <View style={[styles.inboxTitleSlot, (counts.length > 0 || statusCount > 0) && styles.inboxTitleGap]}>
+        <View style={styles.inboxTitleSlot}>
           <Glyph name="inbox" size={14} color={P.foreground} />
           {showInboxLabel ? <Text style={styles.inboxTitleText}>{INBOX_NAME}</Text> : null}
         </View>
@@ -1233,7 +1275,7 @@ function DockHeader({
             </View>
           );
         })}
-        <StatusCount count={statusCount} named={named && counts.length === 0} />
+        <StatusCount count={shownStatusCount} named={named && counts.length === 0} />
       </View>
       {board !== null ? (
         <Pressable
@@ -2728,7 +2770,7 @@ const useStyles = themedStyles((P) => ({
   dockSnoozedLabel: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted },
   dockSnoozedRow: { opacity: 0.72 },
   // The header: the band over the rows while open, as the desktop's (`work_dock_header`).
-  dockHead: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingLeft: 12, paddingRight: 6 },
+  dockHead: { flexDirection: 'row', alignItems: 'center', gap: HEAD_GAP, height: 36, paddingLeft: 12, paddingRight: 6 },
   dockHeadOpen: {
     borderBottomWidth: 1,
     borderBottomColor: P.inputBorder,
@@ -2737,18 +2779,17 @@ const useStyles = themedStyles((P) => ({
     borderTopRightRadius: 11,
   },
   dockHeadShut: { borderRadius: 11 },
-  dockCountsBeside: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 4 },
-  inboxTitleSlot: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0 },
-  inboxTitleGap: { marginRight: 6 },
+  dockCountsBeside: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: HEAD_GAP },
+  inboxTitleSlot: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0, paddingHorizontal: HEAD_CHIP_PAD },
   inboxTitleText: { fontSize: WORKING_VISUAL.fontSize, fontWeight: '600', color: P.foreground },
   dockStatus: { flex: 1, minWidth: 8, flexDirection: 'row', alignItems: 'center', gap: 8, overflow: 'hidden' },
-  dockCount: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0 },
+  dockCount: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0, paddingHorizontal: HEAD_CHIP_PAD },
   dockCountChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
     flexShrink: 0,
-    paddingHorizontal: 6,
+    paddingHorizontal: HEAD_CHIP_PAD,
     paddingVertical: 2,
     borderRadius: 6,
     borderWidth: 1,

@@ -1,6 +1,6 @@
 /**
  * Catch up (gx-chat-core `extras::inbox_catch_up`, the dock's `catchUpButton` and `catchUp`): the
- * Inbox header's Catch up button and the run it starts. A status, the pause between statuses and
+ * Inbox's Catch up row (and ⋯ item) and the run it starts. A status, the pause between statuses and
  * asks, and the end show as one card in a sheet: swipe the card right to read it, left to keep it
  * for later, with Undo. An ask opens as itself (a page in its window, any other ask in its sheet)
  * with a thin Catch up strip above the Inbox carrying Later and Stop; answering it moves on by
@@ -30,29 +30,33 @@ export function dockCatchUp(document: ChatDocument | null): JsonRecord | null {
   return obj(obj(document?.workDock)?.catchUp);
 }
 
-/** The header's Catch up button, or null with nothing to go through. */
+/** Catch up's row and ⋯ item, or null with nothing to go through. */
 export function dockCatchUpButton(document: ChatDocument | null): JsonRecord | null {
   return obj(obj(document?.workDock)?.catchUpButton);
 }
 
-/** The Inbox header's Catch up button: a quiet filled button, never accent coloured. */
-export function CatchUpButton({ value, dispatch }: { value: JsonRecord; dispatch: Dispatch }) {
+/** The first row of the open Inbox: Catch up and what it goes through, a quiet filled row, never
+ * accent coloured; folded, the header's ⋯ sheet carries it (Q776 C, WorkCards.tsx `DockHeader`). */
+export function CatchUpRow({ value, dispatch }: { value: JsonRecord; dispatch: Dispatch }) {
   const P = useTranscriptTheme();
   const styles = useStyles();
   const command = obj(value.command);
+  const hint = str(value, 'hint');
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${str(value, 'label')}: ${str(value, 'hint')}`}
-      hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
-      onPress={(event) => {
-        event.stopPropagation?.();
+      accessibilityLabel={`${str(value, 'label')}: ${hint}`}
+      onPress={() => {
         if (command !== null) dispatch(command as never);
       }}
-      style={({ pressed }) => [styles.headButton, { backgroundColor: pressed ? P.neutralFillPressed : P.neutralFill }]}
+      style={({ pressed }) => [styles.catchUpRow, { backgroundColor: pressed ? P.neutralFillPressed : P.neutralFill }]}
     >
       <Glyph name="stack" size={13} color={P.cardMuted} />
       <Text style={styles.headButtonText}>{str(value, 'label')}</Text>
+      <Text numberOfLines={1} style={styles.catchUpRowHint}>
+        {`· ${hint}, one at a time`}
+      </Text>
+      <Glyph name="chevron-right" size={13} color={P.cardMuted} />
     </Pressable>
   );
 }
@@ -356,15 +360,18 @@ function TextButton({ label, onPress }: { label: string; onPress: () => void }) 
 }
 
 const useStyles = themedStyles((P) => ({
-  headButton: {
+  catchUpRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    height: 24,
-    paddingHorizontal: 8,
-    borderRadius: 6,
-    flexShrink: 0,
+    gap: 8,
+    marginHorizontal: 2,
+    marginTop: 2,
+    marginBottom: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 8,
   },
+  catchUpRowHint: { flex: 1, minWidth: 0, fontSize: WORKING_VISUAL.fontSize, color: P.cardMuted },
   headButtonText: { fontSize: WORKING_VISUAL.fontSize, color: P.foreground },
   strip: {
     flexDirection: 'row',
