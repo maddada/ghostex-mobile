@@ -106,6 +106,8 @@ const GLYPHS = {
     ],
   },
   'arrow-up': { paths: ['M12 5l0 14', 'M18 11l-6 -6', 'M6 11l6 -6'] },
+  // Jump to message in a History card's ⋯ (cards/sentCardActions.ts).
+  'arrow-up-right': { paths: ['M17 7l-10 10', 'M8 7l9 0l0 9'] },
   // A question's Reply in chat box (transcript/ReplySheet.tsx), Tabler `message-plus` as `cards/icons.tsx` has it.
   'message-plus': {
     paths: [

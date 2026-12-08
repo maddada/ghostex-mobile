@@ -708,7 +708,7 @@ export function WorkDock({
                   // A to-do style status opens in the dock's sheet, as a to-do does.
                   <StatusesSection value={statuses} dispatch={dispatch} onShow={setSheetKey} />
                 ) : null}
-                {beingBuilt !== null ? <BeingBuiltGroup value={beingBuilt} dispatch={dispatch} /> : null}
+                {beingBuilt !== null ? <BeingBuiltGroup value={beingBuilt} chat={chat} scope={scope} /> : null}
                 {snoozed.length > 0 ? (
                   <Pressable
                     accessibilityRole="button"
