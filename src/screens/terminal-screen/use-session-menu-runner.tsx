@@ -123,13 +123,13 @@ export function useSessionMenuRunner({
             (entry) => entry.sessionId === target.sessionId,
           ) ?? null;
       if (machine === null || session === null) {
-        notify('That session is no longer on the computer.', true);
+        notify('That chat was closed on the computer.', true);
         return;
       }
       /** A row the screen performs for its selected session, only while this is still it. */
       const onSelected = (perform: () => void): void => {
         if (isSelected(target)) perform();
-        else notify('That session is no longer selected.', true);
+        else notify('Open that chat first, then try again.', true);
       };
       switch (command.type) {
         case 'command': {

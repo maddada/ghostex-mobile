@@ -241,7 +241,7 @@ export const SessionCopy = localized({
   /** A Claude cloud session row's leading orange cloud, for screen readers. */
   claudeCloud: "Runs in Claude's cloud",
   /** Tapping a cloud row when the phone could not open its claude.ai page. */
-  claudeCloudOpenFailed: "Couldn't open Claude's page for this session",
+  claudeCloudOpenFailed: "Couldn't open Claude's page. Try again.",
   /** Desktop parity: project cards say exactly "No sessions". */
   /** The row an open project with no sessions shows; a tap starts the project's remembered agent there (desktop rows.rs "New Session"). */
   emptyProjectRow: 'New Session',
@@ -447,7 +447,7 @@ export const ContextMenuCopy = localized({
    * A session menu row whose work waits for the menu to go (Make Main Coordinator), when the menu did not report
    * that it had gone in time: the work was dropped, not started (SessionsScreen.tsx `SESSION_MENU_DISMISS_LIMIT_MS`).
    */
-  notStarted: "Didn't start, try again",
+  notStarted: "That didn't run. Try again.",
 } as const);
 
 /** Session search (the Sessions header's search button), worded as the desktop's Sessions search. */
@@ -804,12 +804,12 @@ export const MachineCopy = localized({
 
 /** Attach/creation progress copy, sessions-drawer.md §§5,6. */
 export const ProgressCopy = localized({
-  preparingAttach: (alias: string) => `Preparing SSH attach for ${alias}...`,
-  attached: (alias: string, label: string) => `Attached to ${alias} on ${label}...`,
+  preparingAttach: (alias: string) => `Opening ${alias}…`,
+  attached: (alias: string, label: string) => `Opened ${alias} on ${label}.`,
   creatingTerminal: (project: string) => `Creating a terminal in ${project}…`,
   startingAgent: (agent: string, project: string) => `Starting ${agent} in ${project}…`,
   startingCoordinator: (project: string) => `Starting a coordinator in ${project}…`,
-  noStableProjectId: 'This project has no stable project id, so agent sessions cannot be started here.',
+  noStableProjectId: "Can't start a chat in this project here. Reopen it on the computer, then try again.",
   openedInBrowser: (name: string) => `Opened ${name} in the browser.`,
   restoringProject: (title: string) => `Restoring ${title}...`,
   restoredProject: (title: string) => `Restored ${title}.`,
@@ -1268,12 +1268,12 @@ export const BeadsCopy = localized({
   sentToCoordinator: 'Sent to coordinator',
   coordinatorWillStart: (name: string) =>
     name.length > 0
-      ? `${name} will start a session for it and link it to this card.`
-      : 'The coordinator will start a session for it and link it to this card.',
-  newSessionStarted: 'New session started',
-  newSessionLinked: 'It’s linked to this bead on the computer.',
-  alreadyWorkedTitle: 'Already has a session',
-  alreadyWorked: 'This bead is already being worked.',
+      ? `${name} will start a chat for it and link it to this card.`
+      : 'The coordinator will start a chat for it and link it to this card.',
+  newSessionStarted: 'New chat started',
+  newSessionLinked: 'It’s linked to this card.',
+  alreadyWorkedTitle: 'Already being worked on',
+  alreadyWorked: 'A chat is already working on this card.',
   save: 'Save',
   cancel: 'Cancel',
   failed: {
@@ -1337,7 +1337,7 @@ export const DocsCopy = localized({
   contextAdded: (session: string) => `Added to ${session}`,
   contextNotSent: 'Not sent yet. Write your message there and send it.',
   contextFailed: (name: string) => `Can't add ${name}`,
-  contextNoSession: 'No active agent session is available.',
+  contextNoSession: 'Open a chat first, then try again.',
   contextNoText: 'The computer sent no text for this file. Update Ghostex on the computer and try again.',
   // Share… in the row menu and on the name-and-size view, Share in a text preview's header.
   share: 'Share…',
@@ -1385,7 +1385,7 @@ export const DocsCopy = localized({
   annotateOff: 'Annotate with Agentation',
   annotationsCopied: 'Annotations copied',
   annotationsCopiedHint: 'Paste them into a session’s chat or terminal.',
-  agentationFailed: 'Agentation could not load. It needs an internet connection on this phone.',
+  agentationFailed: 'The notes tool didn’t load. Connect this phone to the internet, then try again.',
   // Ask before leaving a Docs page (CDXC:Docs 2026-11-14 in docs/page.ts); the other-app question is the
   // desktop's (CDXC:Navigation 2026-11-05 in session_chat/runnable_links.rs).
   linkAskTitle: { otherApp: 'Open a link in another app?', notTapped: 'Open a link from this page?' },

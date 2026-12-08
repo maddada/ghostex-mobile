@@ -347,7 +347,7 @@ export function HandoffSheet({
             error instanceof Error && error.message.trim().length > 0
               ? error.message
               : 'Could not create the new agent session.';
-          onFailure(leavesComputer ? 'Could not hand off to the other computer' : 'Could not start the conversation', message);
+          onFailure(leavesComputer ? 'Chat not moved' : 'New chat not started', message);
         });
       },
       (error: unknown) => {

@@ -334,7 +334,7 @@ export function useSessionsScreenActions({
         await useInventoryStore.getState().refreshMachineFresh(target);
       }
       if (failures.length > 0) {
-        const prefix = failures.length === 1 ? '1 session action failed' : `${failures.length} session actions failed`;
+        const prefix = failures.length === 1 ? '1 chat was not changed' : `${failures.length} chats were not changed`;
         setTransientStatus(`${prefix}: ${failures[0]}`);
       }
     },

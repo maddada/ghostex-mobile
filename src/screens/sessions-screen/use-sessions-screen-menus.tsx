@@ -401,7 +401,7 @@ export function useSessionsScreenMenus({
   /** A session a menu command names, which must still be on the machine. */
   const menuSession = (machine: MachineRecord, sessionId: string): GhostexSession => {
     const session = sessionById(machine.id, sessionId);
-    if (session === null) throw new Error('That session is no longer on the computer.');
+    if (session === null) throw new Error('That chat was closed on the computer.');
     return session;
   };
 

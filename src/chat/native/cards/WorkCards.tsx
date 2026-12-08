@@ -523,8 +523,8 @@ export function WorkDock({
     if (!sheetGone || sheetKey === null) return;
     const how = str(settledValue, sheetKey);
     setSheetKey(null);
-    if (how === 'answered') onAskSettled?.('Answered');
-    else if (how === 'withdrawn') onAskSettled?.('Withdrawn');
+    if (how === 'answered') onAskSettled?.('Question answered');
+    else if (how === 'withdrawn') onAskSettled?.('Question withdrawn');
     // Only the moment the row goes matters, not each new toast callback.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sheetGone, sheetKey, settledValue]);
