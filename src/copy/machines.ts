@@ -446,7 +446,7 @@ export const CantReachCopy = localized({
     awake: {
       title: 'Is the computer awake?',
       detail:
-        "A sleeping computer can't answer. Ghostex can keep it awake while sessions run (Keep awake in Settings → General), but a closed lid on battery still sleeps.",
+        "A sleeping computer can't answer. Ghostex can keep it awake while sessions run (Keep awake in Settings → Power & Sleep), but a closed lid on battery still sleeps.",
     },
     ghostexOpen: {
       title: 'Is Ghostex open on the computer?',
@@ -478,7 +478,7 @@ export const CantReachCopy = localized({
     awake: {
       title: 'Is the computer awake?',
       detail:
-        'A sleeping computer drops off the tailnet. Ghostex can keep it awake while sessions run (Keep awake in Settings → General).',
+        'A sleeping computer drops off the tailnet. Ghostex can keep it awake while sessions run (Keep awake in Settings → Power & Sleep).',
     },
     address: {
       title: 'Is the address still right?',
@@ -490,7 +490,7 @@ export const CantReachCopy = localized({
       awake: {
         title: 'Is the computer awake?',
         detail:
-          "A sleeping computer can't answer. Ghostex can keep it awake while sessions run (Keep awake in Settings → General).",
+          "A sleeping computer can't answer. Ghostex can keep it awake while sessions run (Keep awake in Settings → Power & Sleep).",
       },
       address: {
         title: 'Is the address still right?',
