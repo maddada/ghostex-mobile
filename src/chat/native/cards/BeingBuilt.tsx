@@ -20,7 +20,8 @@
  * the title line's end with the agent's icon beside it. The phone does not show the thread's name
  * (no hover here); the desktop has it in the age's tooltip.
  * SEE-ALSO: the main repo's server/src/coordinators/coming_pages.rs (the pages) and
- * apps/desktop/src/app/native_chat/being_built.rs (the desktop's group).
+ * apps/desktop/src/app/native_chat/being_built.rs (the desktop's group), and gx-chat-core
+ * `extras/being_built.rs` (the state dot's decision: pink, `askColor`, while it waits on the user).
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -38,6 +39,7 @@ import { strengthenedText } from '../transcript/textStrength';
 import { useDropWaitingReply, useQuestionReplyOwner } from '../transcript/QuestionReply';
 import { PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { AgentMark } from './agentMark';
+import { askColor } from './askCard';
 import { Glyph, type GlyphName } from './icons';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
 import type { ReplyDraftScope } from './replyDrafts';
@@ -135,7 +137,7 @@ function Entry({ entry, send }: { entry: JsonRecord; send: (command: JsonRecord 
   const dot = typeof entry.dot === 'string' ? entry.dot : null;
   const open = obj(entry.open);
   const waiting = dot === 'waiting';
-  const dotColor = waiting ? P.alert.warning : dot === 'stopped' ? P.cardMuted : P.alert.tip;
+  const dotColor = waiting ? askColor(P.light) : dot === 'stopped' ? P.cardMuted : P.alert.tip;
   // Restart and Drop on a stopped page (and Read message first from an older core).
   const buttons = [dot === null ? obj(entry.read) : null, ...arr(entry.buttons).map(obj)].filter(
     (button): button is JsonRecord => button !== null,
@@ -182,7 +184,7 @@ function Entry({ entry, send }: { entry: JsonRecord; send: (command: JsonRecord 
         ) : null}
       </View>
       {str(entry, 'ask').length > 0 ? (
-        <Text style={[dot !== null ? styles.progress : styles.ask, waiting && { color: P.alert.warning }]}>
+        <Text style={[dot !== null ? styles.progress : styles.ask, waiting && { color: askColor(P.light) }]}>
           {str(entry, 'ask')}
         </Text>
       ) : null}
