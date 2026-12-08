@@ -92,8 +92,11 @@ export const PAGE_SCRIPT = `(() => {
     if (!(img instanceof HTMLImageElement) || !img.isConnected || !img.complete || !img.naturalWidth) return false;
     if (img.closest(SKIP)) return false;
     const box = img.getBoundingClientRect();
-    return box.width >= 24 && box.height >= 24 && /^(data:image\\/|https:|blob:)/i.test(sourceOf(img));
+    return box.width >= 24 && box.height >= 24 && (/^(data:image\\/|https:|blob:)/i.test(sourceOf(img)) || isPageAsset(sourceOf(img)));
   };
+  // A picture gxserver split out of the page as it served it (\`?gx-assets=1\`,
+  // server/src/visual_pages/assets.rs). It loads with CORS, so \`raster\` can read it.
+  const isPageAsset = (src) => /^https?:\\/\\/[^/]+\\/visual\\/[0-9a-f]{32}\\/asset\\/[0-9a-f]{32}$/i.test(src);
   const nameOf = (src) => {
     if (/^data:/i.test(src)) {
       const type = ((/^data:image\\/([a-z0-9.+-]+)/i.exec(src) || [])[1] || 'png').toLowerCase();
