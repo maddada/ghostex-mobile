@@ -2186,7 +2186,7 @@ export const NotificationsCopy = localized({
       failed: 'Failed',
       resetExpiring: 'Reset expiring',
       resetRedeemed: 'Reset used',
-      security: 'Security',
+      security: 'Check this was you',
     },
     unread: 'Unread',
     read: 'Read',
@@ -2305,7 +2305,7 @@ export const NotificationsCopy = localized({
       'Omits folder and project names from Apple/Expo push alerts and Lock Screen Live Activities. Turning this on shows only the agent or session name.',
     quietWhileAtComputerToggle: "Quiet the phone while I'm at a computer",
     quietWhileAtComputerCaption:
-      'Pauses phone push notifications while you are typing, clicking or focusing Ghostex on a connected computer. Pushes resume after 2 minutes away. Security alerts and the Lock Screen Live Activity still go through.',
+      'Pauses phone push notifications while you are typing, clicking or focusing Ghostex on a connected computer. Pushes resume after 2 minutes away. Approval requests, alerts to check an action was you, and the Lock Screen Live Activity still go through.',
   },
 } as const);
 
