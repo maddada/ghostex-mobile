@@ -20,7 +20,14 @@ import Animated, {
 import type { ProjectedMessage } from '../../rust/document';
 import { ApiErrorCard, ApiErrorNote, QuestionExchangeCards } from '../cards';
 import { cardStackMargin } from './cardSpacing';
-import { quietStyle, useChatLook, useInSummaryTurn, useNativeChatUi, useTranscriptEnv, useTranscriptFlags } from './context';
+import {
+  quietStyle,
+  useChatLook,
+  useInSummaryTurn,
+  useNativeChatUi,
+  useTranscriptEnv,
+  useTranscriptFlags,
+} from './context';
 import { WorkCardStack } from '../cards/WorkCards';
 import { Chevron, DisclosureBody, DisclosureHeading, LaneMarker, useFoldPlace } from './Disclosure';
 import { FileChangeStack, FilesFold } from './FileChanges';
@@ -72,7 +79,7 @@ import {
   TITLE_ROW_GAP,
   singleLinePressed,
   singleLineShell,
-  singleLineOpenBody,
+  SingleLineOpenBody,
 } from './singleLineCard';
 import { chatTextSheet } from './chatText';
 
@@ -183,24 +190,25 @@ function UserMessage({ message }: { message: ProjectedMessage }) {
   // The user's own words keep Save as Boost; a reply's do not (CDXC:Boosts 2026-12-03).
   const openMenu = useMessageMenu(message, useUserMenuActions(message), true);
   // A slash command reads as one, in the chat's monospace (core `is_slash_command_line`).
-  const prose = message.slashCommand === true ? (
-    <Text
-      selectable={openMenu === undefined || MESSAGE_TEXT_SELECTABLE}
-      style={[styles.slashCommand, { color: textColor }]}
-    >
-      {message.copyText ?? body}
-    </Text>
-  ) : (
-    <Markdown
-      text={shortened ? collapsed : body}
-      references={shortened ? message.collapsedReferences : message.markdownReferences}
-      color={textColor}
-      codeColor={strengthenedText(theme.primary, chatTextStrength, theme.light)}
-      breaks
-      selectable={openMenu === undefined || MESSAGE_TEXT_SELECTABLE}
-      strips={false}
-    />
-  );
+  const prose =
+    message.slashCommand === true ? (
+      <Text
+        selectable={openMenu === undefined || MESSAGE_TEXT_SELECTABLE}
+        style={[styles.slashCommand, { color: textColor }]}
+      >
+        {message.copyText ?? body}
+      </Text>
+    ) : (
+      <Markdown
+        text={shortened ? collapsed : body}
+        references={shortened ? message.collapsedReferences : message.markdownReferences}
+        color={textColor}
+        codeColor={strengthenedText(theme.primary, chatTextStrength, theme.light)}
+        breaks
+        selectable={openMenu === undefined || MESSAGE_TEXT_SELECTABLE}
+        strips={false}
+      />
+    );
   const bubble =
     collapsed.length > 0 ? (
       <View style={styles.promptColumn}>
@@ -388,9 +396,15 @@ function AgentMessage({ message, proseColor }: { message: ProjectedMessage; pros
   // Which of the row's parts are one-line cards, for the gap between two of them (`cardSpacing.ts`).
   const filesCard = !hideFileChanges && !toolCard && arr(message.files).length > 0;
   // Inside an opened Quiet View line the plain tool rows are a card too (`ToolRows`, `BoxedToolCards`).
-  const boxedRows = boxedTools && !inWorkFold && quietSteps !== true && hasVisibleTools(message, inWorkFold, flags.workflowCards);
+  const boxedRows =
+    boxedTools && !inWorkFold && quietSteps !== true && hasVisibleTools(message, inWorkFold, flags.workflowCards);
   const thoughtCard =
-    body.length > 0 && reasoning && message.thinkingCard !== undefined && inWorkingLine && !inWorkFold && quietSteps !== true;
+    body.length > 0 &&
+    reasoning &&
+    message.thinkingCard !== undefined &&
+    inWorkingLine &&
+    !inWorkFold &&
+    quietSteps !== true;
   const callsCard = filesCard || thoughtCard || (!toolsRendered && (toolCard || boxedRows));
   const questionCards = !inWorkFold && arr(message.questions).length > 0;
   const sentCards = !inWorkFold && arr(message.sentMessages).length > 0;
@@ -626,32 +640,31 @@ function BoxedThinkingCard({ id, body, message }: { id: string; body: string; me
         {calls !== undefined ? <SingleLinePill label={calls} color={theme.muted} /> : null}
       </Pressable>
       {open ? (
-        <Animated.View
-          entering={reduceMotion ? undefined : FadeIn.duration(FOLD_MS)}
-          style={[styles.boxedThoughtBody, singleLineOpenBody(theme)]}
-        >
-          <View style={styles.boxedThoughtProse}>
-            <NestedVerticalScroll
-              ref={scroll}
-              style={styles.thinkingScroll}
-              nestedScrollEnabled
-              scrollEventThrottle={32}
-              onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
-                atEnd.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - 2;
-              }}
-              onContentSizeChange={() => {
-                if (live && atEnd.current) scroll.current?.scrollToEnd({ animated: false });
-              }}
-            >
-              <Markdown
-                text={body}
-                references={message.markdownReferences}
-                color={lane}
-                headingColor={mutedThinking ? lane : undefined}
-              />
-            </NestedVerticalScroll>
-          </View>
-          {calls !== undefined ? <BoxedCardToolRows message={message} /> : null}
+        <Animated.View entering={reduceMotion ? undefined : FadeIn.duration(FOLD_MS)}>
+          <SingleLineOpenBody foldKey={`thinking-card:${id}`} onClose={toggle} style={styles.boxedThoughtBody}>
+            <View style={styles.boxedThoughtProse}>
+              <NestedVerticalScroll
+                ref={scroll}
+                style={styles.thinkingScroll}
+                nestedScrollEnabled
+                scrollEventThrottle={32}
+                onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+                  atEnd.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - 2;
+                }}
+                onContentSizeChange={() => {
+                  if (live && atEnd.current) scroll.current?.scrollToEnd({ animated: false });
+                }}
+              >
+                <Markdown
+                  text={body}
+                  references={message.markdownReferences}
+                  color={lane}
+                  headingColor={mutedThinking ? lane : undefined}
+                />
+              </NestedVerticalScroll>
+            </View>
+            {calls !== undefined ? <BoxedCardToolRows message={message} /> : null}
+          </SingleLineOpenBody>
         </Animated.View>
       ) : calls !== undefined && (message.readImages ?? []).length > 0 ? (
         <View style={styles.boxedThoughtPictures}>
@@ -794,10 +807,24 @@ const styles = chatTextSheet({
     borderRadius: 8,
     minWidth: 0,
   },
-  thinkingTile: { width: 22, height: 22, borderRadius: 6, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  thinkingTile: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
   thinkingTitle: { fontSize: 13.5, lineHeight: 20, fontWeight: '500', flexShrink: 0 },
   thinkingPreview: { flex: 1, minWidth: 0, fontSize: PROSE_SIZE, lineHeight: 20 },
-  thinkingCalls: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 4, borderRadius: 4, flexShrink: 0 },
+  thinkingCalls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingHorizontal: 4,
+    borderRadius: 4,
+    flexShrink: 0,
+  },
   thinkingCallsLabel: { fontSize: 12.5, lineHeight: 20 },
   thinkingInset: { paddingLeft: 8 },
   thinkingScroll: { maxHeight: THINKING_CAP },
