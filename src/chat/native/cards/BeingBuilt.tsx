@@ -1,10 +1,10 @@
 /**
  * The Inbox's Being built group (gx-chat-core `extras::being_built`, the dock's `beingBuilt`): the
  * Live pages the user asked for that are not shown yet, plus active work items (`kind: "work"`).
- * Its header folds open in place like Snoozed and Recent, and each entry under it shows its title
- * with its short age (and the agent's icon on a task) at the line's end, its current line or user
- * words, then Read message (for pages), and Restart and Drop on a stopped page. Read message
- * opens the user's whole message in a sheet over the chat (`ReadingSheet`).
+ * Its header folds open in place like Snoozed and Recent, and each entry under it shows a state
+ * dot, its title with its short age (and the agent's icon on a task) at the line's end, the
+ * worker's progress line, and Restart and Drop on a stopped page. A press on the row opens the
+ * user's whole message in a sheet over the chat (`ReadingSheet`).
  * The phone only lays out what the core gives; an older core sends no `beingBuilt` and nothing
  * is drawn.
  *
@@ -121,12 +121,25 @@ export function BeingBuiltGroup({
   );
 }
 
-/** One page: its title (and where it stands, unless it is simply being built) with its short age, the user's words, then its buttons. */
+/**
+ * One row: its state dot, title (and where it stands, unless it is simply being built) with its
+ * short age, the worker's progress line, then Restart and Drop on a stopped one. A press on the row
+ * opens the message (core `open`).
+ *
+ * CDXC:Coordinators 2026-12-08 SEE-ALSO: the user's A "Light touch" + C "State dot" pick lives in
+ * the main repo's packages/gx-chat-core/src/extras/being_built.rs; the desktop draws the same row in
+ * apps/desktop/src/app/native_chat/being_built.rs.
+ */
 function Entry({ entry, send }: { entry: JsonRecord; send: (command: JsonRecord | null) => void }) {
   const P = useTranscriptTheme();
   const styles = useStyles();
-  // Read message first, then Restart and Drop on a stopped page.
-  const buttons = [obj(entry.read), ...arr(entry.buttons).map(obj)].filter(
+  // A core from before `dot` sends none: the row keeps its icon and its Read message button.
+  const dot = typeof entry.dot === 'string' ? entry.dot : null;
+  const open = obj(entry.open);
+  const waiting = dot === 'waiting';
+  const dotColor = waiting ? P.alert.warning : dot === 'stopped' ? P.cardMuted : P.alert.tip;
+  // Restart and Drop on a stopped page (and Read message first from an older core).
+  const buttons = [dot === null ? obj(entry.read) : null, ...arr(entry.buttons).map(obj)].filter(
     (button): button is JsonRecord => button !== null,
   );
   const agent = str(entry, 'agent');
@@ -136,15 +149,30 @@ function Entry({ entry, send }: { entry: JsonRecord; send: (command: JsonRecord 
   // A core from before `stateShown` sends none: the state shows, as it did.
   const stateShown = entry.stateShown !== false;
   return (
-    <View style={styles.entry}>
+    <Pressable
+      accessibilityRole={open !== null ? 'button' : undefined}
+      accessibilityLabel={[str(entry, 'title'), str(entry, 'dotLabel')].filter((part) => part.length > 0).join(', ')}
+      disabled={open === null}
+      style={({ pressed }) => [styles.entry, pressed && open !== null && { backgroundColor: P.ink(0.04) }]}
+      onPress={() => {
+        animateNextFold();
+        send(open);
+      }}
+    >
       <View style={styles.entryTop}>
-        <Glyph name={str(entry, 'kind') === 'work' ? 'tool' : 'file'} size={13} color={P.cardMuted} />
+        {dot !== null ? (
+          <View style={styles.dotSlot}>
+            <View style={[styles.dot, { backgroundColor: dotColor }]} />
+          </View>
+        ) : (
+          <Glyph name={str(entry, 'kind') === 'work' ? 'tool' : 'file'} size={13} color={P.cardMuted} />
+        )}
         <Text style={styles.entryTitle} numberOfLines={2}>
           {str(entry, 'title')}
         </Text>
         {stateShown ? (
           <View style={styles.state}>
-            <Glyph name={stateGlyph(str(entry, 'stateIcon'))} size={13} color={P.cardMuted} />
+            {dot === null ? <Glyph name={stateGlyph(str(entry, 'stateIcon'))} size={13} color={P.cardMuted} /> : null}
             <Text style={styles.stateLabel}>{str(entry, 'stateLabel')}</Text>
           </View>
         ) : null}
@@ -155,7 +183,11 @@ function Entry({ entry, send }: { entry: JsonRecord; send: (command: JsonRecord 
           </View>
         ) : null}
       </View>
-      {str(entry, 'ask').length > 0 ? <Text style={styles.ask}>{str(entry, 'ask')}</Text> : null}
+      {str(entry, 'ask').length > 0 ? (
+        <Text style={[dot !== null ? styles.progress : styles.ask, waiting && { color: P.alert.warning }]}>
+          {str(entry, 'ask')}
+        </Text>
+      ) : null}
       {age === null ? (
         <View style={styles.meta}>
           {agent.length > 0 ? <AgentMark icon={agent} size={12} /> : null}
@@ -177,7 +209,7 @@ function Entry({ entry, send }: { entry: JsonRecord; send: (command: JsonRecord 
           ))}
         </View>
       ) : null}
-    </View>
+    </Pressable>
   );
 }
 
@@ -333,7 +365,7 @@ const useStyles = themedStyles((P) => ({
   },
   rowMain: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
   rowLabel: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted },
-  entry: { paddingVertical: 6, paddingHorizontal: 8, gap: 2 },
+  entry: { paddingVertical: 6, paddingHorizontal: 8, gap: 2, borderRadius: 8 },
   entryTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   entryTitle: {
     flex: 1,
@@ -347,6 +379,9 @@ const useStyles = themedStyles((P) => ({
   stateLabel: { fontSize: 13, color: P.cardMuted },
   age: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   ageText: { fontSize: 12, color: P.cardMuted },
+  dotSlot: { width: 13, height: 13, alignItems: 'center', justifyContent: 'center' },
+  dot: { width: 7, height: 7, borderRadius: 3.5 },
+  progress: { paddingLeft: LEAD, fontSize: 13, lineHeight: 19, color: P.cardMuted },
   ask: { paddingLeft: LEAD, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.prose },
   meta: { paddingLeft: LEAD, flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
   metaText: { fontSize: 12.5, lineHeight: 19, color: P.cardMuted, flexShrink: 1 },
