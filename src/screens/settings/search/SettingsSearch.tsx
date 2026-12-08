@@ -114,7 +114,7 @@ export function SettingsSearchResults({
 }) {
   const styles = useSettingsStyles();
   const query = useSettingsSearchStore((state) => state.query);
-  // The sidebar chosen in Sidebar & Sessions, read as that page reads it: a Unified-only row leads elsewhere without it.
+  // The sidebar chosen in Sessions, read as that page reads it: a Unified-only row leads elsewhere without it.
   const selectedSummary = useInventoryStore((state) => {
     const machineId = useMachinesStore.getState().selectedMachineId;
     return machineId === null ? null : (state.inventoriesByMachineId[machineId]?.serverSummary ?? null);

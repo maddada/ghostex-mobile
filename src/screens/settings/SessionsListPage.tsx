@@ -53,7 +53,7 @@ const PROJECT_SESSION_ORDER_OPTIONS: { value: SidebarOrganization['projectSessio
 ];
 
 /**
- * Settings › Sidebar & Sessions: the desktop's Sidebar organization settings, under the desktop's names and in its
+ * Settings › Sessions: the desktop's Sidebar organization settings, under the desktop's names and in its
  * sections (packages/settings-catalog general/sidebar.rs, layout.rs), synced with the computers
  * (settingsSync/sidebarOrganization.ts). How the list looks stays the phone's own (Theme, Advanced).
  */

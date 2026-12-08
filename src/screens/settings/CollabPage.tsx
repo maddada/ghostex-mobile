@@ -7,7 +7,7 @@
  * component, server/collab/src/owner.rs) and `/api/extensionComponents`; a change shows at once.
  * The desktop's pages are `settings_modal/tabs/collab.rs` and the Collab card of Extensions.
  *
- * CDXC:Collab 2026-11-07 DECISION: User (Q1610, Q1616): "a page in settings called "Collab"", and the phone is "full (share, approve messages, Stop sharing, see viewers)".
+ * CDXC:Collab 2026-11-07 DECISION: User (Q1610, Q1616): "a page in settings called "Collab"" (named Shared Chats since 2026-12-08, matching the computer; the feature is still Ghostex Collab), and the phone is "full (share, approve messages, Stop sharing, see viewers)".
  *
  * CDXC:Collab 2026-11-08 DECISION: User (#495): a link lasts an hour by default and a day at most,
  * a code is always asked, and Send is never a default: it is turned on per chat, in its Share
