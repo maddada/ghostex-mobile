@@ -2541,7 +2541,7 @@ export const ApprovalsCopy = localized({
   updateAppTitle: 'Update the Ghostex app',
   updateAppDetail: 'This version of the app can’t approve requests. Update it, then come back.',
   checkForAppUpdates: 'Check for app updates',
-  /** The computer's "Require … to approve" switch (its Settings > Security), on a computer that approves plainly. */
+  /** The computer's "Require … to approve" switch (its Settings > Permissions), on a computer that approves plainly. */
   requirePresence: (ios: boolean) => (ios ? 'Require Face ID to approve' : 'Require your fingerprint to approve'),
   requirePresenceFailed: 'Could not change it',
 } as const);
