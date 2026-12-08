@@ -109,7 +109,7 @@ export function BeingBuiltGroup({
         <Glyph name="tool" size={13} color={P.cardMuted} />
         <View style={styles.rowMain}>
           <Text style={styles.rowLabel} numberOfLines={1}>
-            {str(value, 'label') || 'Being built'}
+            {str(value, 'label') || 'In progress'}
           </Text>
           <CountBadge count={count} light={P.light} />
         </View>
@@ -167,9 +167,17 @@ function Entry({ entry, send }: { entry: JsonRecord; send: (command: JsonRecord 
         ) : (
           <Glyph name={str(entry, 'kind') === 'work' ? 'tool' : 'file'} size={13} color={P.cardMuted} />
         )}
-        <Text style={styles.entryTitle} numberOfLines={2}>
-          {str(entry, 'title')}
-        </Text>
+        <View style={styles.titleWrap}>
+          <Text style={styles.entryTitle} numberOfLines={2}>
+            {str(entry, 'title')}
+          </Text>
+          {/* A coming Live page's "Page" tag (core `tag`; a core from before it sends none). */}
+          {str(entry, 'tag').length > 0 ? (
+            <View style={styles.tag}>
+              <Text style={styles.tagText}>{str(entry, 'tag')}</Text>
+            </View>
+          ) : null}
+        </View>
         {stateShown ? (
           <View style={styles.state}>
             {dot === null ? <Glyph name={stateGlyph(str(entry, 'stateIcon'))} size={13} color={P.cardMuted} /> : null}
@@ -367,8 +375,9 @@ const useStyles = themedStyles((P) => ({
   rowLabel: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted },
   entry: { paddingVertical: 6, paddingHorizontal: 8, gap: 2, borderRadius: 8 },
   entryTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  titleWrap: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
   entryTitle: {
-    flex: 1,
+    flexShrink: 1,
     minWidth: 0,
     fontSize: PROSE_SIZE,
     lineHeight: PROSE_LINE,
@@ -377,6 +386,8 @@ const useStyles = themedStyles((P) => ({
   },
   state: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   stateLabel: { fontSize: 13, color: P.cardMuted },
+  tag: { paddingHorizontal: 6, borderRadius: 999, borderWidth: 1, borderColor: P.ink(0.14) },
+  tagText: { fontSize: 11, lineHeight: 16, color: P.cardMuted },
   age: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   ageText: { fontSize: 12, color: P.cardMuted },
   dotSlot: { width: 13, height: 13, alignItems: 'center', justifyContent: 'center' },
