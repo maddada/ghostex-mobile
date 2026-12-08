@@ -131,6 +131,8 @@ export type UnifiedProjectInput = {
   gitWorkTree?: boolean;
   /** A worktree's parent checkout, whose origin or folder it shares. */
   worktreeParentPath: string | null;
+  /** A worktree's branch, as the computer recorded it; absent for a plain project. */
+  worktreeBranch?: string | null;
   /** A worktree's parent project, whose Space it follows. */
   parentProjectId: string | null;
   /** The project's collection, which a grouped project takes its Space from. */

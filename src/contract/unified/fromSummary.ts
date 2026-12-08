@@ -169,6 +169,7 @@ export function unifiedMachineInput(computer: UnifiedComputer, alone: boolean): 
         gitRemoteOriginUrl: project.gitRemoteOriginUrl ?? null,
         gitWorkTree: project.gitWorkTree,
         worktreeParentPath: parent === '' ? null : (pathById.get(parent) ?? null),
+        worktreeBranch: project.worktree?.branch ?? null,
         parentProjectId: parent === '' ? null : parent,
         collectionId: collections.get(project.projectId) ?? null,
         repos: project.repos,
