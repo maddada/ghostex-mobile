@@ -40,7 +40,7 @@ import {
   SingleLinePill,
   SingleLineTile,
   TITLE_ROW_GAP,
-  singleLineOpenBody,
+  SingleLineOpenBody,
   singleLineShell,
 } from './singleLineCard';
 import { ToolBody, ToolDescription } from './ToolBody';
@@ -69,7 +69,11 @@ function mix(hex: string, toward: string, amount: number): string {
   const to = parse(toward);
   if (from === null || to === null) return hex;
   return `#${from
-    .map((channel, index) => Math.round(channel + (to[index]! - channel) * amount).toString(16).padStart(2, '0'))
+    .map((channel, index) =>
+      Math.round(channel + (to[index]! - channel) * amount)
+        .toString(16)
+        .padStart(2, '0'),
+    )
     .join('')}`;
 }
 
@@ -236,7 +240,9 @@ export function ToolCard({ message }: { message: ProjectedMessage }) {
           <>
             <SingleLineTile
               glyph="tool"
-              {...(running || liveLabel.length > 0 ? {} : { badge: failed.length > 0 ? ('error' as const) : ('check' as const) })}
+              {...(running || liveLabel.length > 0
+                ? {}
+                : { badge: failed.length > 0 ? ('error' as const) : ('check' as const) })}
             />
             <View style={styles.titleBox}>
               <Animated.Text
@@ -262,14 +268,24 @@ export function ToolCard({ message }: { message: ProjectedMessage }) {
         )}
       </Pressable>
       {open ? (
-        <Animated.View
-          entering={FadeIn.duration(ENTER_MS)}
-          style={line ? [styles.lineRows, { borderLeftColor: colors.border }] : [styles.rows, singleLineOpenBody(theme)]}
-        >
-          {entries.map((entry, position) => (
-            <CardRow key={position} message={message} entry={entry} animate={animate} />
-          ))}
-        </Animated.View>
+        line ? (
+          <Animated.View
+            entering={FadeIn.duration(ENTER_MS)}
+            style={[styles.lineRows, { borderLeftColor: colors.border }]}
+          >
+            {entries.map((entry, position) => (
+              <CardRow key={position} message={message} entry={entry} animate={animate} />
+            ))}
+          </Animated.View>
+        ) : (
+          <Animated.View entering={FadeIn.duration(ENTER_MS)}>
+            <SingleLineOpenBody foldKey={`tool-card:${message.id}`} onClose={toggle} style={styles.rows}>
+              {entries.map((entry, position) => (
+                <CardRow key={position} message={message} entry={entry} animate={animate} />
+              ))}
+            </SingleLineOpenBody>
+          </Animated.View>
+        )
       ) : null}
     </Animated.View>
   );
@@ -372,7 +388,13 @@ const CardRow = memo(function CardRow({
   const removed = num(entry, 'removed');
   const failed = status === 'failed';
   const running = status === 'running';
-  const labelColor = failed ? theme.error : status === 'stopped' ? theme.muted : running ? theme.muted : theme.foreground;
+  const labelColor = failed
+    ? theme.error
+    : status === 'stopped'
+      ? theme.muted
+      : running
+        ? theme.muted
+        : theme.foreground;
   const parts: React.ReactNode[] = [];
   if (added !== null && removed !== null) parts.push(<Counts key="counts" added={added} removed={removed} />);
   else if (result.length > 0) {
@@ -462,7 +484,11 @@ export function ShowAllLines({ count, label, onPress }: { count: number; label?:
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={showAllLabel}
-      style={({ pressed }) => [styles.showAll, { borderColor: theme.ink(0.14) }, pressed && { backgroundColor: theme.pressed }]}
+      style={({ pressed }) => [
+        styles.showAll,
+        { borderColor: theme.ink(0.14) },
+        pressed && { backgroundColor: theme.pressed },
+      ]}
     >
       <Text style={[styles.showAllText, { color: theme.foreground }]}>{showAllLabel}</Text>
     </Pressable>
@@ -504,9 +530,7 @@ function CardToolDetail({
   // A web or file search opens onto its results as rows (gx-chat-core `transcript/search_results.rs`).
   const searchResults = obj(detail.searchResults);
   if (searchResults !== null) {
-    parts.push(
-      <SearchResults key="results" results={searchResults} copyText={copyText} copyPending={copyPending} />,
-    );
+    parts.push(<SearchResults key="results" results={searchResults} copyText={copyText} copyPending={copyPending} />);
   } else if (input.length > 0) {
     parts.push(
       <ToolBody
@@ -534,7 +558,8 @@ function CardToolDetail({
       parts.push(<ShowAllLines key="show-all" count={outputLines.length} onPress={() => setShowAll(true)} />);
     }
   }
-  if (parts.length > 0 && description.length > 0) parts.unshift(<ToolDescription key="description" text={description} />);
+  if (parts.length > 0 && description.length > 0)
+    parts.unshift(<ToolDescription key="description" text={description} />);
   if (parts.length === 0) return null;
   return (
     <View style={styles.detail}>
@@ -552,9 +577,23 @@ const styles = chatTextSheet({
   // Tool call lines: a tool row's height with no box, and the rail its rows hang from (desktop
   // `LINE_HEIGHT`, `LINE_RAIL_INSET`, `LINE_RAIL_GAP`).
   line: { minWidth: 0 },
-  lineHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 8, height: 34, borderRadius: 8, minWidth: 0 },
+  lineHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 8,
+    height: 34,
+    borderRadius: 8,
+    minWidth: 0,
+  },
   lineRows: { marginTop: 2, marginLeft: 18, paddingLeft: 8, borderLeftWidth: StyleSheet.hairlineWidth, gap: 1 },
-  showAll: { alignSelf: 'flex-start', borderWidth: StyleSheet.hairlineWidth, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },
+  showAll: {
+    alignSelf: 'flex-start',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
   showAllText: { fontSize: 12 },
   // The shared one-line card's header (`singleLineCard.tsx`).
   sharedHeader: {

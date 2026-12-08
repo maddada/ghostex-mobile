@@ -32,7 +32,7 @@ import { QuietTurnContext } from './quietTurn';
 import { QuietLine, QuietStatusMark, type QuietSegment } from './quietWork';
 import { RAIL_ROW_GAP, useRowGap } from './messageSpacing';
 import { AnswersUnderQuietLine } from './PageAnswersCard';
-import { useDisclosure } from './state';
+import { FoldInside, useDisclosure } from './state';
 import { BoxedToolCards, InWorkingLine } from './ToolCard';
 import { TranscriptItemView } from './TranscriptItemRow';
 import { chatTextSheet } from './chatText';
@@ -123,9 +123,10 @@ export function QuietRow({
       const onPress = () => {
         if (!open) {
           for (const load of line.loads ?? []) dispatch({ type: 'loadWork', id: load.id, work: load.work as never });
-          if (line.openInner) disclosures.open(line.openInner);
         }
+        // The line closes what it held while last open, then opens its last inner group (`closeInside`).
         state.toggle();
+        if (!open && line.openInner) disclosures.open(line.openInner);
       };
       parts.push({ node: <StretchLine line={line} open={open} onPress={onPress} />, gap: 0 });
     }
@@ -137,17 +138,19 @@ export function QuietRow({
       parts.push({
         node: (
           <DisclosureBody onCollapse={state.toggle} label="Collapse" rail="work">
-            {cards.length > 0 ? <WorkCardStack cards={cards} dispatch={dispatch} gap={RAIL_ROW_GAP} /> : null}
-            {/* Its tool calls are cards, as its "Message to …" cards are (`ToolCard.tsx`). */}
-            <BoxedToolCards.Provider value>
-              <InWorkingLine.Provider value={line.running === true}>
-                <QuietTurnContext.Provider value={turnLook}>
-                  <QuietItem item={tail !== null ? foldPart(item, tail) : item} />
-                </QuietTurnContext.Provider>
-              </InWorkingLine.Provider>
-            </BoxedToolCards.Provider>
-            {/* The rail runs on through the body's own 8px gap to the line's next row, the same
+            <FoldInside foldKey={line.key}>
+              {cards.length > 0 ? <WorkCardStack cards={cards} dispatch={dispatch} gap={RAIL_ROW_GAP} /> : null}
+              {/* Its tool calls are cards, as its "Message to …" cards are (`ToolCard.tsx`). */}
+              <BoxedToolCards.Provider value>
+                <InWorkingLine.Provider value={line.running === true}>
+                  <QuietTurnContext.Provider value={turnLook}>
+                    <QuietItem item={tail !== null ? foldPart(item, tail) : item} />
+                  </QuietTurnContext.Provider>
+                </InWorkingLine.Provider>
+              </BoxedToolCards.Provider>
+              {/* The rail runs on through the body's own 8px gap to the line's next row, the same
                 space as between the rows' parts (`RAIL_ROW_GAP` in the desktop's quiet_view.rs). */}
+            </FoldInside>
             {continues ? <View /> : null}
           </DisclosureBody>
         ),
@@ -169,7 +172,9 @@ export function QuietRow({
       parts.push({
         node: (
           <DisclosureBody onCollapse={state.afterToggle} label="Collapse" rail="work">
-            <WorkCardStack cards={cards} dispatch={dispatch} gap={RAIL_ROW_GAP} />
+            <FoldInside foldKey={state.after.key}>
+              <WorkCardStack cards={cards} dispatch={dispatch} gap={RAIL_ROW_GAP} />
+            </FoldInside>
           </DisclosureBody>
         ),
         gap: 4,
@@ -287,17 +292,19 @@ export function SummaryQuietRun({ line, rows }: { line: QuietStretch; rows: Proj
   const { disclosures } = useNativeChatUi();
   const [open, toggle] = useDisclosure(disclosures, line.key, line.open === true);
   const onPress = () => {
-    if (!open && line.openInner) disclosures.open(line.openInner);
     toggle();
+    if (!open && line.openInner) disclosures.open(line.openInner);
   };
   return (
     <View style={[styles.column, { gap: 4 }]}>
       <StretchLine line={line} open={open} onPress={onPress} />
       {open ? (
         <DisclosureBody onCollapse={toggle} label="Collapse" rail="work">
-          {rows.map((row) => (
-            <MessageRow key={row.id} message={row} />
-          ))}
+          <FoldInside foldKey={line.key}>
+            {rows.map((row) => (
+              <MessageRow key={row.id} message={row} />
+            ))}
+          </FoldInside>
         </DisclosureBody>
       ) : null}
     </View>

@@ -20,7 +20,7 @@ import {
   SINGLE_LINE_TITLE,
   SingleLineTile,
   singleLinePressed,
-  singleLineOpenBody,
+  SingleLineOpenBody,
   singleLineShell,
 } from './singleLineCard';
 import { FoldChevron } from './foldChevron';
@@ -125,11 +125,7 @@ function SinglePageAnswersCard({
   const promptId = delivery?.promptId ?? '';
   const removable = promptId.length > 0 && (unconfirmed || (delivery?.state === 'queued' && canRemoveQueued));
   const removeAction = (
-    <Pressable
-      hitSlop={6}
-      accessibilityRole="button"
-      onPress={() => dispatch({ type: 'removeQueue', promptId })}
-    >
+    <Pressable hitSlop={6} accessibilityRole="button" onPress={() => dispatch({ type: 'removeQueue', promptId })}>
       <Text style={[styles.deliveryAction, { color: theme.primary }]}>Remove</Text>
     </Pressable>
   );
@@ -233,9 +229,7 @@ function SinglePageAnswersCard({
       {open && skippedRows.length > 0 ? (
         <View
           style={
-            answeredRows.length > 0
-              ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: hairline }
-              : null
+            answeredRows.length > 0 ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: hairline } : null
           }
         >
           <Pressable
@@ -272,7 +266,9 @@ function SinglePageAnswersCard({
                   key={`note:${index}`}
                   style={[
                     styles.row,
-                    drawn > 0 || before > 0 ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: hairline } : null,
+                    drawn > 0 || before > 0
+                      ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: hairline }
+                      : null,
                   ]}
                 >
                   <Text style={[styles.noteLabel, { color: theme.muted }]}>{noteLabel}</Text>
@@ -342,13 +338,7 @@ function SinglePageAnswersCard({
     );
   }
   const titleText = outside && headLabel.length > 0 ? headLabel : str(answers, 'title');
-  const trailingCount = outside
-    ? count
-    : by.length > 0
-      ? count.length > 0
-        ? `${by} · ${count}`
-        : by
-      : count;
+  const trailingCount = outside ? count : by.length > 0 ? (count.length > 0 ? `${by} · ${count}` : by) : count;
   const toggleLabel = outside
     ? open
       ? `Hide ${by || 'Visitor'}'s answers`
@@ -403,7 +393,11 @@ function SinglePageAnswersCard({
           </Pressable>
         ) : null}
       </Pressable>
-      {hasBody ? <View style={[styles.body, singleLineOpenBody(theme)]}>{body}</View> : null}
+      {hasBody ? (
+        <SingleLineOpenBody foldKey={cardKey} onClose={toggle} style={styles.body}>
+          {body}
+        </SingleLineOpenBody>
+      ) : null}
     </View>
   );
 }

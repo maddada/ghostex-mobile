@@ -26,7 +26,7 @@ import {
   TITLE_ROW_GAP,
   singleLinePressed,
   singleLineShell,
-  singleLineOpenBody,
+  SingleLineOpenBody,
 } from './singleLineCard';
 import { Glyph } from '../cards/icons';
 import { useDisclosure } from './state';
@@ -81,7 +81,7 @@ export function SideQuestionRow({ message }: { message: ProjectedMessage }) {
           {time.length > 0 ? <Text style={[styles.time, { color: theme.muted }]}>{time}</Text> : null}
         </Pressable>
         {open ? (
-          <View style={[styles.body, singleLineOpenBody(theme)]}>
+          <SingleLineOpenBody foldKey={`side-question:${message.id}`} onClose={toggle} style={styles.body}>
             {answer.length > 0 ? (
               <SideAnswer
                 dispatch={dispatch}
@@ -91,7 +91,7 @@ export function SideQuestionRow({ message }: { message: ProjectedMessage }) {
             ) : (
               <Text style={[styles.note, { color: theme.muted }]}>No answer was saved for this side question.</Text>
             )}
-          </View>
+          </SingleLineOpenBody>
         ) : null}
       </View>
     </View>

@@ -35,6 +35,7 @@ import {
   SingleLineTileBox,
   singleLinePressed,
   singleLineShell,
+  SingleLineOpenBody,
   singleLineOpenBody,
   useSingleLineTitleFit,
 } from './singleLineCard';
@@ -169,7 +170,11 @@ const AgentCard = memo(function AgentCard({
           </Text>
         )}
         {fit.showTime ? (
-          <Text style={[styles.small, styles.fixed, { color: theme.muted }]} numberOfLines={1} onLayout={fit.onTimeLayout}>
+          <Text
+            style={[styles.small, styles.fixed, { color: theme.muted }]}
+            numberOfLines={1}
+            onLayout={fit.onTimeLayout}
+          >
             {time}
           </Text>
         ) : null}
@@ -180,7 +185,7 @@ const AgentCard = memo(function AgentCard({
         ) : null}
       </Pressable>
       {open ? (
-        <View style={[styles.opened, singleLineOpenBody(theme)]}>
+        <SingleLineOpenBody foldKey={disclosureKey} onClose={toggle} style={styles.opened}>
           {recipients.length > 0 ? (
             <View style={styles.recipients}>
               {recipients.map((recipient, index) => {
@@ -231,7 +236,7 @@ const AgentCard = memo(function AgentCard({
             </View>
           ) : null}
           <Markdown text={body} references={references} color={theme.cardMuted} />
-        </View>
+        </SingleLineOpenBody>
       ) : null}
       {footer.length > 0 ? (
         <View style={[styles.failure, singleLineOpenBody(theme)]}>
@@ -315,7 +320,15 @@ export function SubagentMessageCard({ id, card, references }: { id: string; card
 }
 
 /** The messages this session's agent sent other agents, one row each. */
-export function SentAgentMessageCards({ cards, aboveIsCard = false, columnGap = 0 }: { cards: unknown; aboveIsCard?: boolean; columnGap?: number }) {
+export function SentAgentMessageCards({
+  cards,
+  aboveIsCard = false,
+  columnGap = 0,
+}: {
+  cards: unknown;
+  aboveIsCard?: boolean;
+  columnGap?: number;
+}) {
   // The rail's gap on an opened Quiet View line (`useCardStackGap`).
   const rowGap = useCardStackGap();
   const list = arr(cards)
