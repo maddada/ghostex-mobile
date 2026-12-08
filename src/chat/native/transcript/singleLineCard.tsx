@@ -36,7 +36,7 @@ import { useTranscriptTheme, type TranscriptTheme } from './theme';
 
 export const SINGLE_LINE_CARD = {
   height: 36,
-  radius: 8,
+  radius: 10,
   paddingX: 8,
   titleSize: 14,
   titleLineHeight: 20,
