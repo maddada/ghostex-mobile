@@ -233,7 +233,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     keywords: ['palette', 'ghostty'],
   },
 
-  // Sidebar & Sessions
+  // Sessions (formerly Sidebar & Sessions)
   {
     page: 'sessionsList',
     section: 'settings:sessions-list:sidebar',

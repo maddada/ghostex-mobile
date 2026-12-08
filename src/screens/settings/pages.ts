@@ -59,7 +59,7 @@ export const SETTINGS_PAGES: Readonly<Record<SettingsPageId, { title: string; de
   },
   theme: { title: 'Themes', description: 'Looks, subtle colours, fine-tune roles, and copying from a computer.' },
   sessionsList: {
-    title: 'Sidebar & Sessions',
+    title: 'Sessions',
     description: 'How the sessions list is organized, synced with your computers.',
   },
   chat: { title: 'Chat', description: 'Default agent view and chat detail.' },
@@ -82,7 +82,7 @@ export const SETTINGS_PAGES: Readonly<Record<SettingsPageId, { title: string; de
   },
   permissions: { title: 'Permissions', description: 'How agents ask before acting on each computer.' },
   autopilot: { title: 'Autopilot', description: 'Keep sessions going while you are away, and what it did.' },
-  collab: { title: 'Collab', description: 'An extension: share a chat through a link that opens it in a browser.' },
+  collab: { title: 'Shared Chats', description: 'An extension: share a chat through a link that opens it in a browser.' },
   advanced: { title: 'Advanced', description: 'Older settings most people never change.' },
   privacy: {
     title: 'Privacy & Analytics',
