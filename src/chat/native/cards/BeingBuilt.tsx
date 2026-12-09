@@ -75,10 +75,13 @@ export function BeingBuiltGroup({
   value,
   chat,
   scope,
+  part,
 }: {
   value: JsonRecord;
   chat: RustChat;
   scope: ReplyDraftScope | null;
+  /** Only the header or only what is under it, for the Inbox's sticky headers (WorkCards.tsx). */
+  part?: 'header' | 'body';
 }) {
   const dispatch = chat.dispatch;
   const P = useTranscriptTheme();
@@ -94,29 +97,39 @@ export function BeingBuiltGroup({
   const send = (command: JsonRecord | null) => {
     if (command !== null) dispatch(command as never);
   };
-  return (
+  const header = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={str(value, 'countLabel')}
+      accessibilityState={{ expanded: open }}
+      style={({ pressed }) => [styles.row, pressed && { backgroundColor: P.ink(0.04) }]}
+      onPress={() => {
+        animateNextFold();
+        send(toggle);
+      }}
+    >
+      <Glyph name="tool" size={13} color={P.cardMuted} />
+      <View style={styles.rowMain}>
+        <Text style={styles.rowLabel} numberOfLines={1}>
+          {str(value, 'label') || 'In progress'}
+        </Text>
+        <CountBadge count={count} light={P.light} />
+      </View>
+      <FoldChevron open={open} half size={12} color={P.cardMuted} />
+    </Pressable>
+  );
+  const body = (
     <>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={str(value, 'countLabel')}
-        accessibilityState={{ expanded: open }}
-        style={({ pressed }) => [styles.row, pressed && { backgroundColor: P.ink(0.04) }]}
-        onPress={() => {
-          animateNextFold();
-          send(toggle);
-        }}
-      >
-        <Glyph name="tool" size={13} color={P.cardMuted} />
-        <View style={styles.rowMain}>
-          <Text style={styles.rowLabel} numberOfLines={1}>
-            {str(value, 'label') || 'In progress'}
-          </Text>
-          <CountBadge count={count} light={P.light} />
-        </View>
-        <FoldChevron open={open} half size={12} color={P.cardMuted} />
-      </Pressable>
       <ReadingSheet reading={reading} chat={chat} scope={scope} />
       {open ? entries.map((entry) => <Entry key={str(entry, 'id')} entry={entry} send={send} />) : null}
+    </>
+  );
+  if (part === 'header') return header;
+  if (part === 'body') return body;
+  return (
+    <>
+      {header}
+      {body}
     </>
   );
 }
