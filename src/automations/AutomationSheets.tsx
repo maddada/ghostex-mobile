@@ -21,11 +21,13 @@ import { useAppearance, type Appearance } from '../theme/useAppearance';
 import {
   automationProjectId,
   describeMode,
+  describeReportTo,
   describeSchedule,
   formatFullTimestamp,
   formatNextRun,
   formatRelativeOrDate,
   isRunActive,
+  reportToOptionsForProject,
   runStatusLabel,
   runStatusTone,
   runSummary,
@@ -180,6 +182,14 @@ export function AutomationDetailsBottomSheet({
       },
       ...(modelLine.length > 0 ? [{ label: AutomationsCopy.modelLabel, value: modelLine }] : []),
       { label: AutomationsCopy.modeLabel, value: describeMode(automation.executionMode) },
+      ...(automation.ownerBotId === undefined
+        ? [
+            {
+              label: AutomationsCopy.reportToLabel,
+              value: describeReportTo(automation.reportTo, reportToOptionsForProject(state, projectId)),
+            },
+          ]
+        : []),
       ...(automation.executionMode.kind === 'worktree' &&
       automation.executionMode.setupCommand !== undefined &&
       automation.executionMode.setupCommand.length > 0
