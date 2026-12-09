@@ -81,7 +81,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "autopilotAnswerQuestions": {
     "title": "When it asks a question",
-    "subtitle": "Wait for me, Right away, or after 5, 10 (the default) or 15 minutes without your answer pick each question's recommended choice (a question with none goes to the supervisor).",
+    "subtitle": "Wait for me, Right away, or after 5, 10 (the default) or 15 minutes without your answer pick each normal question or Ghostex form's recommended choice (a question with none goes to the supervisor). Separate from Live pages.",
     "options": [],
     "keywords": []
   },
