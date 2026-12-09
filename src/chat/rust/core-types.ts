@@ -144,6 +144,8 @@ export type ChatKnownSession = {
   coordinator: boolean;
   /** Its project's main coordinator on its computer: the `+` picker's row says "Main". */
   mainCoordinator?: boolean;
+  /** A coordinator's worker thread (`isCoordinatorWorker`): its own chat draws messages between agents as bubbles. */
+  coordinatorWorker?: boolean;
   /** `working`, `idle` or `attention`, for the composer's `+` picker. */
   activity?: string;
   /** `running`, `sleeping` or `stopped`, for the `+` picker. */

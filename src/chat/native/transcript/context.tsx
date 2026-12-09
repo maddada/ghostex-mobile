@@ -483,6 +483,8 @@ export type TranscriptFlags = {
   boardItemTitles: { [ref: string]: string } | null;
   /** The chat look (`chatLook`; absent is all Default, today's chat). Every path it opens is gated on a non-Default value. */
   chatLook: ChatLook;
+  /** A coordinator's worker thread: messages between agents draw as bubbles (`agentMessageBubbles`, `AgentMessageBubble.tsx`). */
+  agentMessageBubbles: boolean;
 };
 
 /** Every chat look setting at Default: today's chat. */
@@ -556,6 +558,7 @@ const EMPTY_FLAGS: TranscriptFlags = {
   workAskTags: new Set(),
   boardItemTitles: null,
   chatLook: DEFAULT_CHAT_LOOK,
+  agentMessageBubbles: false,
 };
 
 const FlagsContext = createContext<TranscriptFlags>(EMPTY_FLAGS);
@@ -646,6 +649,7 @@ export function transcriptFlags(document: ChatDocument | null): TranscriptFlags 
     ),
     boardItemTitles: boardItemTitles(document),
     chatLook: chatLookOf(document),
+    agentMessageBubbles: document.agentMessageBubbles === true,
   };
 }
 

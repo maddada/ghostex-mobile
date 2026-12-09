@@ -6,6 +6,7 @@
  */
 
 import type { ChatKnownSession } from './core-types';
+import { isCoordinatorWorker } from '../../contract/mobileSummary/session';
 import { useInventoryStore } from '../../inventory/store';
 import { machineDisplayLabel, useMachinesStore } from '../../machines/store';
 
@@ -34,6 +35,8 @@ export function currentSessionDirectory(): ChatKnownSession[] {
         coordinator: session.isCoordinator === true,
         // The `+` picker's "Main" (gx-chat-core `choice_detail`).
         mainCoordinator: session.isMainCoordinator === true,
+        // Its own chat draws messages between agents as bubbles (gx-chat-core `extras::agent_message_bubbles`).
+        coordinatorWorker: isCoordinatorWorker(session),
         // The composer's `+` picker shows each session's state, newest first.
         activity: session.activity,
         // A released Native chat reads like any idle chat (CDXC:SessionSleep 2026-11-27 in components/sessions/SessionRow.tsx).
