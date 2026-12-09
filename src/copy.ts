@@ -2370,6 +2370,7 @@ export const NotificationChoicesCopy = localized({
   testWithSound: 'With sound',
   testSilent: 'Silent',
   testSent: 'Sent. Leave Ghostex or lock the phone: it shows in 5 seconds.',
+  testFailedTitle: 'Test notification not sent',
   testFailed: 'iOS did not take the test notification. Check iOS Settings › Apps › Ghostex › Notifications.',
   testTitle: 'Ghostex',
   testBody: 'Test notification',
