@@ -97,6 +97,7 @@ import { FoldChevron } from '../transcript/foldChevron';
 import { BeingBuiltGroup, dockBeingBuilt } from './BeingBuilt';
 import { PingsHeader, dockPings, pingsOpen } from './InboxPings';
 import { StatusCount, StatusesSection, SuggestionFoot, dockStatusCount, dockStatuses } from './InboxStatuses';
+import { InboxHoldArea, heldKeys, holdRows, type InboxHold } from './InboxHold';
 import { CatchUpRow, CatchUpSheet, dockCatchUp, dockCatchUpButton, useCatchUpRun } from './InboxCatchUp';
 import { animateNextFold } from '../transcript/foldMotion';
 import { useTranscriptBottomStore } from '../transcript/bottomStore';
@@ -406,6 +407,8 @@ export function WorkDock({
    * turns (`FoldChevron`), as the desktop's dock does (`native_chat/work_cards.rs` `dock_fold`).
    */
   const [all, setAll] = useState(false);
+  // The rows held in place while a finger is on the list (InboxHold.tsx, issue #1479).
+  const [hold, setHold] = useState<InboxHold | null>(null);
   // The blocked chip's jump to the first of several blocked rows (`openBlocked`): the row it
   // outlines, where each row sits in the list, and the row still to scroll to once it is laid out.
   const outerFlash = useQuestionFlash();
@@ -543,6 +546,11 @@ export function WorkDock({
   const statusRows = arr(statuses?.rows)
     .map(obj)
     .filter((row): row is JsonRecord => row !== null);
+  // While a finger is on the list its rows keep their places, and new ones wait behind the pill.
+  const heldPings = hold === null ? { rows, waiting: 0 } : holdRows(hold.rows, rows);
+  const heldStatusRows = hold === null ? { rows: statusRows, waiting: 0 } : holdRows(hold.statuses, statusRows);
+  const shownStatuses = hold === null || statuses === null ? statuses : { ...statuses, rows: heldStatusRows.rows };
+  const holdInbox = () => setHold((was) => was ?? { rows: heldKeys(rows), statuses: heldKeys(statusRows) });
   const sheetGone =
     sheetKey !== null &&
     !rows.some((row) => str(row, 'key') === sheetKey) &&
@@ -574,8 +582,9 @@ export function WorkDock({
   if (shownCollapsed.current !== null && shownCollapsed.current !== collapsed) animateNextFold();
   shownCollapsed.current = collapsed;
   const limit = typeof dock?.phoneLimit === 'number' ? dock.phoneLimit : 3;
-  const hidden = Math.max(0, rows.length - limit);
-  const shown = all && hidden > 0 ? rows : rows.slice(0, limit);
+  const listRows = heldPings.rows;
+  const hidden = Math.max(0, listRows.length - limit);
+  const shown = all && hidden > 0 ? listRows : listRows.slice(0, limit);
   /**
    * The header's blocked count: opens the Inbox, not the Work sheet. One blocked row opens as a
    * tap on it does (its sheet, or its page, form or thread); with more, the list scrolls to the
@@ -658,185 +667,202 @@ export function WorkDock({
               }}
             />
             {collapsed ? null : (
-              <StickyDockScroll
-                style={{
-                  maxHeight:
-                    maxHeight === undefined
-                      ? DOCK_MAX_HEIGHT
-                      : Math.max(DOCK_MIN_ROWS, Math.min(DOCK_MAX_HEIGHT, maxHeight - DOCK_HEAD_HEIGHT)),
-                }}
-                ref={dockScroll}
-                contentContainerStyle={styles.dockRows}
-                nestedScrollEnabled
+              <InboxHoldArea
+                waiting={heldPings.waiting + heldStatusRows.waiting}
+                onHold={holdInbox}
+                onRelease={() => setHold(null)}
+                onShowWaiting={() => setHold({ rows: heldKeys(rows), statuses: heldKeys(statusRows) })}
               >
-                {catchUpButton !== null ? (
-                  <CatchUpRow value={catchUpButton} dispatch={(command) => dispatch(command as never)} />
-                ) : null}
-                {pings !== null ? (
-                  <DockStick>
-                    <PingsHeader value={pings} dispatch={dispatch} onSnoozeAll={setSnoozeAllValue} />
-                  </DockStick>
-                ) : null}
-                <QuestionFlashProvider value={blockedFlash ?? outerFlash}>
-                  {(showPings ? shown : []).map((row) => {
-                    const rowKey = str(row, 'key');
-                    const dismissCmd = obj(row.dismiss);
-                    const rowSnooze = arr(row.snooze)
-                      .map(obj)
-                      .filter((choice): choice is JsonRecord => choice !== null);
-                    const rowContent = (
-                      <DockRow row={row} chat={chat} scope={scope} onShow={() => setSheetKey(rowKey)} />
-                    );
-                    // The swipe says what the row's menu says (gx-chat-core `dismissLabel`, Q4918):
-                    // Seen on a page, Not needed on a to-do, All seen on a group, Dismiss on a question.
-                    const rowDismissLabel = str(row, 'dismissLabel') || 'Dismiss';
-                    return (
-                      <View
-                        key={rowKey}
-                        onLayout={(event) => {
-                          const top = event.nativeEvent.layout.y;
-                          rowTops.current.set(rowKey, top);
-                          if (scrollToRow.current === rowKey) {
-                            scrollToRow.current = null;
-                            dockScroll.current?.scrollTo({ y: top, animated: true });
-                          }
-                        }}
-                      >
-                        <QuestionFlashFrame target={rowKey} light={P.light}>
-                          <SwipeableInboxRow
-                            canDismiss={dismissCmd !== null}
-                            dismissLabel={rowDismissLabel}
-                            canSnooze={rowSnooze.length > 0}
-                            onDismiss={() => {
-                              if (dismissCmd !== null) dispatch(dismissCmd as never);
-                            }}
-                            onSnooze={() => setSwipeSnoozeRow(row)}
-                          >
-                            {rowContent}
-                          </SwipeableInboxRow>
-                        </QuestionFlashFrame>
-                      </View>
-                    );
-                  })}
-                </QuestionFlashProvider>
-                {/* Clear Inbox is in the header's ⋯ and its Undo is the chat's toast (Q4932, Q4931). */}
-                {showPings && hidden > 0 ? (
-                  <View style={styles.dockFoot}>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityState={{ expanded: all }}
-                      hitSlop={8}
-                      onPress={() => {
-                        animateNextFold();
-                        setAll((was) => !was);
-                      }}
-                    >
-                      <Text style={styles.dockMore}>{all ? 'Show fewer' : dockMoreLabel(rows.slice(limit))}</Text>
-                    </Pressable>
-                  </View>
-                ) : null}
-                {statuses !== null ? (
-                  // No swipe on a status: its Seen is the check at its end (InboxStatuses.tsx, Q706).
-                  // A to-do style status opens in the dock's sheet, as a to-do does.
-                  <DockStick>
-                    <StatusesSection value={statuses} dispatch={dispatch} onShow={setSheetKey} part="header" />
-                  </DockStick>
-                ) : null}
-                {statuses !== null ? (
-                  <StatusesSection value={statuses} dispatch={dispatch} onShow={setSheetKey} part="body" />
-                ) : null}
-                {beingBuilt !== null ? (
-                  <DockStick>
-                    <BeingBuiltGroup value={beingBuilt} chat={chat} scope={scope} part="header" />
-                  </DockStick>
-                ) : null}
-                {beingBuilt !== null ? (
-                  <BeingBuiltGroup value={beingBuilt} chat={chat} scope={scope} part="body" />
-                ) : null}
-                {snoozed.length > 0 ? (
-                  <DockStick>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Snoozed, ${snoozed.length}`}
-                      accessibilityState={{ expanded: snoozedOpen }}
-                      style={styles.dockSnoozed}
-                      onPress={() => {
-                        animateNextFold();
-                        setSnoozedOpen((was) => !was);
-                      }}
-                    >
-                      <Glyph name="moon" size={13} color={P.cardMuted} />
-                      <View style={styles.dockSnoozedMain}>
-                        <Text style={styles.dockSnoozedLabel} numberOfLines={1}>
-                          Snoozed
-                        </Text>
-                        <CountBadge count={snoozed.length} light={P.light} />
-                      </View>
-                      <FoldChevron open={snoozedOpen} half size={12} color={P.cardMuted} />
-                    </Pressable>
-                  </DockStick>
-                ) : null}
-                {snoozedOpen
-                  ? snoozed.map((row) => (
-                      <View key={str(row, 'key')} style={styles.dockSnoozedRow}>
-                        <DockRow row={row} chat={chat} scope={scope} onShow={() => setSheetKey(str(row, 'key'))} />
-                      </View>
-                    ))
-                  : null}
-                {recent.length > 0 ? (
-                  <DockStick>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Recent, ${recent.length}`}
-                      accessibilityState={{ expanded: recentOpen }}
-                      style={styles.dockSnoozed}
-                      onPress={() => {
-                        animateNextFold();
-                        setRecentOpen((was) => !was);
-                      }}
-                    >
-                      <StatusMarker status="finished" size={13} />
-                      <View style={styles.dockSnoozedMain}>
-                        <Text style={styles.dockSnoozedLabel} numberOfLines={1}>
-                          Recent
-                        </Text>
-                        <CountBadge count={recent.length} light={P.light} />
-                      </View>
-                      <FoldChevron open={recentOpen} half size={12} color={P.cardMuted} />
-                    </Pressable>
-                  </DockStick>
-                ) : null}
-                {recentOpen ? (
-                  <>
-                    {recent.slice(0, recentShown).map((row, idx) => {
+                <StickyDockScroll
+                  style={{
+                    maxHeight:
+                      maxHeight === undefined
+                        ? DOCK_MAX_HEIGHT
+                        : Math.max(DOCK_MIN_ROWS, Math.min(DOCK_MAX_HEIGHT, maxHeight - DOCK_HEAD_HEIGHT)),
+                  }}
+                  ref={dockScroll}
+                  contentContainerStyle={styles.dockRows}
+                  nestedScrollEnabled
+                >
+                  {catchUpButton !== null ? (
+                    <CatchUpRow value={catchUpButton} dispatch={(command) => dispatch(command as never)} />
+                  ) : null}
+                  {pings !== null ? (
+                    <DockStick>
+                      <PingsHeader value={pings} dispatch={dispatch} onSnoozeAll={setSnoozeAllValue} />
+                    </DockStick>
+                  ) : null}
+                  <QuestionFlashProvider value={blockedFlash ?? outerFlash}>
+                    {(showPings ? shown : []).map((row) => {
                       const rowKey = str(row, 'key');
-                      // Recent clears itself; its rows have nothing to archive (Q4915).
-                      if (str(row, 'kind') === 'finished') {
-                        return (
-                          <View key={rowKey} style={styles.dockSnoozedRow}>
-                            <DockRow row={row} chat={chat} scope={scope} onShow={() => setSheetKey(rowKey)} />
-                          </View>
-                        );
-                      }
+                      const dismissCmd = obj(row.dismiss);
+                      const rowSnooze = arr(row.snooze)
+                        .map(obj)
+                        .filter((choice): choice is JsonRecord => choice !== null);
+                      const rowContent = (
+                        <DockRow row={row} chat={chat} scope={scope} onShow={() => setSheetKey(rowKey)} />
+                      );
+                      // The swipe says what the row's menu says (gx-chat-core `dismissLabel`, Q4918):
+                      // Seen on a page, Not needed on a to-do, All seen on a group, Dismiss on a question.
+                      const rowDismissLabel = str(row, 'dismissLabel') || 'Dismiss';
                       return (
-                        <View key={`${rowKey}:${idx}`} style={styles.dockSnoozedRow}>
-                          <RecentRow
-                            row={row}
-                            chat={chat}
-                            onPress={() => pressRecentRow(row, chat, setRecentView, false)}
-                          />
+                        <View
+                          key={rowKey}
+                          onLayout={(event) => {
+                            const top = event.nativeEvent.layout.y;
+                            rowTops.current.set(rowKey, top);
+                            if (scrollToRow.current === rowKey) {
+                              scrollToRow.current = null;
+                              dockScroll.current?.scrollTo({ y: top, animated: true });
+                            }
+                          }}
+                        >
+                          <QuestionFlashFrame target={rowKey} light={P.light}>
+                            <SwipeableInboxRow
+                              canDismiss={dismissCmd !== null}
+                              dismissLabel={rowDismissLabel}
+                              canSnooze={rowSnooze.length > 0}
+                              onDismiss={() => {
+                                if (dismissCmd !== null) dispatch(dismissCmd as never);
+                              }}
+                              onSnooze={() => setSwipeSnoozeRow(row)}
+                            >
+                              {rowContent}
+                            </SwipeableInboxRow>
+                          </QuestionFlashFrame>
                         </View>
                       );
                     })}
-                    {recent.length > recentShown ? (
-                      <RecentAllRow
-                        more={recent.length - recentShown}
-                        onPress={() => setRecentView({ mode: 'history' })}
+                  </QuestionFlashProvider>
+                  {/* Clear Inbox is in the header's ⋯ and its Undo is the chat's toast (Q4932, Q4931). */}
+                  {showPings && hidden > 0 ? (
+                    <View style={styles.dockFoot}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityState={{ expanded: all }}
+                        hitSlop={8}
+                        onPress={() => {
+                          animateNextFold();
+                          setAll((was) => !was);
+                        }}
+                      >
+                        <Text style={styles.dockMore}>{all ? 'Show fewer' : dockMoreLabel(listRows.slice(limit))}</Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+                  {statuses !== null ? (
+                    // No swipe on a status: its Seen is the check at its end (InboxStatuses.tsx, Q706).
+                    // A to-do style status opens in the dock's sheet, as a to-do does.
+                    <DockStick>
+                      <StatusesSection
+                        value={shownStatuses ?? statuses}
+                        dispatch={dispatch}
+                        onShow={setSheetKey}
+                        part="header"
                       />
-                    ) : null}
-                  </>
-                ) : null}
-              </StickyDockScroll>
+                    </DockStick>
+                  ) : null}
+                  {statuses !== null ? (
+                    <StatusesSection
+                      value={shownStatuses ?? statuses}
+                      dispatch={dispatch}
+                      onShow={setSheetKey}
+                      part="body"
+                    />
+                  ) : null}
+                  {beingBuilt !== null ? (
+                    <DockStick>
+                      <BeingBuiltGroup value={beingBuilt} chat={chat} scope={scope} part="header" />
+                    </DockStick>
+                  ) : null}
+                  {beingBuilt !== null ? (
+                    <BeingBuiltGroup value={beingBuilt} chat={chat} scope={scope} part="body" />
+                  ) : null}
+                  {snoozed.length > 0 ? (
+                    <DockStick>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Snoozed, ${snoozed.length}`}
+                        accessibilityState={{ expanded: snoozedOpen }}
+                        style={styles.dockSnoozed}
+                        onPress={() => {
+                          animateNextFold();
+                          setSnoozedOpen((was) => !was);
+                        }}
+                      >
+                        <Glyph name="moon" size={13} color={P.cardMuted} />
+                        <View style={styles.dockSnoozedMain}>
+                          <Text style={styles.dockSnoozedLabel} numberOfLines={1}>
+                            Snoozed
+                          </Text>
+                          <CountBadge count={snoozed.length} light={P.light} />
+                        </View>
+                        <FoldChevron open={snoozedOpen} half size={12} color={P.cardMuted} />
+                      </Pressable>
+                    </DockStick>
+                  ) : null}
+                  {snoozedOpen
+                    ? snoozed.map((row) => (
+                        <View key={str(row, 'key')} style={styles.dockSnoozedRow}>
+                          <DockRow row={row} chat={chat} scope={scope} onShow={() => setSheetKey(str(row, 'key'))} />
+                        </View>
+                      ))
+                    : null}
+                  {recent.length > 0 ? (
+                    <DockStick>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Recent, ${recent.length}`}
+                        accessibilityState={{ expanded: recentOpen }}
+                        style={styles.dockSnoozed}
+                        onPress={() => {
+                          animateNextFold();
+                          setRecentOpen((was) => !was);
+                        }}
+                      >
+                        <StatusMarker status="finished" size={13} />
+                        <View style={styles.dockSnoozedMain}>
+                          <Text style={styles.dockSnoozedLabel} numberOfLines={1}>
+                            Recent
+                          </Text>
+                          <CountBadge count={recent.length} light={P.light} />
+                        </View>
+                        <FoldChevron open={recentOpen} half size={12} color={P.cardMuted} />
+                      </Pressable>
+                    </DockStick>
+                  ) : null}
+                  {recentOpen ? (
+                    <>
+                      {recent.slice(0, recentShown).map((row, idx) => {
+                        const rowKey = str(row, 'key');
+                        // Recent clears itself; its rows have nothing to archive (Q4915).
+                        if (str(row, 'kind') === 'finished') {
+                          return (
+                            <View key={rowKey} style={styles.dockSnoozedRow}>
+                              <DockRow row={row} chat={chat} scope={scope} onShow={() => setSheetKey(rowKey)} />
+                            </View>
+                          );
+                        }
+                        return (
+                          <View key={`${rowKey}:${idx}`} style={styles.dockSnoozedRow}>
+                            <RecentRow
+                              row={row}
+                              chat={chat}
+                              onPress={() => pressRecentRow(row, chat, setRecentView, false)}
+                            />
+                          </View>
+                        );
+                      })}
+                      {recent.length > recentShown ? (
+                        <RecentAllRow
+                          more={recent.length - recentShown}
+                          onPress={() => setRecentView({ mode: 'history' })}
+                        />
+                      ) : null}
+                    </>
+                  ) : null}
+                </StickyDockScroll>
+              </InboxHoldArea>
             )}
           </View>
         </View>
