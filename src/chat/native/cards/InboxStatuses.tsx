@@ -59,10 +59,13 @@ export function StatusesSection({
   value,
   dispatch,
   onShow,
+  part,
 }: {
   value: JsonRecord;
   dispatch: (action: never) => void;
   onShow: (key: string) => void;
+  /** Only the header or only its rows, for the Inbox's sticky headers (WorkCards.tsx). */
+  part?: 'header' | 'body';
 }) {
   const P = useTranscriptTheme();
   const styles = useStyles();
@@ -78,44 +81,46 @@ export function StatusesSection({
     .map(obj)
     .filter((row): row is JsonRecord => row !== null)
     .slice(0, shown);
-  return (
+  const header = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Statuses, ${str(value, 'countLabel')}`}
+      accessibilityState={{ expanded: open }}
+      style={({ pressed }) => [styles.head, pressed && { backgroundColor: P.ink(0.04) }]}
+      onPress={() => {
+        if (toggle === null) return;
+        animateNextFold();
+        dispatch(toggle as never);
+      }}
+    >
+      <Glyph name="file" size={13} color={P.cardMuted} />
+      <View style={styles.headMain}>
+        <Text style={styles.headLabel} numberOfLines={1}>
+          {str(value, 'label') || 'Statuses'}
+        </Text>
+        <CountBadge count={count} light={P.light} />
+      </View>
+      {open && markAllCommand !== null ? (
+        <Pressable
+          accessibilityRole="button"
+          hitSlop={8}
+          onPress={(event) => {
+            event.stopPropagation?.();
+            dispatch(markAllCommand as never);
+          }}
+        >
+          {({ pressed }) => (
+            <Text style={[styles.markAll, pressed && { color: P.foreground }]}>
+              {str(markAll, 'label') || 'Mark all read'}
+            </Text>
+          )}
+        </Pressable>
+      ) : null}
+      <FoldChevron open={open} half size={12} color={P.cardMuted} />
+    </Pressable>
+  );
+  const body = (
     <View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Statuses, ${str(value, 'countLabel')}`}
-        accessibilityState={{ expanded: open }}
-        style={({ pressed }) => [styles.head, pressed && { backgroundColor: P.ink(0.04) }]}
-        onPress={() => {
-          if (toggle === null) return;
-          animateNextFold();
-          dispatch(toggle as never);
-        }}
-      >
-        <Glyph name="file" size={13} color={P.cardMuted} />
-        <View style={styles.headMain}>
-          <Text style={styles.headLabel} numberOfLines={1}>
-            {str(value, 'label') || 'Statuses'}
-          </Text>
-          <CountBadge count={count} light={P.light} />
-        </View>
-        {open && markAllCommand !== null ? (
-          <Pressable
-            accessibilityRole="button"
-            hitSlop={8}
-            onPress={(event) => {
-              event.stopPropagation?.();
-              dispatch(markAllCommand as never);
-            }}
-          >
-            {({ pressed }) => (
-              <Text style={[styles.markAll, pressed && { color: P.foreground }]}>
-                {str(markAll, 'label') || 'Mark all read'}
-              </Text>
-            )}
-          </Pressable>
-        ) : null}
-        <FoldChevron open={open} half size={12} color={P.cardMuted} />
-      </Pressable>
       {open
         ? rows.map((row) => {
             const openCommand = obj(row.open);
@@ -180,6 +185,14 @@ export function StatusesSection({
           <Text style={styles.more}>{str(more, 'label')}</Text>
         </Pressable>
       ) : null}
+    </View>
+  );
+  if (part === 'header') return header;
+  if (part === 'body') return body;
+  return (
+    <View>
+      {header}
+      {body}
     </View>
   );
 }
@@ -280,11 +293,24 @@ const useStyles = themedStyles((P) => ({
   rowText: { flex: 1, minWidth: 0 },
   rowTitle: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.foreground },
   rowThread: { fontSize: 12.5, lineHeight: 17, color: P.cardMuted },
-  rowSent: { flexShrink: 0, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted, fontVariant: ['tabular-nums'] },
+  rowSent: {
+    flexShrink: 0,
+    fontSize: PROSE_SIZE,
+    lineHeight: PROSE_LINE,
+    color: P.muted,
+    fontVariant: ['tabular-nums'],
+  },
   more: { paddingLeft: 31, paddingRight: 8, paddingTop: 2, paddingBottom: 6, fontSize: PROSE_SIZE, color: P.muted },
   count: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0, paddingHorizontal: 4 },
   countNumber: { fontSize: WORKING_VISUAL.fontSize, color: P.muted, fontVariant: ['tabular-nums'] },
-  suggestionFoot: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 31, paddingRight: 8, paddingBottom: 8 },
+  suggestionFoot: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingLeft: 31,
+    paddingRight: 8,
+    paddingBottom: 8,
+  },
   suggestionRight: { flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 'auto' },
   notNow: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted, paddingHorizontal: 4 },
 }));

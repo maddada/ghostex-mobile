@@ -10,7 +10,17 @@
  * one: the card sits on the chat's glass (the user's standing rule, no black fills on glass).
  */
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  Children,
+  forwardRef,
+  isValidElement,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from 'react';
 import * as Clipboard from 'expo-clipboard';
 import {
   Animated,
@@ -37,13 +47,7 @@ import { useMachinesStore } from '../../../machines/store';
 import { SidebarPalette } from '../../../theme/palette';
 import { Glyph, type GlyphName } from './icons';
 import { ApprovalSpansText, hasApprovalSpans, omittedApprovalChars } from './ApprovalText';
-import {
-  ASKS_GROUP_NAME,
-  ASKS_GROUP_PLURAL,
-  ASKS_GROUP_SINGULAR,
-  INBOX_NAME,
-  asksCountWords,
-} from './inboxLabels';
+import { ASKS_GROUP_NAME, ASKS_GROUP_PLURAL, ASKS_GROUP_SINGULAR, INBOX_NAME, asksCountWords } from './inboxLabels';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
 import { usePageCountRefresh } from './pageCounts';
 import { ToneButton } from './ToneCard';
@@ -144,6 +148,33 @@ export type WorkCardIndex = {
   byAnchor: { [messageId: string]: JsonRecord[] };
   byTurn: { [turnId: string]: JsonRecord[] };
 };
+
+/**
+ * An Inbox section header that sticks to the top of the Inbox's list while its rows scroll under
+ * it, on the card's own fill so rows don't show through (`StickyDockScroll`).
+ *
+ * CDXC:Coordinators 2026-12-09 SEE-ALSO: the user's decision ("please make this sticky to the top
+ * of inbox when i scroll in it") lives in the main repo's
+ * apps/desktop/src/app/native_chat/sticky_section.rs, which draws the desktop's.
+ */
+function DockStick({ children }: { children: ReactNode }) {
+  const styles = useStyles();
+  return <View style={styles.dockStick}>{children}</View>;
+}
+
+/** The Inbox's list, whose `DockStick` children are its sticky headers. */
+const StickyDockScroll = forwardRef<ScrollViewInstance, ComponentProps<typeof ScrollView>>(function StickyDockScroll(
+  { children, ...props },
+  ref,
+) {
+  const items = Children.toArray(children);
+  const sticky = items.flatMap((item, index) => (isValidElement(item) && item.type === DockStick ? [index] : []));
+  return (
+    <ScrollView {...props} ref={ref} stickyHeaderIndices={sticky}>
+      {items}
+    </ScrollView>
+  );
+});
 
 export function workCardIndex(document: ChatDocument | null): WorkCardIndex {
   const index: WorkCardIndex = { byAnchor: {}, byTurn: {} };
@@ -584,11 +615,12 @@ export function WorkDock({
     sheetKey === null
       ? null
       : ([...rows, ...statusRows, ...snoozed, ...recent].find((row) => str(row, 'key') === sheetKey) ?? null);
-  const swipeSnoozeChoices = swipeSnoozeRow === null
-    ? []
-    : arr(swipeSnoozeRow.snooze)
-        .map(obj)
-        .filter((choice): choice is JsonRecord => choice !== null);
+  const swipeSnoozeChoices =
+    swipeSnoozeRow === null
+      ? []
+      : arr(swipeSnoozeRow.snooze)
+          .map(obj)
+          .filter((choice): choice is JsonRecord => choice !== null);
   const snoozeAllChoices = arr(snoozeAllValue?.choices)
     .map(obj)
     .filter((choice): choice is JsonRecord => choice !== null);
@@ -608,9 +640,7 @@ export function WorkDock({
               collapsible={collapsible}
               open={!collapsed}
               onOpenGroup={(group) =>
-                group === 'blocked'
-                  ? openBlocked()
-                  : dispatch({ type: 'showCoordinatorBoardGroup', group } as never)
+                group === 'blocked' ? openBlocked() : dispatch({ type: 'showCoordinatorBoardGroup', group } as never)
               }
               onMore={clearInbox !== null || catchUpButton !== null ? () => setHeadMenu(true) : undefined}
               moreOpen={headMenu}
@@ -630,7 +660,7 @@ export function WorkDock({
               }}
             />
             {collapsed ? null : (
-              <ScrollView
+              <StickyDockScroll
                 style={{
                   maxHeight:
                     maxHeight === undefined
@@ -645,7 +675,9 @@ export function WorkDock({
                   <CatchUpRow value={catchUpButton} dispatch={(command) => dispatch(command as never)} />
                 ) : null}
                 {pings !== null ? (
-                  <PingsHeader value={pings} dispatch={dispatch} onSnoozeAll={setSnoozeAllValue} />
+                  <DockStick>
+                    <PingsHeader value={pings} dispatch={dispatch} onSnoozeAll={setSnoozeAllValue} />
+                  </DockStick>
                 ) : null}
                 <QuestionFlashProvider value={blockedFlash ?? outerFlash}>
                   {(showPings ? shown : []).map((row) => {
@@ -701,38 +733,50 @@ export function WorkDock({
                         setAll((was) => !was);
                       }}
                     >
-                      <Text style={styles.dockMore}>
-                        {all ? 'Show fewer' : dockMoreLabel(rows.slice(limit))}
-                      </Text>
+                      <Text style={styles.dockMore}>{all ? 'Show fewer' : dockMoreLabel(rows.slice(limit))}</Text>
                     </Pressable>
                   </View>
                 ) : null}
                 {statuses !== null ? (
                   // No swipe on a status: its Seen is the check at its end (InboxStatuses.tsx, Q706).
                   // A to-do style status opens in the dock's sheet, as a to-do does.
-                  <StatusesSection value={statuses} dispatch={dispatch} onShow={setSheetKey} />
+                  <DockStick>
+                    <StatusesSection value={statuses} dispatch={dispatch} onShow={setSheetKey} part="header" />
+                  </DockStick>
                 ) : null}
-                {beingBuilt !== null ? <BeingBuiltGroup value={beingBuilt} chat={chat} scope={scope} /> : null}
+                {statuses !== null ? (
+                  <StatusesSection value={statuses} dispatch={dispatch} onShow={setSheetKey} part="body" />
+                ) : null}
+                {beingBuilt !== null ? (
+                  <DockStick>
+                    <BeingBuiltGroup value={beingBuilt} chat={chat} scope={scope} part="header" />
+                  </DockStick>
+                ) : null}
+                {beingBuilt !== null ? (
+                  <BeingBuiltGroup value={beingBuilt} chat={chat} scope={scope} part="body" />
+                ) : null}
                 {snoozed.length > 0 ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Snoozed, ${snoozed.length}`}
-                    accessibilityState={{ expanded: snoozedOpen }}
-                    style={styles.dockSnoozed}
-                    onPress={() => {
-                      animateNextFold();
-                      setSnoozedOpen((was) => !was);
-                    }}
-                  >
-                    <Glyph name="moon" size={13} color={P.cardMuted} />
-                    <View style={styles.dockSnoozedMain}>
-                      <Text style={styles.dockSnoozedLabel} numberOfLines={1}>
-                        Snoozed
-                      </Text>
-                      <CountBadge count={snoozed.length} light={P.light} />
-                    </View>
-                    <FoldChevron open={snoozedOpen} half size={12} color={P.cardMuted} />
-                  </Pressable>
+                  <DockStick>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Snoozed, ${snoozed.length}`}
+                      accessibilityState={{ expanded: snoozedOpen }}
+                      style={styles.dockSnoozed}
+                      onPress={() => {
+                        animateNextFold();
+                        setSnoozedOpen((was) => !was);
+                      }}
+                    >
+                      <Glyph name="moon" size={13} color={P.cardMuted} />
+                      <View style={styles.dockSnoozedMain}>
+                        <Text style={styles.dockSnoozedLabel} numberOfLines={1}>
+                          Snoozed
+                        </Text>
+                        <CountBadge count={snoozed.length} light={P.light} />
+                      </View>
+                      <FoldChevron open={snoozedOpen} half size={12} color={P.cardMuted} />
+                    </Pressable>
+                  </DockStick>
                 ) : null}
                 {snoozedOpen
                   ? snoozed.map((row) => (
@@ -742,25 +786,27 @@ export function WorkDock({
                     ))
                   : null}
                 {recent.length > 0 ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Recent, ${recent.length}`}
-                    accessibilityState={{ expanded: recentOpen }}
-                    style={styles.dockSnoozed}
-                    onPress={() => {
-                      animateNextFold();
-                      setRecentOpen((was) => !was);
-                    }}
-                  >
-                    <StatusMarker status="finished" size={13} />
-                    <View style={styles.dockSnoozedMain}>
-                      <Text style={styles.dockSnoozedLabel} numberOfLines={1}>
-                        Recent
-                      </Text>
-                      <CountBadge count={recent.length} light={P.light} />
-                    </View>
-                    <FoldChevron open={recentOpen} half size={12} color={P.cardMuted} />
-                  </Pressable>
+                  <DockStick>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Recent, ${recent.length}`}
+                      accessibilityState={{ expanded: recentOpen }}
+                      style={styles.dockSnoozed}
+                      onPress={() => {
+                        animateNextFold();
+                        setRecentOpen((was) => !was);
+                      }}
+                    >
+                      <StatusMarker status="finished" size={13} />
+                      <View style={styles.dockSnoozedMain}>
+                        <Text style={styles.dockSnoozedLabel} numberOfLines={1}>
+                          Recent
+                        </Text>
+                        <CountBadge count={recent.length} light={P.light} />
+                      </View>
+                      <FoldChevron open={recentOpen} half size={12} color={P.cardMuted} />
+                    </Pressable>
+                  </DockStick>
                 ) : null}
                 {recentOpen ? (
                   <>
@@ -776,16 +822,23 @@ export function WorkDock({
                       }
                       return (
                         <View key={`${rowKey}:${idx}`} style={styles.dockSnoozedRow}>
-                          <RecentRow row={row} chat={chat} onPress={() => pressRecentRow(row, chat, setRecentView, false)} />
+                          <RecentRow
+                            row={row}
+                            chat={chat}
+                            onPress={() => pressRecentRow(row, chat, setRecentView, false)}
+                          />
                         </View>
                       );
                     })}
                     {recent.length > recentShown ? (
-                      <RecentAllRow more={recent.length - recentShown} onPress={() => setRecentView({ mode: 'history' })} />
+                      <RecentAllRow
+                        more={recent.length - recentShown}
+                        onPress={() => setRecentView({ mode: 'history' })}
+                      />
                     ) : null}
                   </>
                 ) : null}
-              </ScrollView>
+              </StickyDockScroll>
             )}
           </View>
         </View>
@@ -824,10 +877,7 @@ export function WorkDock({
                   setSwipeSnoozeRow(null);
                   if (cmd !== null) dispatch(cmd as never);
                 }}
-                style={({ pressed }) => [
-                  styles.snoozeSheetRow,
-                  pressed && { backgroundColor: P.ink(0.06) },
-                ]}
+                style={({ pressed }) => [styles.snoozeSheetRow, pressed && { backgroundColor: P.ink(0.06) }]}
               >
                 <Glyph name="moon" size={15} color={P.cardMuted} />
                 <Text style={styles.snoozeSheetLabel}>{str(choice, 'label')}</Text>
@@ -851,10 +901,7 @@ export function WorkDock({
                   setSnoozeAllValue(null);
                   if (cmd !== null) dispatch(cmd as never);
                 }}
-                style={({ pressed }) => [
-                  styles.snoozeSheetRow,
-                  pressed && { backgroundColor: P.ink(0.06) },
-                ]}
+                style={({ pressed }) => [styles.snoozeSheetRow, pressed && { backgroundColor: P.ink(0.06) }]}
               >
                 <Glyph name="moon" size={15} color={P.cardMuted} />
                 <Text style={styles.snoozeSheetLabel}>{str(choice, 'label')}</Text>
@@ -1100,11 +1147,7 @@ function SwipeableInboxRow({
         {canDismiss ? (
           <View style={[styles.swipeActionRight, { backgroundColor: dismissBg }]}>
             <Text style={[styles.swipeActionText, { color: dismissFg }]}>{dismissLabel}</Text>
-            <Glyph
-              name={isClearLabel(dismissLabel) ? 'check' : 'x'}
-              size={14}
-              color={dismissFg}
-            />
+            <Glyph name={isClearLabel(dismissLabel) ? 'check' : 'x'} size={14} color={dismissFg} />
           </View>
         ) : (
           <View style={styles.swipeSpacer} />
@@ -1230,7 +1273,8 @@ function DockHeader({
           {showInboxLabel ? <Text style={styles.inboxTitleText}>{INBOX_NAME}</Text> : null}
         </View>
         {counts.map(({ group, count }) => {
-          const groupTitle = group.id === 'needs' ? ASKS_GROUP_NAME : group.id === 'blocked' ? 'Blocked' : 'In progress';
+          const groupTitle =
+            group.id === 'needs' ? ASKS_GROUP_NAME : group.id === 'blocked' ? 'Blocked' : 'In progress';
           const chipLabel = `${count} ${count === 1 ? group.one : group.many}`;
           // Blocked shows its rows in the Inbox itself (`openBlocked`); the others open the Work sheet.
           const blockedChip = group.id === 'blocked';
@@ -1250,7 +1294,7 @@ function DockHeader({
                 styles.dockCountChip,
                 pressed && {
                   backgroundColor: P.ink(P.light ? 0.08 : 0.12),
-                  borderColor: P.ink(0.10),
+                  borderColor: P.ink(0.1),
                 },
               ]}
             >
@@ -1353,11 +1397,12 @@ function DockRow({
   const [dupesOpen, setDupesOpen] = useState(false);
   const kind = str(row, 'kind');
   const unread = onClose === undefined && isTrue(row, 'unread');
-  const duplicates = onClose === undefined
-    ? arr(row.duplicates)
-        .map(obj)
-        .filter((d): d is JsonRecord => d !== null)
-    : [];
+  const duplicates =
+    onClose === undefined
+      ? arr(row.duplicates)
+          .map(obj)
+          .filter((d): d is JsonRecord => d !== null)
+      : [];
   const sourcesCount = typeof row.sourcesCount === 'number' ? row.sourcesCount : duplicates.length + 1;
   const isThreadWait = kind === 'threadWait';
   const waitKind = str(row, 'waitKind');
@@ -1384,8 +1429,7 @@ function DockRow({
   const shownAt = useRef<{ key: string; at: number }>({ key: '', at: 0 });
   if (shownAt.current.key !== str(row, 'key')) shownAt.current = { key: str(row, 'key'), at: Date.now() };
   // A Collab message's row too: a guest chooses when it arrives (security review N5).
-  const armed = () =>
-    !['approval', 'collab'].includes(kind) || Date.now() - shownAt.current.at >= APPROVAL_ARM_MS;
+  const armed = () => !['approval', 'collab'].includes(kind) || Date.now() - shownAt.current.at >= APPROVAL_ARM_MS;
   // In the sheet, whatever a row's buttons send closes it first.
   const dispatch: RustChat['dispatch'] = ((action: never) => {
     if (!armed()) return;
@@ -1450,9 +1494,7 @@ function DockRow({
   const bodyLead = itemLine || headChips.length > 0 ? OPENED_ROW_GAP - 4 : 4;
   const logos =
     threadChips.length > 0
-      ? threadChips.map((chip, index) => (
-          <ThreadLogo key={`logo:${index}`} chip={chip} dispatch={dispatch} />
-        ))
+      ? threadChips.map((chip, index) => <ThreadLogo key={`logo:${index}`} chip={chip} dispatch={dispatch} />)
       : null;
   const logosWidth = threadChips.length * (THREAD_LOGO + 6);
   const count = str(row, 'count');
@@ -1462,7 +1504,8 @@ function DockRow({
   const questionForm = !page && kind === 'form' && str(row, 'status') === 'needs';
   const markStatus = page && str(row, 'status') === 'needs' ? 'page' : questionForm ? 'form' : str(row, 'status');
   const threadWaitApproval =
-    isThreadWait && (waitKind === 'approval' || (waitKind !== 'signIn' && waitKind !== 'usageLimit' && isTrue(row, 'needsApproval')));
+    isThreadWait &&
+    (waitKind === 'approval' || (waitKind !== 'signIn' && waitKind !== 'usageLimit' && isTrue(row, 'needsApproval')));
   const threadWaitWarn = isThreadWait && (waitKind === 'signIn' || waitKind === 'usageLimit');
   const openLabel =
     str(row, 'openLabel') || (threadWaitApproval ? 'Open approval' : isThreadWait ? 'Open thread' : 'Open');
@@ -1571,7 +1614,8 @@ function DockRow({
               <Glyph name="file" size={14} color={STATUS_COLOR.needs} />
             ) : markStatus === 'form' ? (
               <Glyph name="list-check" size={14} color={STATUS_COLOR.needs} />
-            ) : str(row, 'status') === 'needs' && (isTrue(row, 'needsYou') || str(row, 'key').startsWith('needs-you:')) ? (
+            ) : str(row, 'status') === 'needs' &&
+              (isTrue(row, 'needsYou') || str(row, 'key').startsWith('needs-you:')) ? (
               <Glyph name="checkbox" size={14} color={STATUS_COLOR.needs} />
             ) : str(row, 'status') === 'needs' ? (
               <Glyph name="help-circle" size={14} color={STATUS_COLOR.needs} />
@@ -1590,19 +1634,13 @@ function DockRow({
                     style={[styles.dockTitle, { color: titleColor }]}
                   />
                 ) : direct && count.length > 0 ? (
-                  <Text
-                    numberOfLines={1}
-                    style={[styles.dockTitle, { color: titleColor }]}
-                  >
+                  <Text numberOfLines={1} style={[styles.dockTitle, { color: titleColor }]}>
                     {str(row, 'title')}
                   </Text>
                 ) : opened ? (
                   <LinkWords text={str(row, 'title')} runs={row.titleRuns} color={body} style={styles.dockTitle} />
                 ) : (
-                  <Text
-                    numberOfLines={2}
-                    style={[styles.dockTitle, { color: titleColor }]}
-                  >
+                  <Text numberOfLines={2} style={[styles.dockTitle, { color: titleColor }]}>
                     {str(row, 'title')}
                   </Text>
                 )}
@@ -1647,10 +1685,7 @@ function DockRow({
                     animateNextFold();
                     setDupesOpen((was) => !was);
                   }}
-                  style={({ pressed }) => [
-                    styles.sourcesChip,
-                    pressed && { backgroundColor: P.ink(0.11) },
-                  ]}
+                  style={({ pressed }) => [styles.sourcesChip, pressed && { backgroundColor: P.ink(0.11) }]}
                 >
                   <Text style={styles.sourcesChipText}>{`${sourcesCount} sources`}</Text>
                   <FoldChevron open={dupesOpen} half size={10} color={P.muted} />
@@ -1689,7 +1724,9 @@ function DockRow({
           They sit outside the row's press, so only the title line shuts it; a tap under it does
           nothing and a long press on the description offers Copy (`WorkDescription`). */}
       {opened ? (
-        <TextArea style={[styles.dockDetailArea, (answerLine !== null || autopilotButtons) && styles.dockDetailAreaAnswers]}>
+        <TextArea
+          style={[styles.dockDetailArea, (answerLine !== null || autopilotButtons) && styles.dockDetailAreaAnswers]}
+        >
           <View style={styles.dockDetail}>
             {itemLine ? (
               <ItemLine row={row} chips={chips} dispatch={dispatch} />
@@ -1855,10 +1892,7 @@ function CommandStrip({
   if (runState.length === 0) {
     const strip = (
       <View style={[styles.cmdStrip, compact && styles.cmdStripCompact]}>
-        <Text
-          numberOfLines={compact ? 1 : undefined}
-          style={[styles.cmdStripCode, { color: body }]}
-        >
+        <Text numberOfLines={compact ? 1 : undefined} style={[styles.cmdStripCode, { color: body }]}>
           {cleanCmd}
         </Text>
         <View style={styles.cmdStripActions}>
@@ -1940,10 +1974,7 @@ function CommandStrip({
           ) : (
             <View style={[styles.cmdStatusDot, { backgroundColor: dotColor }]} />
           )}
-          <Text
-            numberOfLines={compact ? 1 : undefined}
-            style={[styles.cmdLiveTitle, { color: body }]}
-          >
+          <Text numberOfLines={compact ? 1 : undefined} style={[styles.cmdLiveTitle, { color: body }]}>
             {statusLabel}
           </Text>
         </View>
@@ -2640,7 +2671,9 @@ function WorkTurnCard({ card, dispatch }: { card: JsonRecord; dispatch: Dispatch
       disabled={command === null}
       onPress={() => (command !== null ? dispatch(command as never) : undefined)}
       accessibilityRole={command !== null ? 'button' : undefined}
-      accessibilityLabel={[titled ? `${lead}: ${title}` : lead, detail, label].filter((part) => part.length > 0).join(', ')}
+      accessibilityLabel={[titled ? `${lead}: ${title}` : lead, detail, label]
+        .filter((part) => part.length > 0)
+        .join(', ')}
       style={({ pressed }) => [singleLineShell(P), pressed && command !== null && singleLinePressed(P)]}
     >
       <View style={turnStyles.row}>
@@ -2765,8 +2798,17 @@ const useStyles = themedStyles((P) => ({
     backgroundColor: P.cardPanel,
   },
   dockRows: { padding: 4 },
+  // A sticky section header's fill, reaching the list's padding on both sides (`DockStick`).
+  dockStick: { backgroundColor: P.cardPanel, marginHorizontal: -4, paddingHorizontal: 4 },
   // The Snoozed row: the "N more need you" line's quiet words, with a moon and a chevron.
-  dockSnoozed: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6, paddingHorizontal: 8, borderRadius: 8 },
+  dockSnoozed: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    borderRadius: 8,
+  },
   dockSnoozedMain: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
   dockSnoozedLabel: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted },
   dockSnoozedRow: { opacity: 0.72 },
@@ -2781,7 +2823,13 @@ const useStyles = themedStyles((P) => ({
   },
   dockHeadShut: { borderRadius: 11 },
   dockCountsBeside: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: HEAD_GAP },
-  inboxTitleSlot: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0, paddingHorizontal: HEAD_CHIP_PAD },
+  inboxTitleSlot: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    flexShrink: 0,
+    paddingHorizontal: HEAD_CHIP_PAD,
+  },
   inboxTitleText: { fontSize: WORKING_VISUAL.fontSize, fontWeight: '600', color: P.foreground },
   dockStatus: { flex: 1, minWidth: 8, flexDirection: 'row', alignItems: 'center', gap: 8, overflow: 'hidden' },
   dockCount: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0, paddingHorizontal: HEAD_CHIP_PAD },
@@ -2814,7 +2862,7 @@ const useStyles = themedStyles((P) => ({
     paddingVertical: 1,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: P.ink(0.10),
+    borderColor: P.ink(0.1),
     backgroundColor: P.ink(0.05),
   },
   sourcesChipText: { fontSize: PROSE_SIZE - 2, color: P.cardMuted },
@@ -2828,7 +2876,7 @@ const useStyles = themedStyles((P) => ({
     paddingVertical: 5,
     borderRadius: 6,
     borderLeftWidth: 2,
-    borderLeftColor: P.ink(0.10),
+    borderLeftColor: P.ink(0.1),
   },
   subRowText: { flex: 1, minWidth: 0, fontSize: PROSE_SIZE - 1, lineHeight: PROSE_LINE - 2 },
   swipeContainer: { position: 'relative', overflow: 'hidden', borderRadius: 8 },
@@ -3025,7 +3073,13 @@ const useStyles = themedStyles((P) => ({
   dockDetail: { gap: 4, marginLeft: DOCK_LEAD },
   threadLogos: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   threadLogoSlot: { width: THREAD_LOGO, height: THREAD_LOGO },
-  threadLogo: { width: THREAD_LOGO, height: THREAD_LOGO, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  threadLogo: {
+    width: THREAD_LOGO,
+    height: THREAD_LOGO,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   // Over the logo, left edges together, drawn over the text above it.
   threadTip: {
     position: 'absolute',
