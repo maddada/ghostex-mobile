@@ -21,6 +21,7 @@ import { useMachinesStore } from '../../../machines/store';
 import { useMachineShares, useShareLinksSupported } from '../../../sharing/api';
 import { ShareLinkSheet } from '../../../sharing/ShareLinkSheet';
 import { useNativeChatUi, useTranscriptEnv, useTranscriptFlags } from './context';
+import { Glyph as ComposerGlyph } from '../composer/icons';
 import { Glyph } from './icons';
 import { str, type JsonRecord } from './json';
 import { answeredColor } from './PageAnswersCard';
@@ -220,6 +221,7 @@ function PageCardBody({
   const previewSurface = transparent ? theme.background : cardSurface;
   const detail = file.length > 0 ? `Live page · ${file}` : 'Live page';
   const good = answeredColor(theme.light);
+  const starred = pageId.length > 0 && flags.starredPages.has(pageId);
   const barContent = (
     <>
       <View style={styles.dots}>
@@ -230,8 +232,27 @@ function PageCardBody({
       <Text numberOfLines={1} style={[styles.barLabel, { color: theme.muted }]}>
         {file.length > 0 ? file : title}
       </Text>
-      {/* Balances the dots so the name sits in the middle of the bar, and holds the collapse glyph in Summary view. */}
+      {/* Balances the dots so the name sits in the middle of the bar, and holds a starred page's
+          star, the page's ⋯ menu and, in Summary view, the collapse glyph. */}
       <View style={styles.dotsBalance}>
+        {starred ? <ComposerGlyph name="star-filled" size={12} color={STAR_YELLOW} /> : null}
+        {pageId.length > 0 ? (
+          // This page: Snooze while it waits, Star, Copy reference and Reference in chat; Share:
+          // optional Share link, Export page and Import answers (`cards/CardMoreMenu.tsx` `pageMenuRows`).
+          <CardMoreMenu
+            rows={pageMenuRows(pageId, {
+              snooze: waiting,
+              starred,
+              shared: canShare ? sharedPages.has(pageId) : null,
+              title,
+              url,
+            })}
+            dispatch={dispatch}
+            color={theme.muted}
+            size={16}
+            onShare={canShare ? () => setShareOpen(true) : undefined}
+          />
+        ) : null}
         {collapsible ? <Glyph name="chevron-up" size={14} color={theme.muted} /> : null}
       </View>
     </>
@@ -337,7 +358,7 @@ function PageCardBody({
           <Glyph name="arrow-up-right" size={13} color={theme.background} />
         </Pressable>
       </View>
-      {waiting || pageId.length > 0 ? (
+      {waiting ? (
         <View style={styles.laterRow}>
           {later ? (
             <View style={[styles.answered, { backgroundColor: `${theme.muted}24` }]}>
@@ -360,22 +381,6 @@ function PageCardBody({
                 {later ? 'Back to unanswered' : 'For later'}
               </Text>
             </Pressable>
-          ) : null}
-          {pageId.length > 0 ? (
-            // This page: Snooze while it waits, Star, Copy reference and Reference in chat; Share:
-            // optional Share link, Export page and Import answers (`cards/CardMoreMenu.tsx` `pageMenuRows`).
-            <CardMoreMenu
-              rows={pageMenuRows(pageId, {
-                snooze: waiting,
-                starred: flags.starredPages.has(pageId),
-                shared: canShare ? sharedPages.has(pageId) : null,
-                title,
-                url,
-              })}
-              dispatch={dispatch}
-              color={theme.foreground}
-              onShare={canShare ? () => setShareOpen(true) : undefined}
-            />
           ) : null}
         </View>
       ) : null}
@@ -403,7 +408,13 @@ const styles = chatTextSheet({
   },
   dots: { flexDirection: 'row', gap: VISUAL.dotGap },
   dot: { width: VISUAL.dotSize, height: VISUAL.dotSize, borderRadius: VISUAL.dotSize / 2 },
-  dotsBalance: { width: VISUAL.dotSize * 3 + VISUAL.dotGap * 2, alignItems: 'flex-end', justifyContent: 'center' },
+  dotsBalance: {
+    minWidth: VISUAL.dotSize * 3 + VISUAL.dotGap * 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 8,
+  },
   compactHead: {
     height: SINGLE_LINE_HEADER_HEIGHT,
     flexDirection: 'row',
@@ -448,7 +459,7 @@ const styles = chatTextSheet({
   answeredText: { fontSize: 11, fontWeight: '600' },
   open: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 28, paddingHorizontal: 11, borderRadius: 8 },
   openText: { fontSize: 12.5, fontWeight: '600' },
-  /** For later / Back to unanswered and the ⋯ menu, under the footer: the phone's card is too narrow for more buttons beside Open. */
+  /** For later / Back to unanswered under the footer: the phone's card is too narrow for more buttons beside Open. */
   laterRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -461,3 +472,6 @@ const styles = chatTextSheet({
   later: { height: 28, paddingHorizontal: 11, borderRadius: 8, justifyContent: 'center' },
   laterText: { fontSize: 12.5, fontWeight: '500' },
 });
+
+/** A starred page's star (desktop `page_card.rs` `STAR_YELLOW`). */
+const STAR_YELLOW = '#f3cd5f';
