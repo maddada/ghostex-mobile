@@ -90,7 +90,7 @@ export default function FeedbackScreen() {
   const [message, setMessage] = useState('');
   const [images, setImages] = useState<FeedbackImage[]>([]);
   const [imageError, setImageError] = useState<string | null>(null);
-  const [collectWithAgent, setCollectWithAgent] = useState(route.params?.collectWithAgent === true);
+  const [collectWithAgent, setCollectWithAgent] = useState(route.params?.collectWithAgent !== false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** The crash report attached to this issue, as stored and as the cleaned text it adds. */
@@ -436,6 +436,9 @@ export default function FeedbackScreen() {
         <View style={local.spaced}>
           <ToggleRow label={FeedbackCopy.agentLabel} value={collectWithAgent} onValueChange={setCollectWithAgent} />
           <Caption>{FeedbackCopy.agentDescription}</Caption>
+          <View style={local.fixNote}>
+            <Text style={local.fixNoteText}>{FeedbackCopy.agentFixNote}</Text>
+          </View>
         </View>
       ) : null}
 
@@ -494,6 +497,20 @@ function createStyles(appearance: Appearance) {
     spaced: {
       marginTop: 10,
       gap: 6,
+    },
+    /** CDXC:Feedback 2026-12-09 DECISION: the amber "fixed within 1 day" note under the agent switch, as on the desktop (apps/desktop/src/app/window/feedback_modal/render.rs). */
+    fixNote: {
+      borderWidth: 1,
+      borderRadius: GhostexRadii.row,
+      borderColor: 'rgba(210, 160, 36, 0.35)',
+      backgroundColor: 'rgba(210, 160, 36, 0.12)',
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+    },
+    fixNoteText: {
+      fontSize: 13,
+      lineHeight: 18,
+      color: appearance.foreground,
     },
     error: {
       color: readableSecondaryText(GhostexPalette.DANGER, appearance.foreground, [appearance.background]),
