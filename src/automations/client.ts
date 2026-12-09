@@ -12,6 +12,7 @@ import { chatMachineLink, unreachableMessage } from '../chat/rust/machine-link';
 import { isCloudBoxMachineId } from '../cloudBoxes/types';
 import {
   automationArchiveRunCommand,
+  automationCancelReminderCommand,
   automationMarkRunReadCommand,
   automationRunNowCommand,
   automationSetEnabledCommand,
@@ -301,6 +302,21 @@ export function archiveAutomationRun(
     'archiveAutomationRun',
     { ...scopeParams(project), runId, removeWorktree: false },
     automationArchiveRunCommand(runId, project),
+    WRITE_TIMEOUT_MS,
+  );
+}
+
+/** Cancels an agent's reminder before it fires (`/api/cancelAgentReminder`, gxserver 12.16+). */
+export function cancelAgentReminder(
+  machine: MachineConnectionTarget,
+  project: AutomationProjectRef,
+  reminderId: string,
+): Promise<AutomationState> {
+  return callAutomationEndpoint(
+    machine,
+    'cancelAgentReminder',
+    { ...scopeParams(project), reminderId },
+    automationCancelReminderCommand(reminderId, project),
     WRITE_TIMEOUT_MS,
   );
 }

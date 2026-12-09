@@ -2603,6 +2603,25 @@ export const AutomationsCopy = localized({
   tabAutomations: 'Automations',
   tabRuns: 'Runs',
   tabTriage: 'Triage',
+  tabReminders: 'Reminders',
+  emptyRemindersTitle: 'No reminders',
+  emptyRemindersBody: 'Agents set reminders for themselves; each one shows here until it fires.',
+  reminderCancel: 'Cancel',
+  reminderCancelFailed: 'Could not cancel the reminder.',
+  reminderCancelFor: (message: string) => `Cancel reminder: ${message}`,
+  reminderStatus: (setBy: string, status: string, when: string, error: string | null) => {
+    const who = setBy.length > 0 ? setBy : 'an agent';
+    switch (status) {
+      case 'pending':
+        return `Set by ${who} · Fires ${when}`;
+      case 'sent':
+        return `Set by ${who} · Sent ${when}`;
+      case 'cancelled':
+        return `Set by ${who} · Cancelled ${when}`;
+      default:
+        return `Set by ${who} · Didn't arrive: ${error ?? 'the session could not be reached.'}`;
+    }
+  },
   allProjects: 'All projects',
   pickComputer: 'Choose a computer',
   pickComputerSubtitle: 'Each computer runs its own scheduled automations.',

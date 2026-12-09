@@ -32,6 +32,7 @@ import {
 import {
   AutomationsClientError,
   archiveAutomationRun,
+  cancelAgentReminder,
   markAutomationRunRead,
   readAllAutomationStates,
   readProjectAutomationState,
@@ -54,6 +55,7 @@ import {
   unreadCountForAutomation,
   visibleRuns,
   type AutomationDefinition,
+  type AutomationReminder,
   type AutomationRun,
   type AutomationState,
   type AutomationTab,
@@ -387,6 +389,24 @@ export default function AutomationsScreen({ navigation, route }: Props) {
     [applyMutationResult, machineId, projectRefFor],
   );
 
+  const handleCancelReminder = useCallback(
+    async (reminder: AutomationReminder) => {
+      const target = machineTargetFor(machineId);
+      if (target === null) return;
+      setBusyId(reminder.id);
+      setNotice(null);
+      try {
+        const next = await cancelAgentReminder(target, projectRefFor(reminder.projectId), reminder.id);
+        applyMutationResult(next);
+      } catch (error) {
+        setNotice(error instanceof Error ? error.message : AutomationsCopy.reminderCancelFailed);
+      } finally {
+        setBusyId((current) => (current === reminder.id ? null : current));
+      }
+    },
+    [applyMutationResult, machineId, projectRefFor],
+  );
+
   const handleOpenUnreadForAutomation = useCallback((automationId: string) => {
     setRunFilter({ automationId, unreadOnly: true });
     setTab('runs');
@@ -498,6 +518,11 @@ export default function AutomationsScreen({ navigation, route }: Props) {
       { key: 'automations', label: AutomationsCopy.tabAutomations, count: currentState.automations.length },
       { key: 'runs', label: AutomationsCopy.tabRuns, count: allVisibleRuns.length },
       { key: 'triage', label: AutomationsCopy.tabTriage, count: triageList.length },
+      {
+        key: 'reminders',
+        label: AutomationsCopy.tabReminders,
+        count: currentState.reminders.filter((reminder) => reminder.status === 'pending').length,
+      },
     ],
     [allVisibleRuns.length, currentState.automations.length, triageList.length],
   );
@@ -686,6 +711,44 @@ export default function AutomationsScreen({ navigation, route }: Props) {
     [appearance, automationNameById, handleOpenRunSession, nowMs, projectNameById, scope.kind, styles],
   );
 
+  const renderReminderRow = useCallback(
+    ({ item }: { item: AutomationReminder }) => {
+      const pending = item.status === 'pending';
+      const projectLabel = scope.kind === 'all' ? projectNameById.get(item.projectId) : undefined;
+      const when = pending ? formatNextRun(item.dueAt, nowMs) : formatRelativeOrDate(item.firedAt, nowMs);
+      const status = AutomationsCopy.reminderStatus(item.setBy, item.status, when, item.errorMessage);
+      const busy = busyId === item.id;
+      return (
+        <View style={styles.card}>
+          <Text style={[styles.runSummaryText, !pending && { color: appearance.muted }]} numberOfLines={4}>
+            {item.message}
+          </Text>
+          <View style={styles.runFooter}>
+            <Text
+              style={[styles.metaText, item.status === 'failed' && { color: appearance.danger }]}
+              numberOfLines={2}
+            >
+              {[item.tag, projectLabel, status].filter((part): part is string => Boolean(part && part.length > 0)).join(' · ')}
+            </Text>
+            {pending ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={AutomationsCopy.reminderCancelFor(item.message)}
+                disabled={busy}
+                hitSlop={8}
+                onPress={() => void handleCancelReminder(item)}
+                style={({ pressed }) => [styles.sessionChip, pressed && styles.pressed, busy && styles.disabled]}
+              >
+                <Text style={styles.sessionChipText}>{AutomationsCopy.reminderCancel}</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+      );
+    },
+    [appearance, busyId, handleCancelReminder, nowMs, projectNameById, scope.kind, styles],
+  );
+
   const controlsHeader = (
     <View style={styles.controls}>
       <View style={styles.pickers}>
@@ -801,6 +864,27 @@ export default function AutomationsScreen({ navigation, route }: Props) {
               detail={AutomationsCopy.emptyAutomationsBody(scopeLabel)}
               action={{ label: AutomationsCopy.refreshList, onPress: () => void load({ pull: true }) }}
               secondaryAction={switchComputer}
+            />
+          }
+        />
+      );
+    }
+
+    if (tab === 'reminders') {
+      return (
+        <FlatList
+          data={currentState.reminders}
+          keyExtractor={(item) => item.id}
+          renderItem={renderReminderRow}
+          refreshControl={refreshControl}
+          style={listEdges.scroll}
+          contentContainerStyle={[styles.listContent, listEdges.content, { paddingBottom: insets.bottom + 24 }]}
+          ListEmptyComponent={
+            <NoticeCard
+              icon="clock"
+              title={AutomationsCopy.emptyRemindersTitle}
+              detail={AutomationsCopy.emptyRemindersBody}
+              action={{ label: AutomationsCopy.refreshList, onPress: () => void load({ pull: true }) }}
             />
           }
         />

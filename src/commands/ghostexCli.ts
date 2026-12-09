@@ -1395,6 +1395,14 @@ export function automationMarkRunReadCommand(
   return `ghostex automation-mark-run-read --run-id ${shellQuote(requireId(runId, 'run id'))}${automationProjectFlags(project)}`;
 }
 
+/** `ghostex automation-cancel-reminder <id> [--project-id <id>] [--project-path <path>]` (gxserver 12.16+). */
+export function automationCancelReminderCommand(
+  reminderId: string,
+  project?: { projectId?: string; projectPath?: string },
+): string {
+  return `ghostex automation-cancel-reminder ${shellQuote(requireId(reminderId, 'reminder id'))}${automationProjectFlags(project)}`;
+}
+
 /** `ghostex automation-archive-run --run-id <id> --remove-worktree false [--project-id <id>] [--project-path <path>]` */
 export function automationArchiveRunCommand(
   runId: string,

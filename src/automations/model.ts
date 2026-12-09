@@ -72,6 +72,24 @@ export type AutomationRun = {
   readonly worktree: AutomationRunWorktree | null;
 };
 
+/**
+ * A reminder an agent set for itself (`ghostex reminder add`), listed by gxserver 12.16 and newer;
+ * older computers send none.
+ */
+export type AutomationReminder = {
+  readonly id: string;
+  readonly tag: string;
+  readonly projectId: string;
+  /** The session's title when the reminder was set. */
+  readonly setBy: string;
+  readonly message: string;
+  readonly dueAt: string;
+  /** `pending`, `sent`, `failed` or `cancelled`. */
+  readonly status: string;
+  readonly firedAt: string | null;
+  readonly errorMessage: string | null;
+};
+
 export type AutomationState = {
   readonly agents: readonly AutomationAgentOption[];
   readonly automations: readonly AutomationDefinition[];
@@ -82,6 +100,7 @@ export type AutomationState = {
   readonly projectPath: string;
   readonly projects: readonly AutomationTargetProject[];
   readonly runs: readonly AutomationRun[];
+  readonly reminders: readonly AutomationReminder[];
   readonly worktreeUnavailableReason: string | null;
 };
 
@@ -94,7 +113,7 @@ export type AutomationsScope =
       readonly projectPath: string;
     };
 
-export type AutomationTab = 'automations' | 'runs' | 'triage';
+export type AutomationTab = 'automations' | 'runs' | 'triage' | 'reminders';
 
 export type RunStatusTone = 'danger' | 'warning' | 'accent' | 'success' | 'muted';
 
@@ -238,6 +257,35 @@ function parseDefinition(raw: unknown, fallbackProjectId: string): AutomationDef
   };
 }
 
+function parseReminder(raw: unknown, fallbackProjectId: string): AutomationReminder | null {
+  const obj = asRecord(raw);
+  if (obj === null) return null;
+  const id = trimmedText(obj.id);
+  if (id === null) return null;
+  return {
+    id,
+    tag: trimmedText(obj.tag) ?? '',
+    projectId: trimmedText(obj.projectId) ?? fallbackProjectId,
+    setBy: trimmedText(obj.setBy) ?? '',
+    message: typeof obj.message === 'string' ? obj.message.trim() : '',
+    dueAt: trimmedText(obj.dueAt) ?? '',
+    status: trimmedText(obj.status) ?? 'pending',
+    firedAt: trimmedText(obj.firedAt),
+    errorMessage: trimmedText(obj.errorMessage),
+  };
+}
+
+/** Waiting reminders first, soonest first; then fired or cancelled ones, newest first. */
+export function sortReminders(reminders: readonly AutomationReminder[]): AutomationReminder[] {
+  return [...reminders].sort((left, right) => {
+    const leftPending = left.status === 'pending';
+    const rightPending = right.status === 'pending';
+    if (leftPending !== rightPending) return leftPending ? -1 : 1;
+    if (leftPending) return left.dueAt.localeCompare(right.dueAt);
+    return (right.firedAt ?? right.dueAt).localeCompare(left.firedAt ?? left.dueAt);
+  });
+}
+
 function parseRunWorktree(raw: unknown): AutomationRunWorktree | null {
   const obj = asRecord(raw);
   if (obj === null) return null;
@@ -311,6 +359,13 @@ export function parseAutomationState(raw: unknown): AutomationState {
     projectPath: trimmedText(obj.projectPath) ?? '',
     projects,
     runs,
+    reminders: Array.isArray(obj.reminders)
+      ? sortReminders(
+          obj.reminders
+            .map((entry) => parseReminder(entry, projectId))
+            .filter((entry): entry is AutomationReminder => entry !== null),
+        )
+      : [],
     worktreeUnavailableReason: trimmedText(obj.worktreeUnavailableReason),
   };
 }
@@ -325,6 +380,7 @@ export const EMPTY_AUTOMATION_STATE: AutomationState = {
   projectPath: '',
   projects: [],
   runs: [],
+  reminders: [],
   worktreeUnavailableReason: null,
 };
 
@@ -336,6 +392,7 @@ export function mergeAutomationStates(
   const agentsById = new Map<string, AutomationAgentOption>();
   const automationsById = new Map<string, AutomationDefinition>();
   const runsById = new Map<string, AutomationRun>();
+  const remindersById = new Map<string, AutomationReminder>();
   const projectsById = new Map<string, AutomationTargetProject>();
 
   for (const project of fallbackProjects) {
@@ -363,6 +420,9 @@ export function mergeAutomationStates(
     for (const run of state.runs) {
       runsById.set(run.id, run);
     }
+    for (const reminder of state.reminders) {
+      remindersById.set(reminder.id, reminder);
+    }
   }
 
   const automations = [...automationsById.values()].sort((left, right) => {
@@ -388,6 +448,7 @@ export function mergeAutomationStates(
     projectPath: '',
     projects: [...projectsById.values()],
     runs,
+    reminders: sortReminders([...remindersById.values()]),
     worktreeUnavailableReason: null,
   };
 }
@@ -398,6 +459,7 @@ export function replaceProjectSlice(merged: AutomationState, nextProjectState: A
   if (pid.length === 0) return merged;
   const keptAutomations = merged.automations.filter((entry) => automationProjectId(entry) !== pid);
   const keptRuns = merged.runs.filter((run) => run.projectId !== pid);
+  const keptReminders = merged.reminders.filter((reminder) => reminder.projectId !== pid);
   const mergedProjects = new Map(merged.projects.map((project) => [project.projectId, project]));
   for (const project of nextProjectState.projects) {
     mergedProjects.set(project.projectId, project);
@@ -422,6 +484,7 @@ export function replaceProjectSlice(merged: AutomationState, nextProjectState: A
     projects: [...mergedProjects.values()],
     automations,
     runs,
+    reminders: sortReminders([...keptReminders, ...nextProjectState.reminders]),
   };
 }
 
