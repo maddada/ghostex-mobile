@@ -2653,6 +2653,7 @@ export const AutomationsCopy = localized({
   agentLabel: 'Agent',
   modelLabel: 'Model',
   modeLabel: 'Mode',
+  reportToLabel: 'Report to',
   setupLabel: 'Setup',
   threadLabel: 'Thread',
   startedLabel: 'Started',
