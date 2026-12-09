@@ -100,7 +100,9 @@ export function refreshBoxSessions(entry: CloudBoxEntry): Promise<void> {
     }
     const link = chatMachineLink(machine);
     await link.route();
-    const answer = await link.rpc('readPresentationSnapshot', {}, READ_TIMEOUT_MS);
+    // `slim` and `iconRefs` leave out the hover texts and icon images the box summary never reads
+    // (gxserver's route_http/slim_payloads.rs); an older gxserver ignores them.
+    const answer = await link.rpc('readPresentationSnapshot', { slim: true, iconRefs: true }, READ_TIMEOUT_MS);
     const summary = answer.error === null ? boxSummaryFromPresentation(entry, answer.result) : null;
     if (summary !== null) {
       writeBoxInventory(machine.id, summary, null);
