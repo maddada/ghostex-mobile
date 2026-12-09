@@ -37,6 +37,7 @@ import {
 import GhostexHardwareKeyView from '../../../../modules/ghostex-native/src/GhostexHardwareKeyView';
 import GhostexImageIntakeView from '../../../../modules/ghostex-native/src/GhostexImageIntakeView';
 import type { ComposerModelState } from '../../rust/composer';
+import { autoListNewline } from '../../rust/autoList';
 import { insertedRun, isLongPaste, LONG_PASTE_BYTES } from '../../rust/longPaste';
 import { uploadTokenOfPath, type UploadTokenState } from '../../rust/uploadTokens';
 import type { RustChat } from '../../rust/useRustChat';
@@ -116,6 +117,13 @@ function chipsLook(text: ChipText, uploads: ComposerModelState['uploadTokens']):
     .join('\u0001');
 }
 
+/** Auto List's edit when `after` is `before` with one line break typed before `caret`, else null. */
+function listEditFor(before: string, after: string, caret: number): ReturnType<typeof autoListNewline> {
+  if (after.length !== before.length + 1 || after[caret - 1] !== '\n') return null;
+  if (after.slice(0, caret - 1) + after.slice(caret) !== before) return null;
+  return autoListNewline(before, caret - 1);
+}
+
 export const ComposerInput = forwardRef<
   ComposerInputHandle,
   {
@@ -144,6 +152,8 @@ export const ComposerInput = forwardRef<
     enterSends?: boolean;
     /** Fired when the user presses the hardware keyboard send chord while this input is focused. */
     onHardwareSend?: () => void;
+    /** Auto List (`chatAutoList`): return on a list item starts the next item, or ends the list on an empty one. */
+    autoList?: boolean;
     /** A quote pill was held (its words selected by a long press): its menu opens. */
     onHoldQuote?: (reference: ComposerReference) => void;
     /**
@@ -169,6 +179,7 @@ export const ComposerInput = forwardRef<
     onImages,
     enterSends = true,
     onHardwareSend,
+    autoList = false,
     onHoldQuote,
     onLongPaste,
   },
@@ -360,6 +371,23 @@ export const ComposerInput = forwardRef<
     // Key repeats (a held Backspace) arrive before the next render: each is diffed against the
     // text the last one left.
     const result = editShown(before, next);
+    // Auto List: the edit added one line break at the caret on a list item, so the next item's marker follows it (or
+    // an empty item's marker goes). The field holds the plain break until the new text is pushed to it.
+    const listEdit = autoList ? listEditFor(before.draft, result.text.draft, result.draftCaret) : null;
+    if (listEdit !== null) {
+      textRef.current = result.text;
+      fieldText.current = result.text.shown;
+      const nextDraft = before.draft.slice(0, listEdit.start) + listEdit.text + before.draft.slice(listEdit.end);
+      const caretInDraft = { start: listEdit.caret, end: listEdit.caret };
+      draftSelection.current = caretInDraft;
+      caretRequested.current = true;
+      pushNext.current = true;
+      setDraft(nextDraft);
+      onTextChange(nextDraft);
+      input.edited(nextDraft, caretInDraft);
+      onCaret(listEdit.caret);
+      return;
+    }
     textRef.current = result.text;
     fieldText.current = result.text.shown;
     const caret = { start: result.caret, end: result.caret };

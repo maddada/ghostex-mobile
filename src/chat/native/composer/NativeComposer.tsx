@@ -37,6 +37,7 @@ import { Glyph as CardGlyph } from '../cards/icons';
 import { attachIntakeImages } from './imageIntake';
 import { isTrue, obj, str, type JsonRecord } from './json';
 import { useInventoryStore } from '../../../inventory/store';
+import { useChatAutoList } from '../../../settingsSync/chatAutoList';
 import { useChatEnterSends } from '../../../settingsSync/chatEnterSends';
 import { sessionMenuLayoutNow } from '../../../session-menu/layout';
 import { sessionMenuInputFromSummary, sessionMenuPlaces } from '../../../screens/sessions-screen/sidebar-menus';
@@ -510,6 +511,7 @@ export function NativeComposer({
   const motion = useComposerMotion(requestedCollapsed, 0, COLLAPSED_CARD_ESTIMATE);
   const field = useRef<ComposerInputHandle>(null);
   const chatEnterSends = useChatEnterSends();
+  const chatAutoList = useChatAutoList();
   const [text, setText] = useState(model?.text ?? '');
   const [caret, setCaret] = useState(0);
   const [menu, setMenu] = useState<OpenMenu>(null);
@@ -1583,6 +1585,7 @@ export function NativeComposer({
                               receiveImages(event);
                             }}
                             enterSends={chatEnterSends}
+                            autoList={chatAutoList}
                             onHardwareSend={() => {
                               const popup = obj(document?.suggestions);
                               if (popup !== null && Array.isArray(popup.rows) && popup.rows.length > 0) {
