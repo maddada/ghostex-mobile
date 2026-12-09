@@ -21,7 +21,7 @@ import { Animated, PanResponder, Pressable, ScrollView, Text, useWindowDimension
 import type { ChatDocument } from '../../rust/document';
 import { Sheet } from '../composer/Sheet';
 import { PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
-import { Glyph } from './icons';
+import { Glyph, type GlyphName } from './icons';
 import { VISUAL as WORKING_VISUAL } from './WorkingStrip';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
 
@@ -165,7 +165,9 @@ function Bar({ value, dispatch }: { value: JsonRecord; dispatch: Dispatch }) {
   let right: ReactNode = null;
   if (phase === 'status') {
     const card = obj(value.card) ?? {};
-    left = <FilledButton label={str(card, 'laterLabel') || 'Later'} onPress={() => run(obj(card.later))} />;
+    left = (
+      <FilledButton icon="clock" label={str(card, 'laterLabel') || 'Later'} onPress={() => run(obj(card.later))} />
+    );
     right = <FilledButton label={str(card, 'readLabel') || 'Read'} onPress={() => run(obj(card.read))} />;
   } else if (phase === 'ask' && ask !== null) {
     const dismiss = obj(ask.dismiss);
@@ -178,6 +180,7 @@ function Bar({ value, dispatch }: { value: JsonRecord; dispatch: Dispatch }) {
     left = (
       <>
         <FilledButton
+          icon="clock"
           label={str(obj(ask.later), 'label') || 'Later'}
           onPress={() => run(obj(obj(ask.later)?.command))}
         />
@@ -419,7 +422,7 @@ function Undo({ undo, dispatch }: { undo: JsonRecord; dispatch: Dispatch }) {
   );
 }
 
-function FilledButton({ label, onPress }: { label: string; onPress: () => void }) {
+function FilledButton({ label, onPress, icon }: { label: string; onPress: () => void; icon?: GlyphName }) {
   const P = useTranscriptTheme();
   const styles = useStyles();
   return (
@@ -428,6 +431,7 @@ function FilledButton({ label, onPress }: { label: string; onPress: () => void }
       onPress={onPress}
       style={({ pressed }) => [styles.button, { backgroundColor: pressed ? P.neutralFillPressed : P.neutralFill }]}
     >
+      {icon !== undefined ? <Glyph name={icon} size={13} color={P.cardMuted} /> : null}
       <Text style={styles.buttonText}>{label}</Text>
     </Pressable>
   );
@@ -501,7 +505,7 @@ const useStyles = themedStyles((P) => ({
   muted: { fontSize: PROSE_SIZE, color: P.cardMuted },
   hint: { fontSize: PROSE_SIZE, color: P.cardMuted, textAlign: 'center', marginTop: 10 },
   buttons: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10, marginTop: 10 },
-  button: { height: 36, paddingHorizontal: 16, borderRadius: 8, justifyContent: 'center' },
+  button: { height: 36, paddingHorizontal: 14, borderRadius: 8, flexDirection: 'row', alignItems: 'center', gap: 6 },
   buttonText: { fontSize: PROSE_SIZE, color: P.foreground },
   textButton: { fontSize: PROSE_SIZE, color: P.muted, paddingHorizontal: 6 },
   done: { alignItems: 'center', gap: 12, paddingVertical: 12 },
