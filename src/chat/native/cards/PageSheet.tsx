@@ -138,15 +138,18 @@ const PAGE_LINK_PATH = /^\/visual\/[0-9a-f]{32}\/link\?/u;
 
 /**
  * `path` asking the page for no Dark / Light switch of its own, which the sheet's ⋯ menu holds
- * (`?gx-theme-menu=1`, server/src/visual_pages/serve.rs `THEME_MENU_QUERY`). A gxserver from
- * before it ignores the query and keeps the switch on the page.
+ * (`?gx-theme-menu=1`, server/src/visual_pages/serve.rs `THEME_MENU_QUERY`), and for its large
+ * pictures as their own files the WebView caches, which the page script's viewer takes
+ * (`?gx-assets=1`, server/src/visual_pages/assets.rs). A gxserver from before either ignores it.
  */
 function withThemeMenuQuery(path: string): string {
   const hash = path.indexOf('#');
-  const base = hash < 0 ? path : path.slice(0, hash);
+  let base = hash < 0 ? path : path.slice(0, hash);
   const fragment = hash < 0 ? '' : path.slice(hash);
-  if (/[?&]gx-theme-menu=1(&|$)/u.test(base)) return path;
-  return `${base}${base.includes('?') ? '&' : '?'}gx-theme-menu=1${fragment}`;
+  for (const wanted of ['gx-theme-menu=1', 'gx-assets=1']) {
+    if (!new RegExp(`[?&]${wanted}(&|$)`, 'u').test(base)) base = `${base}${base.includes('?') ? '&' : '?'}${wanted}`;
+  }
+  return `${base}${fragment}`;
 }
 
 /**
