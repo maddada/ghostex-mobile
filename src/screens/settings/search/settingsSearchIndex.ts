@@ -442,6 +442,14 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   },
   {
     page: 'chat',
+    section: 'settings:chat:box',
+    group: 'Chat box',
+    title: 'Auto List',
+    description: 'On a line that starts with 1., - or *, the return key starts the next item.',
+    catalog: 'chatAutoList',
+  },
+  {
+    page: 'chat',
     section: 'settings:chat:keyboard',
     group: 'Hardware keyboard',
     title: 'Send with',

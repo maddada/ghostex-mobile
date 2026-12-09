@@ -81,7 +81,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "autopilotAnswerQuestions": {
     "title": "When it asks a question",
-    "subtitle": "Wait for me, Right away, or after 5, 10 (the default) or 15 minutes without your answer pick each question's recommended choice (a question with none goes to the supervisor).",
+    "subtitle": "Wait for me, Right away, or after 5, 10 (the default) or 15 minutes without your answer pick each normal question or Ghostex form's recommended choice (a question with none goes to the supervisor). Separate from Live pages.",
     "options": [],
     "keywords": []
   },
@@ -126,6 +126,18 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "subtitle": "How often Autopilot sweeps every session it covers, from 1 to 10 minutes (2 by default). A session whose turn ends is looked at right away.",
     "options": [],
     "keywords": []
+  },
+  "chatAutoList": {
+    "title": "Auto List",
+    "subtitle": "In the chat box, a new line (Shift+Enter, or Enter when Cmd+Enter sends) on a list item that starts with 1., - or * starts the next item. On an empty item it removes the marker and ends the list. The phone does the same with its return key.",
+    "options": [],
+    "keywords": [
+      "list",
+      "bullet",
+      "numbered list",
+      "markdown list",
+      "shift+enter"
+    ]
   },
   "chatComposerContextRing": {
     "title": "Context ring in the phone's chat box",

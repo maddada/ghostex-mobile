@@ -972,6 +972,12 @@ export type ChatDocument = {
   backgroundTasksPanel: Json;
   /** The working card's pills, each opening the menu of one of the panels above. Desktop: `chat_pills.rs`. */
   chatPills: ChatPill[];
+  /** Script extensions' HTML slots above the chat box for this session (gx-chat-core `extras/chat_extensions.rs`); absent from an older core. */
+  chatExtensionSlots?: ChatExtensionSlot[];
+  /** The chat extension action waiting for its answer, or null; the Extensions pill reads "<title>…" meanwhile. */
+  chatExtensionBusy?: { extension: string; action: string; title: string } | null;
+  /** An answer's Undo toast while it is due, raised once per `id`; its Undo sends `command`. */
+  chatExtensionUndo?: { id: number; text: string; remainingMs: number; command: UserAction } | null;
   /** The view level as a status chip at the left of the pill strip, unless it is Normal (gx-chat-core `view_chips`). */
   viewChips?: ViewChip[];
   /** Quiet View's lines (gx-chat-core `transcript/quiet_view.rs`; `native/transcript/quietView.tsx`). */
@@ -1610,6 +1616,19 @@ export type AccountStatus = {
   /** A switch is in flight, so sending is held. */
   busy: boolean;
   [key: string]: unknown;
+};
+
+/** One script extension's HTML slot above the chat box (gx-chat-core `extras/chat_extensions.rs` `slots`). */
+export type ChatExtensionSlot = {
+  extension: string;
+  id: string;
+  title: string;
+  /** Points, 24 to 320. */
+  height: number;
+  /** Moves whenever the slot's HTML changed: the page loads again. */
+  revision: number;
+  /** The desktop's address of the page; the phone asks for the page over the chat link instead. */
+  url: string;
 };
 
 /** One pill on the working card (gx-chat-core `extras/chat_pills.rs`): one panel, whose rows its menu shows. */

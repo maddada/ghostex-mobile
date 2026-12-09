@@ -112,6 +112,8 @@ import { KeyboardLiftedView } from './KeyboardLiftedView';
 import { useChatPlacement } from '../chatPlacement';
 import { useVoiceStore, voiceActive } from '../../../voice/conversation';
 import { showAlert } from '../../../components/common/dialog/alert';
+import { useSettingsStore } from '../../../settings/store';
+import { continueList, insertedNewlineAt } from './autoList';
 
 /** The words after "Coordinator" on the new chat's one line (the desktop's `DRAFT_COORDINATOR_LINE`). */
 const DRAFT_COORDINATOR_LINE = '· you talk to it, it hands the work to threads';
@@ -510,6 +512,7 @@ export function NativeComposer({
   const motion = useComposerMotion(requestedCollapsed, 0, COLLAPSED_CARD_ESTIMATE);
   const field = useRef<ComposerInputHandle>(null);
   const chatEnterSends = useChatEnterSends();
+  const autoList = useSettingsStore((state) => state.settings.chatAutoList);
   const [text, setText] = useState(model?.text ?? '');
   const [caret, setCaret] = useState(0);
   const [menu, setMenu] = useState<OpenMenu>(null);
@@ -1570,7 +1573,14 @@ export function NativeComposer({
                               if (next.length > 0 && chat.machine !== null) {
                                 markDraftTouched(attachSessionKey(chat.machine.id, sessionId));
                               }
+                              const before = draftAt.current.text;
+                              draftAt.current = { ...draftAt.current, text: next };
                               setText(next);
+                              // Auto List: a new line on a list item continues the list (`autoList.ts`).
+                              const newlineAt = autoList ? insertedNewlineAt(before, next) : null;
+                              if (newlineAt !== null) {
+                                continueList(chat, before, next, newlineAt, () => draftAt.current.text);
+                              }
                             }}
                             onCaret={setCaret}
                             onHoldQuote={holdQuote}

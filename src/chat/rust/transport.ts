@@ -85,6 +85,14 @@ function utf8Binary(text: string): string {
 /** A gxserver method name: a command-line word on one route and a URL path on the other. */
 const METHOD_PATTERN = /^[A-Za-z][A-Za-z0-9]*$/;
 
+/**
+ * Core methods whose desktop route has a slash, by the slash-free RPC door gxserver also serves for them: a chat
+ * extension's action (`ext/v1/chat/action`, gxserver `extensions/script/routes.rs` `/api/chatExtensionAction`).
+ */
+const METHOD_ALIASES: Readonly<Record<string, string>> = {
+  'ext/v1/chat/action': 'chatExtensionAction',
+};
+
 /** The `session-chat-rpc` command line for one request. Base64 so no shell re-quotes the JSON. */
 export function sessionChatRpcCommand(method: string, params: unknown): string {
   if (!METHOD_PATTERN.test(method)) throw new Error(`Invalid chat request method: ${method}`);
@@ -154,10 +162,11 @@ function linkOnlyButton(method: string, params: unknown): string | null {
  */
 export async function sessionChatRpc(
   machine: MachineConnectionTarget,
-  method: string,
+  requested: string,
   params: unknown,
-  timeoutMs = method === 'sendSessionChatMessage' ? SEND_RPC_TIMEOUT_MS : RPC_EXEC_TIMEOUT_MS,
+  timeoutMs = requested === 'sendSessionChatMessage' ? SEND_RPC_TIMEOUT_MS : RPC_EXEC_TIMEOUT_MS,
 ): Promise<RpcAnswer> {
+  const method = METHOD_ALIASES[requested] ?? requested;
   if (!METHOD_PATTERN.test(method)) {
     return { error: { code: null, message: `Invalid chat request method: ${method}`, endpoint: `/api/${method}` } };
   }

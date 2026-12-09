@@ -270,6 +270,8 @@ export type GhostexSettings = ThemeColourSettings & {
   sessionChatMutedThinking: boolean;
   /** Tool call lines (experimental): each run of tool calls as one quiet line with its calls as rows under it (desktop `chatToolCallLines`). */
   chatToolCallLines: boolean;
+  /** Auto List: the return key on a `1. ` / `- ` / `* ` line continues the list (desktop `chatAutoList`, off by default). */
+  chatAutoList: boolean;
   /**
    * The chat box row switches Settings › Experience sets on this phone (desktop `chatComposerModePicker`,
    * `chatComposerTerminalButton`, `chatComposerContextRing`; gx-chat-core `composer/row.rs`). On by default.
@@ -490,6 +492,7 @@ export function defaultSettings(): GhostexSettings {
     sessionChatFileEditPreviews: false,
     sessionChatMutedThinking: false,
     chatToolCallLines: false,
+    chatAutoList: false,
     chatComposerModePicker: true,
     chatComposerTerminalButton: true,
     chatComposerContextRing: true,
@@ -901,6 +904,7 @@ function sanitizeSettings(value: unknown): GhostexSettings {
     sessionChatFileEditPreviews: bool('sessionChatFileEditPreviews', defaults.sessionChatFileEditPreviews),
     sessionChatMutedThinking: bool('sessionChatMutedThinking', defaults.sessionChatMutedThinking),
     chatToolCallLines: bool('chatToolCallLines', defaults.chatToolCallLines),
+    chatAutoList: bool('chatAutoList', defaults.chatAutoList),
     chatComposerModePicker: bool('chatComposerModePicker', defaults.chatComposerModePicker),
     chatComposerTerminalButton: bool('chatComposerTerminalButton', defaults.chatComposerTerminalButton),
     chatComposerContextRing: bool('chatComposerContextRing', defaults.chatComposerContextRing),

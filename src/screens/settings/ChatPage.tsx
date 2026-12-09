@@ -113,6 +113,13 @@ export default function ChatPage() {
           Agent work is Reduced or Quiet, that look replaces these lines here too.
         </Caption>
       </SettingsSection>
+      <SettingsSection name="settings:chat:box">
+        <SectionHeader title="Chat box" />
+        <SettingToggle settingKey="chatAutoList" label="Auto List" />
+        <Caption>
+          On a line that starts with 1., - or *, the return key starts the next item. On an empty item it ends the list.
+        </Caption>
+      </SettingsSection>
       <SettingsSection name="settings:chat:keyboard">
         <SectionHeader title="Hardware keyboard" />
         <BoolChoiceRow
