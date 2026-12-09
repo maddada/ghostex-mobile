@@ -302,7 +302,7 @@ export function WorkDock({
   onHostAction?: (action: string) => void;
   /** Shows the chat's toast for an ask settled elsewhere while its sheet was open: "Answered" or "Withdrawn". */
   onAskSettled?: (title: string) => void;
-  /** Shows the chat's toast with Undo after Seen, Not needed or Clear Inbox (gx-chat-core
+  /** Shows the chat's toast with Undo after Clear Inbox or the Statuses' Mark all read (gx-chat-core
    * `workDock.undoToast`): its words, how long it stays and what Undo runs. */
   onUndoToast?: (message: string, durationMs: number, undo: () => void) => void;
   projectId?: string;
@@ -477,7 +477,8 @@ export function WorkDock({
   const board = obj(boardValue);
   // CDXC:Coordinators 2026-11-25 DECISION:
   // User (Q4931): undo with a toast, not the full-width "Archived N · Undo" row ("it's too big").
-  // Each new press of Seen, Not needed or Clear Inbox (a new `undoToast.id`) shows the chat's toast
+  // Each new press of Clear Inbox or Mark all read (a new `undoToast.id`; one row's Seen or Not
+  // needed has none since 2026-12-08, gx-chat-core extras/actions.rs) shows the chat's toast
   // once, for as long as the core keeps the undo; its Undo sends the core's command, which brings
   // back exactly what that press hid and takes back the note to the agent (desktop
   // `sync_inbox_undo_toast`).
@@ -775,7 +776,7 @@ export function WorkDock({
                       }
                       return (
                         <View key={`${rowKey}:${idx}`} style={styles.dockSnoozedRow}>
-                          <RecentRow row={row} onPress={() => pressRecentRow(row, chat, setRecentView, false)} />
+                          <RecentRow row={row} chat={chat} onPress={() => pressRecentRow(row, chat, setRecentView, false)} />
                         </View>
                       );
                     })}

@@ -13,7 +13,7 @@ import { Sheet } from '../composer/Sheet';
 import { MONO_FONT, CODE_SIZE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { Glyph, type GlyphName } from './icons';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
-import { STATUS_COLOR, WorkDescription } from './workItemParts';
+import { STATUS_COLOR, WorkDescription, WorkMenuList, workMenuRows } from './workItemParts';
 
 /** The Done green of the Recent drawer's marks. */
 const DONE_GREEN = '#2fa865';
@@ -73,36 +73,56 @@ function dayLabel(at: number): string {
   return day.toLocaleDateString(undefined, { weekday: 'long' });
 }
 
-/** One Recent row, in the drawer and in the history list. */
-export function RecentRow({ row, onPress }: { row: JsonRecord; onPress: () => void }) {
+/**
+ * One Recent row, in the drawer and in the history list. A long press opens its menu (Mark as
+ * unread, Show in chat), as the desktop's ⋯ and right-click do (`row_menu`).
+ */
+export function RecentRow({ row, chat, onPress }: { row: JsonRecord; chat: RustChat; onPress: () => void }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
+  const [menu, setMenu] = useState(false);
+  const menuRows = obj(row.markUnread) !== null ? workMenuRows(row, '', '') : [];
   const glyph = recentGlyph(row);
   // The answer on one line with no box behind it; the core leaves out generic words and folds line
   // breaks (gx-chat-core extras/recent_answers.rs `outcome`, where the user's decision lives).
   const outcome = str(row, 'outcome').trim();
   const showOutcome = outcome.length > 0;
   const age = str(row, 'age');
-  const pressable =
-    obj(row.open) !== null || obj(row.readOnly) !== null || obj(row.showInChat) !== null;
+  const pressable = obj(row.open) !== null || obj(row.readOnly) !== null || obj(row.showInChat) !== null;
+  const held = menuRows.length > 0;
   return (
-    <Pressable
-      accessibilityRole="button"
-      disabled={!pressable}
-      onPress={onPress}
-      style={({ pressed }) => [styles.row, pressed && pressable && { backgroundColor: P.ink(0.04) }]}
-    >
-      <Glyph name={glyph.name} size={13} color={glyph.color} />
-      <Text style={styles.rowTitle} numberOfLines={1}>
-        {str(row, 'title')}
-      </Text>
-      {showOutcome ? (
-        <Text style={styles.rowOutcome} numberOfLines={1}>
-          {outcome}
+    <>
+      <Pressable
+        accessibilityRole="button"
+        disabled={!pressable && !held}
+        onPress={pressable ? onPress : undefined}
+        onLongPress={held ? () => setMenu(true) : undefined}
+        style={({ pressed }) => [styles.row, pressed && (pressable || held) && { backgroundColor: P.ink(0.04) }]}
+      >
+        <Glyph name={glyph.name} size={13} color={glyph.color} />
+        <Text style={styles.rowTitle} numberOfLines={1}>
+          {str(row, 'title')}
         </Text>
+        {showOutcome ? (
+          <Text style={styles.rowOutcome} numberOfLines={1}>
+            {outcome}
+          </Text>
+        ) : null}
+        {age.length > 0 ? <Text style={styles.rowAge}>{age}</Text> : null}
+      </Pressable>
+      {held ? (
+        <Sheet visible={menu} onClose={() => setMenu(false)} title={str(row, 'title')}>
+          <WorkMenuList
+            rows={menuRows}
+            onCopied={() => setMenu(false)}
+            onPick={(command) => {
+              setMenu(false);
+              chat.dispatch(command as never);
+            }}
+          />
+        </Sheet>
       ) : null}
-      {age.length > 0 ? <Text style={styles.rowAge}>{age}</Text> : null}
-    </Pressable>
+    </>
   );
 }
 
@@ -221,7 +241,7 @@ function RecentHistory({
           return (
             <View key={`${str(row, 'key')}:${index}`}>
               {heading ? <Text style={styles.day}>{day}</Text> : null}
-              <RecentRow row={row} onPress={() => pressRecentRow(row, chat, show, true)} />
+              <RecentRow row={row} chat={chat} onPress={() => pressRecentRow(row, chat, show, true)} />
             </View>
           );
         })}
