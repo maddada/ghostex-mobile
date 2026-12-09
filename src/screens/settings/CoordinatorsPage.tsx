@@ -1,7 +1,8 @@
 /**
  * Settings › Coordinators: the computer's Settings › Coordinators for one computer (the setup is each computer's own:
  * its gxserver keeps it and every coordinator there starts threads from it). Read and saved through that computer's
- * `/api/readCoordinatorSettings` and `/api/setCoordinatorSettings` (server/src/coordinators/settings.rs); the overrides through `/api/readCoordinatorPlaybook` and
+ * `/api/readCoordinatorSettings` and `/api/setCoordinatorSettings` (server/src/coordinators/settings.rs), and its Thread models picker through `/api/coordinatorWorkMenu`
+ * (CoordinatorWorkPickRows.tsx); the overrides through `/api/readCoordinatorPlaybook` and
  * `/api/setCoordinatorPlaybook` (server/src/coordinators/playbook.rs). A computer whose Ghostex predates the page
  * answers none of them, so the page shows one card asking to update it; a coordinator's View playbook sheet keeps
  * working there.
@@ -27,6 +28,7 @@ import {
 } from '../../machines/store';
 import PromptDialog from '../../components/common/PromptDialog';
 import CoordinatorPlaybookSheet from '../sessions-screen/CoordinatorPlaybookSheet';
+import { CoordinatorWorkPickRows, type WorkPickLabels } from './CoordinatorWorkPickRows';
 import { SettingsSection } from './SectionBoundary';
 import {
   Caption,
@@ -41,29 +43,24 @@ import {
 } from './SettingsControls';
 
 const CALL_TIMEOUT_MS = 15_000;
-/** The agent and model of a Thread models pick, as the desktop joins them. */
-const PICK_SEPARATOR = '\u001f';
 /** The kinds of work: the setup's key, what the page sends, the row's title. */
 const KINDS = [
   { key: 'large', kind: 'large', title: 'Large and complex work' },
   { key: 'hard', kind: 'focused', title: 'Hard, focused work' },
   { key: 'simple', kind: 'simple', title: 'Simple work' },
 ] as const;
-/** Three effort levels per row, starting at Medium for large work and Low for the others. */
-const EFFORT_WINDOW = 3;
-/** Above XHigh: shown only when it is the pick (the desktop's "Every effort level" is that computer's own). */
-const ABOVE_XHIGH = new Set(['max', 'ultra', 'ultrathink']);
 const WEEKLY_CAPS = [70, 80, 85, 90, 95];
 
-type WorkPick = { agent: string; model: string; effort: string };
 type Agent = {
   agentId: string;
   name: string;
+  /** Its logo name, for the Thread models rows. */
+  icon?: string;
   models: { value: string; label: string; efforts?: { value: string; label: string }[] }[];
 };
 type View_ = {
   setup: {
-    work: Partial<Record<'large' | 'hard' | 'simple', WorkPick>>;
+    work: Partial<Record<'large' | 'hard' | 'simple', WorkPickLabels>>;
     lowUsage?: { choice?: string; otherAgent?: string };
     weeklyCap?: number | null;
   };
@@ -94,27 +91,6 @@ async function call<T>(machine: MachineRecord, method: string, params: Record<st
       outdated: false,
     };
   }
-}
-
-/** The efforts a row shows: three, moved along to keep the picked one in view. */
-function effortOptions(agents: Agent[], pick: WorkPick | undefined, index: number) {
-  const model = agents
-    .find((agent) => agent.agentId === pick?.agent)
-    ?.models.find((entry) => entry.value === pick?.model);
-  const efforts = (model?.efforts ?? []).filter(
-    (effort) => !ABOVE_XHIGH.has(effort.value) || effort.value === pick?.effort,
-  );
-  if (efforts.length <= EFFORT_WINDOW) return efforts;
-  const first = index === 0 ? 'medium' : 'low';
-  let start = Math.max(
-    0,
-    efforts.findIndex((effort) => effort.value === first),
-  );
-  const picked = efforts.findIndex((effort) => effort.value === pick?.effort);
-  if (picked >= 0 && picked < start) start = picked;
-  else if (picked >= start + EFFORT_WINDOW) start = picked + 1 - EFFORT_WINDOW;
-  start = Math.min(start, efforts.length - EFFORT_WINDOW);
-  return efforts.slice(start, start + EFFORT_WINDOW);
 }
 
 /**
@@ -292,6 +268,10 @@ export default function CoordinatorsPage() {
           view={view}
           set={(change) => void send('setCoordinatorSettings', change)}
           reread={() => void send('readCoordinatorSettings', {})}
+          onView={(page) => {
+            setView(page as View_);
+            setError(null);
+          }}
           onError={setError}
         />
       )}
@@ -304,6 +284,7 @@ function CoordinatorsBody({
   view,
   set,
   reread,
+  onView,
   onError,
 }: {
   machine: MachineRecord;
@@ -311,6 +292,8 @@ function CoordinatorsBody({
   set: (change: Record<string, unknown>) => void;
   /** Reads the setup again after the overrides change. */
   reread: () => void;
+  /** A Thread models pick's answer: the page's new state. */
+  onView: (page: unknown) => void;
   onError: (message: string) => void;
 }) {
   const styles = useSettingsStyles();
@@ -319,14 +302,6 @@ function CoordinatorsBody({
   const choice = low.choice === 'switch' || low.choice === 'stay' ? low.choice : 'ask';
   const cap = typeof view.setup.weeklyCap === 'number' ? Math.round(view.setup.weeklyCap) : null;
   const caps = cap !== null && !WEEKLY_CAPS.includes(cap) ? [...WEEKLY_CAPS, cap].sort((a, b) => a - b) : WEEKLY_CAPS;
-  const modelOptions = agents.flatMap((agent) =>
-    agent.models.length === 0
-      ? [{ value: `${agent.agentId}${PICK_SEPARATOR}`, label: agentName(agent.name) }]
-      : agent.models.map((model) => ({
-          value: `${agent.agentId}${PICK_SEPARATOR}${model.value}`,
-          label: `${agentName(agent.name)} · ${model.label}`,
-        })),
-  );
 
   const [playbook, setPlaybook] = useState<PlaybookView | null>(null);
   const [viewing, setViewing] = useState(false);
@@ -389,31 +364,14 @@ function CoordinatorsBody({
           What a coordinator starts a thread on for each kind of work. A coordinator uses another only when you ask it
           to.
         </Caption>
-        {KINDS.map(({ key, kind, title }, index) => {
-          const pick = view.setup.work[key];
-          const efforts = effortOptions(agents, pick, index);
-          return (
-            <View key={kind}>
-              <PickerRow
-                label={title}
-                options={modelOptions}
-                value={pick ? `${pick.agent}${PICK_SEPARATOR}${pick.model}` : null}
-                onChange={(next) => {
-                  const [agent, model] = next.split(PICK_SEPARATOR);
-                  set({ work: { kind, agent, ...(model ? { model } : {}) } });
-                }}
-              />
-              {efforts.length > 0 && pick ? (
-                <SegmentedRow
-                  label={`${title} effort`}
-                  options={efforts}
-                  value={pick.effort}
-                  onChange={(effort) => set({ work: { kind, effort } })}
-                />
-              ) : null}
-            </View>
-          );
-        })}
+        <CoordinatorWorkPickRows
+          machine={machine}
+          kinds={KINDS}
+          picks={KINDS.map(({ key }) => view.setup.work[key])}
+          icons={Object.fromEntries(agents.map((agent) => [agent.agentId, agent.icon ?? '']))}
+          onView={onView}
+          onError={onError}
+        />
       </SettingsSection>
       <SettingsSection name="settings:coordinators:low-usage">
         <SectionHeader title="When usage runs low" />

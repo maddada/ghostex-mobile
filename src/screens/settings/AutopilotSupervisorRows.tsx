@@ -47,7 +47,8 @@ export type SupervisorLabels = { supervisor: SupervisorLabel; fallback: Supervis
 type Slot = 'supervisor' | 'fallback';
 type MenuView = { tab: string | null; query: string; legacyOpen: boolean };
 
-async function favorites(): Promise<string[]> {
+/** The starred models, shared with the chat's sheet and the coordinator Thread models rows. */
+export async function favorites(): Promise<string[]> {
   try {
     const raw = await readRecord(FAVORITES, Date.now());
     const parsed: unknown = raw === null ? [] : JSON.parse(raw);
@@ -57,7 +58,7 @@ async function favorites(): Promise<string[]> {
   }
 }
 
-async function toggleFavorite(key: string): Promise<void> {
+export async function toggleFavorite(key: string): Promise<void> {
   const list = await favorites();
   const next = list.includes(key) ? list.filter((item) => item !== key) : [...list, key];
   await writeRecord(FAVORITES, JSON.stringify(next), Date.now());
@@ -226,7 +227,8 @@ export function AutopilotSupervisorRows({
   );
 }
 
-function PickRow({
+/** A Settings row showing a pick's agent logo and model that opens the model sheet. */
+export function PickRow({
   title,
   description,
   label,
