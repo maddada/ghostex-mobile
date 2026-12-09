@@ -97,7 +97,7 @@ import { FoldChevron } from '../transcript/foldChevron';
 import { BeingBuiltGroup, dockBeingBuilt } from './BeingBuilt';
 import { PingsHeader, dockPings, pingsOpen } from './InboxPings';
 import { StatusCount, StatusesSection, SuggestionFoot, dockStatusCount, dockStatuses } from './InboxStatuses';
-import { CatchUpRow, CatchUpSheet, CatchUpStrip, dockCatchUp, dockCatchUpButton, useCatchUpRun } from './InboxCatchUp';
+import { CatchUpRow, CatchUpSheet, dockCatchUp, dockCatchUpButton, useCatchUpRun } from './InboxCatchUp';
 import { animateNextFold } from '../transcript/foldMotion';
 import { useTranscriptBottomStore } from '../transcript/bottomStore';
 import { IdleLine, WorkingLine } from './WorkingCard';
@@ -494,10 +494,9 @@ export function WorkDock({
   // The Pings header over the asks: its fold, Snooze all and Mark all read (InboxPings.tsx).
   const pings = dockPings(document);
   const showPings = pingsOpen(pings);
-  // Catch up: its Inbox row and the run it starts (InboxCatchUp.tsx); an ask it reaches opens
-  // in the dock's sheet.
+  // Catch up: its Inbox row and the run it starts (InboxCatchUp.tsx); every ask shows in its sheet.
   const catchUp = dockCatchUp(document);
-  useCatchUpRun(catchUp, chat.dispatch, setSheetKey);
+  useCatchUpRun(catchUp, chat.dispatch);
   // The rows the drawer shows before "See all answers" (gx-chat-core extras/recent_answers.rs).
   const recentShownValue = obj(document?.workDock)?.recentShown;
   const recentShown = typeof recentShownValue === 'number' ? recentShownValue : recent.length;
@@ -628,7 +627,6 @@ export function WorkDock({
     <TranscriptFlagsProvider value={flags}>
       <TranscriptEnvProvider value={env}>
         <View style={[styles.dockColumn, { paddingBottom: gapBelow }]}>
-          <CatchUpStrip value={catchUp} dispatch={dispatch} />
           <View style={styles.dockSurface}>
             <DockHeader
               rows={rows}

@@ -1,24 +1,22 @@
 /**
  * Catch up (gx-chat-core `extras::inbox_catch_up`, the dock's `catchUpButton` and `catchUp`): the
  * Inbox's Catch up row (and ⋯ item) and the run it starts. A status, the pause between statuses and
- * asks, and the end show as one card in a sheet: swipe the card right to read it, left to keep it
- * for later, with Undo. An ask opens as itself (a page in its window, any other ask in its sheet)
- * with a thin Catch up strip above the Inbox carrying Later and Stop; answering it moves on by
- * itself. The end card closes itself after `closeAfterMs`. The phone only lays out what the core
+ * asks, every ask, and the end show as one card in a sheet: swipe a status right to read it, left
+ * to keep it for later, with Undo; answering an ask moves on by itself. The end card closes itself after `closeAfterMs`. The phone only lays out what the core
  * gives; an older core sends neither and nothing is drawn.
  *
- * Since 2026-12-08 (the user's decision on gx-chat-core's inbox_catch_up.rs: Catch up centered,
- * the Live page inside it, the next cards along its top) the sheet takes the whole screen and
- * carries the strip of what comes next (`queue`, the current card marked, a tap jumps there). The
- * page itself opens in the app's own page sheet over it (PageSheet.tsx), never a browser tab; a
- * core from before sends no `queue` and the progress bar shows instead.
+ * Since 2026-12-09 (Q1008 B on gx-chat-core's inbox_catch_up.rs: one card of a fixed size, every
+ * action in a bar at its bottom) the sheet keeps one height for every step, every ask shows in it
+ * (its question, description and answers; a page ask's page opens in the page sheet from its Open
+ * page), and the bar at the bottom holds Later, Snooze, Not needed and the card's next step. The
+ * desktop's list beside the card is left out here; the progress line says where the run is.
  *
  * CDXC:Coordinators 2026-12-06 SEE-ALSO: the user's decision lives in the main repo's
  * packages/gx-chat-core/src/extras/inbox_catch_up.rs; the desktop draws the same run
  * (apps/desktop/src/app/native_chat/inbox_catch_up.rs).
  */
-import { useEffect, useMemo, useRef } from 'react';
-import { Animated, PanResponder, Pressable, ScrollView, Text, View } from 'react-native';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, PanResponder, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 
 import type { ChatDocument } from '../../rust/document';
 import { Sheet } from '../composer/Sheet';
@@ -67,12 +65,9 @@ export function CatchUpRow({ value, dispatch }: { value: JsonRecord; dispatch: D
   );
 }
 
-/**
- * Opens each ask the run reaches once (`seq`): a page through its `open`, any other ask in the
- * dock's own sheet (`showAsk`); and tells the core it was opened. Closes the end card after its
- * `closeAfterMs`.
- */
-export function useCatchUpRun(value: JsonRecord | null, dispatch: Dispatch, showAsk: (key: string) => void) {
+/** Tells the core each ask the run reaches (`seq`) was opened, and closes the end card after its
+ * `closeAfterMs`. */
+export function useCatchUpRun(value: JsonRecord | null, dispatch: Dispatch) {
   const phase = str(value, 'phase');
   const ask = obj(value?.ask);
   const seq = phase === 'ask' ? str(ask, 'seq') : '';
@@ -81,12 +76,7 @@ export function useCatchUpRun(value: JsonRecord | null, dispatch: Dispatch, show
     if (value === null) opened.current = null;
     if (seq.length === 0 || opened.current === seq || ask === null) return;
     opened.current = seq;
-    const key = str(ask, 'key');
-    dispatch({ type: 'inboxCatchUp', op: 'opened', key } as never);
-    const open = obj(ask.open);
-    const panel = str(ask, 'panel');
-    if (panel.length > 0) showAsk(panel);
-    else if (open !== null) dispatch(open as never);
+    dispatch({ type: 'inboxCatchUp', op: 'opened', key: str(ask, 'key') } as never);
     // `ask` is read once per new `seq`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seq]);
@@ -98,46 +88,10 @@ export function useCatchUpRun(value: JsonRecord | null, dispatch: Dispatch, show
   }, [closeAfter, dispatch]);
 }
 
-/** While an ask is open: "Catch up, Ask 1 of 3" with Later and Stop, above the Inbox. */
-export function CatchUpStrip({ value, dispatch }: { value: JsonRecord | null; dispatch: Dispatch }) {
-  const P = useTranscriptTheme();
-  const styles = useStyles();
-  if (value === null || str(value, 'phase') !== 'ask') return null;
-  const ask = obj(value.ask);
-  const later = obj(obj(ask?.later)?.command);
-  const stop = obj(obj(ask?.stop)?.command);
-  return (
-    <View style={styles.strip}>
-      <Glyph name="stack" size={13} color={P.cardMuted} />
-      <Text style={styles.stripText} numberOfLines={1}>
-        <Text style={styles.stripTitle}>{str(value, 'title')}</Text>
-        {`  ${str(value, 'counts')}`}
-      </Text>
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => later !== null && dispatch(later as never)}
-        style={({ pressed }) => [
-          styles.smallButton,
-          { backgroundColor: pressed ? P.neutralFillPressed : P.neutralFill },
-        ]}
-      >
-        <Text style={styles.smallButtonText}>{str(obj(ask?.later), 'label') || 'Later'}</Text>
-      </Pressable>
-      <Pressable accessibilityRole="button" hitSlop={8} onPress={() => stop !== null && dispatch(stop as never)}>
-        {({ pressed }) => (
-          <Text style={[styles.stopText, pressed && { color: P.foreground }]}>
-            {str(obj(ask?.stop), 'label') || 'Stop'}
-          </Text>
-        )}
-      </Pressable>
-    </View>
-  );
-}
-
-/** The run's card in a sheet: a status, the pause, or the end. */
+/** The run's card in a sheet: a status, the pause, an ask, or the end. */
 export function CatchUpSheet({ value, dispatch }: { value: JsonRecord | null; dispatch: Dispatch }) {
   const phase = str(value, 'phase');
-  const visible = value !== null && (phase === 'status' || phase === 'pause' || phase === 'end');
+  const visible = value !== null && phase.length > 0;
   const close = obj(value?.close);
   return (
     <Sheet
@@ -154,63 +108,147 @@ export function CatchUpSheet({ value, dispatch }: { value: JsonRecord | null; di
 
 function CatchUpBody({ value, dispatch }: { value: JsonRecord; dispatch: Dispatch }) {
   const styles = useStyles();
+  const { height } = useWindowDimensions();
   const phase = str(value, 'phase');
   const undo = obj(value.undo);
   return (
-    <View style={styles.body}>
-      {arr(value.queue).length > 0 ? <Queue value={value} dispatch={dispatch} /> : <Progress value={value} />}
-      {phase === 'status' ? <StatusCard value={value} dispatch={dispatch} /> : null}
-      {phase === 'pause' ? <Pause pause={obj(value.pause)} dispatch={dispatch} /> : null}
-      {phase === 'end' ? <End end={obj(value.end)} dispatch={dispatch} /> : null}
-      {undo !== null && phase === 'status' ? <Undo undo={undo} dispatch={dispatch} /> : null}
+    <View style={[styles.body, { height: Math.round(height * 0.82) }]}>
+      <View style={styles.inner}>
+        <Progress value={value} />
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+          {phase === 'status' ? <StatusCard value={value} dispatch={dispatch} /> : null}
+          {phase === 'ask' ? <AskCard ask={obj(value.ask) ?? {}} dispatch={dispatch} /> : null}
+          {phase === 'pause' ? <Pause pause={obj(value.pause)} /> : null}
+          {phase === 'end' ? <End end={obj(value.end)} /> : null}
+        </ScrollView>
+        {undo !== null && phase !== 'end' ? <Undo undo={undo} dispatch={dispatch} /> : null}
+      </View>
+      <Bar value={value} dispatch={dispatch} />
     </View>
   );
 }
 
-/** The cards still to come: the current one marked, each a jump to it, and how many more. */
-function Queue({ value, dispatch }: { value: JsonRecord; dispatch: Dispatch }) {
+/** The bar at the bottom, in the same place on every card: Later, Snooze and Not needed (an ask's)
+ * on the left, the card's next step on the right (Read, an ask's answers, Go to the asks, Back to
+ * the chat). Snooze shows its lengths in the bar itself. */
+function Bar({ value, dispatch }: { value: JsonRecord; dispatch: Dispatch }) {
+  const styles = useStyles();
+  const phase = str(value, 'phase');
+  const ask = obj(value.ask);
+  const [snoozing, setSnoozing] = useState<string | null>(null);
+  const run = (command: JsonRecord | null) => {
+    if (command !== null) dispatch(command as never);
+  };
+  const askKey = str(ask, 'key');
+  if (phase === 'ask' && ask !== null && snoozing === askKey) {
+    return (
+      <View style={styles.bar}>
+        <Text style={styles.muted}>Snooze for</Text>
+        {arr(ask.snooze)
+          .map(obj)
+          .filter((length): length is JsonRecord => length !== null)
+          .map((length, index) => (
+            <FilledButton
+              key={index}
+              label={str(length, 'label')}
+              onPress={() => {
+                setSnoozing(null);
+                run(obj(length.command));
+              }}
+            />
+          ))}
+        <TextButton label="Cancel" onPress={() => setSnoozing(null)} />
+      </View>
+    );
+  }
+  let left: ReactNode = null;
+  let right: ReactNode = null;
+  if (phase === 'status') {
+    const card = obj(value.card) ?? {};
+    left = <FilledButton label={str(card, 'laterLabel') || 'Later'} onPress={() => run(obj(card.later))} />;
+    right = <FilledButton label={str(card, 'readLabel') || 'Read'} onPress={() => run(obj(card.read))} />;
+  } else if (phase === 'ask' && ask !== null) {
+    const dismiss = obj(ask.dismiss);
+    const isPage = obj(obj(obj(ask.open)?.page))?.url !== undefined;
+    const answers = isPage
+      ? []
+      : arr(obj(ask.row)?.buttons)
+          .map(obj)
+          .filter((button): button is JsonRecord => button !== null);
+    left = (
+      <>
+        <FilledButton
+          label={str(obj(ask.later), 'label') || 'Later'}
+          onPress={() => run(obj(obj(ask.later)?.command))}
+        />
+        {arr(ask.snooze).length > 0 ? <FilledButton label="Snooze" onPress={() => setSnoozing(askKey)} /> : null}
+        {dismiss !== null ? (
+          <FilledButton label={str(dismiss, 'label')} onPress={() => run(obj(dismiss.command))} />
+        ) : null}
+      </>
+    );
+    right =
+      answers.length > 0 ? (
+        <>
+          {answers.map((button, index) => (
+            <FilledButton
+              key={index}
+              label={isTrue(button, 'recommended') ? `${str(button, 'label')} ★` : str(button, 'label')}
+              onPress={() => run(obj(button.command))}
+            />
+          ))}
+        </>
+      ) : (
+        <FilledButton label="Open page" onPress={() => run(obj(ask.open))} />
+      );
+  } else if (phase === 'pause') {
+    const pause = obj(value.pause);
+    left = <TextButton label={str(obj(pause?.stop), 'label')} onPress={() => run(obj(obj(pause?.stop)?.command))} />;
+    right = <FilledButton label={str(obj(pause?.go), 'label')} onPress={() => run(obj(obj(pause?.go)?.command))} />;
+  } else {
+    const end = obj(value.end);
+    right = <FilledButton label={str(obj(end?.back), 'label')} onPress={() => run(obj(obj(end?.back)?.command))} />;
+  }
+  return (
+    <View style={styles.bar}>
+      {left}
+      <View style={styles.barSpacer} />
+      {right}
+    </View>
+  );
+}
+
+/** An ask in the card: its thread, its question and its whole description. */
+function AskCard({ ask, dispatch }: { ask: JsonRecord; dispatch: Dispatch }) {
   const P = useTranscriptTheme();
   const styles = useStyles();
-  const more = typeof value.queueMore === 'number' ? value.queueMore : 0;
-  const items = arr(value.queue)
-    .map(obj)
-    .filter((item): item is JsonRecord => item !== null);
+  const row = obj(ask.row) ?? {};
+  const open = obj(ask.open);
+  const isPage = obj(obj(open?.page))?.url !== undefined;
+  const thread = str(row, 'thread');
+  const detail = str(row, 'body');
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.queue}>
-      {items.map((item) => {
-        const current = isTrue(item, 'current');
-        const command = obj(item.command);
-        const thread = str(item, 'thread');
-        const status = str(item, 'kind') === 'status';
-        const label = thread.length > 0 ? `${str(item, 'label')} · ${thread}` : str(item, 'label');
-        return (
-          <Pressable
-            key={str(item, 'id')}
-            accessibilityRole="button"
-            accessibilityLabel={`${label}: ${str(item, 'title')}`}
-            accessibilityState={{ selected: current }}
-            onPress={() => command !== null && dispatch(command as never)}
-            style={({ pressed }) => [
-              styles.queueCard,
-              current
-                ? { borderColor: P.ink(0.55), backgroundColor: P.ink(0.08) }
-                : { borderColor: P.inputBorder, backgroundColor: pressed ? P.neutralFillPressed : P.neutralFill },
-            ]}
-          >
-            <View style={styles.queueLabel}>
-              <Glyph name={status ? 'file' : 'help-circle'} size={11} color={status ? P.cardMuted : '#f472b6'} />
-              <Text style={styles.queueLabelText} numberOfLines={1}>
-                {label}
-              </Text>
-            </View>
-            <Text style={[styles.queueTitle, current && { fontWeight: '600' }]} numberOfLines={1}>
-              {str(item, 'title')}
-            </Text>
-          </Pressable>
-        );
-      })}
-      {more > 0 ? <Text style={[styles.muted, styles.queueMore]}>{`+${more} more`}</Text> : null}
-    </ScrollView>
+    <View style={styles.card}>
+      <View style={styles.cardTop}>
+        <Glyph name="help-circle" size={13} color="#f472b6" />
+        <Text style={styles.cardThread} numberOfLines={1}>
+          {thread.length > 0 ? `Ask · ${thread}` : 'Ask'}
+        </Text>
+      </View>
+      <Text style={styles.askTitle}>{str(ask, 'title')}</Text>
+      {detail.length > 0 ? <Text style={styles.askDetail}>{detail}</Text> : null}
+      {isPage ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open page"
+          onPress={() => open !== null && dispatch(open as never)}
+          style={({ pressed }) => [styles.picture, pressed && { backgroundColor: P.ink(0.06) }]}
+        >
+          <Glyph name="file" size={22} color={P.cardMuted} />
+          <Text style={styles.muted}>Open page to answer</Text>
+        </Pressable>
+      ) : null}
+    </View>
   );
 }
 
@@ -296,40 +334,23 @@ function StatusCard({ value, dispatch }: { value: JsonRecord; dispatch: Dispatch
         </View>
       </Animated.View>
       <Text style={styles.hint}>{str(card, 'hint')}</Text>
-      <View style={styles.buttons}>
-        <FilledButton
-          label={str(card, 'laterLabel') || 'Later'}
-          onPress={() => later !== null && dispatch(later as never)}
-        />
-        <FilledButton
-          label={str(card, 'readLabel') || 'Read'}
-          onPress={() => read !== null && dispatch(read as never)}
-        />
-      </View>
     </View>
   );
 }
 
-function Pause({ pause, dispatch }: { pause: JsonRecord | null; dispatch: Dispatch }) {
+function Pause({ pause }: { pause: JsonRecord | null }) {
   const styles = useStyles();
-  const go = obj(obj(pause?.go)?.command);
-  const stop = obj(obj(pause?.stop)?.command);
   return (
     <View style={styles.done}>
       <Done title={str(pause, 'title')} chips={arr(pause?.chips)} />
       <Text style={styles.prose}>{str(pause, 'line')}</Text>
-      <View style={styles.buttons}>
-        <FilledButton label={str(obj(pause?.go), 'label')} onPress={() => go !== null && dispatch(go as never)} />
-        <TextButton label={str(obj(pause?.stop), 'label')} onPress={() => stop !== null && dispatch(stop as never)} />
-      </View>
     </View>
   );
 }
 
-function End({ end, dispatch }: { end: JsonRecord | null; dispatch: Dispatch }) {
+function End({ end }: { end: JsonRecord | null }) {
   const P = useTranscriptTheme();
   const styles = useStyles();
-  const back = obj(obj(end?.back)?.command);
   const kept = arr(end?.kept)
     .map(obj)
     .filter((row): row is JsonRecord => row !== null);
@@ -355,7 +376,6 @@ function End({ end, dispatch }: { end: JsonRecord | null; dispatch: Dispatch }) 
         </View>
       ) : null}
       {note.length > 0 ? <Text style={styles.prose}>{note}</Text> : null}
-      <FilledButton label={str(obj(end?.back), 'label')} onPress={() => back !== null && dispatch(back as never)} />
     </View>
   );
 }
@@ -437,31 +457,25 @@ const useStyles = themedStyles((P) => ({
   },
   catchUpRowHint: { flex: 1, minWidth: 0, fontSize: WORKING_VISUAL.fontSize, color: P.cardMuted },
   headButtonText: { fontSize: WORKING_VISUAL.fontSize, color: P.foreground },
-  strip: {
+  body: { flexDirection: 'column' },
+  inner: { flex: 1, minHeight: 0, paddingHorizontal: 16, gap: 12 },
+  scroll: { flex: 1 },
+  scrollContent: { flexGrow: 1, justifyContent: 'center', paddingBottom: 12 },
+  bar: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: 8,
-    height: 38,
-    paddingHorizontal: 12,
-    marginBottom: 6,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: P.inputBorder,
-    backgroundColor: P.cardPanel,
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 14,
+    borderTopWidth: 1,
+    borderTopColor: P.inputBorder,
   },
-  stripText: { flex: 1, minWidth: 0, fontSize: PROSE_SIZE, color: P.cardMuted },
-  stripTitle: { fontWeight: '600', color: P.foreground },
-  smallButton: { height: 26, paddingHorizontal: 10, borderRadius: 6, justifyContent: 'center' },
-  smallButtonText: { fontSize: PROSE_SIZE, color: P.foreground },
-  stopText: { fontSize: PROSE_SIZE, color: P.muted, paddingHorizontal: 4 },
-  body: { paddingHorizontal: 16, paddingBottom: 16, gap: 12 },
+  barSpacer: { flex: 1 },
+  askTitle: { fontSize: 18, lineHeight: 25, fontWeight: '600', color: P.foreground },
+  askDetail: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.prose },
   progress: { flexDirection: 'row', gap: 4 },
-  queue: { gap: 8, paddingRight: 4 },
-  queueCard: { width: 168, gap: 2, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 8, borderWidth: 1 },
-  queueLabel: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  queueLabelText: { flex: 1, minWidth: 0, fontSize: 11.5, color: P.cardMuted },
-  queueTitle: { fontSize: 12.5, color: P.foreground },
-  queueMore: { alignSelf: 'center', paddingHorizontal: 6 },
   segment: { flex: 1, height: 3, borderRadius: 2 },
   card: {
     gap: 10,
