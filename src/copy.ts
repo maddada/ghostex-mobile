@@ -1506,6 +1506,7 @@ export const FeedbackCopy = localized({
   agentLabel: 'Collect more data with an agent',
   agentDescription:
     'An agent on your computer reads its Ghostex logs and settings, looks into the problem without changing anything, and shows you the issue before it posts it.',
+  agentFixNote: 'Reports with details gathered by an agent on a good model get fixed within 1 day.',
   review: 'Review',
   startAgent: 'Start Agent',
   reviewTitle: 'Review Issue',
