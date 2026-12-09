@@ -436,9 +436,11 @@ export default function FeedbackScreen() {
         <View style={local.spaced}>
           <ToggleRow label={FeedbackCopy.agentLabel} value={collectWithAgent} onValueChange={setCollectWithAgent} />
           <Caption>{FeedbackCopy.agentDescription}</Caption>
-          <View style={local.fixNote}>
-            <Text style={local.fixNoteText}>{FeedbackCopy.agentFixNote}</Text>
-          </View>
+          {collectWithAgent ? null : (
+            <View style={local.fixNote}>
+              <Text style={local.fixNoteText}>{FeedbackCopy.agentFixNote}</Text>
+            </View>
+          )}
         </View>
       ) : null}
 
@@ -498,7 +500,7 @@ function createStyles(appearance: Appearance) {
       marginTop: 10,
       gap: 6,
     },
-    /** CDXC:Feedback 2026-12-09 DECISION: the amber "fixed within 1 day" note under the agent switch, as on the desktop (apps/desktop/src/app/window/feedback_modal/render.rs). */
+    /** CDXC:Feedback 2026-12-09 DECISION: the amber "fixed within 1 day" note under the agent switch, shown only while it is off, as on the desktop (apps/desktop/src/app/window/feedback_modal/render.rs). */
     fixNote: {
       borderWidth: 1,
       borderRadius: GhostexRadii.row,
