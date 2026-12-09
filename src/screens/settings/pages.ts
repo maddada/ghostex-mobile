@@ -15,14 +15,12 @@ import {
   ShortRepliesCopy,
 } from '../../copy';
 import { CrashReportsSettingsCopy } from '../../copy/crashReports';
-import { GhostexTourCopy } from '../../copy/tour';
 import { CRASH_REPORTS_IN_SETTINGS } from '../../feedback/crashReports';
 import { OTA_ENABLED } from '../../updates/overTheAir';
 import { LIVE_ACTIVITY_SUPPORTED } from '../../notifications/liveActivity';
 import { VOICE_SUPPORTED } from '../../voice/conversation';
 
 export type SettingsPageId =
-  | 'tour'
   | 'updates'
   | 'experience'
   | 'theme'
@@ -54,7 +52,6 @@ export type SettingsPageId =
   | 'crashReports';
 
 export const SETTINGS_PAGES: Readonly<Record<SettingsPageId, { title: string; description: string }>> = localized({
-  tour: { title: GhostexTourCopy.title, description: GhostexTourCopy.settingsDescription },
   updates: { title: 'Updates', description: 'The app, the update it runs, and what is waiting.' },
   experience: {
     title: 'Experience',
@@ -113,8 +110,6 @@ export const SETTINGS_PAGES: Readonly<Record<SettingsPageId, { title: string; de
 });
 
 export const SETTINGS_PAGE_ORDER: readonly SettingsPageId[] = [
-  // First, for someone new (CDXC:ExplainGhostex 2026-12-08 in src/copy/tour.ts).
-  'tour',
   ...(ANDROID_SELF_UPDATE_ENABLED || OTA_ENABLED ? (['updates'] as const) : []),
   'experience',
   'theme',

@@ -884,8 +884,9 @@ export function PillMenuSheet({
           ? approvalsWaitingLine(document)
           : open === 'autopilot' && shown?.hint
             ? /*
-               * CDXC:ExplainGhostex 2026-12-08 DECISION:
-               * The user picked "Hover text and a one-page tour": the desktop's Autopilot pill says
+               * CDXC:ExplainGhostex 2026-12-09 DECISION:
+               * The user picked "Hover text and a one-page tour", then removed the tour and kept
+               * the hover text: the desktop's Autopilot pill says
                * what Autopilot does on hover. A phone has no hover, so the sheet says it under its
                * title. An older core sends no `hint` and the sheet stays as it was.
                */
