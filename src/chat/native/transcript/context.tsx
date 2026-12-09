@@ -492,6 +492,7 @@ export const DEFAULT_CHAT_LOOK: ChatLook = {
   agentWork: 'default',
   statusInTranscript: false,
   spacing: 'default',
+  agentBubble: false,
 };
 
 /** The document's chat look; a missing look or an unknown value reads as Default (gx-chat-core `transcript/chat_look.rs`). */
@@ -506,6 +507,7 @@ export function chatLookOf(document: ChatDocument | null): ChatLook {
     agentWork: look.agentWork === 'reduced' || look.agentWork === 'quiet' ? look.agentWork : 'default',
     statusInTranscript: look.statusInTranscript === true,
     spacing: look.spacing === 'compact' ? 'compact' : 'default',
+    agentBubble: look.agentBubble === true,
   };
 }
 

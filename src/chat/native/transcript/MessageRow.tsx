@@ -65,6 +65,7 @@ import { BoxedToolCards, InWorkingLine } from './ToolCard';
 import { BoxedCardToolRows, hasVisibleTools, ShellCommandCard, ToolRows } from './ToolRows';
 import { fileNames, QuietEditLine } from './quietWork';
 import { LeftUserMessage, userStyleProse } from './userMessageLook';
+import { AgentReplyBubble, agentBubble } from './agentReplyBubble';
 import { HeldNotesLine } from './HeldNotesLine';
 import { Glyph } from './icons';
 import { strengthenedText } from './textStrength';
@@ -333,6 +334,17 @@ function AgentMessage({ message, proseColor }: { message: ProjectedMessage; pros
       lead = <ThinkingRow id={id} body={body} references={message.markdownReferences} />;
     } else {
       // An agent's own words are the heading its tool calls hang from (React's AgentToolsDisclosure).
+      const words = (
+        <Markdown
+          text={body}
+          references={message.markdownReferences}
+          color={strengthened(proseColor)}
+          codeColor={strengthened(theme.primary)}
+          selectable={openMenu === undefined || MESSAGE_TEXT_SELECTABLE}
+        />
+      );
+      // Agent replies in a bubble: a turn's final reply wears one (`agentReplyBubble.tsx`).
+      const inBubble = agentBubble(flags.chatLook) && message.role === 'assistant' && flags.finalIds.has(id);
       const headingContent = (
         <>
           {hasTools ? (
@@ -341,13 +353,7 @@ function AgentMessage({ message, proseColor }: { message: ProjectedMessage; pros
             <LaneMarker color={theme.primary} />
           )}
           <View style={styles.headingBody}>
-            <Markdown
-              text={body}
-              references={message.markdownReferences}
-              color={strengthened(proseColor)}
-              codeColor={strengthened(theme.primary)}
-              selectable={openMenu === undefined || MESSAGE_TEXT_SELECTABLE}
-            />
+            {inBubble ? <AgentReplyBubble theme={theme}>{words}</AgentReplyBubble> : words}
           </View>
         </>
       );
