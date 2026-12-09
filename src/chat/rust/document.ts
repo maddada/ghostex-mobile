@@ -1670,6 +1670,8 @@ export type ChatLook = {
   statusInTranscript: boolean;
   /** Message spacing; the core leaves it out at Default (`native/transcript/messageSpacing.ts`). */
   spacing?: 'default' | 'compact';
+  /** Agent replies in a bubble; the core leaves it out while off (`native/transcript/agentReplyBubble.tsx`). */
+  agentBubble?: boolean;
 };
 
 /** The working card right above the composer (gx-chat-core `extras/working_card.rs`). It never opens. */
