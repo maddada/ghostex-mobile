@@ -23,7 +23,7 @@ const TONES: Record<string, { icon: GlyphName; dark: string | null; light: strin
   terminal: { icon: 'terminal-2', dark: null, light: null },
 };
 const SHELL = {
-  radius: 14,
+  radius: 10,
   padX: 14,
   padY: 12,
   tileIcon: 15,
@@ -33,7 +33,7 @@ const SHELL = {
   detailSize: 12,
   detailLineHeight: 16,
   buttonHeight: 28,
-  buttonRadius: 8,
+  buttonRadius: 6,
   buttonTextSize: 13,
 };
 
@@ -421,7 +421,7 @@ const useStyles = themedStyles((P) => ({
     justifyContent: 'center',
   },
   commandBox: {
-    borderRadius: 9,
+    borderRadius: 6,
     borderWidth: 1,
     borderColor: P.wellBorder,
     backgroundColor: P.light ? P.input : 'rgba(14,14,14,0.7)',

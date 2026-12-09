@@ -365,7 +365,7 @@ const useStyles = themedStyles((P) => ({
   segmented: {
     flexDirection: 'row',
     height: 24,
-    borderRadius: 12,
+    borderRadius: 10,
     borderWidth: 1,
     borderColor: P.ink(0.14),
     overflow: 'hidden',

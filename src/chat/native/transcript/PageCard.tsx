@@ -49,7 +49,7 @@ import { chatTextSheet } from './chatText';
 
 /** `packages/gx-chat-core/visual/page-card.json`. */
 const VISUAL = {
-  radius: 14,
+  radius: 10,
   barHeight: 34,
   dotSize: 9,
   dotGap: 6,

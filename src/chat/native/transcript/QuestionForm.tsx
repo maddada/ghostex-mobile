@@ -873,7 +873,7 @@ const styles = chatTextSheet({
   // starting or ending never moves a long note's line breaks (desktop `note_box`).
   input: {
     borderWidth: 1,
-    borderRadius: 9,
+    borderRadius: 6,
     paddingLeft: 10,
     paddingRight: 10 + DICTATED_INTO_GLYPH + 6,
     paddingVertical: 8,
