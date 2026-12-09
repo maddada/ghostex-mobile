@@ -181,7 +181,8 @@ function Entry({ entry, send }: { entry: JsonRecord; send: (command: JsonRecord 
           <Glyph name={str(entry, 'kind') === 'work' ? 'tool' : 'file'} size={13} color={P.cardMuted} />
         )}
         <View style={styles.titleWrap}>
-          <Text style={styles.entryTitle} numberOfLines={2}>
+          {/* One line each, as on the computer, so every row keeps one height; a tap opens the whole message. */}
+          <Text style={styles.entryTitle} numberOfLines={1}>
             {str(entry, 'title')}
           </Text>
           {/* A coming Live page's "Page" tag (core `tag`; a core from before it sends none). */}
@@ -205,7 +206,10 @@ function Entry({ entry, send }: { entry: JsonRecord; send: (command: JsonRecord 
         ) : null}
       </View>
       {str(entry, 'ask').length > 0 ? (
-        <Text style={[dot !== null ? styles.progress : styles.ask, waiting && { color: askColor(P.light) }]}>
+        <Text
+          style={[dot !== null ? styles.progress : styles.ask, waiting && { color: askColor(P.light) }]}
+          numberOfLines={1}
+        >
           {str(entry, 'ask')}
         </Text>
       ) : null}
