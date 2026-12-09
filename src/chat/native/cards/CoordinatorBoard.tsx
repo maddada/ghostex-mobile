@@ -8,6 +8,7 @@
  * (`apps/desktop/src/app/native_chat/coordinator_board.rs`).
  */
 
+import { useWorkItemTopics } from '../../../settingsSync/workItemTopics';
 import { plural } from '../../../plural';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as Clipboard from 'expo-clipboard';
@@ -746,6 +747,8 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
   const owner = useQuestionReplyOwner();
   // The Topic being rewritten in place, and its words so far.
   const [topicDraft, setTopicDraft] = useState<string | null>(null);
+  // CDXC:Coordinators 2026-12-09 SEE-ALSO: hidden unless the computer's Work item topics flag is on (the user's words are in apps/desktop/src/app/native_chat/work_topic.rs).
+  const topicsShown = useWorkItemTopics();
   const board = obj(document.coordinatorBoard);
   // The Needs you pages' answered/total counts follow their drafts while the sheet is open.
   usePageCountRefresh(
@@ -813,6 +816,7 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
           aligned there when he clicks on it turns into a "Topic" heading and below it there's text
           area to type the topic in". */}
       {isTrue(board, 'topicEditable') &&
+        topicsShown &&
         (topicDraft === null && topic.length === 0 ? (
           <View style={styles.topicAdd}>
             <ChatButton label="Add a topic" onPress={() => setTopicDraft('')} />
