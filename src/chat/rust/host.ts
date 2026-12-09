@@ -60,6 +60,7 @@ import {
 } from './host-records';
 import { currentSessionDirectory, subscribeSessionDirectory } from './sessionDirectory';
 import { projectOrigin, subscribeProjectOrigin } from './projectOrigin';
+import { machineChatExtensions, subscribeChatExtensions } from './chatExtensions';
 import { readRecord, readRetainedSnapshot, writeRecord, writeRetainedSnapshot } from './storage';
 import { recordOnboardingStep } from '../../analytics/onboarding';
 import { isDemoMachine } from '../../demo/identity';
@@ -288,6 +289,7 @@ export class RustChatHost {
   private unsubscribeSessionDirectory: (() => void) | null = null;
   private unsubscribeComputer: (() => void) | null = null;
   private unsubscribeProjectOrigin: (() => void) | null = null;
+  private unsubscribeChatExtensions: (() => void) | null = null;
   private unsubscribeModelCatalog: (() => void) | null = null;
   private unsubscribeToolCards: (() => void) | null = null;
   private unsubscribeStatusLine: (() => void) | null = null;
@@ -389,6 +391,11 @@ export class RustChatHost {
     this.enqueue({ type: 'projectOriginChanged', origin: projectOrigin(machineId, this.target.projectId) });
     this.unsubscribeProjectOrigin = subscribeProjectOrigin(machineId, this.target.projectId, (origin) =>
       this.enqueue({ type: 'projectOriginChanged', origin }),
+    );
+    // Script extensions' Extensions pill and slots (`chatExtensions.ts`); a computer without them sends none.
+    this.enqueue({ type: 'chatExtensionsChanged', extensions: machineChatExtensions(machineId), origin: '' });
+    this.unsubscribeChatExtensions = subscribeChatExtensions(machineId, (extensions) =>
+      this.enqueue({ type: 'chatExtensionsChanged', extensions, origin: '' }),
     );
     // The other session on a message between agents is named from the inventory's session list.
     this.enqueue({ type: 'sessionDirectoryChanged', sessions: currentSessionDirectory() });
@@ -501,6 +508,8 @@ export class RustChatHost {
     this.unsubscribeComputer = null;
     this.unsubscribeProjectOrigin?.();
     this.unsubscribeProjectOrigin = null;
+    this.unsubscribeChatExtensions?.();
+    this.unsubscribeChatExtensions = null;
     this.unsubscribeModelCatalog?.();
     this.unsubscribeModelCatalog = null;
     this.unsubscribeToolCards?.();

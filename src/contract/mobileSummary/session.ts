@@ -4,6 +4,7 @@
  */
 
 import type { ExtensionPanels } from '../extensionPanels';
+import type { JsonObject } from './json';
 import type { GhostexClaudeCloud } from '../claudeCloud';
 import type {
   GhostexAgentLauncher,
@@ -383,6 +384,11 @@ export type GhostexMobileSummary = {
    * them (older than 11.8, or no sidebar extension on), which draws nothing new.
    */
   extensionPanels?: ExtensionPanels | null;
+  /**
+   * Script extensions' chat actions and slots (`chatExtensions`, gx-protocol `chat_extension.rs`), handed to each chat
+   * of this computer as is (`chat/rust/chatExtensions.ts`); absent or null on a computer without them.
+   */
+  chatExtensions?: JsonObject | null;
   /**
    * Derived: workspaceGroups present OR any raw session carries a sortOrder.
    * When true the payload is pre-sorted like the desktop sidebar and must not
