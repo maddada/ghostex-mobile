@@ -1360,9 +1360,9 @@ function useChatViewRequests(
             else if (request.action === 'selectForkBranch') {
               void openForkBranch(machine, request.params).catch(() =>
                 show(
-                  'The session could not be resumed. Try again from the sessions list.',
+                  'Open it from your chat list.',
                   true,
-                  'Could not open that branch',
+                  "Couldn't open that branch",
                 ),
               );
             } else if (
@@ -1387,7 +1387,7 @@ function useChatViewRequests(
                 (params) => navigation.navigate('Terminal', params),
               ).then((done) => {
                 if (!done)
-                  show('The chat now runs on its cloud box. Open it from the sessions list.', false, 'Cloud box ready');
+                  show('The chat now runs on its cloud box. Open it from your chat list.', false, 'Cloud box ready');
               });
             } else if (request.action === 'openSettingsPage' && pageOf(request.params) === 'agents') {
               // The model picker's "+": this computer's Agent CLIs, where agents are installed.
@@ -1429,9 +1429,9 @@ function useChatViewRequests(
                 const other = otherId !== null ? machineTargetFor(otherId) : null;
                 if (other === null) {
                   show(
-                    'That session runs on a computer this phone is not connected to.',
+                    "It's on a computer this phone isn't connected to.",
                     false,
-                    'Could not open that session',
+                    "Couldn't open that chat",
                   );
                   return;
                 }
@@ -1439,9 +1439,9 @@ function useChatViewRequests(
               }
               void openForkBranch(target, request.params).catch(() =>
                 show(
-                  'The session could not be opened. Try again from the sessions list.',
+                  'Open it from your chat list.',
                   true,
-                  'Could not open that session',
+                  "Couldn't open that chat",
                 ),
               );
             } else if (request.action === 'openCoordinatorThread') {
@@ -1457,9 +1457,9 @@ function useChatViewRequests(
               // closed (`openCoordinatorThread`), so the action carries no lifecycleState and nothing is woken here.
               void openForkBranch(machine, request.params).catch(() =>
                 show(
-                  'The thread could not be opened. Try again from the sessions list.',
+                  'Open it from your chat list.',
                   true,
-                  'Could not open that worker',
+                  "Couldn't open that worker",
                 ),
               );
             } else if (request.action === 'openSideChat') {

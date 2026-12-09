@@ -259,7 +259,7 @@ export function useExtensionPanels(deps: ExtensionPanelsDeps) {
             (entry) => entry.projectId === projectId && entry.sessionId === sessionId,
           );
           if (session === undefined) {
-            deps.notify('Session not found', `This session isn't on ${machineName(target)} anymore.`);
+            deps.notify('Chat not found', `It's no longer on ${machineName(target)}.`);
             return;
           }
           void deps.attach(target, session);

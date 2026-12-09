@@ -469,7 +469,7 @@ export function NativeComposer({
     const next = !draftCoordinatorMode;
     setDraftCoordinatorMode(next);
     if (next) {
-      onHostAction?.('toast', { message: 'Pick a model and effort, then click Send to start this coordinator.' });
+      onHostAction?.('toast', { message: 'Pick a model, then tap Send to start the coordinator.' });
     }
   };
   const projectChipLabel = pendingTarget !== null ? pendingTarget.label : (document?.worktreeTray?.projectName ?? null);
