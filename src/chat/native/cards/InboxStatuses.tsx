@@ -11,6 +11,7 @@
  * packages/gx-chat-core/src/extras/inbox_statuses.rs; the desktop draws the same section
  * (apps/desktop/src/app/native_chat/inbox_statuses.rs).
  */
+import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { CountBadge } from '../../../components/common/CountBadge';
@@ -23,7 +24,7 @@ import { VISUAL as WORKING_VISUAL } from './WorkingStrip';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
 import { DockHeaderMore } from './InboxPings';
 import { SESSION_REPLY_ROW, useReplyDraft, type ReplyDraftScope } from './replyDrafts';
-import { WorkButton, openWorkReply } from './workItemParts';
+import { WorkButton, WorkDescription, openWorkReply } from './workItemParts';
 import { useQuestionReplyOwner } from '../transcript/QuestionReply';
 
 /** The dock's Statuses section, or null when no status is unread. */
@@ -267,6 +268,99 @@ export function SuggestionFoot({
   );
 }
 
+/**
+ * Quiet neutral availability badge on a Done status card (Q1088 `plain-pill`), matching desktop
+ * `dock_ask_modal.rs::status_availability_badge`.
+ */
+export function StatusAvailabilityPill({ text }: { text: string }) {
+  const styles = useStyles();
+  if (text.trim().length === 0) return null;
+  return (
+    <View style={styles.availabilityWrap}>
+      <View style={styles.availabilityPill}>
+        <View style={styles.availabilityDot} />
+        <Text style={styles.availabilityText}>{text}</Text>
+      </View>
+    </View>
+  );
+}
+
+/**
+ * Collapsed Details fold holding PR links, commit hashes, work IDs, and internal `--note`
+ * bookkeeping on a Done status card (Q1089 `action-plus-details`), matching desktop
+ * `dock_ask_modal.rs::status_details_fold`.
+ */
+export function StatusDetailsFold({
+  rowKey,
+  details,
+  title,
+  dispatch,
+}: {
+  rowKey: string;
+  details: string;
+  title: string;
+  dispatch: (action: never) => void;
+}) {
+  const P = useTranscriptTheme();
+  const styles = useStyles();
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    setOpen(false);
+  }, [rowKey]);
+  if (details.trim().length === 0) return null;
+  return (
+    <View style={styles.detailsWrap}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        hitSlop={8}
+        onPress={() => {
+          animateNextFold();
+          setOpen((was) => !was);
+        }}
+        style={({ pressed }) => [styles.detailsToggle, pressed && { backgroundColor: P.ink(0.05) }]}
+      >
+        <FoldChevron open={open} size={11} color={P.muted} />
+        <Text style={styles.detailsLabel}>Details</Text>
+      </Pressable>
+      {open ? (
+        <View style={styles.detailsBox}>
+          <WorkDescription text={details} color={P.muted} title={title} dispatch={dispatch} />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/**
+ * Quiet primary footer action link on a Done status card (for example `Open PR #1532`, Q1089),
+ * matching desktop `dock_ask_modal.rs::status_action_button`.
+ */
+export function StatusActionButton({
+  action,
+  dispatch,
+}: {
+  action: JsonRecord | null;
+  dispatch: (action: never) => void;
+}) {
+  const P = useTranscriptTheme();
+  const styles = useStyles();
+  if (action === null) return null;
+  const label = str(action, 'label');
+  const command = obj(action.command);
+  if (label.length === 0 || command === null) return null;
+  return (
+    <Pressable
+      accessibilityRole="link"
+      hitSlop={8}
+      onPress={() => dispatch(command as never)}
+      style={({ pressed }) => [styles.actionBtn, pressed && { backgroundColor: P.ink(0.06) }]}
+    >
+      <Text style={styles.actionText}>{label}</Text>
+    </Pressable>
+  );
+}
+
 const useStyles = themedStyles((P) => ({
   head: {
     flexDirection: 'row',
@@ -313,4 +407,47 @@ const useStyles = themedStyles((P) => ({
   },
   suggestionRight: { flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 'auto' },
   notNow: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted, paddingHorizontal: 4 },
+  availabilityWrap: { flexDirection: 'row', marginTop: 8 },
+  availabilityPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    backgroundColor: P.ink(0.06),
+  },
+  availabilityDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: P.muted },
+  availabilityText: { fontSize: 12, lineHeight: 16, color: P.muted },
+  detailsWrap: { marginTop: 8, gap: 6 },
+  detailsToggle: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 4,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  detailsLabel: { fontSize: 12.5, lineHeight: 17, color: P.muted },
+  detailsBox: {
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 8,
+    backgroundColor: P.ink(0.04),
+    borderWidth: 1,
+    borderColor: P.ink(0.08),
+  },
+  actionBtn: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 6,
+    paddingVertical: 5,
+    borderRadius: 7,
+  },
+  actionText: {
+    fontSize: PROSE_SIZE,
+    lineHeight: PROSE_LINE,
+    fontWeight: '500',
+    color: P.light ? '#1c61b4' : '#73acec',
+  },
 }));

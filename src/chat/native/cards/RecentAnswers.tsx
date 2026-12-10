@@ -12,6 +12,7 @@ import type { RustChat } from '../../rust/useRustChat';
 import { Sheet } from '../composer/Sheet';
 import { MONO_FONT, CODE_SIZE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { Glyph, type GlyphName } from './icons';
+import { StatusActionButton, StatusAvailabilityPill, StatusDetailsFold } from './InboxStatuses';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
 import { STATUS_COLOR, WorkDescription, WorkMenuList, workMenuRows } from './workItemParts';
 
@@ -274,6 +275,9 @@ function RecentAnswer({ row, chat, show }: { row: JsonRecord; chat: RustChat; sh
         : ['', ''];
   const asked = str(readOnly, 'asked');
   const body = str(row, 'body');
+  const availability = str(row, 'availability');
+  const detailsBody = str(row, 'detailsBody');
+  const statusAction = obj(row.statusAction);
   const command = str(readOnly, 'command');
   const showInChat = obj(row.showInChat);
   return (
@@ -286,6 +290,13 @@ function RecentAnswer({ row, chat, show }: { row: JsonRecord; chat: RustChat; sh
       {body.length > 0 ? (
         <WorkDescription text={body} color={P.cardMuted} title={str(row, 'title')} dispatch={chat.dispatch as never} />
       ) : null}
+      <StatusAvailabilityPill text={availability} />
+      <StatusDetailsFold
+        rowKey={str(row, 'key')}
+        details={detailsBody}
+        title={str(row, 'title')}
+        dispatch={chat.dispatch as never}
+      />
       {command.length > 0 ? (
         <Text style={styles.command} selectable>
           {command}
@@ -313,6 +324,7 @@ function RecentAnswer({ row, chat, show }: { row: JsonRecord; chat: RustChat; sh
           </Text>
         </View>
       ) : null}
+      {statusAction !== null ? <StatusActionButton action={statusAction} dispatch={chat.dispatch as never} /> : null}
       {showInChat !== null ? (
         <Pressable
           accessibilityRole="button"
