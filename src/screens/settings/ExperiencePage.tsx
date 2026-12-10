@@ -1,3 +1,5 @@
+import { useState } from 'react';
+
 import {
   areaPatch,
   EXPERIENCE_AREAS,
@@ -19,7 +21,7 @@ import {
   type RowCardSpec,
 } from './SettingsControls';
 import { LANGUAGES, loadLanguageFile, t } from '../../i18n';
-import { useLanguageFileStatus, type LanguageFileStatus } from '../../i18n/languageFile';
+import { DOWNLOAD_FAILURE_SENTENCES, useLanguageFileStatus, type LanguageFileStatus } from '../../i18n/languageFile';
 
 /** Each language in its own name, never translated. */
 const LANGUAGE_OPTIONS = LANGUAGES.map(({ code, name }) => ({ value: code, label: name }));
@@ -43,6 +45,7 @@ export default function ExperiencePage() {
   const patchSettings = useSettingsStore((state) => state.patchSettings);
   const setSetting = useSettingsStore((state) => state.setSetting);
   const languageFile = useLanguageFileStatus();
+  const [languageDetails, setLanguageDetails] = useState(false);
   const overall = overallPreset(settings);
   const described = EXPERIENCE_PRESETS.find((preset) => preset.value === overall)?.description;
 
@@ -60,7 +63,9 @@ export default function ExperiencePage() {
           value={settings.language}
           options={LANGUAGE_OPTIONS}
           onChange={(next) => setSetting('language', next)}
-          card={languageFileCard(languageFile, settings.language)}
+          card={languageFileCard(languageFile, settings.language, languageDetails, () =>
+            setLanguageDetails((open) => !open),
+          )}
         />
         <LanguageFileStatusLine status={languageFile} language={settings.language} />
       </SettingsSection>
@@ -172,16 +177,27 @@ function LanguageFileStatusLine({ status, language }: { status: LanguageFileStat
   );
 }
 
-/** The Language row's error card after the picked language's file failed to download, with Try again. */
-function languageFileCard(status: LanguageFileStatus, language: string): RowCardSpec | null {
+/**
+ * The Language row's error card after the picked language's file failed to download: what happened and why, Try again,
+ * and the raw error behind Details (CDXC:Languages 2026-12-10 in src/i18n/languageFile.ts), as on the computer.
+ */
+function languageFileCard(
+  status: LanguageFileStatus,
+  language: string,
+  detailsOpen: boolean,
+  toggleDetails: () => void,
+): RowCardSpec | null {
   if (status.phase !== 'failed' || status.code !== language) return null;
+  const plain = `${t("Couldn't download {language}, so Ghostex stays in English.").replace(
+    '{language}',
+    languageName(status.code),
+  )} ${t(DOWNLOAD_FAILURE_SENTENCES[status.reason])}`;
+  const raw = status.error.trim();
   return {
     tone: 'error',
-    title: t("Couldn't download {language}, so Ghostex stays in English.").replace(
-      '{language}',
-      languageName(status.code),
-    ),
-    detail: status.error,
+    title: t('Language download failed'),
+    detail: detailsOpen && raw !== '' ? `${plain}\n\n${raw}` : plain,
     action: { label: 'Try again', onPress: loadLanguageFile },
+    secondaryAction: raw === '' ? null : { label: detailsOpen ? 'Hide details' : 'Details', onPress: toggleDetails },
   };
 }
