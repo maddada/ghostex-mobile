@@ -47,6 +47,8 @@ export type GbotsListProps = {
   style?: StyleProp<ViewStyle>;
   contentContainerStyle?: StyleProp<ViewStyle>;
   footer?: ReactElement;
+  /** Above the list: the main computer's card (GbotsMainCard.tsx). */
+  header?: ReactElement | null;
 };
 
 export default function GbotsList(props: GbotsListProps): ReactElement {
@@ -74,6 +76,7 @@ export default function GbotsList(props: GbotsListProps): ReactElement {
       refreshControl={props.refreshControl}
       keyboardShouldPersistTaps="handled"
     >
+      {props.header ?? null}
       {space === null ? (
         <View style={styles.empty}>
           <GbotGhost color={inkWash(ink, 0.35)} size={44} features={false} />

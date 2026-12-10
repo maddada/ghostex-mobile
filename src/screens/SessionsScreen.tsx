@@ -128,6 +128,7 @@ import { useGbots } from './sessions-screen/use-gbots';
 import { recentProjectsWithoutGbots } from '../contract/gbotsFilter';
 import { gbotsOnIn, gbotsSpace, openedByChief, type GbotChatItem } from '../contract/gbots';
 import GbotsList from '../components/sessions/GbotsList';
+import { GbotsMainCard, GbotsMainPill, useGbotsMain } from '../components/sessions/GbotsMainCard';
 import SessionRow from '../components/sessions/SessionRow';
 import { DemoCopy } from '../demo/copy';
 import { isDemoMachine } from '../demo/identity';
@@ -1294,6 +1295,10 @@ export default function SessionsScreen({ navigation }: Props) {
 
   /** The GBots list's actions: opening a bot, its menus, the confirms, GBot Settings and New GBot (use-gbots.tsx). */
   const showVoice = useCallback(() => navigation.navigate('Voice'), [navigation]);
+  /** The GBots list's main computer: its pill beside the title and its card above the list (GbotsMainCard.tsx). */
+  const gbotsMain = useGbotsMain(machine, gbotsShown, (title, message) =>
+    setTransientStatus(message, { title, error: true }),
+  );
   const gbots = useGbots({
     machineById,
     attachCreated,
@@ -1702,6 +1707,13 @@ export default function SessionsScreen({ navigation }: Props) {
             {gbotsShown ? 'GBots' : 'Ghostex'}
           </Text>
         </Pressable>
+        {gbotsShown && !inRail ? (
+          <GbotsMainPill
+            status={gbotsMain.status}
+            run={gbotsMain.run}
+            onShowMain={(machineId) => selectMachine(machineId)}
+          />
+        ) : null}
         {wallOffered && !inRail && !gbotsShown ? (
           <WallSwitch view={sessionListView} appearance={sidebarAppearance} onChange={chooseListView} />
         ) : null}
@@ -1975,6 +1987,7 @@ export default function SessionsScreen({ navigation }: Props) {
             style={[styles.list, listEdges.scroll]}
             contentContainerStyle={[styles.listContent, listEdges.content, listBottom]}
             footer={listFooter}
+            header={<GbotsMainCard status={gbotsMain.status} run={gbotsMain.run} />}
           />
         ) : (
           <SessionList

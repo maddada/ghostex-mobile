@@ -6,11 +6,13 @@
  * CDXC:SettingsSync 2026-12-05 DECISION:
  * User (Q486 to Q492 and the note "when we set a primary it's set for all machines and the phone also"): the phone
  * shows which computer is the primary in Settings › Sync and "From <primary>" on the settings that follow it, and it
- * takes the primary's settings through the sync it already does. Only a computer can be the primary.
+ * takes the primary's settings through the sync it already does. Only a computer can be the primary. Since
+ * 2026-12-10 the primary is called the main computer, and the phone picks it too (`pickMainComputer`).
  * SEE-ALSO: packages/gx-core/src/settings_sync/primary.rs, server/src/settings_sync/primary.rs.
  */
 
 import { useSettingsStore } from '../settings/store';
+import { editSyncedEntry } from './settingsSync';
 import { useSyncedEntriesStore } from './syncedEntries';
 
 export const PRIMARY_KEY = 'group/primary';
@@ -74,6 +76,37 @@ export function categoryFollowsPrimary(
 /** The primary computer has Appearance off: this phone takes no Appearance from sync, whatever entries it holds. */
 export function appearanceOffByPrimary(values: Record<string, unknown>, hlcs: Record<string, string>): boolean {
   return primarySwitch(values, hlcs, 'appearance') === false;
+}
+
+/** The computers of the group by the synced entries (not phones, not removed), for the main computer picker. */
+export function groupComputersOf(values: Record<string, unknown>): PrimaryComputer[] {
+  return Object.keys(values)
+    .filter((key) => key.startsWith('group/member/'))
+    .map((key) => key.slice('group/member/'.length))
+    .filter((serverId) => !serverId.startsWith('phone-') && values[`group/removed/${serverId}`] === undefined)
+    .map((serverId) => {
+      const member = record(values[`group/member/${serverId}`]);
+      return { serverId, name: typeof member?.name === 'string' && member.name ? member.name : serverId };
+    })
+    .sort((left, right) => left.name.localeCompare(right.name));
+}
+
+/**
+ * Picks the main computer from the phone: the same synced `group/primary` entry a computer's Settings › Sync writes
+ * (gx-core primary.rs `primary_value`), so the next exchange hands it to every computer.
+ *
+ * CDXC:GBots 2026-12-10 DECISION: user picked "Phone picks too" for where the main computer is picked (it was
+ * picked on a computer only, CDXC:SettingsSync 2026-12-05 above). SEE-ALSO: server/src/gbots/main_computer/mod.rs.
+ */
+export function pickMainComputer(computer: PrimaryComputer): Promise<void> {
+  return editSyncedEntry(PRIMARY_KEY, { serverId: computer.serverId, name: computer.name });
+}
+
+/** The computers this phone can pick as the main computer, while it carries settings. */
+export function useGroupComputers(): PrimaryComputer[] {
+  const values = useSyncedEntriesStore((state) => state.values);
+  const carrying = useSettingsStore((state) => state.settings.settingsSyncThroughPhone);
+  return carrying ? groupComputersOf(values) : [];
 }
 
 /** The primary computer, while this phone carries settings and one is set. */
