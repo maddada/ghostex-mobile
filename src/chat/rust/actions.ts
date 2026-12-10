@@ -72,6 +72,8 @@ export type ActionFields = {
   saveAsBoost: { text: string };
   /** A coordinator's Low effort warning: its X folds it to an "i" icon (`collapsed: true`), a tap on the icon opens it again (gx-chat-core `extras/coordinator_quality.rs`). Phone: `cards/ChatPills.tsx` `QualityPill`. */
   setCoordinatorQualityCollapsed: { collapsed: boolean };
+  /** A GBot chat's desk strip opens the desk (`open: true`) or folds it (gx-chat-core `extras/gbot_desk.rs`). Phone: `cards/GbotDesk.tsx`. */
+  setGbotDeskOpen: { open: boolean };
   /** The owner's Send, Edit or Decline on a guest's message (gx-chat-core `extras/collab.rs`). Desktop: `collab.rs`. */
   resolveCollabMessage: { heldId: string; action: 'send' | 'edit' | 'decline' };
   /** A coordinator tip's example put in the chat box at the caret; nothing is sent. */

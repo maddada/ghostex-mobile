@@ -1026,6 +1026,8 @@ export type ChatDocument = {
   newSessionWelcome: NewSessionWelcome | null;
   /** Ask Ghostex AI's welcome card in place of the welcome's headline and tips; absent from older cores and every other chat. Desktop: `chief_welcome.rs`. */
   chiefWelcome?: ChiefWelcome | null;
+  /** A GBot chat's desk above the transcript; absent from older cores and every other chat. Desktop: `gbot_desk.rs`. */
+  gbotDesk?: GbotDesk | null;
   /** `blank`, `indicator` or `retry` while loading; null otherwise. Desktop: `transcript_reveal.rs`. */
   loadingStage: string | null;
   /** What the loading hold says once a read runs long, above its Try now button; null while it
@@ -1795,6 +1797,34 @@ export type ChatAnnouncement = {
   /** `polite` for normal status changes, `assertive` for urgent prompts and failures. */
   politeness: 'polite' | 'assertive';
 };
+
+/** One row of a GBot desk section (gx-chat-core `extras/gbot_desk.rs`). */
+export interface GbotDeskRow {
+  title: string;
+  detail: string;
+  when: string;
+  /** `good`, `bad`, `muted` or '': the row's dot. */
+  tone: string;
+  /** A file row's path, which a tap opens; '' otherwise. */
+  path: string;
+}
+
+/** A GBot's desk (gx-chat-core `extras/gbot_desk.rs`). */
+export interface GbotDesk {
+  botId: string;
+  name: string;
+  colorHex: string;
+  face: string;
+  /** `working`, `waiting`, `idle` or `paused`. */
+  status: string;
+  statusLine: string;
+  nextLine: string;
+  counts: string[];
+  open: boolean;
+  role: string;
+  sections: { id: string; title: string; rows: GbotDeskRow[]; empty: string; more: string }[];
+  folder: string;
+}
 
 /** Ask Ghostex AI's welcome card (gx-chat-core `extras/chief_welcome.rs`). */
 export interface ChiefWelcome {
