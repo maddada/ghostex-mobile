@@ -1,23 +1,26 @@
 /**
  * The Inbox's Pings header (gx-chat-core `extras::inbox_pings`, the dock's `pings`): "Pings" over
  * the asks at the top of the open Inbox, drawn as the Statuses header is. A tap folds or unfolds
- * the pings (the core keeps the fold); while they show it carries Snooze all, which opens the dock's
- * snooze lengths in a sheet (`onSnoozeAll`), and Mark all read. The phone only lays out what the
+ * the pings (the core keeps the fold); while they show it carries a ⋯ left of the chevron whose sheet
+ * has Snooze all (the dock's snooze lengths) and Mark all read. The phone only lays out what the
  * core gives; an older core sends no `pings` and the rows sit under the Inbox bar as before.
  *
  * CDXC:Coordinators 2026-12-07 SEE-ALSO: the user's decision lives in the main repo's
  * packages/gx-chat-core/src/extras/inbox_pings.rs; the desktop draws the same header
  * (apps/desktop/src/app/native_chat/inbox_pings.rs).
  */
+import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import type { ChatDocument } from '../../rust/document';
 import { FoldChevron } from '../transcript/foldChevron';
 import { animateNextFold } from '../transcript/foldMotion';
 import { PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
+import { Sheet } from '../composer/Sheet';
 import { Glyph } from './icons';
 import { ASKS_GROUP_NAME } from './inboxLabels';
-import { isTrue, obj, str, type JsonRecord } from './json';
+import { arr, isTrue, obj, str, type JsonRecord } from './json';
+import { WorkMenuButton, WorkMenuList, type WorkMenuRow } from './workItemParts';
 
 /** The dock's Pings header, or null from an older core or with no ping. */
 export function dockPings(document: ChatDocument | null): JsonRecord | null {
@@ -29,17 +32,15 @@ export function pingsOpen(value: JsonRecord | null): boolean {
   return value === null || !isTrue(value, 'folded');
 }
 
-/** The header: the pings' dot, "Pings", Snooze all and Mark all read while open, the chevron. */
+/** The header: the pings' dot, "Pings", a ⋯ (Snooze all, Mark all read) while open, the chevron. */
 export function PingsHeader({
   value,
   dispatch,
-  onSnoozeAll,
   openOverride,
   onToggle,
 }: {
   value: JsonRecord;
   dispatch: (action: never) => void;
-  onSnoozeAll: (snoozeAll: JsonRecord) => void;
   openOverride?: boolean;
   onToggle?: () => void;
 }) {
@@ -73,40 +74,68 @@ export function PingsHeader({
           {label}
         </Text>
       </View>
-      {open && snoozeAll !== null ? (
-        <Pressable
-          accessibilityRole="button"
-          hitSlop={8}
-          onPress={(event) => {
-            event.stopPropagation?.();
-            onSnoozeAll(snoozeAll);
-          }}
-        >
-          {({ pressed }) => (
-            <Text style={[styles.action, pressed && { color: P.foreground }]}>
-              {str(snoozeAll, 'label') || 'Snooze all'}
-            </Text>
-          )}
-        </Pressable>
-      ) : null}
-      {open && markAllCommand !== null ? (
-        <Pressable
-          accessibilityRole="button"
-          hitSlop={8}
-          onPress={(event) => {
-            event.stopPropagation?.();
-            dispatch(markAllCommand as never);
-          }}
-        >
-          {({ pressed }) => (
-            <Text style={[styles.action, pressed && { color: P.foreground }]}>
-              {str(markAll, 'label') || 'Mark all read'}
-            </Text>
-          )}
-        </Pressable>
+      {open ? (
+        <DockHeaderMore
+          label="More ping actions"
+          title={label}
+          dispatch={dispatch}
+          rows={[
+            ...(snoozeAll !== null
+              ? [
+                  {
+                    label: str(snoozeAll, 'label') || 'Snooze all',
+                    icon: 'moon' as const,
+                    snooze: arr(snoozeAll.choices)
+                      .map(obj)
+                      .filter((choice): choice is JsonRecord => choice !== null),
+                  },
+                ]
+              : []),
+            ...(markAllCommand !== null
+              ? [{ label: str(markAll, 'label') || 'Mark all read', icon: 'check' as const, command: markAllCommand }]
+              : []),
+          ]}
+        />
       ) : null}
       <FoldChevron open={open} half size={12} color={P.cardMuted} />
     </Pressable>
+  );
+}
+
+/**
+ * A dock header's ⋯ (the Pings and Statuses headers), left of the chevron: a sheet with `rows`.
+ * Nothing shows with no row.
+ *
+ * CDXC:Coordinators 2026-12-10 DECISION: User: "please move snooze all and mark all read on the
+ * headers of pings and statuses to be under 3 dots that appear to the left of the chevron". The
+ * desktop matches (main repo apps/desktop/src/app/native_chat/inbox_pings.rs `dock_header_more_button`).
+ */
+export function DockHeaderMore({
+  label,
+  title,
+  rows,
+  dispatch,
+}: {
+  label: string;
+  title: string;
+  rows: WorkMenuRow[];
+  dispatch: (action: never) => void;
+}) {
+  const [menu, setMenu] = useState(false);
+  if (rows.length === 0) return null;
+  return (
+    <>
+      <WorkMenuButton label={label} active={menu} onPress={() => setMenu(true)} />
+      <Sheet visible={menu} onClose={() => setMenu(false)} title={title}>
+        <WorkMenuList
+          rows={rows}
+          onPick={(command) => {
+            setMenu(false);
+            dispatch(command as never);
+          }}
+        />
+      </Sheet>
+    </>
   );
 }
 
@@ -121,5 +150,4 @@ const useStyles = themedStyles((P) => ({
   },
   headMain: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
   headLabel: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted },
-  action: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted },
 }));

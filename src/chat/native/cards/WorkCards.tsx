@@ -428,7 +428,6 @@ export function WorkDock({
   const [recentView, setRecentView] = useState<RecentView>(null);
   const [swipeSnoozeRow, setSwipeSnoozeRow] = useState<JsonRecord | null>(null);
   // The Pings header's Snooze all, while its sheet of lengths is open (InboxPings.tsx).
-  const [snoozeAllValue, setSnoozeAllValue] = useState<JsonRecord | null>(null);
   // Optimistic Inbox header & section fold overrides so taps respond on the next frame without
   // waiting for `gx-chat-core` (desktop mirror: `CoordinatorBoardView::dock_hidden_override` &
   // `dock_section_overrides`).
@@ -436,7 +435,9 @@ export function WorkDock({
     toggle: OptimisticToggle;
     rowKeys: string[];
   } | null>(null);
-  const [sectionOverrides, setSectionOverrides] = useState<Partial<Record<'pings' | 'statuses' | 'beingBuilt', OptimisticToggle>>>({});
+  const [sectionOverrides, setSectionOverrides] = useState<
+    Partial<Record<'pings' | 'statuses' | 'beingBuilt', OptimisticToggle>>
+  >({});
   const env = useMemo<TranscriptEnv>(
     () => ({
       dispatch,
@@ -518,9 +519,7 @@ export function WorkDock({
       const next = reconcileOptimisticToggle(prev.toggle, coreHidden);
       if (next === undefined) return null;
       if (next.target) {
-        const autoOpen = rows.some(
-          (row) => str(row, 'kind') === 'approval' || !prev.rowKeys.includes(str(row, 'key')),
-        );
+        const autoOpen = rows.some((row) => str(row, 'kind') === 'approval' || !prev.rowKeys.includes(str(row, 'key')));
         if (autoOpen) return null;
       }
       return next === prev.toggle ? prev : { ...prev, toggle: next };
@@ -712,9 +711,6 @@ export function WorkDock({
       : arr(swipeSnoozeRow.snooze)
           .map(obj)
           .filter((choice): choice is JsonRecord => choice !== null);
-  const snoozeAllChoices = arr(snoozeAllValue?.choices)
-    .map(obj)
-    .filter((choice): choice is JsonRecord => choice !== null);
   return (
     <TranscriptFlagsProvider value={flags}>
       <TranscriptEnvProvider value={env}>
@@ -775,7 +771,6 @@ export function WorkDock({
                       <PingsHeader
                         value={pings}
                         dispatch={dispatch}
-                        onSnoozeAll={setSnoozeAllValue}
                         openOverride={showPings}
                         onToggle={() =>
                           toggleSection('pings', corePingsOpen, (nextOpen) => ({
@@ -1019,30 +1014,6 @@ export function WorkDock({
                 onPress={() => {
                   const cmd = obj(choice.command);
                   setSwipeSnoozeRow(null);
-                  if (cmd !== null) dispatch(cmd as never);
-                }}
-                style={({ pressed }) => [styles.snoozeSheetRow, pressed && { backgroundColor: P.ink(0.06) }]}
-              >
-                <Glyph name="moon" size={15} color={P.cardMuted} />
-                <Text style={styles.snoozeSheetLabel}>{str(choice, 'label')}</Text>
-              </Pressable>
-            ))}
-          </View>
-        </Sheet>
-        {/* The Pings header's Snooze all: the same lengths, for every ping that has a Snooze. */}
-        <Sheet
-          visible={snoozeAllValue !== null && snoozeAllChoices.length > 0}
-          onClose={() => setSnoozeAllValue(null)}
-          title={str(snoozeAllValue, 'heading') || 'Snooze all'}
-        >
-          <View style={styles.snoozeSheetList}>
-            {snoozeAllChoices.map((choice, index) => (
-              <Pressable
-                key={`snooze-all:${index}`}
-                accessibilityRole="button"
-                onPress={() => {
-                  const cmd = obj(choice.command);
-                  setSnoozeAllValue(null);
                   if (cmd !== null) dispatch(cmd as never);
                 }}
                 style={({ pressed }) => [styles.snoozeSheetRow, pressed && { backgroundColor: P.ink(0.06) }]}

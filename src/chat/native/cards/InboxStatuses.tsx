@@ -21,6 +21,7 @@ import { PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../tra
 import { Glyph } from './icons';
 import { VISUAL as WORKING_VISUAL } from './WorkingStrip';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
+import { DockHeaderMore } from './InboxPings';
 import { SESSION_REPLY_ROW, useReplyDraft, type ReplyDraftScope } from './replyDrafts';
 import { WorkButton, openWorkReply } from './workItemParts';
 import { useQuestionReplyOwner } from '../transcript/QuestionReply';
@@ -52,7 +53,7 @@ export function StatusCount({ count, named }: { count: number; named: boolean })
 }
 
 /**
- * The section: its header (page mark, "Statuses", count, Mark all read while open, chevron), then
+ * The section: its header (page mark, "Statuses", count, a ⋯ with Mark all read while open, chevron), then
  * while open its rows and "N more". `onShow` opens a to-do style status in the dock's sheet.
  */
 export function StatusesSection({
@@ -109,20 +110,12 @@ export function StatusesSection({
         <CountBadge count={count} light={P.light} />
       </View>
       {open && markAllCommand !== null ? (
-        <Pressable
-          accessibilityRole="button"
-          hitSlop={8}
-          onPress={(event) => {
-            event.stopPropagation?.();
-            dispatch(markAllCommand as never);
-          }}
-        >
-          {({ pressed }) => (
-            <Text style={[styles.markAll, pressed && { color: P.foreground }]}>
-              {str(markAll, 'label') || 'Mark all read'}
-            </Text>
-          )}
-        </Pressable>
+        <DockHeaderMore
+          label="More status actions"
+          title={str(value, 'label') || 'Statuses'}
+          dispatch={dispatch}
+          rows={[{ label: str(markAll, 'label') || 'Mark all read', icon: 'check', command: markAllCommand }]}
+        />
       ) : null}
       <FoldChevron open={open} half size={12} color={P.cardMuted} />
     </Pressable>
@@ -285,7 +278,6 @@ const useStyles = themedStyles((P) => ({
   },
   headMain: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
   headLabel: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted },
-  markAll: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted },
   rowLine: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   row: {
     flex: 1,
