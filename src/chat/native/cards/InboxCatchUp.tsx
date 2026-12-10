@@ -16,7 +16,7 @@
  * (apps/desktop/src/app/native_chat/inbox_catch_up.rs).
  */
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, PanResponder, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { Animated, PanResponder, Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 
 import type { ChatDocument } from '../../rust/document';
 import { Sheet } from '../composer/Sheet';
@@ -24,6 +24,8 @@ import { PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../tra
 import { Glyph, type GlyphName } from './icons';
 import { VISUAL as WORKING_VISUAL } from './WorkingStrip';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
+import { openWorkReply } from './workItemParts';
+import { useQuestionReplyOwner } from '../transcript/QuestionReply';
 
 type Dispatch = (action: never) => void;
 
@@ -99,20 +101,44 @@ export function CatchUpSheet({ value, dispatch }: { value: JsonRecord | null; di
   const phase = str(value, 'phase');
   const visible = value !== null && phase.length > 0;
   const close = obj(value?.close);
+  const owner = useQuestionReplyOwner();
+  // An ask's Reply (desktop inbox_catch_up.rs `catch_up_reply_button`, #1553): the Reply sheet cannot
+  // open over this one, so Catch up closes first and the Reply opens once it has gone (iOS reports
+  // that with `onDismissed`; Android's sheets are dialogs that open over a closing one at once).
+  const replyAfter = useRef<(() => void) | null>(null);
+  const reply = (target: JsonRecord) => {
+    const open = () => openWorkReply(target, owner, null);
+    if (close !== null) dispatch(close as never);
+    if (Platform.OS === 'ios') replyAfter.current = open;
+    else open();
+  };
   return (
     <Sheet
       visible={visible}
       onClose={() => close !== null && dispatch(close as never)}
+      onDismissed={() => {
+        const open = replyAfter.current;
+        replyAfter.current = null;
+        open?.();
+      }}
       title={str(value, 'title') || 'Catch up'}
       subtitle={str(value, 'counts')}
       maxHeight="100%"
     >
-      {value !== null ? <CatchUpBody value={value} dispatch={dispatch} /> : null}
+      {value !== null ? <CatchUpBody value={value} dispatch={dispatch} onReply={reply} /> : null}
     </Sheet>
   );
 }
 
-function CatchUpBody({ value, dispatch }: { value: JsonRecord; dispatch: Dispatch }) {
+function CatchUpBody({
+  value,
+  dispatch,
+  onReply,
+}: {
+  value: JsonRecord;
+  dispatch: Dispatch;
+  onReply: (reply: JsonRecord) => void;
+}) {
   const styles = useStyles();
   const { height } = useWindowDimensions();
   const phase = str(value, 'phase');
@@ -129,7 +155,7 @@ function CatchUpBody({ value, dispatch }: { value: JsonRecord; dispatch: Dispatc
         </ScrollView>
         {undo !== null && phase !== 'end' ? <Undo undo={undo} dispatch={dispatch} /> : null}
       </View>
-      <Bar value={value} dispatch={dispatch} />
+      <Bar value={value} dispatch={dispatch} onReply={onReply} />
     </View>
   );
 }
@@ -137,7 +163,15 @@ function CatchUpBody({ value, dispatch }: { value: JsonRecord; dispatch: Dispatc
 /** The bar at the bottom, in the same place on every card: Later, Snooze and Not needed (an ask's)
  * on the left, the card's next step on the right (Read, an ask's answers, Go to the asks, Back to
  * the chat). Snooze shows its lengths in the bar itself. */
-function Bar({ value, dispatch }: { value: JsonRecord; dispatch: Dispatch }) {
+function Bar({
+  value,
+  dispatch,
+  onReply,
+}: {
+  value: JsonRecord;
+  dispatch: Dispatch;
+  onReply: (reply: JsonRecord) => void;
+}) {
   const styles = useStyles();
   const phase = str(value, 'phase');
   const ask = obj(value.ask);
@@ -210,6 +244,29 @@ function Bar({ value, dispatch }: { value: JsonRecord; dispatch: Dispatch }) {
       ) : (
         <FilledButton label="Open page" onPress={() => run(obj(ask.open))} />
       );
+    // Reply beside Done and the other answers, as the Inbox row's reply arrow; once replied it shows
+    // the words sent and takes no second reply (desktop `reply_answer`).
+    const row = obj(ask.row);
+    const replyTarget = obj(row?.reply);
+    if (replyTarget !== null) {
+      const replied = str(row, 'replied');
+      const label =
+        replied.length === 0
+          ? 'Reply'
+          : `Replied: ${replied.length > 32 ? `${replied.slice(0, 31).trimEnd()}…` : replied}`;
+      right = (
+        <>
+          {right}
+          <FilledButton
+            icon={replied.length === 0 ? 'arrow-back-up' : 'check'}
+            label={label}
+            onPress={() => {
+              if (replied.length === 0) onReply(replyTarget);
+            }}
+          />
+        </>
+      );
+    }
   } else if (phase === 'pause') {
     const pause = obj(value.pause);
     left = <TextButton label={str(obj(pause?.stop), 'label')} onPress={() => run(obj(obj(pause?.stop)?.command))} />;
