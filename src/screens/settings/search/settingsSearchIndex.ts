@@ -1047,10 +1047,10 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   {
     page: 'sync',
     section: '',
-    group: 'Primary computer',
-    title: 'Use settings from',
-    description: 'The computer whose settings this phone and your other computers use. Picked on a computer.',
-    keywords: ['primary computer', 'main computer', 'settings from'],
+    group: 'Main computer',
+    title: 'Main computer',
+    description: 'The computer your GBots live and run on, and whose settings this phone and your other computers use.',
+    keywords: ['main computer', 'primary computer', 'settings from', 'gbots'],
   },
 
   // Coordinators
