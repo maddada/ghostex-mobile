@@ -23,7 +23,15 @@ export type AutomationSchedule =
   | { readonly kind: 'interval'; readonly everyMs: number }
   | { readonly kind: 'daily'; readonly time: string; readonly timezone: string }
   | { readonly kind: 'weekly'; readonly days: readonly number[]; readonly time: string; readonly timezone: string }
-  | { readonly kind: 'cron'; readonly expression: string; readonly timezone: string };
+  | { readonly kind: 'cron'; readonly expression: string; readonly timezone: string }
+  /** An event trigger (gxserver server/src/automations/events.rs): runs when something happens. */
+  | {
+      readonly kind: 'event';
+      readonly event: string;
+      readonly sessionId?: string;
+      readonly allProjects: boolean;
+      readonly cooldownMinutes?: number;
+    };
 
 export type AutomationExecutionMode =
   | { readonly kind: 'local' }
@@ -180,6 +188,20 @@ function parseSchedule(raw: unknown): AutomationSchedule | null {
     case 'cron': {
       const expression = trimmedText(obj.expression);
       return expression === null ? null : { kind: 'cron', expression, timezone: trimmedText(obj.timezone) ?? '' };
+    }
+    case 'event': {
+      const event = trimmedText(obj.event);
+      if (event === null) return null;
+      const sessionId = trimmedText(obj.sessionId);
+      const cooldownMinutes =
+        typeof obj.cooldownMinutes === 'number' && Number.isFinite(obj.cooldownMinutes) ? obj.cooldownMinutes : undefined;
+      return {
+        kind: 'event',
+        event,
+        allProjects: obj.allProjects === true,
+        ...(sessionId !== null ? { sessionId } : {}),
+        ...(cooldownMinutes !== undefined ? { cooldownMinutes } : {}),
+      };
     }
     default:
       return null;
@@ -715,8 +737,38 @@ export function describeSchedule(schedule: AutomationSchedule): string {
       return `Weekly at ${schedule.time}`;
     case 'cron':
       return describeCron(schedule.expression);
+    case 'event':
+      return describeTrigger(schedule.event, schedule.sessionId, schedule.allProjects);
   }
 }
+
+/** An event trigger in words, as gxserver's `event_sentence` and the desktop's `describe_trigger` say it. */
+function describeTrigger(event: string, sessionId: string | undefined, allProjects: boolean): string {
+  const which =
+    sessionId !== undefined
+      ? `session ${sessionId}`
+      : allProjects
+        ? 'a session in any project'
+        : 'a session in this project';
+  switch (event) {
+    case 'sessionFinished':
+      return `When ${which} finishes a turn`;
+    case 'sessionNeedsInput':
+      return `When ${which} needs input`;
+    case 'pullRequestChanged':
+      return allProjects ? 'When a linked PR changes, in any project' : 'When a PR linked to this project changes';
+    case 'signal':
+      return 'When a script or CI step fires it';
+    default:
+      return 'On an event';
+  }
+}
+
+/** True for an automation that runs on an event trigger rather than a clock. */
+export function isEventAutomation(automation: AutomationDefinition): boolean {
+  return automation.schedule.kind === 'event';
+}
+
 
 export function reportToOptionsForProject(
   state: AutomationState,
