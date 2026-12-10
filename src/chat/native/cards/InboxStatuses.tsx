@@ -90,7 +90,7 @@ export function StatusesSection({
   const header = (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Statuses, ${str(value, 'countLabel')}`}
+      accessibilityLabel={`${str(value, 'label') || 'Statuses'}, ${str(value, 'countLabel')}`}
       accessibilityState={{ expanded: open }}
       style={({ pressed }) => [styles.head, pressed && { backgroundColor: P.ink(0.04) }]}
       onPress={() => {
@@ -103,7 +103,7 @@ export function StatusesSection({
         dispatch(toggle as never);
       }}
     >
-      <Glyph name="file" size={13} color={P.cardMuted} />
+      <Glyph name={str(value, 'id') === 'suggestions' ? 'bulb' : 'file'} size={13} color={P.cardMuted} />
       <View style={styles.headMain}>
         <Text style={styles.headLabel} numberOfLines={1}>
           {str(value, 'label') || 'Statuses'}

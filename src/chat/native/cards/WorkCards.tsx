@@ -12,6 +12,7 @@
 
 import {
   Children,
+  Fragment,
   forwardRef,
   isValidElement,
   useEffect,
@@ -612,6 +613,20 @@ export function WorkDock({
   const heldPings = hold === null ? { rows, waiting: 0 } : holdRows(hold.rows, rows);
   const heldStatusRows = hold === null ? { rows: statusRows, waiting: 0 } : holdRows(hold.statuses, statusRows);
   const shownStatuses = hold === null || statuses === null ? statuses : { ...statuses, rows: heldStatusRows.rows };
+  // Statuses split by kind, Suggestions then Finished (gx-chat-core `inbox_statuses::KINDS`), each its
+  // own section with its own fold, "N more" and Mark all read, as on the desktop
+  // (apps/desktop/src/app/native_chat/inbox_statuses.rs). A core from before the split sends none, and
+  // the one Statuses section below stays.
+  //
+  // CDXC:Coordinators 2026-12-10 SEE-ALSO: the user's W261 decision (Q1218 "One Finished section") lives
+  // in the main repo's packages/gx-chat-core/src/extras/inbox_statuses.rs.
+  const statusSections: JsonRecord[] = arr(statuses?.sections)
+    .map(obj)
+    .filter((section): section is JsonRecord => section !== null)
+    .map((section) => ({
+      ...section,
+      rows: heldStatusRows.rows.filter((row) => str(row, 'section') === str(section, 'id')),
+    }));
   const holdInbox = () => setHold((was) => was ?? { rows: heldKeys(rows), statuses: heldKeys(statusRows) });
   const sheetGone =
     sheetKey !== null &&
@@ -854,7 +869,18 @@ export function WorkDock({
                       </Pressable>
                     </View>
                   ) : null}
-                  {statuses !== null ? (
+                  {statuses !== null && statusSections.length > 0
+                    ? statusSections.map((section) => (
+                        // Each kind folds through the core (its `toggle` names the section).
+                        <Fragment key={`statuses:${str(section, 'id')}`}>
+                          <DockStick>
+                            <StatusesSection value={section} dispatch={dispatch} onShow={setSheetKey} part="header" />
+                          </DockStick>
+                          <StatusesSection value={section} dispatch={dispatch} onShow={setSheetKey} part="body" />
+                        </Fragment>
+                      ))
+                    : null}
+                  {statuses !== null && statusSections.length === 0 ? (
                     // No swipe on a status: its Seen is the check at its end (InboxStatuses.tsx, Q706).
                     // A to-do style status opens in the dock's sheet, as a to-do does.
                     <DockStick>
@@ -873,7 +899,7 @@ export function WorkDock({
                       />
                     </DockStick>
                   ) : null}
-                  {statuses !== null ? (
+                  {statuses !== null && statusSections.length === 0 ? (
                     <StatusesSection
                       value={shownStatuses ?? statuses}
                       dispatch={dispatch}
