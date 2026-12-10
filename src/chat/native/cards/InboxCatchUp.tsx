@@ -245,6 +245,7 @@ function AskCard({ ask, dispatch }: { ask: JsonRecord; dispatch: Dispatch }) {
         </Text>
       </View>
       <Text style={styles.askTitle}>{str(ask, 'title')}</Text>
+      <GoneNotice gone={obj(ask.gone)} dispatch={dispatch} />
       {detail.length > 0 ? <Text style={styles.askDetail}>{detail}</Text> : null}
       {isPage ? (
         <Pressable
@@ -337,12 +338,36 @@ function StatusCard({ value, dispatch }: { value: JsonRecord; dispatch: Dispatch
           <Text style={styles.muted}>Open page</Text>
         </Pressable>
         <Text style={styles.cardTitle}>{str(card, 'title')}</Text>
+        <GoneNotice gone={obj(card.gone)} dispatch={dispatch} />
         <View style={styles.sentLine}>
           <Glyph name="file" size={13} color={P.cardMuted} />
           <Text style={styles.muted}>{str(card, 'sent')}</Text>
         </View>
       </Animated.View>
       <Text style={styles.hint}>{str(card, 'hint')}</Text>
+    </View>
+  );
+}
+
+/**
+ * A page its agent retired or replaced while the run was on it (gx-chat-core
+ * `inbox_catch_up::gone_notice`, #1549): Retired or Replaced, what that means, and Open newest
+ * when the newer copy is known. The card stays until the reader moves on, as on the desktop.
+ */
+function GoneNotice({ gone, dispatch }: { gone: JsonRecord | null; dispatch: Dispatch }) {
+  const styles = useStyles();
+  if (gone === null) return null;
+  const newest = obj(gone.newest);
+  const command = obj(newest?.command);
+  return (
+    <View style={styles.gone}>
+      <View style={styles.goneTop}>
+        <Text style={styles.goneLabel}>{str(gone, 'label')}</Text>
+        <Text style={[styles.muted, { flex: 1 }]}>{str(gone, 'line')}</Text>
+      </View>
+      {command !== null ? (
+        <FilledButton label={str(newest, 'label') || 'Open newest'} onPress={() => dispatch(command as never)} />
+      ) : null}
     </View>
   );
 }
@@ -502,6 +527,16 @@ const useStyles = themedStyles((P) => ({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
+  },
+  gone: { gap: 8, padding: 10, borderRadius: 8, borderWidth: 1, borderColor: P.ink(0.12) },
+  goneTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  goneLabel: {
+    paddingHorizontal: 6,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: P.ink(0.12),
+    fontWeight: '600',
+    color: P.foreground,
   },
   cardTitle: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, fontWeight: '600', color: P.foreground },
   sentLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
