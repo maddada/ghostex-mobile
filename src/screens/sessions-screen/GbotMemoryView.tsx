@@ -14,7 +14,9 @@
  */
 
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+
+import { SwitchRow } from '../../components/common/SwitchRow';
 
 import { gbotMemoryGaugeLabel, gbotMemoryWhen, type GbotMemory } from '../../contract/gbotMemory';
 import { GhostexStrokeWidth } from '../../theme/palette';
@@ -28,6 +30,8 @@ export type GbotMemoryViewProps = {
   load: () => Promise<GbotMemory>;
   /** Undoes change `id`, then answers the memory as it is afterwards. */
   undo: (id: string) => Promise<GbotMemory>;
+  /** Turns its memory reflection and recall on or off, then answers the memory as it is afterwards. */
+  setAutoMemory: (on: boolean) => Promise<GbotMemory>;
   /** "Shared by all GBots": read the shared preferences, and save them (answers them as saved). */
   loadShared: () => Promise<string>;
   saveShared: (text: string) => Promise<string>;
@@ -114,6 +118,25 @@ export default function GbotMemoryView(props: GbotMemoryViewProps): ReactElement
     [busy, props],
   );
 
+  const setAutoMemory = useCallback(
+    (on: boolean) => {
+      if (busy) return;
+      setBusy(true);
+      setError(null);
+      props.setAutoMemory(on).then(
+        (after) => {
+          setMemory(after);
+          setBusy(false);
+        },
+        (switchError: unknown) => {
+          setError(switchError instanceof Error ? switchError.message : String(switchError));
+          setBusy(false);
+        },
+      );
+    },
+    [busy, props],
+  );
+
   if (memory === null) {
     return error === null ? (
       <ActivityIndicator style={form.loading} color={appearance.muted} />
@@ -168,6 +191,29 @@ export default function GbotMemoryView(props: GbotMemoryViewProps): ReactElement
           </View>
         </View>
       </View>
+
+      {memory.autoMemory !== null ? (
+        <View style={styles.section}>
+          <Text style={styles.heading}>Remembering</Text>
+          <View style={styles.box}>
+            <SwitchRow
+              label="Saves memory on its own"
+              value={memory.autoMemory}
+              onValueChange={setAutoMemory}
+              disabled={busy}
+              style={styles.rowLine}
+            >
+              <Text style={styles.label}>Saves memory on its own</Text>
+              <Switch value={memory.autoMemory} onValueChange={setAutoMemory} disabled={busy} />
+            </SwitchRow>
+            <Text style={[styles.small, { marginTop: 4 }]}>
+              {memory.autoMemory
+                ? 'A few minutes after it finishes some work, it reads the conversation and keeps up to three notes worth remembering, marked (auto) under Changes. When work reaches it, it’s told which older notes may matter.'
+                : 'It keeps only the notes it, you or Ghostex AI save.'}
+            </Text>
+          </View>
+        </View>
+      ) : null}
 
       <View style={styles.section}>
         <Text style={styles.heading}>MEMORY.md</Text>
