@@ -106,6 +106,11 @@ export type GhostexProject = {
    */
   gitRemoteOriginUrl?: string;
   /**
+   * The hosting provider the computer resolved for that origin (`'github'` / `'gitlab'`, including a
+   * self-hosted GitLab `glab` is signed in to). Absent without a remote or from an older computer.
+   */
+  gitProvider?: string;
+  /**
    * The computer's probe found the project's folder in a git work tree: it sent
    * `gitRemoteOriginUrl`, a URL or `null` for a repository with no remote. `false` for a plain
    * folder (and for one the probe has not reached yet, the first minutes after gxserver starts).

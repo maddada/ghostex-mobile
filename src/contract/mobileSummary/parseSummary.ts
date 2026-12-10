@@ -60,6 +60,7 @@ function parseProjects(value: unknown): GhostexProject[] {
       workspaceId: trimmedValue(entry, 'workspaceId') || undefined,
       everyWorkspace: entry.everyWorkspace === true ? true : undefined,
       gitRemoteOriginUrl: trimmedValue(entry, 'gitRemoteOriginUrl') || undefined,
+      gitProvider: trimmedValue(entry, 'gitProvider') || undefined,
       gitWorkTree: 'gitRemoteOriginUrl' in entry,
       gitRepositoryRootPath: trimmedValue(entry, 'gitRepositoryRootPath') || undefined,
       pathState: trimmedValue(entry, 'pathState') || undefined,
