@@ -253,7 +253,7 @@ export function useSessionMenuRunner({
       <WorkLinkPicker
         kind={linkKind}
         gitProvider={resolveGitHostProvider({
-          provider: session.work?.pullRequestProvider,
+          provider: session.work?.pullRequestProvider ?? project?.gitProvider,
           prUrl: session.work?.pullRequestUrl,
           remoteUrl: project?.gitRemoteOriginUrl,
         })}
