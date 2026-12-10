@@ -82,6 +82,7 @@ import { num, obj, str } from './cards/json';
 import { remoteWorkerNotice, remoteWorkerOfAction } from './cards/remoteWorker';
 import { PILLS_IN_DOCK_BAR, PillsStrip, type PillsStripLinks } from './cards/PillsStrip';
 import { SwitchToNativeSheet, SwitchToTerminalSheet } from './cards/SwitchToNativeSheet';
+import { GbotDeskBar } from './cards/GbotDesk';
 import { SideChatBar } from './cards/SideChats';
 import { useTerminalStore } from '../../terminal/sessions';
 import { ScreenArtBackdrop } from '../../theme/ScreenArtBackdrop';
@@ -937,6 +938,7 @@ export default function NativeChatScreen({
               >
                 <ScreenArtBackdrop baseColor={theme.background} area="chat" lightOverride={theme.light} />
                 {chat.state?.error ? <ErrorLine message={chat.state.error} style={styles.error} /> : null}
+                {document ? <GbotDeskBar chat={chat} document={document} /> : null}
                 {document ? <SideChatBar chat={chat} document={document} /> : null}
                 <TranscriptSearchBar chat={chat} />
                 <View
