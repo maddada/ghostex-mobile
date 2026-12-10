@@ -32,6 +32,33 @@ export function dockStatuses(document: ChatDocument | null): JsonRecord | null {
   return obj(obj(document?.workDock)?.statuses);
 }
 
+/**
+ * Statuses split by kind (Suggestions, Done, Reports; the user's W243 decision in the main repo's
+ * packages/gx-chat-core/src/extras/inbox_statuses.rs `KINDS`), each its own section with its id;
+ * `value` is the dock's `statuses` with its rows held, so each kind takes its rows from it in their
+ * held order. A core from before the split sends no `sections`: the one section, id ''.
+ */
+export function statusSections(value: JsonRecord): Array<{ id: string; value: JsonRecord }> {
+  const sections = arr(value.sections)
+    .map(obj)
+    .filter((section): section is JsonRecord => section !== null);
+  if (sections.length === 0) return [{ id: '', value }];
+  const rows = arr(value.rows)
+    .map(obj)
+    .filter((row): row is JsonRecord => row !== null);
+  return sections.map((section) => {
+    const id = str(section, 'id');
+    return { id, value: { ...section, rows: rows.filter((row) => str(row, 'section') === id) } };
+  });
+}
+
+/** A kind's header mark: the same gray mark its rows carry. */
+function sectionGlyph(id: string): 'bulb' | 'checkbox' | 'file' {
+  if (id === 'suggestions') return 'bulb';
+  if (id === 'done') return 'checkbox';
+  return 'file';
+}
+
 /** How many statuses are unread: the header's gray number beside the pings. */
 export function dockStatusCount(document: ChatDocument | null): number {
   const count = obj(document?.workDock)?.statusCount;
@@ -90,7 +117,7 @@ export function StatusesSection({
   const header = (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Statuses, ${str(value, 'countLabel')}`}
+      accessibilityLabel={`${str(value, 'label') || 'Statuses'}, ${str(value, 'countLabel')}`}
       accessibilityState={{ expanded: open }}
       style={({ pressed }) => [styles.head, pressed && { backgroundColor: P.ink(0.04) }]}
       onPress={() => {
@@ -103,7 +130,7 @@ export function StatusesSection({
         dispatch(toggle as never);
       }}
     >
-      <Glyph name="file" size={13} color={P.cardMuted} />
+      <Glyph name={sectionGlyph(str(value, 'id'))} size={13} color={P.cardMuted} />
       <View style={styles.headMain}>
         <Text style={styles.headLabel} numberOfLines={1}>
           {str(value, 'label') || 'Statuses'}

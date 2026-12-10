@@ -12,6 +12,7 @@
 
 import {
   Children,
+  Fragment,
   forwardRef,
   isValidElement,
   useEffect,
@@ -106,6 +107,7 @@ import {
   SuggestionFoot,
   dockStatusCount,
   dockStatuses,
+  statusSections,
 } from './InboxStatuses';
 import { InboxHoldArea, heldKeys, holdRows, type InboxHold } from './InboxHold';
 import {
@@ -166,6 +168,21 @@ export type WorkCardIndex = {
   byAnchor: { [messageId: string]: JsonRecord[] };
   byTurn: { [turnId: string]: JsonRecord[] };
 };
+
+/** The kinds Statuses is split into (gx-chat-core `inbox_statuses::KINDS`). */
+const STATUS_KINDS = ['suggestions', 'done', 'reports'] as const;
+
+/** An Inbox section the phone folds at once, before the core says so (`toggleSection`). */
+type DockSection = 'pings' | 'statuses' | 'beingBuilt' | `statuses:${(typeof STATUS_KINDS)[number]}`;
+
+/** Kind `id`'s own section of Statuses, or null when it has no unread row. */
+function statusKindSection(statuses: JsonRecord | null, id: string): JsonRecord | null {
+  return (
+    arr(statuses?.sections)
+      .map(obj)
+      .find((section): section is JsonRecord => section !== null && str(section, 'id') === id) ?? null
+  );
+}
 
 /**
  * An Inbox section header that sticks to the top of the Inbox's list while its rows scroll under
@@ -451,9 +468,7 @@ export function WorkDock({
     toggle: OptimisticToggle;
     rowKeys: string[];
   } | null>(null);
-  const [sectionOverrides, setSectionOverrides] = useState<
-    Partial<Record<'pings' | 'statuses' | 'beingBuilt', OptimisticToggle>>
-  >({});
+  const [sectionOverrides, setSectionOverrides] = useState<Partial<Record<DockSection, OptimisticToggle>>>({});
   const env = useMemo<TranscriptEnv>(
     () => ({
       dispatch,
@@ -543,11 +558,15 @@ export function WorkDock({
     setSectionOverrides((prev) => {
       if (Object.keys(prev).length === 0) return prev;
       let changed = false;
-      const next: Partial<Record<'pings' | 'statuses' | 'beingBuilt', OptimisticToggle>> = {};
-      const entries: Array<['pings' | 'statuses' | 'beingBuilt', boolean, boolean]> = [
+      const next: Partial<Record<DockSection, OptimisticToggle>> = {};
+      const entries: Array<[DockSection, boolean, boolean]> = [
         ['pings', pings !== null, corePingsOpen],
         ['statuses', statuses !== null, coreStatusesOpen],
         ['beingBuilt', beingBuilt !== null, coreBeingBuiltOpen],
+        ...STATUS_KINDS.map((id): [DockSection, boolean, boolean] => {
+          const section = statusKindSection(statuses, id);
+          return [`statuses:${id}`, section !== null, section !== null && !isTrue(section, 'folded')];
+        }),
       ];
       for (const [key, present, coreVal] of entries) {
         const cur = prev[key];
@@ -659,11 +678,7 @@ export function WorkDock({
     });
     dispatch({ type: targetHidden ? 'hideWorkDock' : 'showWorkDock' } as never);
   };
-  const toggleSection = (
-    section: 'pings' | 'statuses' | 'beingBuilt',
-    coreOpen: boolean,
-    actionFor: (nextOpen: boolean) => JsonRecord,
-  ) => {
+  const toggleSection = (section: DockSection, coreOpen: boolean, actionFor: (nextOpen: boolean) => JsonRecord) => {
     const currentOpen = sectionOverrides[section]?.target ?? coreOpen;
     const nextOpen = !currentOpen;
     animateNextFold();
@@ -854,34 +869,43 @@ export function WorkDock({
                       </Pressable>
                     </View>
                   ) : null}
-                  {statuses !== null ? (
-                    // No swipe on a status: its Seen is the check at its end (InboxStatuses.tsx, Q706).
-                    // A to-do style status opens in the dock's sheet, as a to-do does.
-                    <DockStick>
-                      <StatusesSection
-                        value={shownStatuses ?? statuses}
-                        dispatch={dispatch}
-                        onShow={setSheetKey}
-                        part="header"
-                        openOverride={showStatuses}
-                        onToggle={() =>
-                          toggleSection('statuses', coreStatusesOpen, (nextOpen) => ({
-                            type: 'inboxStatuses',
-                            op: nextOpen ? 'unfold' : 'fold',
-                          }))
-                        }
-                      />
-                    </DockStick>
-                  ) : null}
-                  {statuses !== null ? (
-                    <StatusesSection
-                      value={shownStatuses ?? statuses}
-                      dispatch={dispatch}
-                      onShow={setSheetKey}
-                      part="body"
-                      openOverride={showStatuses}
-                    />
-                  ) : null}
+                  {statuses !== null
+                    ? // Split by kind: Suggestions, Done, Reports, each its own section (InboxStatuses.tsx
+                      // `statusSections`). No swipe on a status: its Seen is the check at its end
+                      // (Q706). A to-do style status opens in the dock's sheet, as a to-do does.
+                      statusSections(shownStatuses ?? statuses).map(({ id, value }) => {
+                        const name = (id === '' ? 'statuses' : `statuses:${id}`) as DockSection;
+                        const coreOpen = !isTrue(value, 'folded');
+                        const open = id === '' ? showStatuses : (sectionOverrides[name]?.target ?? coreOpen);
+                        return (
+                          <Fragment key={`statuses:${id}`}>
+                            <DockStick>
+                              <StatusesSection
+                                value={value}
+                                dispatch={dispatch}
+                                onShow={setSheetKey}
+                                part="header"
+                                openOverride={open}
+                                onToggle={() =>
+                                  toggleSection(name, id === '' ? coreStatusesOpen : coreOpen, (nextOpen) => ({
+                                    type: 'inboxStatuses',
+                                    op: nextOpen ? 'unfold' : 'fold',
+                                    ...(id === '' ? {} : { section: id }),
+                                  }))
+                                }
+                              />
+                            </DockStick>
+                            <StatusesSection
+                              value={value}
+                              dispatch={dispatch}
+                              onShow={setSheetKey}
+                              part="body"
+                              openOverride={open}
+                            />
+                          </Fragment>
+                        );
+                      })
+                    : null}
                   {beingBuilt !== null ? (
                     <DockStick>
                       <BeingBuiltGroup
