@@ -526,6 +526,7 @@ function normalizeRoot(root: JsonObject): GhostexMobileSummary {
     customSessionTags: parseCustomSessionTags(root.customSessionTags),
     workspaces: parseWorkspaces(root.sidebarWorkspaces),
     extensionPanels: parseExtensionPanels(root.extensionPanels),
+    chatExtensions: isObject(root.chatExtensions) ? root.chatExtensions : null,
     preserveSessionOrder: workspaceGroups !== null || anySortOrder,
     builtInFeatures: Array.isArray(root.builtInFeatures)
       ? root.builtInFeatures.filter((id): id is string => typeof id === 'string')

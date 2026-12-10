@@ -119,6 +119,8 @@ import {
 import { ForkFromMessageProvider, OpenAutopilotSettingsProvider } from './transcript/context';
 import { SaveMarkdownDialog } from './transcript/SaveMarkdownDialog';
 import { ChatToast, type Toast } from './ChatToast';
+import { ChatExtensionSlots } from './extensions/ChatExtensionSlots';
+import { useChatExtensionUndo } from './extensions/useChatExtensionUndo';
 import { TabSwipeView, type TabSwipe } from './TabSwipe';
 import { TranscriptMenuSheet, type TranscriptMenuHost } from './transcript/TranscriptMenu';
 import {
@@ -246,6 +248,8 @@ export default function NativeChatScreen({
     setPage,
     setGbotSettings,
   );
+  // A chat extension's answer that changed the draft raises its Undo toast once (gx-chat-core `chatExtensionUndo`).
+  useChatExtensionUndo(chat, document?.chatExtensionUndo ?? null, showUndo);
   const openMachineLink = useOpenMachineLink();
   /**
    * A link the page followed: another page replaces it, a web address goes to the phone's browser
@@ -975,6 +979,17 @@ export default function NativeChatScreen({
                     gapBelow={suggestedPromptGapBelow(dockShown)}
                     onAccepted={() => setPromptFocusRequests((count) => count + 1)}
                     onToast={(message, error) => show(message, error)}
+                  />
+                ) : null}
+                {/* Chat extensions' HTML slots, above the dock as on the desktop (`extensions/ChatExtensionSlots.tsx`). */}
+                {composerShown ? (
+                  <ChatExtensionSlots
+                    chat={chat}
+                    slots={document?.chatExtensionSlots}
+                    machine={machine}
+                    projectId={projectId}
+                    sessionId={sessionId}
+                    gapBelow={suggestedPromptGapBelow(dockShown)}
                   />
                 ) : null}
                 {/* The dock: what needs the reader, under any error banners and over the working card

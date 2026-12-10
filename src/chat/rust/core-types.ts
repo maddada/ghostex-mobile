@@ -110,6 +110,9 @@ export type ChatCoreEvent =
   | { type: 'computerChanged'; computer: import('./computer').ChatSessionComputer | null }
   /** The project's `origin` remote (`projectOrigin.ts`), where the transcript's `#123` links go. */
   | { type: 'projectOriginChanged'; origin: string | null }
+  /** Script extensions' chat actions and slots on the session's computer (`chatExtensions.ts`); the phone loads
+   * slot pages through the chat link, so `origin` is empty (gx-chat-core `extras/chat_extensions.rs`). */
+  | { type: 'chatExtensionsChanged'; extensions: Record<string, unknown>; origin: string }
   /** The chat's view pick as its computer keeps it, pushed when another device changed it
    * (gx-chat-core `transcript/view_sync.rs`). */
   | { type: 'chatViewChanged'; chatView: Record<string, unknown> };

@@ -52,6 +52,10 @@ export type ActionFields = {
   openCoordinatorFlowPage: {};
   /** The Autopilot pill: Autopilot itself on a coordinator, this session elsewhere (gx-chat-core `extras/autopilot.rs`). */
   toggleAutopilot: {};
+  /** Chat extensions (gx-chat-core `extras/chat_extensions.rs`): an Extensions pill row, a slot page's answer, Undo. */
+  runChatExtensionAction: { extension: string; action: string };
+  applyChatExtensionEffects: { extension: string; effects: unknown[]; draftText: string; error?: string };
+  undoChatExtension: { id: number };
   /** Autopilot's "Leave it" on the card it is looking at (gx-chat-core `extras/autopilot_card.rs`). */
   leaveAutopilotCard: {};
   /** Boosts (gx-chat-core `extras/boosts.rs`): a Boost into or out of the chat box (`text` is the
