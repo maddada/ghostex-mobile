@@ -1,16 +1,20 @@
 /**
  * GBot Settings > Memory on the phone: what loads when the GBot's chat starts (with the gauge of MEMORY.md against its
  * 200 lines / 24 KB, amber from 80%), MEMORY.md itself, its topics, its daily log and the changes with Undo on the
- * newest one. Read-only apart from Undo; editing the memory is the computer's Memory tab.
+ * newest one. Read-only apart from Undo; editing the memory is the computer's Memory tab. Last, "Shared by all GBots":
+ * the preferences every GBot reads (`/api/gbots prefsShow`), editable here as on the desktop (`prefsSet`).
  *
  * CDXC:GBots 2026-11-09 DECISION: User (plan section 3.4): the phone's GBot Settings shows "a read-only Memory view
  * with Undo". Undo names the change it undoes, so a button left over from before someone else's change is refused by
  * the computer instead of undoing the wrong one.
+ *
+ * CDXC:GBots 2026-12-10 SEE-ALSO: the DECISION in contract/gbots.ts; each bot keeps its own memory, and "we also need
+ * global memory for all bots in 1 place too" (apps/desktop/src/app/window/gbot_settings_modal/shared_memory.rs).
  * SEE-ALSO: apps/desktop/src/app/window/gbot_settings_modal/memory.rs (the desktop tab), server/src/gbots/memory/ops.rs.
  */
 
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { gbotMemoryGaugeLabel, gbotMemoryWhen, type GbotMemory } from '../../contract/gbotMemory';
 import { GhostexStrokeWidth } from '../../theme/palette';
@@ -24,6 +28,9 @@ export type GbotMemoryViewProps = {
   load: () => Promise<GbotMemory>;
   /** Undoes change `id`, then answers the memory as it is afterwards. */
   undo: (id: string) => Promise<GbotMemory>;
+  /** "Shared by all GBots": read the shared preferences, and save them (answers them as saved). */
+  loadShared: () => Promise<string>;
+  saveShared: (text: string) => Promise<string>;
 };
 
 function lines(count: number): string {
@@ -244,6 +251,125 @@ export default function GbotMemoryView(props: GbotMemoryViewProps): ReactElement
           )}
         </View>
       </View>
+      <SharedPreferences load={props.loadShared} save={props.saveShared} />
+      {error !== null ? <Text style={form.error}>{error}</Text> : null}
+    </View>
+  );
+}
+
+/** "Shared by all GBots": the preferences every GBot reads when a chat starts, edited in place. */
+function SharedPreferences({
+  load,
+  save,
+}: {
+  load: () => Promise<string>;
+  save: (text: string) => Promise<string>;
+}): ReactElement {
+  const { appearance, styles: form } = useGbotFormStyles();
+  const [text, setText] = useState<string | null>(null);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    load().then(
+      (loaded) => {
+        if (!cancelled) setText(loaded);
+      },
+      (loadError: unknown) => {
+        if (!cancelled) setError(loadError instanceof Error ? loadError.message : String(loadError));
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+    // Read once per opening of the tab.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const submit = (): void => {
+    if (draft === null || busy) return;
+    setBusy(true);
+    setError(null);
+    save(draft).then(
+      (saved) => {
+        setText(saved);
+        setDraft(null);
+        setBusy(false);
+      },
+      (saveError: unknown) => {
+        setError(saveError instanceof Error ? saveError.message : String(saveError));
+        setBusy(false);
+      },
+    );
+  };
+
+  const box = {
+    borderRadius: 8,
+    borderWidth: GhostexStrokeWidth,
+    borderColor: appearance.border,
+    backgroundColor: appearance.card,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  } as const;
+  const button = {
+    borderRadius: 7,
+    borderWidth: GhostexStrokeWidth,
+    borderColor: appearance.border,
+    backgroundColor: appearance.input,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+  } as const;
+  return (
+    <View style={{ marginTop: 18 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6 }}>
+        <Text style={{ flex: 1, color: appearance.foreground, fontSize: 14, fontWeight: '600' }}>
+          Shared by all GBots
+        </Text>
+        {text !== null && draft === null ? (
+          <Pressable accessibilityRole="button" onPress={() => setDraft(text)} style={button}>
+            <Text style={{ color: appearance.foreground, fontSize: 13 }}>Edit</Text>
+          </Pressable>
+        ) : null}
+      </View>
+      {text === null && error === null ? <ActivityIndicator color={appearance.muted} /> : null}
+      {text !== null && draft === null ? (
+        <View style={box}>
+          <Text style={{ color: appearance.foreground, fontSize: 13, lineHeight: 19 }} selectable>
+            {text.trim().length > 0 ? text.trimEnd() : 'Nothing yet.'}
+          </Text>
+        </View>
+      ) : null}
+      {draft !== null ? (
+        <>
+          <TextInput
+            value={draft}
+            onChangeText={setDraft}
+            multiline
+            editable={!busy}
+            placeholder="How you like things done, for every GBot"
+            placeholderTextColor={appearance.muted}
+            style={[box, { minHeight: 120, color: appearance.foreground, fontSize: 13, textAlignVertical: 'top' }]}
+          />
+          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
+            <Pressable accessibilityRole="button" disabled={busy} onPress={() => setDraft(null)} style={button}>
+              <Text style={{ color: appearance.foreground, fontSize: 13 }}>Cancel</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={submit}
+              style={[button, busy ? { opacity: 0.5 } : null]}
+            >
+              <Text style={{ color: appearance.foreground, fontSize: 13 }}>{busy ? 'Saving…' : 'Save'}</Text>
+            </Pressable>
+          </View>
+        </>
+      ) : null}
+      <Text style={{ color: appearance.muted, fontSize: 12, lineHeight: 17, marginTop: 4 }}>
+        Every GBot reads these when a chat starts; open chats are told to read them again.
+      </Text>
       {error !== null ? <Text style={form.error}>{error}</Text> : null}
     </View>
   );
