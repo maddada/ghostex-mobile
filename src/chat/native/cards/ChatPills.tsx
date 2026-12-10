@@ -225,10 +225,13 @@ export function QuestionsMenu({
     askedAt.current = null;
     chat.dispatch({ type: 'questionListMore' });
   };
-  const folded = (id: string) => FOLDED_BY_DEFAULT.has(id) !== toggled.has(id);
+  // A group drawn without a header (alone under a filter, e.g. Starred) is never folded: a fold set
+  // under All would otherwise hide its rows with no header to open them again (desktop questions_list.rs).
+  const folded = (section: { id: string; title?: string }) =>
+    !!section.title && FOLDED_BY_DEFAULT.has(section.id) !== toggled.has(section.id);
   // The rows still to come in the groups that are open: what scrolling to the end loads.
   const remaining = sections
-    .filter((section) => !folded(section.id))
+    .filter((section) => !folded(section))
     .reduce((sum, section) => sum + (section.remaining ?? 0), 0);
   const toggle = (id: string) =>
     setToggled((was) => {
@@ -257,7 +260,7 @@ export function QuestionsMenu({
           <QuestionsSection
             key={section.id}
             section={section}
-            folded={folded(section.id)}
+            folded={folded(section)}
             now={now}
             onShowMore={showMore}
             onToggle={() => toggle(section.id)}
