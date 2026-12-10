@@ -1,6 +1,6 @@
 /**
  * Catch up (gx-chat-core `extras::inbox_catch_up`, the dock's `catchUpButton` and `catchUp`): the
- * Inbox's Catch up row (and ⋯ item) and the run it starts. A status, the pause between statuses and
+ * Inbox bar's ▶ button with its count and the run it starts. A status, the pause between statuses and
  * asks, every ask, and the end show as one card in a sheet: swipe a status right to read it, left
  * to keep it for later, with Undo; answering an ask moves on by itself. The end card closes itself after `closeAfterMs`. The phone only lays out what the core
  * gives; an older core sends neither and nothing is drawn.
@@ -34,35 +34,41 @@ export function dockCatchUp(document: ChatDocument | null): JsonRecord | null {
   return obj(obj(document?.workDock)?.catchUp);
 }
 
-/** Catch up's row and ⋯ item, or null with nothing to go through. */
+/** Catch up's ▶ button in the Inbox bar, or null with nothing to go through. */
 export function dockCatchUpButton(document: ChatDocument | null): JsonRecord | null {
   return obj(obj(document?.workDock)?.catchUpButton);
 }
 
-/** The first row of the open Inbox: Catch up and what it goes through, a quiet filled row, never
- * accent coloured; folded, the header's ⋯ sheet carries it (Q776 C, WorkCards.tsx `DockHeader`). */
-export function CatchUpRow({ value, dispatch }: { value: JsonRecord; dispatch: Dispatch }) {
+/** Catch up in the Inbox bar: ▶ and how many things it goes through ("▶ 4"), a quiet chip before
+ * ⋯, there whether the Inbox is open or folded (Q1146 A in gx-chat-core `inbox_catch_up`; desktop
+ * `work_dock_catch_up_button`). */
+export function CatchUpButton({ value, dispatch }: { value: JsonRecord; dispatch: Dispatch }) {
   const P = useTranscriptTheme();
   const styles = useStyles();
   const command = obj(value.command);
-  const hint = str(value, 'hint');
+  const count = typeof value.count === 'number' ? value.count : 0;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${str(value, 'label')}: ${hint}`}
-      onPress={() => {
+      accessibilityLabel={`${str(value, 'label')}: ${str(value, 'hint')}`}
+      hitSlop={{ top: 10, bottom: 10, left: 4, right: 4 }}
+      onPress={(event) => {
+        event.stopPropagation?.();
         if (command !== null) dispatch(command as never);
       }}
-      style={({ pressed }) => [styles.catchUpRow, { backgroundColor: pressed ? P.neutralFillPressed : P.neutralFill }]}
+      style={({ pressed }) => [styles.catchUpButton, pressed && { backgroundColor: P.neutralFillPressed }]}
     >
-      <Glyph name="stack" size={13} color={P.cardMuted} />
-      <Text style={styles.headButtonText}>{str(value, 'label')}</Text>
-      <Text numberOfLines={1} style={styles.catchUpRowHint}>
-        {`· ${hint}, one at a time`}
-      </Text>
-      <Glyph name="chevron-right" size={13} color={P.cardMuted} />
+      <Glyph name="player-play" size={12} color={P.cardMuted} />
+      {count > 0 ? <Text style={styles.catchUpCount}>{count}</Text> : null}
     </Pressable>
   );
+}
+
+/** Width the bar keeps for `CatchUpButton` (WorkCards.tsx `DockHeader`), its gap included. */
+export function catchUpButtonWidth(value: JsonRecord | null): number {
+  if (value === null) return 0;
+  const count = typeof value.count === 'number' ? value.count : 0;
+  return 8 + 12 + (count > 0 ? 4 + String(count).length * 8 : 0) + 2;
 }
 
 /** Tells the core each ask the run reaches (`seq`) was opened, and closes the end card after its
@@ -448,19 +454,16 @@ function TextButton({ label, onPress }: { label: string; onPress: () => void }) 
 }
 
 const useStyles = themedStyles((P) => ({
-  catchUpRow: {
+  catchUpButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    marginHorizontal: 2,
-    marginTop: 2,
-    marginBottom: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 8,
+    gap: 4,
+    height: 26,
+    paddingHorizontal: 4,
+    borderRadius: 6,
+    flexShrink: 0,
   },
-  catchUpRowHint: { flex: 1, minWidth: 0, fontSize: WORKING_VISUAL.fontSize, color: P.cardMuted },
-  headButtonText: { fontSize: WORKING_VISUAL.fontSize, color: P.foreground },
+  catchUpCount: { fontSize: WORKING_VISUAL.fontSize, color: P.foreground, fontVariant: ['tabular-nums'] },
   body: { flexDirection: 'column' },
   inner: { flex: 1, minHeight: 0, paddingHorizontal: 16, gap: 12 },
   scroll: { flex: 1 },
