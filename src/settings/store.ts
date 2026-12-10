@@ -244,6 +244,12 @@ export type GhostexSettings = ThemeColourSettings & {
    */
   sessionsBoldCoordinatorTitle: boolean;
   /**
+   * One-line cards (Settings > Sessions list, under Unified, off by default): each Unified card shows its agent icon,
+   * title and status or age on one line, without its project and branch lines (CDXC:Sidebar 2026-12-10 in the
+   * desktop's native_sidebar/unified/cards.rs `one_line_cards`, issue #1548). Kept on the phone, like its card details.
+   */
+  sessionsUnifiedOneLineCards: boolean;
+  /**
    * Which view chat-capable agent sessions open in when the user has not
    * flipped that session's own toggle yet (desktop-parity Default Agent View).
    */
@@ -481,6 +487,7 @@ export function defaultSettings(): GhostexSettings {
     terminalColorScheme: 'app',
     sidebarGroupsOpacityPercent: SIDEBAR_SURFACE_OPACITY_MIN,
     sessionsBoldCoordinatorTitle: false,
+    sessionsUnifiedOneLineCards: false,
     preferredAgentInterface: 'chat',
     sessionChatTheme: 'app',
     sessionChatCustomTranscriptWidthEnabled: false,
@@ -891,6 +898,7 @@ function sanitizeSettings(value: unknown): GhostexSettings {
     ...(importedTerminalPalettes === undefined ? {} : { importedTerminalPalettes }),
     sidebarGroupsOpacityPercent,
     sessionsBoldCoordinatorTitle: bool('sessionsBoldCoordinatorTitle', defaults.sessionsBoldCoordinatorTitle),
+    sessionsUnifiedOneLineCards: bool('sessionsUnifiedOneLineCards', defaults.sessionsUnifiedOneLineCards),
     preferredAgentInterface,
     sessionChatTheme,
     sessionChatCustomTranscriptWidthEnabled: bool(

@@ -75,6 +75,8 @@ import { showsFoldedStatus, UnifiedCrewCount, UnifiedFoldedStatus } from './crew
  * under it. Only what is below the hat counts, so a card with or without its project line is the same.
  */
 export const CARD_HAT_ANCHOR = ds(20 / 2 + 3 + 17 + 7 + 2);
+/** The same for a one-line card (`sessionsUnifiedOneLineCards`): no branch line below the hat. */
+export const ONE_LINE_CARD_HAT_ANCHOR = ds(20 / 2 + 7 + 2);
 /** The same for a slim row: half its 34dp and the 1dp under it. */
 export const SLIM_HAT_ANCHOR = ds(34 / 2 + 1);
 
@@ -285,7 +287,7 @@ export type UnifiedCardProps = {
   onToggleCrew?: (key: string) => void;
 };
 
-/** A card: always three lines. */
+/** A card: three lines, or one with One-line cards on (`sessionsUnifiedOneLineCards`). */
 export function UnifiedCard({
   row,
   repoIcon,
@@ -311,6 +313,9 @@ export function UnifiedCard({
   const ringColor = active ? selectedFill(sidebarBackground, ink) : sidebarBackground;
   // Settings > Advanced > Bold coordinator title (CDXC:Coordinators 2026-11-15, issue #618 Q3275; SessionRow.tsx).
   const boldCoordinatorTitle = useSettingsStore((state) => state.settings.sessionsBoldCoordinatorTitle);
+  // CDXC:Sidebar 2026-12-10 DECISION in the desktop's native_sidebar/unified/cards.rs `one_line_cards` (issue #1548):
+  // the agent icon leads the title, then the computer icon, pull request and status on the same line.
+  const oneLine = useSettingsStore((state) => state.settings.sessionsUnifiedOneLineCards);
   const status = showsFoldedStatus(row) ? (
     <UnifiedFoldedStatus row={row} ringColor={ringColor} nowMs={nowMs} />
   ) : (
@@ -324,7 +329,7 @@ export function UnifiedCard({
       ? row.repo.label
       : `${row.repo.label} · ${row.machineLabel}`;
   // With no computer to name either, the status moves up beside the title (cards.rs).
-  const titleLineOnly = inGroup && row.machineLabel === null;
+  const titleLineOnly = oneLine || (inGroup && row.machineLabel === null);
   const computerIcon = useSessionComputerIcon(row.machine);
   const title = session.displayTitle.length > 0 ? session.displayTitle : SessionCopy.fallbackTitle;
   const branch = session.gitBranch !== undefined && session.gitBranch.length > 0 ? session.gitBranch : (session.work?.branch ?? '');
@@ -349,6 +354,19 @@ export function UnifiedCard({
   // as the desktop's worktree line does (gx-core `RowWorktree::line`).
   const shownBranch = row.repos !== undefined && row.repos.length > 0 ? `${knownBranch} · ${row.repos.join(', ')}` : knownBranch;
   const hasScreenArt = useHasScreenArtBackdrop(ink.light);
+  // Its computer's icon while more than one computer is connected (the desktop card's, cards.rs).
+  const computerBadge =
+    computerIcon !== null ? <ComputerIconGlyph drawing={computerIcon} size={ds(12)} color={ink.muted} /> : null;
+  const pullRequest =
+    prNumber !== null ? (
+      <View style={styles.pullRequest}>
+        <GitPullRequestGlyph size={ds(12)} color={pullRequestColor(session.work?.pullRequestState ?? '', ink)} />
+        <Text style={[styles.meta, { color: pullRequestColor(session.work?.pullRequestState ?? '', ink) }]}>
+          {prPrefix}
+          {prNumber}
+        </Text>
+      </View>
+    ) : null;
   const openMenu = (): void => {
     cardRef.current?.measureInWindow((x, y, width, height) => onMenu({ x, y, width, height }));
   };
@@ -401,6 +419,11 @@ export function UnifiedCard({
           )}
           <View style={styles.lineTwo}>
             <CardHat row={row} onToggleCrew={onToggleCrew} />
+            {oneLine && session.isCoordinator !== true ? (
+              <View style={styles.agent}>
+                <AgentIcon session={session} />
+              </View>
+            ) : null}
             {titleLineOnly && session.isPinned ? <PinFilledGlyph size={ds(13)} color={ink.muted} /> : null}
             <Text
               numberOfLines={1}
@@ -416,39 +439,34 @@ export function UnifiedCard({
             {session.cloudBox !== undefined ? <CloudBoxBadge cloudBox={session.cloudBox} /> : null}
             {/* What the card holds (CDXC:Coordinators 2026-11-11 in the desktop's native_sidebar/threads.rs). */}
             <UnifiedCrewCount row={row} />
+            {oneLine ? computerBadge : null}
+            {oneLine ? pullRequest : null}
             {titleLineOnly ? status : null}
           </View>
-          <View style={styles.lineThree}>
-            {row.noSourceControl && branch.length === 0 ? (
-              <View style={styles.branch}>
-                <BranchDeletedGlyph size={ds(12)} color={ink.muted} />
-                <Text numberOfLines={1} style={styles.meta}>
-                  {SessionCopy.noSourceControl}
-                </Text>
+          {oneLine ? null : (
+            <View style={styles.lineThree}>
+              {row.noSourceControl && branch.length === 0 ? (
+                <View style={styles.branch}>
+                  <BranchDeletedGlyph size={ds(12)} color={ink.muted} />
+                  <Text numberOfLines={1} style={styles.meta}>
+                    {SessionCopy.noSourceControl}
+                  </Text>
+                </View>
+              ) : (
+                <View style={[styles.branch, placeholder ? styles.placeholder : null]}>
+                  <BranchGlyph size={ds(12)} color={ink.muted} />
+                  <Text numberOfLines={1} style={styles.meta}>
+                    {shownBranch}
+                  </Text>
+                </View>
+              )}
+              {computerBadge}
+              {pullRequest}
+              <View style={styles.agent}>
+                <AgentIcon session={session} />
               </View>
-            ) : (
-              <View style={[styles.branch, placeholder ? styles.placeholder : null]}>
-                <BranchGlyph size={ds(12)} color={ink.muted} />
-                <Text numberOfLines={1} style={styles.meta}>
-                  {shownBranch}
-                </Text>
-              </View>
-            )}
-            {/* Its computer's icon while more than one computer is connected (the desktop card's, cards.rs). */}
-            {computerIcon !== null ? <ComputerIconGlyph drawing={computerIcon} size={ds(12)} color={ink.muted} /> : null}
-            {prNumber !== null ? (
-              <View style={styles.pullRequest}>
-                <GitPullRequestGlyph size={ds(12)} color={pullRequestColor(session.work?.pullRequestState ?? '', ink)} />
-                <Text style={[styles.meta, { color: pullRequestColor(session.work?.pullRequestState ?? '', ink) }]}>
-                  {prPrefix}
-                  {prNumber}
-                </Text>
-              </View>
-            ) : null}
-            <View style={styles.agent}>
-              <AgentIcon session={session} />
             </View>
-          </View>
+          )}
         </Pressable>
       </SwipeRevealRow>
     </View>
