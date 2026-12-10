@@ -206,6 +206,7 @@ export function openWorkReply(reply: JsonRecord, owner: ReplyOwner | null, scope
       name: str(reply, 'name'),
       ...(typeof reply.item === 'string' ? { item: reply.item, key: str(reply, 'key') } : {}),
       ...(typeof reply.questions === 'string' ? { questions: reply.questions, to: str(reply, 'to') } : {}),
+      ...(typeof reply.page === 'string' && reply.page.length > 0 ? { page: reply.page } : {}),
       ...(obj(reply.send) !== null ? { send: obj(reply.send) ?? undefined, key: str(reply, 'key') } : {}),
       ...(typeof reply.pill === 'string' ? { pill: reply.pill } : {}),
       scope,
