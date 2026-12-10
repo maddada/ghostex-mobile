@@ -168,7 +168,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "chatToolCallLines": {
     "title": "Tool call lines",
-    "subtitle": "Draw each run of an agent's tool calls as one quiet line that says what it is doing or did, with the calls as rows under it. Detailed view opens the lines, Simple keeps them shut. Off keeps the tool rows. Settings > Chat > Agent work set to Reduced or Quiet replaces these lines. Experimental, off by default.",
+    "subtitle": "Draw each run of an agent's tool calls as one quiet line that says what it is doing or did, with the calls as rows under it. Detailed view opens the lines, Simple keeps them shut. Off keeps the tool rows. Experimental, off by default.",
     "options": [],
     "keywords": []
   },
@@ -2071,6 +2071,12 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   "unifiedGroupByProject": {
     "title": "Group by project",
     "subtitle": "Put every machine's sessions of one repository under one header, with its Moving, Snoozed and Parked sections inside it. Drag the headers to arrange them. Drafts stay above the groups. While Group sessions by tags is on, each group lists its sessions under their projects' headings instead, and Pinned, Snoozed and Parked stay above and below the groups. Also in the sidebar's Sort & Filter menu. Shown while the Unified sidebar is selected.",
+    "options": [],
+    "keywords": []
+  },
+  "unifiedOneLineCards": {
+    "title": "One-line cards",
+    "subtitle": "Show each session in the Unified sidebar on one line: its agent icon, title and status or last active time. Off: cards also show the project on a line above the title and the branch on a line below it. Pointing at a card still shows its project and branch. Shown while the Unified sidebar is selected.",
     "options": [],
     "keywords": []
   },
