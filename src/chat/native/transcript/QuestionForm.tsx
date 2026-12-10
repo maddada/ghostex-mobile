@@ -119,7 +119,15 @@ export function QuestionForm({ id, source }: { id: string; source: string }) {
  * The form's card; the Resources sheet draws it too (`ResourceSheet.tsx`). In the transcript
  * (`inTranscript`) a form the core marks `asCard` is one line that opens it in that sheet.
  */
-export function QuestionFormCard({ id, source, inTranscript = false }: { id: string; source: string; inTranscript?: boolean }) {
+export function QuestionFormCard({
+  id,
+  source,
+  inTranscript = false,
+}: {
+  id: string;
+  source: string;
+  inTranscript?: boolean;
+}) {
   const { theme, dispatch } = useTranscriptEnv();
   const form = obj(useContext(FormsContext)[id]);
   if (form === null) {
