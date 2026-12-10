@@ -60,16 +60,20 @@ export function StatusesSection({
   dispatch,
   onShow,
   part,
+  openOverride,
+  onToggle,
 }: {
   value: JsonRecord;
   dispatch: (action: never) => void;
   onShow: (key: string) => void;
   /** Only the header or only its rows, for the Inbox's sticky headers (WorkCards.tsx). */
   part?: 'header' | 'body';
+  openOverride?: boolean;
+  onToggle?: () => void;
 }) {
   const P = useTranscriptTheme();
   const styles = useStyles();
-  const open = !isTrue(value, 'folded');
+  const open = openOverride ?? !isTrue(value, 'folded');
   const count = typeof value.count === 'number' ? value.count : 0;
   const toggle = obj(value.toggle);
   const markAll = obj(value.markAllRead);
@@ -88,6 +92,10 @@ export function StatusesSection({
       accessibilityState={{ expanded: open }}
       style={({ pressed }) => [styles.head, pressed && { backgroundColor: P.ink(0.04) }]}
       onPress={() => {
+        if (onToggle !== undefined) {
+          onToggle();
+          return;
+        }
         if (toggle === null) return;
         animateNextFold();
         dispatch(toggle as never);

@@ -35,6 +35,8 @@ import { TagGlyph } from '../../../components/sessions/icons';
 import { gitHostTerms, resolveGitHostProvider } from '../../../contract/gitProvider';
 import { customSessionTagIcon, sessionTagIcon } from '../../../contract/sessionTags';
 import { arr, asJson, isTrue, num, obj, str } from './json';
+import { animateNextFold } from '../transcript/foldMotion';
+import { nextOptimisticToggle, reconcileOptimisticToggle, type OptimisticToggle } from './optimisticToggle';
 import { usePageCountRefresh } from './pageCounts';
 import { PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { TranscriptEnvProvider, type TranscriptEnv } from '../transcript/context';
@@ -699,6 +701,64 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
   const scrolledFor = useRef<number | null>(null);
   const [ringed, setRinged] = useState<string | null>(null);
   const [highlightedGroup, setHighlightedGroup] = useState<string | null>(null);
+  // Optimistic Work Items section open/expanded overrides so tapping a heading responds on the
+  // next frame using `group.columnRows` while `gx-chat-core` settles in the background (desktop
+  // mirror: `CoordinatorBoardView::board_group_open_overrides` & `board_group_expanded_overrides`).
+  const [groupOpenOverrides, setGroupOpenOverrides] = useState<Record<string, OptimisticToggle>>({});
+  const [groupExpandedOverrides, setGroupExpandedOverrides] = useState<Record<string, OptimisticToggle>>({});
+  const boardGroups = arr(obj(document?.coordinatorBoard)?.groups);
+  const focusSeq = focus?.seq ?? null;
+  const focusGroup = focus?.group ?? null;
+  useEffect(() => {
+    if (focusSeq === null) return;
+    setGroupOpenOverrides((prev) => {
+      if (Object.keys(prev).length === 0) return prev;
+      if (focusGroup) {
+        if (!(focusGroup in prev)) return prev;
+        const next = { ...prev };
+        delete next[focusGroup];
+        return next;
+      }
+      return {};
+    });
+  }, [focusSeq, focusGroup]);
+  useEffect(() => {
+    setGroupOpenOverrides((prev) => {
+      const keys = Object.keys(prev);
+      if (keys.length === 0) return prev;
+      let changed = false;
+      const next: Record<string, OptimisticToggle> = {};
+      for (const id of keys) {
+        const group = boardGroups.find((g) => str(g, 'id') === id);
+        const reconciled = group !== undefined ? reconcileOptimisticToggle(prev[id], isTrue(group, 'open')) : undefined;
+        if (reconciled !== prev[id]) changed = true;
+        if (reconciled !== undefined) next[id] = reconciled;
+      }
+      return changed ? next : prev;
+    });
+    setGroupExpandedOverrides((prev) => {
+      const keys = Object.keys(prev);
+      if (keys.length === 0) return prev;
+      let changed = false;
+      const next: Record<string, OptimisticToggle> = {};
+      for (const id of keys) {
+        const group = boardGroups.find((g) => str(g, 'id') === id);
+        if (group === undefined) {
+          changed = true;
+          continue;
+        }
+        if (!isTrue(group, 'open')) {
+          next[id] = prev[id];
+          continue;
+        }
+        const coreExpanded = str(group, 'moreLabel') === 'Show fewer';
+        const reconciled = reconcileOptimisticToggle(prev[id], coreExpanded);
+        if (reconciled !== prev[id]) changed = true;
+        if (reconciled !== undefined) next[id] = reconciled;
+      }
+      return changed ? next : prev;
+    });
+  }, [boardGroups]);
   const scrollToFocus = () => {
     if (focus === null || scrolledFor.current === focus.seq) return;
     if (focus.group) {
@@ -860,8 +920,25 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
       <ScrollView ref={list} style={styles.rows} contentContainerStyle={styles.rowsContent} nestedScrollEnabled>
         {arr(board.groups).map((group) => {
           const id = str(group, 'id');
-          const open = isTrue(group, 'open');
-          const more = str(group, 'moreLabel');
+          const coreOpen = isTrue(group, 'open');
+          const open = groupOpenOverrides[id]?.target ?? coreOpen;
+          const coreExpanded = str(group, 'moreLabel') === 'Show fewer';
+          const expanded = groupExpandedOverrides[id]?.target ?? coreExpanded;
+          const GROUP_ROWS = 5;
+          let groupRows: unknown[];
+          let more: string;
+          if (!open) {
+            groupRows = [];
+            more = '';
+          } else if (open === coreOpen && expanded === coreExpanded) {
+            groupRows = arr(obj(group)?.rows);
+            more = str(group, 'moreLabel');
+          } else {
+            const allRows = arr(obj(group)?.columnRows);
+            groupRows = expanded ? allRows : allRows.slice(0, GROUP_ROWS);
+            more =
+              allRows.length <= GROUP_ROWS ? '' : expanded ? 'Show fewer' : `${allRows.length - GROUP_ROWS} more`;
+          }
           const isGroupHighlighted = highlightedGroup === id;
           return (
             <View
@@ -875,7 +952,15 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
                 accessibilityRole="button"
                 accessibilityState={{ expanded: open }}
                 accessibilityLabel={`${str(group, 'title')}, ${num(group, 'count') ?? 0}`}
-                onPress={() => chat.dispatch({ type: 'toggleCoordinatorBoardGroup', group: id })}
+                onPress={() => {
+                  const nextOpen = !open;
+                  animateNextFold();
+                  setGroupOpenOverrides((prev) => ({
+                    ...prev,
+                    [id]: nextOptimisticToggle(prev[id], nextOpen, coreOpen),
+                  }));
+                  chat.dispatch({ type: 'toggleCoordinatorBoardGroup', group: id });
+                }}
                 style={styles.groupLine}
               >
                 <Glyph name={open ? 'chevron-down' : 'chevron-right'} size={12} color={P.cardMuted} />
@@ -884,7 +969,7 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
                 {/* No number for a group holding only opened pages (gx-chat-core `coordinator_board`: shown, counted 0). */}
                 <Text style={styles.groupCount}>{num(group, 'count') || ''}</Text>
               </Pressable>
-              {arr(obj(group)?.rows).map((row, index) => {
+              {groupRows.map((row, index) => {
                 const command = obj(obj(row)?.command);
                 const toggle = obj(obj(row)?.toggle);
                 const openThread = obj(obj(row)?.openThread);
@@ -1308,7 +1393,15 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
                 <Text
                   accessibilityRole="button"
                   style={styles.more}
-                  onPress={() => chat.dispatch({ type: 'coordinatorBoardMore', group: id })}
+                  onPress={() => {
+                    const nextExpanded = !expanded;
+                    animateNextFold();
+                    setGroupExpandedOverrides((prev) => ({
+                      ...prev,
+                      [id]: nextOptimisticToggle(prev[id], nextExpanded, coreExpanded),
+                    }));
+                    chat.dispatch({ type: 'coordinatorBoardMore', group: id });
+                  }}
                 >
                   {more}
                 </Text>

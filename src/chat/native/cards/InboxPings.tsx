@@ -34,14 +34,18 @@ export function PingsHeader({
   value,
   dispatch,
   onSnoozeAll,
+  openOverride,
+  onToggle,
 }: {
   value: JsonRecord;
   dispatch: (action: never) => void;
   onSnoozeAll: (snoozeAll: JsonRecord) => void;
+  openOverride?: boolean;
+  onToggle?: () => void;
 }) {
   const P = useTranscriptTheme();
   const styles = useStyles();
-  const open = pingsOpen(value);
+  const open = openOverride ?? pingsOpen(value);
   const label = str(value, 'label') || ASKS_GROUP_NAME;
   const toggle = obj(value.toggle);
   const snoozeAll = obj(value.snoozeAll);
@@ -54,6 +58,10 @@ export function PingsHeader({
       accessibilityState={{ expanded: open }}
       style={({ pressed }) => [styles.head, pressed && { backgroundColor: P.ink(0.04) }]}
       onPress={() => {
+        if (onToggle !== undefined) {
+          onToggle();
+          return;
+        }
         if (toggle === null) return;
         animateNextFold();
         dispatch(toggle as never);
