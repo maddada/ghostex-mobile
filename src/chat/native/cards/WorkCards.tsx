@@ -49,6 +49,7 @@ import { Glyph, type GlyphName } from './icons';
 import { ApprovalSpansText, hasApprovalSpans, omittedApprovalChars } from './ApprovalText';
 import { ASKS_GROUP_NAME, ASKS_GROUP_PLURAL, ASKS_GROUP_SINGULAR, INBOX_NAME, asksCountWords } from './inboxLabels';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
+import { nextOptimisticToggle, reconcileOptimisticToggle, type OptimisticToggle } from './optimisticToggle';
 import { usePageCountRefresh } from './pageCounts';
 import { ToneButton } from './ToneCard';
 import { askColor, tint } from './askCard';
@@ -428,6 +429,14 @@ export function WorkDock({
   const [swipeSnoozeRow, setSwipeSnoozeRow] = useState<JsonRecord | null>(null);
   // The Pings header's Snooze all, while its sheet of lengths is open (InboxPings.tsx).
   const [snoozeAllValue, setSnoozeAllValue] = useState<JsonRecord | null>(null);
+  // Optimistic Inbox header & section fold overrides so taps respond on the next frame without
+  // waiting for `gx-chat-core` (desktop mirror: `CoordinatorBoardView::dock_hidden_override` &
+  // `dock_section_overrides`).
+  const [dockHiddenOverride, setDockHiddenOverride] = useState<{
+    toggle: OptimisticToggle;
+    rowKeys: string[];
+  } | null>(null);
+  const [sectionOverrides, setSectionOverrides] = useState<Partial<Record<'pings' | 'statuses' | 'beingBuilt', OptimisticToggle>>>({});
   const env = useMemo<TranscriptEnv>(
     () => ({
       dispatch,
@@ -496,7 +505,45 @@ export function WorkDock({
   const statuses = dockStatuses(document);
   // The Pings header over the asks: its fold, Snooze all and Mark all read (InboxPings.tsx).
   const pings = dockPings(document);
-  const showPings = pingsOpen(pings);
+  const corePingsOpen = pingsOpen(pings);
+  const showPings = sectionOverrides.pings?.target ?? corePingsOpen;
+  const coreStatusesOpen = statuses !== null && !isTrue(statuses, 'folded');
+  const showStatuses = sectionOverrides.statuses?.target ?? coreStatusesOpen;
+  const coreBeingBuiltOpen = beingBuilt !== null && isTrue(beingBuilt, 'open');
+  const showBeingBuilt = sectionOverrides.beingBuilt?.target ?? coreBeingBuiltOpen;
+  const coreHidden = isTrue(dock, 'hidden');
+  useEffect(() => {
+    setDockHiddenOverride((prev) => {
+      if (prev === null) return null;
+      const next = reconcileOptimisticToggle(prev.toggle, coreHidden);
+      if (next === undefined) return null;
+      if (next.target) {
+        const autoOpen = rows.some(
+          (row) => str(row, 'kind') === 'approval' || !prev.rowKeys.includes(str(row, 'key')),
+        );
+        if (autoOpen) return null;
+      }
+      return next === prev.toggle ? prev : { ...prev, toggle: next };
+    });
+    setSectionOverrides((prev) => {
+      if (Object.keys(prev).length === 0) return prev;
+      let changed = false;
+      const next: Partial<Record<'pings' | 'statuses' | 'beingBuilt', OptimisticToggle>> = {};
+      const entries: Array<['pings' | 'statuses' | 'beingBuilt', boolean, boolean]> = [
+        ['pings', pings !== null, corePingsOpen],
+        ['statuses', statuses !== null, coreStatusesOpen],
+        ['beingBuilt', beingBuilt !== null, coreBeingBuiltOpen],
+      ];
+      for (const [key, present, coreVal] of entries) {
+        const cur = prev[key];
+        if (cur === undefined) continue;
+        const reconciled = present ? reconcileOptimisticToggle(cur, coreVal) : undefined;
+        if (reconciled !== cur) changed = true;
+        if (reconciled !== undefined) next[key] = reconciled;
+      }
+      return changed ? next : prev;
+    });
+  }, [coreHidden, corePingsOpen, coreStatusesOpen, coreBeingBuiltOpen, dockValue, pings, statuses, beingBuilt, rows]);
   // Catch up: its Inbox row and the run it starts (InboxCatchUp.tsx); every ask shows in its sheet.
   const catchUp = dockCatchUp(document);
   useCatchUpRun(catchUp, chat.dispatch);
@@ -574,7 +621,43 @@ export function WorkDock({
   // With nothing docked the bar is one line: no chevron, nothing to open.
   const collapsible =
     rows.length > 0 || statuses !== null || snoozed.length > 0 || recent.length > 0 || beingBuilt !== null;
-  const hiddenInCore = isTrue(dock, 'hidden');
+  const hiddenInCore = dockHiddenOverride?.toggle.target ?? coreHidden;
+  const setOptimisticDockHidden = (targetHidden: boolean) => {
+    const hasApproval = rows.some((row) => str(row, 'kind') === 'approval');
+    if (targetHidden && hasApproval) {
+      dispatch({ type: 'hideWorkDock' } as never);
+      return;
+    }
+    const rowKeys = targetHidden ? rows.map((row) => str(row, 'key')) : [];
+    setDockHiddenOverride((prev) => {
+      if (prev !== null) {
+        const toggle =
+          prev.toggle.target !== targetHidden
+            ? nextOptimisticToggle(prev.toggle, targetHidden, coreHidden)
+            : prev.toggle;
+        return { toggle, rowKeys };
+      }
+      if (targetHidden !== coreHidden) {
+        return { toggle: nextOptimisticToggle(undefined, targetHidden, coreHidden), rowKeys };
+      }
+      return null;
+    });
+    dispatch({ type: targetHidden ? 'hideWorkDock' : 'showWorkDock' } as never);
+  };
+  const toggleSection = (
+    section: 'pings' | 'statuses' | 'beingBuilt',
+    coreOpen: boolean,
+    actionFor: (nextOpen: boolean) => JsonRecord,
+  ) => {
+    const currentOpen = sectionOverrides[section]?.target ?? coreOpen;
+    const nextOpen = !currentOpen;
+    animateNextFold();
+    setSectionOverrides((prev) => ({
+      ...prev,
+      [section]: nextOptimisticToggle(prev[section], nextOpen, coreOpen),
+    }));
+    dispatch(actionFor(nextOpen) as never);
+  };
   // An approval the agent waits on (or one just answered) keeps the dock open while typing: it is
   // drawn nowhere else (gx-chat-core extras/dock_approvals.rs; desktop `render_work_dock`).
   const stays = rows.some((row) => isTrue(row, 'stays'));
@@ -599,7 +682,7 @@ export function WorkDock({
     if (collapsed) {
       if (errorShown) setErrorPeek(true);
       if (typing) setPeek(true);
-      if (hiddenInCore) dispatch({ type: 'showWorkDock' } as never);
+      if (hiddenInCore) setOptimisticDockHidden(false);
     }
     const blocked = rows.filter((row) => str(row, 'status') === 'blocked' && !isTrue(row, 'settled'));
     if (blocked.length === 1) {
@@ -657,13 +740,13 @@ export function WorkDock({
               onToggle={() => {
                 if (!collapsed) {
                   if (errorShown) setErrorPeek(false);
-                  dispatch({ type: 'hideWorkDock' } as never);
+                  setOptimisticDockHidden(true);
                   return;
                 }
                 // Folded for an error or typing: open it while that lasts; folded by him: open it for good.
                 if (errorShown) setErrorPeek(true);
                 if (typing) setPeek(true);
-                if (hiddenInCore) dispatch({ type: 'showWorkDock' } as never);
+                if (hiddenInCore) setOptimisticDockHidden(false);
               }}
             />
             {collapsed ? null : (
@@ -689,7 +772,18 @@ export function WorkDock({
                   ) : null}
                   {pings !== null ? (
                     <DockStick>
-                      <PingsHeader value={pings} dispatch={dispatch} onSnoozeAll={setSnoozeAllValue} />
+                      <PingsHeader
+                        value={pings}
+                        dispatch={dispatch}
+                        onSnoozeAll={setSnoozeAllValue}
+                        openOverride={showPings}
+                        onToggle={() =>
+                          toggleSection('pings', corePingsOpen, (nextOpen) => ({
+                            type: 'inboxPings',
+                            op: nextOpen ? 'unfold' : 'fold',
+                          }))
+                        }
+                      />
                     </DockStick>
                   ) : null}
                   <QuestionFlashProvider value={blockedFlash ?? outerFlash}>
@@ -759,6 +853,13 @@ export function WorkDock({
                         dispatch={dispatch}
                         onShow={setSheetKey}
                         part="header"
+                        openOverride={showStatuses}
+                        onToggle={() =>
+                          toggleSection('statuses', coreStatusesOpen, (nextOpen) => ({
+                            type: 'inboxStatuses',
+                            op: nextOpen ? 'unfold' : 'fold',
+                          }))
+                        }
                       />
                     </DockStick>
                   ) : null}
@@ -768,15 +869,34 @@ export function WorkDock({
                       dispatch={dispatch}
                       onShow={setSheetKey}
                       part="body"
+                      openOverride={showStatuses}
                     />
                   ) : null}
                   {beingBuilt !== null ? (
                     <DockStick>
-                      <BeingBuiltGroup value={beingBuilt} chat={chat} scope={scope} part="header" />
+                      <BeingBuiltGroup
+                        value={beingBuilt}
+                        chat={chat}
+                        scope={scope}
+                        part="header"
+                        openOverride={showBeingBuilt}
+                        onToggle={() =>
+                          toggleSection('beingBuilt', coreBeingBuiltOpen, (nextOpen) => ({
+                            type: 'beingBuilt',
+                            op: nextOpen ? 'open' : 'close',
+                          }))
+                        }
+                      />
                     </DockStick>
                   ) : null}
                   {beingBuilt !== null ? (
-                    <BeingBuiltGroup value={beingBuilt} chat={chat} scope={scope} part="body" />
+                    <BeingBuiltGroup
+                      value={beingBuilt}
+                      chat={chat}
+                      scope={scope}
+                      part="body"
+                      openOverride={showBeingBuilt}
+                    />
                   ) : null}
                   {snoozed.length > 0 ? (
                     <DockStick>

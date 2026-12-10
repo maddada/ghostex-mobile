@@ -76,19 +76,23 @@ export function BeingBuiltGroup({
   chat,
   scope,
   part,
+  openOverride,
+  onToggle,
 }: {
   value: JsonRecord;
   chat: RustChat;
   scope: ReplyDraftScope | null;
   /** Only the header or only what is under it, for the Inbox's sticky headers (WorkCards.tsx). */
   part?: 'header' | 'body';
+  openOverride?: boolean;
+  onToggle?: () => void;
 }) {
   const dispatch = chat.dispatch;
   const P = useTranscriptTheme();
   const styles = useStyles();
   const count = typeof value.count === 'number' ? value.count : 0;
   const toggle = obj(value.toggle);
-  const open = isTrue(value, 'open');
+  const open = openOverride ?? isTrue(value, 'open');
   const panel = obj(value.panel);
   const reading = obj(panel?.reading);
   const entries = arr(panel?.entries)
@@ -104,6 +108,10 @@ export function BeingBuiltGroup({
       accessibilityState={{ expanded: open }}
       style={({ pressed }) => [styles.row, pressed && { backgroundColor: P.ink(0.04) }]}
       onPress={() => {
+        if (onToggle !== undefined) {
+          onToggle();
+          return;
+        }
         animateNextFold();
         send(toggle);
       }}
