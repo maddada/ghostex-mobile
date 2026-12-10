@@ -12,6 +12,8 @@
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
+import { CountBadge } from '../../../components/common/CountBadge';
+
 import type { ChatDocument } from '../../rust/document';
 import { FoldChevron } from '../transcript/foldChevron';
 import { animateNextFold } from '../transcript/foldMotion';
@@ -73,6 +75,11 @@ export function PingsHeader({
         <Text style={styles.headLabel} numberOfLines={1}>
           {label}
         </Text>
+        {/* CDXC:Coordinators 2026-12-10 SEE-ALSO: the count badge sets section headers apart
+            (apps/desktop/src/app/native_chat/work_cards.rs `dock_sticky`). */}
+        {typeof value.count === 'number' && value.count > 0 ? (
+          <CountBadge count={value.count} light={P.light} />
+        ) : null}
       </View>
       {open ? (
         <DockHeaderMore
