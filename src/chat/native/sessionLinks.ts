@@ -298,11 +298,12 @@ export function sessionLinksBadgeLabel(links: readonly GhostexSessionLink[]): { 
 }
 
 /**
- * The label without its repo name (gx-core `SessionLink::badge_id`): `maestro_ed#151` is `#151`;
- * `#151` and a Linear ID stay. The user: "let's not show the repo name here".
+ * The label without its repo name (gx-core `SessionLink::badge_id`): `maestro_ed#151` is `#151`,
+ * a GitLab merge request's `project!194` is `!194`; `#151` and a Linear ID stay. The user: "let's
+ * not show the repo name here".
  */
 export function sessionLinkBadgeId(link: GhostexSessionLink): string {
-  const at = link.label.indexOf('#');
+  const at = link.label.search(/[#!]/);
   return (link.kind === 'pullRequest' || link.kind === 'issue') && at >= 0 ? link.label.slice(at) : link.label;
 }
 
