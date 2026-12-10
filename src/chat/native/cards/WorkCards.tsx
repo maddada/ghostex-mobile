@@ -97,7 +97,16 @@ import { loadReplyDrafts, pruneReplyDrafts, registerReplyDraftScope, type ReplyD
 import { FoldChevron } from '../transcript/foldChevron';
 import { BeingBuiltGroup, dockBeingBuilt } from './BeingBuilt';
 import { PingsHeader, dockPings, pingsOpen } from './InboxPings';
-import { StatusCount, StatusesSection, SuggestionFoot, dockStatusCount, dockStatuses } from './InboxStatuses';
+import {
+  StatusActionButton,
+  StatusAvailabilityPill,
+  StatusCount,
+  StatusDetailsFold,
+  StatusesSection,
+  SuggestionFoot,
+  dockStatusCount,
+  dockStatuses,
+} from './InboxStatuses';
 import { InboxHoldArea, heldKeys, holdRows, type InboxHold } from './InboxHold';
 import {
   CatchUpButton,
@@ -1640,6 +1649,7 @@ function DockRow({
    * The row's buttons. On Autopilot's line (`autopilot`, with its "Leave it" or null) the answers size to their
    * buttons and count "Leave it" before them, so they fold into Choose an answer when the two do not fit the row.
    */
+  const statusAction = opened && obj(row.suggestion) === null ? obj(row.statusAction) : null;
   const answerButtonsFor = (autopilot?: AutopilotLeave | null) =>
     relayed !== null ? (
       <BoardRelayButtons key="relayed" card={relayed} dispatch={dispatch} />
@@ -1648,7 +1658,11 @@ function DockRow({
         key="answers"
         fit={autopilot !== undefined}
         leading={
-          autopilot != null ? <WorkButton keep label={autopilot.label} onPress={autopilot.onPress} /> : undefined
+          autopilot != null ? (
+            <WorkButton keep label={autopilot.label} onPress={autopilot.onPress} />
+          ) : statusAction !== null ? (
+            <StatusActionButton action={statusAction} dispatch={dispatch} />
+          ) : undefined
         }
         answers={answers}
         reply={reply}
@@ -1862,6 +1876,13 @@ function DockRow({
                 <WorkDescription text={description} color={P.cardMuted} title={str(row, 'title')} dispatch={dispatch} />
               </View>
             ) : null}
+            <StatusAvailabilityPill text={str(row, 'availability')} />
+            <StatusDetailsFold
+              rowKey={str(row, 'key')}
+              details={str(row, 'detailsBody')}
+              title={str(row, 'title')}
+              dispatch={dispatch}
+            />
             {arr(row.detail)
               .map((line) => (typeof line === 'string' ? line : ''))
               .filter((line) => line.length > 0)
