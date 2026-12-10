@@ -1913,7 +1913,7 @@ export const AccountsCopy = localized({
     `No account is saved in Ghostex on ${computer} yet. Add one to see its usage and reset times here.`,
   addAnAccount: 'Add an account',
   provider: { claude: 'Claude', codex: 'Codex' },
-  usageOnlyHeading: 'Usage only',
+  usageOnlyHeading: 'One account per computer',
   reconnectOnComputer: (computer: string) => `Sign in again in Ghostex on ${computer}.`,
   /** The foot of the list (AddAccountFoot): logos over one Add account button, as Settings › Accounts on the computer. */
   addProvider: (provider: string) => `Add ${provider} account`,
