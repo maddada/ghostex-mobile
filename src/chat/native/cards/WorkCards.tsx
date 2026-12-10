@@ -99,7 +99,14 @@ import { BeingBuiltGroup, dockBeingBuilt } from './BeingBuilt';
 import { PingsHeader, dockPings, pingsOpen } from './InboxPings';
 import { StatusCount, StatusesSection, SuggestionFoot, dockStatusCount, dockStatuses } from './InboxStatuses';
 import { InboxHoldArea, heldKeys, holdRows, type InboxHold } from './InboxHold';
-import { CatchUpRow, CatchUpSheet, dockCatchUp, dockCatchUpButton, useCatchUpRun } from './InboxCatchUp';
+import {
+  CatchUpButton,
+  CatchUpSheet,
+  catchUpButtonWidth,
+  dockCatchUp,
+  dockCatchUpButton,
+  useCatchUpRun,
+} from './InboxCatchUp';
 import { animateNextFold } from '../transcript/foldMotion';
 import { useTranscriptBottomStore } from '../transcript/bottomStore';
 import { IdleLine, WorkingLine } from './WorkingCard';
@@ -543,7 +550,7 @@ export function WorkDock({
       return changed ? next : prev;
     });
   }, [coreHidden, corePingsOpen, coreStatusesOpen, coreBeingBuiltOpen, dockValue, pings, statuses, beingBuilt, rows]);
-  // Catch up: its Inbox row and the run it starts (InboxCatchUp.tsx); every ask shows in its sheet.
+  // Catch up: its ▶ in the Inbox bar and the run it starts (InboxCatchUp.tsx); every ask shows in its sheet.
   const catchUp = dockCatchUp(document);
   useCatchUpRun(catchUp, chat.dispatch);
   // The rows the drawer shows before "See all answers" (gx-chat-core extras/recent_answers.rs).
@@ -728,7 +735,9 @@ export function WorkDock({
               onOpenGroup={(group) =>
                 group === 'blocked' ? openBlocked() : dispatch({ type: 'showCoordinatorBoardGroup', group } as never)
               }
-              onMore={clearInbox !== null || catchUpButton !== null ? () => setHeadMenu(true) : undefined}
+              catchUp={catchUpButton}
+              onCatchUp={(command) => dispatch(command as never)}
+              onMore={clearInbox !== null ? () => setHeadMenu(true) : undefined}
               moreOpen={headMenu}
               onOpenWork={
                 onOpenWork ?? (() => dispatch({ type: 'showCoordinatorBoardGroup', group: 'needs' } as never))
@@ -763,9 +772,6 @@ export function WorkDock({
                   contentContainerStyle={styles.dockRows}
                   nestedScrollEnabled
                 >
-                  {catchUpButton !== null ? (
-                    <CatchUpRow value={catchUpButton} dispatch={(command) => dispatch(command as never)} />
-                  ) : null}
                   {pings !== null ? (
                     <DockStick>
                       <PingsHeader
@@ -1024,24 +1030,13 @@ export function WorkDock({
             ))}
           </View>
         </Sheet>
-        {/* The Inbox header's ⋯ (desktop `work_dock_header_menu`): Catch up, then Clear Inbox with
-            the line saying what it marks and that nothing is deleted (gx-chat-core `clear_inbox_hint`). */}
-        {clearInbox !== null || catchUpButton !== null ? (
+        {/* The Inbox header's ⋯ (desktop `work_dock_header_menu`): Clear Inbox with the line saying
+            what it marks and that nothing is deleted (gx-chat-core `clear_inbox_hint`). Catch up is
+            the bar's own ▶ (Q1146 A), so it is not repeated here. */}
+        {clearInbox !== null ? (
           <Sheet visible={headMenu} onClose={() => setHeadMenu(false)} title={INBOX_NAME}>
             <WorkMenuList
               rows={[
-                ...(catchUpButton !== null
-                  ? [
-                      {
-                        label: str(catchUpButton, 'label') || 'Catch up',
-                        hint: `${str(catchUpButton, 'hint')}, one at a time`,
-                        icon: 'stack' as const,
-                        ...(obj(catchUpButton.command) !== null
-                          ? { command: obj(catchUpButton.command) as JsonRecord }
-                          : {}),
-                      },
-                    ]
-                  : []),
                 ...(clearInbox !== null
                   ? [
                       {
@@ -1296,6 +1291,8 @@ function DockHeader({
   onToggle,
   onMore,
   moreOpen = false,
+  catchUp = null,
+  onCatchUp,
 }: {
   rows: JsonRecord[];
   board: JsonRecord | null;
@@ -1311,9 +1308,12 @@ function DockHeader({
   onOpenGroup: (group: string) => void;
   onOpenWork: () => void;
   onToggle: () => void;
-  /** Opens the header's ⋯ (Catch up, Clear Inbox); no ⋯ while it would be empty. */
+  /** Opens the header's ⋯ (Clear Inbox); no ⋯ while it would be empty. */
   onMore?: (() => void) | undefined;
   moreOpen?: boolean;
+  /** The Catch up ▶ (`workDock.catchUpButton`), there whether the Inbox is open or folded. */
+  catchUp?: JsonRecord | null;
+  onCatchUp?: (command: JsonRecord) => void;
 }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
@@ -1326,7 +1326,8 @@ function DockHeader({
   // each section counts itself), Catch up is the first row of the open Inbox and the first item of
   // the ⋯ sheet, the items sit one even gap apart, and a short bar drops things in a fixed order
   // instead of overflowing: the statuses count, then the words, then the Inbox word, then In
-  // progress; pings and blocked always stay. Supersedes Q649 B's Catch up button in the bar. Same
+  // progress; pings and blocked always stay. Catch up came back to the bar as a small ▶ with its
+  // count, always kept (Q1146 A, gx-chat-core `inbox_catch_up`), so its room is taken first. Same
   // as the desktop's `work_dock_header`.
   // CDXC:Coordinators 2026-11-26 DECISION: the left always has the status (working, "Worked for
   // 26s" or "Idle") and the Inbox label and counts stay at the right end; what they show follows
@@ -1343,6 +1344,7 @@ function DockHeader({
     (board !== null ? 28 + HEAD_GAP : 0) -
     (onMore !== undefined ? 28 + HEAD_GAP : 0) -
     (collapsible ? 28 + HEAD_GAP : 0) -
+    catchUpButtonWidth(catchUp) -
     HEAD_GAP -
     statusWidth;
   const chipWidth = (count: number, word: string | null) =>
@@ -1437,6 +1439,9 @@ function DockHeader({
         })}
         <StatusCount count={shownStatusCount} named={named && counts.length === 0} />
       </View>
+      {catchUp !== null && onCatchUp !== undefined ? (
+        <CatchUpButton value={catchUp} dispatch={(command) => onCatchUp(command as unknown as JsonRecord)} />
+      ) : null}
       {board !== null ? (
         <Pressable
           accessibilityRole="button"
