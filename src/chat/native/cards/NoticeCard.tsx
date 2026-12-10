@@ -493,7 +493,12 @@ export function NoticeCard({
     }
     // The every-account-full card's "Sign in …" (gx-chat-core questions/account_wait.rs):
     // opens the computer's Accounts screen on that account's sign-in, as AccountsPanel's Reconnect does.
-    if (str(action, 'kind') === 'accountSignIn') {
+    // A signed-out card's Sign in again (server/src/session_chat_account_sign_in.rs, `accountId`) runs the login on
+    // the computer, whose browser the person holding the phone doesn't see, so it opens that computer's Accounts
+    // screen on the account's sign-in, whose page and code box are here (matches the desktop's notice.rs).
+    // A gxserver without `accountId` keeps the old answer.
+    const remoteSignIn = str(action, 'id') === 'reconnectAccount' && str(action, 'accountId') !== '';
+    if (str(action, 'kind') === 'accountSignIn' || (remoteSignIn && onHostAction)) {
       if (onHostAction) {
         const accountId = str(action, 'accountId');
         actions.push(
