@@ -37,7 +37,6 @@ import {
 import { SessionKindLabelRow } from '../../components/sessions/SectionKindLabelRow';
 import { ChiefPlaceholderRow } from '../../components/sessions/ChiefRow';
 import { machineDisplayLabel, useMachinesStore } from '../../machines/store';
-import GbotsRows from '../../components/sessions/GbotsRows';
 import SessionRow, { treeAnchorBelowRow } from '../../components/sessions/SessionRow';
 import type { WorkChipActions } from '../../components/sessions/WorkChips';
 import { sessionLinksDisplay } from '../../chat/native/sessionLinks';
@@ -50,12 +49,6 @@ import type {
   SessionKindLabelItem,
   StateCardItem,
 } from '../../contract/grouping';
-import {
-  openedByChief,
-  type GbotRowModel,
-  type GbotsDepartmentModel,
-  type GbotsSectionModel,
-} from '../../contract/gbots';
 import type { GhostexAgentLauncher, GhostexMobileSummary } from '../../contract/mobileSummary';
 import { colorWithOpacity } from '../../theme/palette';
 import type { SidebarAppearance } from '../../theme/sidebarAppearance';
@@ -94,17 +87,6 @@ export type DrawerBlockActions = {
   /** An empty list's Try again: reads the computer again. */
   stateCardRetry: (machineId: string) => void;
   workChipActions: (machineId: string, item: SessionItem) => WorkChipActions | undefined;
-  /** Main Hub's GBots section (GbotsRows.tsx): fold its heading (`headingKey`) or a bot (its `projectKey`). */
-  toggleGbotsHeading: (machineId: string, headingKey: string) => void;
-  toggleGbot: (machineId: string, bot: GbotRowModel) => void;
-  /** Long press on the GBots heading: New GBot. */
-  gbotsHeadingMenu: (machineId: string) => void;
-  /** Long press on a department's sub-heading (use-gbots.tsx). */
-  gbotsDepartmentMenu: (machineId: string, department: GbotsDepartmentModel) => void;
-  /** Long press on a bot: New Chat, GBot Settings, Remove GBot. */
-  gbotMenu: (machineId: string, bot: GbotRowModel, anchor: MenuAnchor) => void;
-  /** The empty row of a bot with no open chat. */
-  gbotNewChat: (machineId: string, bot: GbotRowModel) => void;
 };
 
 export type DrawerBlockViewProps = {
@@ -128,9 +110,6 @@ export type DrawerBlockViewProps = {
 };
 
 const sessionKey = (machineId: string, sessionId: string): string => `${machineId}:${sessionId}`;
-
-/** The small tag on a GBot chat Chief of Staff opened (CDXC:GBots 2026-11-09 in contract/gbots.ts). */
-const CHIEF_TAG = 'Chief';
 
 /** The tree line's x inside a project's fold: under the project header's chevron (session_group_tree.rs `LINE_X`). */
 const FOLD_REACH = ds(12);
@@ -288,47 +267,9 @@ export default function DrawerBlockView(props: DrawerBlockViewProps): ReactEleme
    * the project's chevron to each group's header (desktop session_group_tree.rs `project_tree`).
    * A group's rows are the GROUP_HEADER's following rows of the same group (`projectFoldSections`).
    */
-  /**
-   * Main Hub's GBots section, right after Chief of Staff's row (before its first open, or with it off, at the top of the
-   * fold, under the "Start here" row): contract/gbots.ts.
-   */
-  const gbotsRows = (gbots: GbotsSectionModel): ReactElement => (
-    <GbotsRows
-      key="gbots"
-      section={gbots}
-      containsActive={
-        gbots.collapsed && gbots.headingStatus.sessionIds.some((id) => sessionKey(machineId, id) === selectedSessionKey)
-      }
-      ringColor={props.rowSurface}
-      renderChat={(chat) => sessionRow(chat, openedByChief(chat) ? CHIEF_TAG : undefined)}
-      onToggleHeading={() => actions.toggleGbotsHeading(machineId, gbots.headingKey)}
-      onHeadingMenu={() => actions.gbotsHeadingMenu(machineId)}
-      onToggleBot={(bot) => actions.toggleGbot(machineId, bot)}
-      onBotMenu={(bot, anchor) => actions.gbotMenu(machineId, bot, anchor)}
-      onNewChat={(bot) => actions.gbotNewChat(machineId, bot)}
-      onToggleDepartment={(department) => actions.toggleGbotsHeading(machineId, department.headingKey)}
-      departmentActive={(department) =>
-        department.headingStatus.sessionIds.some((id) => sessionKey(machineId, id) === selectedSessionKey)
-      }
-      onDepartmentMenu={(department) => actions.gbotsDepartmentMenu(machineId, department)}
-    />
-  );
-
-  /** A fold's own rows, with Main Hub's GBots section after Chief of Staff's row. */
-  const ownUnits = (card: ProjectCardBlock, items: readonly DrawerItem[]): ReactElement[] => {
-    if (card.gbots === undefined || card.gbots === null) return foldUnits(items, card.header);
-    const chief = items.findIndex((item) => item.type === 'SESSION' && item.session.isChief);
-    const cut = chief + 1;
-    return [
-      ...foldUnits(items.slice(0, cut), card.header),
-      gbotsRows(card.gbots),
-      ...foldUnits(items.slice(cut), card.header),
-    ];
-  };
-
   const projectFold = (card: ProjectCardBlock): ReactElement => {
     const sections = projectFoldSections(card.children);
-    const own = ownUnits(card, sections.own);
+    const own = foldUnits(sections.own, card.header);
     const groups = sections.groups.map((group) => ({ header: group.header, rows: foldUnits(group.rows, card.header) }));
     if (groups.length === 0) return <View style={styles.rows}>{own}</View>;
     return (
@@ -412,7 +353,7 @@ export default function DrawerBlockView(props: DrawerBlockViewProps): ReactEleme
             machineLabel={homeMachineLabel(machineId)}
           />
         ) : null}
-        {!header.collapsed && (card.children.length > 0 || card.gbots != null) ? projectFold(card) : null}
+        {!header.collapsed && card.children.length > 0 ? projectFold(card) : null}
       </View>
     );
   };

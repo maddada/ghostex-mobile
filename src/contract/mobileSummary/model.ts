@@ -151,13 +151,28 @@ export type GhostexGbotsBot = {
   paused?: boolean;
   /** Where its chats run when not on that computer, or that it may use the screen (server/src/gbots/computer/). */
   computer?: GhostexGbotsComputer;
+  /** Its face in the GBots list: `ghost:<expression>`, `emoji:<emoji>` or `picture` (server/src/gbots/look.rs); absent from older computers. */
+  face?: string;
+  /** The picture a `picture` face shows, a small data URL. */
+  picture?: string;
+  /** Pinned to the top of the GBots list. */
+  pinned?: boolean;
+  /** Its soonest routine run (`at` ISO). */
+  nextRun?: { at: string; name: string; schedule: string };
 };
 
 /** Where a GBot's chats run (`gbotsBot.computer`): a connected computer or a Cloud Box, by name. */
 export type GhostexGbotsComputer = { kind: 'this' | 'computer' | 'cloudBox'; name: string; computerUse: boolean };
 
 /** A GBot chat's bot and who opened it (`gbotsChat`): `user`, `chief`, later others. */
-export type GhostexGbotsChat = { botId: string; openedBy: string };
+export type GhostexGbotsChat = {
+  botId: string;
+  openedBy: string;
+  /** Its bot's main chat, the one the bot's row opens (server/src/gbots/look.rs); absent from older computers. */
+  main?: boolean;
+  /** What the bot said last in it, as one line (`at` in epoch milliseconds). */
+  lastMessage?: { text: string; at: number | null };
+};
 
 export type GhostexRecentProject = {
   projectId: string;

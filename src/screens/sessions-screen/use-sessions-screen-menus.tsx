@@ -98,6 +98,7 @@ import {
   type QuickActionRef,
 } from '../../actions/quickActions';
 import { recentProjectsWithoutGbots } from '../../contract/gbotsFilter';
+import { GbotGhost } from '../../components/sessions/GbotFace';
 import { noProjectIdIn } from '../../contract/chief';
 import { projectHeaderOf, type ProjectHeaderItem } from '../../contract/grouping';
 import {
@@ -286,6 +287,8 @@ export type SessionsScreenMenusDeps = {
   snoozeSession?: (target: MachineRecord, session: GhostexSession, wakeAt: Date | null) => Promise<void>;
   /** What a row's work chips do; Clean Up Worktree and Keep Worktree run its `answerCleanup`, as the row's sheet does. */
   workChipActions: (target: MachineRecord | null, session: GhostexSession) => WorkChipActions | undefined;
+  /** The GBots list (contract/gbots.ts): offered while the drawn computer has GBots on, and whether it shows now. */
+  gbotsSpace: { available: boolean; shown: boolean; show: (shown: boolean) => void };
 };
 
 export function useSessionsScreenMenus({
@@ -312,6 +315,7 @@ export function useSessionsScreenMenus({
   setTransientStatus,
   snoozeSession,
   workChipActions,
+  gbotsSpace,
 }: SessionsScreenMenusDeps) {
   // The one session menu's layout (session-menu/layout.ts): the chat core's, or the bundled copy until it answers.
   const sessionMenuLayout = useSessionMenuLayout();
@@ -1635,25 +1639,53 @@ export function useSessionsScreenMenus({
    *
    * CDXC:RemoteMachines 2026-12-06 DECISION:
    * User (phone menus survey, Q669 B): "six everyday rows, the rest under More, then Logout". Sort & Filter (with
-   * Computers when every computer shows), Search Prompts, Add Project, Recent Projects and Settings stay on top; More
+   * Computers when every computer shows), Search Prompts, Add Project and Recent Projects stay on top (Settings at the
+   * bottom since 2026-12-10, below); More
    * holds Automations, Import from computer, Links, Send Bug / Feedback and Logs (`appMenuMoreItems`). The user chose
    * knowingly to move Import from computer into More, superseding its place after Recent Projects (Q6017).
+   *
+   * CDXC:GBots 2026-12-10 DECISION: GBots (in the GBots list: Sessions, to go back) is the menu's first row while the
+   * computer has GBots on, and Settings moves to the bottom, under More and above Logout: "just shift the settings
+   * button to be bottom of the menu that appears when i click on top right button of the sessions list / gbots list"
+   * (the DECISION in contract/gbots.ts).
    */
   const appMenuItems = (target: MachineRecord | null, anchor?: MenuAnchor): ContextMenuItem[] => {
-    const items: ContextMenuItem[] = [
-      {
+    const items: ContextMenuItem[] = [];
+    if (gbotsSpace.shown) {
+      items.push({
         kind: 'item',
-        key: 'search-prompts',
-        label: 'Search Prompts',
-        icon: <SearchGlyph size={14} color={menuIconColor} />,
-        disabled: target === null,
+        key: 'sessions-list',
+        label: 'Sessions',
+        icon: <ListGlyph size={14} color={menuIconColor} />,
         onPress: () => {
-          if (target === null) return;
           setOverlay(NONE);
-          navigation.navigate('FindPrompts', { machineId: target.id });
+          gbotsSpace.show(false);
         },
+      });
+    } else if (gbotsSpace.available) {
+      items.push({
+        kind: 'item',
+        key: 'gbots-list',
+        label: 'GBots',
+        icon: <GbotGhost color={menuIconColor} size={14} features={false} />,
+        onPress: () => {
+          setOverlay(NONE);
+          gbotsSpace.show(true);
+        },
+      });
+    }
+    items.push({
+      kind: 'item',
+      key: 'search-prompts',
+      label: 'Search Prompts',
+      icon: <SearchGlyph size={14} color={menuIconColor} />,
+      disabled: target === null,
+      onPress: () => {
+        if (target === null) return;
+        setOverlay(NONE);
+        navigation.navigate('FindPrompts', { machineId: target.id });
       },
-    ];
+    });
     // CDXC:RemoteMachines 2026-11-20 DECISION: Add Project sits in the ☰ menu right above Recent Projects (issue #679, the user's triage answer): the redesign that moved Recent Projects here left Add Project only on a computer tab's long-press, where nobody found it.
     if (target !== null && openAddProject !== null) {
       items.push({
@@ -1678,6 +1710,14 @@ export function useSessionsScreenMenus({
     }
     items.push({
       kind: 'item',
+      key: 'more',
+      label: 'More',
+      icon: <MoreGlyph size={14} color={menuIconColor} />,
+      submenu: true,
+      onPress: () => setOverlay({ kind: 'appMenuMore', anchor }),
+    });
+    items.push({
+      kind: 'item',
       key: 'settings',
       label: 'Settings',
       icon: <SettingsGlyph size={14} color={menuIconColor} />,
@@ -1685,14 +1725,6 @@ export function useSessionsScreenMenus({
         setOverlay(NONE);
         navigation.navigate('Settings');
       },
-    });
-    items.push({
-      kind: 'item',
-      key: 'more',
-      label: 'More',
-      icon: <MoreGlyph size={14} color={menuIconColor} />,
-      submenu: true,
-      onPress: () => setOverlay({ kind: 'appMenuMore', anchor }),
     });
     if (Platform.OS === 'android') {
       items.push({ kind: 'separator', key: 'sep-1' });

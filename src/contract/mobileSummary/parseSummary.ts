@@ -98,7 +98,20 @@ function parseGbotsBot(value: unknown): GhostexGbotsBot | undefined {
     isLead: value.isLead === true ? true : undefined,
     paused: value.paused === true ? true : undefined,
     computer: parseGbotsComputer(value.computer),
+    face: trimmedValue(value, 'face') || undefined,
+    picture: /^data:image\/(png|jpeg|webp);base64,/.test(trimmedValue(value, 'picture'))
+      ? trimmedValue(value, 'picture')
+      : undefined,
+    pinned: value.pinned === true ? true : undefined,
+    nextRun: parseGbotsNextRun(value.nextRun),
   };
+}
+
+function parseGbotsNextRun(value: unknown): GhostexGbotsBot['nextRun'] {
+  if (!isObject(value)) return undefined;
+  const at = trimmedValue(value, 'at');
+  if (at.length === 0 || Number.isNaN(Date.parse(at))) return undefined;
+  return { at, name: trimmedValue(value, 'name'), schedule: trimmedValue(value, 'schedule') };
 }
 
 function parseGbotsComputer(value: unknown): GhostexGbotsComputer | undefined {
