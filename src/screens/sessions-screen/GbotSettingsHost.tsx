@@ -22,6 +22,7 @@ import {
   gbotsComputerSetCommand,
   gbotsEditCommand,
   gbotsMemoryShowCommand,
+  gbotsAutoMemoryCommand,
   gbotsMemoryUndoCommand,
   gbotsRoutineActCommand,
   gbotsRoutineListCommand,
@@ -132,6 +133,10 @@ export default function GbotSettingsHost({
       loadMemory={readMemory}
       undoMemory={async (change: string) => {
         await runGhostexCli(target, gbotsMemoryUndoCommand(botId, change));
+        return readMemory();
+      }}
+      setAutoMemory={async (on: boolean) => {
+        await runGhostexCli(target, gbotsAutoMemoryCommand(botId, on));
         return readMemory();
       }}
       loadRoutines={readRoutines}

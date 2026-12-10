@@ -348,6 +348,11 @@ export function gbotsMemoryUndoCommand(botId: string, change: string): string {
   return `ghostex gbots memory undo ${shellQuote(requirePositional(change, 'change id'))} --bot ${shellQuote(requirePositional(botId, 'GBot id'))} --json`;
 }
 
+/** Turns a GBot's memory reflection and recall on or off (server/src/gbots/memory/reflect.rs). */
+export function gbotsAutoMemoryCommand(botId: string, on: boolean): string {
+  return `ghostex gbots edit ${shellQuote(requirePositional(botId, 'GBot id'))} --auto-memory ${on ? 'on' : 'off'} --json`;
+}
+
 /** A GBot's routines: schedule in words, next run, check and last run (server/src/gbots/routines.rs). */
 export function gbotsRoutineListCommand(botId: string): string {
   return `ghostex gbots routine list --bot ${shellQuote(requirePositional(botId, 'GBot id'))} --json`;

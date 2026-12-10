@@ -92,6 +92,8 @@ export type GbotSettingsSheetProps = {
   /** The Memory tab: read the GBot's memory, and undo its newest change. */
   loadMemory: () => Promise<GbotMemory>;
   undoMemory: (change: string) => Promise<GbotMemory>;
+  /** Turns its memory reflection and recall on or off, then answers the memory. */
+  setAutoMemory: (on: boolean) => Promise<GbotMemory>;
   /** The Routines tab (GbotRoutinesView.tsx): list the GBot's routines, and pause, resume, run or remove one. */
   loadRoutines: () => Promise<GbotRoutine[]>;
   actRoutine: (verb: GbotRoutineVerb, id: string) => Promise<GbotRoutine[]>;
@@ -364,6 +366,7 @@ export default function GbotSettingsSheet(props: GbotSettingsSheetProps): ReactE
         <GbotMemoryView
           load={props.loadMemory}
           undo={props.undoMemory}
+          setAutoMemory={props.setAutoMemory}
           loadShared={props.loadSharedPrefs}
           saveShared={props.saveSharedPrefs}
         />
