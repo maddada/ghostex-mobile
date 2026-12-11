@@ -1176,6 +1176,10 @@ export type QueuedPrompt = {
   detailImages?: QueuedPicture[];
   /** The row's controls are held while it is mid-flight. */
   busy: boolean;
+  /** The user paused it: it stays at the bottom of the queue and never sends on its own. Absent from an older gxserver. */
+  paused?: boolean;
+  /** Whether the row offers Pause or Resume (core `composer::document::queue`); absent from an older core. */
+  canPause?: boolean;
   [key: string]: unknown;
 };
 
