@@ -20,7 +20,10 @@ export function subscribeChatExtensions(
 ): () => void {
   let last = JSON.stringify(machineChatExtensions(machineId));
   return useInventoryStore.subscribe((state, previous) => {
-    if (state.inventoriesByMachineId[machineId] === previous.inventoriesByMachineId[machineId]) return;
+    const nextInv = state.inventoriesByMachineId[machineId];
+    const prevInv = previous.inventoriesByMachineId[machineId];
+    if (nextInv === prevInv) return;
+    if (nextInv?.summary?.chatExtensions === prevInv?.summary?.chatExtensions) return;
     const next = machineChatExtensions(machineId);
     const key = JSON.stringify(next);
     if (key === last) return;

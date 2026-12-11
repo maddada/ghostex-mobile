@@ -7,7 +7,7 @@
  * - Fingerprint change-skip avoids re-rendering identical summaries.
  */
 
-import { loadSummaryIcons, summaryIconRefs } from './projectIcons';
+import { hasPendingSummaryIcons, loadSummaryIcons, summaryIconRefs } from './projectIcons';
 import { create } from 'zustand';
 
 import { reportClientHello } from '../analytics/clientHello';
@@ -20,7 +20,9 @@ import { restoreAttachTabs } from '../terminal/sessions';
 import { enabledMachines, machineDisplayLabel, useMachinesStore, type MachineRecord } from '../machines/store';
 import { FailureCopy } from '../copy';
 import { fetchInventory, summarizeFailureDetailed, type FailureReasonCode } from './client';
-import { closePushedList, closePushedLists, onPushedListChanged } from './summaryStream';
+import { keepUnchanged } from './keepUnchanged';
+import { closePushedList, closePushedLists, onPushedListChanged, pushedSummary } from './summaryStream';
+export { keepUnchanged };
 import { pairingEpoch, samePairing } from '../machines/pairingEpoch';
 import { refreshCloudBoxes } from '../cloudBoxes/sync';
 import { organizeSummary } from '../settingsSync/sidebarOrganization';
@@ -34,6 +36,12 @@ import {
 } from './optimistic';
 
 export const INVENTORY_POLL_INTERVAL_MS = 5000;
+/**
+ * How often an unchanged live inventory bumps `loadedAt` so Live Activity (60 s stale refresh, 120 s stale
+ * window), Home Screen widgets (minute-resolution data time), and `markConnected` (30 s throttle) stay fresh
+ * without firing Zustand updates and React re-renders every 5 s while nothing changed.
+ */
+export const LOADED_AT_HEARTBEAT_MS = 30_000;
 
 /**
  * While a computer is out of channels (`channelsBusy`), the poll waits 2, 5, 10, then 20 s between reads instead of
@@ -165,46 +173,6 @@ function applyOptimisticMutations(
   return organizeSummary(applyMutations(serverSummary, pending));
 }
 
-/**
- * `next`, a computer's newly rendered list, with every session and project that is the same as in `previous` (the list
- * the store holds now) kept as the object held before, and `previous` itself when nothing at all changed. A read, a
- * pushed change or a re-laid list rebuilds every record from scratch; without this, a screen that shows one session
- * (the terminal screen, its chat's links) re-renders for any change to any other session, and for none at all.
- */
-export function keepUnchanged(
-  previous: GhostexMobileSummary | null | undefined,
-  next: GhostexMobileSummary,
-): GhostexMobileSummary {
-  if (previous === null || previous === undefined || previous === next) return next;
-  const reuse = <T>(before: readonly T[], after: T[], key: (item: T) => string): { items: T[]; all: boolean } => {
-    const held = new Map(before.map((item) => [key(item), item]));
-    let all = before.length === after.length;
-    const items = after.map((item, index) => {
-      const old = held.get(key(item));
-      if (old !== undefined && JSON.stringify(old) === JSON.stringify(item)) {
-        if (before[index] !== old) all = false;
-        return old;
-      }
-      all = false;
-      return item;
-    });
-    return { items, all };
-  };
-  const sessions = reuse(
-    previous.sessions,
-    next.sessions,
-    (session) => session.globalRef || `${session.projectId}:${session.sessionId}`,
-  );
-  const projects = reuse(previous.projects, next.projects, (project) => project.projectId);
-  const kept = { ...next, sessions: sessions.items, projects: projects.items };
-  if (sessions.all && projects.all) {
-    const rest = (summary: GhostexMobileSummary): string =>
-      JSON.stringify({ ...summary, sessions: null, projects: null });
-    if (rest(previous) === rest(next)) return previous;
-  }
-  return kept;
-}
-
 let nextMutationNumber = 1;
 const inFlightRefreshes = new Map<string, Promise<void>>();
 const refreshRevisions = new Map<string, number>();
@@ -267,6 +235,37 @@ export const useInventoryStore = create<InventoryState>()((set, get) => {
       const existing = inFlightRefreshes.get(machine.id);
       if (existing !== undefined) return existing;
 
+      // Fast path: when the computer's pushed WebSocket stream is live and unchanged (and no fresh
+      // read or pending optimistic mutation is waiting), skip async refresh machinery and double
+      // Zustand updates entirely; bump `loadedAt` at most once per `LOADED_AT_HEARTBEAT_MS`.
+      const before = get().inventoriesByMachineId[machine.id];
+      if (
+        !freshReads.has(machine.id) &&
+        before !== undefined &&
+        before.hasLoaded &&
+        before.lastError === null &&
+        before.summary !== null &&
+        (get().pendingMutationsByMachineId[machine.id]?.length ?? 0) === 0
+      ) {
+        const livePushed = pushedSummary(machine);
+        if (livePushed !== null && livePushed.fingerprint === before.fingerprint) {
+          if (before.serverSummary !== null && hasPendingSummaryIcons(before.serverSummary)) {
+            const snapshot = before.serverSummary;
+            loadSummaryIcons(machine, snapshot, () => {
+              const current = get().inventoriesByMachineId[machine.id]?.serverSummary;
+              return current == null ? summaryIconRefs(snapshot) : summaryIconRefs(current);
+            });
+          }
+          const now = Date.now();
+          if (before.loadedAt === null || now - before.loadedAt >= LOADED_AT_HEARTBEAT_MS) {
+            useMachinesStore.getState().markConnected(machine.id);
+            reportClientHello(machine);
+            patchMachine(machine.id, { loadedAt: now });
+          }
+          return Promise.resolve();
+        }
+      }
+
       const refreshRevision = (refreshRevisions.get(machine.id) ?? 0) + 1;
       refreshRevisions.set(machine.id, refreshRevision);
       // An answer from the computer the entry was paired with before a re-pair is not this entry's
@@ -274,10 +273,17 @@ export const useInventoryStore = create<InventoryState>()((set, get) => {
       const epoch = pairingEpoch(machine.id);
       const pairedAgain = (): boolean => {
         if (samePairing(machine.id, epoch)) return false;
-        patchMachine(machine.id, { refreshing: false });
+        if (get().inventoriesByMachineId[machine.id]?.refreshing === true) {
+          patchMachine(machine.id, { refreshing: false });
+        }
         return true;
       };
-      patchMachine(machine.id, { refreshing: true });
+      // Only mark `refreshing: true` when no summary is shown yet (`linkStatus.ts` only inspects
+      // `refreshing` while `summary === null`). Flipping `refreshing` true -> false on every poll
+      // or pushed delta otherwise caused two full Zustand notifications per cycle.
+      if (before === undefined || before.summary === null) {
+        patchMachine(machine.id, { refreshing: true });
+      }
       const startedAt = Date.now();
 
       const refresh = (async (): Promise<void> => {
@@ -312,12 +318,23 @@ export const useInventoryStore = create<InventoryState>()((set, get) => {
             previous.fingerprint === fingerprint &&
             reconciled.pending === previousPending
           ) {
+            const now = Date.now();
+            if (
+              !previous.refreshing &&
+              previous.hasLoaded &&
+              previous.lastError === null &&
+              previous.lastErrorCode === null &&
+              previous.loadedAt !== null &&
+              now - previous.loadedAt < LOADED_AT_HEARTBEAT_MS
+            ) {
+              return;
+            }
             patchMachine(machine.id, {
               refreshing: false,
               hasLoaded: true,
               lastError: null,
               lastErrorCode: null,
-              loadedAt: Date.now(),
+              loadedAt: now,
             });
             return;
           }
@@ -346,7 +363,9 @@ export const useInventoryStore = create<InventoryState>()((set, get) => {
             logAppEvent(
               `${machineDisplayLabel(machine)}: sessions read cut off by the phone's own reconnect; reading again`,
             );
-            patchMachine(machine.id, { refreshing: false });
+            if (get().inventoriesByMachineId[machine.id]?.refreshing === true) {
+              patchMachine(machine.id, { refreshing: false });
+            }
             setTimeout(() => {
               if (get().polling) void get().refreshMachine(machine);
             }, REREAD_AFTER_REPLACE_MS);

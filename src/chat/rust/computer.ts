@@ -94,7 +94,17 @@ export function subscribeSessionComputer(
     listener(next);
   };
   const unsubscribeInventory = useInventoryStore.subscribe((state, previous) => {
-    if (state.inventoriesByMachineId[machineId] !== previous.inventoriesByMachineId[machineId]) recheck();
+    const nextInv = state.inventoriesByMachineId[machineId];
+    const prevInv = previous.inventoriesByMachineId[machineId];
+    if (nextInv === prevInv) return;
+    if (
+      nextInv?.summary === prevInv?.summary &&
+      nextInv?.hasLoaded === prevInv?.hasLoaded &&
+      (nextInv?.lastError !== null) === (prevInv?.lastError !== null)
+    ) {
+      return;
+    }
+    recheck();
   });
   const unsubscribeMachines = useMachinesStore.subscribe((state, previous) => {
     if (state.machines !== previous.machines) recheck();

@@ -56,6 +56,7 @@ export type { AgentArtId, AgentIconId } from './agentIcons';
 export { scanJsonObjects } from './jsonScan';
 export { linkKind, parseSession } from './parseSession';
 export {
+  normalizeMobileSummary,
   parseCustomSessionTags,
   parseMobileSummary,
   parseProjectCollections,

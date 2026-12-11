@@ -45,11 +45,21 @@ type HeaderWebSocket = new (
   options: { headers: Record<string, string> },
 ) => WebSocket;
 
+export type PushedSummary = {
+  /** Folded summary object held by the stream; avoids JSON.stringify + JSON.parse on every delta. */
+  summary: Record<string, unknown>;
+  /** Monotonic stream+sequence fingerprint; changes only when the computer pushes a new list or delta. */
+  fingerprint: string;
+  /** Epoch ms when the stream last heard from the computer (change or alive frame). */
+  heardAt: number;
+};
+
 type Stream = {
+  id: number;
   socket: WebSocket | null;
   state: ListState | null;
-  /** The whole list as text, the inventory's fingerprint; changes only when the list does. */
-  text: string | null;
+  /** Monotonic fingerprint (`stream:<id>:<seq>`); changes only when the list does. */
+  fingerprint: string | null;
   heardAt: number;
   pendingReads: Map<string, () => void>;
   closed: boolean;
@@ -62,17 +72,19 @@ const streams = new Map<string, Stream>();
 const closedAt = new Map<string, number>();
 let changeListener: ((machineId: string) => void) | null = null;
 let readCounter = 0;
+let nextStreamId = 1;
 
 /** Called with the machine id whenever its pushed list changed. */
 export function onPushedListChanged(listener: (machineId: string) => void): void {
   changeListener = listener;
 }
 
-function live(stream: Stream | undefined): stream is Stream & { text: string } {
+function live(stream: Stream | undefined): stream is Stream & { state: ListState; fingerprint: string } {
   return (
     stream !== undefined &&
     !stream.closed &&
-    stream.text !== null &&
+    stream.state !== null &&
+    stream.fingerprint !== null &&
     stream.socket !== null &&
     Date.now() - stream.heardAt < STALE_MS
   );
@@ -93,13 +105,15 @@ function close(machineId: string, stream: Stream): void {
 }
 
 /**
- * The pushed list's text when the stream is live, else null (and the stream is opened in the background
- * when this computer offers it, for the next read).
+ * The pushed list's folded object and fingerprint when the stream is live, else null (and the stream is opened
+ * in the background when this computer offers it, for the next read).
  */
-export function pushedList(machine: MachineConnectionTarget): string | null {
+export function pushedSummary(machine: MachineConnectionTarget): PushedSummary | null {
   const stream = streams.get(machine.id);
-  if (live(stream)) return stream.text;
-  if (stream !== undefined && stream.socket !== null && stream.text !== null) close(machine.id, stream);
+  if (live(stream)) {
+    return { summary: stream.state.summary, fingerprint: stream.fingerprint, heardAt: stream.heardAt };
+  }
+  if (stream !== undefined && stream.socket !== null && stream.fingerprint !== null) close(machine.id, stream);
   ensureStream(machine);
   return null;
 }
@@ -108,9 +122,9 @@ export function pushedList(machine: MachineConnectionTarget): string | null {
  * Asks gxserver to build the list now and waits for the answer: the list after something the user just did.
  * Null when the stream is not live or did not answer in time, so the caller reads over SSH.
  */
-export async function pushedListFresh(machine: MachineConnectionTarget): Promise<string | null> {
+export async function pushedSummaryFresh(machine: MachineConnectionTarget): Promise<PushedSummary | null> {
   const stream = streams.get(machine.id);
-  if (!live(stream)) return pushedList(machine);
+  if (!live(stream)) return pushedSummary(machine);
   readCounter += 1;
   const requestId = `r${readCounter}`;
   const answered = await new Promise<boolean>((resolve) => {
@@ -130,7 +144,9 @@ export async function pushedListFresh(machine: MachineConnectionTarget): Promise
       resolve(false);
     }
   });
-  return answered && live(stream) ? stream.text : null;
+  return answered && live(stream)
+    ? { summary: stream.state.summary, fingerprint: stream.fingerprint, heardAt: stream.heardAt }
+    : null;
 }
 
 /**
@@ -166,9 +182,10 @@ function ensureStream(machine: MachineConnectionTarget): void {
   }
   if (!capabilities.includes(SESSIONS_LIST_STREAM_CAPABILITY)) return;
   const stream: Stream = {
+    id: nextStreamId++,
     socket: null,
     state: null,
-    text: null,
+    fingerprint: null,
     heardAt: 0,
     pendingReads: new Map(),
     closed: false,
@@ -238,7 +255,7 @@ function open(machineId: string, stream: Stream, localPort: number, authToken: s
     }
     stream.heardAt = Date.now();
     stream.state = result.state;
-    if (result.kind === 'changed') stream.text = JSON.stringify(result.state.summary);
+    if (result.kind === 'changed') stream.fingerprint = `stream:${stream.id}:${result.state.seq}`;
     const requestId = (frame as { requestId?: unknown }).requestId;
     if (typeof requestId === 'string') {
       const resolve = stream.pendingReads.get(requestId);

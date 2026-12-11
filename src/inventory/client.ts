@@ -11,12 +11,17 @@ export { ensureConnected } from '../remote/connection';
 
 import { sessionsListCommand } from '../commands/ghostexCli';
 import { parseAgentNotInstalled } from '../agents/missingAgent';
-import { parseMobileSummary, scanJsonObjects, type GhostexMobileSummary } from '../contract/mobileSummary';
+import {
+  normalizeMobileSummary,
+  parseMobileSummary,
+  scanJsonObjects,
+  type GhostexMobileSummary,
+} from '../contract/mobileSummary';
 import { logAppEvent } from '../app/appLog';
 import { FailureCopy } from '../copy';
 import { readablePowerShellError } from '../remote/powershell';
 import type { MachineConnectionTarget } from '../machines/credentials';
-import { pushedList, pushedListFresh } from './summaryStream';
+import { pushedSummary, pushedSummaryFresh, type PushedSummary } from './summaryStream';
 
 export const INVENTORY_EXEC_TIMEOUT_MS = 20000;
 
@@ -36,10 +41,10 @@ export async function fetchInventory(
 ): Promise<InventoryFetchResult> {
   // A computer that pushes its list (summaryStream.ts) is read from the stream; a fresh read asks it to
   // build the list now. Anything the stream cannot answer goes over SSH as before.
-  const pushed = options.fresh === true ? await pushedListFresh(machine) : pushedList(machine);
+  const pushed = options.fresh === true ? await pushedSummaryFresh(machine) : pushedSummary(machine);
   if (pushed !== null) {
-    const summary = parsePushedList(machine.id, pushed);
-    if (summary !== null) return { summary, fingerprint: pushed };
+    const summary = parsePushedSummary(machine.id, pushed);
+    if (summary !== null) return { summary, fingerprint: pushed.fingerprint };
   }
   await ensureConnected(machine);
   const result = await execRemoteCommand(machine.id, sessionsListCommand(), INVENTORY_EXEC_TIMEOUT_MS);
@@ -55,14 +60,14 @@ export async function fetchInventory(
   return { summary, fingerprint };
 }
 
-/** Each computer's last pushed list parsed, so an unchanged list is not parsed again on every poll tick. */
-const pushedParses = new Map<string, { text: string; summary: GhostexMobileSummary }>();
+/** Each computer's last pushed list normalized, so an unchanged list is not normalized again on every poll tick. */
+const pushedParses = new Map<string, { fingerprint: string; summary: GhostexMobileSummary }>();
 
-function parsePushedList(machineId: string, text: string): GhostexMobileSummary | null {
+function parsePushedSummary(machineId: string, pushed: PushedSummary): GhostexMobileSummary | null {
   const cached = pushedParses.get(machineId);
-  if (cached?.text === text) return cached.summary;
-  const summary = parseMobileSummary(text);
-  if (summary !== null) pushedParses.set(machineId, { text, summary });
+  if (cached?.fingerprint === pushed.fingerprint) return cached.summary;
+  const summary = normalizeMobileSummary(pushed.summary);
+  if (summary !== null) pushedParses.set(machineId, { fingerprint: pushed.fingerprint, summary });
   return summary;
 }
 

@@ -29,8 +29,13 @@ import type {
 import { parseSession } from './parseSession';
 import type { GhostexMobileSummary, GhostexSession, GhostexSummaryCapabilities } from './session';
 
+const parsedSessionCache = new WeakMap<JsonObject, GhostexSession | null>();
+const parsedProjectsCache = new WeakMap<readonly unknown[], GhostexProject[]>();
+
 function parseProjects(value: unknown): GhostexProject[] {
   if (!Array.isArray(value)) return [];
+  const cached = parsedProjectsCache.get(value);
+  if (cached !== undefined) return cached;
   const projects: GhostexProject[] = [];
   for (const entry of value) {
     if (!isObject(entry)) continue;
@@ -67,6 +72,7 @@ function parseProjects(value: unknown): GhostexProject[] {
       pathProblem: parsePathProblem(entry.pathProblem),
     });
   }
+  parsedProjectsCache.set(value, projects);
   return projects;
 }
 
@@ -517,10 +523,31 @@ function normalizeRoot(root: JsonObject): GhostexMobileSummary {
     if (isObject(entry) && typeof entry.sortOrder === 'number' && Number.isFinite(entry.sortOrder)) {
       anySortOrder = true;
     }
-    const session = parseSession(entry);
-    if (session !== null && !sessionNotesOn) session.sessionNote = '';
-    if (session !== null && !sessionTagsOn && session.sessionTag !== 'favorite') session.sessionTag = '';
-    if (session !== null && session.provider === 'zmx') sessions.push(session);
+    let session: GhostexSession | null;
+    if (isObject(entry)) {
+      const cached = parsedSessionCache.get(entry);
+      if (cached !== undefined) {
+        session = cached;
+      } else {
+        session = parseSession(entry);
+        parsedSessionCache.set(entry, session);
+      }
+    } else {
+      session = parseSession(entry);
+    }
+    if (session !== null && session.provider === 'zmx') {
+      const stripNote = !sessionNotesOn && session.sessionNote.length > 0;
+      const stripTag = !sessionTagsOn && session.sessionTag.length > 0 && session.sessionTag !== 'favorite';
+      if (stripNote || stripTag) {
+        sessions.push({
+          ...session,
+          ...(stripNote ? { sessionNote: '' } : {}),
+          ...(stripTag ? { sessionTag: '' } : {}),
+        });
+      } else {
+        sessions.push(session);
+      }
+    }
   }
   const workspaceGroups = parseWorkspaceGroups(root.workspaceGroups);
   const globalQuickActionsSupported = isObject(root.capabilities) && root.capabilities.globalQuickActions === true;
@@ -596,6 +623,16 @@ function parseCapabilities(value: unknown): GhostexSummaryCapabilities {
     attentionNotificationId: boolValue(flags, 'attentionNotificationId', false),
     projectSessionOrder: boolValue(flags, 'projectSessionOrder', false),
   };
+}
+
+/**
+ * Normalize an already-parsed summary root object (e.g. from `sessionsListStream` after
+ * `foldListFrame`) without serializing back to JSON and re-parsing. Returns null when `root`
+ * is not an object containing a `sessions` array.
+ */
+export function normalizeMobileSummary(root: unknown): GhostexMobileSummary | null {
+  if (!isObject(root) || !Array.isArray(root.sessions)) return null;
+  return normalizeRoot(root);
 }
 
 /**
