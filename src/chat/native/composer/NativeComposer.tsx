@@ -1214,6 +1214,43 @@ export function NativeComposer({
     ],
   );
 
+  /**
+   * CDXC:SessionChat 2026-12-11 WHY: these two hooks sit above the early `return null` below. Below it,
+   * a first render with no state, input or model yet called two hooks fewer than the next one, and
+   * React threw "Rendered more hooks than during the previous render" (issue #1573, Android 13.2.0).
+   */
+  const dispatchSuggestion = useCallback(
+    (action: UserAction) => {
+      if (action.type === 'suggestionPick') {
+        pendingSuggestionPickRef.current = true;
+        sendAfterSuggestionPickRef.current = false;
+      }
+      dispatch(action);
+    },
+    [dispatch],
+  );
+
+  const replaceSequence = model?.replaceSequence ?? 0;
+  useEffect(() => {
+    if (replaceSequence !== lastReplaceSequenceRef.current) {
+      lastReplaceSequenceRef.current = replaceSequence;
+      const picked = pendingSuggestionPickRef.current;
+      pendingSuggestionPickRef.current = false;
+      if (picked && sendAfterSuggestionPickRef.current) {
+        sendAfterSuggestionPickRef.current = false;
+        submitDraft('send');
+      }
+      return;
+    }
+    if (pendingSuggestionPickRef.current) {
+      const popup = obj(document?.suggestions);
+      if (popup === null || !Array.isArray(popup.rows) || popup.rows.length === 0) {
+        pendingSuggestionPickRef.current = false;
+        sendAfterSuggestionPickRef.current = false;
+      }
+    }
+  }, [replaceSequence, document?.suggestions, submitDraft]);
+
   // ---- layout ------------------------------------------------------------------------------------
 
   if (state === null || input === null || model === null) return null;
@@ -1273,38 +1310,6 @@ export function NativeComposer({
         }
       : null;
   const stripNode = renderStrip !== undefined ? renderStrip(draftToggles) : strip;
-
-  const dispatchSuggestion = useCallback(
-    (action: UserAction) => {
-      if (action.type === 'suggestionPick') {
-        pendingSuggestionPickRef.current = true;
-        sendAfterSuggestionPickRef.current = false;
-      }
-      dispatch(action);
-    },
-    [dispatch],
-  );
-
-  const replaceSequence = model?.replaceSequence ?? 0;
-  useEffect(() => {
-    if (replaceSequence !== lastReplaceSequenceRef.current) {
-      lastReplaceSequenceRef.current = replaceSequence;
-      const picked = pendingSuggestionPickRef.current;
-      pendingSuggestionPickRef.current = false;
-      if (picked && sendAfterSuggestionPickRef.current) {
-        sendAfterSuggestionPickRef.current = false;
-        submitDraft('send');
-      }
-      return;
-    }
-    if (pendingSuggestionPickRef.current) {
-      const popup = obj(document?.suggestions);
-      if (popup === null || !Array.isArray(popup.rows) || popup.rows.length === 0) {
-        pendingSuggestionPickRef.current = false;
-        sendAfterSuggestionPickRef.current = false;
-      }
-    }
-  }, [replaceSequence, document?.suggestions, submitDraft]);
 
   return (
     <KeyboardLiftedView style={styles.root} padBelow={false}>
