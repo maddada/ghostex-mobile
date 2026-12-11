@@ -387,11 +387,29 @@ function SectionCard({
   let trailing: ReactNode = null;
   if (id === 'context' && obj(fields.refresh) !== null) {
     trailing = <RefreshButton refreshing={isTrue(section, 'refreshing')} onPress={() => act(fields.refresh)} />;
-  } else if (id === 'connectors' && obj(fields.manage) !== null) {
+  } else if (id === 'connectors' && (obj(fields.manage) !== null || obj(fields.reload) !== null)) {
+    // Reload connectors (Connectors Hub decision 9 C) beside Manage, as on the desktop; a chat
+    // core from before it sends no `reload`, so only Manage shows.
+    const reloading = isTrue(section, 'reloading');
     trailing = (
-      <Text accessibilityRole="button" style={styles.link} onPress={() => act(fields.manage)} suppressHighlighting>
-        Manage
-      </Text>
+      <View style={styles.headerLinks}>
+        {obj(fields.reload) !== null ? (
+          <Text
+            accessibilityRole="button"
+            accessibilityState={{ disabled: reloading }}
+            style={[styles.link, reloading ? styles.linkBusy : null]}
+            onPress={reloading ? undefined : () => act(fields.reload)}
+            suppressHighlighting
+          >
+            {reloading ? 'Reloading…' : str(section, 'reloadLabel') || 'Reload connectors'}
+          </Text>
+        ) : null}
+        {obj(fields.manage) !== null ? (
+          <Text accessibilityRole="button" style={styles.link} onPress={() => act(fields.manage)} suppressHighlighting>
+            Manage
+          </Text>
+        ) : null}
+      </View>
     );
   } else if (id === 'background') {
     trailing = <BackgroundHeaderEnd section={fields} act={act} />;
@@ -1131,6 +1149,8 @@ const useStyles = themedStyles((P) => ({
   gridSubRow: { paddingLeft: 24, marginTop: -4, marginBottom: 4 },
   finishedGap: { marginTop: 6 },
   link: { color: P.link.url, fontSize: 13 },
+  linkBusy: { opacity: 0.5 },
+  headerLinks: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   rows: { paddingBottom: 4 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: ROW_HEIGHT, borderRadius: 6 },
   rowPressed: { backgroundColor: P.pressedFill },
