@@ -237,6 +237,7 @@ export type ActionFields = {
 
   // ---- the queue ----------------------------------------------------------------------------
   retryQueue: { promptId: string };
+  pauseQueue: { promptId: string; paused: boolean };
   /** `edit: true` moves the row's text back into the composer. */
   removeQueue: { promptId: string; edit?: boolean };
   sendQueue: { promptId: string };
