@@ -37,6 +37,7 @@ export type SettingsPageId =
   | 'coordinators'
   | 'permissions'
   | 'autopilot'
+  | 'connectors'
   | 'collab'
   | 'advanced'
   | 'privacy'
@@ -51,7 +52,14 @@ export type SettingsPageId =
   | 'licences'
   | 'crashReports';
 
-export const SETTINGS_PAGES: Readonly<Record<SettingsPageId, { title: string; description: string }>> = localized({
+/**
+ * `badge`: a product-state label drawn beside the page's title in the list and on its page ("Beta").
+ *
+ * CDXC:Connectors 2026-12-11 DECISION: the user asked to mark the Connectors page and the Connectors Hub as Beta for now: a Beta badge beside its title in Settings, its Settings search row and the phone's Connectors screen.
+ */
+export const SETTINGS_PAGES: Readonly<
+  Record<SettingsPageId, { title: string; description: string; badge?: string }>
+> = localized({
   updates: { title: 'Updates', description: 'The app, the update it runs, and what is waiting.' },
   experience: {
     title: 'Experience',
@@ -82,6 +90,12 @@ export const SETTINGS_PAGES: Readonly<Record<SettingsPageId, { title: string; de
   },
   permissions: { title: 'Permissions', description: 'How agents ask before acting on each computer.' },
   autopilot: { title: 'Autopilot', description: 'Keep sessions going while you are away, and what it did.' },
+  // Listed only while a computer has Connectors on (settings/connectors.ts `useConnectorsListed`).
+  connectors: {
+    title: 'Connectors',
+    description: 'What each agent reaches, and connecting apps once for all of them.',
+    badge: 'Beta',
+  },
   collab: { title: 'Shared Chats', description: 'An extension: share a chat through a link that opens it in a browser.' },
   advanced: { title: 'Advanced', description: 'Older settings most people never change.' },
   privacy: {
@@ -126,6 +140,7 @@ export const SETTINGS_PAGE_ORDER: readonly SettingsPageId[] = [
   'coordinators',
   'permissions',
   'autopilot',
+  'connectors',
   'collab',
   'advanced',
   'privacy',

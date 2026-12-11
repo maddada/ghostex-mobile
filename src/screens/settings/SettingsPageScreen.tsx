@@ -10,6 +10,7 @@ import CollabPage from './CollabPage';
 import ChatPage from './ChatPage';
 import CrashReportsPage from './CrashReportsPage';
 import ConnectionPage from './ConnectionPage';
+import ConnectorsPage from './ConnectorsPage';
 import CoordinatorsPage from './CoordinatorsPage';
 import DictateLanguagePage from './DictateLanguagePage';
 import SoundPickerPage from './SoundPickerPage';
@@ -21,7 +22,7 @@ import PrivacyAnalyticsPage from './PrivacyAnalyticsPage';
 import { SETTINGS_PAGES, type SettingsPageId } from './pages';
 import ReadAloudVoicePage from './ReadAloudVoicePage';
 import { SettingsColumnsFrame } from './SettingsColumns';
-import { SettingsPageIntro } from './SettingsControls';
+import { SettingsPageBadge, SettingsPageIntro } from './SettingsControls';
 import SessionsListPage from './SessionsListPage';
 import ShortRepliesPage from './ShortRepliesPage';
 import SyncPage from './SyncPage';
@@ -56,9 +57,11 @@ export function SettingsPageContent({ page, focus }: { page: SettingsPageId; foc
   return (
     <SettingsPageBoundary key={page} name={`settings:${page}`}>
       <SettingsPageIntro.Provider value={SETTINGS_PAGES[page].description}>
-        <SettingsSearchFocusProvider focus={focus}>
-          <SettingsPageBody page={page} />
-        </SettingsSearchFocusProvider>
+        <SettingsPageBadge.Provider value={SETTINGS_PAGES[page].badge}>
+          <SettingsSearchFocusProvider focus={focus}>
+            <SettingsPageBody page={page} />
+          </SettingsSearchFocusProvider>
+        </SettingsPageBadge.Provider>
       </SettingsPageIntro.Provider>
     </SettingsPageBoundary>
   );
@@ -98,6 +101,8 @@ function SettingsPageBody({ page }: { page: SettingsPageId }) {
       return <PermissionsPage />;
     case 'autopilot':
       return <AutopilotPage />;
+    case 'connectors':
+      return <ConnectorsPage />;
     case 'collab':
       return <CollabPage />;
     case 'advanced':
