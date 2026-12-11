@@ -911,6 +911,8 @@ export type ChatDocument = {
    * Default, today's chat. `messageLayout` is already the effective layout: Your messages Band
    * publishes `left`. */
   chatLook?: ChatLook;
+  /** The agent a final reply's sender line names, present only while Show who sent each message is on. */
+  replySender?: { name?: string; icon?: string | null };
   /** The switch gxserver reports, or null. */
   accountSwitch: Json;
   /** A model selection waiting on the agent. */
@@ -1695,6 +1697,8 @@ export type ChatLook = {
   spacing?: 'default' | 'compact';
   /** Agent replies in a bubble; the core leaves it out while off (`native/transcript/agentReplyBubble.tsx`). */
   agentBubble?: boolean;
+  /** Show who sent each message; the core leaves it out while off (`native/transcript/senderLine.tsx`). */
+  senderNames?: boolean;
 };
 
 /** The working card right above the composer (gx-chat-core `extras/working_card.rs`). It never opens. */
