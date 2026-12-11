@@ -485,6 +485,8 @@ export type TranscriptFlags = {
   chatLook: ChatLook;
   /** A coordinator's worker thread: messages between agents draw as bubbles (`agentMessageBubbles`, `AgentMessageBubble.tsx`). */
   agentMessageBubbles: boolean;
+  /** Show who sent each message: the agent and model a final reply's line names, or null while off (`senderLine.tsx`). */
+  replySender: ReplySender | null;
 };
 
 /** Every chat look setting at Default: today's chat. */
@@ -495,6 +497,7 @@ export const DEFAULT_CHAT_LOOK: ChatLook = {
   statusInTranscript: false,
   spacing: 'default',
   agentBubble: false,
+  senderNames: false,
 };
 
 /** The document's chat look; a missing look or an unknown value reads as Default (gx-chat-core `transcript/chat_look.rs`). */
@@ -510,6 +513,7 @@ export function chatLookOf(document: ChatDocument | null): ChatLook {
     statusInTranscript: look.statusInTranscript === true,
     spacing: look.spacing === 'compact' ? 'compact' : 'default',
     agentBubble: look.agentBubble === true,
+    senderNames: look.senderNames === true,
   };
 }
 
@@ -521,6 +525,22 @@ export function quietStyle(look: ChatLook): boolean {
 /** Agent work is Quiet: no line before a reply, the work in its footer (`hiddenWork.tsx`, desktop `ChatAppearance::hidden_work`). */
 export function hiddenWork(look: ChatLook): boolean {
   return look.agentWork === 'quiet';
+}
+
+/** A final reply's sender: the chat's agent as the app writes it, its artwork id and the model the chat is on. */
+export type ReplySender = { name: string; icon: string | null; model: string | null };
+
+/** The document's `replySender` plus `optionLabels.modelDisplay` (desktop `sender_line.rs` `reply_sender_line`). */
+function replySenderOf(document: ChatDocument): ReplySender | null {
+  if (document.chatLook?.senderNames !== true) return null;
+  const sender = obj(document.replySender);
+  const name = typeof sender?.name === 'string' ? sender.name.trim() : '';
+  if (name.length === 0) return null;
+  const labels = obj(document.optionLabels);
+  const model = [labels?.modelDisplay, labels?.model].find(
+    (value): value is string => typeof value === 'string' && value.trim().length > 0,
+  );
+  return { name, icon: typeof sender?.icon === 'string' ? sender.icon : null, model: model?.trim() ?? null };
 }
 
 const EMPTY_FLAGS: TranscriptFlags = {
@@ -559,6 +579,7 @@ const EMPTY_FLAGS: TranscriptFlags = {
   boardItemTitles: null,
   chatLook: DEFAULT_CHAT_LOOK,
   agentMessageBubbles: false,
+  replySender: null,
 };
 
 const FlagsContext = createContext<TranscriptFlags>(EMPTY_FLAGS);
@@ -650,6 +671,7 @@ export function transcriptFlags(document: ChatDocument | null): TranscriptFlags 
     boardItemTitles: boardItemTitles(document),
     chatLook: chatLookOf(document),
     agentMessageBubbles: document.agentMessageBubbles === true,
+    replySender: replySenderOf(document),
   };
 }
 

@@ -66,6 +66,7 @@ import { BoxedCardToolRows, hasVisibleTools, ShellCommandCard, ToolRows } from '
 import { fileNames, QuietEditLine } from './quietWork';
 import { LeftUserMessage, userStyleProse } from './userMessageLook';
 import { AgentReplyBubble, agentBubble } from './agentReplyBubble';
+import { ReplySenderLine, YouSenderLine } from './senderLine';
 import { HeldNotesLine } from './HeldNotesLine';
 import { Glyph } from './icons';
 import { strengthenedText } from './textStrength';
@@ -227,18 +228,24 @@ function UserMessage({ message }: { message: ProjectedMessage }) {
   const loading = attaching.get(message.id)?.pictures ?? 0;
   const content = <WithLoadingPictures count={loading}>{body.length > 0 ? bubble : null}</WithLoadingPictures>;
   const hasBody = body.length > 0 || loading > 0;
+  // Show who sent each message: "You" above your message, on its side (`senderLine.tsx`).
+  const you = chatLook.senderNames === true;
   // Message layout Left aligned, or any Your messages style (`userMessageLook.tsx`).
   if (chatLook.messageLayout === 'left') {
     return (
-      <LeftUserMessage message={message} look={chatLook} hasBody={hasBody} openMenu={openMenu}>
-        {content}
-      </LeftUserMessage>
+      <>
+        {you ? <YouSenderLine right={false} theme={theme} /> : null}
+        <LeftUserMessage message={message} look={chatLook} hasBody={hasBody} openMenu={openMenu}>
+          {content}
+        </LeftUserMessage>
+      </>
     );
   }
   return (
     <View style={styles.message} accessibilityLabel={`user message: ${body.slice(0, 2000)}`}>
       <ImageRow images={message.images} user />
       <View style={styles.userColumn}>
+        {you ? <YouSenderLine right theme={theme} /> : null}
         <View style={styles.bubbleRow}>
           <DeliveryIndicator message={message} />
           {hasBody ? (
@@ -344,7 +351,10 @@ function AgentMessage({ message, proseColor }: { message: ProjectedMessage; pros
         />
       );
       // Agent replies in a bubble: a turn's final reply wears one (`agentReplyBubble.tsx`).
-      const inBubble = agentBubble(flags.chatLook) && message.role === 'assistant' && flags.finalIds.has(id);
+      const finalReply = message.role === 'assistant' && flags.finalIds.has(id);
+      const inBubble = agentBubble(flags.chatLook) && finalReply;
+      // Show who sent each message: the agent's name and model above a final reply, bubble or not (`senderLine.tsx`).
+      const sender = finalReply ? flags.replySender : null;
       const headingContent = (
         <>
           {hasTools ? (
@@ -353,6 +363,7 @@ function AgentMessage({ message, proseColor }: { message: ProjectedMessage; pros
             <LaneMarker color={theme.primary} />
           )}
           <View style={styles.headingBody}>
+            {sender !== null ? <ReplySenderLine sender={sender} theme={theme} /> : null}
             {inBubble ? <AgentReplyBubble theme={theme}>{words}</AgentReplyBubble> : words}
           </View>
         </>
