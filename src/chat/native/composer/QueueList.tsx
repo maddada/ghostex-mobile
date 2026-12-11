@@ -30,7 +30,11 @@ function notSent(reason: string | null | undefined): string {
   for (const lead of ['Not sent.', 'Not sent:', 'Not delivered:']) {
     if (text.startsWith(lead)) text = text.slice(lead.length).trimStart();
   }
-  for (const tail of [' Retry, or open Terminal view to check it.', ' Open Terminal view to check it.', ' Send it again.']) {
+  for (const tail of [
+    ' Retry, or open Terminal view to check it.',
+    ' Open Terminal view to check it.',
+    ' Send it again.',
+  ]) {
     if (text.endsWith(tail)) text = text.slice(0, -tail.length).trimEnd();
   }
   return text.length > 0 ? `Not sent: ${text}` : 'Not sent.';
@@ -296,7 +300,11 @@ function QueueRow({
         style={({ pressed }) => [styles.body, pressed ? styles.bodyPressed : null]}
       >
         <Text
-          style={[styles.text, failed ? styles.textFailed : null, prompt.state === 'sending' ? styles.textSending : null]}
+          style={[
+            styles.text,
+            failed ? styles.textFailed : null,
+            prompt.state === 'sending' ? styles.textSending : null,
+          ]}
           numberOfLines={1}
         >
           {prompt.preview}
@@ -385,7 +393,15 @@ const useStyles = themedStyles((P) => ({
   rowDragging: { backgroundColor: P.cardPanel, opacity: 0.9 },
   grip: { width: 26, height: ROW_HEIGHT, alignItems: 'center', justifyContent: 'center' },
   gripInert: { opacity: 0.35 },
-  body: { flex: 1, minWidth: 0, height: ROW_HEIGHT - 2, flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 6 },
+  body: {
+    flex: 1,
+    minWidth: 0,
+    height: ROW_HEIGHT - 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderRadius: 6,
+  },
   bodyPressed: { backgroundColor: P.controlPressed },
   text: { flex: 1, minWidth: 64, color: P.muted, fontSize: 13 },
   pictureChip: {
