@@ -114,6 +114,7 @@ export function SettingsPageList({
           <LinkRow
             key={page}
             title={SETTINGS_PAGES[page].title}
+            badge={SETTINGS_PAGES[page].badge}
             description={SETTINGS_PAGES[page].description}
             selected={rowSelected(page)}
             onPress={open}

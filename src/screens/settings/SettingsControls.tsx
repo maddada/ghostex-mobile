@@ -162,6 +162,21 @@ function createSettingsStyles(appearance: Appearance) {
       fontSize: 15,
       fontWeight: '600',
     },
+    titleLine: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    titleBadge: {
+      borderWidth: 1,
+      borderColor: appearance.border,
+      borderRadius: 6,
+      paddingHorizontal: 6,
+      paddingVertical: 1,
+      color: appearance.muted,
+      fontSize: 11,
+      overflow: 'hidden',
+    },
     linkDescription: {
       color: appearance.muted,
       fontSize: 12,
@@ -352,10 +367,20 @@ export function SettingsPageScrollView({
  */
 export const SettingsPageIntro = createContext<string | undefined>(undefined);
 
+/** The open Settings page's product-state label (`SETTINGS_PAGES[page].badge`), drawn above its intro. */
+export const SettingsPageBadge = createContext<string | undefined>(undefined);
+
+/** A small outlined label beside a title ("Beta"), like the desktop Settings row's badge. */
+export function TitleBadge({ label }: { label: string }) {
+  const styles = useSettingsStyles();
+  return <Text style={styles.titleBadge}>{t(label)}</Text>;
+}
+
 export function SettingsScreenLayout({ intro, children }: { intro?: string; children: ReactNode }) {
   useAppearanceHeader();
   const styles = useSettingsStyles();
   const pageIntro = useContext(SettingsPageIntro);
+  const pageBadge = useContext(SettingsPageBadge);
   const shownIntro = intro ?? pageIntro;
   // The iPhone Duo's chrome (status band, side bar) gives the pages wide windows (unfolded, landscape):
   // they keep a readable column there, as on any wide screen. Narrower windows are unaffected.
@@ -371,6 +396,11 @@ export function SettingsScreenLayout({ intro, children }: { intro?: string; chil
         keyboardShouldPersistTaps="handled"
       >
         <SettingsSearchAnchorsProvider anchors={landing.anchors}>
+          {pageBadge !== undefined ? (
+            <View style={styles.titleLine}>
+              <TitleBadge label={pageBadge} />
+            </View>
+          ) : null}
           {shownIntro !== undefined ? <Text style={styles.intro}>{t(shownIntro)}</Text> : null}
           {children}
         </SettingsSearchAnchorsProvider>
@@ -979,6 +1009,8 @@ type LinkRowProps = {
   /** What VoiceOver says instead of the title, where the title alone reads poorly (a crash report's time). */
   accessibilityLabel?: string;
   external?: boolean;
+  /** A product-state label beside the title ("Beta"). */
+  badge?: string;
   onPress: () => void;
   /** Warnings and errors about this setting, drawn inside its row (`RowWithCard`). */
   card?: RowCards;
@@ -995,6 +1027,7 @@ function LinkRowBody({
   selected,
   accessibilityLabel,
   external = false,
+  badge,
   onPress,
 }: Omit<LinkRowProps, 'card'>) {
   const styles = useSettingsStyles();
@@ -1013,7 +1046,10 @@ function LinkRowBody({
         onPress={onPress}
       >
         <View style={styles.linkText}>
-          <Text style={description !== undefined ? styles.linkTitle : styles.cardLabel}>{t(title)}</Text>
+          <View style={styles.titleLine}>
+            <Text style={description !== undefined ? styles.linkTitle : styles.cardLabel}>{t(title)}</Text>
+            {badge !== undefined ? <TitleBadge label={badge} /> : null}
+          </View>
           {description !== undefined ? (
             <Text style={[styles.linkDescription, descriptionAccent && styles.linkDescriptionAccent]}>
               {t(description)}

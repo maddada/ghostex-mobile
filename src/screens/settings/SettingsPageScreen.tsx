@@ -22,7 +22,7 @@ import PrivacyAnalyticsPage from './PrivacyAnalyticsPage';
 import { SETTINGS_PAGES, type SettingsPageId } from './pages';
 import ReadAloudVoicePage from './ReadAloudVoicePage';
 import { SettingsColumnsFrame } from './SettingsColumns';
-import { SettingsPageIntro } from './SettingsControls';
+import { SettingsPageBadge, SettingsPageIntro } from './SettingsControls';
 import SessionsListPage from './SessionsListPage';
 import ShortRepliesPage from './ShortRepliesPage';
 import SyncPage from './SyncPage';
@@ -57,9 +57,11 @@ export function SettingsPageContent({ page, focus }: { page: SettingsPageId; foc
   return (
     <SettingsPageBoundary key={page} name={`settings:${page}`}>
       <SettingsPageIntro.Provider value={SETTINGS_PAGES[page].description}>
-        <SettingsSearchFocusProvider focus={focus}>
-          <SettingsPageBody page={page} />
-        </SettingsSearchFocusProvider>
+        <SettingsPageBadge.Provider value={SETTINGS_PAGES[page].badge}>
+          <SettingsSearchFocusProvider focus={focus}>
+            <SettingsPageBody page={page} />
+          </SettingsSearchFocusProvider>
+        </SettingsPageBadge.Provider>
       </SettingsPageIntro.Provider>
     </SettingsPageBoundary>
   );
