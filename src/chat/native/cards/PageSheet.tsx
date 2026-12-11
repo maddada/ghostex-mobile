@@ -75,8 +75,17 @@ import { showAlert } from '../../../components/common/dialog/alert';
 
 /** How long the first back press keeps the sheet armed for a second one to close it. */
 const CLOSE_ARMED_FOR_MS = 2_000;
-/** How often the open sheet asks whether the page's file changed (the desktop's interval). */
-const SOURCE_CHECK_EVERY_MS = 2_000;
+/**
+ * Adaptive polling for whether the Live page's source file changed on the computer: starts at 2 s
+ * (matching the desktop) so a freshly edited page shows Refresh promptly, then backs off to 5 s
+ * and 10 s while unchanged, already flagged as changed, or transiently unreachable; paused
+ * completely while the app is not active.
+ */
+const SOURCE_CHECK_FAST_MS = 2_000;
+const SOURCE_CHECK_MEDIUM_MS = 5_000;
+const SOURCE_CHECK_SLOW_MS = 10_000;
+const SOURCE_CHECK_FAST_CHECKS = 5;
+const SOURCE_CHECK_MEDIUM_CHECKS = 15;
 const SOURCE_CHECK_TIMEOUT_MS = 10_000;
 const REFRESH_TIMEOUT_MS = 30_000;
 /** How long the page has to hand over the draft it had not saved, when it closes or moves port. */
@@ -230,6 +239,7 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
   const [pictures, setPictures] = useState<ImageViewerList | null>(null);
   const [armed, setArmed] = useState(false);
   const [changed, setChanged] = useState(false);
+  const [sourceCheckEpoch, setSourceCheckEpoch] = useState(0);
   /** The page's theme while the reader may switch it (the ⋯ menu's Dark and Light), as the page says. */
   const [pageTheme, setPageTheme] = useState<'dark' | 'light' | null>(null);
   useEffect(() => setPageTheme(null), [pageId]);
@@ -332,41 +342,56 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
     };
   }, [attempt, page, pageId]);
 
-  // Asks the page's gxserver whether the file it was published from changed, while the app is in front.
+  // Reset `changed` only when switching pages, not on background/foreground transitions.
   useEffect(() => {
     setChanged(false);
-    if (page === null || pageId === null) return undefined;
+  }, [page, pageId]);
+
+  // Asks the page's gxserver whether the file it was published from changed, only while the app is active.
+  useEffect(() => {
+    if (page === null || pageId === null || !appActive) return undefined;
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let unchangedChecks = 0;
     const link = chatMachineLink(machineRef.current);
+    const nextDelay = (alreadyChanged: boolean, transientError: boolean): number => {
+      if (alreadyChanged || transientError) return SOURCE_CHECK_SLOW_MS;
+      unchangedChecks += 1;
+      if (unchangedChecks <= SOURCE_CHECK_FAST_CHECKS) return SOURCE_CHECK_FAST_MS;
+      if (unchangedChecks <= SOURCE_CHECK_MEDIUM_CHECKS) return SOURCE_CHECK_MEDIUM_MS;
+      return SOURCE_CHECK_SLOW_MS;
+    };
     const check = async (): Promise<void> => {
       if (!live) return;
-      if (AppState.currentState === 'active') {
-        const route = await link.route();
-        // An older Ghostex, or an sshd without forwarding: no Refresh rather than an exec a turn.
-        if (route === 'legacy') return;
-        if (route === 'socket') {
-          const answer = await link.rpc('readVisualPageSource', { pageId }, SOURCE_CHECK_TIMEOUT_MS);
-          if (!live) return;
-          if (answer.error !== null) {
-            // gxserver refused (no such page, or a gxserver older than the route): ask no more.
-            if (answer.error.code !== 'unreachable' && answer.error.code !== 'serverStarting') return;
-          } else {
-            const status = (answer.result ?? {}) as { refreshable?: unknown; changed?: unknown };
-            // A page published without its file's path (an older `ghostex show`) never changes.
-            if (status.refreshable !== true) return;
-            if (!refreshingRef.current) setChanged(status.changed === true);
-          }
+      let alreadyChanged = false;
+      let transientError = false;
+      const route = await link.route();
+      if (!live) return;
+      // An older Ghostex, or an sshd without forwarding: no Refresh rather than an exec a turn.
+      if (route === 'legacy') return;
+      if (route === 'socket') {
+        const answer = await link.rpc('readVisualPageSource', { pageId }, SOURCE_CHECK_TIMEOUT_MS);
+        if (!live) return;
+        if (answer.error !== null) {
+          // gxserver refused (no such page, or a gxserver older than the route): ask no more.
+          if (answer.error.code !== 'unreachable' && answer.error.code !== 'serverStarting') return;
+          transientError = true;
+        } else {
+          const status = (answer.result ?? {}) as { refreshable?: unknown; changed?: unknown };
+          // A page published without its file's path (an older `ghostex show`) never changes.
+          if (status.refreshable !== true) return;
+          alreadyChanged = status.changed === true;
+          if (!refreshingRef.current) setChanged(alreadyChanged);
         }
       }
-      timer = setTimeout(() => void check(), SOURCE_CHECK_EVERY_MS);
+      timer = setTimeout(() => void check(), nextDelay(alreadyChanged, transientError));
     };
-    timer = setTimeout(() => void check(), SOURCE_CHECK_EVERY_MS);
+    timer = setTimeout(() => void check(), SOURCE_CHECK_FAST_MS);
     return () => {
       live = false;
       if (timer !== undefined) clearTimeout(timer);
     };
-  }, [page, pageId]);
+  }, [page, pageId, appActive, sourceCheckEpoch]);
 
   /**
    * Keeps what the page typed but has not saved on its computer yet (pageDrafts.ts), asking the page
@@ -498,6 +523,7 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
       return;
     }
     setChanged(false);
+    setSourceCheckEpoch((epoch) => epoch + 1);
     webviewRef.current?.injectJavaScript(RELOAD_SCRIPT);
   }, [pageId]);
 
