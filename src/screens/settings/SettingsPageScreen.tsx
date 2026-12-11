@@ -10,6 +10,7 @@ import CollabPage from './CollabPage';
 import ChatPage from './ChatPage';
 import CrashReportsPage from './CrashReportsPage';
 import ConnectionPage from './ConnectionPage';
+import ConnectorsPage from './ConnectorsPage';
 import CoordinatorsPage from './CoordinatorsPage';
 import DictateLanguagePage from './DictateLanguagePage';
 import SoundPickerPage from './SoundPickerPage';
@@ -98,6 +99,8 @@ function SettingsPageBody({ page }: { page: SettingsPageId }) {
       return <PermissionsPage />;
     case 'autopilot':
       return <AutopilotPage />;
+    case 'connectors':
+      return <ConnectorsPage />;
     case 'collab':
       return <CollabPage />;
     case 'advanced':

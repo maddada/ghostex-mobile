@@ -37,6 +37,7 @@ export type SettingsPageId =
   | 'coordinators'
   | 'permissions'
   | 'autopilot'
+  | 'connectors'
   | 'collab'
   | 'advanced'
   | 'privacy'
@@ -82,6 +83,8 @@ export const SETTINGS_PAGES: Readonly<Record<SettingsPageId, { title: string; de
   },
   permissions: { title: 'Permissions', description: 'How agents ask before acting on each computer.' },
   autopilot: { title: 'Autopilot', description: 'Keep sessions going while you are away, and what it did.' },
+  // Listed only while a computer has Connectors on (settings/connectors.ts `useConnectorsListed`).
+  connectors: { title: 'Connectors', description: 'What each agent reaches, and connecting apps once for all of them.' },
   collab: { title: 'Shared Chats', description: 'An extension: share a chat through a link that opens it in a browser.' },
   advanced: { title: 'Advanced', description: 'Older settings most people never change.' },
   privacy: {
@@ -126,6 +129,7 @@ export const SETTINGS_PAGE_ORDER: readonly SettingsPageId[] = [
   'coordinators',
   'permissions',
   'autopilot',
+  'connectors',
   'collab',
   'advanced',
   'privacy',

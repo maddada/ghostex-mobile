@@ -64,6 +64,7 @@ import { startVoice, useVoiceStore, voiceActive } from '../../voice/conversation
 import { sessionNotesOnIn } from '../../sessions/sessionNotesSwitch';
 import { offersSwitchToTerminalBased } from '../../settings/experience';
 import { useSettingsStore } from '../../settings/store';
+import { pickConnectorsComputer } from '../../settings/connectors';
 import GbotSettingsHost from '../../screens/sessions-screen/GbotSettingsHost';
 import type { GbotSettingsTab } from '../../screens/sessions-screen/GbotSettingsSheet';
 import { useKeyboardTop } from '../../components/common/keyboard/keyboardFrame';
@@ -1410,8 +1411,9 @@ function useChatViewRequests(
               // The model picker's "+": this computer's Agent CLIs, where agents are installed.
               navigation.navigate('MachineSection', { machineId, section: 'tools' });
             } else if (request.action === 'openSettingsPage' && pageOf(request.params) === 'connectors') {
-              // The Session details panel's Connectors Manage: the phone has no Connectors settings.
-              show('Open Settings › Connectors in Ghostex on your computer.', false, 'Connectors');
+              // The Session details panel's Connectors Manage: Settings › Connectors at this chat's computer.
+              pickConnectorsComputer(machineId);
+              navigation.navigate('SettingsPage', { page: 'connectors' });
             } else if (request.action === 'openSettingsPage') {
               // Connecting a provider and managing snapshots stay on the computer (D7).
               show('Open Settings › Cloud Boxes in Ghostex on your computer.', false, 'Cloud Boxes');
