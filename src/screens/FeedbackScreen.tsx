@@ -1,7 +1,7 @@
 /**
  * Send Bug / Feedback on the phone: the computer's pop-up (apps/desktop/src/app/window/feedback_modal/)
- * as a screen. GitHub username on top, the message and its screenshots, the "Collect more data with
- * an agent" switch while a computer is connected, then the Review step that shows the exact issue
+ * as a screen. GitHub username on top, the message and its screenshots, the "Collect details with AI to
+ * help the developer" switch while a computer is connected, then the Review step that shows the exact issue
  * before it is posted.
  *
  * CDXC:Feedback 2026-10-16 DECISION:

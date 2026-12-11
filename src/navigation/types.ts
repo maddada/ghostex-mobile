@@ -144,7 +144,7 @@ export type RootStackParamList = {
     session?: ContextSession;
   };
   /**
-   * Send Bug / Feedback; `machineId` is the computer the "Collect more data with an agent" switch uses,
+   * Send Bug / Feedback; `machineId` is the computer the "Collect details with AI to help the developer" switch uses,
    * `crashReportId` a stored crash report to attach (the next-launch crash prompt), `collectWithAgent`
    * starts with that switch on (the chat's Copy Report).
    */
