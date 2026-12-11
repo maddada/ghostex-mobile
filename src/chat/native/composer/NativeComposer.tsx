@@ -338,6 +338,12 @@ export function NativeComposer({
   const model = state?.composer ?? null;
   const dispatch = chat.dispatch;
   const [projectChoices, setProjectChoices] = useState<UnifiedProjectChoice[] | null>(null);
+  // Match desktop (`keyboard.rs` + `state.rs`): while a picker choice (`*`, `/`, `@`, `$`, `+`, `#`)
+  // is in flight to the WebView core, an immediate hardware Enter arms a send once `setComposerText`
+  // lands instead of being swallowed by the stale open popup.
+  const pendingSuggestionPickRef = useRef(false);
+  const sendAfterSuggestionPickRef = useRef(false);
+  const lastReplaceSequenceRef = useRef(model?.replaceSequence ?? 0);
   const [draftCoordinatorMode, setDraftCoordinatorMode] = useState<boolean>(() => takeCarryCoordinatorDraft());
   const [pendingTarget, setPendingTarget] = useState<PendingDraftTarget | null>(null);
   const [pendingTrayAnswer, setPendingTrayAnswer] = useState<{
@@ -1268,6 +1274,38 @@ export function NativeComposer({
       : null;
   const stripNode = renderStrip !== undefined ? renderStrip(draftToggles) : strip;
 
+  const dispatchSuggestion = useCallback(
+    (action: UserAction) => {
+      if (action.type === 'suggestionPick') {
+        pendingSuggestionPickRef.current = true;
+        sendAfterSuggestionPickRef.current = false;
+      }
+      dispatch(action);
+    },
+    [dispatch],
+  );
+
+  const replaceSequence = model?.replaceSequence ?? 0;
+  useEffect(() => {
+    if (replaceSequence !== lastReplaceSequenceRef.current) {
+      lastReplaceSequenceRef.current = replaceSequence;
+      const picked = pendingSuggestionPickRef.current;
+      pendingSuggestionPickRef.current = false;
+      if (picked && sendAfterSuggestionPickRef.current) {
+        sendAfterSuggestionPickRef.current = false;
+        submitDraft('send');
+      }
+      return;
+    }
+    if (pendingSuggestionPickRef.current) {
+      const popup = obj(document?.suggestions);
+      if (popup === null || !Array.isArray(popup.rows) || popup.rows.length === 0) {
+        pendingSuggestionPickRef.current = false;
+        sendAfterSuggestionPickRef.current = false;
+      }
+    }
+  }, [replaceSequence, document?.suggestions, submitDraft]);
+
   return (
     <KeyboardLiftedView style={styles.root} padBelow={false}>
       {(bottom) => (
@@ -1280,7 +1318,7 @@ export function NativeComposer({
             <CompactPromptCard offer={document.compactBeforeSend} composer={input} dispatch={dispatch} />
           ) : null}
           {document !== null ? <FilesLinksCard filesLinks={document.filesLinks} dispatch={dispatch} /> : null}
-          {document?.suggestions ? <Suggestions data={document.suggestions} dispatch={dispatch} /> : null}
+          {document?.suggestions ? <Suggestions data={document.suggestions} dispatch={dispatchSuggestion} /> : null}
           {document?.savedCopy ? <SavedCopyLine notice={document.savedCopy} dispatch={dispatch} /> : null}
           {document?.runLocation ? <RunLocationRow row={document.runLocation} dispatch={dispatch} /> : null}
           {attachError !== null ? (
@@ -1569,6 +1607,8 @@ export function NativeComposer({
                             maxHeight={inputMaxHeightFor(bottom)}
                             {...(fillsRoom ? { minHeight: inputMaxHeightFor(bottom) } : {})}
                             onTextChange={(next) => {
+                              pendingSuggestionPickRef.current = false;
+                              sendAfterSuggestionPickRef.current = false;
                               if (next.length > 0 && chat.machine !== null) {
                                 markDraftTouched(attachSessionKey(chat.machine.id, sessionId));
                               }
@@ -1587,11 +1627,17 @@ export function NativeComposer({
                             enterSends={chatEnterSends}
                             autoList={chatAutoList}
                             onHardwareSend={() => {
+                              if (pendingSuggestionPickRef.current) {
+                                sendAfterSuggestionPickRef.current = true;
+                                return;
+                              }
                               const popup = obj(document?.suggestions);
                               if (popup !== null && Array.isArray(popup.rows) && popup.rows.length > 0) {
                                 if (isTrue(popup, 'sendOnEnter')) {
                                   submitDraft('send');
                                 } else {
+                                  pendingSuggestionPickRef.current = true;
+                                  sendAfterSuggestionPickRef.current = false;
                                   dispatch({ type: 'suggestionKey', key: 'enter' });
                                 }
                                 return;
