@@ -1030,6 +1030,9 @@ export const WebPreviewCopy = localized({
   desktopSiteLabel: 'Desktop site',
   openInBrowserLabel: 'Open in browser',
   openInBrowserFailed: 'No app on this phone could open that address.',
+  /** Touch and hold a link in a page (webPreview/linkLongPress.ts); the desktop's page menu says the same. */
+  openLinkInDefaultBrowser: 'Open link in default browser',
+  copyLink: 'Copy link',
 } as const);
 
 /**
