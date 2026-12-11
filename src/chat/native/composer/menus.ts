@@ -20,6 +20,9 @@ import {
 import { commandConfirmsInPlace } from '../../../screens/sessions-screen/confirm-commands';
 import type { SidebarMenuItem } from '../../../screens/sessions-screen/sidebar-menus';
 
+/** `/side ` starts a side chat like `/btw ` (gx-chat-core `composer/side_chat.rs`, `SIDE_CHAT_ALIAS_PREFIX`). */
+const SIDE_CHAT_ALIAS_PREFIX = '/side ';
+
 /** The toolbar controls in desktop's order, which is also the order they fold into More actions
  * (`toolbar.rs`, `COMPOSER_CONTROLS`). Maximize is no button here: the phone's is the Expand row of More actions. Files & Links, Summary mode (under
  * View) and Stash Prompt are always More actions rows, and Dictate always shows right before Send and
@@ -445,9 +448,16 @@ export function moreActionsRows({
             ]
           : [];
       case 'sideChat':
-        // Side Chat: offered only for agents that take `/btw` (core `composer/side_chat.rs`).
+        // Side Chat: offered only for agents that can fork (core `composer/side_chat.rs`). The pill is
+        // `/btw ` or its alias `/side ` (`side_chat_prefix_len`), so either one checks the row.
         return typeof document.sideChat === 'string'
-          ? [layoutRow(id, { type: 'toggleSideChat', text: draft }, { checked: draft.startsWith(document.sideChat) })]
+          ? [
+              layoutRow(
+                id,
+                { type: 'toggleSideChat', text: draft },
+                { checked: draft.startsWith(document.sideChat) || draft.startsWith(SIDE_CHAT_ALIAS_PREFIX) },
+              ),
+            ]
           : [];
       case 'chatToolbar': {
         // The toolbar controls folded off the chat box, in their own words (`COMPOSER_CONTROLS`).
