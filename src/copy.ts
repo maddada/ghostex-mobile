@@ -1503,7 +1503,7 @@ export const FeedbackCopy = localized({
   addScreenshots: 'Add Screenshots',
   pasteImage: 'Paste Image',
   removeImage: 'Remove screenshot',
-  agentLabel: 'Collect more data with an agent',
+  agentLabel: 'Collect details with AI to help the developer',
   agentDescription:
     'An agent on your computer reads its Ghostex logs and settings, looks into the problem without changing anything, and shows you the issue before it posts it.',
   agentFixNote:

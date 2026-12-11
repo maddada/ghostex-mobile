@@ -360,7 +360,7 @@
  "Collab is installed and starting…": "Collab はインストールされ、起動中です…",
  "Collab is installed on this computer (Settings > Extensions installs it, with Touch ID or your system's equivalent; this page shows only once it is). Share is in each chat's header, and each share asks for your approval. Uninstall ends every share at once and removes Collab from this computer; it never asks.": "Collab はこのコンピューターにインストールされています(「設定 > 拡張機能」から Touch ID またはシステム相当の認証でインストールします。このページはインストール後にのみ表示されます)。共有は各チャットのヘッダーにあり、共有のたびに承認が求められます。アンインストールするとすべての共有が一度に終了し、このコンピューターから Collab が削除されます。確認はありません。",
  "Collab on your computer": "お使いのコンピューターの Collab",
- "Collect more data with an agent": "エージェントでさらにデータを収集",
+ "Collect details with AI to help the developer": "AIで詳細を収集して開発者を支援",
  "Coloured badge": "カラーバッジ",
  "Coloured labels": "カラーラベル",
  "Colourfulness": "鮮やかさ",
