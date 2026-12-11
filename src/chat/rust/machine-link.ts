@@ -207,7 +207,7 @@ type Follower = {
   projectId: string;
   sessionId: string;
   limit: number;
-  onFrame(frame: Record<string, unknown>): void;
+  onFrame(frame: Record<string, unknown>, rawJson?: string): void;
   /** The newest frame handed to this chat, which a resubscribe resumes from (`CHAT_RESUME_CAPABILITY`). */
   position?: { serverId: string; epoch: number; seq: number };
 };
@@ -918,7 +918,12 @@ class ChatMachineLink {
    * wire; a repeat only records the wider window for the next (re)subscribe, `ChatStreams::follow`'s
    * rule.
    */
-  follow(projectId: string, sessionId: string, limit: number, onFrame: (frame: Record<string, unknown>) => void): void {
+  follow(
+    projectId: string,
+    sessionId: string,
+    limit: number,
+    onFrame: (frame: Record<string, unknown>, rawJson?: string) => void,
+  ): void {
     const key = followerKey(projectId, sessionId);
     const existing = this.followers.get(key);
     if (existing !== undefined) {
@@ -1215,7 +1220,7 @@ class ChatMachineLink {
     ) {
       follower.position = { serverId: frame.serverId, epoch: frame.epoch, seq: frame.seq };
     }
-    follower.onFrame(frame);
+    follower.onFrame(frame, text);
   }
 }
 

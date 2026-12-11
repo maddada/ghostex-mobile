@@ -34,6 +34,7 @@ import { useSettingsStore } from '../../settings/store';
 import { readComposerBoot } from './boot';
 import { ComposerModel, type ComposerModelState, type SubmitMode, type SubmitOptions } from './composer';
 import { createChatCoreBackend, type ChatCoreBackend } from './core-backend';
+import { formatFrameEventJson } from './wasm-core/bridgeEncoding';
 import {
   applyItemsSplice,
   type ChatDocument,
@@ -247,8 +248,9 @@ export class RustChatHost {
   private readonly listeners = new Set<() => void>();
   private readonly viewListeners = new Set<(request: ChatViewRequest) => void>();
   private heldViewRequests: ChatViewRequest[] = [];
-  private queue: ChatCoreEvent[] = [];
+  private queue: { event: ChatCoreEvent; rawEventJson?: string }[] = [];
   private driving = false;
+  private driveScheduled = false;
   private disposed = false;
   /** Pictures a send references on another computer, copied to the session's (`carryAttachments.ts`). */
   private carrier: AttachmentCarrier;
@@ -333,7 +335,7 @@ export class RustChatHost {
       queryRevision: 0,
     };
     this.poll = new SessionChatStream(machine, projectId, sessionId, {
-      onFrame: (frame) => {
+      onFrame: (frame, rawJson) => {
         // Not a frame: the chat's view pick, which another device changed (`machine-link.ts`).
         if (frame.type === 'sessionChatViewChanged') {
           if (typeof frame.chatView === 'object' && frame.chatView !== null) {
@@ -342,7 +344,10 @@ export class RustChatHost {
           return;
         }
         this.liveReadArrived = true;
-        this.enqueue({ type: 'frame', frame });
+        this.enqueue(
+          { type: 'frame', frame },
+          rawJson !== undefined ? formatFrameEventJson(rawJson) : undefined,
+        );
       },
       onConnection: (update) => this.enqueue({ type: 'connection', update }),
     });
@@ -569,7 +574,7 @@ export class RustChatHost {
     this.sessionKey = `remote-${machine.id}:${projectId}:${sessionId}`;
     this.openTraceKey = `${machine.id}:${sessionId}`;
     this.poll = new SessionChatStream(machine, projectId, sessionId, {
-      onFrame: (frame) => {
+      onFrame: (frame, rawJson) => {
         if (frame.type === 'sessionChatViewChanged') {
           if (typeof frame.chatView === 'object' && frame.chatView !== null) {
             this.enqueue({ type: 'chatViewChanged', chatView: frame.chatView as Record<string, unknown> });
@@ -577,7 +582,10 @@ export class RustChatHost {
           return;
         }
         this.liveReadArrived = true;
-        this.enqueue({ type: 'frame', frame });
+        this.enqueue(
+          { type: 'frame', frame },
+          rawJson !== undefined ? formatFrameEventJson(rawJson) : undefined,
+        );
       },
       onConnection: (update) => this.enqueue({ type: 'connection', update }),
     });
@@ -966,14 +974,27 @@ export class RustChatHost {
 
   // ---- the drive loop ----------------------------------------------------------------------------
 
-  private enqueue(event: ChatCoreEvent): void {
+  private enqueue(event: ChatCoreEvent, rawEventJson?: string): void {
     if (this.disposed || this.state.status === 'failed') return;
-    this.queue.push(event);
-    void this.drive();
+    this.queue.push(rawEventJson === undefined ? { event } : { event, rawEventJson });
+    this.scheduleDrive();
+  }
+
+  /**
+   * Coalesces synchronous bursts of `enqueue()` calls (such as `start()`'s five initial events) into
+   * one `handleBatch` bridge call and one `frameAt` round-trip.
+   */
+  private scheduleDrive(): void {
+    if (this.driving || this.driveScheduled || this.core === null || this.disposed) return;
+    this.driveScheduled = true;
+    queueMicrotask(() => {
+      this.driveScheduled = false;
+      void this.drive();
+    });
   }
 
   private async drive(): Promise<void> {
-    if (this.driving || this.core === null) return;
+    if (this.driving || this.core === null || this.disposed) return;
     this.driving = true;
     try {
       while (this.queue.length > 0 && !this.disposed && this.core !== null) {
@@ -991,7 +1012,7 @@ export class RustChatHost {
           // Every request the round answered is settled now, before any effect is performed: a
           // stored write can take its time, and a chat that ends meanwhile ends the requests it
           // still has open.
-          for (const [index, effects] of handled.entries()) this.dictationAnswered(pending[index], effects);
+          for (const [index, effects] of handled.entries()) this.dictationAnswered(pending[index]!.event, effects);
           performing: for (const effects of handled) {
             for (const effect of effects) {
               // The chat ended while an earlier effect was performed: nothing further of the
@@ -1003,32 +1024,36 @@ export class RustChatHost {
               await this.perform(effect, answers);
             }
           }
-          pending = answers;
+          pending = answers.map((event) => ({ event }));
         }
         if (this.core !== core) continue;
         if (pending.length > 0) {
           this.state.stats.settleRoundsExhausted += 1;
           // Left unsettled: a chat box that kept changing never took these words.
-          for (const event of pending) this.endDictationRequest(dictationRequest(event));
+          for (const entry of pending) this.endDictationRequest(dictationRequest(entry.event));
         }
         await this.publish(core);
       }
     } finally {
       this.driving = false;
       // A rebuilt core (`restartCore`) queued its start while this loop was finishing the old one.
-      if (this.queue.length > 0 && this.core !== null && !this.disposed) void this.drive();
+      if (this.queue.length > 0 && this.core !== null && !this.disposed) this.scheduleDrive();
     }
   }
 
   /** One settle round through the core; null when the chat stopped (failed, or rebuilt meanwhile). */
   private async handleRound(
     core: ChatCoreBackend,
-    events: readonly ChatCoreEvent[],
+    events: readonly { event: ChatCoreEvent; rawEventJson?: string }[],
   ): Promise<ChatCoreEffect[][] | null> {
     let handled;
     try {
+      const contextJson = JSON.stringify(this.context());
       handled = await core.handleBatch(
-        events.map((event) => ({ eventJson: JSON.stringify(event), contextJson: JSON.stringify(this.context()) })),
+        events.map((entry) => ({
+          eventJson: entry.rawEventJson ?? JSON.stringify(entry.event),
+          contextJson,
+        })),
       );
     } catch (error) {
       if (this.core !== core) return null;

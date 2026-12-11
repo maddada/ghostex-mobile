@@ -272,8 +272,8 @@ async function sessionChatRpcOverSsh(
 type ReadAnswer = { epoch?: unknown; seq?: unknown; fingerprint?: unknown; [key: string]: unknown };
 
 export type LongPollCallbacks = {
-  /** A changed read, already shaped as a `sessionChatSnapshot` frame. */
-  onFrame(frame: Record<string, unknown>): void;
+  /** A changed read, already shaped as a `sessionChatSnapshot` frame (`rawJson` when already serialized). */
+  onFrame(frame: Record<string, unknown>, rawJson?: string): void;
   /** The poll's own health: `subscribed` on its first answer, `lost` on its first failure,
    * `resubscribed` on the first answer after a failure. */
   onConnection(update: 'subscribed' | 'lost' | 'resubscribed'): void;
@@ -489,7 +489,7 @@ export class SessionChatStream {
   private readonly poll: SessionChatLongPoll;
   /** A Cloud Box's chat always follows the socket, which reconnects once the box is up. */
   private readonly socketOnly: boolean;
-  private readonly onFrame: (frame: Record<string, unknown>) => void;
+  private readonly onFrame: (frame: Record<string, unknown>, rawJson?: string) => void;
   private limit = 0;
   private running = false;
   private mode: 'none' | 'socket' | 'poll' = 'none';
@@ -504,7 +504,7 @@ export class SessionChatStream {
     this.link = chatMachineLink(machine);
     this.socketOnly = isCloudBoxMachineId(machine.id);
     this.poll = new SessionChatLongPoll(machine, projectId, sessionId, callbacks);
-    this.onFrame = (frame) => callbacks.onFrame(frame);
+    this.onFrame = (frame, rawJson) => callbacks.onFrame(frame, rawJson);
   }
 
   start(limit: number): void {
