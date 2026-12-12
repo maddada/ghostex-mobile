@@ -1,6 +1,6 @@
 /**
  * A computer's Connectors Hub, read and connected from the phone: the map of each workspace (`/api/readConnectorsMap`,
- * the computer's Settings > Connectors > Map), its Composio apps and main computer for connectors
+ * the computer's Settings > Connectors > By app), its Composio apps and main computer for connectors
  * (`/api/readConnectors`), and Connect for one app (`/api/connectComposioApp`, whose page opens in the phone's
  * browser and finishes with Composio; the computer notices the app on its own).
  *
@@ -84,7 +84,13 @@ export type ComposioState = { signedIn: boolean; unreadable: boolean; apps: Comp
 /** The main computer for connectors (`connectorsMain`, newer computers only). */
 export type ConnectorsMain = { name: string; thisComputer: boolean; state: string; message: string | null };
 
-export type ConnectorsHub = { composio: Record<string, ComposioState>; main: ConnectorsMain | null };
+/** Read the computer's own recommendations. Older builds may not send a catalog. */
+export type ConnectorGuide = { id: string; name: string; path: string; why: string; composioApp: string };
+export type ConnectorsHub = {
+  catalog: ConnectorGuide[];
+  composio: Record<string, ComposioState>;
+  main: ConnectorsMain | null;
+};
 
 export type ConnectorsReading =
   | { kind: 'values'; map: ConnectorsMap }
@@ -216,6 +222,15 @@ export async function readConnectorsHub(
     const main = record(result.connectorsMain);
     return {
       composio,
+      catalog: list(result.serverCatalog)
+        .map((entry) => ({
+          id: text(entry.id),
+          name: text(entry.name),
+          path: text(entry.path),
+          why: text(entry.why),
+          composioApp: text(entry.composioApp),
+        }))
+        .filter((entry) => entry.id && entry.name),
       main:
         main === null
           ? null

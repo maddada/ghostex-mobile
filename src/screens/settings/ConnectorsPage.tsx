@@ -5,8 +5,8 @@
  */
 
 import { useFocusEffect } from '@react-navigation/native';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Linking, Text, View } from 'react-native';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, Linking } from 'react-native';
 
 import { ConnectorsCopy } from '../../copy/connectors';
 import { machineDisplayLabel } from '../../machines/store';
@@ -20,7 +20,8 @@ import {
   type ConnectorsMapAgent,
   type ConnectorsMapWorkspace,
   type ConnectorsReading,
-  type ConnectorWay,
+  type ConnectorsMapRow,
+  type ConnectorGuide,
 } from '../../settings/connectors';
 import { openAddComputer } from './openAddComputer';
 import { SettingsSection } from './SectionBoundary';
@@ -30,11 +31,9 @@ import {
   NoticeCard,
   PickerRow,
   SectionHeader,
+  SegmentedRow,
   SettingsScreenLayout,
-  useRowStyle,
-  useSettingsStyles,
 } from './SettingsControls';
-import { SettingsSearchAnchor } from './search/SettingsSearchAnchor';
 
 /** After the browser comes back from a sign-in, the computer may take a few seconds to see the new app. */
 const RECHECK_AFTER_RETURN_MS = 4_000;
@@ -101,6 +100,7 @@ export default function ConnectorsPage() {
       setConnectError(null);
       const started = await startConnect(machine, workspace.workspaceId, app);
       setOpening(null);
+      if (shown.current !== machine.id) return;
       if (started.kind === 'failed') {
         setConnectError({ app, message: started.message });
         return;
@@ -165,6 +165,7 @@ export default function ConnectorsPage() {
       ) : null}
       {workspace !== null && map !== null ? (
         <WorkspaceMap
+          key={JSON.stringify([machine.id, workspace.workspaceId])}
           workspace={workspace}
           signInsReadable={map.signInsReadable}
           hub={hub}
@@ -177,31 +178,55 @@ export default function ConnectorsPage() {
   );
 }
 
-function namesFor(
-  workspace: ConnectorsMapWorkspace,
-  agent: ConnectorsMapAgent,
-  pickWay: (way: ConnectorWay[], leftOut: boolean) => boolean,
-): string {
-  return workspace.rows
-    .filter((row) => {
-      const cell = row.cells[agent.id];
-      return cell !== undefined && pickWay(cell.ways, cell.leftOut);
-    })
-    .map((row) => row.name)
-    .join(', ');
+function accountName(agent: ConnectorsMapAgent) {
+  return agent.agent === 'claude' && agent.label !== 'Claude' ? `Claude · ${agent.label}` : agent.label;
 }
 
-function wayLabel(way: ConnectorWay): string {
-  switch (way) {
-    case 'hub':
-      return ConnectorsCopy.wayHub;
-    case 'claudeAi':
-      return ConnectorsCopy.wayClaudeAi;
-    case 'own':
-      return ConnectorsCopy.wayOwn;
+function nativeOnly(agent: ConnectorsMapAgent, row: ConnectorsMapRow) {
+  return agent.hubIn === 'native' && !row.sources.some((source) => source === 'gh' || source === 'gws');
+}
+
+function hasApp(row: ConnectorsMapRow, agent: ConnectorsMapAgent) {
+  return (row.cells[agent.id]?.ways.length ?? 0) > 0;
+}
+
+function accountRoute(row: ConnectorsMapRow, agent: ConnectorsMapAgent) {
+  const cell = row.cells[agent.id];
+  if (cell?.twoWays) return ConnectorsCopy.twice;
+  if (cell?.ways.includes('claudeAi')) return ConnectorsCopy.claude;
+  if (cell?.ways.includes('own')) return ConnectorsCopy.own;
+  if (cell?.ways.includes('hub')) return nativeOnly(agent, row) ? ConnectorsCopy.native : ConnectorsCopy.shared;
+  return ConnectorsCopy.unavailable;
+}
+
+function accessDetail(row: ConnectorsMapRow, agents: ConnectorsMapAgent[]) {
+  const lines: string[] = [];
+  const add = (label: string, test: (agent: ConnectorsMapAgent) => boolean) => {
+    const names = agents.filter(test).map(accountName);
+    if (names.length) lines.push(label + ': ' + names.join(', '));
+  };
+  const shared = ConnectorsCopy.sharedVia(
+    row.sources
+      .map((source) => (source === 'gh' ? 'GitHub CLI' : source === 'gws' ? 'Google Workspace CLI' : source))
+      .join(', '),
+  );
+  add(shared, (a) => !!row.cells[a.id]?.ways.includes('hub') && !nativeOnly(a, row));
+  add(shared + ' · ' + ConnectorsCopy.native, (a) => !!row.cells[a.id]?.ways.includes('hub') && nativeOnly(a, row));
+  add(ConnectorsCopy.claude, (a) => !!row.cells[a.id]?.ways.includes('claudeAi'));
+  add(ConnectorsCopy.own, (a) => !!row.cells[a.id]?.ways.includes('own'));
+  add(ConnectorsCopy.unavailable, (a) => !hasApp(row, a));
+  if (agents.some((a) => row.cells[a.id]?.leftOut)) lines.push(ConnectorsCopy.ownWins);
+  if (row.twoWays) {
+    add(ConnectorsCopy.twice, (a) => !!row.cells[a.id]?.twoWays);
+    lines.push(ConnectorsCopy.twiceHint);
   }
+  return lines;
 }
 
+/**
+ * CDXC:Connectors 2026-12-12 DECISION:
+ * User (Q31): open by app, allow switching to one account, and explain how to connect each app with Claude accounts in the same list. The selection filters the existing workspace map only. The computer still owns rules and the sign-ins that must finish there.
+ */
 function WorkspaceMap({
   workspace,
   signInsReadable,
@@ -217,144 +242,194 @@ function WorkspaceMap({
   connectError: { app: string; message: string } | null;
   onConnect: (app: string) => void;
 }) {
-  const hubRows = workspace.rows.filter((row) => row.inHub);
-  const twoWayRows = workspace.rows.filter((row) => row.twoWays);
-  const agentLabel = (id: string) => {
-    const agent = workspace.agents.find((entry) => entry.id === id);
-    if (agent === undefined) return id;
-    return agent.detail.length > 0 ? `${agent.label} (${agent.detail})` : agent.label;
-  };
-
-  const agentLines = (agent: ConnectorsMapAgent): string[] => {
-    const lines: string[] = [];
-    const viaHub = namesFor(workspace, agent, (ways) => ways.includes('hub'));
-    const viaClaudeAi = namesFor(workspace, agent, (ways) => ways.includes('claudeAi'));
-    const viaOwn = namesFor(workspace, agent, (ways) => ways.includes('own'));
-    const ownWins = namesFor(workspace, agent, (_ways, leftOut) => leftOut);
-    // The hub's services are listed once, above; an agent that gets the hub says only how, and what it leaves out.
-    if (agent.getsHub) lines.push(agent.hubIn === 'native' ? ConnectorsCopy.nativeOnly : ConnectorsCopy.getsHub);
-    else lines.push(viaHub.length > 0 ? ConnectorsCopy.viaHub(viaHub) : ConnectorsCopy.noHub);
-    if (ownWins.length > 0) lines.push(ConnectorsCopy.ownWins(ownWins));
-    if (viaClaudeAi.length > 0) lines.push(ConnectorsCopy.viaClaudeAi(viaClaudeAi));
-    if (viaOwn.length > 0) lines.push(ConnectorsCopy.viaOwn(viaOwn));
-    return lines;
-  };
-
-  // Connect: the workspace's Composio apps not connected yet, then services agents hold on their own that Composio
-  // could hold instead (the computer's Move to hub, without the remove step, which stays on the computer).
-  const composio = hub?.composio[workspace.workspaceId] ?? null;
-  const connectRows = useMemo(() => {
-    if (composio === null || !composio.signedIn) return [];
-    const rows: { app: string; name: string; description: string }[] = [];
-    const seen = new Set<string>();
-    for (const found of workspace.found) {
-      const app = found.moveToHub?.app;
-      if (app === undefined || seen.has(app) || composio.apps.some((entry) => entry.slug === app && entry.connected))
-        continue;
-      seen.add(app);
-      rows.push({ app, name: found.serviceName, description: ConnectorsCopy.connectFoundRow(found.agentLabel) });
+  const [view, setView] = useState<'app' | 'account'>('app');
+  const [account, setAccount] = useState('');
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [chosen, setChosen] = useState('');
+  const agents = workspace.agents;
+  const selected = view === 'account' ? (agents.find((a) => a.id === account) ?? agents[0]) : undefined;
+  const composio = hub?.composio[workspace.workspaceId];
+  // A catalog entry explains setup. Only the existing Composio list and move hints
+  // authorize offering the phone's browser flow, never the catalog by itself.
+  const options = useMemo(() => {
+    const guides = new Map<string, ConnectorGuide>();
+    const allowed = new Set<string>();
+    const mapped = new Set<string>();
+    for (const guide of hub?.catalog ?? []) {
+      guides.set(guide.id, guide);
+      mapped.add(guide.composioApp);
     }
-    for (const entry of composio.apps) {
-      if (entry.connected || seen.has(entry.slug)) continue;
-      seen.add(entry.slug);
-      rows.push({ app: entry.slug, name: entry.name, description: ConnectorsCopy.connectRow });
-    }
-    return rows;
-  }, [composio, workspace.found]);
-
+    const include = (app: string, name: string) => {
+      if (!app) return;
+      allowed.add(app);
+      if (!mapped.has(app) && !guides.has(app)) {
+        guides.set(app, { id: app, name, path: 'composio', composioApp: app, why: '' });
+      }
+    };
+    for (const item of composio?.apps ?? []) if (!item.connected) include(item.slug, item.name);
+    for (const found of workspace.found) if (found.moveToHub) include(found.moveToHub.app, found.serviceName);
+    for (const item of composio?.apps ?? []) if (item.connected) allowed.delete(item.slug);
+    return { guides, allowed };
+  }, [hub, composio, workspace]);
+  const available = Array.from(options.guides.values()).filter(
+    (g) =>
+      !workspace.rows.some((row) => row.service === g.id && row.inHub) &&
+      !composio?.apps.some((app) => app.connected && app.slug === g.composioApp),
+  );
+  const choice = available.find((g) => g.id === chosen) ?? available[0];
+  const setup = (guide: ConnectorGuide) => {
+    const app = guide.composioApp;
+    const direct = guide.path === 'composio';
+    const canConnect = !!composio?.signedIn && options.allowed.has(app);
+    const needsSignIn = composio && !composio.signedIn && (direct || guide.path === 'slack');
+    return (
+      <>
+        {guide.why ? <Caption>{guide.why}</Caption> : null}
+        {!direct || (!canConnect && !needsSignIn) ? <Caption>{ConnectorsCopy.onComputer}</Caption> : null}
+        {canConnect ? (
+          <LinkRow
+            title={direct ? ConnectorsCopy.connectHere : ConnectorsCopy.connectOther}
+            description={
+              opening === app
+                ? ConnectorsCopy.connectOpening
+                : workspace.found.some((f) => f.service === guide.id)
+                  ? ConnectorsCopy.fromAgent
+                  : ConnectorsCopy.alternative
+            }
+            external
+            onPress={() => onConnect(app)}
+            card={
+              connectError?.app === app
+                ? { tone: 'error', title: ConnectorsCopy.connectFailed, detail: connectError.message }
+                : null
+            }
+          />
+        ) : null}
+        {needsSignIn ? (
+          <Caption>
+            {composio.unreadable ? ConnectorsCopy.composioUnreadableDetail : ConnectorsCopy.composioOutDetail}
+          </Caption>
+        ) : null}
+      </>
+    );
+  };
+  const grouped = [true, false].map((available) => {
+    const rows = workspace.rows.filter(
+      (row) =>
+        (selected ? hasApp(row, selected) : agents.length > 0 && agents.every((a) => hasApp(row, a))) === available,
+    );
+    if (!rows.length) return null;
+    const heading = selected
+      ? available
+        ? ConnectorsCopy.available
+        : ConnectorsCopy.unavailable
+      : available
+        ? ConnectorsCopy.all(agents.length)
+        : ConnectorsCopy.specific;
+    return (
+      <SettingsSection key={heading} name={available ? 'settings:connectors:hub' : 'settings:connectors:agents'}>
+        <SectionHeader title={heading} />
+        {rows.map((row) => {
+          const using = agents.filter((a) => hasApp(row, a));
+          const summary = selected
+            ? accountRoute(row, selected)
+            : row.twoWays
+              ? ConnectorsCopy.twice
+              : available
+                ? undefined
+                : using.length === 1
+                  ? accountName(using[0])
+                  : agents.length
+                    ? using.length + '/' + agents.length
+                    : undefined;
+          const open = expanded === row.service;
+          const guide = options.guides.get(row.service);
+          return (
+            <Fragment key={row.service}>
+              <LinkRow
+                title={row.name}
+                description={summary}
+                selected={open}
+                onPress={() => {
+                  setAdding(false);
+                  setExpanded(open ? null : row.service);
+                }}
+              />
+              {open ? (
+                <>
+                  {using.length === agents.length && using.length > 0 && !row.twoWays ? (
+                    <Caption>{ConnectorsCopy.ready}</Caption>
+                  ) : null}
+                  {accessDetail(row, agents).map((line) => (
+                    <Caption key={line}>{line}</Caption>
+                  ))}
+                  {!row.inHub && guide ? setup(guide) : null}
+                </>
+              ) : null}
+            </Fragment>
+          );
+        })}
+      </SettingsSection>
+    );
+  });
   return (
     <>
-      <SettingsSection name="settings:connectors:hub">
-        <SectionHeader title={ConnectorsCopy.hubSection} />
-        <Caption>{ConnectorsCopy.hubCaption}</Caption>
-        {hubRows.length === 0 ? <Caption>{ConnectorsCopy.hubEmpty}</Caption> : null}
-        {hubRows.map((row) => (
-          <InfoRow
-            key={row.service}
-            title={row.name}
-            lines={[
-              ConnectorsCopy.through(row.sources.join(', ')),
-              ...(row.sources.every((source) => source === 'gh' || source === 'gws')
-                ? [ConnectorsCopy.everyAgent]
-                : []),
-            ]}
+      <SettingsSection name="settings:connectors:view">
+        <SegmentedRow<'app' | 'account'>
+          label={ConnectorsCopy.view}
+          options={[
+            { value: 'app', label: ConnectorsCopy.byApp },
+            { value: 'account', label: ConnectorsCopy.byAccount },
+          ]}
+          value={view}
+          onChange={(v) => {
+            setView(v);
+            setExpanded(null);
+          }}
+        />
+        {selected ? (
+          <PickerRow
+            label={ConnectorsCopy.account}
+            options={agents.map((a) => ({ value: a.id, label: accountName(a) }))}
+            value={selected.id}
+            onChange={(v) => {
+              setAccount(v);
+              setExpanded(null);
+            }}
           />
-        ))}
+        ) : null}
+        {!signInsReadable ? <Caption>{ConnectorsCopy.signInsHidden}</Caption> : null}
+        {!agents.length ? <Caption>{ConnectorsCopy.noAccounts}</Caption> : null}
+        {!workspace.rows.length ? (
+          <Caption>{available.length ? ConnectorsCopy.appEmpty : ConnectorsCopy.onComputer}</Caption>
+        ) : null}
       </SettingsSection>
-      <SettingsSection name="settings:connectors:agents">
-        <SectionHeader title={ConnectorsCopy.agentsSection} />
-        <Caption>{ConnectorsCopy.agentsCaption}</Caption>
-        {workspace.agents.length === 0 ? <Caption>{ConnectorsCopy.agentsEmpty}</Caption> : null}
-        {workspace.agents.map((agent) => (
-          <InfoRow key={agent.id} title={agentLabel(agent.id)} lines={agentLines(agent)} />
-        ))}
-        {signInsReadable ? null : <Caption>{ConnectorsCopy.signInsHidden}</Caption>}
-      </SettingsSection>
-      {twoWayRows.length > 0 ? (
-        <SettingsSection name="settings:connectors:two-ways">
-          <SectionHeader title={ConnectorsCopy.twoWaysSection} />
-          <Caption>{ConnectorsCopy.twoWaysCaption}</Caption>
-          {twoWayRows.map((row) => (
-            <InfoRow
-              key={row.service}
-              title={row.name}
-              lines={Object.entries(row.cells)
-                .filter(([, cell]) => cell.twoWays)
-                .map(([id, cell]) => ConnectorsCopy.twoWaysLine(agentLabel(id), cell.ways.map(wayLabel).join(' + ')))}
-            />
-          ))}
-        </SettingsSection>
-      ) : null}
-      {composio !== null ? (
+      {available.length ? (
         <SettingsSection name="settings:connectors:connect">
-          <SectionHeader title={ConnectorsCopy.connectSection} />
-          {composio.signedIn ? (
+          <LinkRow
+            title={ConnectorsCopy.connectSection}
+            description={adding ? ConnectorsCopy.less : ConnectorsCopy.more}
+            onPress={() => {
+              setAdding(!adding);
+              setExpanded(null);
+            }}
+          />
+          {adding && choice ? (
             <>
-              <Caption>{ConnectorsCopy.connectCaption}</Caption>
-              {connectRows.map((row) => (
-                <LinkRow
-                  key={row.app}
-                  title={row.name}
-                  description={opening === row.app ? ConnectorsCopy.connectOpening : row.description}
-                  external
-                  onPress={() => onConnect(row.app)}
-                  card={
-                    connectError?.app === row.app
-                      ? { tone: 'error', title: ConnectorsCopy.connectFailed, detail: connectError.message }
-                      : null
-                  }
-                />
-              ))}
+              <PickerRow
+                label={ConnectorsCopy.pickApp}
+                options={available.map((g) => ({ value: g.id, label: g.name }))}
+                value={choice.id}
+                onChange={setChosen}
+              />
+              {setup(choice)}
             </>
-          ) : (
-            <NoticeCard
-              title={composio.unreadable ? ConnectorsCopy.composioUnreadable : ConnectorsCopy.composioOut}
-              detail={composio.unreadable ? ConnectorsCopy.composioUnreadableDetail : ConnectorsCopy.composioOutDetail}
-            />
-          )}
-          <Caption>{ConnectorsCopy.rulesNote}</Caption>
+          ) : null}
         </SettingsSection>
       ) : null}
+      {grouped}
+      <Caption>{ConnectorsCopy.rulesNote}</Caption>
     </>
-  );
-}
-
-/** A read-only row: a title over one muted line per fact. */
-function InfoRow({ title, lines }: { title: string; lines: readonly string[] }) {
-  const styles = useSettingsStyles();
-  const row = useRowStyle();
-  return (
-    <SettingsSearchAnchor label={title}>
-      <View style={row} accessible accessibilityLabel={[title, ...lines].join('. ')}>
-        <View style={styles.linkText}>
-          <Text style={styles.linkTitle}>{title}</Text>
-          {lines.map((line) => (
-            <Text key={line} style={styles.linkDescription}>
-              {line}
-            </Text>
-          ))}
-        </View>
-      </View>
-    </SettingsSearchAnchor>
   );
 }
