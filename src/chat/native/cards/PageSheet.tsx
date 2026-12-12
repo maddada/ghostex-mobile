@@ -761,6 +761,9 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
                   });
                 }}
                 renderError={() => <View style={[styles.webview, artBackdrop.active && styles.transparent]} />}
+                // CDXC:SessionChat 2026-12-12 DECISION: User (Live pages Q1413): a Live page's videos play inside the page on the phone, as on the computer; without these iOS opens its fullscreen player on Play and Android's fullscreen button does nothing.
+                allowsInlineMediaPlayback
+                allowsFullscreenVideo
                 // Links the page opens leave through `onOpenLink`, never as a window of their own.
                 setSupportMultipleWindows={false}
                 allowsLinkPreview={false}
