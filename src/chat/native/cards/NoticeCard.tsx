@@ -206,6 +206,12 @@ export function NoticeCard({
       />,
     );
   }
+  // CDXC:AgentProviders 2026-12-12 DECISION in packages/gx-chat-core/src/questions/sign_in.rs (Q1436): Codex's code
+  // sign-in has no box: the card's words carry its one-time code, and its page opens from here.
+  const signInLink = str(notice, 'signInLink');
+  if (!collapsed && signInCode === null && signInLink.startsWith('https://')) {
+    body.push(<SignInPageButton key="sign-in-page" link={signInLink} />);
+  }
   // CDXC:AgentProviders 2026-11-14 DECISION in server/src/carry_on_compaction.rs (GitHub #608, Q3238): a card
   // Ghostex makes itself can carry checkboxes (Compact first; one per thread on the stopped-threads card, Q68) with an
   // (i) that shows why on a tap; a tap on a row sends its `answer`, and gxserver redraws the card (desktop notice.rs
@@ -633,6 +639,21 @@ export function NoticeCard({
       accessibilityLabel={collapsed ? 'Show all options' : 'Show less'}
       onPressHeader={foldable ? () => setExpandedKey(collapsed ? key : null) : undefined}
     />
+  );
+}
+
+/** Open sign-in page on a sign-in card without a code box (Codex's code sign-in). Only a web page (https) opens. */
+function SignInPageButton({ link }: { link: string }) {
+  const styles = useStyles();
+  return (
+    <View style={styles.actionMenuButton}>
+      <ToneButton
+        kind="secondary"
+        icon="external-link"
+        label="Open sign-in page"
+        onPress={() => void Linking.openURL(link).catch(() => undefined)}
+      />
+    </View>
   );
 }
 
