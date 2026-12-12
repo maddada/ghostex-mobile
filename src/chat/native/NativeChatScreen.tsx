@@ -1060,11 +1060,12 @@ export default function NativeChatScreen({
                       {...(composerRoom !== undefined ? { room: composerRoom } : {})}
                       {...(document !== null
                         ? {
-                            renderStrip: (draftToggles) => (
+                            renderStrip: (draftToggles, controlPanel) => (
                               <PillsStrip
                                 chat={chat}
                                 document={document}
                                 draftToggles={draftToggles}
+                                controlPanel={controlPanel}
                                 menu={pillMenu}
                                 onMenuChange={setPillMenu}
                                 armed={armed}

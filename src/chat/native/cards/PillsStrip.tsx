@@ -26,7 +26,7 @@
  * pinned-left where pill on the phone.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, ScrollView, Text, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
@@ -165,6 +165,7 @@ export function PillsStrip({
   onCancelSwitchToNative,
   onDismissNativeSwitch,
   draftToggles = null,
+  controlPanel = null,
 }: {
   chat: RustChat;
   /** Pills left out of the strip (`PILLS_IN_DOCK_BAR` while the dock's bar shows). */
@@ -172,6 +173,7 @@ export function PillsStrip({
   document: ChatDocument;
   /** The new-chat "No project" and "Coordinator" toggle pills, placed at the strip's left end (Q4833 A, Q4834 C). */
   draftToggles?: DraftStripToggles | null;
+  controlPanel?: ReactNode;
   /** Opens the "Switch to Native?" confirm sheet (`Q4768`, `Q4769`). */
   onSwitchToNative?: (offer: NativeSwitchOffer) => void;
   /** Cancels a queued mid-reply Terminal -> Native switch (`Q4771`). */
@@ -257,7 +259,7 @@ export function PillsStrip({
   const [stripWidth, setStripWidth] = useState(0);
   const hasDraftToggles =
     draftToggles !== null && (draftToggles.canToggleNoProject || draftToggles.canToggleCoordinator);
-  const shown = pillsStripShown(
+  const shown = controlPanel != null || pillsStripShown(
     document,
     armed,
     links,
@@ -449,6 +451,7 @@ export function PillsStrip({
             {pills.map((pill) => (
               <Pill key={pill.id} pill={pill} open={pill.id === menu} onPress={() => pressPill(pill)} />
             ))}
+            {controlPanel}
             {boosts !== null ? <BoostPill boosts={boosts} open={boostOpen} onPress={openBoosts} /> : null}
             {links && linksPill !== null ? <LinksPill key="links" pill={linksPill} onPress={links.onOpen} /> : null}
             {ring !== null ? <SessionDetailsPill ring={ring} onPress={onSessionDetailsPress!} /> : null}
