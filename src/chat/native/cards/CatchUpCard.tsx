@@ -127,9 +127,9 @@ function Placeholder() {
 const useStyles = themedStyles((P) => ({
   header: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   title: { flex: 1, minWidth: 0, color: P.foreground, fontSize: 14, lineHeight: 20, fontWeight: '500' },
-  status: { color: P.muted, fontSize: 13, lineHeight: 20 },
+  status: { color: P.muted, fontSize: 12, lineHeight: 20 },
   error: { color: P.error, fontSize: 13, lineHeight: 19 },
-  caption: { color: P.muted, fontSize: 13, marginTop: 6 },
+  caption: { color: P.muted, fontSize: 12, marginTop: 6 },
   placeholder: { gap: 9, paddingVertical: 4 },
   placeholderBar: { height: 9, borderRadius: 5, backgroundColor: P.muted, opacity: 0.28 },
 }));

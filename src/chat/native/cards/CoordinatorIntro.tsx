@@ -197,11 +197,11 @@ const useStyles = themedStyles((P) => ({
   exampleText: {
     flexShrink: 1,
     color: P.foreground,
-    fontSize: 13,
+    fontSize: 12.5,
   },
   hint: {
     color: P.muted,
-    fontSize: 13,
+    fontSize: 12,
     lineHeight: 16,
     paddingHorizontal: 4,
     marginBottom: 4,
@@ -237,7 +237,7 @@ const useStyles = themedStyles((P) => ({
   },
   note: {
     color: P.muted,
-    fontSize: 13,
+    fontSize: 12,
     lineHeight: 16,
     paddingLeft: 26,
   },

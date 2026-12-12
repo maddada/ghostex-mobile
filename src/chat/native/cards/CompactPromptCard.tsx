@@ -186,7 +186,7 @@ const useStyles = themedStyles((P) => ({
   },
   dontAskLabel: {
     color: P.muted,
-    fontSize: 13,
+    fontSize: 12.5,
     lineHeight: 16,
     paddingRight: 2,
   },
@@ -197,12 +197,12 @@ const useStyles = themedStyles((P) => ({
   },
   dismissOptionText: {
     color: P.muted,
-    fontSize: 13,
+    fontSize: 12.5,
     lineHeight: 16,
   },
   dontAskDot: {
     color: P.muted,
     opacity: 0.5,
-    fontSize: 13,
+    fontSize: 12,
   },
 }));

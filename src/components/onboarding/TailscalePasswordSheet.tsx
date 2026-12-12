@@ -145,7 +145,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   error: {
     color: appearance.danger,
-    fontSize: 13,
+    fontSize: 12,
     lineHeight: 17,
   },
   button: {

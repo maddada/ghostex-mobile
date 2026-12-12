@@ -522,7 +522,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   disclosureBody: {
-    fontSize: 13,
+    fontSize: 12.5,
     lineHeight: 18,
   },
   neverSentCard: {
@@ -548,11 +548,11 @@ const styles = StyleSheet.create({
     borderRadius: 2.5,
   },
   pillText: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '500',
   },
   neverSentNote: {
-    fontSize: 13,
+    fontSize: 11.5,
     lineHeight: 16.5,
   },
   previewCard: {
@@ -582,7 +582,7 @@ const styles = StyleSheet.create({
   },
   jsonText: {
     fontFamily: MONOSPACE_FONT,
-    fontSize: 13,
+    fontSize: 11.5,
     lineHeight: 17,
   },
   previewActions: {

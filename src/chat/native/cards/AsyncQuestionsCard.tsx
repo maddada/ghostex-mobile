@@ -200,18 +200,18 @@ const useStyles = themedStyles((P) => ({
   },
   headerTitle: {
     color: P.primary,
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '500',
   },
   headerMeta: {
     flex: 1,
     minWidth: 0,
     color: P.muted,
-    fontSize: 13,
+    fontSize: 12,
   },
   headerCount: {
     color: P.muted,
-    fontSize: 13,
+    fontSize: 12,
   },
   body: {
     gap: 12,

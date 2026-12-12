@@ -274,8 +274,8 @@ const useStyles = themedStyles((P) => ({
     paddingHorizontal: AGENT_CHIP_PADDING,
     flexShrink: 0,
   },
-  agentTile: { width: 17, height: 17, borderRadius: 4, alignItems: 'center', justifyContent: 'center' },
-  agentInitial: { color: '#111111', fontSize: 13, fontWeight: '700' },
+  agentTile: { width: 14, height: 14, borderRadius: 3, alignItems: 'center', justifyContent: 'center' },
+  agentInitial: { color: '#111111', fontSize: 11, fontWeight: '700' },
   agentName: { color: P.primary, fontSize: 13, fontWeight: '500' },
   pill: {
     flexDirection: 'row',

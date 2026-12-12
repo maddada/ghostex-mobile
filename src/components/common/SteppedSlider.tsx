@@ -163,7 +163,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   rangeLabel: {
     color: appearance.muted,
-    fontSize: 13,
+    fontSize: 11,
     fontVariant: ['tabular-nums'],
   },
 });

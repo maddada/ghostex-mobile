@@ -914,11 +914,11 @@ const createStyles = (appearance: Appearance) =>
     },
     author: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 12,
     },
     credits: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 11,
     },
     applied: {
       flexDirection: 'row',
@@ -927,7 +927,7 @@ const createStyles = (appearance: Appearance) =>
     },
     appliedText: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 12,
     },
     apply: {
       alignSelf: 'center',
@@ -1000,7 +1000,7 @@ const createStyles = (appearance: Appearance) =>
     },
     footer: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 12,
     },
     menuButton: {
       position: 'absolute',

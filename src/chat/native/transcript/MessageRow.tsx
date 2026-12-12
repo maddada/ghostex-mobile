@@ -843,7 +843,7 @@ const styles = chatTextSheet({
     borderRadius: 4,
     flexShrink: 0,
   },
-  thinkingCallsLabel: { fontSize: 13, lineHeight: 20 },
+  thinkingCallsLabel: { fontSize: 12.5, lineHeight: 20 },
   thinkingInset: { paddingLeft: 8 },
   thinkingScroll: { maxHeight: THINKING_CAP },
   boxedThoughtHeader: {

@@ -239,7 +239,7 @@ const useStyles = themedStyles((P) => ({
   noteText: {
     flex: 1,
     color: P.muted,
-    fontSize: 13,
+    fontSize: 12,
     lineHeight: 16,
   },
 }));

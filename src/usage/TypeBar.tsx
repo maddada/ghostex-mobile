@@ -56,5 +56,5 @@ const createStyles = (appearance: Appearance) =>
     keys: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, rowGap: 4 },
     key: { flexDirection: 'row', alignItems: 'center', gap: 5 },
     square: { width: 8, height: 8, borderRadius: 2 },
-    keyLabel: { color: appearance.muted, fontSize: 13 },
+    keyLabel: { color: appearance.muted, fontSize: 12 },
   });

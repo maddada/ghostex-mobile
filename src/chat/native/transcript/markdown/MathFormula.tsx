@@ -197,7 +197,7 @@ const styles = StyleSheet.create({
     paddingRight: 6,
     borderBottomWidth: 1,
   },
-  headerText: { fontFamily: MONO_FONT, fontSize: 13, flexShrink: 1 },
+  headerText: { fontFamily: MONO_FONT, fontSize: 11, flexShrink: 1 },
   action: { width: 26, height: 26, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
   scrollContent: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 12 },
   body: { paddingHorizontal: 14, paddingVertical: 12 },

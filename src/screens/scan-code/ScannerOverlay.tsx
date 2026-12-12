@@ -162,7 +162,7 @@ const styles = StyleSheet.create({
   },
   toastDetail: {
     color: SetupPalette.MUTED,
-    fontSize: 13,
+    fontSize: 12.5,
     lineHeight: 17,
   },
 });

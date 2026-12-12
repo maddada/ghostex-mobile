@@ -315,7 +315,7 @@ const local = StyleSheet.create({
     paddingVertical: 4,
   },
   iconActionText: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '600',
   },
   pickerBox: {

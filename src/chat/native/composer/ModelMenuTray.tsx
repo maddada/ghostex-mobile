@@ -182,5 +182,5 @@ const useStyles = themedStyles((P) => ({
     borderRadius: 8,
   },
   choiceLabel: { flex: 1, minWidth: 0, color: P.menuForeground, fontSize: 15 },
-  defaultTag: { color: P.ink(0.64), fontSize: 13, fontWeight: '600' },
+  defaultTag: { color: P.ink(0.64), fontSize: 12, fontWeight: '600' },
 }));

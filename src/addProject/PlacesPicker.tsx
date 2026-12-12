@@ -437,7 +437,7 @@ const createStyles = (appearance: Appearance) =>
     },
     pillBadge: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 11,
       fontWeight: '500',
     },
     pillBadgeActive: {

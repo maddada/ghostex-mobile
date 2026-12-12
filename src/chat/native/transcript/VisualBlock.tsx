@@ -298,10 +298,10 @@ const styles = chatTextSheet({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  actionText: { fontSize: 13, fontWeight: '500' },
+  actionText: { fontSize: 11, fontWeight: '500' },
   body: { padding: PADDING },
   note: { fontSize: PROSE_SIZE, marginBottom: 8 },
-  source: { fontFamily: MONO_FONT, fontSize: 13, lineHeight: 19 },
+  source: { fontFamily: MONO_FONT, fontSize: 12, lineHeight: 19 },
   tooltip: {
     position: 'absolute',
     maxWidth: TOOLTIP_WIDTH,

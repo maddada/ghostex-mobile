@@ -83,7 +83,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   subtitle: {
     color: appearance.muted,
-    fontSize: 13,
+    fontSize: 12,
     marginTop: 4,
     paddingHorizontal: 4,
   },
@@ -107,12 +107,12 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   rowLabel: {
     color: appearance.muted,
-    fontSize: 13,
+    fontSize: 12,
     width: 110,
   },
   rowValue: {
     flex: 1,
     color: appearance.foreground,
-    fontSize: 13,
+    fontSize: 12,
   },
 });

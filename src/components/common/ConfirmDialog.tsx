@@ -120,7 +120,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   checkboxTick: {
     color: appearance.accentForeground,
     fontSize: 13,
-    lineHeight: 16,
+    lineHeight: 15,
     fontWeight: '700',
   },
   checkboxLabel: {

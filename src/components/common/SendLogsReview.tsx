@@ -178,7 +178,7 @@ const createStyles = (appearance: Appearance) =>
     item: { flexDirection: 'row', gap: 8, alignItems: 'flex-start' },
     mark: { width: 12, color: appearance.muted, fontSize: 13, lineHeight: 18, fontWeight: '700' },
     itemText: { flex: 1, color: appearance.foreground, fontSize: 13, lineHeight: 18 },
-    itemDetail: { color: appearance.muted, fontSize: 13 },
+    itemDetail: { color: appearance.muted, fontSize: 12 },
     input: {
       marginTop: 10,
       minHeight: 40,
@@ -202,9 +202,9 @@ const createStyles = (appearance: Appearance) =>
       padding: 10,
       gap: 6,
     },
-    exactTitle: { color: appearance.foreground, fontSize: 13, fontWeight: '600' },
-    exactBody: { color: appearance.muted, fontSize: 13, lineHeight: 15, fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }) },
-    error: { color: appearance.danger, fontSize: 13, marginTop: 8 },
+    exactTitle: { color: appearance.foreground, fontSize: 12, fontWeight: '600' },
+    exactBody: { color: appearance.muted, fontSize: 11, lineHeight: 15, fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }) },
+    error: { color: appearance.danger, fontSize: 12, marginTop: 8 },
     foot: { flexDirection: 'row', gap: 8, marginTop: 14 },
     footButton: { flex: 1 },
   });

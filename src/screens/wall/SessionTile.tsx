@@ -267,7 +267,7 @@ const styles = StyleSheet.create({
     borderRadius: GhostexRadii.pill,
   },
   badgeLabel: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '600',
   },
   time: {
@@ -282,13 +282,13 @@ const styles = StyleSheet.create({
   },
   line: {
     fontFamily: MONOSPACE,
-    fontSize: 13,
+    fontSize: 11,
     lineHeight: THUMB_LINE_HEIGHT,
   },
   unavailable: {
     alignSelf: 'center',
     marginVertical: 'auto',
-    fontSize: 13,
+    fontSize: 12,
   },
   ring: {
     ...StyleSheet.absoluteFill,

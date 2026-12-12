@@ -217,6 +217,6 @@ const styles = chatTextSheet({
     paddingVertical: 3,
   },
   badgeDot: { width: 6, height: 6, borderRadius: 3 },
-  badgeText: { fontSize: 13, lineHeight: 16, fontWeight: '600', letterSpacing: 0.4 },
+  badgeText: { fontSize: 11, lineHeight: 13, fontWeight: '600', letterSpacing: 0.4 },
   badgeLead: { flex: 1, minWidth: 0 },
 });

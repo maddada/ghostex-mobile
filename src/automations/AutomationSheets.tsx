@@ -535,16 +535,16 @@ const createStyles = (appearance: Appearance) =>
       borderRadius: 6,
     },
     statusPillText: {
-      fontSize: 13,
+      fontSize: 12,
       fontWeight: '600',
     },
     projectTag: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 12.5,
       flexShrink: 1,
     },
     unreadTag: {
-      fontSize: 13,
+      fontSize: 12,
       fontWeight: '600',
     },
     title: {
@@ -604,12 +604,12 @@ const createStyles = (appearance: Appearance) =>
       gap: 8,
     },
     sectionActionText: {
-      fontSize: 13,
+      fontSize: 12.5,
       fontWeight: '600',
     },
     sectionLabel: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 12,
       fontWeight: '600',
       textTransform: 'uppercase',
       letterSpacing: 0.4,
@@ -715,11 +715,11 @@ const createStyles = (appearance: Appearance) =>
     },
     recentRunTime: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 12,
     },
     recentRunSummary: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 12.5,
       lineHeight: 17,
     },
   });

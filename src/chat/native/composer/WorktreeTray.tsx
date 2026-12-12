@@ -398,9 +398,9 @@ const useStyles = themedStyles((P) => ({
   labelMuted: { color: P.muted },
   /** Laid out at full size but never seen or touched: only its widths are read. */
   measure: { position: 'absolute', top: 0, left: 0, flexDirection: 'row', opacity: 0, width: 4000 },
-  peek: { color: P.primary, fontSize: 13, paddingHorizontal: PART_PADDING },
+  peek: { color: P.primary, fontSize: 12.5, paddingHorizontal: PART_PADDING },
   status: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: PART_PADDING },
-  statusText: { color: P.muted, fontSize: 13, flexShrink: 1 },
+  statusText: { color: P.muted, fontSize: 12.5, flexShrink: 1 },
   prompt: { gap: 2, paddingHorizontal: PART_PADDING },
   promptLine: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, paddingTop: 2 },
   promptActions: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -PART_PADDING },

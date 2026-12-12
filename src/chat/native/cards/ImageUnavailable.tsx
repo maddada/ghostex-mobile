@@ -183,7 +183,7 @@ const useStyles = themedStyles((P) => ({
   },
   detail: {
     color: P.muted,
-    fontSize: 13,
+    fontSize: 12.5,
   },
   fileBlock: {
     marginTop: 12,
@@ -197,7 +197,7 @@ const useStyles = themedStyles((P) => ({
   },
   name: {
     color: P.foreground,
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '500',
   },
   folderRow: {
@@ -208,7 +208,7 @@ const useStyles = themedStyles((P) => ({
   folder: {
     flexShrink: 1,
     color: P.muted,
-    fontSize: 13,
+    fontSize: 11.5,
   },
   actions: {
     flexDirection: 'row',
@@ -226,6 +226,6 @@ const useStyles = themedStyles((P) => ({
   },
   buttonLabel: {
     color: P.foreground,
-    fontSize: 13,
+    fontSize: 12.5,
   },
 }));

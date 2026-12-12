@@ -509,7 +509,7 @@ const useStyles = themedStyles((P) => ({
   },
   counter: {
     color: P.primary,
-    fontSize: 13,
+    fontSize: 12,
     fontVariant: ['tabular-nums'],
     paddingHorizontal: 10,
     paddingVertical: 3,

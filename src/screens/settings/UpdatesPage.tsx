@@ -544,7 +544,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   status: {
-    fontSize: 13,
+    fontSize: 12.5,
     lineHeight: 18,
   },
   statusOnPage: {
@@ -571,7 +571,7 @@ const styles = StyleSheet.create({
     textAlign: 'right',
   },
   hint: {
-    fontSize: 13,
+    fontSize: 12,
     lineHeight: 17,
   },
   whatsNew: {

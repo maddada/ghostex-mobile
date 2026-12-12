@@ -221,7 +221,7 @@ const useStyles = themedStyles((P) => ({
   },
   heading: {
     color: P.cardMuted,
-    fontSize: 13,
+    fontSize: 12,
     paddingHorizontal: 10,
     paddingTop: 6,
   },
@@ -244,11 +244,11 @@ const useStyles = themedStyles((P) => ({
   },
   rowDetail: {
     color: P.cardMuted,
-    fontSize: 13,
+    fontSize: 12,
   },
   hint: {
     color: P.cardMuted,
-    fontSize: 13,
+    fontSize: 12,
   },
   screen: {
     maxHeight: 320,
@@ -256,7 +256,7 @@ const useStyles = themedStyles((P) => ({
   mono: {
     color: P.cardMuted,
     fontFamily: MONO_FONT,
-    fontSize: 13,
-    lineHeight: 16,
+    fontSize: 11,
+    lineHeight: 15,
   },
 }));

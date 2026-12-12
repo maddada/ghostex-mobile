@@ -630,7 +630,7 @@ export function themedStyles<T extends { [P in keyof T]: ViewStyle | TextStyle |
 export const PROSE_SIZE = 14;
 export const PROSE_LINE = 22.75;
 /** Code inside prose and tool bodies (`--chat-code-size: 0.9em`). */
-export const CODE_SIZE = 13;
+export const CODE_SIZE = 12.6;
 export const CODE_LINE = 20.5;
 export const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' });
 

@@ -226,7 +226,7 @@ const createStyles = (appearance: Appearance) =>
     },
     note: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 12,
       lineHeight: 16,
     },
   });

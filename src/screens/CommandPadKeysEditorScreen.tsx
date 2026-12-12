@@ -179,7 +179,7 @@ function createStyles(appearance: Appearance) {
     },
     intro: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 12,
       lineHeight: 18,
       paddingHorizontal: 4,
     },
@@ -264,14 +264,14 @@ const createSheetStyles = (appearance: Appearance) => StyleSheet.create({
   },
   sectionTitle: {
     color: appearance.muted,
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '600',
     letterSpacing: 0.6,
     textTransform: 'uppercase',
   },
   empty: {
     color: appearance.muted,
-    fontSize: 13,
+    fontSize: 12,
     lineHeight: 18,
   },
   chips: {
@@ -299,7 +299,7 @@ const createSheetStyles = (appearance: Appearance) => StyleSheet.create({
   },
   chipLabel: {
     color: appearance.muted,
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '600',
   },
   chipLabelSelected: {

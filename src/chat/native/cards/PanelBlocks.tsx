@@ -115,7 +115,7 @@ const useStyles = themedStyles((P) => ({
   meter: { gap: 5 },
   meterHead: { flexDirection: 'row', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' },
   meterLabel: { color: P.foreground, fontSize: 13 },
-  meterDetail: { color: P.muted, fontSize: 13 },
+  meterDetail: { color: P.muted, fontSize: 12 },
   meterTrack: {
     height: 6,
     borderRadius: 3,
@@ -124,7 +124,7 @@ const useStyles = themedStyles((P) => ({
   },
   meterFill: { height: 6, borderRadius: 3, backgroundColor: P.primary },
   pre: { borderRadius: 8, padding: 10, backgroundColor: P.light ? P.input : 'rgba(29,29,29,0.3)' },
-  preText: { color: P.cardMuted, fontFamily: MONO_FONT, fontSize: 13, lineHeight: 18 },
+  preText: { color: P.cardMuted, fontFamily: MONO_FONT, fontSize: 12, lineHeight: 18 },
   text: { color: P.foreground, fontSize: 13, lineHeight: 19 },
   textMuted: { color: P.muted, fontSize: 13, lineHeight: 19 },
 }));

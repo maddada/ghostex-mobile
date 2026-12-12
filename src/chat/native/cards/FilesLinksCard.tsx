@@ -256,10 +256,10 @@ function Placeholder() {
 
 const useStyles = themedStyles((P) => ({
   sheetBody: { flexShrink: 1, gap: 10, paddingHorizontal: 16, paddingBottom: 8 },
-  status: { flexShrink: 1, color: P.muted, fontSize: 13, lineHeight: 20 },
+  status: { flexShrink: 1, color: P.muted, fontSize: 12, lineHeight: 20 },
   error: { color: P.error, fontSize: 13, lineHeight: 19 },
   empty: { color: P.muted, fontSize: 13, lineHeight: 19 },
-  hint: { color: P.muted, fontSize: 13, marginBottom: 6 },
+  hint: { color: P.muted, fontSize: 11, marginBottom: 6 },
   filter: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -273,9 +273,9 @@ const useStyles = themedStyles((P) => ({
   filterInput: { flex: 1, minWidth: 0, color: P.primary, fontSize: 14, paddingVertical: 6 },
   section: { marginBottom: 10 },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingBottom: 2 },
-  sectionLabel: { color: P.foreground, fontSize: 13, fontWeight: '600' },
-  sectionCount: { color: P.muted, fontSize: 13 },
-  groupTitle: { color: P.muted, fontSize: 13, paddingTop: 4, paddingHorizontal: 6 },
+  sectionLabel: { color: P.foreground, fontSize: 12, fontWeight: '600' },
+  sectionCount: { color: P.muted, fontSize: 12 },
+  groupTitle: { color: P.muted, fontSize: 11, paddingTop: 4, paddingHorizontal: 6 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -289,16 +289,16 @@ const useStyles = themedStyles((P) => ({
   rowLabel: { flexShrink: 1, color: P.foreground, fontSize: 13 },
   tag: {
     color: P.muted,
-    fontSize: 13,
+    fontSize: 11,
     paddingHorizontal: 5,
     borderRadius: 4,
     backgroundColor: P.border,
     overflow: 'hidden',
   },
-  rowDetail: { color: P.muted, fontSize: 13 },
-  rowMeta: { color: P.muted, fontSize: 13, opacity: 0.75 },
+  rowDetail: { color: P.muted, fontSize: 11.5 },
+  rowMeta: { color: P.muted, fontSize: 11, opacity: 0.75 },
   jumps: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingLeft: 29, paddingBottom: 4 },
-  more: { color: P.cardMuted, fontSize: 13, paddingHorizontal: 6, paddingTop: 2 },
+  more: { color: P.cardMuted, fontSize: 12, paddingHorizontal: 6, paddingTop: 2 },
   placeholder: { gap: 9, paddingVertical: 4 },
   placeholderBar: { height: 9, borderRadius: 5, backgroundColor: P.muted, opacity: 0.28 },
 }));

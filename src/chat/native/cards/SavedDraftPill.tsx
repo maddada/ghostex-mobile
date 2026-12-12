@@ -150,7 +150,7 @@ const useStyles = themedStyles((P) => ({
   },
   label: {
     color: P.foreground,
-    fontSize: 13,
+    fontSize: 11.5,
     lineHeight: 16,
   },
   body: {
@@ -174,7 +174,7 @@ const useStyles = themedStyles((P) => ({
   },
   hint: {
     color: P.cardMuted,
-    fontSize: 13,
+    fontSize: 12.5,
   },
   actions: {
     flexDirection: 'row',

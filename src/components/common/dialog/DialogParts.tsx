@@ -230,8 +230,8 @@ const createDialogStyles = (appearance: Appearance) =>
     rowLabel: { color: appearance.foreground, fontSize: 15, fontWeight: '600' },
     rowLine: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', columnGap: 8 },
     rowLabelShrink: { flexShrink: 1 },
-    rowRecommended: { color: appearance.muted, fontSize: 13, fontWeight: '500' },
-    rowDetail: { color: appearance.muted, fontSize: 13, lineHeight: 17, marginTop: 2 },
+    rowRecommended: { color: appearance.muted, fontSize: 12, fontWeight: '500' },
+    rowDetail: { color: appearance.muted, fontSize: 12.5, lineHeight: 17, marginTop: 2 },
     radio: {
       width: 20,
       height: 20,

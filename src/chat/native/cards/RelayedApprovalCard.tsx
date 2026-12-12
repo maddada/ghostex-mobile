@@ -379,7 +379,7 @@ export function BoardRelayButtons({ card, dispatch }: { card: JsonRecord; dispat
 const useStyles = themedStyles((P) => ({
   path: {
     color: P.cardMuted,
-    fontSize: 13,
+    fontSize: 12,
     lineHeight: 17,
   },
   code: {
@@ -387,21 +387,21 @@ const useStyles = themedStyles((P) => ({
   },
   more: {
     color: P.muted,
-    fontSize: 13,
+    fontSize: 12.5,
   },
   reason: {
     color: '#f5a524',
-    fontSize: 13,
+    fontSize: 12.5,
     lineHeight: 17,
   },
   tip: {
     color: P.muted,
-    fontSize: 13,
+    fontSize: 12,
     lineHeight: 16,
   },
   error: {
     color: '#ef9999',
-    fontSize: 13,
+    fontSize: 12.5,
   },
   note: {
     flexDirection: 'row',
@@ -457,7 +457,7 @@ const useStyles = themedStyles((P) => ({
   },
   noteText: {
     color: P.muted,
-    fontSize: 13,
+    fontSize: 12,
   },
   settledHeader: {
     height: SINGLE_LINE_HEADER_HEIGHT,
@@ -515,6 +515,6 @@ const useStyles = themedStyles((P) => ({
   },
   segmentText: {
     color: P.foreground,
-    fontSize: 13,
+    fontSize: 12.5,
   },
 }));

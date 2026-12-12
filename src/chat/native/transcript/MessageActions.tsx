@@ -430,7 +430,7 @@ export function useUserMenuActions(message: ProjectedMessage): MessageMenuAction
 }
 
 const styles = chatTextSheet({
-  attachingLine: { fontSize: 13, lineHeight: 16 },
+  attachingLine: { fontSize: 12, lineHeight: 16 },
   attachingLineEnd: { alignSelf: 'flex-end', textAlign: 'right' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   footer: { alignSelf: 'stretch', height: FOOTER_HEIGHT, flexDirection: 'row', alignItems: 'center', gap: 8 },

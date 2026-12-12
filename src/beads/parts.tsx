@@ -261,7 +261,7 @@ const useStyles = themedStyles((t) => ({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  priorityText: { color: t.foreground, fontSize: 13, fontWeight: '600', fontFamily: MONO_FONT },
+  priorityText: { color: t.foreground, fontSize: 11.5, fontWeight: '600', fontFamily: MONO_FONT },
   card: {
     marginHorizontal: 12,
     marginBottom: 8,
@@ -274,7 +274,7 @@ const useStyles = themedStyles((t) => ({
   },
   cardTitle: { color: t.foreground, fontSize: 14, fontWeight: '600' },
   cardBody: { color: t.muted, fontSize: 13, lineHeight: 18 },
-  cardDetails: { color: t.muted, fontSize: 13, lineHeight: 17, fontFamily: MONO_FONT },
+  cardDetails: { color: t.muted, fontSize: 12, lineHeight: 17, fontFamily: MONO_FONT },
   cardButtons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
   cardButton: {
     paddingHorizontal: 14,
@@ -296,6 +296,6 @@ const useStyles = themedStyles((t) => ({
     borderWidth: 1,
     borderColor: t.controlBorder,
   },
-  pillText: { fontSize: 13, fontWeight: '500', flexShrink: 1 },
+  pillText: { fontSize: 12.5, fontWeight: '500', flexShrink: 1 },
   pressed: { opacity: 0.6 },
 }));

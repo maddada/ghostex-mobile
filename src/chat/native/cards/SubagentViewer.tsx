@@ -208,7 +208,7 @@ const useStyles = themedStyles((P) => ({
   },
   description: {
     color: P.muted,
-    fontSize: 13,
+    fontSize: 12,
   },
   readOnly: {
     flexDirection: 'row',
@@ -223,7 +223,7 @@ const useStyles = themedStyles((P) => ({
     flex: 1,
     minWidth: 0,
     color: P.muted,
-    fontSize: 13,
+    fontSize: 12,
   },
   iconButton: {
     width: 32,

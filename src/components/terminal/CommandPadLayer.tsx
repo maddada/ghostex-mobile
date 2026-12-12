@@ -307,7 +307,7 @@ const createStyles = (appearance: Appearance) =>
       gap: 8,
     },
     title: {
-      fontSize: 13,
+      fontSize: 12,
       fontWeight: '700',
       letterSpacing: 0.4,
       textTransform: 'uppercase',
@@ -316,7 +316,7 @@ const createStyles = (appearance: Appearance) =>
     hint: {
       flex: 1,
       minWidth: 0,
-      fontSize: 13,
+      fontSize: 11,
       lineHeight: 16,
       color: appearance.foreground,
     },
@@ -333,7 +333,7 @@ const createStyles = (appearance: Appearance) =>
       backgroundColor: appearance.neutralFill,
     },
     settingsLabel: {
-      fontSize: 13,
+      fontSize: 12,
       color: appearance.muted,
     },
     close: {
@@ -370,7 +370,7 @@ const createStyles = (appearance: Appearance) =>
     },
     sectionTitle: {
       marginTop: 4,
-      fontSize: 13,
+      fontSize: 11,
       fontWeight: '600',
       letterSpacing: 0.5,
       textTransform: 'uppercase',
@@ -407,8 +407,8 @@ const createStyles = (appearance: Appearance) =>
       borderColor: appearance.border,
     },
     pillLabel: {
-      fontSize: 13,
-      lineHeight: 16,
+      fontSize: 11,
+      lineHeight: 14,
       fontWeight: '600',
       color: appearance.muted,
     },

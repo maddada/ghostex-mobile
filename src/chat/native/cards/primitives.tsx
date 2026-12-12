@@ -481,18 +481,18 @@ export const useCardText = themedStyles((P) => ({
   },
   hint: {
     color: P.cardMuted,
-    fontSize: 13,
+    fontSize: 12,
     lineHeight: 17,
   },
   muted: {
     color: P.muted,
-    fontSize: 13,
+    fontSize: 12,
     lineHeight: 17,
   },
   mono: {
     color: P.cardMuted,
     fontFamily: 'Menlo',
-    fontSize: 13,
+    fontSize: 12,
     lineHeight: 17,
   },
   error: {

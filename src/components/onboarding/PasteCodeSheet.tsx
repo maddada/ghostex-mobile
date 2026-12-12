@@ -137,7 +137,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   hint: {
     flex: 1,
-    fontSize: 13,
+    fontSize: 12,
     lineHeight: 17,
   },
   hintOk: {

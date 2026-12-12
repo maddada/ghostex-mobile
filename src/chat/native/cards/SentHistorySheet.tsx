@@ -376,7 +376,7 @@ const useStyles = themedStyles((P) => ({
   sheetBody: { flexShrink: 1, gap: 10, paddingHorizontal: 16, paddingBottom: 8 },
   error: { color: P.error, fontSize: 13, lineHeight: 19 },
   empty: { color: P.muted, fontSize: 13, lineHeight: 19 },
-  hint: { color: P.muted, fontSize: 13, marginBottom: 6 },
+  hint: { color: P.muted, fontSize: 11, marginBottom: 6 },
   search: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -397,7 +397,7 @@ const useStyles = themedStyles((P) => ({
     borderColor: P.ink(0.1),
   },
   chipActive: { backgroundColor: P.ink(0.08) },
-  chipLabel: { color: P.cardMuted, fontSize: 13 },
+  chipLabel: { color: P.cardMuted, fontSize: 12 },
   chipLabelActive: { color: P.foreground },
   card: {
     borderWidth: 1,
@@ -409,7 +409,7 @@ const useStyles = themedStyles((P) => ({
   },
   cardHeld: { borderColor: P.ink(0.2) },
   cardBody: { gap: 4, paddingHorizontal: 10, paddingVertical: 8 },
-  time: { color: P.muted, fontSize: 13 },
+  time: { color: P.muted, fontSize: 11 },
   words: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
   wordsGlyph: { height: 19, justifyContent: 'center' },
   wordsText: { flex: 1, minWidth: 0, color: P.foreground, fontSize: 13.5, lineHeight: 19 },
@@ -428,6 +428,6 @@ const useStyles = themedStyles((P) => ({
     borderRadius: 6,
     backgroundColor: P.ink(0.05),
   },
-  fileLabel: { flexShrink: 1, color: P.cardMuted, fontSize: 13 },
+  fileLabel: { flexShrink: 1, color: P.cardMuted, fontSize: 11.5 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 10, paddingBottom: 8 },
 }));

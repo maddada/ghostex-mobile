@@ -1049,7 +1049,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   captionParagraph: { marginTop: 10 },
   captionDraft: { opacity: 0.7 },
   toolRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4 },
-  toolDot: { fontSize: 13 },
+  toolDot: { fontSize: 12 },
   toolText: { color: appearance.muted, fontSize: 15, flex: 1 },
   announcement: { color: appearance.attention, fontSize: 16, paddingHorizontal: 4 },
   notice: { color: appearance.muted, fontSize: 15, fontStyle: 'italic', paddingHorizontal: 4 },

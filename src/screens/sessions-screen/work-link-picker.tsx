@@ -295,7 +295,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   headerSubtitle: {
     color: appearance.muted,
-    fontSize: 13,
+    fontSize: 12,
     marginTop: 2,
   },
   headerAction: {
@@ -325,7 +325,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   error: {
     color: appearance.danger,
-    fontSize: 13,
+    fontSize: 12,
     lineHeight: 17,
     marginHorizontal: 16,
     marginVertical: 8,
@@ -366,12 +366,12 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   rowDetail: {
     color: appearance.muted,
-    fontSize: 13,
+    fontSize: 12,
     marginTop: 2,
   },
   linkedTag: {
     color: appearance.muted,
-    fontSize: 13,
+    fontSize: 12,
   },
   box: {
     width: 20,

@@ -532,5 +532,5 @@ const styles = chatTextSheet({
   caption: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
   captionName: { flexShrink: 1, fontSize: VISUAL.captionSize, lineHeight: VISUAL.captionSize * 1.3 },
   captionMeta: { fontSize: VISUAL.captionSize, lineHeight: VISUAL.captionSize * 1.3 },
-  cardLabel: { flexShrink: 1, fontSize: 13, fontWeight: '500', paddingHorizontal: 6 },
+  cardLabel: { flexShrink: 1, fontSize: 12, fontWeight: '500', paddingHorizontal: 6 },
 });

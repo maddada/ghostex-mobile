@@ -100,7 +100,7 @@ const useStyles = themedStyles((P) => ({
   item: { flexDirection: 'row', alignItems: 'center' },
   // text-floor: ornament (the ◆ between starred items is a mark, not text)
   separator: { width: 18, textAlign: 'center', fontSize: 7, color: P.mutedInk(0.4) },
-  value: { color: P.mutedInk(0.8), fontSize: 13, lineHeight: 16 },
+  value: { color: P.mutedInk(0.8), fontSize: 11, lineHeight: 16 },
   pen: { marginLeft: 4, width: 16, height: 16, alignItems: 'center', justifyContent: 'center', opacity: 0.55 },
   skeleton: { borderRadius: 5, backgroundColor: P.mutedInk(0.24) },
 }));

@@ -151,7 +151,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   detail: {
     color: appearance.muted,
-    fontSize: 13,
+    fontSize: 12.5,
     lineHeight: 18,
   },
   osButtons: {

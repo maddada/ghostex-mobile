@@ -68,10 +68,10 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: appearance.neutralFill,
   },
-  tileText: { color: appearance.muted, fontSize: 13, fontWeight: '600' },
+  tileText: { color: appearance.muted, fontSize: 11, fontWeight: '600' },
   projectText: { flex: 1, minWidth: 0 },
   projectLabel: { color: appearance.foreground, fontSize: 15, fontWeight: '600' },
   machine: { color: appearance.muted, fontWeight: '400' },
-  projectHint: { color: appearance.muted, fontSize: 13 },
+  projectHint: { color: appearance.muted, fontSize: 12 },
   chevron: { color: appearance.muted, fontSize: 18 },
 });

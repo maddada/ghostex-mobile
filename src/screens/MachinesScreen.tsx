@@ -218,7 +218,7 @@ const createStyles = (appearance: Appearance) =>
     },
     sectionLabel: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 12,
       fontWeight: '600',
       letterSpacing: 0.4,
       textTransform: 'uppercase',

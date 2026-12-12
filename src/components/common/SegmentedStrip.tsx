@@ -81,5 +81,5 @@ const useStyles = themedStyles((t) => ({
   pressed: { backgroundColor: t.pressedFill },
   label: { color: t.muted, fontSize: 13.5, fontWeight: '500' },
   labelOn: { color: t.foreground },
-  count: { color: t.muted, fontSize: 13 },
+  count: { color: t.muted, fontSize: 12.5 },
 }));

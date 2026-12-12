@@ -817,7 +817,7 @@ const useStyles = themedStyles((P) => ({
   },
   heading: { flex: 1, minWidth: 0, justifyContent: 'center' },
   title: { color: P.foreground, fontSize: 14, fontWeight: '600', includeFontPadding: false },
-  detail: { color: P.foreground, fontSize: 13, includeFontPadding: false },
+  detail: { color: P.foreground, fontSize: 12, includeFontPadding: false },
   refresh: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -827,7 +827,7 @@ const useStyles = themedStyles((P) => ({
     borderRadius: 8,
     backgroundColor: P.controlPrimary,
   },
-  refreshText: { color: P.background, fontSize: 13, fontWeight: '600' },
+  refreshText: { color: P.background, fontSize: 12.5, fontWeight: '600' },
   close: { width: CLOSE_BUTTON_WIDTH, height: 40, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   page: { flex: 1 },
   webview: { flex: 1, backgroundColor: P.background },
@@ -846,7 +846,7 @@ const useStyles = themedStyles((P) => ({
     backgroundColor: P.background,
   },
   stateBody: { color: P.foreground, fontSize: 14, textAlign: 'center' },
-  stateHint: { color: P.muted, fontSize: 13, textAlign: 'center' },
+  stateHint: { color: P.muted, fontSize: 12.5, textAlign: 'center' },
   retry: {
     marginTop: 6,
     height: 34,

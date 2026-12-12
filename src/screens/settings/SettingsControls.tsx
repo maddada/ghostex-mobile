@@ -63,12 +63,12 @@ function createSettingsStyles(appearance: Appearance) {
     },
     intro: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 12,
       marginBottom: 4,
     },
     sectionHeader: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 12,
       fontWeight: '600',
       textTransform: 'uppercase',
       letterSpacing: 0.6,
@@ -78,7 +78,7 @@ function createSettingsStyles(appearance: Appearance) {
     },
     caption: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 11,
       paddingHorizontal: 4,
     },
     card: {
@@ -174,12 +174,12 @@ function createSettingsStyles(appearance: Appearance) {
       paddingHorizontal: 6,
       paddingVertical: 1,
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 11,
       overflow: 'hidden',
     },
     linkDescription: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 12,
     },
     linkDescriptionAccent: {
       color: appearance.accent,

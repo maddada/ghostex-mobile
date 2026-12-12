@@ -43,7 +43,7 @@ export function SavedCopyLine({
 const useStyles = themedStyles((P) => ({
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 28, paddingHorizontal: 6 },
   spinner: { transform: [{ scale: 0.7 }] },
-  title: { color: P.muted, fontSize: 13, flexShrink: 1 },
+  title: { color: P.muted, fontSize: 12, flexShrink: 1 },
   button: {
     height: 28,
     paddingHorizontal: 10,
@@ -53,5 +53,5 @@ const useStyles = themedStyles((P) => ({
     justifyContent: 'center',
   },
   pressed: { backgroundColor: P.border },
-  buttonText: { color: P.primary, fontSize: 13 },
+  buttonText: { color: P.primary, fontSize: 12.5 },
 }));

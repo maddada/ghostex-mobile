@@ -635,7 +635,7 @@ const styles = StyleSheet.create({
   },
   name: { flex: 1, minWidth: 0 },
   title: { fontSize: 16, fontWeight: '600' },
-  project: { fontSize: 13 },
+  project: { fontSize: 12 },
   waited: { fontSize: 13, fontVariant: ['tabular-nums'] },
   body: { gap: 10, paddingHorizontal: 12, paddingBottom: 12 },
   tone: { flexDirection: 'row', alignItems: 'center', gap: 10 },
@@ -662,7 +662,7 @@ const styles = StyleSheet.create({
   primaryPressed: { opacity: 0.88 },
   buttonLabel: { fontSize: 15, fontWeight: '600' },
   disabled: { opacity: 0.5 },
-  questionHeader: { fontSize: 13, fontWeight: '600', marginBottom: 2 },
+  questionHeader: { fontSize: 12, fontWeight: '600', marginBottom: 2 },
   question: { fontSize: 15, lineHeight: 20 },
   hint: { fontSize: 13 },
   options: { gap: 6 },
@@ -677,14 +677,14 @@ const styles = StyleSheet.create({
     borderColor: 'transparent',
   },
   optionText: { flex: 1, fontSize: 15 },
-  sending: { fontSize: 13 },
+  sending: { fontSize: 12 },
   tail: {
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: GhostexRadii.control,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  tailLine: { fontFamily: MONOSPACE, fontSize: 13, lineHeight: 16 },
+  tailLine: { fontFamily: MONOSPACE, fontSize: 11, lineHeight: 15 },
   replies: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   reply: {
     minHeight: 44,
@@ -699,7 +699,7 @@ const styles = StyleSheet.create({
   note: {
     paddingHorizontal: 12,
     paddingVertical: 8,
-    fontSize: 13,
+    fontSize: 12,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
 });

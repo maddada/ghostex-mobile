@@ -1321,7 +1321,7 @@ const useStyles = themedStyles((t) => ({
   scopeCheck: { width: 14, paddingTop: 2 },
   scopeItemText: { flex: 1, minWidth: 0, gap: 2 },
   scopeItemTitle: { color: t.menuForeground, fontSize: 14, fontWeight: '500' },
-  scopeItemDetail: { color: t.muted, fontSize: 13, lineHeight: 17 },
+  scopeItemDetail: { color: t.muted, fontSize: 12.5, lineHeight: 17 },
   // Against a branch's and One commit's page: a back row, the filter and the list.
   scopeBack: {
     flexDirection: 'row',
@@ -1355,7 +1355,7 @@ const useStyles = themedStyles((t) => ({
     minWidth: 0,
   },
   listHeadingText: { color: t.foreground, fontSize: 14, fontWeight: '600' },
-  baseText: { color: t.muted, fontSize: 13, flexShrink: 1, minWidth: 0 },
+  baseText: { color: t.muted, fontSize: 12.5, flexShrink: 1, minWidth: 0 },
   listItem: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1367,7 +1367,7 @@ const useStyles = themedStyles((t) => ({
   },
   listName: { color: t.foreground, fontSize: FILE_LIST_NAME_SIZE, flexShrink: 0, maxWidth: '50%' },
   listFolder: { color: t.muted, fontSize: FILE_LIST_DETAIL_SIZE, flexShrink: 1, minWidth: 0 },
-  badge: { fontFamily: MONO_FONT, fontSize: 13, fontWeight: '700', width: 12, textAlign: 'center' },
+  badge: { fontFamily: MONO_FONT, fontSize: 12, fontWeight: '700', width: 12, textAlign: 'center' },
   spacer: { flex: 1 },
   counts: { flexDirection: 'row', gap: 5 },
   count: { fontFamily: MONO_FONT, fontSize: FILE_LIST_DETAIL_SIZE },
@@ -1400,7 +1400,7 @@ const useStyles = themedStyles((t) => ({
   measure: { position: 'absolute', top: 0, left: 0, flex: 0, opacity: 0 },
   italic: { fontStyle: 'italic' },
   note: { color: t.muted, fontSize: 13, lineHeight: ROW_HEIGHTS.note, height: ROW_HEIGHTS.note, paddingHorizontal: 16 },
-  truncated: { fontSize: 13, lineHeight: 17, paddingHorizontal: 14, paddingBottom: 6 },
+  truncated: { fontSize: 12, lineHeight: 17, paddingHorizontal: 14, paddingBottom: 6 },
   centered: { alignItems: 'center', gap: 10, paddingHorizontal: 28, paddingTop: 56 },
   emptyTitle: { color: t.foreground, fontSize: 15, fontWeight: '600', textAlign: 'center' },
   muted: { color: t.muted, fontSize: 13, lineHeight: 19, textAlign: 'center' },
@@ -1426,8 +1426,8 @@ const useStyles = themedStyles((t) => ({
     minWidth: 0,
   },
   repoName: { color: t.foreground, fontSize: 14, fontWeight: '600', flexShrink: 0 },
-  repoBranch: { color: t.muted, fontSize: 13, flexShrink: 1, minWidth: 0 },
-  repoCount: { color: t.muted, fontSize: 13 },
+  repoBranch: { color: t.muted, fontSize: 12.5, flexShrink: 1, minWidth: 0 },
+  repoCount: { color: t.muted, fontSize: 12.5 },
   commitBar: {
     paddingHorizontal: 12,
     paddingTop: 10,
@@ -1479,5 +1479,5 @@ const useStyles = themedStyles((t) => ({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  smallButtonText: { color: t.foreground, fontSize: 13, fontWeight: '600' },
+  smallButtonText: { color: t.foreground, fontSize: 12.5, fontWeight: '600' },
 }));

@@ -92,11 +92,11 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   chipText: {
-    fontSize: 13,
+    fontSize: 12,
   },
   url: {
     flexShrink: 1,
-    fontSize: 13,
+    fontSize: 12,
   },
   file: {
     gap: 4,
@@ -108,7 +108,7 @@ const styles = StyleSheet.create({
   },
   text: {
     fontFamily: MONO_FONT,
-    fontSize: 13,
+    fontSize: 11,
     lineHeight: 17,
   },
 });

@@ -102,6 +102,6 @@ const styles = StyleSheet.create({
     height: 38,
   },
   input: { flex: 1, fontSize: 14, paddingVertical: 0 },
-  label: { fontSize: 13 },
+  label: { fontSize: 12 },
   button: { width: 28, height: 28, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
 });

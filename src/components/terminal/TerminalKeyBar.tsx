@@ -394,8 +394,8 @@ const styles = StyleSheet.create({
   /** Fixed-height hold-to-explain line, so hints never shift the layout. */
   pageHint: {
     height: 16,
-    fontSize: 13,
-    lineHeight: 16,
+    fontSize: 11,
+    lineHeight: 15,
     paddingHorizontal: 2,
   },
   trailingCluster: {
@@ -460,8 +460,8 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.7)',
   },
   pillLabel: {
-    fontSize: 13,
-    lineHeight: 16,
+    fontSize: 11,
+    lineHeight: 12,
     fontWeight: '600',
   },
   pillLabelActive: {

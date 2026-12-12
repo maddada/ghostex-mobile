@@ -204,7 +204,7 @@ const useStyles = themedStyles((P) => ({
     paddingHorizontal: 12,
     paddingVertical: 8,
     color: P.cardMuted,
-    fontSize: 13,
+    fontSize: 12,
   },
   tailScroll: {
     maxHeight: 192,
@@ -214,7 +214,7 @@ const useStyles = themedStyles((P) => ({
     paddingVertical: 8,
     color: P.foreground,
     fontFamily: MONO_FONT,
-    fontSize: 13,
+    fontSize: 11,
     lineHeight: 16,
   },
 }));
