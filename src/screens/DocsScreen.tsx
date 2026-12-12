@@ -898,7 +898,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   listContent: { paddingTop: 4 },
   sectionTitle: {
     color: appearance.muted,
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '600',
     textTransform: 'uppercase',
     letterSpacing: 0.5,

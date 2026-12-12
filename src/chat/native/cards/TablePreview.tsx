@@ -284,7 +284,7 @@ const useStyles = themedStyles((P) => ({
   },
   copyLabel: {
     color: P.muted,
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '600',
   },
   close: {

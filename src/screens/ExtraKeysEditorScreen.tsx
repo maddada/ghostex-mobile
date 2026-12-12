@@ -470,11 +470,11 @@ function createStyles(appearance: Appearance) {
     },
     statusLine: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 12,
     },
     rowHeader: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 12,
       fontWeight: '600',
       textTransform: 'uppercase',
       letterSpacing: 0.6,
@@ -508,7 +508,7 @@ function createStyles(appearance: Appearance) {
       borderColor: appearance.foreground,
     },
     chipLabel: {
-      fontSize: 13,
+      fontSize: 11,
       fontWeight: '600',
       color: appearance.foreground,
     },
@@ -546,7 +546,7 @@ function createStyles(appearance: Appearance) {
     },
     actionLabel: {
       color: appearance.foreground,
-      fontSize: 13,
+      fontSize: 12,
     },
     actionLabelDestructive: {
       color: readableSecondaryText(REMOVE_COLOR, appearance.foreground, [
@@ -556,7 +556,7 @@ function createStyles(appearance: Appearance) {
     },
     examples: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 11,
       marginTop: 4,
     },
     primaryButton: {
@@ -624,7 +624,7 @@ function createStyles(appearance: Appearance) {
     },
     modalSection: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 11,
       fontWeight: '600',
       textTransform: 'uppercase',
       letterSpacing: 0.6,
@@ -649,7 +649,7 @@ function createStyles(appearance: Appearance) {
     },
     fieldLabel: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 12,
       marginTop: 8,
     },
     input: {

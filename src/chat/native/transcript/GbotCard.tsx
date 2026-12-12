@@ -210,7 +210,7 @@ const useStyles = themedStyles((P) => ({
   },
   note: {
     color: P.muted,
-    fontSize: 13,
+    fontSize: 12.5,
     lineHeight: 17,
   },
 }));

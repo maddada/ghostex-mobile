@@ -304,7 +304,7 @@ const useStyles = themedStyles((P) => ({
     marginTop: 2,
     paddingLeft: 22,
     color: P.muted,
-    fontSize: 13,
+    fontSize: 12,
     lineHeight: 16,
   },
   /** The running count, the other sheets' muted detail (`AgentPanels.tsx` `meta`). */

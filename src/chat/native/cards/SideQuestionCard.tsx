@@ -165,14 +165,14 @@ const useStyles = themedStyles((P) => ({
   },
   status: {
     color: P.muted,
-    fontSize: 13,
+    fontSize: 12,
     lineHeight: 20,
   },
   note: {
     flex: 1,
     minWidth: 120,
     color: P.muted,
-    fontSize: 13,
+    fontSize: 12,
     alignSelf: 'center',
   },
   toggle: {
@@ -198,8 +198,8 @@ const useStyles = themedStyles((P) => ({
   },
   badgeLabel: {
     color: P.primary,
-    fontSize: 13,
-    lineHeight: 16,
+    fontSize: 11.5,
+    lineHeight: 14,
     fontWeight: '500',
   },
   placeholder: {

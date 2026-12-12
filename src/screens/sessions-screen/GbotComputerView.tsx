@@ -62,7 +62,7 @@ export default function GbotComputerView(props: GbotComputerViewProps): ReactEle
         },
         heading: { color: appearance.foreground, fontSize: 14, fontWeight: '600' },
         line: { color: appearance.foreground, fontSize: 13, lineHeight: 18 },
-        small: { color: appearance.muted, fontSize: 13, lineHeight: 17 },
+        small: { color: appearance.muted, fontSize: 12.5, lineHeight: 17 },
         buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
         button: {
           borderRadius: 7,
@@ -74,7 +74,7 @@ export default function GbotComputerView(props: GbotComputerViewProps): ReactEle
         },
         label: { color: appearance.foreground, fontSize: 13 },
         disabled: { opacity: 0.5 },
-        note: { color: appearance.muted, fontSize: 13, lineHeight: 17, marginTop: 12 },
+        note: { color: appearance.muted, fontSize: 12.5, lineHeight: 17, marginTop: 12 },
       }),
     [appearance],
   );

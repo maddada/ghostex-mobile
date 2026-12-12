@@ -434,7 +434,7 @@ const useStyles = themedStyles((P) => ({
   commandText: {
     color: P.foreground,
     fontFamily: MONO_FONT,
-    fontSize: 13,
+    fontSize: 12.5,
     lineHeight: 20,
   },
   promptSign: {
@@ -479,7 +479,7 @@ export function AutoBlockLine({ at }: { at: string }) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
       <Glyph name="clock" size={13} color={P.muted} />
-      <Text style={{ color: P.muted, fontSize: 13 }}>{`Claude Code blocks this at ${time} if nobody answers`}</Text>
+      <Text style={{ color: P.muted, fontSize: 12.5 }}>{`Claude Code blocks this at ${time} if nobody answers`}</Text>
     </View>
   );
 }

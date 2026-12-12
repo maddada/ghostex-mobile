@@ -156,9 +156,9 @@ const createStyles = (appearance: Appearance) =>
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: appearance.border,
     },
-    readoutTitle: { color: appearance.foreground, fontSize: 13, fontWeight: '700' },
+    readoutTitle: { color: appearance.foreground, fontSize: 12, fontWeight: '700' },
     readoutRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     dot: { width: 7, height: 7, borderRadius: 4 },
-    readoutName: { flex: 1, color: appearance.foreground, fontSize: 13 },
-    readoutValue: { color: appearance.foreground, fontSize: 13, fontWeight: '700' },
+    readoutName: { flex: 1, color: appearance.foreground, fontSize: 12 },
+    readoutValue: { color: appearance.foreground, fontSize: 12, fontWeight: '700' },
   });

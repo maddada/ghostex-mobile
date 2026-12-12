@@ -202,7 +202,7 @@ function Logo({ provider }: { provider: string }) {
 const createStyles = (appearance: Appearance) =>
   StyleSheet.create({
     section: { gap: 8 },
-    heading: { color: appearance.muted, fontSize: 13, fontWeight: '600', paddingLeft: 4 },
+    heading: { color: appearance.muted, fontSize: 12, fontWeight: '600', paddingLeft: 4 },
     card: { gap: 10, padding: 12, borderRadius: GhostexRadii.section, backgroundColor: appearance.card },
     switchRow: { flexDirection: 'row', alignItems: 'center' },
     pressed: { backgroundColor: appearance.cardActive },

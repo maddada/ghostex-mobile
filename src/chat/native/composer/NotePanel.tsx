@@ -70,7 +70,7 @@ const useStyles = themedStyles((P) => ({
     backgroundColor: P.composerBackground,
   },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  title: { color: P.muted, fontSize: 13 },
+  title: { color: P.muted, fontSize: 12 },
   actions: { flexDirection: 'row', gap: 4 },
   icon: { width: 30, height: 30, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
   pressed: { backgroundColor: P.controlPressed },

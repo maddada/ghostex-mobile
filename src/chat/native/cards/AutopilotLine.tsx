@@ -121,7 +121,7 @@ const styles = StyleSheet.create({
   },
   // Its least room before the buttons drop under it.
   lead: { flexGrow: 1, flexShrink: 1, flexBasis: 140, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  text: { flex: 1, minWidth: 0, fontSize: 13, lineHeight: 17 },
+  text: { flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17 },
   // One row at the right end; never wider than the card: a card with many long choices wraps them onto more rows,
   // still right aligned.
   actions: {
@@ -137,5 +137,5 @@ const styles = StyleSheet.create({
   // A line of buttons that sizes and folds itself (`WorkAnswerLine` with `fit`).
   slot: { flexShrink: 1, maxWidth: '100%', marginLeft: 'auto', alignItems: 'flex-end' },
   leave: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6 },
-  leaveText: { fontSize: 13, fontWeight: '500' },
+  leaveText: { fontSize: 12.5, fontWeight: '500' },
 });

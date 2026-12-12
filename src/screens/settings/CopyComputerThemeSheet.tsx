@@ -320,7 +320,7 @@ const createStyles = (appearance: Appearance) =>
     },
     subtitle: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 12,
       lineHeight: 17,
     },
     emptyCard: {
@@ -338,7 +338,7 @@ const createStyles = (appearance: Appearance) =>
     },
     emptyDetail: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 12,
       lineHeight: 17,
     },
     machineList: {
@@ -394,7 +394,7 @@ const createStyles = (appearance: Appearance) =>
     },
     machineMeta: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 12,
       flexShrink: 1,
     },
     swatchBox: {
@@ -446,7 +446,7 @@ const createStyles = (appearance: Appearance) =>
     },
     previewReady: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 12,
     },
     chipsRow: {
       flexDirection: 'row',
@@ -463,7 +463,7 @@ const createStyles = (appearance: Appearance) =>
     },
     chipText: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 11,
       fontFamily: 'monospace',
     },
     retryButton: {
@@ -498,7 +498,7 @@ const createStyles = (appearance: Appearance) =>
     },
     statusText: {
       color: appearance.accent,
-      fontSize: 13,
+      fontSize: 12,
       textAlign: 'center',
     },
   });

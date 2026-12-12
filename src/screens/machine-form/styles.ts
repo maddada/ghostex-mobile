@@ -30,7 +30,7 @@ const createFormStyles = (appearance: Appearance) => StyleSheet.create({
   },
   sectionLabel: {
     color: appearance.muted,
-    fontSize: 13,
+    fontSize: 11.5,
     fontWeight: '600',
     textTransform: 'uppercase',
     letterSpacing: 0.6,
@@ -67,12 +67,12 @@ const createFormStyles = (appearance: Appearance) => StyleSheet.create({
   },
   fieldHint: {
     color: appearance.muted,
-    fontSize: 13,
+    fontSize: 12,
     lineHeight: 17,
   },
   fieldError: {
     color: appearance.danger,
-    fontSize: 13,
+    fontSize: 12,
     lineHeight: 17,
   },
   row: {
@@ -97,7 +97,7 @@ const createFormStyles = (appearance: Appearance) => StyleSheet.create({
   },
   rowDetail: {
     color: appearance.muted,
-    fontSize: 13,
+    fontSize: 12.5,
     lineHeight: 17,
   },
   rowDetailMono: {

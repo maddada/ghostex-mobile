@@ -283,5 +283,5 @@ const styles = chatTextSheet({
   plainPill: { paddingHorizontal: CARD_PILL_PAD, marginHorizontal: -CARD_PILL_PAD, borderRadius: 5 },
   plainLabel: { flexShrink: 1 },
   faded: { opacity: 0.45 },
-  label: { fontSize: 13, lineHeight: 16, fontWeight: '500', flexShrink: 1 },
+  label: { fontSize: 12.5, lineHeight: 16, fontWeight: '500', flexShrink: 1 },
 });

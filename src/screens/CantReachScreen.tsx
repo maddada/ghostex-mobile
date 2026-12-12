@@ -467,7 +467,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   otherTitle: {
     color: appearance.muted,
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '600',
   },
   reasonText: {

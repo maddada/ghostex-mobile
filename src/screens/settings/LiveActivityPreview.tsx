@@ -167,7 +167,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   more: {
     marginLeft: 'auto',
     color: appearance.muted,
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '600',
   },
   row: {
@@ -214,7 +214,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
     width: 38,
     textAlign: 'right',
     color: appearance.muted,
-    fontSize: 13,
+    fontSize: 12,
     fontVariant: ['tabular-nums'],
   },
 });

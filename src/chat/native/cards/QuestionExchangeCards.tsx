@@ -207,7 +207,7 @@ const useStyles = themedStyles((P) => ({
   },
   disclosureLabel: {
     color: P.muted,
-    fontSize: 13,
+    fontSize: 12.5,
   },
   options: {
     gap: 6,

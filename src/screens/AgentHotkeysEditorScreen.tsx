@@ -319,13 +319,13 @@ function createStyles(appearance: Appearance) {
     },
     status: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 12,
       lineHeight: 18,
       marginBottom: 4,
     },
     sectionHeader: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 12,
       fontWeight: '600',
       textTransform: 'uppercase',
       letterSpacing: 0.6,
@@ -334,7 +334,7 @@ function createStyles(appearance: Appearance) {
     },
     fieldLabel: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 12,
       paddingHorizontal: 4,
       marginTop: 4,
     },
@@ -381,7 +381,7 @@ function createStyles(appearance: Appearance) {
     },
     hotkeyChord: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 11,
     },
     rowActions: {
       flexDirection: 'row',
@@ -439,7 +439,7 @@ function createStyles(appearance: Appearance) {
     },
     help: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 11,
       lineHeight: 16,
       paddingHorizontal: 4,
     },

@@ -413,7 +413,7 @@ const createStyles = (appearance: Appearance) =>
     },
     rowRoute: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 12,
       marginTop: 1,
     },
     icon: {
@@ -441,7 +441,7 @@ const createStyles = (appearance: Appearance) =>
     },
     quietTitle: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 12,
       fontWeight: '600',
       marginTop: 6,
       marginHorizontal: 2,

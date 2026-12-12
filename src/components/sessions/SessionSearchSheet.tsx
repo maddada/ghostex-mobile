@@ -586,7 +586,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   sectionHeading: {
     color: appearance.muted,
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '600',
     paddingHorizontal: 10,
     paddingTop: 12,
@@ -608,7 +608,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   rowChat: {
     color: appearance.muted,
-    fontSize: 13,
+    fontSize: 12.5,
   },
   rowChatWho: {
     color: appearance.foreground,
@@ -650,13 +650,13 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   rowProject: {
     flexShrink: 8,
     color: appearance.muted,
-    fontSize: 13,
+    fontSize: 12.5,
   },
   rowTime: {
     minWidth: 28,
     textAlign: 'right',
     color: appearance.muted,
-    fontSize: 13,
+    fontSize: 12.5,
   },
   statusDot: {
     width: 6,
@@ -673,7 +673,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   footer: {
     color: appearance.muted,
-    fontSize: 13,
+    fontSize: 12,
     textAlign: 'center',
     paddingVertical: 12,
   },

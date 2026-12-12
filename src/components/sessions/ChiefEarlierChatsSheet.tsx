@@ -221,7 +221,7 @@ const createStyles = (appearance: Appearance) =>
     },
     rowDate: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 12,
     },
     separator: {
       height: GhostexStrokeWidth,

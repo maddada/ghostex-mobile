@@ -130,7 +130,7 @@ export function ToolDescription({ text }: { text: string }) {
 const styles = chatTextSheet({
   bodyGroup: { gap: 4, minWidth: 0 },
   bodyHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, minWidth: 0 },
-  bodyLabel: { fontSize: 13, flexShrink: 1 },
+  bodyLabel: { fontSize: 12.25, flexShrink: 1 },
   copyAction: { width: 22, height: 22, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
   bodyBox: { maxHeight: 220.75, borderRadius: 6 },
   bodyBoxUncapped: { maxHeight: undefined },

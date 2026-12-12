@@ -257,6 +257,6 @@ const styles = chatTextSheet({
   dot: { width: 5, height: 5, borderRadius: 3 },
   faded: { opacity: 0.4 },
   status: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  statusText: { fontSize: 13 },
+  statusText: { fontSize: 12 },
   statusLink: { textDecorationLine: 'underline' },
 });

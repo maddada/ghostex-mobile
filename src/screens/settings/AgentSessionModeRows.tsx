@@ -280,7 +280,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   legacyTooltipText: {
-    fontSize: 13,
+    fontSize: 12.5,
     lineHeight: 17.5,
   },
   /** The gap above an agent's error card matches the gap between the agent's label and its control plus a row's padding. */

@@ -57,5 +57,5 @@ const useStyles = themedStyles((P) => ({
   away: { opacity: 0.45 },
   label: { flex: 1, minWidth: 0, color: P.muted, fontSize: 14 },
   labelOn: { color: P.primary, fontWeight: '600' },
-  note: { color: P.muted, fontSize: 13 },
+  note: { color: P.muted, fontSize: 12 },
 }));

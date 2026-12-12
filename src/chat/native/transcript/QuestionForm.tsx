@@ -888,7 +888,7 @@ const styles = chatTextSheet({
     flexShrink: 0,
     marginTop: 2,
     fontFamily: MONO_FONT,
-    fontSize: 13,
+    fontSize: 11.0,
     lineHeight: 18,
     fontWeight: '500',
     paddingHorizontal: 7,
@@ -897,7 +897,7 @@ const styles = chatTextSheet({
   },
   questionTitle: { flex: 1, minWidth: 0, fontSize: 15, lineHeight: 22, fontWeight: '500' },
   detail: { fontSize: 13, lineHeight: 19 },
-  hint: { fontSize: 13 },
+  hint: { fontSize: 12 },
   // On the box's first line, inside its right edge (`input`'s border and padding).
   dictatedIntoMark: { position: 'absolute', top: 11, right: 11 },
   // The right side keeps the dictation microphone's room whether it shows or not, so a recording
@@ -913,6 +913,6 @@ const styles = chatTextSheet({
     textAlignVertical: 'top',
   },
   textAnswer: { minHeight: 70 },
-  status: { flex: 1, minWidth: 0, fontSize: 13 },
-  source: { fontFamily: MONO_FONT, fontSize: 13 },
+  status: { flex: 1, minWidth: 0, fontSize: 12.5 },
+  source: { fontFamily: MONO_FONT, fontSize: 12 },
 });

@@ -191,7 +191,7 @@ const createStyles = (appearance: Appearance) =>
     },
     rangeNote: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 12,
     },
     actions: {
       flexDirection: 'row',
@@ -237,7 +237,7 @@ const createStyles = (appearance: Appearance) =>
     text: {
       color: appearance.muted,
       fontFamily: MONO_FONT,
-      fontSize: 13,
-      lineHeight: 16,
+      fontSize: 11,
+      lineHeight: 15,
     },
   });

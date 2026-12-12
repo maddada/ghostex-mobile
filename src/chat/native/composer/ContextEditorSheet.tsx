@@ -348,7 +348,7 @@ const useStyles = themedStyles((P) => ({
   content: { paddingHorizontal: 16, paddingBottom: 12, gap: 12 },
   description: { color: P.muted, fontSize: 13, lineHeight: 18 },
   group: { gap: 2 },
-  groupLabel: { color: P.mutedInk(0.75), fontSize: 13, fontWeight: '600', letterSpacing: 0.6, paddingVertical: 4 },
+  groupLabel: { color: P.mutedInk(0.75), fontSize: 11, fontWeight: '600', letterSpacing: 0.6, paddingVertical: 4 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 },
   foldHeader: {
     flexDirection: 'row',
@@ -361,8 +361,8 @@ const useStyles = themedStyles((P) => ({
   foldHeaderPressed: { backgroundColor: P.neutralFillPressed },
   rowText: { flex: 1, minWidth: 0 },
   rowLabel: { color: P.foreground, fontSize: 14 },
-  rowDescription: { color: P.muted, fontSize: 13 },
-  sample: { color: P.muted, fontSize: 13, maxWidth: 80 },
+  rowDescription: { color: P.muted, fontSize: 12 },
+  sample: { color: P.muted, fontSize: 12, maxWidth: 80 },
   star: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center' },
   statusLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: P.menuBorder, paddingTop: 10, gap: 6 },
   statusHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
@@ -377,7 +377,7 @@ const useStyles = themedStyles((P) => ({
     borderWidth: 1,
     borderColor: P.border,
   },
-  chipText: { color: P.foreground, fontSize: 13 },
+  chipText: { color: P.foreground, fontSize: 12.5 },
   grip: { width: 18, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
   dragging: { backgroundColor: P.menu, opacity: 0.9 },
   footer: {

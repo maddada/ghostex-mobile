@@ -253,21 +253,25 @@ export const GhostexUiScale = {
   panel: 10,
   chat: 18,
   /**
-   * The smallest text the app draws: the size of the words in the chat box's pills
-   * (`ChatPills.tsx` `label`, 13pt, the desktop's 13px `UI_TEXT_MIN`). Badges grow to hold it.
+   * The smallest text the app draws, like the desktop's 11px `UI_TEXT_MIN` (`native_modal_kit/scale.rs`).
+   * Every other size keeps what it was designed at.
    *
    * CDXC:DesignSystem 2026-12-12 DECISION:
-   * User: "we should have minimum size for font in this app which is the font of text in the pills of the chat box pills bar. any smaller is too tiny man". No text on the phone is smaller than the chat box pills' text, like the desktop (`native_modal_kit/scale.rs` `UI_TEXT_MIN`). A glyph used as an ornament (a ◆ between items) is marked `text-floor: ornament`.
+   * User, after a 13pt floor raised every small text: "i want all to be back to as they were before but i still dont want super tiny text so maybe we should have a minimum?", then picked "Back as before, nothing under 11px". Every size the floor raised is back as it was; what was under 11 stops at 11. Supersedes the same day's 13pt floor.
    */
-  textMin: 13,
+  textMin: 11,
   /**
-   * The user's exception to `textMin`: the account number over an agent's logo in the chat's model
-   * pill, 2pt under the floor, like the desktop's `UI_TEXT_MARK`.
+   * The account number over an agent's logo in the chat's model pill (`textMark`), the number on
+   * the Inbox bell's badge (`textBellCount`) and the times in the chat and the Inbox (`textTime`; a
+   * Compact footer's time is half a point smaller), like the desktop's `UI_TEXT_MARK`,
+   * `UI_TEXT_BELL_COUNT` and `UI_TEXT_TIME`.
    *
    * CDXC:DesignSystem 2026-12-12 DECISION:
-   * User, of the "70" over the model pill's logo, the usage meters and the model menu's letters: "they should be smaller by 2px pls these are too big actually".
+   * User: "they should be smaller by 2px pls these are too big actually" and "the font for num of notificataions bubble is too big pls reduce size like it used to be. same for the sizes of times in these spots".
    */
   textMark: 11,
+  textBellCount: 11,
+  textTime: 12,
 } as const;
 
 /** Radii from the UI scale: rows, inputs and controls small; cards and sections panel-sized; pills fully rounded. */

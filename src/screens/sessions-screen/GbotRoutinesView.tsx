@@ -64,7 +64,7 @@ export default function GbotRoutinesView(props: GbotRoutinesViewProps): ReactEle
         },
         name: { color: appearance.foreground, fontSize: 14, fontWeight: '600' },
         schedule: { color: appearance.foreground, fontSize: 13, lineHeight: 18 },
-        small: { color: appearance.muted, fontSize: 13, lineHeight: 17 },
+        small: { color: appearance.muted, fontSize: 12.5, lineHeight: 17 },
         buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 },
         button: {
           borderRadius: 7,

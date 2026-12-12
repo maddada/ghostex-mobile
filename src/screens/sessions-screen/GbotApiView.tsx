@@ -45,7 +45,7 @@ export default function GbotApiView(props: GbotApiViewProps): ReactElement {
         },
         row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
         label: { color: appearance.foreground, fontSize: 14, flexShrink: 1 },
-        small: { color: appearance.muted, fontSize: 13, lineHeight: 17 },
+        small: { color: appearance.muted, fontSize: 12.5, lineHeight: 17 },
         heading: { color: appearance.foreground, fontSize: 14, fontWeight: '600', marginTop: 16 },
         code: {
           borderRadius: 7,
@@ -55,7 +55,7 @@ export default function GbotApiView(props: GbotApiViewProps): ReactElement {
           paddingHorizontal: 10,
           paddingVertical: 8,
         },
-        codeText: { color: appearance.foreground, fontFamily: MONO, fontSize: 13, lineHeight: 16 },
+        codeText: { color: appearance.foreground, fontFamily: MONO, fontSize: 11.5, lineHeight: 16 },
         buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
         button: {
           borderRadius: 7,

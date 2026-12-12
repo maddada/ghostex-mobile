@@ -63,8 +63,8 @@ export const styles = StyleSheet.create({
   },
   bottomLabel: {
     color: '#9BA1A9',
-    fontSize: 13,
-    lineHeight: 16,
+    fontSize: 11,
+    lineHeight: 14,
     fontWeight: '500',
   },
   statusRow: {
@@ -81,7 +81,7 @@ export const styles = StyleSheet.create({
   },
   statusLine: {
     color: GhostexPalette.MUTED,
-    fontSize: 13,
+    fontSize: 12,
   },
   /*
    * The list owns every point the header, the machine strip, and the Space row
@@ -107,8 +107,8 @@ export const styles = StyleSheet.create({
   },
   longPressHint: {
     color: GhostexPalette.MUTED,
-    fontSize: 13,
-    lineHeight: 16,
+    fontSize: 11,
+    lineHeight: 14,
     textAlign: 'center',
     marginTop: 14,
     paddingHorizontal: 12,

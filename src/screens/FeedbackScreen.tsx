@@ -525,7 +525,7 @@ function createStyles(appearance: Appearance) {
     },
     crashText: {
       fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }),
-      fontSize: 13,
+      fontSize: 11,
       lineHeight: 15,
     },
     thumbs: {

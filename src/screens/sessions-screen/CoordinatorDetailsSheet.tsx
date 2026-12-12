@@ -270,7 +270,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   body: {
     color: appearance.muted,
-    fontSize: 13,
+    fontSize: 12,
     marginTop: 8,
     lineHeight: 17,
   },
@@ -279,12 +279,12 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   fieldLabel: {
     color: appearance.muted,
-    fontSize: 13,
+    fontSize: 12,
     marginBottom: 4,
   },
   hint: {
     color: appearance.muted,
-    fontSize: 13,
+    fontSize: 12,
     lineHeight: 17,
     marginTop: 4,
   },

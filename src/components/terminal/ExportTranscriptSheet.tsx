@@ -147,7 +147,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   subtitle: {
     color: appearance.muted,
-    fontSize: 13,
+    fontSize: 12,
     marginTop: 4,
     paddingHorizontal: 4,
   },
@@ -163,11 +163,11 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   path: {
     color: appearance.foreground,
     fontFamily: 'monospace',
-    fontSize: 13,
+    fontSize: 12,
   },
   error: {
     color: appearance.danger,
-    fontSize: 13,
+    fontSize: 12,
     marginTop: 8,
     paddingHorizontal: 4,
   },
@@ -198,7 +198,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   rowDetail: {
     color: appearance.muted,
-    fontSize: 13,
+    fontSize: 12,
     marginTop: 2,
   },
 });

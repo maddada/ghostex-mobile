@@ -139,7 +139,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   body: {
-    fontSize: 13,
+    fontSize: 12,
     lineHeight: 16,
   },
   close: {

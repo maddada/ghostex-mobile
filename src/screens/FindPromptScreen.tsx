@@ -298,7 +298,7 @@ function buildStyles(appearance: Appearance) {
     },
     meta: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 12,
     },
     promptCard: {
       marginTop: 8,
@@ -321,7 +321,7 @@ function buildStyles(appearance: Appearance) {
       marginHorizontal: 14,
       marginBottom: 6,
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 12,
     },
     statusError: {
       color: findErrorInk(appearance, appearance.background),

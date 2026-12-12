@@ -112,7 +112,7 @@ const useStyles = themedStyles((P) => ({
     paddingRight: 2,
   },
   label: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '500',
     color: P.foreground,
   },

@@ -268,16 +268,16 @@ const createStyles = (appearance: Appearance) =>
       gap: 8,
     },
     statLabel: {
-      fontSize: 13,
+      fontSize: 12.5,
       fontWeight: '600',
       color: appearance.foreground,
     },
     statValue: {
-      fontSize: 13,
+      fontSize: 12,
       color: appearance.muted,
     },
     hint: {
-      fontSize: 13,
+      fontSize: 12,
       lineHeight: 17,
       color: appearance.muted,
     },

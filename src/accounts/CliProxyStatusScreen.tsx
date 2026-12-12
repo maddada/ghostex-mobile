@@ -523,7 +523,7 @@ const createStyles = (appearance: Appearance) =>
     strong: { color: appearance.foreground, fontSize: 14, fontWeight: '600' },
     body: { color: appearance.foreground, fontSize: 13, lineHeight: 18 },
     paragraph: { color: appearance.muted, fontSize: 13, lineHeight: 18 },
-    metaText: { color: appearance.muted, fontSize: 13, lineHeight: 16 },
+    metaText: { color: appearance.muted, fontSize: 12, lineHeight: 16 },
     hubHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
     hubHeadText: { flex: 1, minWidth: 0, gap: 2 },
     pill: {
@@ -536,14 +536,14 @@ const createStyles = (appearance: Appearance) =>
       borderWidth: StyleSheet.hairlineWidth,
     },
     dot: { width: 6, height: 6, borderRadius: 3 },
-    pillText: { fontSize: 13, fontWeight: '600' },
+    pillText: { fontSize: 11, fontWeight: '600' },
     warningBox: {
       gap: 4,
       padding: 10,
       borderRadius: GhostexRadii.control,
       borderWidth: StyleSheet.hairlineWidth,
     },
-    warningTitle: { fontSize: 13, fontWeight: '600' },
+    warningTitle: { fontSize: 12, fontWeight: '600' },
     accountList: { gap: 8 },
     accountRow: {
       gap: 8,
@@ -554,7 +554,7 @@ const createStyles = (appearance: Appearance) =>
     accountLine: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     accountNameCol: { flex: 1, minWidth: 0, gap: 1 },
     accountName: { color: appearance.foreground, fontSize: 13, fontWeight: '600' },
-    statusLabel: { fontSize: 13, fontWeight: '600', maxWidth: 160 },
+    statusLabel: { fontSize: 11, fontWeight: '600', maxWidth: 160 },
     neutralButton: {
       alignSelf: 'flex-start',
       paddingHorizontal: 12,
@@ -563,5 +563,5 @@ const createStyles = (appearance: Appearance) =>
       backgroundColor: appearance.neutralFill,
     },
     neutralPressed: { backgroundColor: appearance.neutralFillPressed },
-    neutralLabel: { color: appearance.foreground, fontSize: 13, fontWeight: '600' },
+    neutralLabel: { color: appearance.foreground, fontSize: 12, fontWeight: '600' },
   });

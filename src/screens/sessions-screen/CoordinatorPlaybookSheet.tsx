@@ -121,7 +121,7 @@ const createStyles = (appearance: Appearance) =>
     },
     body: {
       color: appearance.muted,
-      fontSize: 13,
+      fontSize: 12,
       marginTop: 8,
       lineHeight: 17,
     },

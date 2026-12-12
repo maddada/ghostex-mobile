@@ -160,7 +160,7 @@ const useStyles = themedStyles((P) => ({
   },
   heading: {
     color: P.cardMuted,
-    fontSize: 13,
+    fontSize: 11.5,
     fontWeight: '600',
   },
   more: {
