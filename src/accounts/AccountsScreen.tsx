@@ -275,19 +275,38 @@ export default function AccountsScreen({ navigation, route }: Props) {
   const onSignInAnotherWay = useCallback(() => {
     const machine = machineTargetFor(machineId);
     if (machine === null || job === null) return;
+    if (starting.current || signInsDenied) return;
     const accountId = job.accountId.length > 0 ? job.accountId : null;
+    const cancelled = job.id;
+    starting.current = true;
     setJobError(null);
-    void cancelSignIn(machine, job.id).then(() =>
-      startSignIn(machine, 'codex', accountId, true).then((answer) => {
+    const mine = connection.current;
+    void cancelSignIn(machine, cancelled).then((cancel) => {
+      if (mine !== connection.current) return;
+      if (!cancel.ok) {
+        starting.current = false;
+        setJobError(cancel.message);
+        return;
+      }
+      const next = ++connection.current;
+      void startSignIn(machine, 'codex', accountId, true).then((answer) => {
+        if (next !== connection.current) return;
+        starting.current = false;
         if (!answer.ok) {
           if (answer.unreachable) setReading({ kind: 'unreachable' });
           else setJobError(answer.message);
           return;
         }
-        setJob(answer.value.at(-1) ?? null);
-      }),
-    );
-  }, [machineId, job]);
+        const started = answer.value.filter((item) => !item.acknowledged && item.provider === 'codex').at(-1);
+        if (!started) {
+          setJob((previous) => (previous?.id === cancelled ? null : previous));
+          setJobError(AccountsCopy.failed);
+          return;
+        }
+        setJob(started);
+      });
+    });
+  }, [machineId, job, signInsDenied]);
   const onDone = useCallback(() => {
     const machine = machineTargetFor(machineId);
     if (machine !== null && job !== null) void acknowledgeSignIn(machine, job.id);
