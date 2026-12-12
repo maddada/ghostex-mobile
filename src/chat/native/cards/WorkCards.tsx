@@ -97,7 +97,7 @@ import { RecentAllRow, RecentRow, RecentSheet, pressRecentRow, type RecentView }
 import { loadReplyDrafts, pruneReplyDrafts, registerReplyDraftScope, type ReplyDraftScope } from './replyDrafts';
 import { FoldChevron } from '../transcript/foldChevron';
 import { BeingBuiltGroup, dockBeingBuilt } from './BeingBuilt';
-import { PingsHeader, dockPings, pingsOpen } from './InboxPings';
+import { DOCK_HEADER_PAD_R, DockHeaderEnd, PingsHeader, dockPings, pingsOpen } from './InboxPings';
 import {
   StatusActionButton,
   StatusAvailabilityPill,
@@ -953,7 +953,7 @@ export function WorkDock({
                           </Text>
                           <CountBadge count={snoozed.length} light={P.light} />
                         </View>
-                        <FoldChevron open={snoozedOpen} half size={12} color={P.cardMuted} />
+                        <DockHeaderEnd open={snoozedOpen} />
                       </Pressable>
                     </DockStick>
                   ) : null}
@@ -983,7 +983,7 @@ export function WorkDock({
                           </Text>
                           <CountBadge count={recent.length} light={P.light} />
                         </View>
-                        <FoldChevron open={recentOpen} half size={12} color={P.cardMuted} />
+                        <DockHeaderEnd open={recentOpen} />
                       </Pressable>
                     </DockStick>
                   ) : null}
@@ -2973,7 +2973,8 @@ const useStyles = themedStyles((P) => ({
     alignItems: 'center',
     gap: 10,
     paddingVertical: 6,
-    paddingHorizontal: 8,
+    paddingLeft: 8,
+    paddingRight: DOCK_HEADER_PAD_R,
     borderRadius: 8,
   },
   dockSnoozedMain: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },

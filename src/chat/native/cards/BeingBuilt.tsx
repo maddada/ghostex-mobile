@@ -32,7 +32,7 @@ import type { RustChat } from '../../rust/useRustChat';
 import { MenuSheet } from '../composer/MenuSheet';
 import { Sheet } from '../composer/Sheet';
 import { TranscriptEnvProvider, useForkFromMessage, type TranscriptEnv } from '../transcript/context';
-import { FoldChevron } from '../transcript/foldChevron';
+import { DOCK_HEADER_PAD_R, DockHeaderEnd } from './InboxPings';
 import { animateNextFold } from '../transcript/foldMotion';
 import { Markdown } from '../transcript/markdown/Markdown';
 import { strengthenedText } from '../transcript/textStrength';
@@ -106,7 +106,7 @@ export function BeingBuiltGroup({
       accessibilityRole="button"
       accessibilityLabel={str(value, 'countLabel')}
       accessibilityState={{ expanded: open }}
-      style={({ pressed }) => [styles.row, pressed && { backgroundColor: P.ink(0.04) }]}
+      style={({ pressed }) => [styles.row, styles.headEnd, pressed && { backgroundColor: P.ink(0.04) }]}
       onPress={() => {
         if (onToggle !== undefined) {
           onToggle();
@@ -123,7 +123,7 @@ export function BeingBuiltGroup({
         </Text>
         <CountBadge count={count} light={P.light} />
       </View>
-      <FoldChevron open={open} half size={12} color={P.cardMuted} />
+      <DockHeaderEnd open={open} />
     </Pressable>
   );
   const body = (
@@ -396,6 +396,7 @@ const useStyles = themedStyles((P) => ({
     paddingHorizontal: 8,
     borderRadius: 8,
   },
+  headEnd: { paddingRight: DOCK_HEADER_PAD_R },
   rowMain: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
   rowLabel: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted },
   entry: { paddingVertical: 6, paddingHorizontal: 8, gap: 2, borderRadius: 8 },
