@@ -73,6 +73,7 @@ export function AgentReadsSection({
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [values, setValues] = useState<Values | null>(null);
+  const [changing, setChanging] = useState(false);
   const [details, setDetails] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -112,6 +113,7 @@ export function AgentReadsSection({
   const choose = (allow: boolean) => {
     const value = { choice: allow ? 'allow' : 'deny', computer: pairingDeviceName(), at: new Date().toISOString() };
     setDetails(false);
+    setChanging(false);
     change({ signIns: allow }, { agentSignIns: value });
   };
 
@@ -140,13 +142,23 @@ export function AgentReadsSection({
           <Logo provider="codex" />
           <Text style={[styles.title, styles.grow]}>{AgentReadsCopy.signInsTitle}</Text>
         </View>
-        {values.signIns === null ? (
+        {values.signIns === null || changing ? (
           <>
             <Text style={styles.paragraph}>{AgentReadsCopy.askLine}</Text>
+            {changing ? (
+              <Text style={styles.paragraph}>
+                Don’t allow turns these features off. Saved logins stay on the computer.
+              </Text>
+            ) : null}
             {details ? <Text style={styles.paragraph}>{AgentReadsCopy.detailsLine}</Text> : null}
             <View style={styles.buttons}>
               {button(true, true)}
               {button(false, false)}
+              {changing ? (
+                <Pressable accessibilityRole="button" onPress={() => setChanging(false)}>
+                  <Text style={styles.quietLabel}>Cancel</Text>
+                </Pressable>
+              ) : null}
               <Pressable accessibilityRole="button" hitSlop={6} onPress={() => setDetails(!details)}>
                 <Text style={styles.quietLabel}>{details ? AgentReadsCopy.lessDetails : AgentReadsCopy.details}</Text>
               </Pressable>
@@ -157,7 +169,9 @@ export function AgentReadsSection({
             <Text style={[styles.paragraph, styles.grow]}>
               {values.signIns ? AgentReadsCopy.allowedLine : AgentReadsCopy.deniedLine}
             </Text>
-            {button(!values.signIns, false)}
+            <Pressable accessibilityRole="button" style={styles.neutralButton} onPress={() => setChanging(true)}>
+              <Text style={styles.buttonLabel}>Change access</Text>
+            </Pressable>
           </View>
         )}
       </View>
