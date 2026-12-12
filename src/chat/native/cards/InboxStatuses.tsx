@@ -24,7 +24,8 @@ import { VISUAL as WORKING_VISUAL } from './WorkingStrip';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
 import { DOCK_HEADER_PAD_R, DockHeaderEnd, MarkAllReadButton } from './InboxPings';
 import { SESSION_REPLY_ROW, useReplyDraft, type ReplyDraftScope } from './replyDrafts';
-import { WorkButton, WorkDescription, openWorkReply } from './workItemParts';
+import { Sheet } from '../composer/Sheet';
+import { WorkButton, WorkDescription, WorkMenuList, openWorkReply, type WorkMenuRow } from './workItemParts';
 import { useQuestionReplyOwner } from '../transcript/QuestionReply';
 
 /** The dock's Statuses section, or null when no status is unread. */
@@ -341,19 +342,47 @@ export function StatusActionButton({
 }) {
   const P = useTranscriptTheme();
   const styles = useStyles();
+  const [menu, setMenu] = useState(false);
   if (action === null) return null;
   const label = str(action, 'label');
   const command = obj(action.command);
   if (label.length === 0 || command === null) return null;
+  // A Live page's link: a tap opens it in the phone's page viewer, a long press offers Open in
+  // Default Browser (the core's `menu`; the desktop's right-click adds Open in Side Panel). An older
+  // core sends no `menu` and the link only opens.
+  const menuRows: WorkMenuRow[] = arr(action.menu).flatMap((raw): WorkMenuRow[] => {
+    const row = obj(raw);
+    const rowCommand = row === null ? null : obj(row.command);
+    const rowLabel = row === null ? '' : str(row, 'label');
+    return rowCommand !== null && rowLabel.length > 0
+      ? [{ label: rowLabel, icon: 'external-link', command: rowCommand }]
+      : [];
+  });
+  const held = menuRows.length > 0;
   return (
-    <Pressable
-      accessibilityRole="link"
-      hitSlop={8}
-      onPress={() => dispatch(command as never)}
-      style={({ pressed }) => [styles.actionBtn, pressed && { backgroundColor: P.ink(0.06) }]}
-    >
-      <Text style={styles.actionText}>{label}</Text>
-    </Pressable>
+    <>
+      <Pressable
+        accessibilityRole="link"
+        accessibilityHint={held ? 'Long-press for more ways to open it' : undefined}
+        hitSlop={8}
+        onPress={() => dispatch(command as never)}
+        onLongPress={held ? () => setMenu(true) : undefined}
+        style={({ pressed }) => [styles.actionBtn, pressed && { backgroundColor: P.ink(0.06) }]}
+      >
+        <Text style={styles.actionText}>{label}</Text>
+      </Pressable>
+      {held ? (
+        <Sheet visible={menu} onClose={() => setMenu(false)} title={label}>
+          <WorkMenuList
+            rows={menuRows}
+            onPick={(picked) => {
+              setMenu(false);
+              dispatch(picked as never);
+            }}
+          />
+        </Sheet>
+      ) : null}
+    </>
   );
 }
 
