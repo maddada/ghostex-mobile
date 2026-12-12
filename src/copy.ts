@@ -1947,6 +1947,11 @@ export const AccountsCopy = localized({
   copy: 'Copy',
   copied: 'Copied',
   pasteCode: 'Paste the code',
+  /** A Codex code sign-in, for a ChatGPT workspace that has code sign-in turned off: the usual sign-in instead. */
+  signInAnotherWay: 'Sign in another way',
+  finishCodexAddress:
+    "Sign in on the page that opened. Its last page won't load: copy that page's address from the address bar and paste it here.",
+  pasteAddress: 'Paste the address',
   send: 'Send',
   cancel: 'Cancel',
   saving: 'Saving the login…',
