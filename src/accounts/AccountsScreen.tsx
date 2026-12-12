@@ -249,6 +249,7 @@ export default function AccountsScreen({ navigation, route }: Props) {
       const machine = machineTargetFor(machineId);
       if (machine === null || job === null) return;
       const mine = connection.current;
+      setJobError(null);
       void sendSignInCode(machine, job.id, code).then((answer) => {
         if (mine !== connection.current) return;
         setJobError(answer.ok ? null : answer.message);
@@ -269,6 +270,23 @@ export default function AccountsScreen({ navigation, route }: Props) {
       setJobError(null);
       setJob((previous) => (previous?.id === job.id ? null : previous));
     });
+  }, [machineId, job]);
+  // A Codex code sign-in refused by a workspace with code sign-in off: the usual sign-in, whose last address is pasted.
+  const onSignInAnotherWay = useCallback(() => {
+    const machine = machineTargetFor(machineId);
+    if (machine === null || job === null) return;
+    const accountId = job.accountId.length > 0 ? job.accountId : null;
+    setJobError(null);
+    void cancelSignIn(machine, job.id).then(() =>
+      startSignIn(machine, 'codex', accountId, true).then((answer) => {
+        if (!answer.ok) {
+          if (answer.unreachable) setReading({ kind: 'unreachable' });
+          else setJobError(answer.message);
+          return;
+        }
+        setJob(answer.value.at(-1) ?? null);
+      }),
+    );
   }, [machineId, job]);
   const onDone = useCallback(() => {
     const machine = machineTargetFor(machineId);
@@ -481,6 +499,7 @@ export default function AccountsScreen({ navigation, route }: Props) {
           if (url.startsWith('https://')) void Linking.openURL(url).catch(() => undefined);
         }}
         onSendCode={onSendCode}
+        onSignInAnotherWay={onSignInAnotherWay}
         onCancel={onCancel}
         onDone={onDone}
         onOpenCliProxy={() => navigation.navigate('CliProxyStatus', { machineId })}
@@ -535,6 +554,7 @@ export function AccountsBody({
   onAdd,
   onOpenPage,
   onSendCode,
+  onSignInAnotherWay = () => undefined,
   onCancel,
   onDone,
   onOpenCliProxy,
@@ -558,6 +578,8 @@ export function AccountsBody({
   onAdd: (provider: AccountProvider) => void;
   onOpenPage: (url: string) => void;
   onSendCode: (code: string) => void;
+  /** A Codex code sign-in's Sign in another way (the usual sign-in, whose last address is pasted). */
+  onSignInAnotherWay?: () => void;
   onCancel: () => void;
   onDone: () => void;
   onOpenCliProxy?: () => void;
@@ -693,6 +715,7 @@ export function AccountsBody({
                 error={jobError}
                 onOpenPage={onOpenPage}
                 onSendCode={onSendCode}
+                onSignInAnotherWay={onSignInAnotherWay}
                 onCancel={onCancel}
                 onDone={onDone}
               />
@@ -1175,6 +1198,7 @@ function SignInCard({
   error,
   onOpenPage,
   onSendCode,
+  onSignInAnotherWay,
   onCancel,
   onDone,
 }: {
@@ -1183,6 +1207,7 @@ function SignInCard({
   error: string | null;
   onOpenPage: (url: string) => void;
   onSendCode: (code: string) => void;
+  onSignInAnotherWay: () => void;
   onCancel: () => void;
   onDone: () => void;
 }) {
@@ -1192,7 +1217,8 @@ function SignInCard({
   const [copied, setCopied] = useState(false);
   const running = signInRunning(job);
   const codex = job.userCode.length > 0;
-  const askCode = running && !codex && asksForCode(job.output);
+  const address = running && job.takesAddress;
+  const askCode = running && (address || (!codex && asksForCode(job.output)));
   return (
     <View style={styles.card}>
       <Text style={styles.strong}>
@@ -1208,7 +1234,13 @@ function SignInCard({
       </Text>
       {job.status === 'signingIn' ? (
         <>
-          <Text style={styles.paragraph}>{codex ? AccountsCopy.finishCodex : AccountsCopy.finishInBrowser}</Text>
+          <Text style={styles.paragraph}>
+            {address
+              ? AccountsCopy.finishCodexAddress
+              : codex
+                ? AccountsCopy.finishCodex
+                : AccountsCopy.finishInBrowser}
+          </Text>
           {job.url.length > 0 ? (
             <Pressable
               accessibilityRole="button"
@@ -1238,6 +1270,15 @@ function SignInCard({
                   <Text style={styles.neutralLabel}>{copied ? AccountsCopy.copied : AccountsCopy.copy}</Text>
                 </Pressable>
               </View>
+              {job.provider === 'codex' ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={onSignInAnotherWay}
+                  style={({ pressed }) => [styles.neutralButton, pressed && styles.neutralPressed]}
+                >
+                  <Text style={styles.neutralLabel}>{AccountsCopy.signInAnotherWay}</Text>
+                </Pressable>
+              ) : null}
             </View>
           ) : null}
           {askCode ? (
@@ -1245,10 +1286,11 @@ function SignInCard({
               <TextInput
                 value={code}
                 onChangeText={setCode}
-                placeholder={AccountsCopy.pasteCode}
+                placeholder={address ? AccountsCopy.pasteAddress : AccountsCopy.pasteCode}
                 placeholderTextColor={appearance.muted}
                 autoCapitalize="none"
                 autoCorrect={false}
+                {...(address ? { keyboardType: 'url' as const } : {})}
                 style={styles.input}
               />
               <Pressable
