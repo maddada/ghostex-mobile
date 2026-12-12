@@ -701,8 +701,8 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "keywords": []
   },
   "orchestratorPlaybook": {
-    "title": "Coordinator playbook",
-    "subtitle": "How your coordinators work: Ghostex's playbook, then your overrides, which they follow over it.",
+    "title": "Customize coordinator",
+    "subtitle": "Switch between Ghostex Coordinator v2 and a Custom Coordinator, edit playbook sections, extra and worker rules, reply-length and reminder guards, per project or for all projects, or edit as markdown files.",
     "options": [],
     "keywords": []
   },

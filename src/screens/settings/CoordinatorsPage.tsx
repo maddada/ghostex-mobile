@@ -50,6 +50,8 @@ const KINDS = [
   { key: 'simple', kind: 'simple', title: 'Simple work' },
 ] as const;
 const WEEKLY_CAPS = [70, 80, 85, 90, 95];
+const REPLY_LINE_CHOICES = [8, 12, 16, 24, 40, 60];
+const REPLY_CHAR_CHOICES = [600, 1000, 1500, 2000, 3000, 5000, 8000];
 
 type Agent = {
   agentId: string;
@@ -124,10 +126,34 @@ type PlaybookSection = {
   defaultChanged?: boolean;
   orphaned?: boolean;
 };
+type PlaybookCustomize = {
+  mode?: 'ghostex' | 'custom';
+  customCoordinatorPrompt?: string;
+  workerRules?: string;
+  extraRules?: string;
+  summaryBadge?: string;
+  guards?: {
+    replyLengthCheck?: boolean;
+    replyMaxLines?: number | null;
+    replyMaxChars?: number | null;
+    reminders?: boolean;
+    blockSubagents?: boolean;
+  };
+  features?: {
+    workItems?: boolean;
+    inboxAndPages?: boolean;
+    autoHeal?: boolean;
+  };
+  starters?: {
+    minimalCoordinator?: string;
+    minimalWorker?: string;
+  };
+};
 type PlaybookView = {
   overrides?: { text?: string };
   sections?: PlaybookSection[];
   oldCopies?: unknown[];
+  customize?: PlaybookCustomize;
 };
 
 /** Status line for one named `## ` playbook section override. */
@@ -305,8 +331,12 @@ function CoordinatorsBody({
 
   const [playbook, setPlaybook] = useState<PlaybookView | null>(null);
   const [viewing, setViewing] = useState(false);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
   const [sectionsOpen, setSectionsOpen] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [editingPromptKind, setEditingPromptKind] = useState<
+    'extra' | 'worker' | 'customCoordinator' | 'customWorker' | null
+  >(null);
   const [editingSection, setEditingSection] = useState<PlaybookSection | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
   /** "Use Coordinator v2" as last read or just switched; null when the computer does not answer it. */
@@ -355,6 +385,43 @@ function CoordinatorsBody({
       setEditError(answer.error);
     }
   };
+
+  const saveCustomize = async (patch: Record<string, unknown>) => {
+    const answer = await call<PlaybookView>(machine, 'setCoordinatorPlaybook', {
+      customize: { scope: 'allProjects', ...patch },
+    });
+    if (answer.result !== null) {
+      setPlaybook(answer.result);
+      setEditingPromptKind(null);
+      setEditError(null);
+      reread();
+    } else {
+      setEditError(answer.error);
+      if (answer.error) onError(answer.error);
+    }
+  };
+
+  const customize = playbook?.customize ?? null;
+  const mode: 'ghostex' | 'custom' = customize?.mode === 'custom' ? 'custom' : 'ghostex';
+  const defaultGuard = mode === 'ghostex';
+  const replyLengthCheck = customize?.guards?.replyLengthCheck ?? defaultGuard;
+  const replyMaxLines =
+    typeof customize?.guards?.replyMaxLines === 'number' ? Math.round(customize.guards.replyMaxLines) : null;
+  const replyMaxChars =
+    typeof customize?.guards?.replyMaxChars === 'number' ? Math.round(customize.guards.replyMaxChars) : null;
+  const remindersOn = customize?.guards?.reminders ?? defaultGuard;
+  const blockSubagents = customize?.guards?.blockSubagents ?? defaultGuard;
+  const workItemsOn = customize?.features?.workItems ?? true;
+  const inboxAndPagesOn = customize?.features?.inboxAndPages ?? true;
+  const autoHealOn = customize?.features?.autoHeal ?? true;
+  const lineChoices =
+    replyMaxLines !== null && !REPLY_LINE_CHOICES.includes(replyMaxLines)
+      ? [...REPLY_LINE_CHOICES, replyMaxLines].sort((a, b) => a - b)
+      : REPLY_LINE_CHOICES;
+  const charChoices =
+    replyMaxChars !== null && !REPLY_CHAR_CHOICES.includes(replyMaxChars)
+      ? [...REPLY_CHAR_CHOICES, replyMaxChars].sort((a, b) => a - b)
+      : REPLY_CHAR_CHOICES;
 
   return (
     <>
@@ -456,47 +523,247 @@ function CoordinatorsBody({
             }}
           />
         ) : null}
-        <LinkRow
-          title="View playbook"
-          description="How your coordinators work: Ghostex's playbook (with your section overrides), then any extra rules."
-          onPress={() => setViewing(true)}
-        />
-        {(playbook?.sections?.length ?? 0) > 0 ? (
+        {customize !== null ? (
           <>
             <LinkRow
-              title="Playbook sections"
-              description={(() => {
-                const list = playbook?.sections ?? [];
-                const count = list.filter((entry) => entry.overridden).length;
-                if (count === 0) return `${list.length} sections · Tap to override one in place`;
-                const word = count === 1 ? '1 overridden' : `${count} overridden`;
-                return `${word} of ${list.length} · Untouched sections keep updates`;
-              })()}
-              onPress={() => setSectionsOpen((open) => !open)}
+              title="Customize coordinator"
+              description={customize.summaryBadge ?? overridesLine(playbook)}
+              onPress={() => setCustomizeOpen((open) => !open)}
             />
-            {sectionsOpen
-              ? (playbook?.sections ?? []).map((section) => (
-                  <LinkRow
-                    key={section.id}
-                    title={`## ${section.heading}`}
-                    description={sectionStatusLine(section)}
-                    onPress={() => {
-                      setEditError(null);
-                      setEditingSection(section);
+            {customizeOpen ? (
+              <>
+                <View style={styles.card}>
+                  <Text style={styles.cardLabel}>Coordinator mode (All projects)</Text>
+                  <SegmentedRow
+                    label="Coordinator mode"
+                    options={[
+                      { value: 'ghostex', label: 'Ghostex Coordinator' },
+                      { value: 'custom', label: 'Custom Coordinator' },
+                    ]}
+                    value={mode}
+                    onChange={(next) => {
+                      const nextMode = next === 'custom' ? 'custom' : 'ghostex';
+                      const nextGuard = nextMode === 'ghostex';
+                      void saveCustomize({
+                        mode: nextMode,
+                        guards: {
+                          replyLengthCheck: nextGuard,
+                          reminders: nextGuard,
+                          blockSubagents: nextGuard,
+                        },
+                      });
                     }}
                   />
-                ))
-              : null}
+                  <Text style={styles.linkDescription}>
+                    {mode === 'custom'
+                      ? 'Uses your own coordinator and worker prompts. Opinionated guards default to off; opt in below.'
+                      : 'Keeps Ghostex Coordinator v2 updates on untouched sections while letting you override sections, rules and guards.'}
+                  </Text>
+                </View>
+                {mode === 'ghostex' ? (
+                  <>
+                    {(playbook?.sections?.length ?? 0) > 0 ? (
+                      <>
+                        <LinkRow
+                          title="Playbook sections"
+                          description={(() => {
+                            const list = playbook?.sections ?? [];
+                            const count = list.filter((entry) => entry.overridden).length;
+                            if (count === 0) return `${list.length} sections · Tap to override one in place`;
+                            const word = count === 1 ? '1 overridden' : `${count} overridden`;
+                            return `${word} of ${list.length} · Untouched sections keep updates`;
+                          })()}
+                          onPress={() => setSectionsOpen((open) => !open)}
+                        />
+                        {sectionsOpen
+                          ? (playbook?.sections ?? []).map((section) => (
+                              <LinkRow
+                                key={section.id}
+                                title={`## ${section.heading}`}
+                                description={sectionStatusLine(section)}
+                                onPress={() => {
+                                  setEditError(null);
+                                  setEditingSection(section);
+                                }}
+                              />
+                            ))
+                          : null}
+                      </>
+                    ) : null}
+                    <LinkRow
+                      title="Extra rules"
+                      description={
+                        (customize.extraRules ?? '').trim().length > 0
+                          ? (customize.extraRules ?? '').trim().split('\n')[0]
+                          : 'None · Appended after Ghostex playbook'
+                      }
+                      onPress={() => {
+                        setEditError(null);
+                        setEditingPromptKind('extra');
+                      }}
+                    />
+                    <LinkRow
+                      title="Worker rules"
+                      description={
+                        (customize.workerRules ?? '').trim().length > 0
+                          ? (customize.workerRules ?? '').trim().split('\n')[0]
+                          : 'None · Appended to worker thread briefs'
+                      }
+                      onPress={() => {
+                        setEditError(null);
+                        setEditingPromptKind('worker');
+                      }}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <LinkRow
+                      title="Coordinator prompt"
+                      description={
+                        (customize.customCoordinatorPrompt ?? '').trim().length > 0
+                          ? (customize.customCoordinatorPrompt ?? '').trim().split('\n')[0]
+                          : 'Using minimal starter · Tap to write your own'
+                      }
+                      onPress={() => {
+                        setEditError(null);
+                        setEditingPromptKind('customCoordinator');
+                      }}
+                    />
+                    <LinkRow
+                      title="Worker prompt"
+                      description={
+                        (customize.workerRules ?? '').trim().length > 0
+                          ? (customize.workerRules ?? '').trim().split('\n')[0]
+                          : 'None · Tap to set worker thread instructions'
+                      }
+                      onPress={() => {
+                        setEditError(null);
+                        setEditingPromptKind('customWorker');
+                      }}
+                    />
+                    <ToggleRow
+                      label="Work items"
+                      detail="Track tasks on the Work items board and include item commands."
+                      value={workItemsOn}
+                      onValueChange={(next) => void saveCustomize({ features: { workItems: next } })}
+                    />
+                    <ToggleRow
+                      label="Inbox & Live pages"
+                      detail="Surface decisions in Needs you and let coordinators publish Live pages."
+                      value={inboxAndPagesOn}
+                      onValueChange={(next) => void saveCustomize({ features: { inboxAndPages: next } })}
+                    />
+                    <ToggleRow
+                      label="Auto-heal stuck threads"
+                      detail="Nudge or recover worker threads that stall before reporting."
+                      value={autoHealOn}
+                      onValueChange={(next) => void saveCustomize({ features: { autoHeal: next } })}
+                    />
+                  </>
+                )}
+                <ToggleRow
+                  label="Reply-length check"
+                  detail="Ask coordinators and threads to shorten long replies or put details on a Live page."
+                  value={replyLengthCheck}
+                  onValueChange={(next) => void saveCustomize({ guards: { replyLengthCheck: next } })}
+                />
+                {replyLengthCheck ? (
+                  <>
+                    <PickerRow
+                      label="↳ Most lines"
+                      sheetTitle="Most lines"
+                      options={[
+                        { value: 'default', label: "Ghostex's limit (8)" },
+                        ...lineChoices.map((n) => ({ value: String(n), label: `${n} lines` })),
+                      ]}
+                      value={replyMaxLines === null ? 'default' : String(replyMaxLines)}
+                      onChange={(next) =>
+                        void saveCustomize({
+                          guards: { replyMaxLines: next === 'default' ? null : Number(next) },
+                        })
+                      }
+                    />
+                    <PickerRow
+                      label="↳ Most characters"
+                      sheetTitle="Most characters"
+                      options={[
+                        { value: 'default', label: "Ghostex's limit (1,000)" },
+                        ...charChoices.map((n) => ({ value: String(n), label: `${n.toLocaleString()} characters` })),
+                      ]}
+                      value={replyMaxChars === null ? 'default' : String(replyMaxChars)}
+                      onChange={(next) =>
+                        void saveCustomize({
+                          guards: { replyMaxChars: next === 'default' ? null : Number(next) },
+                        })
+                      }
+                    />
+                  </>
+                ) : null}
+                <ToggleRow
+                  label="Coordinator reminders"
+                  detail="Reminders under user messages (open questions, unlinked pages, R# tracking)."
+                  value={remindersOn}
+                  onValueChange={(next) => void saveCustomize({ guards: { reminders: next } })}
+                />
+                <ToggleRow
+                  label="Block built-in subagent tools"
+                  detail="Stop coordinators from calling harness subagents instead of Ghostex worker threads."
+                  value={blockSubagents}
+                  onValueChange={(next) => void saveCustomize({ guards: { blockSubagents: next } })}
+                />
+                <LinkRow
+                  title="View effective playbook"
+                  description="Preview the exact guide active coordinators read."
+                  onPress={() => setViewing(true)}
+                />
+              </>
+            ) : null}
           </>
-        ) : null}
-        <LinkRow
-          title={(playbook?.sections?.length ?? 0) > 0 ? 'Extra rules' : 'Edit overrides'}
-          description={overridesLine(playbook)}
-          onPress={() => {
-            setEditError(null);
-            setEditing(true);
-          }}
-        />
+        ) : (
+          <>
+            <LinkRow
+              title="View playbook"
+              description="How your coordinators work: Ghostex's playbook (with your section overrides), then any extra rules."
+              onPress={() => setViewing(true)}
+            />
+            {(playbook?.sections?.length ?? 0) > 0 ? (
+              <>
+                <LinkRow
+                  title="Playbook sections"
+                  description={(() => {
+                    const list = playbook?.sections ?? [];
+                    const count = list.filter((entry) => entry.overridden).length;
+                    if (count === 0) return `${list.length} sections · Tap to override one in place`;
+                    const word = count === 1 ? '1 overridden' : `${count} overridden`;
+                    return `${word} of ${list.length} · Untouched sections keep updates`;
+                  })()}
+                  onPress={() => setSectionsOpen((open) => !open)}
+                />
+                {sectionsOpen
+                  ? (playbook?.sections ?? []).map((section) => (
+                      <LinkRow
+                        key={section.id}
+                        title={`## ${section.heading}`}
+                        description={sectionStatusLine(section)}
+                        onPress={() => {
+                          setEditError(null);
+                          setEditingSection(section);
+                        }}
+                      />
+                    ))
+                  : null}
+              </>
+            ) : null}
+            <LinkRow
+              title={(playbook?.sections?.length ?? 0) > 0 ? 'Extra rules' : 'Edit overrides'}
+              description={overridesLine(playbook)}
+              onPress={() => {
+                setEditError(null);
+                setEditing(true);
+              }}
+            />
+          </>
+        )}
       </SettingsSection>
       {viewing ? (
         <CoordinatorPlaybookSheet
@@ -524,6 +791,51 @@ function CoordinatorsBody({
           setEditError(null);
         }}
       />
+      {editingPromptKind !== null ? (
+        <PromptDialog
+          key={editingPromptKind}
+          visible
+          title={
+            editingPromptKind === 'extra'
+              ? 'Extra rules'
+              : editingPromptKind === 'worker'
+                ? 'Worker rules'
+                : editingPromptKind === 'customCoordinator'
+                  ? 'Coordinator prompt'
+                  : 'Worker prompt'
+          }
+          body={
+            editingPromptKind === 'extra'
+              ? "Appended after Ghostex's playbook and ranked above it. Leave blank to clear."
+              : editingPromptKind === 'worker'
+                ? 'Appended to every worker thread brief started by coordinators.'
+                : editingPromptKind === 'customCoordinator'
+                  ? "Replaces Ghostex's shipped workflow in Custom mode. Leave blank for the minimal starter."
+                  : "Replaces Ghostex's default worker-thread instructions in Custom mode."
+          }
+          placeholder="Write instructions"
+          initialValue={
+            editingPromptKind === 'extra'
+              ? (customize?.extraRules ?? '')
+              : editingPromptKind === 'worker' || editingPromptKind === 'customWorker'
+                ? (customize?.workerRules ?? '')
+                : (customize?.customCoordinatorPrompt ?? '') || (customize?.starters?.minimalCoordinator ?? '')
+          }
+          multiline
+          error={editError}
+          confirmLabel="Save"
+          onSubmit={(text) => {
+            if (editingPromptKind === 'extra') void saveCustomize({ extraRules: text });
+            else if (editingPromptKind === 'customCoordinator')
+              void saveCustomize({ customCoordinatorPrompt: text });
+            else void saveCustomize({ workerRules: text });
+          }}
+          onCancel={() => {
+            setEditingPromptKind(null);
+            setEditError(null);
+          }}
+        />
+      ) : null}
       {editingSection !== null ? (
         <PromptDialog
           key={editingSection.id}
