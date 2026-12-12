@@ -31,6 +31,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as IntentLauncher from 'expo-intent-launcher';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes';
 
@@ -579,6 +580,37 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
       if (heldLinkMenu.takeMessage(event.nativeEvent.data)) return;
       const message = readPageMessage(event.nativeEvent.data);
       if (message === null) return;
+      if (message.type === 'liveVideo') {
+        // Keep the sheet (and its private forward) alive while the reader switches apps.
+        const uri = uriRef.current;
+        if (!uri) return;
+        const open = async () => {
+          const current = new URL(uri);
+          if (new URL(event.nativeEvent.url).origin !== current.origin) return;
+          if (message.action === 'browser') {
+            current.hash = 'watch-' + message.id;
+            current.searchParams.delete('gx-floating');
+            await Linking.openURL(current.href);
+            return;
+          }
+          const video = new URL(message.url);
+          if (video.username || video.password || video.href.length > 8192) return;
+          if (video.origin === current.origin) {
+            if (!/^\/visual\/video\/[a-f0-9]{32}\/[^/]+$/.test(video.pathname)) return;
+          } else if (video.protocol !== 'https:') return;
+          if (Platform.OS === 'android') {
+            await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
+              data: video.href,
+              type: 'video/*',
+            });
+          } else {
+            // iOS hands a direct movie URL to its browser's system media player.
+            await Linking.openURL(video.href);
+          }
+        };
+        void open().catch(() => showAlert('Couldn’t open the video', 'Try opening the Live page in your browser.'));
+        return;
+      }
       if (message.type === 'images') setPictures({ images: message.images, index: message.index });
       else if (message.type === 'draft') draftReplyRef.current?.({ draft: message.draft, editedAt: message.editedAt });
       else if (message.type === 'sending') sendingRef.current = message.body;
