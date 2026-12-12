@@ -803,6 +803,22 @@ class ChatMachineLink {
     return { kind: 'fallBack' };
   }
 
+  /** Device checks observe the existing link. Never run request's repair or token recovery. */
+  async deviceChecks(): Promise<RpcAnswer | null> {
+    const state = this.state;
+    if (state.kind !== 'socket' || state.endpoint.box) return null;
+    // Use the native forward on the already connected SSH client. forward() also
+    // reconnects a lost client and retries the handshake, which a check must never do.
+    const { localPort } = await GhostexNative.startPortForward(
+      this.machine.id,
+      state.endpoint.port,
+      GXSERVER_FORWARD_HOST,
+    );
+    if (state !== this.state) return null;
+    const result = await this.attemptOnce(state.endpoint, 'deviceChecks', { check: true }, 18_000, localPort);
+    return result.kind === 'answered' ? result.answer : null;
+  }
+
   /** `request` for a caller with no exec route of its own: a fall-back answers `unreachable`. */
   async rpc(method: string, params: unknown, timeoutMs: number): Promise<RpcAnswer> {
     const sent = await this.request(method, params, timeoutMs);
@@ -832,11 +848,12 @@ class ChatMachineLink {
     method: string,
     params: unknown,
     timeoutMs: number,
+    observedPort?: number,
   ): Promise<Attempt & { startingRetryAfterMs?: number }> {
     const endpoint = `/api/${method}`;
     let localPort: number;
     try {
-      localPort = await this.forward(endpointInfo);
+      localPort = observedPort ?? (await this.forward(endpointInfo));
     } catch {
       return { kind: 'notSent' };
     }
@@ -859,7 +876,7 @@ class ChatMachineLink {
       transfer?.(true);
       this.heard();
       // A refused token means gxserver issued a new one; the next request asks for it.
-      if (response.status === 401) {
+      if (response.status === 401 && observedPort === undefined) {
         const machine = this.machine;
         refusedTokenListeners.forEach((listener) => listener(machine, endpointInfo.authToken));
         this.recheck();
