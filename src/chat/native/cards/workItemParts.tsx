@@ -328,6 +328,38 @@ export function WorkDescription({
   );
 }
 
+/** An answer's short description (`--answer-detail`, the chat core's `description` on its button), "" for none. */
+function answerDescription(answer: JsonRecord): string {
+  return str(answer, 'description').trim();
+}
+
+/**
+ * The small "i" at the right end of an answer button that has a description: a tap on it shows or
+ * hides the description under the answers (the phone has no hover, and the Work sheet can show no
+ * sheet over itself on iOS); it never picks the answer, which the rest of the button still does.
+ *
+ * CDXC:Coordinators 2026-12-12 DECISION:
+ * User: "if agent wants to explain more an option it can show an i icon on the right side of that
+ * button so it can put a description there which i can hover to read more". The desktop shows the
+ * description in its tooltip on hover.
+ * SEE-ALSO: apps/desktop/src/app/native_chat/work_actions.rs (`answer_info_icon`),
+ * server/src/session_needs_you/answer_details.rs.
+ */
+function AnswerInfo({ label, open, onPress }: { label: string; open: boolean; onPress: () => void }) {
+  const P = useTranscriptTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`About ${label}`}
+      accessibilityState={{ expanded: open }}
+      hitSlop={{ top: 8, bottom: 8, left: 6, right: 8 }}
+      onPress={onPress}
+    >
+      <Glyph name="info-circle" size={14} color={open ? P.foreground : P.cardMuted} />
+    </Pressable>
+  );
+}
+
 /** The recommended answer's star, the question forms' (`askCard.tsx`). */
 function Star() {
   const P = useTranscriptTheme();
@@ -442,7 +474,14 @@ function AnswerChoices({
             ]}
           >
             {picked ? <Glyph name="check" size={15} color={P.foreground} /> : null}
-            <Text style={styles.choiceText}>{str(answer, 'label')}</Text>
+            {answerDescription(answer).length > 0 ? (
+              <View style={styles.choiceWords}>
+                <Text style={styles.choiceText}>{str(answer, 'label')}</Text>
+                <Text style={[styles.choiceDescription, { color: P.cardMuted }]}>{answerDescription(answer)}</Text>
+              </View>
+            ) : (
+              <Text style={styles.choiceText}>{str(answer, 'label')}</Text>
+            )}
             {recommended ? <Star /> : null}
           </Pressable>
         );
@@ -660,6 +699,8 @@ export function WorkAnswerLine({
   const [choosing, setChoosing] = useState(initialChoosing);
   // A pick-several ask's boxes ticked so far (`PickChoices`), sent together by its Send.
   const [ticked, setTicked] = useState<string[]>([]);
+  // The answer whose description shows under the line, by its label (`AnswerInfo`).
+  const [info, setInfo] = useState<string | null>(null);
   // The line's own width and each button's whole width, measured (`measured`), so the fold holds at
   // any width the window gets (split screen, a folded or unfolded foldable, a small phone) rather
   // than trusting the screen's width and a guess at the letters'.
@@ -853,12 +894,27 @@ export function WorkAnswerLine({
         />
       );
     }
+    const description = answerDescription(choice);
+    const label = str(choice, 'label');
+    const trailing =
+      recommended || description.length > 0 ? (
+        <>
+          {recommended ? <Star /> : null}
+          {description.length > 0 ? (
+            <AnswerInfo
+              label={label}
+              open={info === label}
+              onPress={() => setInfo((was) => (was === label ? null : label))}
+            />
+          ) : null}
+        </>
+      ) : undefined;
     return (
       <WorkButton
         key={`answer:${index}`}
         keep={keep}
-        label={str(choice, 'label')}
-        trailing={recommended ? <Star /> : undefined}
+        label={label}
+        trailing={trailing}
         accessibilityLabel={recommended ? `${str(choice, 'label')}, Recommended` : undefined}
         disabled={(busy || locked) && !picked}
         onPress={() => (command !== null ? answer(command) : undefined)}
@@ -892,7 +948,8 @@ export function WorkAnswerLine({
       measured[answerKey(choice)] ??
       (isTrue(choice, 'picked')
         ? ICON_BUTTON
-        : buttonWidth(str(choice, 'label'), false, isTrue(choice, 'recommended'), fontScale)),
+        : buttonWidth(str(choice, 'label'), false, isTrue(choice, 'recommended'), fontScale) +
+          (answerDescription(choice).length > 0 ? 20 : 0)),
   );
   const replyAlone =
     reply !== null ? (measured[replyKey] ?? (iconOnly ? ICON_BUTTON : replyWidthOf(replied, fontScale))) : 0;
@@ -991,6 +1048,16 @@ export function WorkAnswerLine({
         {replyButton !== null && divider && !replyInList ? <View style={styles.divider} /> : null}
         {replyInList ? null : replyButton}
       </View>
+      {!fold && info !== null
+        ? shown
+            .filter((choice) => str(choice, 'label') === info && answerDescription(choice).length > 0)
+            .map((choice) => (
+              <Text key={`info:${info}`} style={[styles.answerInfo, { color: P.cardMuted }]}>
+                <Text style={{ color: P.foreground }}>{info}: </Text>
+                {answerDescription(choice)}
+              </Text>
+            ))
+        : null}
       {fold && chooser === 'inline' && choosing ? <View style={styles.choicesBox}>{list}</View> : null}
       {fold && chooser === 'sheet' ? (
         <Sheet
@@ -1318,6 +1385,10 @@ const useStyles = themedStyles((P) => ({
     paddingHorizontal: 16,
   },
   choiceText: { flexShrink: 1, color: P.foreground, fontSize: PROSE_SIZE + 1, lineHeight: 21 },
+  choiceWords: { flexShrink: 1, gap: 2 },
+  choiceDescription: { fontSize: PROSE_SIZE - 1, lineHeight: 18 },
+  // An answer's description, opened from its "i" (`AnswerInfo`), under the answers.
+  answerInfo: { marginTop: 6, fontSize: PROSE_SIZE, lineHeight: 19 },
   pickBox: { width: 18, height: 18, borderRadius: 4, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   pickFoot: {
     flexDirection: 'row',
