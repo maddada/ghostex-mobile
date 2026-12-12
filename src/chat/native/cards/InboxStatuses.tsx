@@ -22,7 +22,7 @@ import { PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../tra
 import { Glyph } from './icons';
 import { VISUAL as WORKING_VISUAL } from './WorkingStrip';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
-import { MarkAllReadButton } from './InboxPings';
+import { DOCK_HEADER_PAD_R, DockHeaderEnd, MarkAllReadButton } from './InboxPings';
 import { SESSION_REPLY_ROW, useReplyDraft, type ReplyDraftScope } from './replyDrafts';
 import { WorkButton, WorkDescription, openWorkReply } from './workItemParts';
 import { useQuestionReplyOwner } from '../transcript/QuestionReply';
@@ -112,8 +112,9 @@ export function StatusesSection({
       </View>
       {/* Mark all as read is the header's own button, folded or not; no ⋯ is left here
           (CDXC:Coordinators 2026-12-12 in the main repo's gx-chat-core extras/inbox_pings.rs). */}
-      {markAllCommand !== null ? <MarkAllReadButton command={markAllCommand} dispatch={dispatch} /> : null}
-      <FoldChevron open={open} half size={12} color={P.cardMuted} />
+      <DockHeaderEnd open={open}>
+        {markAllCommand !== null ? <MarkAllReadButton command={markAllCommand} dispatch={dispatch} /> : null}
+      </DockHeaderEnd>
     </Pressable>
   );
   const body = (
@@ -362,7 +363,8 @@ const useStyles = themedStyles((P) => ({
     alignItems: 'center',
     gap: 10,
     paddingVertical: 6,
-    paddingHorizontal: 8,
+    paddingLeft: 8,
+    paddingRight: DOCK_HEADER_PAD_R,
     borderRadius: 8,
   },
   headMain: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },

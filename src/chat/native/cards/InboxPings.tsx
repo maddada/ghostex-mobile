@@ -1,16 +1,15 @@
 /**
  * The Inbox's Pings header (gx-chat-core `extras::inbox_pings`, the dock's `pings`): "Pings" over
  * the asks at the top of the open Inbox, drawn as the Statuses header is. A tap folds or unfolds
- * the pings (the core keeps the fold). It carries the double-check Mark all as read button while a
- * ping is unread, folded or not, and while they show a ⋯ left of the chevron whose sheet has Snooze
- * all (the dock's snooze lengths). The phone only lays out what the
+ * the pings (the core keeps the fold); while they show it carries a ⋯ left of the chevron whose sheet
+ * has Snooze all (the dock's snooze lengths) and Mark all as read. The phone only lays out what the
  * core gives; an older core sends no `pings` and the rows sit under the Inbox bar as before.
  *
  * CDXC:Coordinators 2026-12-12 SEE-ALSO: the user's decisions live in the main repo's
  * packages/gx-chat-core/src/extras/inbox_pings.rs; the desktop draws the same header
  * (apps/desktop/src/app/native_chat/inbox_pings.rs).
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { CountBadge } from '../../../components/common/CountBadge';
@@ -35,7 +34,7 @@ export function pingsOpen(value: JsonRecord | null): boolean {
   return value === null || !isTrue(value, 'folded');
 }
 
-/** The header: the pings' dot, "Pings", Mark all as read, a ⋯ (Snooze all) while open, the chevron. */
+/** The header: the pings' dot, "Pings", a ⋯ (Snooze all, Mark all as read) while open, the chevron. */
 export function PingsHeader({
   value,
   dispatch,
@@ -82,24 +81,33 @@ export function PingsHeader({
           <CountBadge count={value.count} light={P.light} />
         ) : null}
       </View>
-      {markAllCommand !== null ? <MarkAllReadButton command={markAllCommand} dispatch={dispatch} /> : null}
-      {open && snoozeAll !== null ? (
-        <DockHeaderMore
-          label="More ping actions"
-          title={label}
-          dispatch={dispatch}
-          rows={[
-            {
-              label: str(snoozeAll, 'label') || 'Snooze all',
-              icon: 'moon' as const,
-              snooze: arr(snoozeAll.choices)
-                .map(obj)
-                .filter((choice): choice is JsonRecord => choice !== null),
-            },
-          ]}
-        />
-      ) : null}
-      <FoldChevron open={open} half size={12} color={P.cardMuted} />
+      {/* Mark all as read is rare on pings, so it sits in the ⋯ under Snooze all while the pings
+          show (CDXC:Coordinators 2026-12-12 in the main repo's gx-chat-core extras/inbox_pings.rs). */}
+      <DockHeaderEnd open={open}>
+        {open && (snoozeAll !== null || markAllCommand !== null) ? (
+          <DockHeaderMore
+            label="More ping actions"
+            title={label}
+            dispatch={dispatch}
+            rows={[
+              ...(snoozeAll !== null
+                ? [
+                    {
+                      label: str(snoozeAll, 'label') || 'Snooze all',
+                      icon: 'moon' as const,
+                      snooze: arr(snoozeAll.choices)
+                        .map(obj)
+                        .filter((choice): choice is JsonRecord => choice !== null),
+                    },
+                  ]
+                : []),
+              ...(markAllCommand !== null
+                ? [{ label: str(markAll, 'label') || MARK_ALL_READ_LABEL, icon: 'checks' as const, command: markAllCommand }]
+                : []),
+            ]}
+          />
+        ) : null}
+      </DockHeaderEnd>
     </Pressable>
   );
 }
@@ -108,7 +116,35 @@ export function PingsHeader({
 const MARK_ALL_READ_LABEL = 'Mark all as read';
 
 /**
- * A dock header's Mark all as read (Pings, Suggestions, Finished): a double-check button left of the
+ * A section header's right padding inside the dock's list: the Inbox bar's (`dockHead`, 6) less the
+ * list's (`dockRows`, 4), so the header's chevron box ends where the bar's does.
+ */
+export const DOCK_HEADER_PAD_R = 2;
+
+/**
+ * The end of an Inbox section header (Pings, Suggestions, Finished, In progress, Snoozed, Recent):
+ * its buttons, then the chevron, each in the Inbox bar's 28 by 26 button box, 2 apart, so they line
+ * up with the bar's ⋯ and chevron and the chevron is the bar's size.
+ *
+ * CDXC:Coordinators 2026-12-12 SEE-ALSO: the user's decision is on `DOCK_CHEVRON` in the main repo's
+ * apps/desktop/src/app/native_chat/work_cards.rs ("pls make the chevron and the 3 dots buttons align
+ * here on the right with the ones on the titlebar of the inbox").
+ */
+export function DockHeaderEnd({ open, children }: { open: boolean; children?: ReactNode }) {
+  const P = useTranscriptTheme();
+  const styles = useStyles();
+  return (
+    <View style={styles.end}>
+      {children}
+      <View style={styles.endBox}>
+        <FoldChevron open={open} half size={14} color={P.cardMuted} />
+      </View>
+    </View>
+  );
+}
+
+/**
+ * A dock header's Mark all as read (Suggestions, Finished): a double-check button left of the
  * ⋯ that runs the core's `markAllInboxRead` (which keeps an Undo toast). A long press shows its
  * name in a small bubble above it, as the desktop's tooltip does on hover. The tap never reaches
  * the header, so it does not fold the section.
@@ -168,10 +204,13 @@ export function DockHeaderMore({
   dispatch: (action: never) => void;
 }) {
   const [menu, setMenu] = useState(false);
+  const styles = useStyles();
   if (rows.length === 0) return null;
   return (
     <>
-      <WorkMenuButton label={label} active={menu} onPress={() => setMenu(true)} />
+      <View style={styles.endBox}>
+        <WorkMenuButton label={label} active={menu} onPress={() => setMenu(true)} />
+      </View>
       <Sheet visible={menu} onClose={() => setMenu(false)} title={title}>
         <WorkMenuList
           rows={rows}
@@ -191,12 +230,16 @@ const useStyles = themedStyles((P) => ({
     alignItems: 'center',
     gap: 10,
     paddingVertical: 6,
-    paddingHorizontal: 8,
+    paddingLeft: 8,
+    paddingRight: DOCK_HEADER_PAD_R,
     borderRadius: 8,
   },
   headMain: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
   headLabel: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted },
-  markWrap: { position: 'relative', flexShrink: 0 },
+  // The Inbox bar's button box (WorkCards.tsx `dockHeadButton`) and its gap (`HEAD_GAP`).
+  end: { flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 0 },
+  endBox: { width: 28, height: 26, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  markWrap: { position: 'relative', flexShrink: 0, width: 28, height: 26, alignItems: 'center', justifyContent: 'center' },
   mark: { width: 26, height: 22, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
   hint: {
     position: 'absolute',
