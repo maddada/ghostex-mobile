@@ -23,6 +23,7 @@ import { tailscaleOnPhone } from '../../machines/easyConnectRoute';
 import { isMachineEnabled, useMachinesStore } from '../../machines/store';
 import type { RootStackParamList } from '../../navigation/types';
 import { useAppearance } from '../../theme/useAppearance';
+import { DeviceChecks } from './DeviceChecks';
 import { MemoryGuardRows } from './MemoryGuardRows';
 import { SettingsSearchAnchor } from './search/SettingsSearchAnchor';
 import { openAddComputer } from './openAddComputer';
@@ -92,6 +93,7 @@ export default function ConnectionPage() {
           </SettingsSearchAnchor>
         );
       })}
+      <DeviceChecks entries={entries} />
       <SectionHeader title="Options" />
       <SettingToggle settingKey="autoReconnect" label="Auto-reconnect on disconnect" />
       <Caption>Reconnects when the connection to your computer drops, and reopens interrupted agent terminals.</Caption>
