@@ -35,6 +35,10 @@ export const PAGE_SCRIPT = `(() => {
   Object.defineProperty(window, '__ghostexPageSheetScript', { value: true });
   try { history.scrollRestoration = 'manual'; } catch (_) {}
   const send = (message) => { try { window.ReactNativeWebView.postMessage(JSON.stringify(message)); } catch (_) {} };
+  window.__gxPhoneVideo = (m) => {
+    if (m.type === 'liveVideo' && (m.action === 'browser' || m.action === 'player') &&
+        (!navigator.userActivation || navigator.userActivation.isActive)) send(m);
+  };
   // The page closes itself once its answers are sent (gx-floating=1); the WebView reports no close.
   window.close = () => send({ type: 'close' });
   // The page's Send and Archive hand their answers to the app, which keeps and posts them while the
@@ -200,6 +204,7 @@ const IMAGES_MAX = 200;
 export type PageDictateAction = 'toggle' | 'cancel' | 'restore';
 
 export type PageMessage =
+  | { type: 'liveVideo'; action: 'browser' | 'player'; url: string; id: number }
   /** The reader tapped picture `index` of `images` (image values the chat's viewer reads). */
   | { type: 'images'; images: ChatImage[]; index: number }
   /** The page asked to close (`window.close()`). */
@@ -294,6 +299,18 @@ export function readPageMessage(payload: string): PageMessage | null {
     return null;
   }
   if (message === null) return null;
+  if (message.type === 'liveVideo') {
+    const { action, url, id } = message;
+    if (
+      (action !== 'browser' && action !== 'player') ||
+      typeof url !== 'string' ||
+      typeof id !== 'number' ||
+      !Number.isSafeInteger(id) ||
+      id < 1
+    )
+      return null;
+    return { type: 'liveVideo', action, url, id };
+  }
   if (message.type === 'images') {
     const tapped = message.index;
     if (typeof tapped !== 'number' || !Number.isInteger(tapped) || !Array.isArray(message.images)) return null;
