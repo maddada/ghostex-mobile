@@ -57,6 +57,8 @@ import { ImageViewerModal, type ImageViewerList } from './ImageViewer';
 import { CardMoreMenu, pageMenuRows } from './CardMoreMenu';
 import { useMachineShares, useShareLinksSupported } from '../../../sharing/api';
 import { ShareLinkSheet } from '../../../sharing/ShareLinkSheet';
+import { useHeldLinkMenu } from '../../../webPreview/HeldLinkMenu';
+import { LINK_LONG_PRESS_SCRIPT } from '../../../webPreview/linkLongPress';
 import { queuePageAnswers } from './pageAnswers';
 import { forgetUnsavedDraft, keepUnsavedDraft, sendUnsavedDraft } from './pageDrafts';
 import { PAGE_DICTATION_SCRIPT, usePageDictation } from './pageDictation';
@@ -282,7 +284,7 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
     [dictation.available, artBackdrop.glassScript],
   );
   const afterContentScript = useMemo(
-    () => `${PAGE_SCRIPT}\n${artBackdrop.glassScript}`,
+    () => `${PAGE_SCRIPT}\n${artBackdrop.glassScript}\n${LINK_LONG_PRESS_SCRIPT}`,
     [artBackdrop.glassScript],
   );
   /** Takes the page's answer to {@link PENDING_DRAFT_SCRIPT} while one is awaited. */
@@ -570,8 +572,11 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
     [onOpenLink, page, pageId],
   );
 
+  // Touch and hold a link for Open link in default browser and Copy link (webPreview/linkLongPress.ts).
+  const heldLinkMenu = useHeldLinkMenu();
   const received = useCallback(
     (event: WebViewMessageEvent) => {
+      if (heldLinkMenu.takeMessage(event.nativeEvent.data)) return;
       const message = readPageMessage(event.nativeEvent.data);
       if (message === null) return;
       if (message.type === 'images') setPictures({ images: message.images, index: message.index });
@@ -584,7 +589,7 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
       else if (message.type === 'theme') setPageTheme(message.switchable ? message.theme : null);
       else close();
     },
-    [askDictation, close, handOff, receiveBlurredArt],
+    [askDictation, close, handOff, heldLinkMenu, receiveBlurredArt],
   );
 
   if (page === null) return null;
@@ -792,6 +797,7 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
           onClose={() => setShareOpen(false)}
         />
       ) : null}
+      {heldLinkMenu.menu}
       <AlertOutlet active />
     </Modal>
   );
