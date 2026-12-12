@@ -13,6 +13,7 @@ import { NotificationsCopy } from '../copy';
 
 import { BellGlyph } from './icons';
 import { useFeedPanel } from './useFeedPanel';
+import { GhostexUiScale } from '../theme/palette';
 
 export type BellCount = { count: number; lastKnown: boolean };
 
@@ -62,5 +63,5 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  badgeText: { color: appearance.accentForeground, fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  badgeText: { color: appearance.accentForeground, fontSize: GhostexUiScale.textBellCount, fontWeight: '700', fontVariant: ['tabular-nums'] },
 });

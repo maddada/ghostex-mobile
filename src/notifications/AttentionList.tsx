@@ -80,6 +80,7 @@ import {
   colorOver,
   colorWithOpacity,
   neutralButtonFills,
+  GhostexUiScale,
 } from '../theme/palette';
 import { readableSecondaryText } from '../theme/sidebarAppearance';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
@@ -1046,7 +1047,7 @@ const styles = StyleSheet.create({
   // Pushes the time to the line's end after the title and its computer's icon.
   titleGap: { flex: 1 },
   computerIcon: { marginLeft: -2 },
-  time: { fontSize: 13, fontVariant: ['tabular-nums'] },
+  time: { fontSize: GhostexUiScale.textTime, fontVariant: ['tabular-nums'] },
   body: { fontSize: 13, lineHeight: 18, fontWeight: '500' },
   footerLine: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 16 },
   footer: { flex: 1, minWidth: 0, fontSize: 13, lineHeight: 16, fontWeight: '500' },

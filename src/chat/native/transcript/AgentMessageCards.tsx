@@ -176,7 +176,7 @@ const AgentCard = memo(function AgentCard({
         )}
         {fit.showTime ? (
           <Text
-            style={[styles.small, styles.fixed, { color: theme.muted }]}
+            style={[styles.small, styles.time, styles.fixed, { color: theme.muted }]}
             numberOfLines={1}
             onLayout={fit.onTimeLayout}
           >
@@ -357,7 +357,7 @@ function AgentMessageBubble({
             <AgentLogo card={card} size={BUBBLE.logo} />
             <BubbleName card={card} prefix="Message from " />
             {time.length > 0 ? (
-              <Text style={[styles.small, styles.fixed, { color: theme.muted }]} numberOfLines={1}>
+              <Text style={[styles.small, styles.time, styles.fixed, { color: theme.muted }]} numberOfLines={1}>
                 {time}
               </Text>
             ) : null}
@@ -403,7 +403,7 @@ function AgentMessageBubble({
       </View>
       <View style={styles.sender}>
         {time.length > 0 ? (
-          <Text style={[styles.small, { color: theme.muted }]} numberOfLines={1}>
+          <Text style={[styles.small, styles.time, { color: theme.muted }]} numberOfLines={1}>
             {time}
           </Text>
         ) : null}
@@ -577,6 +577,7 @@ const styles = chatTextSheet({
   // The name keeps at least a few letters (`SINGLE_LINE_CARD.nameMin`) and ends in "…".
   pillName: { flexDirection: 'row', flexShrink: 1, minWidth: SINGLE_LINE_CARD.nameMin },
   small: { fontSize: 13, lineHeight: 16 },
+  time: { fontSize: GhostexUiScale.textTime },
   opened: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 10, gap: 6 },
   recipients: { gap: 4, paddingBottom: 4 },
   recipient: {

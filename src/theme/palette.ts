@@ -261,13 +261,18 @@ export const GhostexUiScale = {
    */
   textMin: 13,
   /**
-   * The user's exception to `textMin`: the account number over an agent's logo in the chat's model
-   * pill, 2pt under the floor, like the desktop's `UI_TEXT_MARK`.
+   * The user's exceptions to `textMin`, each back at its size from before the floor, like the
+   * desktop (`native_modal_kit/scale.rs` `UI_TEXT_MARK`, `UI_TEXT_BELL_COUNT`, `UI_TEXT_TIME`): the
+   * account number over an agent's logo in the chat's model pill (`textMark`), the number on the
+   * Inbox bell's badge (`textBellCount`) and the times in the chat and the Inbox (`textTime`; a
+   * Compact footer's time is half a point smaller).
    *
    * CDXC:DesignSystem 2026-12-12 DECISION:
-   * User, of the "70" over the model pill's logo, the usage meters and the model menu's letters: "they should be smaller by 2px pls these are too big actually".
+   * User, of the "70" over the model pill's logo, the usage meters and the model menu's letters: "they should be smaller by 2px pls these are too big actually". Then, with screenshots of a message's "08:02" and the Inbox's times: "the font for num of notificataions bubble is too big pls reduce size like it used to be. same for the sizes of times in these spots". Only these go under the floor.
    */
   textMark: 11,
+  textBellCount: 11,
+  textTime: 12,
 } as const;
 
 /** Radii from the UI scale: rows, inputs and controls small; cards and sections panel-sized; pills fully rounded. */

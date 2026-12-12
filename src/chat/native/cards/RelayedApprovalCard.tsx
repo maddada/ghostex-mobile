@@ -15,7 +15,7 @@ import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-na
 
 import type { ChatDocument } from '../../rust/document';
 import type { RustChat } from '../../rust/useRustChat';
-import { SidebarPalette } from '../../../theme/palette';
+import { GhostexUiScale, SidebarPalette } from '../../../theme/palette';
 import { Glyph, type GlyphName } from './icons';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
 import { relayedCards } from './relayedApprovals';
@@ -467,7 +467,7 @@ const useStyles = themedStyles((P) => ({
     gap: TITLE_ROW_GAP,
   },
   settledTitle: { flex: 1, minWidth: 0, color: P.foreground },
-  settledTime: { flexShrink: 0, fontSize: 13, lineHeight: 16, color: P.muted },
+  settledTime: { flexShrink: 0, fontSize: GhostexUiScale.textTime, lineHeight: 16, color: P.muted },
   settledBody: {
     borderTopWidth: 1,
     borderTopColor: P.ink(0.06),
