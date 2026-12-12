@@ -1343,7 +1343,7 @@ const styles = chatTextSheet({
     borderBottomWidth: 1,
   },
   codeTitle: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 1, minWidth: 0 },
-  codeHeaderText: { fontFamily: MONO_FONT, fontSize: 11 },
+  codeHeaderText: { fontFamily: MONO_FONT, fontSize: 13 },
   codeActions: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   codeAction: { width: 26, height: 26, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
   codeBody: { paddingHorizontal: 14, paddingVertical: 12 },
@@ -1373,5 +1373,5 @@ const styles = chatTextSheet({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  tableActionText: { fontSize: 11, fontWeight: '600' },
+  tableActionText: { fontSize: 13, fontWeight: '600' },
 });

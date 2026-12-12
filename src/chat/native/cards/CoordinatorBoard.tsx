@@ -1712,7 +1712,7 @@ const useStyles = themedStyles((P) => ({
     height: 6,
     borderRadius: 3,
   },
-  lead: { flexShrink: 1, minWidth: 40, marginRight: 'auto', fontSize: 12.5, color: P.cardMuted },
+  lead: { flexShrink: 1, minWidth: 40, marginRight: 'auto', fontSize: 13, color: P.cardMuted },
   tagText: {
     flexShrink: 1,
     color: P.cardMuted,

@@ -845,7 +845,7 @@ const useStyles = themedStyles((P) => ({
     backgroundColor: P.input,
   },
   cardTitle: { color: P.foreground, fontSize: 14, fontWeight: '600' },
-  cardDescription: { color: P.muted, fontSize: 12.5, lineHeight: 17 },
+  cardDescription: { color: P.muted, fontSize: 13, lineHeight: 17 },
   cardCheck: { position: 'absolute', top: 10, right: 10 },
   hint: { color: P.muted, fontSize: 13, lineHeight: 18, minHeight: 36, textAlignVertical: 'center' },
   agentRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 36 },
@@ -872,8 +872,8 @@ const useStyles = themedStyles((P) => ({
     borderColor: P.foreground,
   },
   historyRange: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 4 },
-  historyRangeText: { color: P.muted, fontSize: 10, fontVariant: ['tabular-nums'] },
-  historyHint: { color: P.muted, fontSize: 12.5, lineHeight: 17, paddingHorizontal: 12, paddingTop: 4, paddingBottom: 8 },
+  historyRangeText: { color: P.muted, fontSize: 13, fontVariant: ['tabular-nums'] },
+  historyHint: { color: P.muted, fontSize: 13, lineHeight: 17, paddingHorizontal: 12, paddingTop: 4, paddingBottom: 8 },
   select: {
     flex: 1,
     minWidth: 0,
@@ -895,7 +895,7 @@ const useStyles = themedStyles((P) => ({
   result: { gap: 6, borderRadius: 12, borderWidth: 1, borderColor: P.border, padding: 12 },
   resultTitle: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   resultTitleText: { color: P.foreground, fontSize: 14, fontWeight: '600' },
-  path: { color: P.muted, fontSize: 12.5, lineHeight: 17 },
+  path: { color: P.muted, fontSize: 13, lineHeight: 17 },
   footer: {
     flexDirection: 'row',
     justifyContent: 'flex-end',

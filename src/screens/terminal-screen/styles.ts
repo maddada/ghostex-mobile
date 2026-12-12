@@ -90,7 +90,7 @@ export const styles = StyleSheet.create({
   },
   queuedPillLabel: {
     color: '#1A1A1A',
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '600',
   },
 });

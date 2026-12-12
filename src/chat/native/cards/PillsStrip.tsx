@@ -702,7 +702,7 @@ const useStyles = themedStyles((P) => ({
     backgroundColor: P.composerBorder,
   },
   // The queue chip's sentence under its list (`QueueList.tsx` `waitReason`).
-  nativeSwitchReason: { color: P.muted, fontSize: 11.5, paddingHorizontal: 14, paddingTop: 6 },
+  nativeSwitchReason: { color: P.muted, fontSize: 13, paddingHorizontal: 14, paddingTop: 6 },
   armed: {
     flexDirection: 'row',
     alignItems: 'center',

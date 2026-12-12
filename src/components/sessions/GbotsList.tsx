@@ -241,7 +241,7 @@ const listInkStyles = inkStyleSheets((ink) =>
     name: { flexShrink: 1, color: ink.text, fontSize: 16, lineHeight: 21 },
     preview: { color: ink.muted, fontSize: 14, lineHeight: 19 },
     meta: { alignItems: 'flex-end', gap: 5, flexShrink: 0 },
-    time: { color: ink.muted, fontSize: 12, lineHeight: 16 },
+    time: { color: ink.muted, fontSize: 13, lineHeight: 16 },
     marks: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 18 },
     dot: { width: 8, height: 8, borderRadius: 4 },
     unread: {
@@ -253,9 +253,9 @@ const listInkStyles = inkStyleSheets((ink) =>
       alignItems: 'center',
       justifyContent: 'center',
     },
-    unreadText: { color: '#ffffff', fontSize: 11, fontWeight: '600', lineHeight: 14 },
+    unreadText: { color: '#ffffff', fontSize: 13, fontWeight: '600', lineHeight: 16 },
     othersPill: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 4, borderRadius: 5 },
-    othersText: { color: ink.muted, fontSize: 12, lineHeight: 16 },
+    othersText: { color: ink.muted, fontSize: 13, lineHeight: 16 },
     /* A bot's other chats sit under its name, past its face. */
     others: { paddingLeft: 44 },
     label: {

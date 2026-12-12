@@ -108,9 +108,9 @@ export function ApiErrorNote({ error, time }: { error: unknown; time: unknown })
 }
 
 const styles = StyleSheet.create({
-  detail: { fontSize: 12, lineHeight: 17 },
+  detail: { fontSize: 13, lineHeight: 17 },
   status: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
-  statusLabel: { fontSize: 12 },
+  statusLabel: { fontSize: 13 },
   note: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 2 },
-  noteText: { fontSize: 12, lineHeight: 16, flexShrink: 1 },
+  noteText: { fontSize: 13, lineHeight: 16, flexShrink: 1 },
 });

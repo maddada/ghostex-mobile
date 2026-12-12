@@ -188,7 +188,7 @@ function createStyles(appearance: Appearance) {
     rowWords: { fontSize: 15, fontWeight: '700', color: appearance.foreground },
     rowStatus: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
     rowStatusText: { flexShrink: 1, fontSize: 13, color: appearance.muted, textAlign: 'right' },
-    why: { fontSize: 12.5, lineHeight: 17, color: appearance.muted },
-    hint: { fontSize: 12, lineHeight: 16, color: appearance.muted },
+    why: { fontSize: 13, lineHeight: 17, color: appearance.muted },
+    hint: { fontSize: 13, lineHeight: 16, color: appearance.muted },
   });
 }

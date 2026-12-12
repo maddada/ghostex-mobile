@@ -211,7 +211,7 @@ const useStyles = themedStyles((P) => ({
     backgroundColor: P.ink(P.light ? 0.06 : 0.07),
   },
   dot: { width: 7, height: 7, borderRadius: 4 },
-  statusText: { fontSize: 12.5, color: P.muted },
+  statusText: { fontSize: 13, color: P.muted },
   statusNeeds: { fontWeight: '600', color: P.foreground },
   steps: {
     width: '100%',
@@ -228,7 +228,7 @@ const useStyles = themedStyles((P) => ({
   clip: { position: 'absolute', top: -6, alignSelf: 'center', width: 36, height: 10, borderRadius: 4 },
   stepsHead: { flexDirection: 'row', alignItems: 'baseline', gap: 8, paddingHorizontal: 8 },
   stepsTitle: { flex: 1, fontSize: 13, fontWeight: '600', color: P.foreground },
-  stepsCount: { fontSize: 12, color: P.muted },
+  stepsCount: { fontSize: 13, color: P.muted },
   bar: {
     height: 3,
     borderRadius: 2,
@@ -267,7 +267,7 @@ const useStyles = themedStyles((P) => ({
   askPressed: { backgroundColor: P.ink(P.light ? 0.16 : 0.18) },
   askWords: { flex: 1, minWidth: 0 },
   askTitle: { fontSize: 14, fontWeight: '600', color: P.foreground },
-  askDetail: { marginTop: 1, fontSize: 12, color: P.muted },
+  askDetail: { marginTop: 1, fontSize: 13, color: P.muted },
   chips: { maxWidth: 440, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 6 },
   chip: {
     flexDirection: 'row',
@@ -279,7 +279,7 @@ const useStyles = themedStyles((P) => ({
     borderWidth: 1,
     borderColor: P.composerBorder,
   },
-  chipText: { fontSize: 12.5, fontWeight: '500', color: P.foreground },
+  chipText: { fontSize: 13, fontWeight: '500', color: P.foreground },
   prompts: { width: '100%', maxWidth: 440, gap: 8 },
   prompt: {
     flexDirection: 'row',

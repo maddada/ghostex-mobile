@@ -60,7 +60,7 @@ export default function GbotDepartmentView(props: GbotDepartmentViewProps): Reac
           gap: 6,
         },
         heading: { color: appearance.foreground, fontSize: 14, fontWeight: '600' },
-        small: { color: appearance.muted, fontSize: 12.5, lineHeight: 17 },
+        small: { color: appearance.muted, fontSize: 13, lineHeight: 17 },
         switchRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 },
         switchLabel: { flex: 1, color: appearance.foreground, fontSize: 14 },
         buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },

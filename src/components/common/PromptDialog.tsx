@@ -134,7 +134,7 @@ export const createPromptDialogStyles = (appearance: Appearance) => StyleSheet.c
   },
   body: {
     color: appearance.muted,
-    fontSize: 12,
+    fontSize: 13,
     marginTop: 8,
   },
   input: {
@@ -171,7 +171,7 @@ export const createPromptDialogStyles = (appearance: Appearance) => StyleSheet.c
   },
   error: {
     color: appearance.danger,
-    fontSize: 12,
+    fontSize: 13,
     marginTop: 8,
   },
   buttonRow: {

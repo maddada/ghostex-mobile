@@ -54,7 +54,7 @@ export function RunLocationRow({ row, dispatch }: { row: Row; dispatch: (action:
 
 const useStyles = themedStyles((P) => ({
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 6 },
-  label: { color: P.muted, fontSize: 12 },
+  label: { color: P.muted, fontSize: 13 },
   chips: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   chip: {
     flexDirection: 'row',
@@ -70,5 +70,5 @@ const useStyles = themedStyles((P) => ({
   chipOn: { backgroundColor: P.border, borderColor: P.border },
   pressed: { backgroundColor: P.border },
   busy: { opacity: 0.6 },
-  chipText: { fontSize: 12.5, flexShrink: 1 },
+  chipText: { fontSize: 13, flexShrink: 1 },
 }));

@@ -254,7 +254,7 @@ const createRowStyles = (appearance: Appearance) => StyleSheet.create({
     fontSize: 13,
   },
   textCompact: {
-    fontSize: 12.5,
+    fontSize: 13,
   },
 });
 
@@ -330,7 +330,7 @@ const createSetupText = (appearance: Appearance) => StyleSheet.create({
   },
   small: {
     color: appearance.muted,
-    fontSize: 12.5,
+    fontSize: 13,
     lineHeight: 18,
   },
   dim: {
@@ -354,7 +354,7 @@ export function StepNumber({ number, size = 22 }: { number: number; size?: numbe
   const stepStyles = useMemo(() => createStepStyles(appearance), [appearance]);
   return (
     <View style={[stepStyles.circle, { width: size, height: size, borderRadius: size / 2 }]}>
-      <Text style={[stepStyles.number, { fontSize: size <= 18 ? 10.5 : 11.5 }]}>{number}</Text>
+      <Text style={[stepStyles.number, { fontSize: 13 }]}>{number}</Text>
     </View>
   );
 }

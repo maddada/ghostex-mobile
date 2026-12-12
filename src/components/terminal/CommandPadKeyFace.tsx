@@ -50,8 +50,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   unavailable: {
-    fontSize: 10,
-    lineHeight: 12,
+    fontSize: 13,
+    lineHeight: 16,
     fontWeight: '600',
     textAlign: 'center',
     paddingHorizontal: 2,

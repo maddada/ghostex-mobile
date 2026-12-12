@@ -152,5 +152,5 @@ export function useComputerUpdateAction(machineId: string | null | undefined): {
 const UPDATING_PHASES = ['checking', 'downloading', 'installing', 'restarting'];
 
 const styles = StyleSheet.create({
-  status: { fontSize: 12, lineHeight: 17, marginTop: 8 },
+  status: { fontSize: 13, lineHeight: 17, marginTop: 8 },
 });

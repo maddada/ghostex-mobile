@@ -108,7 +108,7 @@ const styles = chatTextSheet({
     height: SINGLE_LINE_HEADER_HEIGHT,
   },
   question: { flex: 1, minWidth: 0 },
-  time: { flexShrink: 0, fontSize: 12, lineHeight: 16 },
+  time: { flexShrink: 0, fontSize: 13, lineHeight: 16 },
   body: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 10 },
   note: { fontSize: 13 },
 });

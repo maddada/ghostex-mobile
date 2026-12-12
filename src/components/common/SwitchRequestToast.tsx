@@ -271,7 +271,7 @@ function createStyles(appearance: Appearance, opaque: boolean) {
       color: appearance.foreground,
     },
     subtitle: {
-      fontSize: 12,
+      fontSize: 13,
       lineHeight: 16,
       color: appearance.muted,
     },
@@ -334,7 +334,7 @@ function createStyles(appearance: Appearance, opaque: boolean) {
       borderColor: appearance.border,
     },
     secondaryLabel: {
-      fontSize: 12.5,
+      fontSize: 13,
       fontWeight: '600',
       color: appearance.foreground,
     },
@@ -348,7 +348,7 @@ function createStyles(appearance: Appearance, opaque: boolean) {
       backgroundColor: appearance.primaryFillPressed,
     },
     primaryLabel: {
-      fontSize: 12.5,
+      fontSize: 13,
       fontWeight: '600',
       color: appearance.foreground,
     },

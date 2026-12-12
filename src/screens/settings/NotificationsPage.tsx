@@ -431,7 +431,7 @@ export default function NotificationsPage() {
 
 const local = StyleSheet.create({
   label: { flex: 1, gap: 2, paddingVertical: 4 },
-  detail: { fontSize: 12 },
+  detail: { fontSize: 13 },
   kindText: { gap: 2 },
   kindTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   kindTitleText: { fontWeight: '600' },

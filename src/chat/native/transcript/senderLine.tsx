@@ -15,7 +15,7 @@ import type { ReplySender } from './context';
 import type { TranscriptTheme } from './theme';
 
 /** The line's type size (desktop `SENDER_SIZE`). */
-const SENDER_SIZE = 12;
+const SENDER_SIZE = 13;
 
 /** "Claude · Opus 5.5" with the agent's logo, above a final reply. */
 export function ReplySenderLine({ sender, theme }: { sender: ReplySender; theme: TranscriptTheme }) {

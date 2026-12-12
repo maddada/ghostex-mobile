@@ -607,7 +607,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   headerSubtitle: {
     color: appearance.muted,
-    fontSize: 11,
+    fontSize: 13,
   },
   menuContent: {
     paddingHorizontal: 8,
@@ -664,8 +664,8 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   // Up to two lines, so a longer name ("Search Conversation", "Files & Links") wraps instead of being cut.
   quickLabel: {
     color: appearance.foreground,
-    fontSize: 11,
-    lineHeight: 14,
+    fontSize: 13,
+    lineHeight: 16,
     textAlign: 'center',
   },
   itemActive: {
@@ -688,7 +688,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   itemSuffix: {
     color: appearance.muted,
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 18,
     maxWidth: 120,
   },
@@ -751,7 +751,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   sectionLabel: {
     color: appearance.muted,
-    fontSize: 10,
+    fontSize: 13,
     fontWeight: '600',
     letterSpacing: 0.8,
     textTransform: 'uppercase',
@@ -763,8 +763,8 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   heading: {
     color: appearance.foreground,
     opacity: 0.6,
-    fontSize: 11,
-    lineHeight: 14,
+    fontSize: 13,
+    lineHeight: 16,
     paddingHorizontal: 10,
     paddingTop: 6,
     paddingBottom: 2,

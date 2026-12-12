@@ -485,7 +485,7 @@ const createStyles = (appearance: Appearance) =>
     },
     codeHint: {
       color: appearance.muted,
-      fontSize: 12,
+      fontSize: 13,
     },
     code: {
       color: appearance.foreground,
@@ -509,7 +509,7 @@ const createStyles = (appearance: Appearance) =>
     },
     groupKind: {
       color: appearance.muted,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: '600',
       textTransform: 'uppercase',
       letterSpacing: 0.5,
@@ -554,7 +554,7 @@ const createStyles = (appearance: Appearance) =>
     },
     rowAge: {
       color: appearance.muted,
-      fontSize: 12,
+      fontSize: 13,
       fontVariant: ['tabular-nums'],
     },
   });

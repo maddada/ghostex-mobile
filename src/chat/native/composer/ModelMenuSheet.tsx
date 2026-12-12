@@ -725,7 +725,7 @@ const useStyles = themedStyles((P) => ({
   modeChoices: { paddingVertical: 4 },
   modeChoice: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: 16, paddingVertical: 6 },
   modeChoiceText: { flex: 1, gap: 2 },
-  modeDescription: { color: P.ink(0.64), fontSize: 12.5 },
+  modeDescription: { color: P.ink(0.64), fontSize: 13 },
   modeCaption: { color: P.ink(0.64), fontSize: 13, paddingHorizontal: 16, paddingTop: 4, paddingBottom: 6 },
   modeOff: { opacity: 0.5 },
   tabs: {
@@ -783,7 +783,7 @@ const useStyles = themedStyles((P) => ({
     borderBottomColor: P.ink(0.08),
   },
   searchInput: { flex: 1, minWidth: 0, color: P.menuForeground, fontSize: 15, paddingVertical: 8 },
-  errorTitle: { color: P.ink(0.64), fontSize: 12 },
+  errorTitle: { color: P.ink(0.64), fontSize: 13 },
   errorText: { color: P.menuForeground, fontSize: 13, lineHeight: 18, marginTop: 2 },
   list: { flexGrow: 0, backgroundColor: P.ink(0.02) },
   // Picks wait while the agent cannot take one; the rows say so by dimming.
@@ -818,7 +818,7 @@ const useStyles = themedStyles((P) => ({
     paddingTop: 10,
     gap: 8,
   },
-  hint: { color: P.ink(0.64), fontSize: 12, lineHeight: 16, paddingHorizontal: 4 },
+  hint: { color: P.ink(0.64), fontSize: 13, lineHeight: 16, paddingHorizontal: 4 },
   degraded: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 4 },
   applyRow: { flexDirection: 'row', gap: 8 },
   apply: {

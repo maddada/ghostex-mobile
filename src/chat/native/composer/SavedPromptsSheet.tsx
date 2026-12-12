@@ -252,7 +252,7 @@ const useStyles = themedStyles((P) => ({
   },
   rowBody: { flex: 1, minWidth: 0, gap: 4, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12 },
   content: { color: P.menuForeground, fontSize: 14, lineHeight: 20 },
-  meta: { color: P.muted, fontSize: 12 },
+  meta: { color: P.muted, fontSize: 13 },
   delete: { width: 36, height: 36, margin: 4, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   /** The trash button while it asks "Are you sure?": the words beside its icon. */
   deleteArmed: { width: undefined, flexDirection: 'row', gap: 6, paddingHorizontal: 10 },

@@ -2899,8 +2899,8 @@ const turnStyles = {
   lead: { flexShrink: 0 },
   // The item's title keeps at least a few letters and ends in "…".
   item: { flexShrink: 1, minWidth: SINGLE_LINE_CARD.nameMin },
-  detail: { flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 18 },
-  time: { flexShrink: 0, fontSize: 12, lineHeight: 16 },
+  detail: { flex: 1, minWidth: 0, fontSize: 13, lineHeight: 18 },
+  time: { flexShrink: 0, fontSize: 13, lineHeight: 16 },
 } as const;
 
 /** An item's earlier card, or a settled ask: one quiet line, what that turn did, and when. */

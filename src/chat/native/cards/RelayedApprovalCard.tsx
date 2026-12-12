@@ -379,7 +379,7 @@ export function BoardRelayButtons({ card, dispatch }: { card: JsonRecord; dispat
 const useStyles = themedStyles((P) => ({
   path: {
     color: P.cardMuted,
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 17,
   },
   code: {
@@ -387,21 +387,21 @@ const useStyles = themedStyles((P) => ({
   },
   more: {
     color: P.muted,
-    fontSize: 12.5,
+    fontSize: 13,
   },
   reason: {
     color: '#f5a524',
-    fontSize: 12.5,
+    fontSize: 13,
     lineHeight: 17,
   },
   tip: {
     color: P.muted,
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 16,
   },
   error: {
     color: '#ef9999',
-    fontSize: 12.5,
+    fontSize: 13,
   },
   note: {
     flexDirection: 'row',
@@ -457,7 +457,7 @@ const useStyles = themedStyles((P) => ({
   },
   noteText: {
     color: P.muted,
-    fontSize: 12,
+    fontSize: 13,
   },
   settledHeader: {
     height: SINGLE_LINE_HEADER_HEIGHT,
@@ -467,7 +467,7 @@ const useStyles = themedStyles((P) => ({
     gap: TITLE_ROW_GAP,
   },
   settledTitle: { flex: 1, minWidth: 0, color: P.foreground },
-  settledTime: { flexShrink: 0, fontSize: 12, lineHeight: 16, color: P.muted },
+  settledTime: { flexShrink: 0, fontSize: 13, lineHeight: 16, color: P.muted },
   settledBody: {
     borderTopWidth: 1,
     borderTopColor: P.ink(0.06),
@@ -515,6 +515,6 @@ const useStyles = themedStyles((P) => ({
   },
   segmentText: {
     color: P.foreground,
-    fontSize: 12.5,
+    fontSize: 13,
   },
 }));

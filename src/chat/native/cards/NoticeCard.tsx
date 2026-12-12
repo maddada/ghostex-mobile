@@ -1038,7 +1038,7 @@ const useStyles = themedStyles((P) => ({
   },
   dialogRowNumberText: {
     color: P.cardMuted,
-    fontSize: 11.5,
+    fontSize: 13,
     fontWeight: '700',
   },
   dialogRowText: {
@@ -1065,7 +1065,7 @@ const useStyles = themedStyles((P) => ({
   },
   dialogRowSuffix: {
     color: P.cardMuted,
-    fontSize: 12,
+    fontSize: 13,
   },
   dialogRowDetail: {
     color: P.cardMuted,
@@ -1075,12 +1075,12 @@ const useStyles = themedStyles((P) => ({
   dialogRowMeta: {
     maxWidth: 120,
     color: P.muted,
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 19,
   },
   numberHint: {
     color: P.muted,
-    fontSize: 12.5,
+    fontSize: 13,
   },
   choicesColumn: {
     gap: 6,
@@ -1109,7 +1109,7 @@ const useStyles = themedStyles((P) => ({
   monoText: {
     color: P.cardMuted,
     fontFamily: MONO_FONT,
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 17,
   },
   dialogInput: {

@@ -105,12 +105,12 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   label: {
     color: appearance.foreground,
-    fontSize: 12,
+    fontSize: 13,
     flexShrink: 1,
   },
   status: {
     color: 'rgba(255,255,255,0.6)',
-    fontSize: 11.5,
+    fontSize: 13,
     flexShrink: 1,
   },
 });

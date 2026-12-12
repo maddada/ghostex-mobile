@@ -94,7 +94,7 @@ function createFindStyles(appearance: Appearance) {
     },
     dayHeader: {
       color: appearance.muted,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: '600',
       paddingHorizontal: 10,
       paddingTop: 14,
@@ -170,7 +170,7 @@ function createFindStyles(appearance: Appearance) {
     },
     countText: {
       color: appearance.muted,
-      fontSize: 12,
+      fontSize: 13,
       fontVariant: ['tabular-nums'],
     },
     notice: {
@@ -186,7 +186,7 @@ function createFindStyles(appearance: Appearance) {
     },
     noticeText: {
       color: appearance.muted,
-      fontSize: 12,
+      fontSize: 13,
     },
     noticeTextError: {
       color: findErrorInk(appearance, mixHexColors('#ff6b6b', appearance.background, 10)),
@@ -239,7 +239,7 @@ function createFindStyles(appearance: Appearance) {
     },
     sheetRowDetail: {
       color: appearance.muted,
-      fontSize: 12,
+      fontSize: 13,
     },
     sheetCheck: {
       width: 18,

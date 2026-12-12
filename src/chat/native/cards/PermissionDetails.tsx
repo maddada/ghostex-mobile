@@ -119,7 +119,7 @@ const useStyles = themedStyles((P) => ({
   mono: {
     color: P.foreground,
     fontFamily: MONO_FONT,
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 17,
   },
   path: {
@@ -137,7 +137,7 @@ const useStyles = themedStyles((P) => ({
   },
   more: {
     color: P.muted,
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 17,
   },
   reason: {

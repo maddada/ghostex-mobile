@@ -679,7 +679,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   infoPath: {
     marginTop: 4,
     color: appearance.muted,
-    fontSize: 11,
+    fontSize: 13,
     lineHeight: 16,
     fontFamily: 'Menlo',
     textAlign: 'center',

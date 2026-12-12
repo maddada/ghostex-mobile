@@ -1045,7 +1045,7 @@ const createStyles = (appearance: Appearance) =>
     noticeText: {
       flex: 1,
       color: appearance.danger,
-      fontSize: 12.5,
+      fontSize: 13,
       lineHeight: 17,
     },
     body: {
@@ -1098,7 +1098,7 @@ const createStyles = (appearance: Appearance) =>
     },
     pausedBadge: {
       color: appearance.muted,
-      fontSize: 11.5,
+      fontSize: 13,
       fontWeight: '500',
     },
     unreadBadgeButton: {
@@ -1108,7 +1108,7 @@ const createStyles = (appearance: Appearance) =>
       flexShrink: 0,
     },
     unreadBadge: {
-      fontSize: 11.5,
+      fontSize: 13,
       fontWeight: '600',
     },
     filterBanner: {
@@ -1127,7 +1127,7 @@ const createStyles = (appearance: Appearance) =>
       flex: 1,
       minWidth: 0,
       color: appearance.muted,
-      fontSize: 12.5,
+      fontSize: 13,
       fontWeight: '600',
     },
     filterBannerActions: {
@@ -1137,12 +1137,12 @@ const createStyles = (appearance: Appearance) =>
       flexShrink: 0,
     },
     filterActionText: {
-      fontSize: 12.5,
+      fontSize: 13,
       fontWeight: '600',
     },
     filterClearText: {
       color: appearance.muted,
-      fontSize: 12.5,
+      fontSize: 13,
       fontWeight: '600',
     },
     disabled: {
@@ -1168,12 +1168,12 @@ const createStyles = (appearance: Appearance) =>
     },
     metaText: {
       color: appearance.muted,
-      fontSize: 12,
+      fontSize: 13,
       flexShrink: 1,
     },
     metaDot: {
       color: appearance.muted,
-      fontSize: 12,
+      fontSize: 13,
     },
     runBadge: {
       paddingHorizontal: 7,
@@ -1182,7 +1182,7 @@ const createStyles = (appearance: Appearance) =>
       flexShrink: 0,
     },
     runBadgeText: {
-      fontSize: 11.5,
+      fontSize: 13,
       fontWeight: '600',
     },
     runSummaryText: {
@@ -1210,7 +1210,7 @@ const createStyles = (appearance: Appearance) =>
     },
     sessionChipText: {
       color: appearance.foreground,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: '600',
     },
     pressed: {

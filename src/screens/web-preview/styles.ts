@@ -35,12 +35,12 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   intro: {
     color: appearance.muted,
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 17,
   },
   sectionTitle: {
     color: appearance.muted,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '600',
     textTransform: 'uppercase',
     letterSpacing: 0.5,
@@ -56,7 +56,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   sectionHeaderTitle: {
     color: appearance.muted,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '600',
     textTransform: 'uppercase',
     letterSpacing: 0.5,
@@ -97,7 +97,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   hint: {
     color: appearance.muted,
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 17,
   },
   pillButton: {
@@ -113,7 +113,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   pillButtonLabel: {
     color: appearance.foreground,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '600',
   },
   listSection: {
@@ -145,7 +145,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   portSectionCount: { color: appearance.muted, fontSize: 13 },
   sectionChevron: { color: appearance.muted, fontSize: 16 },
   portPageTitle: { color: appearance.foreground, fontSize: 15, fontWeight: '600' },
-  portAddress: { color: appearance.accent, fontSize: 12, fontFamily: MONOSPACE },
+  portAddress: { color: appearance.accent, fontSize: 13, fontFamily: MONOSPACE },
   portFavicon: { width: 22, height: 22, resizeMode: 'contain' },
   storybookIcon: { color: '#ff4785', fontSize: 21, fontWeight: '800' },
   portRow: {
@@ -183,7 +183,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   portRowDescription: {
     color: appearance.muted,
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 16,
   },
   pendingRow: {
@@ -195,11 +195,11 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   pendingLabel: {
     flex: 1,
     color: appearance.muted,
-    fontSize: 12,
+    fontSize: 13,
   },
   emptyRow: {
     color: appearance.muted,
-    fontSize: 12,
+    fontSize: 13,
     paddingVertical: 10,
   },
   errorBanner: {
@@ -269,7 +269,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
     minWidth: 0,
     paddingVertical: 8,
     color: appearance.foreground,
-    fontSize: 12,
+    fontSize: 13,
     fontFamily: MONOSPACE,
   },
   /** A browser pane's toolbar: one row under the pane's title bar, the address error below it. */

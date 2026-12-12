@@ -171,7 +171,7 @@ const createStyles = (appearance: Appearance) =>
       borderColor: appearance.border,
       backgroundColor: appearance.neutralFill,
     },
-    pillText: { fontSize: 11.5, color: appearance.muted },
+    pillText: { fontSize: 13, color: appearance.muted },
     detail: { fontSize: 13, lineHeight: 18.5, color: appearance.muted },
     /** With the text's own gap, the card stands the card's padding below the words. */
     notice: { marginTop: 8 },

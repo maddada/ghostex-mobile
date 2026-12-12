@@ -162,7 +162,7 @@ const useStyles = themedStyles((P) => ({
     paddingTop: 8,
     paddingBottom: 4,
     color: P.muted,
-    fontSize: 10,
+    fontSize: 13,
     fontWeight: '600',
     letterSpacing: 1.4,
   },
@@ -183,5 +183,5 @@ const useStyles = themedStyles((P) => ({
   label: { color: P.foreground, fontSize: 14, flexShrink: 0, maxWidth: '60%' },
   sessionLabel: { flexShrink: 1, maxWidth: '70%' },
   detail: { flex: 1, color: P.muted, fontSize: 13 },
-  folderWord: { flexShrink: 0, color: P.muted, fontSize: 12 },
+  folderWord: { flexShrink: 0, color: P.muted, fontSize: 13 },
 }));

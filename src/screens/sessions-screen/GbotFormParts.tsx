@@ -227,7 +227,7 @@ const createStyles = (appearance: Appearance) =>
     },
     body: {
       color: appearance.muted,
-      fontSize: 12,
+      fontSize: 13,
       marginTop: 8,
       lineHeight: 17,
     },
@@ -239,19 +239,19 @@ const createStyles = (appearance: Appearance) =>
     },
     fieldLabel: {
       color: appearance.muted,
-      fontSize: 12,
+      fontSize: 13,
       marginBottom: 4,
     },
     hint: {
       color: appearance.muted,
-      fontSize: 12,
+      fontSize: 13,
       lineHeight: 17,
       marginTop: 4,
     },
     /** A hint that says something can't be done from here (the approval level above Ask). */
     warning: {
       color: appearance.foreground,
-      fontSize: 12,
+      fontSize: 13,
       lineHeight: 17,
       marginTop: 4,
     },
