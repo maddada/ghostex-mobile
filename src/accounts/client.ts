@@ -96,6 +96,11 @@ export type SignInJob = {
   readonly output: string;
   /** A Codex device-code sign-in's one-time code. */
   readonly userCode: string;
+  /**
+   * The usual Codex sign-in (after Sign in another way): its last page can't load on the phone, so its address is
+   * pasted (`setupInput`) and the computer hands it to the login. False from a gxserver older than 2026-12-12.
+   */
+  readonly takesAddress: boolean;
   readonly error: string;
   /** The account it reconnects, or the account it added once complete. */
   readonly accountId: string;
@@ -217,6 +222,7 @@ function jobs(value: unknown): SignInJob[] {
     url: str(job, 'url'),
     output: str(job, 'output'),
     userCode: str(job, 'userCode'),
+    takesAddress: isTrue(job, 'takesAddress'),
     error: str(job, 'error'),
     accountId: str(job, 'accountId'),
     acknowledged: isTrue(job, 'acknowledged'),
@@ -228,14 +234,24 @@ async function jobCall(machine: MachineConnectionTarget, params: Record<string, 
   return answer.ok ? { ok: true as const, value: jobs(answer.value) } : answer;
 }
 
-/** Starts a sign-in on the computer: a new account of `provider`, or again for saved account `accountId`. */
-export function startSignIn(machine: MachineConnectionTarget, provider: AccountProvider, accountId: string | null) {
+/**
+ * Starts a sign-in on the computer: a new account of `provider`, or again for saved account `accountId`. `codexBrowser`
+ * runs Codex's usual sign-in instead of the one-time code (Sign in another way; CDXC:AgentProviders 2026-12-12 in
+ * gxserver's agent_sign_in_address.rs). An older gxserver ignores it and shows a code again.
+ */
+export function startSignIn(
+  machine: MachineConnectionTarget,
+  provider: AccountProvider,
+  accountId: string | null,
+  codexBrowser = false,
+) {
   return jobCall(machine, {
     operation: 'setupStart',
     provider,
     shareHistory: true,
     fromAnotherDevice: true,
     ...(accountId !== null ? { accountId } : {}),
+    ...(codexBrowser ? { codexBrowser: true } : {}),
   });
 }
 
