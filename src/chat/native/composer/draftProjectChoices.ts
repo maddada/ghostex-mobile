@@ -186,6 +186,7 @@ export async function commitPendingDraftSend(input: {
   agentEffort?: string | null;
   startingCoordinator?: boolean;
   skillOnlyStart?: boolean;
+  control?: import('./CoordinatorControl').CoordinatorDraft;
 }): Promise<{ host: RustChatHost | null; projectId: string; sessionId: string }> {
   const { from, to, agentId } = input;
   const fromSessionKey = attachSessionKey(from.id, input.fromSessionId);
@@ -199,7 +200,13 @@ export async function commitPendingDraftSend(input: {
       ...(input.agentModel ? { agentModel: input.agentModel } : {}),
       ...(input.agentEffort ? { agentEffort: input.agentEffort } : {}),
       ...(input.startingCoordinator
-        ? { promoteCoordinator: { forDraft: true, skillOnlyStart: input.skillOnlyStart === true } }
+        ? {
+            promoteCoordinator: {
+              forDraft: true,
+              skillOnlyStart: input.skillOnlyStart === true,
+              control: input.control,
+            },
+          }
         : {}),
     }).catch(() => ({ result: null, error: { message: 'unsupported' } }));
 
@@ -236,13 +243,15 @@ export async function commitPendingDraftSend(input: {
     draft: '',
   });
   if (input.startingCoordinator) {
-    await sessionChatRpc(to, 'promoteCoordinator', {
+    const promoted = await sessionChatRpc(to, 'promoteCoordinator', {
       projectId: input.toProjectId,
       sessionId: nextSessionId,
       goal: '',
       forDraft: true,
       skillOnlyStart: input.skillOnlyStart === true,
-    }).catch(() => undefined);
+      control: input.control,
+    });
+    if (promoted.error) throw Error(promoted.error.message);
   }
   const host = retargetRustChatHost(
     { machine: from, projectId: input.fromProjectId, sessionId: input.fromSessionId },

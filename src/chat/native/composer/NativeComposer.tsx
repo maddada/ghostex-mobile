@@ -85,6 +85,7 @@ import {
 } from './draftProjectChoices';
 import { FIRST_LINE, NEW_ORCHESTRATOR_BENEFITS } from '../../../screens/sessions-screen/NewCoordinatorSheet';
 import { attachSessionKey } from '../../../terminal/sessions';
+import { CoordinatorControl, type CoordinatorDraft } from './CoordinatorControl';
 import { sessionChatRpc } from '../../rust/transport';
 import { markDraftTouched } from '../untouchedDrafts';
 import { reportMissingAgentError } from '../../../agents/missingAgent';
@@ -344,6 +345,8 @@ export function NativeComposer({
   const pendingSuggestionPickRef = useRef(false);
   const sendAfterSuggestionPickRef = useRef(false);
   const lastReplaceSequenceRef = useRef(model?.replaceSequence ?? 0);
+  const [control, setControl] = useState<CoordinatorDraft>();
+  const opening = control?.firstRequest.trim() ?? '';
   const [draftCoordinatorMode, setDraftCoordinatorMode] = useState<boolean>(() => takeCarryCoordinatorDraft());
   const [pendingTarget, setPendingTarget] = useState<PendingDraftTarget | null>(null);
   const [pendingTrayAnswer, setPendingTrayAnswer] = useState<{
@@ -356,6 +359,9 @@ export function NativeComposer({
   const pendingTrayGen = useRef(0);
   const rememberedProject = useRef<PendingDraftTarget | null>(null);
   const effectiveMachineId = pendingTarget?.machineId ?? chat.machine?.id ?? '';
+  const controlMachine = draftCoordinatorMode && pendingTarget && pendingTarget.machineId !== chat.machine?.id
+    ? machineTargetFor(pendingTarget.machineId)
+    : chat.machine;
   const effectiveProjectId = pendingTarget?.projectId ?? projectId;
   const isHome = pendingTarget !== null ? pendingTarget.isMainHub : chat.machine !== null && isHomeProject(chat.machine.id, projectId);
   const previousSessionId = useRef(sessionId);
@@ -1120,14 +1126,18 @@ export function NativeComposer({
         const userPrompt = draftAt.current.text;
         const trimmed = userPrompt.trim();
         const startingCoordinator = draftCoordinatorMode && requested === 'send';
-        const skillOnlyStart = startingCoordinator && trimmed.length === 0;
+        const skillOnlyStart = startingCoordinator && trimmed.length === 0 && !opening;
         if (trimmed.length === 0 && !startingCoordinator && (document?.pendingAttachments ?? 0) === 0) {
           return false;
         }
         const to = pendingTarget.machineId === from.id ? from : machineTargetFor(pendingTarget.machineId);
         const agentId = document?.sessionAgentId ?? null;
         if (to === null || agentId === null) return false;
-        const fullPrompt = startingCoordinator ? (skillOnlyStart ? FIRST_LINE : `${FIRST_LINE}\n\n${userPrompt}`) : userPrompt;
+        const fullPrompt = startingCoordinator
+          ? skillOnlyStart
+            ? FIRST_LINE
+            : [FIRST_LINE, opening, userPrompt].filter(Boolean).join('\n\n')
+          : userPrompt;
         const selectedOptions = obj(document?.selectedOptions);
         const agentModel = str(obj(selectedOptions?.model), 'value').trim() || null;
         const agentEffort = str(obj(selectedOptions?.effort), 'value').trim() || null;
@@ -1146,6 +1156,7 @@ export function NativeComposer({
               agentEffort,
               startingCoordinator,
               skillOnlyStart,
+              control,
             });
             setPendingTarget(null);
             setPendingTrayAnswer(null);
@@ -1170,8 +1181,8 @@ export function NativeComposer({
       }
       if (from === null) return false;
       const userPrompt = draftAt.current.text.trim();
-      const skillOnlyStart = userPrompt.length === 0;
-      const fullPrompt = skillOnlyStart ? FIRST_LINE : `${FIRST_LINE}\n\n${userPrompt}`;
+      const skillOnlyStart = userPrompt.length === 0 && !opening;
+      const fullPrompt = skillOnlyStart ? FIRST_LINE : [FIRST_LINE, opening, userPrompt].filter(Boolean).join('\n\n');
       setDraftCoordinatorMode(false);
       void (async () => {
         try {
@@ -1180,6 +1191,7 @@ export function NativeComposer({
             sessionId,
             forDraft: true,
             skillOnlyStart,
+            control,
           });
           if (answer.error !== null) {
             setDraftCoordinatorMode(true);
@@ -1204,6 +1216,8 @@ export function NativeComposer({
       document?.selectedOptions,
       document?.sessionAgentId,
       draftCoordinatorMode,
+      control,
+      opening,
       holdSend,
       input,
       onHostAction,
@@ -1529,7 +1543,22 @@ export function NativeComposer({
                   style={[styles.cardBody, collapsed ? styles.cardCollapsed : null]}
                 >
                   {/* A new coordinator's first message, waiting for Start (`FirstMessageCard.tsx`); desktop draws it above the image tiles too. */}
-                  {!collapsed && document !== null ? <FirstMessageCard document={document} dispatch={dispatch} /> : null}
+                  {!collapsed && document !== null ? (
+                    <FirstMessageCard document={document} dispatch={dispatch} />
+                  ) : null}
+                  {!collapsed &&
+                  controlMachine &&
+                  (document?.coordinatorControl || document?.firstMessageCard || draftCoordinatorMode) ? (
+                    <CoordinatorControl
+                      key={sessionId + controlMachine.id}
+                      machine={controlMachine}
+                      projectId={draftCoordinatorMode ? effectiveProjectId : projectId}
+                      sessionId={draftCoordinatorMode ? '' : sessionId}
+                      initial={draftCoordinatorMode ? control : undefined}
+                      onDraft={setControl}
+                      onAsk={(request) => input?.replace([draftAt.current.text, 'Read ghostex coordinator panel show --json and propose this change for my review with ghostex coordinator panel propose. ' + request].filter(Boolean).join('\n\n'))}
+                    />
+                  ) : null}
                   {!collapsed && document?.worktreeTray && document.firstMessageCard == null && draftCoordinatorMode ? (
                     /* CDXC:Coordinators 2026-12-08 DECISION: User (Coordinator start card options, Q2 "A"): one line, "Coordinator · you talk to it, it hands the work to threads", with an ⓘ that shows the four Recommended points (hover on the desktop, tap here). The hidden first line (FIRST_LINE) is still sent but no longer shown: "the user doesn't need to know about the 1st message we're attaching". SEE-ALSO: apps/desktop/src/app/native_chat/first_message_card.rs `render_draft_coordinator_card`. */
                     <View style={styles.coordinatorDraftLine} accessibilityLabel={`Coordinator ${DRAFT_COORDINATOR_LINE}`}>
