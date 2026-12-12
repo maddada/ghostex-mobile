@@ -132,6 +132,8 @@ const GLYPHS = {
     strokeWidth: 1.8,
   },
   check: { paths: ['M5 12l4 4L19 6'] },
+  /** Mark all as read on the Inbox's section headers (desktop `titlebar/checks.svg`, Tabler checks). */
+  checks: { paths: ['M7 12l5 5l10 -10', 'M2 12l5 5m5 -5l5 -5'] },
   /** The Recommended mark's star (desktop `titlebar/star-filled.svg`). */
   star: {
     paths: ['m12 17.27-5.18 3.04 1.4-5.9-4.58-3.98 6.04-.5L12 4.34l2.32 5.59 6.04.5-4.58 3.98 1.4 5.9z'],

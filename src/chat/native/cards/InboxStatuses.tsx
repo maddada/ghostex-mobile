@@ -22,7 +22,7 @@ import { PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../tra
 import { Glyph } from './icons';
 import { VISUAL as WORKING_VISUAL } from './WorkingStrip';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
-import { DockHeaderMore } from './InboxPings';
+import { MarkAllReadButton } from './InboxPings';
 import { SESSION_REPLY_ROW, useReplyDraft, type ReplyDraftScope } from './replyDrafts';
 import { WorkButton, WorkDescription, openWorkReply } from './workItemParts';
 import { useQuestionReplyOwner } from '../transcript/QuestionReply';
@@ -110,14 +110,9 @@ export function StatusesSection({
         </Text>
         <CountBadge count={count} light={P.light} />
       </View>
-      {open && markAllCommand !== null ? (
-        <DockHeaderMore
-          label="More status actions"
-          title={str(value, 'label') || 'Statuses'}
-          dispatch={dispatch}
-          rows={[{ label: str(markAll, 'label') || 'Mark all read', icon: 'check', command: markAllCommand }]}
-        />
-      ) : null}
+      {/* Mark all as read is the header's own button, folded or not; no ⋯ is left here
+          (CDXC:Coordinators 2026-12-12 in the main repo's gx-chat-core extras/inbox_pings.rs). */}
+      {markAllCommand !== null ? <MarkAllReadButton command={markAllCommand} dispatch={dispatch} /> : null}
       <FoldChevron open={open} half size={12} color={P.cardMuted} />
     </Pressable>
   );
