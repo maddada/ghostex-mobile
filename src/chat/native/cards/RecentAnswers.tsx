@@ -6,6 +6,7 @@
  * (packages/gx-chat-core/src/extras/recent_answers.rs, with the user's decision). JavaScript only,
  * so it ships in an over-the-air update.
  */
+import { workActions } from './workActions';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import type { RustChat } from '../../rust/useRustChat';
@@ -96,8 +97,8 @@ export function RecentRow({ row, chat, onPress }: { row: JsonRecord; chat: RustC
       <Pressable
         accessibilityRole="button"
         disabled={!pressable && !held}
-        onPress={pressable ? onPress : undefined}
-        onLongPress={held ? () => setMenu(true) : undefined}
+        onPress={pressable ? onPress : held ? () => setMenu(true) : undefined}
+        {...workActions(held ? () => setMenu(true) : undefined)}
         style={({ pressed }) => [styles.row, pressed && (pressable || held) && { backgroundColor: P.ink(0.04) }]}
       >
         <Glyph name={glyph.name} size={13} color={glyph.color} />
@@ -355,7 +356,7 @@ const useStyles = themedStyles((P) => ({
   allTitle: { flex: 1, minWidth: 0, fontSize: PROSE_SIZE - 0.5, color: P.muted },
   rowOutcome: {
     flexShrink: 0,
-    maxWidth: 130,
+    maxWidth: '40%',
     fontSize: PROSE_SIZE - 1,
     color: P.muted,
   },

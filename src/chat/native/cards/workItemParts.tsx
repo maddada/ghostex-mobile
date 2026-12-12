@@ -1296,32 +1296,6 @@ export function WorkMenuList({
   );
 }
 
-/** The ⋯ that opens an item's menu: always shown, since a phone has no hover. */
-export function WorkMenuButton({
-  onPress,
-  active,
-  label = 'More actions',
-}: {
-  onPress: () => void;
-  active?: boolean;
-  label?: string;
-}) {
-  const styles = useStyles();
-  const P = useTranscriptTheme();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ expanded: active === true }}
-      hitSlop={{ top: 11, bottom: 11, left: 8, right: 8 }}
-      onPress={onPress}
-      style={({ pressed }) => [styles.dots, (pressed || active === true) && { backgroundColor: P.neutralFillPressed }]}
-    >
-      <Glyph name="dots" size={14} color={P.cardMuted} />
-    </Pressable>
-  );
-}
-
 const useStyles = themedStyles((P) => ({
   column: { width: '100%', minWidth: 0, gap: 6 },
   columnFit: { maxWidth: '100%', minWidth: 0, gap: 6 },
@@ -1409,6 +1383,5 @@ const useStyles = themedStyles((P) => ({
   menuWords: { paddingVertical: 8, gap: 2 },
   menuHint: { color: P.cardMuted, fontSize: PROSE_SIZE - 1, lineHeight: PROSE_SIZE + 4 },
   flex: { flex: 1 },
-  dots: { width: 26, height: 22, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
   draftDot: { position: 'absolute', top: -2, right: -2, width: 6, height: 6, borderRadius: 3 },
 }));

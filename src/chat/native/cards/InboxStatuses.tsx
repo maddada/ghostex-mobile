@@ -22,6 +22,7 @@ import { PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../tra
 import { Glyph } from './icons';
 import { VISUAL as WORKING_VISUAL } from './WorkingStrip';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
+import { workActions } from './workActions';
 import { DOCK_HEADER_PAD_R, DockHeaderEnd, MarkAllReadButton } from './InboxPings';
 import { SESSION_REPLY_ROW, useReplyDraft, type ReplyDraftScope } from './replyDrafts';
 import { Sheet } from '../composer/Sheet';
@@ -88,29 +89,31 @@ export function StatusesSection({
     .map(obj)
     .filter((row): row is JsonRecord => row !== null)
     .slice(0, shown);
+  const toggleSection = () => {
+    if (onToggle !== undefined) return onToggle();
+    if (toggle === null) return;
+    animateNextFold();
+    dispatch(toggle as never);
+  };
   const header = (
     <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${str(value, 'label') || 'Statuses'}, ${str(value, 'countLabel')}`}
-      accessibilityState={{ expanded: open }}
+      accessible={false}
       style={({ pressed }) => [styles.head, pressed && { backgroundColor: P.ink(0.04) }]}
-      onPress={() => {
-        if (onToggle !== undefined) {
-          onToggle();
-          return;
-        }
-        if (toggle === null) return;
-        animateNextFold();
-        dispatch(toggle as never);
-      }}
+      onPress={toggleSection}
     >
       <Glyph name={str(value, 'id') === 'suggestions' ? 'bulb' : 'file'} size={13} color={P.cardMuted} />
-      <View style={styles.headMain}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${str(value, 'label') || 'Statuses'}, ${str(value, 'countLabel')}`}
+        accessibilityState={{ expanded: open }}
+        onPress={toggleSection}
+        style={styles.headMain}
+      >
         <Text style={styles.headLabel} numberOfLines={1}>
           {str(value, 'label') || 'Statuses'}
         </Text>
         <CountBadge count={count} light={P.light} />
-      </View>
+      </Pressable>
       {/* Mark all as read is the header's own button, folded or not; no ⋯ is left here
           (CDXC:Coordinators 2026-12-12 in the main repo's gx-chat-core extras/inbox_pings.rs). */}
       <DockHeaderEnd open={open}>
@@ -363,10 +366,9 @@ export function StatusActionButton({
     <>
       <Pressable
         accessibilityRole="link"
-        accessibilityHint={held ? 'Long-press for more ways to open it' : undefined}
+        {...workActions(held ? () => setMenu(true) : undefined)}
         hitSlop={8}
         onPress={() => dispatch(command as never)}
-        onLongPress={held ? () => setMenu(true) : undefined}
         style={({ pressed }) => [styles.actionBtn, pressed && { backgroundColor: P.ink(0.06) }]}
       >
         <Text style={styles.actionText}>{label}</Text>
@@ -397,7 +399,7 @@ const useStyles = themedStyles((P) => ({
     borderRadius: 8,
   },
   headMain: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  headLabel: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted },
+  headLabel: { flexShrink: 1, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted },
   rowLine: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   row: {
     flex: 1,
