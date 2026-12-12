@@ -12,7 +12,6 @@
 
 import {
   Children,
-  Fragment,
   forwardRef,
   isValidElement,
   useEffect,
@@ -86,12 +85,12 @@ import {
   WorkAnswerLine,
   WorkButton,
   WorkDescription,
-  WorkMenuButton,
   WorkMenuList,
   isClearLabel,
   rowMarkdown,
   workMenuRows,
 } from './workItemParts';
+import { HoldHint, workActions } from './workActions';
 import { STACK_GAP } from './NativeChatCards';
 import { RecentAllRow, RecentRow, RecentSheet, pressRecentRow, type RecentView } from './RecentAnswers';
 import { loadReplyDrafts, pruneReplyDrafts, registerReplyDraftScope, type ReplyDraftScope } from './replyDrafts';
@@ -567,7 +566,7 @@ export function WorkDock({
   const recentShownValue = obj(document?.workDock)?.recentShown;
   const recentShown = typeof recentShownValue === 'number' ? recentShownValue : recent.length;
   const clearInbox = obj(dock?.clearInbox);
-  // Catch up's row at the top of the open Inbox and its item in the ⋯ sheet (Q776 C, `DockHeader`).
+  // Catch up stays in the Inbox bar (Q1146 A).
   const catchUpButton = dockCatchUpButton(document);
   const [headMenu, setHeadMenu] = useState(false);
   const board = obj(boardValue);
@@ -762,7 +761,6 @@ export function WorkDock({
               catchUp={catchUpButton}
               onCatchUp={(command) => dispatch(command as never)}
               onMore={clearInbox !== null ? () => setHeadMenu(true) : undefined}
-              moreOpen={headMenu}
               onOpenWork={
                 onOpenWork ?? (() => dispatch({ type: 'showCoordinatorBoardGroup', group: 'needs' } as never))
               }
@@ -853,7 +851,7 @@ export function WorkDock({
                       );
                     })}
                   </QuestionFlashProvider>
-                  {/* Clear Inbox is in the header's ⋯ and its Undo is the chat's toast (Q4932, Q4931). */}
+                  {/* Clear Inbox is in the header menu and its Undo is the chat's toast (Q4932, Q4931). */}
                   {showPings && hidden > 0 ? (
                     <View style={styles.dockFoot}>
                       <Pressable
@@ -869,17 +867,19 @@ export function WorkDock({
                       </Pressable>
                     </View>
                   ) : null}
-                  {statuses !== null && statusSections.length > 0
-                    ? statusSections.map((section) => (
-                        // Each kind folds through the core (its `toggle` names the section).
-                        <Fragment key={`statuses:${str(section, 'id')}`}>
-                          <DockStick>
-                            <StatusesSection value={section} dispatch={dispatch} onShow={setSheetKey} part="header" />
-                          </DockStick>
-                          <StatusesSection value={section} dispatch={dispatch} onShow={setSheetKey} part="body" />
-                        </Fragment>
-                      ))
-                    : null}
+                  {/* StickyDockScroll indexes direct children. A fragment would hide the section headers. */}
+                  {statusSections.flatMap((section) => [
+                    <DockStick key={`status-head:${str(section, 'id')}`}>
+                      <StatusesSection value={section} dispatch={dispatch} onShow={setSheetKey} part="header" />
+                    </DockStick>,
+                    <StatusesSection
+                      key={`status-body:${str(section, 'id')}`}
+                      value={section}
+                      dispatch={dispatch}
+                      onShow={setSheetKey}
+                      part="body"
+                    />,
+                  ])}
                   {statuses !== null && statusSections.length === 0 ? (
                     // No swipe on a status: its Seen is the check at its end (InboxStatuses.tsx, Q706).
                     // A to-do style status opens in the dock's sheet, as a to-do does.
@@ -1017,6 +1017,9 @@ export function WorkDock({
                       ) : null}
                     </>
                   ) : null}
+                  {clearInbox !== null || pings !== null || recent.length > 0 ? (
+                    <HoldHint>Hold Inbox, Pings or a title for actions</HoldHint>
+                  ) : null}
                 </StickyDockScroll>
               </InboxHoldArea>
             )}
@@ -1065,7 +1068,7 @@ export function WorkDock({
             ))}
           </View>
         </Sheet>
-        {/* The Inbox header's ⋯ (desktop `work_dock_header_menu`): Clear Inbox with the line saying
+        {/* The Inbox header menu (desktop `work_dock_header_menu`): Clear Inbox with the line saying
             what it marks and that nothing is deleted (gx-chat-core `clear_inbox_hint`). Catch up is
             the bar's own ▶ (Q1146 A), so it is not repeated here. */}
         {clearInbox !== null ? (
@@ -1325,7 +1328,6 @@ function DockHeader({
   onOpenWork,
   onToggle,
   onMore,
-  moreOpen = false,
   catchUp = null,
   onCatchUp,
 }: {
@@ -1343,9 +1345,8 @@ function DockHeader({
   onOpenGroup: (group: string) => void;
   onOpenWork: () => void;
   onToggle: () => void;
-  /** Opens the header's ⋯ (Clear Inbox); no ⋯ while it would be empty. */
+  /** Hold the Inbox bar for Clear Inbox when available. */
   onMore?: (() => void) | undefined;
-  moreOpen?: boolean;
   /** The Catch up ▶ (`workDock.catchUpButton`), there whether the Inbox is open or folded. */
   catchUp?: JsonRecord | null;
   onCatchUp?: (command: JsonRecord) => void;
@@ -1377,7 +1378,6 @@ function DockHeader({
     12 -
     6 -
     (board !== null ? 28 + HEAD_GAP : 0) -
-    (onMore !== undefined ? 28 + HEAD_GAP : 0) -
     (collapsible ? 28 + HEAD_GAP : 0) -
     catchUpButtonWidth(catchUp) -
     HEAD_GAP -
@@ -1402,13 +1402,8 @@ function DockHeader({
   const jump = !collapsible && awayFromBottom && jumpToBottom !== null ? () => jumpToBottom() : undefined;
   return (
     <Pressable
-      {...(collapsible
-        ? {
-            accessibilityRole: 'button' as const,
-            accessibilityLabel: open ? 'Collapse Inbox' : 'Expand Inbox',
-            accessibilityState: { expanded: open },
-          }
-        : { accessibilityRole: 'summary' as const })}
+      accessible={false}
+      onLongPress={onMore}
       onPress={collapsible ? onToggle : jump}
       style={({ pressed }) => [
         styles.dockHead,
@@ -1420,10 +1415,21 @@ function DockHeader({
         {status !== null ? <WorkingLine card={status} /> : working ? null : <IdleLine />}
       </View>
       <View style={styles.dockCountsBeside}>
-        <View style={styles.inboxTitleSlot}>
+        <Pressable
+          {...(collapsible
+            ? {
+                accessibilityRole: 'button' as const,
+                accessibilityLabel: open ? 'Collapse Inbox' : 'Expand Inbox',
+                accessibilityState: { expanded: open },
+              }
+            : { accessibilityRole: 'summary' as const })}
+          {...workActions(onMore)}
+          onPress={collapsible ? onToggle : (jump ?? onMore)}
+          style={styles.inboxTitleSlot}
+        >
           <Glyph name="inbox" size={14} color={P.foreground} />
           {showInboxLabel ? <Text style={styles.inboxTitleText}>{INBOX_NAME}</Text> : null}
-        </View>
+        </Pressable>
         {counts.map(({ group, count }) => {
           const groupTitle =
             group.id === 'needs' ? ASKS_GROUP_NAME : group.id === 'blocked' ? 'Blocked' : 'In progress';
@@ -1488,11 +1494,6 @@ function DockHeader({
           <Glyph name="layout-board-split" size={14} color={P.cardMuted} />
         </Pressable>
       ) : null}
-      {onMore !== undefined ? (
-        <View style={styles.dockHeadButton}>
-          <WorkMenuButton label="More Inbox actions" active={moreOpen} onPress={onMore} />
-        </View>
-      ) : null}
       {collapsible ? (
         <View style={styles.dockHeadButton}>
           {/* Down while open, up while shut, turning with the dock's fold. */}
@@ -1516,8 +1517,8 @@ function dockRowOpensDirectly(row: JsonRecord): boolean {
 }
 
 /**
- * One dock row (desktop `dock_row`): its mark, its question (two lines at most), its age and the ⋯
- * that opens its menu, then its answers and Reply on one line; a tap shows it in its sheet
+ * One dock row (desktop `dock_row`): its mark, its question (two lines at most), its age and a long press
+ * for actions, then its answers and Reply on one line; a tap shows it in its sheet
  * (`onShow`). In the sheet (`onClose`, desktop `dock_ask_modal`): the title whole, the work it
  * belongs to, its whole description, where it stands, its links, then its answers with Reply after
  * a divider; an answer, Open, Reply or a menu pick closes the sheet as it goes. A page's row never
@@ -1735,14 +1736,15 @@ function DockRow({
         <View style={styles.threadLogos}>{logos}</View>
       </View>
     ) : null;
+  const showMenu = !settled && menuRows.length > 0 ? () => setMenu(true) : undefined;
+  const tapRow = settled ? undefined : opened ? onClose : direct ? () => dispatch(row.open as never) : onShow;
   return (
     <View>
       <Pressable
-        accessibilityRole="button"
-        accessibilityHint={direct || opened ? undefined : 'Shows the whole ask'}
-        disabled={opened || settled}
-        onPress={direct ? () => dispatch(row.open as never) : onShow}
-        onLongPress={menuRows.length > 0 ? () => setMenu(true) : undefined}
+        accessible={false}
+        disabled={settled}
+        onPress={tapRow}
+        onLongPress={showMenu}
         style={({ pressed }) => [
           styles.dockPress,
           opened && styles.dockPressOpen,
@@ -1785,7 +1787,13 @@ function DockRow({
           </View>
           <View style={styles.dockMain}>
             <View style={styles.dockTitleRow}>
-              <View style={styles.dockTitleFlex}>
+              <Pressable
+                accessibilityRole={tapRow || showMenu ? 'button' : 'text'}
+                disabled={settled}
+                onPress={tapRow ?? showMenu}
+                {...workActions(showMenu, opened ? 'Closes details' : direct ? undefined : 'Shows the whole ask')}
+                style={styles.dockTitleFlex}
+              >
                 {hasApprovalSpans(row.titleDisplay) ? (
                   <ApprovalSpansText
                     display={row.titleDisplay}
@@ -1804,7 +1812,7 @@ function DockRow({
                     {str(row, 'title')}
                   </Text>
                 )}
-              </View>
+              </Pressable>
               {str(row, 'answeredBy').length > 0 ? (
                 <Pressable
                   accessibilityRole="button"
@@ -1873,12 +1881,10 @@ function DockRow({
           {direct && count.length > 0 ? <Text style={styles.pageCount}>{count}</Text> : null}
           <View style={styles.ageSlot}>
             <Text style={styles.foldTime}>{str(row, 'age')}</Text>
-            {/* Seen, Not needed and Dismiss are in the ⋯ and the swipe only (Q4917). */}
-            {menuRows.length > 0 ? <WorkMenuButton active={menu} onPress={() => setMenu(true)} /> : null}
           </View>
         </View>
       </Pressable>
-      {/* Opened, only the title line shares its width with the age and the ⋯; the work item line,
+      {/* Opened, only the title line shares its width with the age; the work item line,
           the description and the lines under them run to the card's right edge, from the title's
           left edge (user, 2026-11-12: "It should take up the full width of this card when I expand").
           They sit outside the row's press, so only the title line shuts it; a tap under it does

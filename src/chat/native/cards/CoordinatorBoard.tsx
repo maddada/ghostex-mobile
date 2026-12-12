@@ -49,7 +49,6 @@ import {
   TextArea,
   WorkAnswerLine,
   WorkDescription,
-  WorkMenuButton,
   openWorkReply,
   workMenuRows,
   type WorkMenuRow,
@@ -60,6 +59,8 @@ import { AgentMark } from './agentMark';
 import { ChatButton } from './primitives';
 import { BoardRelayButtons } from './RelayedApprovalCard';
 import { openRelayedCardForThread } from './relayedApprovals';
+import { LandedLine, WorkDetails } from './WorkDetails';
+import { HoldHint, workActions } from './workActions';
 import { showAlert } from '../../../components/common/dialog/alert';
 
 /** Each group's colour: the sidebar's question pink, approval red and working amber. */
@@ -458,8 +459,7 @@ function ClosedAnswers({
   const answersWidth = widths.reduce((sum, value) => sum + value, 0);
   const replyWidth =
     reply !== null
-      ? (measured[replyKey] ??
-        segmentWidth(replyWords.length > 0 ? replyWords : 'Reply', 15, fontScale))
+      ? (measured[replyKey] ?? segmentWidth(replyWords.length > 0 ? replyWords : 'Reply', 15, fontScale))
       : 0;
   const fits = answersWidth + replyWidth + frame <= line;
   /*
@@ -548,10 +548,7 @@ function ClosedAnswers({
       ]}
     >
       <Glyph name={replied.length > 0 ? 'check' : 'arrow-back-up'} size={11} color={P.cardMuted} />
-      <Text
-        style={[styles.tagText, replied.length > 0 ? styles.answerStrong : styles.answerKept]}
-        numberOfLines={1}
-      >
+      <Text style={[styles.tagText, replied.length > 0 ? styles.answerStrong : styles.answerKept]} numberOfLines={1}>
         {replyWords.length > 0 ? replyWords : 'Reply'}
       </Text>
     </Pressable>
@@ -918,6 +915,7 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
           content back by as much, so a jumped-to group's outline has room to draw unclipped while
           every row stays where it was. */}
       <ScrollView ref={list} style={styles.rows} contentContainerStyle={styles.rowsContent} nestedScrollEnabled>
+        {!isTrue(board, 'empty') ? <HoldHint>Touch and hold a title for actions</HoldHint> : null}
         {arr(board.groups).map((group) => {
           const id = str(group, 'id');
           const coreOpen = isTrue(group, 'open');
@@ -936,8 +934,7 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
           } else {
             const allRows = arr(obj(group)?.columnRows);
             groupRows = expanded ? allRows : allRows.slice(0, GROUP_ROWS);
-            more =
-              allRows.length <= GROUP_ROWS ? '' : expanded ? 'Show fewer' : `${allRows.length - GROUP_ROWS} more`;
+            more = allRows.length <= GROUP_ROWS ? '' : expanded ? 'Show fewer' : `${allRows.length - GROUP_ROWS} more`;
           }
           const isGroupHighlighted = highlightedGroup === id;
           return (
@@ -984,7 +981,13 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
                 const actions = obj(obj(row)?.actions);
                 const reply = obj(actions?.reply);
                 const workRows = workMenuRows(actions, '', '');
-                const menuRows = [...workRows, ...arr(obj(row)?.menu)];
+                const toggleMenu =
+                  workRows.length || arr(obj(row)?.menu).length
+                    ? () => {
+                        setMenuTags(false);
+                        setMenuFor(menuFor === key ? null : key);
+                      }
+                    : undefined;
                 const isThreadWait = str(dock, 'kind') === 'threadWait' || isTrue(row, 'threadWait');
                 const waitKind =
                   str(dock, 'waitKind') ||
@@ -996,8 +999,7 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
                   arr(dock?.buttons)
                     .map(obj)
                     .find(
-                      (button): button is Record<string, unknown> =>
-                        button !== null && str(button, 'label') !== 'Done',
+                      (button): button is Record<string, unknown> => button !== null && str(button, 'label') !== 'Done',
                     ) ?? null;
                 const threadWaitAction = obj(threadWaitButton?.command) ?? threadWaitOpen;
                 const threadWaitLabel =
@@ -1064,21 +1066,11 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
                 return (
                   <Pressable
                     key={key}
-                    accessibilityRole={tapCard !== undefined ? 'button' : 'text'}
-                    accessibilityLabel={str(row, 'title')}
-                    accessibilityState={{ expanded }}
-                    accessibilityHint={menuRows.length > 0 ? 'Long-press for its actions' : undefined}
+                    accessible={false}
                     onPress={tapCard}
+                    onLongPress={toggleMenu}
                     onPressIn={() => setPressedKey(key)}
                     onPressOut={() => setPressedKey(null)}
-                    onLongPress={
-                      menuRows.length > 0
-                        ? () => {
-                            setMenuTags(false);
-                            setMenuFor(menuFor === key ? null : key);
-                          }
-                        : undefined
-                    }
                     onLayout={(event) => {
                       cardTops.current[key] = { group: id, y: event.nativeEvent.layout.y };
                       if (focus?.key === key) scrollToFocus();
@@ -1096,39 +1088,48 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
                         expanded && pressedKey === key && { backgroundColor: P.ink(0.06) },
                       ]}
                     >
-                      {isThreadWait ? (
-                        <View style={styles.threadWaitMark}>
-                          <ThreadWaitMark
-                            waitKind={waitKind}
-                            needsApproval={isTrue(dock, 'needsApproval') || isTrue(row, 'needsApproval')}
+                      <Pressable
+                        style={styles.cardHeading}
+                        accessibilityRole={tapCard || toggleMenu ? 'button' : 'text'}
+                        accessibilityLabel={[str(row, 'title'), cardCount(row)].filter(Boolean).join(', ')}
+                        accessibilityState={{ expanded }}
+                        onPress={tapCard ?? toggleMenu}
+                        {...workActions(toggleMenu)}
+                      >
+                        {isThreadWait ? (
+                          <View style={styles.threadWaitMark}>
+                            <ThreadWaitMark
+                              waitKind={waitKind}
+                              needsApproval={isTrue(dock, 'needsApproval') || isTrue(row, 'needsApproval')}
+                            />
+                          </View>
+                        ) : null}
+                        {expanded ? (
+                          <LinkWords
+                            text={str(row, 'title')}
+                            runs={obj(row)?.titleRuns}
+                            color={P.foreground}
+                            style={styles.rowTitleOpen}
                           />
-                        </View>
-                      ) : null}
-                      {expanded ? (
-                        <LinkWords
-                          text={str(row, 'title')}
-                          runs={obj(row)?.titleRuns}
-                          color={P.foreground}
-                          style={styles.rowTitleOpen}
-                        />
-                      ) : isThreadWait ? (
-                        <Text style={styles.rowTitle} numberOfLines={2}>
-                          {str(row, 'title')}
-                        </Text>
-                      ) : cardCount(row) !== '' ? (
-                        // A page or form says how much is answered at the line's right end, quietly
-                        // (gx-chat-core `page_count`: "0/1", "2/7"; desktop `dock_row_look`).
-                        <>
+                        ) : isThreadWait ? (
+                          <Text style={styles.rowTitle} numberOfLines={2}>
+                            {str(row, 'title')}
+                          </Text>
+                        ) : cardCount(row) !== '' ? (
+                          // A page or form says how much is answered at the line's right end, quietly
+                          // (gx-chat-core `page_count`: "0/1", "2/7"; desktop `dock_row_look`).
+                          <>
+                            <Text style={styles.rowTitle} numberOfLines={1}>
+                              {str(row, 'title')}
+                            </Text>
+                            <Text style={[styles.rowCount, { color: P.cardMuted }]}>{cardCount(row)}</Text>
+                          </>
+                        ) : (
                           <Text style={styles.rowTitle} numberOfLines={1}>
                             {str(row, 'title')}
                           </Text>
-                          <Text style={[styles.rowCount, { color: P.cardMuted }]}>{cardCount(row)}</Text>
-                        </>
-                      ) : (
-                        <Text style={styles.rowTitle} numberOfLines={1}>
-                          {str(row, 'title')}
-                        </Text>
-                      )}
+                        )}
+                      </Pressable>
                       {!isThreadWait && openThread !== null ? (
                         <Pressable
                           accessibilityRole="button"
@@ -1151,6 +1152,35 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
                         </Text>
                       ) : null}
                     </View>
+                    <LandedLine row={row} expanded={expanded} />
+                    {menuFor === key ? (
+                      <CardMenu
+                        row={row}
+                        workRows={workRows}
+                        tagOptions={arr(board.tagOptions)}
+                        tagsPage={menuTags}
+                        onTags={setMenuTags}
+                        onCopied={() => {
+                          setMenuFor(null);
+                          setMenuTags(false);
+                        }}
+                        onPick={(picked) => {
+                          setMenuFor(null);
+                          setMenuTags(false);
+                          if (str(picked, 'type') === 'insertBoardReference') {
+                            mention(str(picked, 'reference'));
+                          } else if (
+                            str(picked, 'type') === 'coordinatorBoardChange' ||
+                            // Dismiss and Snooze settle the item here; the sheet stays open.
+                            str(picked, 'type') === 'coordinatorBoardAnswer'
+                          ) {
+                            chat.dispatch(asJson(picked) as unknown as UserAction);
+                          } else {
+                            run(picked);
+                          }
+                        }}
+                      />
+                    ) : null}
                     {isThreadWait && relayed === null && threadWaitPreview.length > 0 ? (
                       <Text style={[styles.cardLine, styles.threadWaitIndent]} numberOfLines={2}>
                         {threadWaitPreview}
@@ -1179,6 +1209,7 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
                         {line.length > 0 ? <Text style={styles.cardLine}>{line}</Text> : null}
                       </TextArea>
                     ) : null}
+                    {expanded ? <WorkDetails row={row} /> : null}
                     {/* An opened ask draws its answers below, so its chip line would be empty. */}
                     {expanded && answers.length > 0 && relayed === null ? null : (
                       <ChipArea
@@ -1282,8 +1313,8 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
                                   style={[
                                     styles.tag,
                                     usageLimit && styles.usageLimitTag,
-                                    coloured &&
-                                      tint !== null && { borderColor: usageLimit ? `${tint}73` : tint },
+                                    expanded && styles.tagOpen,
+                                    coloured && tint !== null && { borderColor: usageLimit ? `${tint}73` : tint },
                                   ]}
                                 >
                                   {usageLimit ? (
@@ -1293,7 +1324,7 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
                                   ) : null}
                                   <Text
                                     style={[styles.tagText, coloured && tint !== null && { color: tint }]}
-                                    numberOfLines={1}
+                                    numberOfLines={expanded ? undefined : 1}
                                     ellipsizeMode="tail"
                                   >
                                     {chipLabel(tagKind, str(tag, 'label'), str(tag, 'provider'), str(open, 'url'))}
@@ -1344,47 +1375,10 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
                           context={obj(actions?.context)}
                         />
                         <View style={styles.cardButtons}>
-                          {menuRows.length > 0 ? (
-                            <WorkMenuButton
-                              active={menuFor === key}
-                              onPress={() => {
-                                setMenuTags(false);
-                                setMenuFor(menuFor === key ? null : key);
-                              }}
-                            />
-                          ) : null}
                           <View style={styles.flex} />
                           <Text style={styles.age}>{str(row, 'age')}</Text>
                         </View>
                       </TextArea>
-                    ) : null}
-                    {menuFor === key ? (
-                      <CardMenu
-                        row={row}
-                        workRows={workRows}
-                        tagOptions={arr(board.tagOptions)}
-                        tagsPage={menuTags}
-                        onTags={setMenuTags}
-                        onCopied={() => {
-                          setMenuFor(null);
-                          setMenuTags(false);
-                        }}
-                        onPick={(picked) => {
-                          setMenuFor(null);
-                          setMenuTags(false);
-                          if (str(picked, 'type') === 'insertBoardReference') {
-                            mention(str(picked, 'reference'));
-                          } else if (
-                            str(picked, 'type') === 'coordinatorBoardChange' ||
-                            // Dismiss and Snooze settle the item here; the sheet stays open.
-                            str(picked, 'type') === 'coordinatorBoardAnswer'
-                          ) {
-                            chat.dispatch(asJson(picked) as unknown as UserAction);
-                          } else {
-                            run(picked);
-                          }
-                        }}
-                      />
                     ) : null}
                   </Pressable>
                 );
@@ -1468,6 +1462,7 @@ const useStyles = themedStyles((P) => ({
     paddingVertical: 7,
   },
   groupTitle: {
+    flexShrink: 1,
     color: P.foreground,
     fontSize: PROSE_SIZE,
     fontWeight: '600',
@@ -1549,10 +1544,11 @@ const useStyles = themedStyles((P) => ({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    minHeight: 42,
+    minHeight: 44,
     paddingHorizontal: 12,
   },
   cardMenuText: {
+    flexShrink: 1,
     color: P.foreground,
     fontSize: PROSE_SIZE,
   },
@@ -1565,6 +1561,7 @@ const useStyles = themedStyles((P) => ({
     paddingVertical: 2,
     borderRadius: 7,
   },
+  cardHeading: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 },
   cardTitleLine: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1584,7 +1581,7 @@ const useStyles = themedStyles((P) => ({
     fontSize: PROSE_SIZE,
     lineHeight: Math.round(PROSE_SIZE * 1.45),
   },
-  /** An open card's answers, then its ⋯ and age. */
+  /** An open card's answers, then its age. */
   cardOpenFoot: {
     gap: 8,
     marginTop: OPENED_ROW_GAP - 8,
@@ -1681,6 +1678,7 @@ const useStyles = themedStyles((P) => ({
     borderWidth: 1,
     borderColor: P.ink(0.12),
   },
+  tagOpen: { height: undefined, minHeight: 24, maxWidth: '100%', paddingVertical: 3 },
   usageLimitTag: {
     maxWidth: 240,
   },
