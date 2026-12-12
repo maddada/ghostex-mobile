@@ -1,3 +1,4 @@
+import { Glyph } from './icons';
 import { useState } from 'react';
 import { Modal, Pressable, ScrollView, Text, TextInput, View, KeyboardAvoidingView, Platform } from 'react-native';
 import { sessionChatRpc } from '../../rust/transport';
@@ -68,6 +69,7 @@ export function CoordinatorControl({
   projectId,
   sessionId,
   initial,
+  iconOnly = false,
   onDraft,
   onAsk,
 }: {
@@ -75,6 +77,7 @@ export function CoordinatorControl({
   projectId: string;
   sessionId: string;
   initial?: CoordinatorDraft;
+  iconOnly?: boolean;
   onDraft: (d: CoordinatorDraft) => void;
   onAsk: (request: string) => void;
 }) {
@@ -530,18 +533,39 @@ export function CoordinatorControl({
       </>
     );
   }
+  const triggerLabel = initial ? 'Control panel · Edited' : 'Control panel';
   return (
     <>
       <Pressable
         accessibilityRole='button'
-        style={{ alignSelf: 'flex-end', padding: 6 }}
+        accessibilityLabel={triggerLabel}
+        accessibilityHint='Edit thread rules, profiles, memory and instructions'
+        hitSlop={4}
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          flexShrink: 0,
+          gap: 5,
+          height: 25,
+          paddingHorizontal: 8,
+          paddingVertical: 2,
+          borderRadius: 999,
+          borderWidth: 1,
+          borderColor: P.ink(0.1),
+          backgroundColor: pressed ? P.ink(0.08) : 'transparent',
+        })}
         onPress={() => {
           setOpen(true);
           setPage(undefined);
           void call('read');
         }}
       >
-        <Text style={{ color: P.primary }}>Control panel{initial ? ' · Edited' : ''}</Text>
+        <Glyph name="coordinator-crown-points" size={14} color={P.cardMuted} />
+        {!iconOnly ? (
+          <Text style={{ color: P.cardMuted, fontSize: 13, lineHeight: 19 }} numberOfLines={1}>
+            {triggerLabel}
+          </Text>
+        ) : null}
       </Pressable>
       <Modal animationType='slide' presentationStyle='pageSheet' visible={open} onRequestClose={() => setOpen(false)}>
         <KeyboardAvoidingView

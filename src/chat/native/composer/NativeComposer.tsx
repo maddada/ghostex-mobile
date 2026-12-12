@@ -161,7 +161,7 @@ export type NativeComposerProps = {
   /** The chat's pill strip (`PillsStrip.tsx`), drawn along the box's top edge inside its border; not in a pane. */
   strip?: ReactNode;
   /** Renders the chat's pill strip with the draft's "No project" and "Coordinator" toggles when active. */
-  renderStrip?: (draftToggles: DraftStripToggles | null) => ReactNode;
+  renderStrip?: (draftToggles: DraftStripToggles | null, controlPanel: ReactNode) => ReactNode;
   /** The session sleeps: More actions' Sleep row reads Wake. */
   sleeping?: boolean;
   /**
@@ -1323,7 +1323,27 @@ export function NativeComposer({
           onToggleCoordinator: toggleCoordinator,
         }
       : null;
-  const stripNode = renderStrip !== undefined ? renderStrip(draftToggles) : strip;
+  const controlPanel =
+    !collapsed && controlMachine && (document?.coordinatorControl || document?.firstMessageCard || draftCoordinatorMode) ? (
+      <CoordinatorControl
+        key={sessionId + controlMachine.id}
+        machine={controlMachine}
+        iconOnly={compact || !renderStrip}
+        projectId={draftCoordinatorMode ? effectiveProjectId : projectId}
+        sessionId={draftCoordinatorMode ? '' : sessionId}
+        initial={draftCoordinatorMode ? control : undefined}
+        onDraft={setControl}
+        onAsk={(request) =>
+          input?.replace(
+            [
+              draftAt.current.text,
+              'Read ghostex coordinator panel show --json and propose this change for my review with ghostex coordinator panel propose. ' + request,
+            ].filter(Boolean).join('\n\n'),
+          )
+        }
+      />
+    ) : null;
+  const stripNode = renderStrip !== undefined ? renderStrip(draftToggles, controlPanel) : strip;
 
   return (
     <KeyboardLiftedView style={styles.root} padBelow={false}>
@@ -1546,19 +1566,6 @@ export function NativeComposer({
                   {!collapsed && document !== null ? (
                     <FirstMessageCard document={document} dispatch={dispatch} />
                   ) : null}
-                  {!collapsed &&
-                  controlMachine &&
-                  (document?.coordinatorControl || document?.firstMessageCard || draftCoordinatorMode) ? (
-                    <CoordinatorControl
-                      key={sessionId + controlMachine.id}
-                      machine={controlMachine}
-                      projectId={draftCoordinatorMode ? effectiveProjectId : projectId}
-                      sessionId={draftCoordinatorMode ? '' : sessionId}
-                      initial={draftCoordinatorMode ? control : undefined}
-                      onDraft={setControl}
-                      onAsk={(request) => input?.replace([draftAt.current.text, 'Read ghostex coordinator panel show --json and propose this change for my review with ghostex coordinator panel propose. ' + request].filter(Boolean).join('\n\n'))}
-                    />
-                  ) : null}
                   {!collapsed && document?.worktreeTray && document.firstMessageCard == null && draftCoordinatorMode ? (
                     /* CDXC:Coordinators 2026-12-08 DECISION: User (Coordinator start card options, Q2 "A"): one line, "Coordinator · you talk to it, it hands the work to threads", with an ⓘ that shows the four Recommended points (hover on the desktop, tap here). The hidden first line (FIRST_LINE) is still sent but no longer shown: "the user doesn't need to know about the 1st message we're attaching". SEE-ALSO: apps/desktop/src/app/native_chat/first_message_card.rs `render_draft_coordinator_card`. */
                     <View style={styles.coordinatorDraftLine} accessibilityLabel={`Coordinator ${DRAFT_COORDINATOR_LINE}`}>
@@ -1728,6 +1735,7 @@ export function NativeComposer({
                         ) : null}
                       </View>
                       <View style={styles.toolbar}>
+                        {compact || !renderStrip ? controlPanel : null}
                         <ToolbarButton
                           glyph="dots"
                           label={
