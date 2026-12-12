@@ -1,11 +1,7 @@
 /**
- * The card a published HTML page (`ghostex show`) gets in the transcript: a window bar with three
- * dots and the file name, a scaled-down picture of the page fading out at its bottom, then the
- * title, "Live page · file.html", the Answered pill once the page's answers were sent (or a
- * Withdrawn pill once a later block withdrew its questions), and
- * Open. Until the picture exists (the desktop app takes it the first time the page is opened in its
- * floating page window) the window shows a page icon and the file name. A touch screen has no hover, so the
- * desktop's "Open page" label over the picture is left out; the whole card opens the page.
+ * Finished Live pages keep their picture, title, status and menu in one row. Pending pages
+ * keep the window bar, large preview and Open button. The desktop captures the picture for
+ * all clients. Until it arrives, show a page icon. Tapping the card opens the page.
  *
  * CDXC:SessionChat 2026-10-11 SEE-ALSO:
  * The user's decision is on server/src/visual_pages/thumbnail.rs. Desktop and the web build draw the
@@ -113,7 +109,6 @@ function PageCardBody({
   const collapsible = collapsePageCards === true;
   const cardKey = pageId.length > 0 ? pageId : url.length > 0 ? url : title;
   const [expanded, toggleExpanded] = useDisclosure(disclosures, `page-card:${cardKey}`, false);
-  const collapsed = collapsible && !expanded;
   // Its questions a later block withdrew, some or all (desktop `page_card.rs`): the card says so
   // where an answered page says Answered.
   const withdrawnEntry = !answered && pageId.length > 0 ? flags.withdrawnPages[pageId] : undefined;
@@ -142,6 +137,13 @@ function PageCardBody({
   // (gx-chat-core `questions/later.rs`, desktop `page_card.rs`).
   const later = !answered && flags.laterQuestions.has(pageId);
   const waiting = later || (!answered && flags.unansweredQuestions.has(pageId));
+  // Match the desktop row, including Summary view. For later and partial withdrawals still wait.
+  const resolved =
+    answered ||
+    canceled ||
+    withdrawnEntry?.replaced === true ||
+    (withdrawnEntry !== undefined && withdrawnEntry.tags.length >= withdrawnEntry.total);
+  const collapsed = !resolved && collapsible && !expanded;
   const thumbnailTheme: PageThumbnailTheme = theme.light ? 'light' : 'dark';
   const entry = usePageThumbnailStore((state) =>
     pageId.length > 0 ? state.pages[pageThumbnailKey(pageId, answered, thumbnailTheme)] : undefined,
@@ -222,6 +224,77 @@ function PageCardBody({
   const detail = file.length > 0 ? `Live page · ${file}` : 'Live page';
   const good = answeredColor(theme.light);
   const starred = pageId.length > 0 && flags.starredPages.has(pageId);
+  const menu =
+    pageId.length > 0 ? (
+      // This page: Snooze while it waits, Star, Copy reference and Reference in chat; Share:
+      // optional Share link, Export page and Import answers (`cards/CardMoreMenu.tsx` `pageMenuRows`).
+      <CardMoreMenu
+        rows={pageMenuRows(pageId, {
+          snooze: waiting,
+          starred,
+          shared: canShare ? sharedPages.has(pageId) : null,
+          title,
+          url,
+        })}
+        dispatch={dispatch}
+        color={theme.muted}
+        size={16}
+        onShare={canShare ? () => setShareOpen(true) : undefined}
+      />
+    ) : null;
+  const shareSheet =
+    canShare && pageId.length > 0 ? (
+      <ShareLinkSheet
+        visible={shareOpen}
+        machine={machine}
+        target={{ kind: 'page', pageId, title }}
+        onClose={() => setShareOpen(false)}
+      />
+    ) : null;
+  if (resolved) {
+    const label = answered ? (seenOnly ? 'Seen' : 'Answered') : withdrawn?.label;
+    const color = answered || label === 'Seen' ? good : theme.muted;
+    const shared = canShare && sharedPages.has(pageId);
+    return (
+      <View
+        style={[styles.card, styles.doneRow, { backgroundColor: cardSurface, borderColor: theme.border }]}
+        onLayout={onLayout}
+      >
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel={[`Open page ${title}`, label, starred && 'Starred', shared && 'Shared']
+            .filter(Boolean)
+            .join(', ')}
+          accessibilityHint={withdrawn?.hint}
+          onPress={open}
+          style={({ pressed }) => [styles.doneLink, pressed && { opacity: 0.8 }]}
+        >
+          {picture ? (
+            <Image
+              source={{ uri: `data:image/png;base64,${picture}` }}
+              style={[styles.donePicture, { backgroundColor: previewSurface }]}
+              accessibilityIgnoresInvertColors
+            />
+          ) : (
+            <Glyph name="file-code" size={16} color={theme.muted} />
+          )}
+          <Text numberOfLines={1} style={[styles.title, styles.compactTitle, { color: theme.foreground }]}>
+            {title}
+          </Text>
+          {starred ? <ComposerGlyph name="star-filled" size={12} color={STAR_YELLOW} /> : null}
+          {shared ? <Glyph name="world" size={12} color={good} /> : null}
+          <View style={[styles.answered, { backgroundColor: `${color}24` }]}>
+            <Text numberOfLines={1} style={[styles.answeredText, { color }]}>
+              {label}
+            </Text>
+          </View>
+          <Glyph name="arrow-up-right" size={15} color={theme.foreground} />
+        </Pressable>
+        {menu}
+        {shareSheet}
+      </View>
+    );
+  }
   const barContent = (
     <>
       <View style={styles.dots}>
@@ -236,23 +309,7 @@ function PageCardBody({
           star, the page's ⋯ menu and, in Summary view, the collapse glyph. */}
       <View style={styles.dotsBalance}>
         {starred ? <ComposerGlyph name="star-filled" size={12} color={STAR_YELLOW} /> : null}
-        {pageId.length > 0 ? (
-          // This page: Snooze while it waits, Star, Copy reference and Reference in chat; Share:
-          // optional Share link, Export page and Import answers (`cards/CardMoreMenu.tsx` `pageMenuRows`).
-          <CardMoreMenu
-            rows={pageMenuRows(pageId, {
-              snooze: waiting,
-              starred,
-              shared: canShare ? sharedPages.has(pageId) : null,
-              title,
-              url,
-            })}
-            dispatch={dispatch}
-            color={theme.muted}
-            size={16}
-            onShare={canShare ? () => setShareOpen(true) : undefined}
-          />
-        ) : null}
+        {menu}
         {collapsible ? <Glyph name="chevron-up" size={14} color={theme.muted} /> : null}
       </View>
     </>
@@ -336,12 +393,6 @@ function PageCardBody({
             <Text style={[styles.answeredText, { color: theme.muted }]}>{withdrawn.label}</Text>
           </View>
         ) : null}
-        {answered ? (
-          <View style={[styles.answered, { backgroundColor: `${good}24` }]}>
-            <Glyph name="check" size={11} color={good} />
-            <Text style={[styles.answeredText, { color: good }]}>Answered</Text>
-          </View>
-        ) : null}
         {canShare && pageId.length > 0 && sharedPages.has(pageId) ? (
           <View style={[styles.answered, { backgroundColor: `${good}24` }]}>
             <Glyph name="world" size={11} color={good} />
@@ -384,14 +435,7 @@ function PageCardBody({
           ) : null}
         </View>
       ) : null}
-      {canShare && pageId.length > 0 ? (
-        <ShareLinkSheet
-          visible={shareOpen}
-          machine={machine}
-          target={{ kind: 'page', pageId, title }}
-          onClose={() => setShareOpen(false)}
-        />
-      ) : null}
+      {shareSheet}
     </Pressable>
   );
 }
@@ -415,6 +459,9 @@ const styles = chatTextSheet({
     justifyContent: 'flex-end',
     gap: 8,
   },
+  doneRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10 },
+  doneLink: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 46 },
+  donePicture: { width: 40, height: 25, borderRadius: 4 },
   compactHead: {
     height: SINGLE_LINE_HEADER_HEIGHT,
     flexDirection: 'row',
