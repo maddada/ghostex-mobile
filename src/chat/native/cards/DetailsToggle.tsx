@@ -56,5 +56,5 @@ const useStyles = themedStyles((P) => ({
     backgroundColor: P.cardRow,
     padding: 10,
   },
-  mono: { color: P.cardMuted, fontFamily: MONO_FONT, fontSize: 12, lineHeight: 17 },
+  mono: { color: P.cardMuted, fontFamily: MONO_FONT, fontSize: 13, lineHeight: 17 },
 }));

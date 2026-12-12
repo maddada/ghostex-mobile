@@ -24,5 +24,5 @@ export function FromPrimaryLine({ category }: { category: PhoneSyncCategory }) {
 
 const styles = StyleSheet.create({
   line: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 4, paddingBottom: 6 },
-  text: { fontSize: 12.5, flexShrink: 1 },
+  text: { fontSize: 13, flexShrink: 1 },
 });

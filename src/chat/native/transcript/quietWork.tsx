@@ -31,7 +31,7 @@ import { chatTextSheet } from './chatText';
 /** The space between a quiet line and the agent text that follows it. */
 export const QUIET_TEXT_GAP = 2;
 /** The lines' type: 12.5pt on a 20pt line. */
-export const QUIET_TEXT_SIZE = 12.5;
+export const QUIET_TEXT_SIZE = 13;
 export const QUIET_LINE_HEIGHT = 20;
 /** The space between a line's icons and its text. */
 export const QUIET_ICON_GAP = 6;

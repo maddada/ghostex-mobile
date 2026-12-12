@@ -459,7 +459,7 @@ const useStyles = themedStyles((P) => ({
   },
   detail: {
     color: P.muted,
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 16,
   },
   body: {
@@ -511,7 +511,7 @@ const useStyles = themedStyles((P) => ({
     borderColor: P.ink(0.12),
     backgroundColor: P.light ? P.background : 'rgba(14,14,14,0.5)',
     fontFamily: MONO_FONT,
-    fontSize: 11,
+    fontSize: 13,
     lineHeight: 16,
     fontWeight: '500',
     textAlign: 'center',
@@ -573,7 +573,7 @@ const useStyles = themedStyles((P) => ({
   },
   recommendedText: {
     color: P.muted,
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 18,
     fontWeight: '500',
   },
@@ -626,7 +626,7 @@ const useStyles = themedStyles((P) => ({
   aside: {
     flexShrink: 1,
     color: P.muted,
-    fontSize: 12.5,
+    fontSize: 13,
     lineHeight: 18,
   },
   italic: {

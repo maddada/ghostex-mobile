@@ -91,5 +91,5 @@ const styles = chatTextSheet({
     flexShrink: 1,
     minWidth: 0,
   },
-  label: { fontSize: 12, flexShrink: 1 },
+  label: { fontSize: 13, flexShrink: 1 },
 });

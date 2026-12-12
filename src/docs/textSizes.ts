@@ -4,6 +4,6 @@
  * (`DocsScreen.tsx`). The Changes screen draws its diff and file headers with the same sizes, so a
  * file reads alike in both.
  */
-export const FILE_VIEWER_CODE_SIZE = 12.5;
+export const FILE_VIEWER_CODE_SIZE = 13;
 export const FILE_LIST_NAME_SIZE = 15;
-export const FILE_LIST_DETAIL_SIZE = 12;
+export const FILE_LIST_DETAIL_SIZE = 13;

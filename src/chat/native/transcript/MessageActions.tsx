@@ -37,7 +37,7 @@ function MessageTime({ message, footer = false }: { message: ProjectedMessage; f
   if (label.length === 0) return null;
   return (
     <Text
-      style={[styles.time, footer ? { color: theme.mutedInk(FOOTER_DIM), fontSize: 11.5 } : { color: theme.muted }]}
+      style={[styles.time, footer ? { color: theme.mutedInk(FOOTER_DIM), fontSize: 13 } : { color: theme.muted }]}
       accessibilityLabel={str(message.time, 'title') || label}
     >
       {label}
@@ -424,7 +424,7 @@ export function useUserMenuActions(message: ProjectedMessage): MessageMenuAction
 }
 
 const styles = chatTextSheet({
-  attachingLine: { fontSize: 12, lineHeight: 16 },
+  attachingLine: { fontSize: 13, lineHeight: 16 },
   attachingLineEnd: { alignSelf: 'flex-end', textAlign: 'right' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   footer: { alignSelf: 'stretch', height: FOOTER_HEIGHT, flexDirection: 'row', alignItems: 'center', gap: 8 },
@@ -436,5 +436,5 @@ const styles = chatTextSheet({
   inlineIndicator: { marginVertical: -2 },
   indicatorRow: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   button: { width: 26, height: 26, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
-  time: { fontSize: 12 },
+  time: { fontSize: 13 },
 });

@@ -706,10 +706,10 @@ const useStyles = themedStyles((P) => ({
     paddingTop: 6,
     paddingBottom: 2,
   },
-  mentionHeading: { color: P.muted, fontSize: 11, fontWeight: '600' as const, letterSpacing: 0.4 },
+  mentionHeading: { color: P.muted, fontSize: 13, fontWeight: '600' as const, letterSpacing: 0.4 },
   mentionSection: {
     color: P.muted,
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '600' as const,
     letterSpacing: 0.4,
     paddingHorizontal: 8,
@@ -719,7 +719,7 @@ const useStyles = themedStyles((P) => ({
   mentionClose: { width: 22, height: 22, alignItems: 'center' as const, justifyContent: 'center' as const },
   mentionScroll: { maxHeight: 168 },
   mentionContent: { padding: 4 },
-  mentionStatus: { color: P.muted, fontSize: 12, paddingHorizontal: 8, paddingVertical: 6 },
+  mentionStatus: { color: P.muted, fontSize: 13, paddingHorizontal: 8, paddingVertical: 6 },
   mentionRow: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
@@ -730,5 +730,5 @@ const useStyles = themedStyles((P) => ({
   },
   mentionRowPressed: { backgroundColor: P.neutralFillPressed },
   mentionLabel: { color: P.foreground, fontSize: 13, fontWeight: '500' as const, flexShrink: 0, maxWidth: '58%' },
-  mentionDetail: { color: P.muted, fontSize: 12, flex: 1 },
+  mentionDetail: { color: P.muted, fontSize: 13, flex: 1 },
 }));

@@ -1482,11 +1482,11 @@ const styles = StyleSheet.create({
     borderBottomWidth: GhostexStrokeWidth,
   },
   previewTitle: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '600',
   },
   previewBadge: {
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '600',
     flexShrink: 1,
   },
@@ -1502,17 +1502,17 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   previewBubbleText: {
-    fontSize: 12.5,
+    fontSize: 13,
     lineHeight: 17,
   },
   previewReply: {
     gap: 2,
   },
   previewThinking: {
-    fontSize: 11,
+    fontSize: 13,
   },
   previewReplyText: {
-    fontSize: 12.5,
+    fontSize: 13,
     lineHeight: 17,
   },
   previewComposer: {
@@ -1526,7 +1526,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   previewComposerText: {
-    fontSize: 12,
+    fontSize: 13,
   },
   previewSendDot: {
     width: 22,
@@ -1536,9 +1536,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   previewSendGlyph: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
-    lineHeight: 14,
+    lineHeight: 16,
   },
   artworkHeader: {
     flexDirection: 'row',
@@ -1565,7 +1565,7 @@ const styles = StyleSheet.create({
   pageCount: {
     minWidth: 38,
     textAlign: 'center',
-    fontSize: 12,
+    fontSize: 13,
     fontVariant: ['tabular-nums'],
   },
   foldRow: {
@@ -1589,7 +1589,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   foldSummary: {
-    fontSize: 12,
+    fontSize: 13,
   },
   lookTile: {
     gap: 5,
@@ -1616,8 +1616,8 @@ const styles = StyleSheet.create({
     borderRadius: 4.5,
   },
   lookName: {
-    fontSize: 11,
-    lineHeight: 14,
+    fontSize: 13,
+    lineHeight: 16,
   },
   colourHeader: {
     flexDirection: 'row',
@@ -1627,7 +1627,7 @@ const styles = StyleSheet.create({
   },
   readout: {
     flexShrink: 1,
-    fontSize: 12,
+    fontSize: 13,
     textAlign: 'right',
   },
   squares: {
@@ -1657,7 +1657,7 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   uncappedNote: {
-    fontSize: 11,
+    fontSize: 13,
     paddingHorizontal: 2,
   },
   accentRow: {
@@ -1708,8 +1708,8 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   roleAbout: {
-    fontSize: 11,
-    lineHeight: 14,
+    fontSize: 13,
+    lineHeight: 16,
   },
   roleInput: {
     width: 108,
@@ -1718,7 +1718,7 @@ const styles = StyleSheet.create({
     borderRadius: GhostexRadii.row,
     borderWidth: GhostexStrokeWidth,
     fontFamily: 'monospace',
-    fontSize: 12,
+    fontSize: 13,
   },
   roleClearBtn: {
     width: 24,

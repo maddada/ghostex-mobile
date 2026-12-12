@@ -423,7 +423,7 @@ const styles = chatTextSheet({
     paddingHorizontal: SINGLE_LINE_CARD.paddingX,
   },
   compactTitle: { flex: 1, minWidth: 0 },
-  barLabel: { flex: 1, minWidth: 0, textAlign: 'center', fontSize: 11.5 },
+  barLabel: { flex: 1, minWidth: 0, textAlign: 'center', fontSize: 13 },
   preview: { width: '100%', overflow: 'hidden' },
   previewPicture: { maxHeight: PHONE_PREVIEW_MAX_HEIGHT },
   previewPlaceholder: { height: VISUAL.previewHeight, alignItems: 'center', justifyContent: 'center' },
@@ -436,7 +436,7 @@ const styles = chatTextSheet({
   },
   picture: { width: '100%', height: '100%' },
   placeholder: { alignItems: 'center', gap: 6, maxWidth: '80%' },
-  placeholderLabel: { fontSize: 11.5 },
+  placeholderLabel: { fontSize: 13 },
   fade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: PHONE_FADE_HEIGHT },
   footer: {
     flexDirection: 'row',
@@ -456,9 +456,9 @@ const styles = chatTextSheet({
     paddingVertical: 2,
     borderRadius: 999,
   },
-  answeredText: { fontSize: 11, fontWeight: '600' },
+  answeredText: { fontSize: 13, fontWeight: '600' },
   open: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 28, paddingHorizontal: 11, borderRadius: 8 },
-  openText: { fontSize: 12.5, fontWeight: '600' },
+  openText: { fontSize: 13, fontWeight: '600' },
   /** For later / Back to unanswered under the footer: the phone's card is too narrow for more buttons beside Open. */
   laterRow: {
     flexDirection: 'row',
@@ -470,7 +470,7 @@ const styles = chatTextSheet({
     paddingBottom: VISUAL.footerPaddingY,
   },
   later: { height: 28, paddingHorizontal: 11, borderRadius: 8, justifyContent: 'center' },
-  laterText: { fontSize: 12.5, fontWeight: '500' },
+  laterText: { fontSize: 13, fontWeight: '500' },
 });
 
 /** A starred page's star (desktop `page_card.rs` `STAR_YELLOW`). */

@@ -576,7 +576,7 @@ const styles = chatTextSheet({
   pillTitle: { flexDirection: 'row', alignItems: 'center', gap: TITLE_GAP, overflow: 'hidden' },
   // The name keeps at least a few letters (`SINGLE_LINE_CARD.nameMin`) and ends in "…".
   pillName: { flexDirection: 'row', flexShrink: 1, minWidth: SINGLE_LINE_CARD.nameMin },
-  small: { fontSize: 12, lineHeight: 16 },
+  small: { fontSize: 13, lineHeight: 16 },
   opened: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 10, gap: 6 },
   recipients: { gap: 4, paddingBottom: 4 },
   recipient: {

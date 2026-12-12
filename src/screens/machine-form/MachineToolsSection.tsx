@@ -466,11 +466,11 @@ const modeStyles = StyleSheet.create({
     paddingVertical: 7,
   },
   legacyTooltipText: {
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 16.5,
   },
   modeLabel: {
-    fontSize: 12.5,
+    fontSize: 13,
   },
   segmentTrack: {
     flexDirection: 'row',
@@ -485,7 +485,7 @@ const modeStyles = StyleSheet.create({
     borderRadius: 6,
   },
   segmentText: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '500',
   },
   segmentTextActive: {

@@ -16,6 +16,7 @@ import { Glyph, ModeGlyph } from './icons';
 import { arr, isTrue, num, obj, str } from './json';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { sessionDetailsRingOf } from '../cards/SessionDetailsSheet';
+import { GhostexUiScale } from '../../../theme/palette';
 
 export type PillKind = 'model' | 'options' | 'mode' | 'context';
 
@@ -273,8 +274,8 @@ const useStyles = themedStyles((P) => ({
     paddingHorizontal: AGENT_CHIP_PADDING,
     flexShrink: 0,
   },
-  agentTile: { width: 14, height: 14, borderRadius: 3, alignItems: 'center', justifyContent: 'center' },
-  agentInitial: { color: '#111111', fontSize: 9, fontWeight: '700' },
+  agentTile: { width: 17, height: 17, borderRadius: 4, alignItems: 'center', justifyContent: 'center' },
+  agentInitial: { color: '#111111', fontSize: 13, fontWeight: '700' },
   agentName: { color: P.primary, fontSize: 13, fontWeight: '500' },
   pill: {
     flexDirection: 'row',
@@ -300,6 +301,6 @@ const useStyles = themedStyles((P) => ({
   ring: { width: 30, height: 30, marginLeft: 4, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   accountMark: { width: 19, height: 19, marginRight: 2, alignItems: 'center', justifyContent: 'center' },
   accountLogo: { ...StyleSheet.absoluteFill, opacity: 0.3, alignItems: 'center', justifyContent: 'center' },
-  accountIndicator: { color: P.muted, fontFamily: 'Menlo', fontSize: 9.9, fontWeight: '600' },
+  accountIndicator: { color: P.muted, fontFamily: 'Menlo', fontSize: GhostexUiScale.textMark, fontWeight: '600' },
   accountIndicatorCodex: { color: '#7db8fb' },
 }));

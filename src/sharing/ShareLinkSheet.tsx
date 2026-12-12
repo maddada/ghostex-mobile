@@ -445,7 +445,7 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   liveText: {
-    fontSize: 11.5,
+    fontSize: 13,
     fontWeight: '600',
   },
   closeBtn: {
@@ -487,7 +487,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   sectionLabel: {
-    fontSize: 12.5,
+    fontSize: 13,
     fontWeight: '500',
   },
   chipTrack: {
@@ -506,7 +506,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
   },
   chipText: {
-    fontSize: 12.5,
+    fontSize: 13,
   },
   switchRow: {
     flexDirection: 'row',
@@ -528,7 +528,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   switchSub: {
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 16,
   },
   urlHeader: {
@@ -576,7 +576,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   smallBtnText: {
-    fontSize: 12.5,
+    fontSize: 13,
     fontWeight: '500',
   },
   actionRow: {

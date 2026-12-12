@@ -267,11 +267,11 @@ const createStyles = (appearance: Appearance) =>
       borderRadius: GhostexRadii.card,
       backgroundColor: appearance.card,
     },
-    tileLabel: { color: appearance.muted, fontSize: 12 },
+    tileLabel: { color: appearance.muted, fontSize: 13 },
     tileValue: { color: appearance.foreground, fontSize: 17, fontWeight: '700', marginTop: 2 },
     section: {
       color: appearance.muted,
-      fontSize: 11,
+      fontSize: 13,
       fontWeight: '600',
       letterSpacing: 0.5,
       textTransform: 'uppercase',
@@ -283,7 +283,7 @@ const createStyles = (appearance: Appearance) =>
     priceHead: { color: appearance.foreground, fontSize: 14, fontWeight: '600' },
     fields: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     field: { flexBasis: '47%', flexGrow: 1, gap: 4 },
-    fieldLabel: { color: appearance.muted, fontSize: 12 },
+    fieldLabel: { color: appearance.muted, fontSize: 13 },
     input: {
       height: 40,
       paddingHorizontal: 10,

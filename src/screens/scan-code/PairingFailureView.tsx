@@ -117,7 +117,7 @@ const createStyles = (appearance: Appearance) =>
     detailsText: {
       color: appearance.muted,
       fontFamily: SETUP_MONOSPACE,
-      fontSize: 12,
+      fontSize: 13,
       lineHeight: 17,
       textAlign: 'center',
     },

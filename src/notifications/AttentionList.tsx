@@ -1011,7 +1011,7 @@ const styles = StyleSheet.create({
   },
   // The desktop's UNREAD / READ headings: small, bold, capitals.
   sectionTitle: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
     textTransform: 'uppercase',
     letterSpacing: 0.6,
@@ -1046,10 +1046,10 @@ const styles = StyleSheet.create({
   // Pushes the time to the line's end after the title and its computer's icon.
   titleGap: { flex: 1 },
   computerIcon: { marginLeft: -2 },
-  time: { fontSize: 12, fontVariant: ['tabular-nums'] },
+  time: { fontSize: 13, fontVariant: ['tabular-nums'] },
   body: { fontSize: 13, lineHeight: 18, fontWeight: '500' },
   footerLine: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 16 },
-  footer: { flex: 1, minWidth: 0, fontSize: 12, lineHeight: 16, fontWeight: '500' },
+  footer: { flex: 1, minWidth: 0, fontSize: 13, lineHeight: 16, fontWeight: '500' },
   // The check and the ⋯ end the footer's line, in the card's bottom-right corner where the desktop's check floats.
   cardButtons: { flexDirection: 'row', gap: CARD_BUTTON_GAP, marginVertical: -4 },
   cardTextButton: {

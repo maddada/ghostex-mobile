@@ -164,7 +164,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   buttonLabel: {
     color: appearance.muted,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '600',
   },
   buttonLabelActive: {

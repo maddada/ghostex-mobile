@@ -202,7 +202,7 @@ const useStyles = themedStyles((P) => ({
   },
   tileActive: { borderColor: P.foreground, borderWidth: 2 },
   image: { width: '100%', height: '100%' },
-  waiting: { color: P.muted, fontSize: 12 },
+  waiting: { color: P.muted, fontSize: 13 },
   tileFailed: { borderColor: P.error, borderWidth: 1.5 },
   imageFailed: { opacity: 0.55 },
   failedMark: {
@@ -214,8 +214,8 @@ const useStyles = themedStyles((P) => ({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  failedMarkText: { color: P.light ? '#ffffff' : '#1a0b0b', fontSize: 12, lineHeight: 14, fontWeight: '700' },
-  failedWords: { color: P.error, fontSize: 12, flexShrink: 1 },
+  failedMarkText: { color: P.light ? '#ffffff' : '#1a0b0b', fontSize: 13, lineHeight: 16, fontWeight: '700' },
+  failedWords: { color: P.error, fontSize: 13, flexShrink: 1 },
   remove: {
     position: 'absolute',
     top: -6,

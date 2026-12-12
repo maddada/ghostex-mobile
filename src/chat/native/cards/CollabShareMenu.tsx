@@ -732,7 +732,7 @@ const useStyles = themedStyles((P) => ({
   factTile: { width: 30, height: 30, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   factText: { flex: 1, color: P.foreground, fontSize: 14 },
   options: { gap: 10 },
-  section: { color: P.muted, fontSize: 12.5, marginBottom: -4 },
+  section: { color: P.muted, fontSize: 13, marginBottom: -4 },
   small: { color: P.muted, fontSize: 13 },
   center: { textAlign: 'center' },
   flex: { flex: 1, minWidth: 0 },

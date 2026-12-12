@@ -282,7 +282,7 @@ const useStyles = themedStyles((P) => ({
   lede: {
     marginTop: 2,
     color: P.muted,
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 17,
   },
   account: {
@@ -296,13 +296,13 @@ const useStyles = themedStyles((P) => ({
   role: {
     minWidth: 30,
     color: P.muted,
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '500',
   },
   accountLabel: {
     flexShrink: 1,
     color: P.foreground,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '500',
   },
   tiles: {
@@ -330,14 +330,14 @@ const useStyles = themedStyles((P) => ({
   },
   tileLabel: {
     color: P.foreground,
-    fontSize: 11,
-    lineHeight: 14,
+    fontSize: 13,
+    lineHeight: 16,
     fontWeight: '600',
   },
   tileReset: {
     color: P.muted,
-    fontSize: 10,
-    lineHeight: 13,
+    fontSize: 13,
+    lineHeight: 16,
   },
   tilePercent: {
     color: P.foreground,
@@ -351,7 +351,7 @@ const useStyles = themedStyles((P) => ({
   },
   tilePercentSign: {
     color: P.muted,
-    fontSize: 10,
+    fontSize: 13,
     fontWeight: '500',
   },
   steps: {
@@ -378,12 +378,12 @@ const useStyles = themedStyles((P) => ({
   },
   stepNumberText: {
     color: P.muted,
-    fontSize: 10,
+    fontSize: 13,
   },
   stepLabel: {
     flexShrink: 1,
-    fontSize: 11,
-    lineHeight: 15,
+    fontSize: 13,
+    lineHeight: 16,
   },
   stepLabelActive: {
     fontWeight: '500',
@@ -414,7 +414,7 @@ const useStyles = themedStyles((P) => ({
     borderLeftWidth: 2,
     borderLeftColor: P.foreground,
     color: P.prose,
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 17,
   },
   retryRow: {

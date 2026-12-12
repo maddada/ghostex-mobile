@@ -190,7 +190,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   hint: {
     color: appearance.muted,
-    fontSize: 12,
+    fontSize: 13,
   },
   body: {
     paddingHorizontal: 14,

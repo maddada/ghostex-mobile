@@ -381,7 +381,7 @@ const useStyles = themedStyles((P) => ({
   seen: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center', borderRadius: 7, flexShrink: 0 },
   rowText: { flex: 1, minWidth: 0 },
   rowTitle: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.foreground },
-  rowThread: { fontSize: 12.5, lineHeight: 17, color: P.cardMuted },
+  rowThread: { fontSize: 13, lineHeight: 17, color: P.cardMuted },
   rowSent: {
     flexShrink: 0,
     fontSize: PROSE_SIZE,
@@ -413,7 +413,7 @@ const useStyles = themedStyles((P) => ({
     backgroundColor: P.ink(0.06),
   },
   availabilityDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: P.muted },
-  availabilityText: { fontSize: 12, lineHeight: 16, color: P.muted },
+  availabilityText: { fontSize: 13, lineHeight: 16, color: P.muted },
   detailsWrap: { marginTop: 8, gap: 6 },
   detailsToggle: {
     alignSelf: 'flex-start',
@@ -424,7 +424,7 @@ const useStyles = themedStyles((P) => ({
     paddingVertical: 2,
     borderRadius: 6,
   },
-  detailsLabel: { fontSize: 12.5, lineHeight: 17, color: P.muted },
+  detailsLabel: { fontSize: 13, lineHeight: 17, color: P.muted },
   detailsBox: {
     paddingHorizontal: 10,
     paddingVertical: 8,

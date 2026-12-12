@@ -114,7 +114,7 @@ const styles = StyleSheet.create({
   detailsScroll: { flexGrow: 0, flexShrink: 1 },
   details: { gap: 16 },
   preview: { borderLeftWidth: 2, paddingLeft: 12 },
-  small: { fontSize: 12, lineHeight: 18 },
+  small: { fontSize: 13, lineHeight: 18 },
   buttons: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
   button: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8 },
   buttonText: { fontSize: 14, fontWeight: '500' },

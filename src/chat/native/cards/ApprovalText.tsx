@@ -221,7 +221,7 @@ const useStyles = themedStyles((P) => ({
   commandText: {
     color: P.foreground,
     fontFamily: MONO_FONT,
-    fontSize: 12.6,
+    fontSize: 13,
     lineHeight: 20,
   },
   promptSign: {
@@ -232,11 +232,11 @@ const useStyles = themedStyles((P) => ({
   },
   toggle: {
     color: P.muted,
-    fontSize: 12.5,
+    fontSize: 13,
   },
   cut: {
     color: P.muted,
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 17,
   },
 }));

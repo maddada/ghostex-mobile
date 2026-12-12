@@ -376,7 +376,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   sectionTitle: {
     color: appearance.muted,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '600',
     textTransform: 'uppercase',
     letterSpacing: 0.5,
@@ -391,7 +391,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   sectionHeaderRowTitle: {
     color: appearance.muted,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '600',
     textTransform: 'uppercase',
     letterSpacing: 0.5,
@@ -404,7 +404,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   mutedText: {
     color: appearance.muted,
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 17,
   },
   listSection: {
@@ -466,7 +466,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   listRowDescription: {
     color: appearance.muted,
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 16,
   },
   listRowBadges: {
@@ -499,7 +499,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
     backgroundColor: mixHexColors(appearance.connected, appearance.card, 12),
   },
   metaBadgeLabel: {
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '600',
   },
   metaBadgeLabelMuted: {
@@ -540,7 +540,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
     opacity: 0.45,
   },
   inlineButtonLabel: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '600',
   },
   inlineButtonLabelPrimary: {
@@ -561,7 +561,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   badgeLabel: {
     color: appearance.working,
-    fontSize: 10,
+    fontSize: 13,
     fontWeight: '700',
     textTransform: 'uppercase',
     letterSpacing: 0.4,
@@ -614,7 +614,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   pendingLabel: {
     color: appearance.muted,
-    fontSize: 12,
+    fontSize: 13,
     flex: 1,
   },
   repositoryCard: {
@@ -633,7 +633,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   repositorySubtitle: {
     color: appearance.muted,
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 16,
   },
 });

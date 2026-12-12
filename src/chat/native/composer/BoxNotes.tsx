@@ -32,5 +32,5 @@ export function BoxNotes({ document }: { document: ChatDocument }) {
 
 const useStyles = themedStyles((P) => ({
   notes: { gap: 4, paddingTop: 4 },
-  line: { color: P.muted, fontSize: 12, lineHeight: 16 },
+  line: { color: P.muted, fontSize: 13, lineHeight: 16 },
 }));

@@ -1130,7 +1130,7 @@ const useStyles = themedStyles((P) => ({
   cardHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 36 },
   cardTitle: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36 },
   title: { flexShrink: 1, color: P.foreground, fontSize: 14, fontWeight: '600' },
-  meta: { color: P.cardMuted, fontSize: 12 },
+  meta: { color: P.cardMuted, fontSize: 13 },
   headerEnd: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 0 },
   /** Stop all in the Background tasks title row: small and neutral, never red. */
   smallButton: {
@@ -1159,10 +1159,10 @@ const useStyles = themedStyles((P) => ({
   rowText: { flex: 1, color: P.foreground, fontSize: 13 },
   mutedText: { color: P.cardMuted },
   linkText: { color: P.link.url },
-  detail: { color: P.cardMuted, fontSize: 12, fontVariant: ['tabular-nums'] },
+  detail: { color: P.cardMuted, fontSize: 13, fontVariant: ['tabular-nums'] },
   badge: {
     color: P.cardMuted,
-    fontSize: 11,
+    fontSize: 13,
     paddingHorizontal: 6,
     paddingVertical: 1,
     borderRadius: 6,
@@ -1184,12 +1184,12 @@ const useStyles = themedStyles((P) => ({
   },
   swatch: { width: 9, height: 9, borderRadius: 2 },
   hollowSwatch: { backgroundColor: 'transparent', borderWidth: 1 },
-  status: { color: P.cardMuted, fontSize: 12, paddingTop: 6 },
+  status: { color: P.cardMuted, fontSize: 13, paddingTop: 6 },
   iconButton: { width: 28, height: 28, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   fold: { color: P.cardMuted, fontSize: 13, paddingVertical: 6 },
   dot: { width: 7, height: 7, borderRadius: 3.5 },
   group: { paddingTop: 4 },
-  groupTitle: { color: P.mutedInk(0.7), fontSize: 11, fontWeight: '600', paddingVertical: 4 },
+  groupTitle: { color: P.mutedInk(0.7), fontSize: 13, fontWeight: '600', paddingVertical: 4 },
   empty: { color: P.cardMuted, fontSize: 13, paddingVertical: 4 },
   count: { fontSize: 13, fontVariant: ['tabular-nums'], fontWeight: '500' },
   button: {

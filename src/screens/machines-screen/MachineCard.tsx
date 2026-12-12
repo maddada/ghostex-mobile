@@ -200,7 +200,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   detail: {
     marginTop: 2,
     color: appearance.muted,
-    fontSize: 12.5,
+    fontSize: 13,
   },
   updateButton: {
     flexDirection: 'row',
@@ -216,7 +216,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   updateLabel: {
     color: appearance.foreground,
-    fontSize: 12.5,
+    fontSize: 13,
     fontWeight: '600',
   },
   badge: {
@@ -238,7 +238,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   badgeLabel: {
     color: appearance.muted,
-    fontSize: 11.5,
+    fontSize: 13,
     fontWeight: '600',
   },
   action: {
@@ -252,7 +252,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   actionLabel: {
     color: appearance.foreground,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '600',
   },
   actionRemoveLabel: {

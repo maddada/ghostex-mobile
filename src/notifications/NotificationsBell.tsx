@@ -62,5 +62,5 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  badgeText: { color: appearance.accentForeground, fontSize: 11, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  badgeText: { color: appearance.accentForeground, fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
 });

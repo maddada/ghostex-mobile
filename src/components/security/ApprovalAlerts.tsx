@@ -87,7 +87,7 @@ function createStyles(appearance: Appearance) {
     title: { fontSize: 15, fontWeight: '600', color: appearance.foreground },
     body: { fontSize: 14, lineHeight: 19, color: appearance.foreground },
     words: { fontSize: 18, lineHeight: 24, fontWeight: '700', color: appearance.foreground, textAlign: 'center' },
-    more: { fontSize: 12, lineHeight: 16, color: appearance.muted },
+    more: { fontSize: 13, lineHeight: 16, color: appearance.muted },
     buttons: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 4 },
     button: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 8, backgroundColor: appearance.neutralFill },
     buttonPressed: { backgroundColor: appearance.neutralFillPressed },

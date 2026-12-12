@@ -61,7 +61,7 @@ export default function GbotMemoryView(props: GbotMemoryViewProps): ReactElement
         rowLine: { flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingVertical: 4 },
         label: { color: appearance.foreground, fontSize: 13 },
         value: { color: appearance.muted, fontSize: 13, flexShrink: 1, textAlign: 'right' },
-        small: { color: appearance.muted, fontSize: 12, lineHeight: 17 },
+        small: { color: appearance.muted, fontSize: 13, lineHeight: 17 },
         memoryText: { color: appearance.foreground, fontSize: 13, lineHeight: 19 },
         change: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 },
         changeText: { flex: 1, color: appearance.foreground, fontSize: 13 },
@@ -413,7 +413,7 @@ function SharedPreferences({
           </View>
         </>
       ) : null}
-      <Text style={{ color: appearance.muted, fontSize: 12, lineHeight: 17, marginTop: 4 }}>
+      <Text style={{ color: appearance.muted, fontSize: 13, lineHeight: 17, marginTop: 4 }}>
         Every GBot reads these when a chat starts; open chats are told to read them again.
       </Text>
       {error !== null ? <Text style={form.error}>{error}</Text> : null}

@@ -1013,7 +1013,7 @@ const useStyles = themedStyles((P) => ({
     backgroundColor: P.neutralFill,
   },
   heldCardTitle: { color: P.foreground, fontSize: 14, lineHeight: 19, fontWeight: '600' },
-  heldCardLine: { color: P.muted, fontSize: 12.5, lineHeight: 17 },
+  heldCardLine: { color: P.muted, fontSize: 13, lineHeight: 17 },
   heldMenu: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 6, paddingBottom: 8 },
   sheetBody: { paddingHorizontal: 12, paddingBottom: 8 },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 10, marginBottom: 4 },
@@ -1023,7 +1023,7 @@ const useStyles = themedStyles((P) => ({
   showAll: { paddingVertical: 6, paddingHorizontal: 6 },
   // A tight line without Android's font padding, so the chevron centres on the letters rather than
   // on a box whose padding sits above them.
-  section: { color: P.muted, fontSize: 12, lineHeight: 16, includeFontPadding: false, textAlignVertical: 'center' },
+  section: { color: P.muted, fontSize: 13, lineHeight: 16, includeFontPadding: false, textAlignVertical: 'center' },
   row: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -1038,7 +1038,7 @@ const useStyles = themedStyles((P) => ({
   rowLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   rowLabel: { color: P.foreground, fontSize: 14 },
   rowTitle: { color: P.foreground, fontSize: 14, flex: 1, minWidth: 0, opacity: 0.86 },
-  rowDetail: { color: P.muted, fontSize: 12.5 },
+  rowDetail: { color: P.muted, fontSize: 13 },
   // As tall as a row's text line (14px text), so a row with a button is as tall as one without;
   // ROW_BUTTON_HIT_SLOP keeps the touch area.
   remove: {
@@ -1058,9 +1058,9 @@ const useStyles = themedStyles((P) => ({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  rowTextButtonText: { color: P.foreground, fontSize: 12, fontWeight: '500' },
+  rowTextButtonText: { color: P.foreground, fontSize: 13, fontWeight: '500' },
   linkButtonText: { color: P.foreground, fontSize: 13 },
-  status: { color: P.muted, fontSize: 12.5, marginTop: 10 },
+  status: { color: P.muted, fontSize: 13, marginTop: 10 },
   rowActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   sectionActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   mergedActionButton: {
@@ -1073,7 +1073,7 @@ const useStyles = themedStyles((P) => ({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  mergedActionText: { color: P.foreground, fontSize: 12, fontWeight: '500' },
+  mergedActionText: { color: P.foreground, fontSize: 13, fontWeight: '500' },
   mergedGhostButton: {
     paddingHorizontal: 6,
     height: 24,
@@ -1081,7 +1081,7 @@ const useStyles = themedStyles((P) => ({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  mergedGhostText: { color: P.muted, fontSize: 12, fontWeight: '500' },
+  mergedGhostText: { color: P.muted, fontSize: 13, fontWeight: '500' },
   worktreeIconButton: {
     width: 26,
     height: 24,
