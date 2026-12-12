@@ -152,6 +152,8 @@ export type ChatRoute = 'socket' | 'legacy' | 'unavailable';
  */
 type Endpoint = {
   port: number;
+  /** Loopback port last established for this authenticated gxserver, if using SSH. */
+  localPort?: number;
   authToken: string;
   sendLedger: boolean;
   capabilities: readonly string[];
@@ -641,7 +643,13 @@ class ChatMachineLink {
       setTimeout(() => handshakeListeners.forEach((listener) => listener(machine, answer.capabilities)), 0);
       return {
         route: 'socket',
-        endpoint: { port: answer.port, authToken: answer.authToken, sendLedger, capabilities: answer.capabilities },
+        endpoint: {
+          port: answer.port,
+          localPort: forward.localPort,
+          authToken: answer.authToken,
+          sendLedger,
+          capabilities: answer.capabilities,
+        },
       };
     } catch (error) {
       // An sshd with `AllowTcpForwarding no` will never carry the link; anything else may pass.
@@ -762,6 +770,7 @@ class ChatMachineLink {
     await ensureConnected(this.machine);
     try {
       const { localPort } = await GhostexNative.startPortForward(this.machine.id, endpoint.port, GXSERVER_FORWARD_HOST);
+      endpoint.localPort = localPort;
       return localPort;
     } catch (error) {
       // Nothing listens on the old port: gxserver is down or moved.
@@ -807,15 +816,22 @@ class ChatMachineLink {
   async deviceChecks(): Promise<RpcAnswer | null> {
     const state = this.state;
     if (state.kind !== 'socket' || state.endpoint.box) return null;
-    // Use the native forward on the already connected SSH client. forward() also
-    // reconnects a lost client and retries the handshake, which a check must never do.
-    const { localPort } = await GhostexNative.startPortForward(
-      this.machine.id,
-      state.endpoint.port,
-      GXSERVER_FORWARD_HOST,
-    );
+    // startPortForward can replace a listener. Only use the existing pair
+    // of ports established for this authenticated endpoint.
+    const { port, localPort } = state.endpoint;
+    if (!localPort) return null;
+    const deadline = Date.now() + 18_000;
+    const forwards = await GhostexNative.listPortForwards(this.machine.id);
+    if (
+      state !== this.state ||
+      state.endpoint.localPort !== localPort ||
+      !forwards.some((f) => f.remotePort === port && f.localPort === localPort)
+    )
+      return null;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return null;
+    const result = await this.attemptOnce(state.endpoint, 'deviceChecks', { check: true }, remaining, localPort);
     if (state !== this.state) return null;
-    const result = await this.attemptOnce(state.endpoint, 'deviceChecks', { check: true }, 18_000, localPort);
     return result.kind === 'answered' ? result.answer : null;
   }
 
@@ -874,7 +890,7 @@ class ChatMachineLink {
       });
       const text = await response.text();
       transfer?.(true);
-      this.heard();
+      if (observedPort === undefined) this.heard();
       // A refused token means gxserver issued a new one; the next request asks for it.
       if (response.status === 401 && observedPort === undefined) {
         const machine = this.machine;
@@ -1256,6 +1272,11 @@ export function chatMachineLink(machine: MachineConnectionTarget): ChatMachineLi
     link.retarget(machine);
   }
   return link;
+}
+
+/** A check must not create or retarget a link, even for a configured machine. */
+export function checkExistingDeviceLink(machineId: string): Promise<RpcAnswer | null> {
+  return links.get(machineId)?.deviceChecks() ?? Promise.resolve(null);
 }
 
 export type { ChatMachineLink };

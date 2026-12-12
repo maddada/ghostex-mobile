@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
-import { chatMachineLink } from '../../chat/rust/machine-link';
+import { checkExistingDeviceLink } from '../../chat/rust/machine-link';
 import { linkStatusColor } from '../../components/sessions/ConnectionsSheet';
 import type { ConnectionEntry } from '../../components/sessions/useConnectionEntries';
 import { isDemoMachine } from '../../demo/identity';
@@ -62,12 +62,31 @@ function DeviceRow({ device, stale }: { device: Device; stale: boolean }) {
   );
 }
 
+// Native status reads can stall before the HTTP request has a chance to
+// start. One late computer must not keep the whole sheet in Checking.
+async function withinCheckDeadline<T>(read: Promise<T>): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      read,
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), 18_000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function readReport(entry: ConnectionEntry): Promise<Report> {
   if (entry.status !== 'connected' && entry.status !== 'slow') {
     return { summary: 'No active route. Open the computer above to check its connection.', devices: [] };
   }
   try {
-    const answer = await chatMachineLink(entry.machine).deviceChecks();
+    const answer = await withinCheckDeadline(checkExistingDeviceLink(entry.machine.id));
+    if (answer?.error?.message === 'Checks already running. Try again shortly.') {
+      return { summary: answer.error.message, devices: [] };
+    }
     if (answer && answer.error === null) {
       const result = answer.result as Record<string, unknown> | null;
       if (result?.schemaVersion === 1 && Array.isArray(result.devices)) {
@@ -105,7 +124,7 @@ export function DeviceChecks({ entries }: { entries: ConnectionEntry[] }) {
     setStale(false);
     try {
       const [tailscale, results] = await Promise.all([
-        tailscaleOnPhone().catch(() => null),
+        withinCheckDeadline(tailscaleOnPhone()).catch(() => null),
         Promise.all(computers.map(async (entry) => [entry.machine.id, await readReport(entry)] as const)),
       ]);
       setPhone(tailscale == null ? 'Unknown' : tailscale ? 'Up' : 'Down');
@@ -145,8 +164,8 @@ export function DeviceChecks({ entries }: { entries: ConnectionEntry[] }) {
       })}
       {reports.size ? (
         <Caption>
-          Unknown means no current measurement. Channel live confirms a list read and a temporary diagnostic exchange.
-          No model starts.
+          Unknown means no current measurement. Channel live confirms read access to the session list and a temporary
+          diagnostic exchange. Older computers may need an update for these checks. No model starts.
         </Caption>
       ) : null}
     </>
