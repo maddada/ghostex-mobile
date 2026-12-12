@@ -260,6 +260,14 @@ export const GhostexUiScale = {
    * User: "we should have minimum size for font in this app which is the font of text in the pills of the chat box pills bar. any smaller is too tiny man". No text on the phone is smaller than the chat box pills' text, like the desktop (`native_modal_kit/scale.rs` `UI_TEXT_MIN`). A glyph used as an ornament (a ◆ between items) is marked `text-floor: ornament`.
    */
   textMin: 13,
+  /**
+   * The user's exception to `textMin`: the account number over an agent's logo in the chat's model
+   * pill, 2pt under the floor, like the desktop's `UI_TEXT_MARK`.
+   *
+   * CDXC:DesignSystem 2026-12-12 DECISION:
+   * User, of the "70" over the model pill's logo, the usage meters and the model menu's letters: "they should be smaller by 2px pls these are too big actually".
+   */
+  textMark: 11,
 } as const;
 
 /** Radii from the UI scale: rows, inputs and controls small; cards and sections panel-sized; pills fully rounded. */
