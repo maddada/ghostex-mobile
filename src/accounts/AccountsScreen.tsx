@@ -678,16 +678,14 @@ function offeredUsageProviders(
 }
 
 /**
- * The list's foot, as on the computer: a row of logos that fills the width (Claude and Codex always, Cursor, Antigravity
- * where that computer offers it, and Copilot until one of that kind is added) over the one Add account button.
+ * The list's foot, as on the computer: one Add account button that starts with picking the agent, or, with nothing
+ * saved yet, a card whose button does.
  *
- * CDXC:Settings 2026-12-01 DECISION:
- * User (Q330): "we need to show icons for accounts they didn't add at bottom of liust of accounts and have button called
- * Add account (ppl dont kno how to add an account)", then (Q335) "i want you to show claude and codex there above + add
- * account and i want those icons to fill the width", and for the phone (Q338): "Yes, add both". Claude and Codex start
- * their sign-in on the computer from here, as the Add Claude account and Add Codex account buttons this replaces did.
- * Cursor, Antigravity and Copilot sign in only in Settings on the computer, so their logos say where instead of starting
- * anything. SEE-ALSO: apps/desktop/src/app/window/settings_modal/tabs/accounts/list.rs (`render_list_add`) in Ghostex.
+ * CDXC:Settings 2026-12-12 DECISION:
+ * User, on the Accounts design review (Q1 "Agent first", then "implement pls"): adding an account starts by picking the
+ * agent, Claude or Codex, and an empty list asks for that choice. Supersedes the logos above Add account (2026-12-01,
+ * Q330/Q335/Q338). The usage-only kinds sign in only in Settings on the computer, which the sheet says.
+ * SEE-ALSO: apps/desktop/src/app/window/settings_modal/tabs/accounts/manager.rs (`render_add_pick`) in Ghostex.
  */
 function AddAccountFoot({
   signInsDenied,
@@ -709,36 +707,11 @@ function AddAccountFoot({
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [picking, setPicking] = useState(false);
-  const [elsewhere, setElsewhere] = useState<string | null>(null);
   const managed: readonly AccountProvider[] = signInsDenied ? [] : ACCOUNT_PROVIDERS;
   const offered = offeredUsageProviders(platform, usageProvidersOffered);
-  const missing = offered.filter(
-    (provider) => !accounts.some((account) => account.usageOnly && account.provider === provider),
-  );
-  const logo = (provider: string, onPress: () => void, disabled: boolean) => {
-    const iconId = usageProviderIconId(provider);
-    const Icon = AGENT_ICONS[iconId];
-    const label = usageProviderLabel(provider);
-    return (
-      <Pressable
-        key={provider}
-        accessibilityRole="button"
-        accessibilityLabel={AccountsCopy.addProvider(label)}
-        disabled={disabled}
-        onPress={onPress}
-        style={({ pressed }) => [styles.logo, pressed && styles.neutralPressed, disabled && styles.dim]}
-      >
-        {Icon !== undefined ? (
-          <Icon size={18} color={usageProviderIconColor(iconId, appearance.light, appearance.foreground)} />
-        ) : (
-          <Text style={styles.neutralLabel}>{label}</Text>
-        )}
-      </Pressable>
-    );
-  };
-  if (managed.length === 0 && missing.length === 0) return null;
+  if (managed.length === 0) return null;
   // No account yet: the list is one card whose button is the Add account button (shown once).
-  const empty = accounts.length === 0 && managed.length > 0;
+  const empty = accounts.length === 0;
   return (
     <View style={styles.foot}>
       {empty ? (
@@ -748,24 +721,7 @@ function AddAccountFoot({
           detail={AccountsCopy.noAccountsDetail(computer)}
           action={{ label: AccountsCopy.addAnAccount, onPress: () => setPicking(true), disabled: signingIn }}
         />
-      ) : null}
-      <View style={styles.logos}>
-        {managed.map((provider) =>
-          logo(
-            provider,
-            () => {
-              setElsewhere(null);
-              onAdd(provider);
-            },
-            signingIn,
-          ),
-        )}
-        {missing.map((provider) =>
-          logo(provider, () => setElsewhere(AccountsCopy.addOnComputer(usageProviderLabel(provider), computer)), false),
-        )}
-      </View>
-      {elsewhere !== null ? <Text style={styles.paragraph}>{elsewhere}</Text> : null}
-      {managed.length > 0 && !empty ? (
+      ) : (
         <Pressable
           accessibilityRole="button"
           disabled={signingIn}
@@ -774,17 +730,16 @@ function AddAccountFoot({
         >
           <Text style={styles.neutralLabel}>{AccountsCopy.addAccountButton}</Text>
         </Pressable>
-      ) : null}
+      )}
       <ActionSheet
         visible={picking}
-        title={AccountsCopy.addAccountTitle}
+        title={empty ? AccountsCopy.chooseAgentTitle : AccountsCopy.addAccountTitle}
         subtitle={AccountsCopy.addSheetSubtitle(computer, offered.map(usageProviderLabel))}
         items={managed.map((provider) => ({
           key: provider,
           label: AccountsCopy.provider[provider],
           onPress: () => {
             setPicking(false);
-            setElsewhere(null);
             onAdd(provider);
           },
         }))}
@@ -1042,15 +997,6 @@ const createStyles = (appearance: Appearance) =>
     action: { color: appearance.foreground, fontSize: 13, fontWeight: '600' },
     muted: { color: appearance.muted },
     foot: { gap: 8 },
-    logos: { flexDirection: 'row', gap: 6 },
-    logo: {
-      flex: 1,
-      minHeight: 40,
-      alignItems: 'center',
-      justifyContent: 'center',
-      borderRadius: GhostexRadii.control,
-      backgroundColor: appearance.neutralFill,
-    },
     addButton: {
       alignItems: 'center',
       paddingVertical: 10,
