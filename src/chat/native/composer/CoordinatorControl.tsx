@@ -1,0 +1,572 @@
+import { useState } from 'react';
+import { Modal, Pressable, ScrollView, Text, TextInput, View, KeyboardAvoidingView, Platform } from 'react-native';
+import { sessionChatRpc } from '../../rust/transport';
+import type { MachineConnectionTarget } from '../../../machines/credentials';
+import { useTranscriptTheme } from '../transcript/theme';
+
+type Rule = { when: string; agent: string; model: string; effort: string; computer: string };
+const checks = {
+  workItems: 'Work items',
+  inboxAndPages: 'Inbox and Live pages',
+  autoHeal: 'Automatic recovery',
+  reminders: 'Follow-up reminders',
+  replyLengthCheck: 'Check reply length',
+  blockSubagents: 'Keep work in Ghostex threads',
+};
+type Check = keyof typeof checks;
+type Config = {
+  profile: string;
+  rules: Rule[];
+  fallback: Rule;
+  mode: string;
+  sections: Record<string, string>;
+  workerRules: string | null;
+  customPrompt: string | null;
+  extraRules: string | null;
+} & Record<Check, boolean | null>;
+export type CoordinatorDraft = {
+  config: Config;
+  goal: string;
+  instructions: string;
+  memory: string[];
+  firstRequest: string;
+};
+type Option = { value: string; label: string };
+type Page = {
+  draft: CoordinatorDraft;
+  revision: string;
+  profiles: Record<string, Config>;
+  pending: { id?: string; draft?: CoordinatorDraft; revision?: string };
+  defaults: Omit<Config, 'sections'> & { sections: { id: string; label: string; body: string }[]; firstLine: string };
+  agents: { agentId: string; name: string; models: (Option & { efforts: Option[] })[] }[];
+  computers: { host: string; main: string | null; rows: { id: string; name: string; available: boolean }[] };
+};
+const tabs = [
+  'Thread rules',
+  'Goal & instructions',
+  'Memory',
+  'Playbook',
+  'First message',
+  'Worker prompt',
+  'Tools & checks',
+  'Preview',
+] as const;
+function diff(a: unknown, b: unknown, key = ''): string[] {
+  if (a === b) return [];
+  if ((a && typeof a === 'object') || (b && typeof b === 'object')) {
+    const left = (a ?? {}) as Record<string, unknown>,
+      right = (b ?? {}) as Record<string, unknown>;
+    return [...new Set([...Object.keys(left), ...Object.keys(right)])].flatMap((k) =>
+      diff(left[k], right[k], key + ' ' + k)
+    );
+  }
+  return [key.trim() + '\n' + String(a ?? 'Inherit') + ' → ' + String(b ?? 'Inherit')];
+}
+
+export function CoordinatorControl({
+  machine,
+  projectId,
+  sessionId,
+  initial,
+  onDraft,
+  onAsk,
+}: {
+  machine: MachineConnectionTarget;
+  projectId: string;
+  sessionId: string;
+  initial?: CoordinatorDraft;
+  onDraft: (d: CoordinatorDraft) => void;
+  onAsk: (request: string) => void;
+}) {
+  const P = useTranscriptTheme();
+  const [open, setOpen] = useState(false),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState(''),
+    [tab, setTab] = useState(0),
+    [edit, setEdit] = useState<number | null>(null),
+    [picker, setPicker] = useState(''),
+    [ask, setAsk] = useState(''),
+    [profile, setProfile] = useState(''),
+    [review, setReview] = useState(false),
+    [proposal, setProposal] = useState(false),
+    [page, setPage] = useState<Page>(),
+    [draft, setDraft] = useState<CoordinatorDraft>(),
+    [section, setSection] = useState(''),
+    [guide, setGuide] = useState(''),
+    [worker, setWorker] = useState(''),
+    [tryCase, setTry] = useState<number | null>(null);
+  const call = async (op: string) => {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const answer = await sessionChatRpc(machine, 'coordinatorControlPanel', {
+        op,
+        projectId,
+        sessionId,
+        revision: page?.revision,
+        proposalId: page?.pending.id,
+        draft,
+        name: profile,
+      });
+      if (answer.error !== null) throw Error(answer.error.message);
+      const result = answer.result as Page & { guide: string; worker: string };
+      if (op === 'read') {
+        if (!result?.draft) throw Error('Update Ghostex on this computer to use the control panel.');
+        const base = initial ?? result.draft;
+        setPage({ ...result, draft: base });
+        setDraft(base);
+        setReview(false);
+        setProposal(false);
+        setTab(0);
+        setEdit(null);
+        setPicker('');
+        setTry(null);
+        setProfile('');
+        setSection('');
+      } else if (op === 'preview') {
+        setGuide(result.guide);
+        setWorker(result.worker);
+      } else if (op === 'saveProfile' && page && draft) {
+        setPage({ ...page, profiles: result.profiles });
+        setDraft({ ...draft, config: { ...draft.config, profile: profile.trim() } });
+        setProfile('');
+        setPicker('');
+      } else if (op === 'dismiss' && page) {
+        setPage({ ...page, pending: {} });
+        if (proposal) setDraft(page.draft);
+        setReview(false);
+        setProposal(false);
+      } else {
+        if (op === 'validate') onDraft(result.draft);
+        setOpen(false);
+      }
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const label = (s: string, muted = false) => (
+    <Text selectable style={{ color: muted ? P.muted : P.foreground, fontSize: 15, lineHeight: 22 }}>
+      {s}
+    </Text>
+  );
+  const button = (s: string, press: () => void, active = false, key = s) => (
+    <Pressable
+      key={key}
+      accessibilityRole='button'
+      accessibilityLabel={s}
+      disabled={busy}
+      onPress={press}
+      style={{
+        backgroundColor: active ? P.foreground : P.composerBackground,
+        borderRadius: 9,
+        paddingHorizontal: 12,
+        paddingVertical: 10,
+        borderColor: P.border,
+        borderWidth: 1,
+      }}
+    >
+      <Text style={{ color: active ? P.background : P.foreground, fontWeight: '500' }}>{s}</Text>
+    </Pressable>
+  );
+  const field = (s: string, update: (value: string) => void, placeholder = '') => (
+    <TextInput
+      multiline
+      editable={!busy}
+      value={s}
+      onChangeText={update}
+      placeholder={placeholder}
+      placeholderTextColor={P.muted}
+      style={{
+        color: P.foreground,
+        borderWidth: 1,
+        borderColor: P.border,
+        padding: 12,
+        minHeight: 58,
+        borderRadius: 9,
+        fontSize: 16,
+        textAlignVertical: 'top',
+      }}
+    />
+  );
+  const menu = (name: string, items: Option[], value: string, choose: (v: string) => void) => (
+    <View style={{ gap: 4 }}>
+      {button(name + '   ' + (items.find((o) => o.value === value)?.label ?? value + ' · unavailable') + '  ⌄', () =>
+        setPicker(picker === name ? '' : name)
+      )}
+      {picker === name
+        ? items.map((o) =>
+            button(
+              o.label,
+              () => {
+                choose(o.value);
+                setPicker('');
+              },
+              o.value === value,
+              o.value
+            )
+          )
+        : null}
+    </View>
+  );
+  function content(d: CoordinatorDraft, data: Page) {
+    const c = d.config,
+      def = data.defaults,
+      changes = diff(data.draft, d),
+      pending = data.pending.id && !proposal;
+    const config = (patch: Partial<Config>) => setDraft({ ...d, config: { ...c, ...patch } });
+    const back = () => {
+      setEdit(null);
+      setPicker('');
+      setTry(null);
+      setReview(false);
+      setError('');
+    };
+    const machineName = (id: string | null) => {
+      const r = data.computers.rows.find((v) => v.id === id);
+      return r ? r.name + (r.available ? '' : ' · unavailable') : 'Unavailable';
+    };
+    const machines = [
+      { value: 'default', label: 'Default computer · ' + machineName(data.computers.host) },
+      { value: 'main', label: 'Main machine · ' + machineName(data.computers.main) },
+      ...data.computers.rows.map((r) => ({ value: r.id, label: 'Pin to ' + machineName(r.id) })),
+    ];
+    const describe = (r: Rule) => {
+      const m = r.agent ? r : c.fallback;
+      return (
+        (data.agents.find((a) => a.agentId === m.agent)?.models.find((v) => v.value === m.model)?.label ||
+          m.model ||
+          m.agent ||
+          'Shared work settings') +
+        ' ' +
+        m.effort +
+        '\n' +
+        (machines.find((v) => v.value === (r.computer || c.fallback.computer || 'default'))?.label ?? 'Unavailable')
+      );
+    };
+    const rule = edit === null ? undefined : (c.rules[edit] ?? c.fallback);
+    const change = (patch: Partial<Rule>) => {
+      if (edit === null || !rule) return;
+      const next = { ...rule, ...patch };
+      if (edit === c.rules.length) config({ fallback: next });
+      else config({ rules: c.rules.map((r, i) => (i === edit ? next : r)) });
+    };
+    const agent = data.agents.find((a) => a.agentId === rule?.agent),
+      model = agent?.models.find((m) => m.value === rule?.model);
+    const move = (i: number, to: number) => {
+      const list = [...c.rules];
+      list.splice(to, 0, ...list.splice(i, 1));
+      config({ rules: list });
+      setEdit(to);
+    };
+    const part = def.sections.find((s) => s.id === section) ?? def.sections[0];
+    const prompt = (key: 'extraRules' | 'customPrompt' | 'workerRules') => (
+      <>
+        {field(c[key] ?? def[key] ?? '', (v) => config({ [key]: v }))}
+        {button('Use inherited text', () => config({ [key]: null }))}
+      </>
+    );
+    return (
+      <>
+        {!review ? (
+          <>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+              {tabs.map((t, i) =>
+                button(
+                  t,
+                  () => {
+                    back();
+                    setTab(i);
+                    if (i === 7) {
+                      setGuide('');
+                      setWorker('');
+                      void call('preview');
+                    }
+                  },
+                  tab === i
+                )
+              )}
+            </ScrollView>
+            {button((c.profile || 'Profiles') + '   ·   Save as…', () =>
+              setPicker(picker === 'profiles' ? '' : 'profiles')
+            )}
+            {picker === 'profiles' ? (
+              <>
+                {label('Memory, goal, instructions and first message stay private.', true)}
+                {Object.entries(data.profiles).map(([k, v]) =>
+                  button(k, () => {
+                    config(v);
+                    back();
+                    setTab(0);
+                  })
+                )}
+                {field(profile, setProfile, 'New profile name')}
+                {button('Save profile', () => void call('saveProfile'))}
+              </>
+            ) : null}
+          </>
+        ) : null}
+        {pending ? (
+          <>
+            {label(data.pending.revision === data.revision ? 'Agent edit waiting' : 'Outdated proposal')}
+            {!changes.length && data.pending.revision === data.revision
+              ? button('Review edit', () => {
+                  if (data.pending.draft) setDraft(data.pending.draft);
+                  setProposal(true);
+                  setReview(true);
+                })
+              : null}
+            {button('Dismiss edit', () => void call('dismiss'))}
+          </>
+        ) : null}
+        {review ? (
+          <>
+            {label(proposal ? 'Review agent changes' : 'Review changes')}
+            {changes.map((v, i) => (
+              <View key={i}>{label(v)}</View>
+            ))}
+            {button('Back', back)}
+            {button(
+              sessionId ? 'Apply changes' : 'Use for launch',
+              () => void call(sessionId ? 'save' : 'validate'),
+              true
+            )}
+          </>
+        ) : (
+          <>
+            {tab === 0 ? (
+              rule && edit !== null ? (
+                <>
+                  {edit < c.rules.length
+                    ? field(rule.when, (when) => change({ when }), 'When the task is about…')
+                    : label('Everything else')}
+                  {menu(
+                    'Agent',
+                    [
+                      { value: '', label: edit === c.rules.length ? 'Shared work settings' : 'Use Everything else' },
+                      ...data.agents.map((a) => ({ value: a.agentId, label: a.name })),
+                    ],
+                    rule.agent,
+                    (v) => change({ agent: v, model: '', effort: '' })
+                  )}
+                  {agent
+                    ? menu('Model', [{ value: '', label: 'Agent default' }, ...agent.models], rule.model, (v) =>
+                        change({ model: v, effort: '' })
+                      )
+                    : null}
+                  {model?.efforts.length
+                    ? menu('Effort', [{ value: '', label: 'Model default' }, ...model.efforts], rule.effort, (v) =>
+                        change({ effort: v })
+                      )
+                    : null}
+                  {menu(
+                    'Computer',
+                    edit < c.rules.length ? [{ value: '', label: 'Use Everything else' }, ...machines] : machines,
+                    rule.computer || (edit === c.rules.length ? 'default' : ''),
+                    (computer) => change({ computer })
+                  )}
+                  {label(
+                    'Default follows this coordinator. Main follows Ghostex. A pinned computer stays fixed.',
+                    true
+                  )}
+                  {edit < c.rules.length ? (
+                    <>
+                      {edit > 0 ? button('Move up', () => move(edit, edit - 1)) : null}
+                      {edit + 1 < c.rules.length ? button('Move down', () => move(edit, edit + 1)) : null}
+                      {button('Remove case', () => {
+                        config({ rules: c.rules.filter((_, i) => i !== edit) });
+                        back();
+                      })}
+                    </>
+                  ) : null}
+                  {button('Back to rules', back)}
+                </>
+              ) : (
+                <>
+                  {button('+ Add case', () => {
+                    config({ rules: [...c.rules, { when: '', agent: '', model: '', effort: '', computer: '' }] });
+                    setEdit(c.rules.length);
+                  })}
+                  {sessionId && !changes.length && !pending ? button('Ask agent', () => setPicker('ask')) : null}
+                  {picker === 'ask' ? (
+                    <>
+                      {field(ask, setAsk, 'What should your coordinator change?')}
+                      {button('Add to chat', () => {
+                        if (ask.trim()) {
+                          onAsk(ask);
+                          setOpen(false);
+                          setAsk('');
+                        }
+                      })}
+                    </>
+                  ) : null}
+                  {button('Try thread', () => setTry(tryCase === null ? c.rules.length : null))}
+                  {tryCase !== null
+                    ? label('Choose a case to preview. Implementation stays with the original designer.')
+                    : null}
+                  {[...c.rules, c.fallback].map((r, i) =>
+                    button(
+                      (i === c.rules.length ? 'Everything else' : i + 1 + '   ' + r.when) + '\n' + describe(r),
+                      () => (tryCase === null ? setEdit(i) : setTry(i)),
+                      i === tryCase,
+                      String(i)
+                    )
+                  )}
+                  {label('First match wins. Follow-ups stay in their thread. Unavailable picks wait.', true)}
+                </>
+              )
+            ) : null}
+            {tab === 1 ? (
+              <>
+                {label('Goal')}
+                {field(d.goal, (goal) => setDraft({ ...d, goal }))}
+                {label('Standing instructions')}
+                {field(d.instructions, (instructions) => setDraft({ ...d, instructions }))}
+              </>
+            ) : null}
+            {tab === 2 ? (
+              <>
+                {label('Private to this coordinator', true)}
+                {d.memory.map((m, i) => (
+                  <View key={i}>
+                    {field(m, (v) => setDraft({ ...d, memory: d.memory.map((n, j) => (i === j ? v : n)) }))}
+                    {button('Remove', () => setDraft({ ...d, memory: d.memory.filter((_, j) => i !== j) }))}
+                  </View>
+                ))}
+                {button('+ Add memory', () => setDraft({ ...d, memory: [...d.memory, ''] }))}
+              </>
+            ) : null}
+            {tab === 3 ? (
+              <>
+                {menu(
+                  'Playbook',
+                  [
+                    { value: '', label: 'Inherit · ' + def.mode },
+                    { value: 'ghostex', label: 'Ghostex' },
+                    { value: 'custom', label: 'Custom coordinator' },
+                  ],
+                  c.mode,
+                  (mode) => config({ mode })
+                )}
+                {(c.mode || def.mode) === 'custom' ? (
+                  prompt('customPrompt')
+                ) : (
+                  <>
+                    {part ? (
+                      <>
+                        {menu(
+                          'Section',
+                          def.sections.map((s) => ({ value: s.id, label: s.label })),
+                          part.id,
+                          setSection
+                        )}
+                        {field(c.sections[part.id] ?? part.body, (v) =>
+                          config({ sections: { ...c.sections, [part.id]: v } })
+                        )}
+                        {button('Restore section', () => {
+                          const sections = { ...c.sections };
+                          delete sections[part.id];
+                          config({ sections });
+                        })}
+                      </>
+                    ) : null}
+                    {label('Additional rules')}
+                    {prompt('extraRules')}
+                  </>
+                )}
+              </>
+            ) : null}
+            {tab === 4 ? (
+              <>
+                {label(def.firstLine, true)}
+                {sessionId
+                  ? label('Already sent. ' + d.firstRequest)
+                  : field(
+                      d.firstRequest,
+                      (firstRequest) => setDraft({ ...d, firstRequest }),
+                      'First request · before the text in chat'
+                    )}
+              </>
+            ) : null}
+            {tab === 5 ? prompt('workerRules') : null}
+            {tab === 6
+              ? (Object.keys(checks) as Check[]).map((k) => (
+                  <View key={k}>
+                    {menu(
+                      checks[k],
+                      [
+                        { value: 'inherit', label: 'Inherit · ' + (def[k] ? 'On' : 'Off') },
+                        { value: 'true', label: 'On' },
+                        { value: 'false', label: 'Off' },
+                      ],
+                      String(c[k] ?? 'inherit'),
+                      (v) => config({ [k]: v === 'inherit' ? null : v === 'true' })
+                    )}
+                  </View>
+                ))
+              : null}
+            {tab === 7 ? (
+              <>
+                {button(picker === 'worker' ? 'Show coordinator' : 'Show worker', () =>
+                  setPicker(picker === 'worker' ? '' : 'worker')
+                )}
+                {label(picker === 'worker' ? worker : [d.goal, d.instructions, guide].join('\n'))}
+              </>
+            ) : null}
+            {changes.length || proposal ? (
+              <>
+                {button('Discard draft', () => {
+                  setDraft(data.draft);
+                  setProposal(false);
+                  back();
+                })}
+                {!pending ? button('Review changes', () => setReview(true), true) : null}
+              </>
+            ) : null}
+          </>
+        )}
+      </>
+    );
+  }
+  return (
+    <>
+      <Pressable
+        accessibilityRole='button'
+        style={{ alignSelf: 'flex-end', padding: 6 }}
+        onPress={() => {
+          setOpen(true);
+          setPage(undefined);
+          void call('read');
+        }}
+      >
+        <Text style={{ color: P.primary }}>Control panel{initial ? ' · Edited' : ''}</Text>
+      </Pressable>
+      <Modal animationType='slide' presentationStyle='pageSheet' visible={open} onRequestClose={() => setOpen(false)}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={{ flex: 1, backgroundColor: P.background, padding: 16 }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            {label('Control panel')}
+            {button('Close', () => setOpen(false))}
+          </View>
+          <ScrollView
+            keyboardShouldPersistTaps='handled'
+            contentContainerStyle={{ paddingVertical: 16, gap: 12, paddingBottom: 64 }}
+          >
+            {busy ? label('Working…') : null}
+            {error ? (
+              <>
+                {label(error)}
+                {button('Discard and reload', () => void call('read'))}
+              </>
+            ) : null}
+            {page && draft ? content(draft, page) : null}
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </Modal>
+    </>
+  );
+}

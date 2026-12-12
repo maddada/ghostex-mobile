@@ -949,6 +949,7 @@ export type ChatDocument = {
   composerCards?: Json;
   /** Coordinators v2 rollout summary (`coordinatorThreads.v2Upgrade`). */
   coordinatorV2?: Json;
+  coordinatorControl?: boolean;
   /**
    * Ghostex Collab (gx-chat-core `extras/collab.rs`): who watches and types, the owner's "Message from"
    * cards (`cards`: `{ id, title, text, images, busy, answers?, extraAnswers? }`), or null while the chat is not shared.
