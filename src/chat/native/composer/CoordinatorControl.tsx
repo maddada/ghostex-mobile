@@ -1,6 +1,14 @@
 import { Glyph } from './icons';
-import { useState } from 'react';
-import { Modal, Pressable, ScrollView, Text, TextInput, View, KeyboardAvoidingView, Platform } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import {
+  Caption,
+  LinkRow,
+  PickerRow,
+  READABLE_COLUMN,
+  SectionHeader,
+  useSettingsStyles,
+} from '../../../screens/settings/SettingsControls';
+import { Modal, Pressable, ScrollView, type ScrollViewInstance, Text, TextInput, View, KeyboardAvoidingView, Platform } from 'react-native';
 import { sessionChatRpc } from '../../rust/transport';
 import type { MachineConnectionTarget } from '../../../machines/credentials';
 import { useTranscriptTheme } from '../transcript/theme';
@@ -52,6 +60,12 @@ const tabs = [
   'Tools & checks',
   'Preview',
 ] as const;
+const destinations = tabs.map((label, value) => ({
+  label,
+  value,
+  detail: value < 3 ? 'Coordinator' : value < 6 ? 'Instructions' : 'Advanced',
+}));
+
 function diff(a: unknown, b: unknown, key = ''): string[] {
   if (a === b) return [];
   if ((a && typeof a === 'object') || (b && typeof b === 'object')) {
@@ -82,6 +96,8 @@ export function CoordinatorControl({
   onAsk: (request: string) => void;
 }) {
   const P = useTranscriptTheme();
+  const styles = useSettingsStyles();
+  const scroll = useRef<ScrollViewInstance>(null);
   const [open, setOpen] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
@@ -98,6 +114,10 @@ export function CoordinatorControl({
     [guide, setGuide] = useState(''),
     [worker, setWorker] = useState(''),
     [tryCase, setTry] = useState<number | null>(null);
+  useEffect(() => {
+    if (open) scroll.current?.scrollTo({ y: 0, animated: false });
+  }, [open, tab, review, edit, error]);
+
   const call = async (op: string) => {
     if (busy) return;
     setBusy(true);
@@ -150,28 +170,23 @@ export function CoordinatorControl({
       setBusy(false);
     }
   };
-  const label = (s: string, muted = false) => (
-    <Text selectable style={{ color: muted ? P.muted : P.foreground, fontSize: 15, lineHeight: 22 }}>
-      {s}
-    </Text>
-  );
+  const label = (s: string, muted = false) =>
+    muted ? <Caption>{s}</Caption> : <Text selectable style={styles.cardLabel}>{s}</Text>;
   const button = (s: string, press: () => void, active = false, key = s) => (
     <Pressable
       key={key}
-      accessibilityRole='button'
+      accessibilityRole="button"
       accessibilityLabel={s}
       disabled={busy}
       onPress={press}
-      style={{
-        backgroundColor: active ? P.foreground : P.composerBackground,
-        borderRadius: 9,
-        paddingHorizontal: 12,
-        paddingVertical: 10,
-        borderColor: P.border,
-        borderWidth: 1,
-      }}
+      style={({ pressed }) => [
+        styles.row,
+        { flexShrink: 1, justifyContent: 'center' },
+        (active || pressed) && styles.rowPressed,
+        busy && styles.rowDisabled,
+      ]}
     >
-      <Text style={{ color: active ? P.background : P.foreground, fontWeight: '500' }}>{s}</Text>
+      <Text style={[styles.cardLabel, active && { fontWeight: '600' }]}>{s}</Text>
     </Pressable>
   );
   const field = (s: string, update: (value: string) => void, placeholder = '') => (
@@ -182,42 +197,26 @@ export function CoordinatorControl({
       onChangeText={update}
       placeholder={placeholder}
       placeholderTextColor={P.muted}
-      style={{
-        color: P.foreground,
-        borderWidth: 1,
-        borderColor: P.border,
-        padding: 12,
-        minHeight: 58,
-        borderRadius: 9,
-        fontSize: 16,
-        textAlignVertical: 'top',
-      }}
+      style={[styles.card, styles.cardLabel, { minHeight: 64, fontSize: 16, textAlignVertical: 'top' }]}
     />
   );
   const menu = (name: string, items: Option[], value: string, choose: (v: string) => void) => (
-    <View style={{ gap: 4 }}>
-      {button(name + '   ' + (items.find((o) => o.value === value)?.label ?? value + ' · unavailable') + '  ⌄', () =>
-        setPicker(picker === name ? '' : name)
-      )}
-      {picker === name
-        ? items.map((o) =>
-            button(
-              o.label,
-              () => {
-                choose(o.value);
-                setPicker('');
-              },
-              o.value === value,
-              o.value
-            )
-          )
-        : null}
+    <View pointerEvents={busy ? 'none' : 'auto'}>
+      <PickerRow
+        label={name}
+        options={items}
+        value={value}
+        onChange={(v) => {
+          if (!busy) choose(v);
+        }}
+      />
+      {!items.some((item) => item.value === value) ? <Caption>{value + ' · unavailable'}</Caption> : null}
     </View>
   );
+  const changes = open && page && draft ? diff(page.draft, draft) : [];
   function content(d: CoordinatorDraft, data: Page) {
     const c = d.config,
       def = data.defaults,
-      changes = diff(data.draft, d),
       pending = data.pending.id && !proposal;
     const config = (patch: Partial<Config>) => setDraft({ ...d, config: { ...c, ...patch } });
     const back = () => {
@@ -275,23 +274,22 @@ export function CoordinatorControl({
       <>
         {!review ? (
           <>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-              {tabs.map((t, i) =>
-                button(
-                  t,
-                  () => {
-                    back();
-                    setTab(i);
-                    if (i === 7) {
-                      setGuide('');
-                      setWorker('');
-                      void call('preview');
-                    }
-                  },
-                  tab === i
-                )
-              )}
-            </ScrollView>
+            <PickerRow
+              label={destinations[tab]?.detail ?? 'Coordinator'}
+              sheetTitle="Control panel"
+              options={destinations}
+              value={tab}
+              onChange={(i) => {
+                if (busy) return;
+                back();
+                setTab(i);
+                if (i === 7) {
+                  setGuide('');
+                  setWorker('');
+                  void call('preview');
+                }
+              }}
+            />
             {button((c.profile || 'Profiles') + '   ·   Save as…', () =>
               setPicker(picker === 'profiles' ? '' : 'profiles')
             )}
@@ -326,19 +324,14 @@ export function CoordinatorControl({
         ) : null}
         {review ? (
           <>
-            {label(proposal ? 'Review agent changes' : 'Review changes')}
+            <SectionHeader title={proposal ? 'Review agent changes' : 'Review changes'} />
             {changes.map((v, i) => (
               <View key={i}>{label(v)}</View>
             ))}
-            {button('Back', back)}
-            {button(
-              sessionId ? 'Apply changes' : 'Use for launch',
-              () => void call(sessionId ? 'save' : 'validate'),
-              true
-            )}
           </>
         ) : (
           <>
+            <SectionHeader title={tabs[tab] ?? 'Coordinator'} />
             {tab === 0 ? (
               rule && edit !== null ? (
                 <>
@@ -409,14 +402,19 @@ export function CoordinatorControl({
                   {tryCase !== null
                     ? label('Choose a case to preview. Implementation stays with the original designer.')
                     : null}
-                  {[...c.rules, c.fallback].map((r, i) =>
-                    button(
-                      (i === c.rules.length ? 'Everything else' : i + 1 + '   ' + r.when) + '\n' + describe(r),
-                      () => (tryCase === null ? setEdit(i) : setTry(i)),
-                      i === tryCase,
-                      String(i)
-                    )
-                  )}
+                  {[...c.rules, c.fallback].map((r, i) => (
+                    <LinkRow
+                      key={i}
+                      title={i === c.rules.length ? 'Everything else' : i + 1 + '   ' + r.when}
+                      description={describe(r)}
+                      selected={i === tryCase}
+                      onPress={() => {
+                        if (busy) return;
+                        if (tryCase === null) setEdit(i);
+                        else setTry(i);
+                      }}
+                    />
+                  ))}
                   {label('First match wins. Follow-ups stay in their thread. Unavailable picks wait.', true)}
                 </>
               )
@@ -518,21 +516,12 @@ export function CoordinatorControl({
                 {label(picker === 'worker' ? worker : [d.goal, d.instructions, guide].join('\n'))}
               </>
             ) : null}
-            {changes.length || proposal ? (
-              <>
-                {button('Discard draft', () => {
-                  setDraft(data.draft);
-                  setProposal(false);
-                  back();
-                })}
-                {!pending ? button('Review changes', () => setReview(true), true) : null}
-              </>
-            ) : null}
           </>
         )}
       </>
     );
   }
+  const edited = proposal || changes.length > 0;
   const triggerLabel = initial ? 'Control panel · Edited' : 'Control panel';
   return (
     <>
@@ -570,15 +559,22 @@ export function CoordinatorControl({
       <Modal animationType='slide' presentationStyle='pageSheet' visible={open} onRequestClose={() => setOpen(false)}>
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={{ flex: 1, backgroundColor: P.background, padding: 16 }}
+          style={styles.container}
         >
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-            {label('Control panel')}
+          <View style={[READABLE_COLUMN, { flexDirection: 'row', alignItems: 'center', padding: 12, gap: 8 }]}>
+            <View style={{ flex: 1 }}>
+              <Text accessibilityRole="header" style={[styles.cardLabel, { fontSize: 18, fontWeight: '600' }]}>
+                Control panel
+              </Text>
+              <Caption>{sessionId ? 'Running coordinator' : 'New coordinator'}</Caption>
+            </View>
             {button('Close', () => setOpen(false))}
           </View>
           <ScrollView
-            keyboardShouldPersistTaps='handled'
-            contentContainerStyle={{ paddingVertical: 16, gap: 12, paddingBottom: 64 }}
+            ref={scroll}
+            keyboardShouldPersistTaps="handled"
+            style={READABLE_COLUMN}
+            contentContainerStyle={[styles.list, { paddingTop: 0 }]}
           >
             {busy ? label('Working…') : null}
             {error ? (
@@ -589,6 +585,34 @@ export function CoordinatorControl({
             ) : null}
             {page && draft ? content(draft, page) : null}
           </ScrollView>
+          {page && draft && (review || edited) ? (
+            <View style={[READABLE_COLUMN, { flexDirection: 'row', justifyContent: 'flex-end', padding: 12, paddingBottom: 28, gap: 8 }]}>
+              {review ? (
+                <>
+                  {button('Back', () => {
+                    setReview(false);
+                    setEdit(null);
+                    setTry(null);
+                    setPicker('');
+                    setError('');
+                  })}
+                  {button(sessionId ? 'Apply changes' : 'Use for launch', () => void call(sessionId ? 'save' : 'validate'), true)}
+                </>
+              ) : (
+                <>
+                  {button('Discard draft', () => {
+                    setDraft(page.draft);
+                    setProposal(false);
+                    setEdit(null);
+                    setPicker('');
+                    setTry(null);
+                    setError('');
+                  })}
+                  {!page.pending.id || proposal ? button('Review changes', () => setReview(true), true) : null}
+                </>
+              )}
+            </View>
+          ) : null}
         </KeyboardAvoidingView>
       </Modal>
     </>
