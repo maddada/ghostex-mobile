@@ -1075,9 +1075,9 @@ export function WorkDock({
                 ...(clearInbox !== null
                   ? [
                       {
-                        label: str(clearInbox, 'label') || 'Clear Inbox',
+                        label: str(clearInbox, 'label') || 'Mark everything as read',
                         hint: str(clearInbox, 'hint'),
-                        icon: 'check' as const,
+                        icon: 'checks' as const,
                         ...(obj(clearInbox.command) !== null ? { command: obj(clearInbox.command) as JsonRecord } : {}),
                       },
                     ]
