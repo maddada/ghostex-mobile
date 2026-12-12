@@ -44,9 +44,7 @@ export function isManagedProvider(provider: string): provider is AccountProvider
 }
 
 /** What a request to the computer came back with: its answer, or why not (`unreachable`: it didn't get there). */
-export type AccountsAnswer<T> =
-  | { ok: true; value: T }
-  | { ok: false; unreachable: boolean; message: string };
+export type AccountsAnswer<T> = { ok: true; value: T } | { ok: false; unreachable: boolean; message: string };
 
 /** One saved account on the computer (managed Claude/Codex or usage-only Cursor/Copilot). */
 export type ManagedAccount = UsageAccount & {
@@ -54,6 +52,13 @@ export type ManagedAccount = UsageAccount & {
   readonly status: string;
   /** The saved login needs a new sign-in (anything but ready, except turned off), as desktop's `needs_sign_in`. */
   readonly needsSignIn: boolean;
+  readonly chatCount?: number;
+  readonly stale?: boolean;
+  readonly automatic?: boolean;
+  readonly startsHere?: boolean;
+  readonly defaultLabel?: string;
+  readonly badgeColor?: string;
+  readonly shown?: boolean;
   readonly disabled: boolean;
   /**
    * The computer takes this phone's Sign in for this usage-only entry (gxserver's `signInFromPhone`, the Antigravity
@@ -99,6 +104,8 @@ export type SignInJob = {
   readonly error: string;
   /** The account it reconnects, or the account it added once complete. */
   readonly accountId: string;
+  readonly reconnect?: boolean;
+  readonly alreadySaved?: boolean;
   readonly acknowledged: boolean;
 };
 
@@ -158,7 +165,10 @@ export async function readManagedAccounts(
     }
   }
   const meters = new Map(
-    buildUsageMeters({ accounts: rows }, columns, nowMs).map((account) => [`${account.provider}:${account.id}`, account]),
+    buildUsageMeters({ accounts: rows }, columns, nowMs).map((account) => [
+      `${account.provider}:${account.id}`,
+      account,
+    ]),
   );
   const toManaged = (row: unknown): ManagedAccount => {
     const id = str(row, 'id');
@@ -168,6 +178,9 @@ export async function readManagedAccounts(
     const email = str(row, 'email');
     const status = str(row, 'status');
     const disabled = isTrue(row, 'userDisabled') || status === 'disabled';
+    const rule = obj(obj(obj(answer.value)?.newSessionAccounts)?.[provider]);
+    const pinned = str(rule, 'rule') === 'pinned' ? str(rule, 'id') : '';
+    const target = managedRows.find((other) => str(other, 'id') === pinned);
     const projected = meters.get(`${provider}:${id}`);
     const rowMeters = projected?.meters ?? [];
     return {
@@ -175,6 +188,17 @@ export async function readManagedAccounts(
       provider,
       name,
       email: email === name ? '' : email,
+      chatCount: Number(obj(row)?.sessionCount ?? 0),
+      stale: isTrue(row, 'usageStale'),
+      automatic: isTrue(row, 'eligible'),
+      startsHere: pinned === id,
+      defaultLabel: pinned
+        ? str(target, 'name') || 'Pinned'
+        : str(rule, 'rule') === 'auto' || !str(rule, 'rule')
+          ? 'Auto'
+          : 'Custom rule',
+      badgeColor: str(row, 'color') || 'neutral',
+      shown: isTrue(row, 'showInTitlebar'),
       usageError: str(row, 'usageError'),
       meters: rowMeters,
       unavailable: rowMeters.length === 0,
@@ -219,6 +243,8 @@ function jobs(value: unknown): SignInJob[] {
     userCode: str(job, 'userCode'),
     error: str(job, 'error'),
     accountId: str(job, 'accountId'),
+    alreadySaved: isTrue(job, 'alreadySaved'),
+    reconnect: isTrue(job, 'reconnect'),
     acknowledged: isTrue(job, 'acknowledged'),
   }));
 }
@@ -325,4 +351,31 @@ export function asksForCode(output: string): boolean {
 
 export function signInRunning(job: SignInJob): boolean {
   return job.status !== 'complete' && job.status !== 'failed';
+}
+
+/** Same saved-account operations as the computer. No changes to the paired-device protocol. */
+export type Preference = 'default' | 'autoDefault' | 'sidebar' | 'pause' | 'automatic' | 'manual' | 'remove';
+export function changeAccount(machine: MachineConnectionTarget, account: ManagedAccount, preference: Preference) {
+  const { id, provider } = account;
+  const params =
+    preference === 'default' || preference === 'autoDefault'
+      ? {
+          operation: 'defaultAccount',
+          provider,
+          choice: preference === 'default' ? { rule: 'pinned', id } : { rule: 'auto' },
+        }
+      : preference === 'sidebar'
+        ? { operation: 'setTitlebar', id, shown: !account.shown }
+        : preference === 'remove'
+          ? { operation: 'remove', id }
+          : preference === 'pause'
+            ? { operation: 'setEnabled', id, enabled: account.disabled }
+            : {
+                operation: 'update',
+                id,
+                name: account.name,
+                color: account.badgeColor,
+                eligible: preference === 'automatic',
+              };
+  return call(machine, params, LIST_TIMEOUT_MS);
 }
