@@ -1,5 +1,5 @@
 /**
- * What Ghostex reads, at the top of Accounts: Allow or Don't allow for the Claude and Codex sign-ins, and the Read
+ * What Ghostex reads, in Accounts › Privacy: Allow or Don't allow for the Claude and Codex sign-ins, and the Read
  * chats from outside Ghostex switch, the same as the desktop's Settings › Accounts
  * (apps/desktop/src/app/window/settings_modal/tabs/accounts/agent_reads.rs). Both are settings (`agentSignIns`,
  * `readChatsOutsideGhostex`) that sync to every computer, so the phone reads them from the computer the screen shows
@@ -65,14 +65,17 @@ async function savePatch(machineId: string, patch: Record<string, unknown>): Pro
 export function AgentReadsSection({
   machineId,
   onDeniedChange,
+  onAccessSaved,
 }: {
   machineId: string;
   /** Told whether Don't allow is chosen, so the screen leaves out the accounts Ghostex no longer reads. */
   onDeniedChange?: (denied: boolean) => void;
+  onAccessSaved?: (allowed: boolean) => void;
 }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [values, setValues] = useState<Values | null>(null);
+  const [saving, setSaving] = useState(false);
   const [changing, setChanging] = useState(false);
   const [details, setDetails] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -90,22 +93,29 @@ export function AgentReadsSection({
   }, [machineId]);
 
   useEffect(() => {
-    onDeniedChange?.(values?.signIns === false);
-  }, [onDeniedChange, values?.signIns]);
+    if (values !== null) onDeniedChange?.(values.signIns === false);
+  }, [onDeniedChange, values]);
 
   const change = useCallback(
     (next: Partial<Values>, patch: Record<string, unknown>) => {
-      if (values === null) return;
+      if (values === null || saving) return;
+      setSaving(true);
       const before = values;
-      setValues({ ...before, ...next });
+      // Hide immediately when denying. Reveal again only after the computer accepts the change.
+      if (next.signIns !== true) setValues({ ...before, ...next });
       setSaveError(null);
       void savePatch(machineId, patch).then((error) => {
-        if (error === null) return;
+        setSaving(false);
+        if (error === null) {
+          setValues({ ...before, ...next });
+          if (typeof next.signIns === 'boolean') onAccessSaved?.(next.signIns);
+          return;
+        }
         setValues(before);
         setSaveError(AgentReadsCopy.saveFailed(error));
       });
     },
-    [machineId, values],
+    [machineId, values, saving, onAccessSaved],
   );
 
   if (values === null) return null;
@@ -121,6 +131,7 @@ export function AgentReadsSection({
     <Pressable
       key={allow ? 'allow' : 'deny'}
       accessibilityRole="button"
+      disabled={saving}
       onPress={() => choose(allow)}
       style={({ pressed }) => [
         primary ? styles.primaryButton : styles.neutralButton,

@@ -92,6 +92,10 @@ export default function AccountsScreen({ navigation, route }: Props) {
   const [probes, setProbes] = useState<Record<string, string>>({});
   const [picking, setPicking] = useState(false);
   const [signInsDenied, setSignInsDenied] = useState(false);
+  const machineIdRef = useRef(machineId);
+  useLayoutEffect(() => {
+    machineIdRef.current = machineId;
+  }, [machineId]);
   const ticket = useRef(0);
   // A periodic refresh invalidates an older list, never a sign-in on the same computer.
   const connection = useRef(0);
@@ -211,7 +215,7 @@ export default function AccountsScreen({ navigation, route }: Props) {
   const jobId = job?.id ?? null;
   const running = job !== null && signInRunning(job);
   useEffect(() => {
-    if (jobId === null || !running) return undefined;
+    if (jobId === null || !running || signInsDenied) return undefined;
     const machine = machineTargetFor(machineId);
     if (machine === null) return undefined;
     const timer = setInterval(() => {
@@ -226,7 +230,7 @@ export default function AccountsScreen({ navigation, route }: Props) {
       });
     }, POLL_MS);
     return () => clearInterval(timer);
-  }, [jobId, running, machineId, read]);
+  }, [jobId, running, machineId, read, signInsDenied]);
   useEffect(() => {
     if (
       signInsDenied ||
@@ -480,7 +484,20 @@ export default function AccountsScreen({ navigation, route }: Props) {
         onCancel={onCancel}
         onDone={onDone}
         onOpenCliProxy={() => navigation.navigate('CliProxyStatus', { machineId })}
-        agentReads={<AgentReadsSection machineId={machineId} onDeniedChange={setSignInsDenied} />}
+        agentReads={
+          <AgentReadsSection
+            machineId={machineId}
+            onDeniedChange={setSignInsDenied}
+            onAccessSaved={(allowed) => {
+              if (machineIdRef.current !== machineId) return;
+              if (!allowed) {
+                setJob(null);
+                setJobError(null);
+              }
+              read(false);
+            }}
+          />
+        }
         signInsDenied={signInsDenied}
       />
       <ActionSheet
@@ -1198,7 +1215,7 @@ function SignInCard({
               onPress={() => onOpenPage(job.url)}
               style={({ pressed }) => [styles.neutralButton, pressed && styles.neutralPressed]}
             >
-              <Text style={styles.neutralLabel}>{AccountsCopy.openPage}</Text>
+              <Text style={styles.neutralLabel}>Open browser again</Text>
             </Pressable>
           ) : (
             <Text style={styles.paragraph}>{AccountsCopy.waitingForPage}</Text>
