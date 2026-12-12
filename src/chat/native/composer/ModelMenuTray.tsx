@@ -35,7 +35,7 @@ export function ModelMenuTray({
   buttons: JsonRecord[];
   /** The whole picker waits (`modelMenu.disabled`). */
   disabled: boolean;
-  /** A long press is desktop's right-click (this session only), which only Claude's picker can do. */
+  /** A long press is desktop's right-click: the other scope from a tap's (Settings > Chat > Picking a model), only where the agent tells them apart. */
   sessionScope: boolean;
   onActivate: (index: number, secondary: boolean) => void;
 }) {
