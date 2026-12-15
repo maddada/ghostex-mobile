@@ -33,9 +33,24 @@ export function relayedByReport(document: ChatDocument | null): { [messageId: st
   const byReport: { [messageId: string]: JsonRecord } = {};
   for (const card of relayedCards(document)) {
     const anchor = str(card, 'anchorId');
-    if (anchor.length > 0 && byReport[anchor] === undefined) byReport[anchor] = card;
+    if (anchor.length === 0 || byReport[anchor] !== undefined) continue;
+    // The answer given here just before it rides along, drawn above it (`relayedAnsweredBefore`).
+    const before = relayedAnsweredBefore(document, card);
+    byReport[anchor] = before === null ? card : { ...card, answeredBeforeCard: before };
   }
   return byReport;
+}
+
+/**
+ * The line of the card the user answered here just before `card`, when the same thread asked again
+ * (gx-chat-core relayed_approvals.rs `mark_answered_before`), so the answer stays drawn above the new
+ * request instead of the new card taking its place looking the same. The desktop's
+ * `relayed_answered_before`.
+ */
+export function relayedAnsweredBefore(document: ChatDocument | null, card: JsonRecord): JsonRecord | null {
+  const before = str(card, 'answeredBefore');
+  if (before.length === 0) return null;
+  return relayedCards(document).find((other) => str(other, 'key') === before && !isTrue(other, 'open')) ?? null;
 }
 
 /**

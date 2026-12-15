@@ -481,9 +481,12 @@ export const InterAgentCard = memo(function InterAgentCard({ message }: { messag
   }
   if (relayed.report === 'hidden') return null;
   if (relayed.report === 'line') return <RelayedApprovalCard card={relayed} dispatch={dispatch} />;
+  // The thread asked again right after an answer from here: that answer's line stays above the new card.
+  const before = obj(relayed.answeredBeforeCard);
   return (
     <View style={styles.relayed}>
       {agentCard}
+      {before !== null ? <RelayedApprovalCard card={before} dispatch={dispatch} /> : null}
       <RelayedApprovalCard card={relayed} dispatch={dispatch} />
       {held}
     </View>
