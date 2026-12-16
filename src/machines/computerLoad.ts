@@ -18,10 +18,15 @@ import { create } from 'zustand';
 
 import { lookupMachineTarget } from '../analytics/recordEvent';
 import { chatMachineLink } from '../chat/rust/machine-link';
+import type { RpcAnswer } from '../chat/rust/transport';
+import { showToast } from '../components/common/appToast';
+import { ComputerLoadCopy } from '../copy';
 import { useInventoryStore } from '../inventory/store';
 import type { MachineConnectionTarget } from './credentials';
 
 export const COMPUTER_LOAD_METHOD = 'readComputerLoad';
+/** Hides what is low now until it clears, and answers the new reading (gxserver from 2026-12-16 on). */
+export const DISMISS_COMPUTER_LOAD_METHOD = 'dismissComputerLoad';
 
 const POLL_MS = 60_000;
 /** A read newer than this is kept (a re-render or a second tick does not ask again). */
@@ -37,11 +42,19 @@ export type ComputerLoad = {
   computerName: string | null;
   /** The fix message typed (never sent) into the new chat; null while the computer has room, or from an older one. */
   fixDraft: string | null;
+  /** The fix chat Fix it already started while the computer is short, which a second Fix it opens; null when none (or an older computer). */
+  fixSession: { projectId: string; sessionId: string } | null;
 };
 
 type Entry = { load: ComputerLoad | null; readAt: number; unsupported: boolean };
 
-export const useComputerLoadStore = create<{ byMachineId: Record<string, Entry> }>(() => ({ byMachineId: {} }));
+/** The lows the phone hides itself: while a hide is being sent, and for this app run on a computer that predates it. */
+export type HiddenLows = { disk: boolean; memory: boolean };
+
+export const useComputerLoadStore = create<{
+  byMachineId: Record<string, Entry>;
+  hiddenByMachineId: Record<string, HiddenLows>;
+}>(() => ({ byMachineId: {}, hiddenByMachineId: {} }));
 
 const reading = new Set<string>();
 
@@ -61,12 +74,101 @@ export function parseComputerLoad(value: unknown): ComputerLoad | null {
     freeDiskBytes: typeof free === 'number' && Number.isFinite(free) && free >= 0 ? free : null,
     computerName: text(raw.computerName)?.trim() ?? null,
     fixDraft: text(raw.fixDraft),
+    fixSession: parseFixSession(raw.fixSession),
   };
+}
+
+function parseFixSession(value: unknown): ComputerLoad['fixSession'] {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const projectId = text(raw.projectId);
+  const sessionId = text(raw.sessionId);
+  return projectId === null || sessionId === null ? null : { projectId, sessionId };
 }
 
 /** Whether the reading asks for the notice. */
 export function computerIsShort(load: ComputerLoad | null | undefined): load is ComputerLoad {
   return load != null && (load.lowDisk || load.lowMemory);
+}
+
+/** The reading as the notice shows it: without the lows the phone hides itself. */
+export function visibleComputerLoad(
+  load: ComputerLoad | null | undefined,
+  hidden: HiddenLows | undefined,
+): ComputerLoad | null {
+  if (load == null) return null;
+  if (hidden === undefined) return load;
+  return { ...load, lowDisk: load.lowDisk && !hidden.disk, lowMemory: load.lowMemory && !hidden.memory };
+}
+
+/** Keeps `machineId`'s reading; a low the phone hid stays hidden only while the reading still has it. */
+function keepReading(machineId: string, load: ComputerLoad | null, unsupported: boolean): void {
+  useComputerLoadStore.setState((state) => {
+    const hiddenByMachineId = { ...state.hiddenByMachineId };
+    const hidden = hiddenByMachineId[machineId];
+    if (hidden !== undefined) {
+      const still = { disk: hidden.disk && load?.lowDisk === true, memory: hidden.memory && load?.lowMemory === true };
+      if (still.disk || still.memory) hiddenByMachineId[machineId] = still;
+      else delete hiddenByMachineId[machineId];
+    }
+    return {
+      byMachineId: { ...state.byMachineId, [machineId]: { load, readAt: Date.now(), unsupported } },
+      hiddenByMachineId,
+    };
+  });
+}
+
+function setHidden(machineId: string, hidden: HiddenLows | undefined): void {
+  useComputerLoadStore.setState((state) => {
+    const hiddenByMachineId = { ...state.hiddenByMachineId };
+    if (hidden === undefined || (!hidden.disk && !hidden.memory)) delete hiddenByMachineId[machineId];
+    else hiddenByMachineId[machineId] = hidden;
+    return { hiddenByMachineId };
+  });
+}
+
+/** Keeps a fix chat just started, so a second Fix it opens it before the next reading names it. */
+export function noteFixSession(machineId: string, fixSession: { projectId: string; sessionId: string }): void {
+  useComputerLoadStore.setState((state) => {
+    const entry = state.byMachineId[machineId];
+    if (entry?.load == null) return state;
+    return { byMachineId: { ...state.byMachineId, [machineId]: { ...entry, load: { ...entry.load, fixSession } } } };
+  });
+}
+
+/**
+ * The notice's x: hides what is low on `machineId` now until it clears (`/api/dismissComputerLoad`). The card goes at
+ * once; a computer that could not be reached shows it again with a toast, and one whose Ghostex predates the hide
+ * keeps it hidden on this phone until the app restarts or that low clears. Never throws.
+ *
+ * CDXC:Resources 2026-12-16 WHY: any answered error counts as an older computer (an unknown endpoint answers
+ * `notFound`, or a refusal for a path it does not allow remotely), so the card cannot be stuck on screen there.
+ */
+export async function dismissComputerLoad(machineId: string, name: string): Promise<void> {
+  const state = useComputerLoadStore.getState();
+  const load = state.byMachineId[machineId]?.load;
+  const before = state.hiddenByMachineId[machineId];
+  if (!computerIsShort(load)) return;
+  setHidden(machineId, {
+    disk: (before?.disk ?? false) || load.lowDisk,
+    memory: (before?.memory ?? false) || load.lowMemory,
+  });
+  const target = lookupMachineTarget(machineId);
+  if (target === null) return;
+  let answer: RpcAnswer | null;
+  try {
+    answer = await chatMachineLink(target).rpc(DISMISS_COMPUTER_LOAD_METHOD, {}, READ_TIMEOUT_MS);
+  } catch {
+    answer = null;
+  }
+  if (answer === null || answer.error?.code === 'unreachable') {
+    setHidden(machineId, before);
+    showToast(ComputerLoadCopy.hideFailed(name), { error: true });
+    return;
+  }
+  if (answer.error != null) return;
+  const next = parseComputerLoad(answer.result);
+  if (next !== null) keepReading(machineId, next, false);
 }
 
 /** Free disk as the desktop writes it (`gigabytes` in computer_load_warning.rs): "4.2 GB", "12 GB". */
@@ -87,9 +189,7 @@ export async function readComputerLoad(machine: MachineConnectionTarget): Promis
   const load = answer.error == null ? parseComputerLoad(answer.result) : null;
   // An unreachable computer keeps its last reading; the list hides it while it is not connected.
   if (answer.error?.code === 'unreachable') return null;
-  useComputerLoadStore.setState((state) => ({
-    byMachineId: { ...state.byMachineId, [machine.id]: { load, readAt: Date.now(), unsupported } },
-  }));
+  keepReading(machine.id, load, unsupported);
   return load;
 }
 

@@ -1107,6 +1107,8 @@ export const ComputerLoadCopy = localized({
   fixFailed: (name: string) => `Couldn't start the fix on ${name}. Try again.`,
   fixUnavailable: (name: string) => `${name} needs a newer Ghostex to start the fix from here.`,
   roomAgain: (name: string) => `${name} has room again.`,
+  hide: "Hide until there's room again",
+  hideFailed: (name: string) => `Couldn't reach ${name}. Try again.`,
 } as const);
 
 /**
@@ -1428,7 +1430,9 @@ export const DocsCopy = localized({
   /** The file viewer's button that hands a PDF or ZIP file to the phone (`files/handToPhone.ts`). */
   openOnPhone: 'Open',
   openOnPhoneHint: (kind: 'pdf' | 'zip') =>
-    kind === 'pdf' ? 'Opens the PDF in the phone’s own viewer.' : 'Downloads it and opens it with a ZIP app on the phone.',
+    kind === 'pdf'
+      ? 'Opens the PDF in the phone’s own viewer.'
+      : 'Downloads it and opens it with a ZIP app on the phone.',
   pdfPreviewFailed: (path: string) => `The phone could not show this PDF. Open it on the computer: ${path}`,
   openingZip: 'Downloading the ZIP file from the computer…',
   zipAskTitle: (name: string) => `Download ${name}?`,
@@ -1436,8 +1440,7 @@ export const DocsCopy = localized({
     `${size === null ? 'The file' : `The file (${size})`} comes from the computer to this phone, then opens in an app that unpacks ZIP files.`,
   zipAskDownload: 'Download and open',
   zipAskCancel: 'Cancel',
-  noZipApp: (path: string) =>
-    `No app on this phone opens ZIP files. Install one, or open it on the computer: ${path}`,
+  noZipApp: (path: string) => `No app on this phone opens ZIP files. Install one, or open it on the computer: ${path}`,
   zipShareFailed: (message: string) => `The share sheet could not open. ${message}`,
   /** The image viewer's Save and Share (`chat/native/cards/ImageViewer.tsx`). */
   photosDenied: 'Ghostex may not add to Photos. Allow it in Settings › Ghostex › Photos.',
@@ -2449,7 +2452,8 @@ export const LiveActivityCopy = localized({
    * The Live Activity starts only when every computer with agents sends their start times and whether
    * they finished or wait. One update card per computer that is too old for it.
    */
-  needsUpdate: (name: string) => `Ghostex on ${name} is too old for the Live Activity, so none starts until it is updated.`,
+  needsUpdate: (name: string) =>
+    `Ghostex on ${name} is too old for the Live Activity, so none starts until it is updated.`,
   previewTitle: 'Preview',
   previewLabel:
     'Preview of the Live Activity: 1 working, 2 waiting, one more agent. Claude Code in ghostex-mobile has a question, Codex in homeserver is waiting, Codex in ghostex-mobile is working, omp in Ghostex finished.',

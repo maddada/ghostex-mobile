@@ -1,7 +1,7 @@
 /**
  * The low disk and memory notices at the bottom of the Sessions list: one card per connected computer that is short,
  * naming it, with Fix it (a chat on that computer with the fix message typed in, `computerLoadFix.ts`) when the
- * computer sends a fix message. Reads each computer about once a minute while Sessions is on screen
+ * computer sends a fix message, and an x that hides it until the computer has room again. Reads each computer about once a minute while Sessions is on screen
  * (`computerLoad.ts`).
  */
 
@@ -10,10 +10,12 @@ import { StyleSheet, View } from 'react-native';
 import { ComputerLoadCopy } from '../../copy';
 import {
   computerIsShort,
+  dismissComputerLoad,
   freeDiskLabel,
   useComputerLoadPolling,
   useComputerLoadStore,
   useConnectedMachineIds,
+  visibleComputerLoad,
   type ComputerLoad,
 } from '../../machines/computerLoad';
 import { startComputerLoadFix, useComputerLoadFixStore } from '../../machines/computerLoadFix';
@@ -40,10 +42,12 @@ export function ComputerLoadNotices({ active }: { active: boolean }) {
   const connected = useConnectedMachineIds();
   useComputerLoadPolling(connected, active);
   const byMachineId = useComputerLoadStore((state) => state.byMachineId);
+  const hiddenByMachineId = useComputerLoadStore((state) => state.hiddenByMachineId);
   const starting = useComputerLoadFixStore((state) => state.starting);
   const machines = useMachinesStore((state) => state.machines);
   const cards = connected.flatMap((machineId) => {
-    const load = byMachineId[machineId]?.load;
+    // Without the lows hidden with the x (the computer reports them as not low once it has the hide).
+    const load = visibleComputerLoad(byMachineId[machineId]?.load, hiddenByMachineId[machineId]);
     const record = machines.find((machine) => machine.id === machineId);
     if (!computerIsShort(load) || record === undefined) return [];
     // The name the phone shows everywhere; the computer's own only when the phone has none for it.
@@ -58,6 +62,7 @@ export function ComputerLoadNotices({ active }: { active: boolean }) {
         icon="alert-triangle"
         title={title}
         detail={detail.length > 0 ? detail : null}
+        dismiss={{ label: ComputerLoadCopy.hide, onPress: () => void dismissComputerLoad(machineId, name) }}
         action={
           load.fixDraft === null
             ? null

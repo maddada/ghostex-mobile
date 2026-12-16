@@ -25,7 +25,14 @@ import { ComputerLoadCopy } from '../copy';
 import { useInventoryStore } from '../inventory/store';
 import { noteNewSessionIn } from '../screens/sessions-screen/new-session-place';
 import { machineRecordFor } from '../screens/terminal-screen/session-lookups';
-import { computerIsShort, readComputerLoad, useComputerLoadStore } from './computerLoad';
+import {
+  computerIsShort,
+  noteFixSession,
+  readComputerLoad,
+  useComputerLoadStore,
+  type ComputerLoad,
+} from './computerLoad';
+import type { MachineConnectionTarget } from './credentials';
 
 /** The computers whose fix chat is being started now (the notice's button shows a spinner). */
 export const useComputerLoadFixStore = create<{ starting: Record<string, true> }>(() => ({ starting: {} }));
@@ -39,17 +46,32 @@ function setStarting(machineId: string, on: boolean): void {
   });
 }
 
-/** The fix message: the kept reading's, else one read now (a push or a row can come before any reading). */
-async function fixDraftFor(machineId: string): Promise<{ draft: string | null; short: boolean | null }> {
-  const kept = useComputerLoadStore.getState().byMachineId[machineId]?.load ?? null;
-  if (kept?.fixDraft != null) return { draft: kept.fixDraft, short: true };
+/**
+ * The computer's reading for Fix it: one read now, so a fix chat started from another device is known, else the kept
+ * one (a link that is down, or a computer that predates the endpoint).
+ */
+async function loadForFix(machineId: string): Promise<ComputerLoad | null> {
   const target = lookupMachineTarget(machineId);
-  if (target === null) return { draft: null, short: null };
-  const load = await readComputerLoad(target).catch(() => null);
-  return { draft: load?.fixDraft ?? null, short: load === null ? null : computerIsShort(load) };
+  const fresh = target === null ? null : await readComputerLoad(target).catch(() => null);
+  return fresh ?? useComputerLoadStore.getState().byMachineId[machineId]?.load ?? null;
 }
 
-/** Starts and opens the fix chat on `machineId`. Says why in a toast when it cannot; never throws. */
+/** Opens a session on `machineId`'s session screen, as a tap on its row does. */
+async function openFixSession(target: MachineConnectionTarget, sessionId: string, projectId: string): Promise<void> {
+  await openSessionTab(target, sessionId, projectId);
+  // Required here: the link module requires this one.
+  const { openDeepLink } = require('../app/deepLinks') as typeof DeepLinksModule;
+  openDeepLink(sessionDeepLink({ machineId: target.id, sessionId }));
+}
+
+/**
+ * Starts and opens the fix chat on `machineId`, or opens the one already started while the computer is short
+ * (`fixSession`). Says why in a toast when it cannot; never throws. One at a time per computer: a second tap while one
+ * runs does nothing.
+ *
+ * CDXC:Resources 2026-12-16 WHY: whether there is something to fix is `fixDraft`, not `lowDisk`/`lowMemory`, because
+ * the computer reports a low the user hid as not low while its fix message stays set.
+ */
 export async function startComputerLoadFix(machineId: string): Promise<void> {
   const record = machineRecordFor(machineId);
   const target = lookupMachineTarget(machineId);
@@ -58,12 +80,17 @@ export async function startComputerLoadFix(machineId: string): Promise<void> {
   const name = machineShortName(record);
   setStarting(machineId, true);
   try {
-    const { draft, short } = await fixDraftFor(machineId);
+    const load = await loadForFix(machineId);
+    if (load?.fixSession != null) {
+      await openFixSession(target, load.fixSession.sessionId, load.fixSession.projectId);
+      return;
+    }
+    const draft = load?.fixDraft ?? null;
     if (draft === null) {
       // Room again (the notice and the row go away by themselves), or a computer that sends no fix message.
-      if (short === false) showToast(ComputerLoadCopy.roomAgain(name));
-      else if (short === true) showToast(ComputerLoadCopy.fixUnavailable(name));
-      else showToast(ComputerLoadCopy.fixFailed(name), { error: true });
+      if (load === null) showToast(ComputerLoadCopy.fixFailed(name), { error: true });
+      else if (computerIsShort(load)) showToast(ComputerLoadCopy.fixUnavailable(name));
+      else showToast(ComputerLoadCopy.roomAgain(name));
       return;
     }
     const inventory = useInventoryStore.getState();
@@ -76,12 +103,12 @@ export async function startComputerLoadFix(machineId: string): Promise<void> {
       return;
     }
     const sessionId = await createAgentWithFirstInputDraft(target, { projectId, agent, draft });
+    noteFixSession(machineId, { projectId, sessionId });
     // As every start notes it (draftProjectChoices.ts), so a Unified filter narrowed by computer or Space shows it.
     noteNewSessionIn(machineId, projectId);
-    await openSessionTab(target, sessionId, projectId);
-    // On to the session's screen, as a tap on its row goes there. Required here: the link module requires this one.
-    const { openDeepLink } = require('../app/deepLinks') as typeof DeepLinksModule;
-    openDeepLink(sessionDeepLink({ machineId, sessionId }));
+    await openFixSession(target, sessionId, projectId);
+    // So the computer's own `fixSession` is kept, and the next Fix it opens this chat.
+    void readComputerLoad(target).catch(() => null);
   } catch {
     logAppEvent(`${name}: the low disk or memory fix chat did not start`);
     showToast(ComputerLoadCopy.fixFailed(name), { error: true });
