@@ -559,7 +559,7 @@ export default function SessionLinksSheet({
           {watchLine !== null ? (
             <Text
               style={[styles.rowWatch, watchLine.bad && { color: SidebarPalette.WORK_CLOSED }]}
-              numberOfLines={1}
+              numberOfLines={watchLine.bad ? 2 : 1}
             >
               {watchLine.text}
             </Text>
