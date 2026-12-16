@@ -66,6 +66,7 @@ import {
 import CloudBoxBadge from './CloudBoxBadge';
 import { CoordinatorFold } from './CoordinatorFold';
 import { BranchGlyph } from './unified/glyphs';
+import { Glyph as TranscriptGlyph } from '../../chat/native/transcript/icons';
 import StatusDotStack from './StatusDotStack';
 import { CoordinatorBadgeView, FoldedStatusIndicator } from './CoordinatorBadgeView';
 import {
@@ -852,9 +853,11 @@ export default function SessionRow({
                   accessibilityLabel={
                     linksBadge.suggested
                       ? plural(linksBadge.count, 'suggested link', 'suggested links')
-                      : linksBadge.more > 0
-                        ? `Links: ${linksBadge.label} and ${linksBadge.more} more`
-                        : `Link: ${linksBadge.label}`
+                      : `${
+                          linksBadge.more > 0
+                            ? `Links: ${linksBadge.label} and ${linksBadge.more} more`
+                            : `Link: ${linksBadge.label}`
+                        }${linksBadge.watched === true ? ', watched' : ''}`
                   }
                   style={
                     linksBadge.suggested
@@ -873,6 +876,8 @@ export default function SessionRow({
                     {/* "#270+" with more links (desktop link_chips.rs has the user's words). */}
                     {linksBadge.more > 0 ? `${linksBadge.label}+` : linksBadge.label}
                   </Text>
+                  {/* A watched link here: the links sheet's small eye (#1736; desktop link_chips.rs). */}
+                  {linksBadge.watched === true ? <TranscriptGlyph name="eye" size={ds(10)} color={linksBadge.color} /> : null}
                 </View>
               ) : null}
               {/* The merged PR/MR's badge in the links badge's spot, size and muted merged purple; its own button, so a tap never opens the row. */}
@@ -995,6 +1000,7 @@ const styles = StyleSheet.create({
   linksBadge: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: ds(2),
   },
   linksBadgeText: {
     fontSize: ds(13.55),
