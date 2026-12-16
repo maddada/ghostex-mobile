@@ -1,0 +1,75 @@
+/**
+ * The low disk and memory notices at the bottom of the Sessions list: one card per connected computer that is short,
+ * naming it, with Fix it (a chat on that computer with the fix message typed in, `computerLoadFix.ts`) when the
+ * computer sends a fix message. Reads each computer about once a minute while Sessions is on screen
+ * (`computerLoad.ts`).
+ */
+
+import { StyleSheet, View } from 'react-native';
+
+import { ComputerLoadCopy } from '../../copy';
+import {
+  computerIsShort,
+  freeDiskLabel,
+  useComputerLoadPolling,
+  useComputerLoadStore,
+  useConnectedMachineIds,
+  type ComputerLoad,
+} from '../../machines/computerLoad';
+import { startComputerLoadFix, useComputerLoadFixStore } from '../../machines/computerLoadFix';
+import { useMachinesStore } from '../../machines/store';
+import { NoticeCard } from '../common/NoticeCard';
+import { machineShortName } from './machineNotice';
+
+/** The card's title and sentence for a short computer's reading. */
+export function computerLoadNotice(load: ComputerLoad, name: string): { title: string; detail: string } {
+  const free = load.freeDiskBytes === null ? null : freeDiskLabel(load.freeDiskBytes);
+  if (load.lowDisk && load.lowMemory) {
+    return {
+      title: ComputerLoadCopy.bothTitle(name),
+      detail: free === null ? ComputerLoadCopy.memoryLow : ComputerLoadCopy.diskLeftWithMemory(free),
+    };
+  }
+  if (load.lowDisk) {
+    return { title: ComputerLoadCopy.diskTitle(name), detail: free === null ? '' : ComputerLoadCopy.diskLeft(free) };
+  }
+  return { title: ComputerLoadCopy.memoryTitle(name), detail: ComputerLoadCopy.memoryLow };
+}
+
+export function ComputerLoadNotices({ active }: { active: boolean }) {
+  const connected = useConnectedMachineIds();
+  useComputerLoadPolling(connected, active);
+  const byMachineId = useComputerLoadStore((state) => state.byMachineId);
+  const starting = useComputerLoadFixStore((state) => state.starting);
+  const machines = useMachinesStore((state) => state.machines);
+  const cards = connected.flatMap((machineId) => {
+    const load = byMachineId[machineId]?.load;
+    const record = machines.find((machine) => machine.id === machineId);
+    if (!computerIsShort(load) || record === undefined) return [];
+    // The name the phone shows everywhere; the computer's own only when the phone has none for it.
+    const shortName = machineShortName(record);
+    const name = shortName.length > 0 ? shortName : (load.computerName ?? shortName);
+    const { title, detail } = computerLoadNotice(load, name);
+    const busy = starting[machineId] === true;
+    return [
+      <NoticeCard
+        key={machineId}
+        testID={`computer-load-${machineId}`}
+        icon="alert-triangle"
+        title={title}
+        detail={detail.length > 0 ? detail : null}
+        action={
+          load.fixDraft === null
+            ? null
+            : { label: ComputerLoadCopy.fix, onPress: () => void startComputerLoadFix(machineId), busy, disabled: busy }
+        }
+      />,
+    ];
+  });
+  if (cards.length === 0) return null;
+  return <View style={styles.stack}>{cards}</View>;
+}
+
+const styles = StyleSheet.create({
+  stack: { gap: 10, marginTop: 12, marginHorizontal: 4 },
+});

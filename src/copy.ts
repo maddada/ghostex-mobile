@@ -1093,6 +1093,23 @@ export const MachineNoticeCopy = localized({
 } as const);
 
 /**
+ * The low disk and memory notice at the bottom of the Sessions list, one per connected computer that is short
+ * (src/components/sessions/ComputerLoadNotices.tsx). Same words as the computer's own sidebar notice.
+ */
+export const ComputerLoadCopy = localized({
+  diskTitle: (name: string) => `Disk almost full on ${name}`,
+  memoryTitle: (name: string) => `Memory low on ${name}`,
+  bothTitle: (name: string) => `Memory and disk low on ${name}`,
+  diskLeft: (free: string) => `Only ${free} of disk left. Agents may fail to save files.`,
+  diskLeftWithMemory: (free: string) => `Only ${free} of disk left, and memory is low.`,
+  memoryLow: 'This computer is running low on memory, which slows the agents.',
+  fix: 'Fix it',
+  fixFailed: (name: string) => `Couldn't start the fix on ${name}. Try again.`,
+  fixUnavailable: (name: string) => `${name} needs a newer Ghostex to start the fix from here.`,
+  roomAgain: (name: string) => `${name} has room again.`,
+} as const);
+
+/**
  * Files: the project's Markdown and HTML documents, listed from the computer and opened in a
  * viewer on the phone. HTML pages carry Agentation so they can be annotated.
  *
@@ -2215,6 +2232,7 @@ export const NotificationsCopy = localized({
       resetExpiring: 'Reset expiring',
       resetRedeemed: 'Reset used',
       security: 'Check this was you',
+      computerLoad: 'Low on space',
     },
     unread: 'Unread',
     read: 'Read',
@@ -2276,6 +2294,8 @@ export const NotificationsCopy = localized({
   clearDone: 'Clear Done',
   openSession: 'Open Session',
   openAccounts: 'Open Accounts',
+  /** A low disk or memory row: starts a chat on that computer with the fix message typed in. */
+  fixComputer: 'Fix it',
   markDone: 'Mark as Done',
   markRead: 'Mark as Read',
   markUnread: 'Mark as Unread',
