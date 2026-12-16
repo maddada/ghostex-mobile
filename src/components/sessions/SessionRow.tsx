@@ -867,6 +867,8 @@ export default function SessionRow({
                 >
                   {/* CDXC:SessionLinks 2026-10-29: a linked badge is bare text like the crew count beside it; suggestions keep the icon and dashed pill (desktop link_chips.rs has the user's words). */}
                   {linksBadge.suggested ? <ChipGlyph glyph="link" color={linksBadge.color} size={ds(10)} /> : null}
+                  {/* A watched link here: the links sheet's small eye before the number so it stays put (#1736; desktop link_chips.rs). */}
+                  {linksBadge.watched === true ? <TranscriptGlyph name="eye" size={ds(10)} color={linksBadge.color} /> : null}
                   <Text
                     style={[
                       linksBadge.suggested ? styles.linksBadgeSuggestedText : styles.linksBadgeText,
@@ -876,8 +878,6 @@ export default function SessionRow({
                     {/* "#270+" with more links (desktop link_chips.rs has the user's words). */}
                     {linksBadge.more > 0 ? `${linksBadge.label}+` : linksBadge.label}
                   </Text>
-                  {/* A watched link here: the links sheet's small eye (#1736; desktop link_chips.rs). */}
-                  {linksBadge.watched === true ? <TranscriptGlyph name="eye" size={ds(10)} color={linksBadge.color} /> : null}
                 </View>
               ) : null}
               {/* The merged PR/MR's badge in the links badge's spot, size and muted merged purple; its own button, so a tap never opens the row. */}
