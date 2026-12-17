@@ -1135,6 +1135,8 @@ export default function NativeChatScreen({
                 <ChiefAgentChange
                   pick={chiefPick}
                   machine={machine}
+                  projectId={projectId}
+                  sessionId={sessionId}
                   onClose={() => setChiefPick(null)}
                   onFailure={(failure, message) => show(message, true, failure)}
                 />

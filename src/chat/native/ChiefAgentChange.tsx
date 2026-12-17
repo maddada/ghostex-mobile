@@ -24,11 +24,16 @@ const FAILED_TITLE = "The agent didn't change";
 export function ChiefAgentChange({
   pick,
   machine,
+  projectId,
+  sessionId,
   onClose,
   onFailure,
 }: {
   pick: ChiefAgentPick | null;
   machine: MachineConnectionTarget;
+  /** The chat the pick was made in. */
+  projectId: string;
+  sessionId: string;
   onClose: () => void;
   onFailure: (title: string, message: string) => void;
 }) {
@@ -37,6 +42,15 @@ export function ChiefAgentChange({
 
   const change = async (): Promise<void> => {
     const status = await runGhostexCli(machine, chiefStatusCommand());
+    // An open chat can still say it is Ghostex AI after another client replaced it.
+    const current = (status.json as { chief?: { projectId?: unknown; sessionId?: unknown } } | null)?.chief;
+    if (current?.projectId !== projectId || current.sessionId !== sessionId) {
+      onFailure(
+        'This is an earlier chat',
+        'Ghostex AI has moved to a newer chat. Open it from the list to change its agent.',
+      );
+      return;
+    }
     const agent = parseChiefAgents(status.json).find((candidate) => candidate.family === pick.provider);
     if (agent === undefined) {
       onFailure("Ghostex AI can't run on that agent", 'Pick one that Change Agent lists: hold Ghostex AI in the list.');
