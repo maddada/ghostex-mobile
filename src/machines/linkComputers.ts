@@ -78,18 +78,30 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** `host`'s one-time code, as `connectBackToComputer` takes it. */
+/** `host`'s one-time code, as `connectBackToComputer` takes it. Auto-enables Easy Connect on managed hosts when off. */
 async function codeOf(host: LinkComputer): Promise<Record<string, unknown>> {
-  const answer = record(await call(host, 'remotePairingCode', { openTunnel: true }, ASK_TIMEOUT_MS));
-  const code = record(record(answer?.easyConnect)?.code);
-  const fields = {
-    address: text(code?.address),
-    port: typeof code?.port === 'number' ? code.port : null,
-    secret: text(code?.secret),
-    name: text(code?.name) ?? host.name,
-    user: text(code?.user),
-    sshPort: typeof code?.sshPort === 'number' ? code.sshPort : 22,
+  const readCode = async () => {
+    const answer = record(await call(host, 'remotePairingCode', { openTunnel: true }, ASK_TIMEOUT_MS));
+    const code = record(record(answer?.easyConnect)?.code);
+    return {
+      address: text(code?.address),
+      port: typeof code?.port === 'number' ? code.port : null,
+      secret: text(code?.secret),
+      name: text(code?.name) ?? host.name,
+      user: text(code?.user),
+      sshPort: typeof code?.sshPort === 'number' ? code.sshPort : 22,
+    };
   };
+  let fields = await readCode();
+  if (fields.address === null || fields.port === null || fields.user === null) {
+    // Headless linking (W593): auto-enable Easy Connect on managed hosts before giving up.
+    try {
+      await call(host, 'updateTailcatState', { kind: 'setEnabled', enabled: true }, START_TIMEOUT_MS);
+      fields = await readCode();
+    } catch {
+      // Fall through to the plain error below.
+    }
+  }
   if (fields.address === null || fields.port === null || fields.user === null) {
     throw new LinkError(`Easy Connect is off on ${host.name}. Turn it on there, then try again.`);
   }
