@@ -376,7 +376,7 @@ export function PillsStrip({
             {shown && where?.machine.kind === 'remote' && onRemoteScreen !== undefined ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={RemoteScreenCopy.viewAndControl(where.machine.name)}
+                accessibilityLabel={RemoteScreenCopy.controlScreen(where.machine.name)}
                 hitSlop={4}
                 onPress={onRemoteScreen}
                 style={({ pressed }) => [styles.screenPill, pressed ? styles.screenPillPressed : null]}

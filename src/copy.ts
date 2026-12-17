@@ -2735,7 +2735,7 @@ export const AutomationsCopy = localized({
 export const RemoteScreenCopy = localized({
   close: 'Close',
   /** The monitor button in a chat's pill strip, read out (it shows no words). */
-  viewAndControl: (computer: string) => `View and control ${computer}'s screen`,
+  controlScreen: (computer: string) => `Control ${computer} screen`,
   starting: (computer: string) => (computer === '' ? 'Opening the screen…' : `Opening ${computer}'s screen…`),
   /** While the computer's ask-once prompt holds the start (`/api/remoteScreenStart` waits up to 60 s). */
   waitingTitle: 'Waiting for approval',
