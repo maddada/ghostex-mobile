@@ -94,12 +94,32 @@ async function codeOf(host: LinkComputer): Promise<Record<string, unknown>> {
   };
   let fields = await readCode();
   if (fields.address === null || fields.port === null || fields.user === null) {
-    // Headless linking (W593): auto-enable Easy Connect on managed hosts before giving up.
+    // Headless linking (W593): auto-enable Easy Connect on managed hosts and wait for startup.
+    let enabled = false;
     try {
       await call(host, 'updateTailcatState', { kind: 'setEnabled', enabled: true }, START_TIMEOUT_MS);
-      fields = await readCode();
+      enabled = true;
     } catch {
-      // Fall through to the plain error below.
+      // Fall through to the disabled message below.
+    }
+    if (enabled) {
+      const deadline = Date.now() + 8_000;
+      while (Date.now() < deadline) {
+        try {
+          fields = await readCode();
+          if (fields.address !== null && fields.port !== null && fields.user !== null) {
+            break;
+          }
+        } catch {
+          // Keep polling until the helper finishes starting or the deadline lapses.
+        }
+        await sleep(500);
+      }
+      if (fields.address === null || fields.port === null || fields.user === null) {
+        throw new LinkError(
+          `Easy Connect was turned on on ${host.name} but is still starting. Wait a moment and try again.`,
+        );
+      }
     }
   }
   if (fields.address === null || fields.port === null || fields.user === null) {

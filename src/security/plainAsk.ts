@@ -29,13 +29,14 @@ export type PlainAsk = {
 /** `request` as one plain question, for the computer it waits on, named `computer`. */
 export function plainAsk(request: ApprovalRequest, computer: string): PlainAsk | null {
   const summary = request.summary.trim();
-  const structuredPin =
-    typeof request.pin === 'string' && request.pin.trim().length > 0 ? request.pin.trim().toUpperCase() : undefined;
+  const pin =
+    typeof request.pin === 'string' && /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{4}$/.test(request.pin.trim().toUpperCase())
+      ? request.pin.trim().toUpperCase()
+      : undefined;
   switch (request.action) {
     case 'pairingApproveDevice': {
       const name = quotedName(summary);
       if (name === null) return null;
-      const pin = structuredPin ?? detailPin(request.detail);
       const words = pin !== undefined ? [] : detailWords(request.detail);
       if (summary.startsWith('Pair ')) {
         return {
@@ -108,7 +109,6 @@ export function plainAsk(request: ApprovalRequest, computer: string): PlainAsk |
         return null;
       }
       const asker = label.replace(/\(Ghostex app\)\s*$/, '').replace(/\(approvals\)\s*$/, '').trim();
-      const pin = structuredPin ?? summaryPin(summary);
       const words = pin !== undefined ? [] : keyWords(summary);
       if (asker === '' || (pin === undefined && words.length === 0)) return null;
       return {
@@ -133,21 +133,6 @@ function quotedName(summary: string): string | null {
   const match = summary.match(/calls itself "([^"]+)"/);
   const name = match?.[1]?.trim() ?? '';
   return name === '' ? null : name;
-}
-
-function detailPin(detail: string | undefined): string | undefined {
-  const match = detail?.match(/PIN:\s*([A-Za-z0-9]{4})\b/);
-  return match?.[1]?.trim().toUpperCase();
-}
-
-function summaryPin(summary: string): string | undefined {
-  const at = summary.lastIndexOf('(PIN: ');
-  if (at < 0) return undefined;
-  const rest = summary.slice(at + '(PIN: '.length);
-  const end = rest.indexOf(')');
-  if (end < 0) return undefined;
-  const pin = rest.slice(0, end).trim().toUpperCase();
-  return pin.length > 0 ? pin : undefined;
 }
 
 function detailWords(detail: string | undefined): string[] {
