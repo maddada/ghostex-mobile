@@ -93,9 +93,17 @@ export function ComputerResourcesSheet() {
       return next;
     });
     if (res.ok) {
+      const stoppedCount = typeof res.result.stoppedCount === 'number' ? res.result.stoppedCount : 0;
+      const stillRunning = typeof res.result.stillRunning === 'number' ? res.result.stillRunning : 0;
       const bytes = typeof res.result.freedBytes === 'number' ? res.result.freedBytes : 0;
-      const mb = bytes > 0 ? bytes / (1024 * 1024) : row.memoryMb;
-      setDoneRow((d) => ({ ...d, [row.id]: `Stopped · ${formatMbCompact(mb)} freed` }));
+      if (stillRunning > 0) {
+        showToast(`Stopped ${stoppedCount} processes; ${stillRunning} still running`);
+      } else if (stoppedCount === 0) {
+        showToast('Build already finished');
+      } else {
+        const mb = bytes > 0 ? bytes / (1024 * 1024) : row.memoryMb;
+        setDoneRow((d) => ({ ...d, [row.id]: `Stopped · ${formatMbCompact(mb)} freed` }));
+      }
       void load(true);
     }
   };
@@ -138,7 +146,8 @@ export function ComputerResourcesSheet() {
 
   const handleSleepSession = async (row: ResourceRow) => {
     if (machineId === null || pendingRow[row.id] || !row.ownerProjectId || !row.ownerSessionId) return;
-    if (row.nativeChat && row.hasActiveBuild && confirmSleepId !== row.id) {
+    const confirmed = confirmSleepId === row.id;
+    if (row.nativeChat && row.hasActiveBuild && !confirmed) {
       setConfirmSleepId(row.id);
       return;
     }
@@ -148,6 +157,7 @@ export function ComputerResourcesSheet() {
       action: 'sleepSession',
       projectId: row.ownerProjectId,
       sessionId: row.ownerSessionId,
+      confirmed,
     });
     setPendingRow((p) => {
       const next = { ...p };
@@ -155,8 +165,16 @@ export function ComputerResourcesSheet() {
       return next;
     });
     if (res.ok) {
-      setDoneRow((d) => ({ ...d, [row.id]: `Asleep · ${formatMbCompact(row.memoryMb)} freed` }));
-      void load(true);
+      if (res.result.needsConfirm === true) {
+        setConfirmSleepId(row.id);
+        showToast('Active build running — tap Sleep again to confirm');
+      } else if (res.result.slept === false) {
+        showToast('Agent stayed awake');
+        void load(true);
+      } else {
+        setDoneRow((d) => ({ ...d, [row.id]: `Asleep · ${formatMbCompact(row.memoryMb)} freed` }));
+        void load(true);
+      }
     }
   };
 
