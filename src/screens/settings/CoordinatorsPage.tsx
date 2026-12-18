@@ -275,10 +275,6 @@ export default function CoordinatorsPage() {
           />
         </SettingsSection>
       ) : null}
-      {/* Matches the computer's page (issue #1814): the setup is one computer's own, so the page names it. */}
-      <Caption>
-        {`Settings of ${machineName(machine)}. A coordinator running on another computer uses that computer's settings.`}
-      </Caption>
       {outdated ? (
         <NoticeCard
           tone="info"
