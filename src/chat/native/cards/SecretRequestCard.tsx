@@ -12,6 +12,7 @@
  * goes with Save. It shows only when the computer keeps the file for the time picked (`keepChoice`).
  */
 
+import { Masked } from '../../../broadcast/Masked';
 import { useEffect, useMemo, useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 
@@ -121,7 +122,12 @@ function SecretRequestCard({ chat, card }: { chat: RustChat; card: JsonRecord })
       title={str(card, 'label')}
       detail={str(card, 'title')}
       body={[
-        <SecretReason key="reason" dispatch={chat.dispatch} reason={str(card, 'reason')} />,
+        <SecretReason
+          key="reason"
+          dispatch={chat.dispatch}
+          reason={str(card, 'reason')}
+          realReason={str(card, 'realReason') || undefined}
+        />,
         <TextInput
           key="field"
           style={styles.field}
@@ -146,7 +152,9 @@ function SecretRequestCard({ chat, card }: { chat: RustChat; card: JsonRecord })
         error.length > 0 ? <ErrorLine key="error" message={error} /> : null,
         <View key="note" style={styles.note}>
           <Glyph name="shield-check" size={13} color={P.muted} />
-          <Text style={styles.noteText}>{str(card, 'note')}</Text>
+          <Text style={styles.noteText}>
+            <Masked text={str(card, 'note')} />
+          </Text>
         </View>,
       ]}
       footerStart={
@@ -199,7 +207,15 @@ function SecretRequestCard({ chat, card }: { chat: RustChat; card: JsonRecord })
  * text view, the way the side question card draws its answer; the secure field is unchanged. Desktop:
  * `secret_request_card` in `apps/desktop/src/app/native_chat/secret_request.rs`.
  */
-function SecretReason({ dispatch, reason }: { dispatch: RustChat['dispatch']; reason: string }) {
+function SecretReason({
+  dispatch,
+  reason,
+  realReason,
+}: {
+  dispatch: RustChat['dispatch'];
+  reason: string;
+  realReason?: string;
+}) {
   const P = useTranscriptTheme();
   const env = useMemo<TranscriptEnv>(
     () => ({
@@ -215,7 +231,7 @@ function SecretReason({ dispatch, reason }: { dispatch: RustChat['dispatch']; re
   );
   return (
     <TranscriptEnvProvider value={env}>
-      <Markdown text={reason} color={P.foreground} />
+      <Markdown text={reason} realText={realReason} color={P.foreground} />
     </TranscriptEnvProvider>
   );
 }
