@@ -13,6 +13,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { showAlert } from './dialog/alert';
 import {
   setBroadcastModeByHand,
+  turnOffBroadcastModeAndStopAutomatic,
+  useBroadcastAutoOn,
   useBroadcastMode,
   useBroadcastModeAuto,
 } from '../../settingsSync/broadcastMode';
@@ -22,6 +24,7 @@ import { useAppearance, type Appearance } from '../../theme/useAppearance';
 export default function BroadcastIndicator() {
   const active = useBroadcastMode();
   const autoSource = useBroadcastModeAuto();
+  const autoOn = useBroadcastAutoOn();
   const insets = useSafeAreaInsets();
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
@@ -42,12 +45,24 @@ export default function BroadcastIndicator() {
       [
         { text: 'Keep broadcasting', style: 'cancel' },
         {
-          text: 'Turn off',
+          text: autoOn ? 'Turn off for now' : 'Turn off',
           style: 'destructive',
           onPress: () => {
             void setBroadcastModeByHand(false);
           },
         },
+        // The desktop pill's second menu row (apps/desktop/src/app/titlebar/broadcast_menu.rs).
+        ...(autoOn
+          ? [
+              {
+                text: 'Turn off and stop turning on automatically',
+                style: 'destructive' as const,
+                onPress: () => {
+                  void turnOffBroadcastModeAndStopAutomatic();
+                },
+              },
+            ]
+          : []),
       ],
     );
   };

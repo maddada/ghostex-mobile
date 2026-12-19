@@ -26,6 +26,14 @@ import { useSyncedEntriesStore } from './syncedEntries';
 
 export const SCREENSHOT_MODE_SYNC_KEY = 'always/setting/screenshotMode';
 export const SCREENSHOT_MODE_AUTO_SYNC_KEY = 'always/setting/screenshotModeAuto';
+/**
+ * Turn on Broadcast mode automatically, on unless it was turned off.
+ *
+ * CDXC:ScreenshotMode 2026-12-19 DECISION: User: "let's please add a toggle for automatically enabling broadcast mode.
+ * enabled by default". The computers' own setting (apps/desktop/src/app/screenshot_mode.rs `BROADCAST_AUTO_ON_KEY`), so
+ * turning it off on one device stops the automatic turning on everywhere. Turning it off never turns Broadcast mode off.
+ */
+export const BROADCAST_AUTO_ON_SYNC_KEY = 'always/setting/broadcastAutoOn';
 
 const PHONE_CAPTURE_PREFIX = 'phoneCapture:';
 const FIRST_NOTICE_KEY = 'broadcastMode.firstNoticeShown.v1';
@@ -41,6 +49,11 @@ export function useBroadcastModeAuto(): string {
     const value = state.values[SCREENSHOT_MODE_AUTO_SYNC_KEY];
     return typeof value === 'string' ? value : '';
   });
+}
+
+/** Whether Broadcast mode may turn itself on. */
+export function useBroadcastAutoOn(): boolean {
+  return useSyncedEntriesStore((state) => state.values[BROADCAST_AUTO_ON_SYNC_KEY] !== false);
 }
 
 /** Non-hook snapshot of whether Broadcast mode is currently active. */
@@ -107,6 +120,20 @@ export async function setBroadcastModeByHand(enabled: boolean): Promise<void> {
   }
 }
 
+/** Turn on Broadcast mode automatically (its Settings switch). */
+export async function setBroadcastAutoOn(enabled: boolean): Promise<void> {
+  await editSyncedEntries([[BROADCAST_AUTO_ON_SYNC_KEY, enabled]]);
+}
+
+/** Turns Broadcast mode off and stops it turning on by itself, in one edit. */
+export async function turnOffBroadcastModeAndStopAutomatic(): Promise<void> {
+  await editSyncedEntries([
+    [SCREENSHOT_MODE_SYNC_KEY, false],
+    [SCREENSHOT_MODE_AUTO_SYNC_KEY, ''],
+    [BROADCAST_AUTO_ON_SYNC_KEY, false],
+  ]);
+}
+
 let captureInitDone = false;
 /** Writes of the capture state, one at a time; a stop's wait for the computers happens before it joins. */
 let captureWrites: Promise<void> = Promise.resolve();
@@ -130,7 +157,7 @@ function queueCaptureWrite(write: () => Promise<void>): Promise<void> {
 /**
  * Applies a phone screen-capture state change (screen recording or mirroring) following
  * contract §2 rules 1 and 2:
- * - Auto on: if `screenshotMode` is false, write `screenshotMode = true` and
+ * - Auto on: if `screenshotMode` is false and `broadcastAutoOn` isn't false, write `screenshotMode = true` and
  *   `screenshotModeAuto = "phoneCapture:<phoneId>"` in one edit. If already true, write nothing.
  * - Auto off: only if `screenshotMode === true` and `screenshotModeAuto === "phoneCapture:<phoneId>"`,
  *   write `screenshotMode = false` and `screenshotModeAuto = ""` in one edit and show a toast.
@@ -147,8 +174,9 @@ export function handlePhoneScreenCaptureChange(captured: boolean): Promise<void>
     return queueCaptureWrite(async () => {
       await ensureSettingsSyncLoaded();
       const phoneId = await getSettingsSyncPhoneId();
-      const isOn = useSyncedEntriesStore.getState().values[SCREENSHOT_MODE_SYNC_KEY] === true;
-      if (!isOn) {
+      const values = useSyncedEntriesStore.getState().values;
+      const isOn = values[SCREENSHOT_MODE_SYNC_KEY] === true;
+      if (!isOn && values[BROADCAST_AUTO_ON_SYNC_KEY] !== false) {
         await editSyncedEntries([
           [SCREENSHOT_MODE_SYNC_KEY, true],
           [SCREENSHOT_MODE_AUTO_SYNC_KEY, `${PHONE_CAPTURE_PREFIX}${phoneId}`],
