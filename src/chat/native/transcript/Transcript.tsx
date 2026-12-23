@@ -194,6 +194,7 @@ export function TranscriptScope({ chat, main, children }: { chat: RustChat; main
           document.answersBelow,
           document.withdrawnPages,
           document.pageOpenQuestions,
+          document.pageUnsentPicks,
           document.laterQuestions,
           document.starredPages,
           document.openQuestions?.sections,

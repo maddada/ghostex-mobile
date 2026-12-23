@@ -437,6 +437,8 @@ export type TranscriptFlags = {
   };
   /** How many open questions each Live page still asks, by page id (desktop `page_card.rs`). */
   pageOpenQuestions: { [pageId: string]: number };
+  /** What a waiting page with picks not sent says on its card (`pageUnsentPicks`), by page id. */
+  pageUnsentPicks: { [pageId: string]: string };
   /** Question pages and forms still unanswered, which offer For later (gx-chat-core `questions/later.rs`). */
   unansweredQuestions: ReadonlySet<string>;
   /** Question pages and forms put off For later, which offer Back to unanswered. */
@@ -560,6 +562,7 @@ const EMPTY_FLAGS: TranscriptFlags = {
   answersBelow: new Set(),
   withdrawnPages: {},
   pageOpenQuestions: {},
+  pageUnsentPicks: {},
   unansweredQuestions: new Set(),
   laterQuestions: new Set(),
   starredPages: new Set(),
@@ -628,6 +631,7 @@ export function transcriptFlags(document: ChatDocument | null): TranscriptFlags 
     answersBelow: new Set(arr(document.answersBelow).filter((id): id is string => typeof id === 'string')),
     withdrawnPages: obj(document.withdrawnPages) === null ? {} : (document.withdrawnPages ?? {}),
     pageOpenQuestions: obj(document.pageOpenQuestions) === null ? {} : (document.pageOpenQuestions ?? {}),
+    pageUnsentPicks: obj(document.pageUnsentPicks) === null ? {} : (document.pageUnsentPicks ?? {}),
     unansweredQuestions: new Set(
       (document.openQuestions?.sections ?? [])
         .filter((section) => section.id === 'unanswered')

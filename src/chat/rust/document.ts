@@ -730,6 +730,8 @@ export type ChatDocument = {
   /** How many open questions each Live page still asks, by page id
    * (gx-chat-core `questions/open_questions.rs` `page_open_question_counts`). */
   pageOpenQuestions?: { [pageId: string]: number };
+  /** The waiting pages with picks not sent, and what their cards say ("3/8 picked, not sent"). */
+  pageUnsentPicks?: { [pageId: string]: string };
   /** Question pages and forms put off "For later" that still wait (gx-chat-core `questions/later.rs`). */
   laterQuestions?: string[];
   /** The pages the reader starred, each on the newest version of its file (gx-chat-core `questions::later::starred_page_ids`). */

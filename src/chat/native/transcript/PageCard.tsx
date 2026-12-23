@@ -23,6 +23,7 @@ import { str, type JsonRecord } from './json';
 import { answeredColor } from './PageAnswersCard';
 import { askColor } from '../cards/askCard';
 import { CardMoreMenu, pageMenuRows } from '../cards/CardMoreMenu';
+import { usePageCountRefresh } from '../cards/pageCounts';
 import {
   askedPageThumbnail,
   pageThumbnailKey,
@@ -158,6 +159,10 @@ function PageCardBody({
   // (gx-chat-core `questions/later.rs`, desktop `page_card.rs`).
   const later = !answered && flags.laterQuestions.has(pageId);
   const waiting = later || (!answered && flags.unansweredQuestions.has(pageId));
+  // Picks saved in the page but not sent: the card says so while it waits, following the page's
+  // draft as its Inbox row does (desktop `page_card.rs`).
+  const unsent = waiting ? (flags.pageUnsentPicks[pageId] ?? '') : '';
+  usePageCountRefresh(dispatch, waiting ? [pageId] : []);
   // Match the desktop row, including Summary view. Updating, For later and partial withdrawals stay open.
   const resolved =
     answered ||
@@ -456,6 +461,11 @@ function PageCardBody({
       </View>
       {waiting ? (
         <View style={styles.laterRow}>
+          {unsent.length > 0 ? (
+            <View style={[styles.answered, { backgroundColor: `${theme.muted}24` }]}>
+              <Text style={[styles.answeredText, { color: theme.muted }]}>{unsent}</Text>
+            </View>
+          ) : null}
           {later ? (
             <View style={[styles.answered, { backgroundColor: `${theme.muted}24` }]}>
               <Glyph name="clock" size={11} color={theme.muted} />
