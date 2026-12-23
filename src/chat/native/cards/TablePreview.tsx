@@ -8,8 +8,9 @@
 
 import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 
+import Modal from '../../../components/common/AppModal';
 import { useFoldSheetTop } from '../../../components/common/foldAvoidance';
 import { useModalSafeArea } from '../../../components/common/modalSafeArea';
 import { Glyph } from './icons';

@@ -8,10 +8,11 @@
 import { useMemo, useEffect, useRef, useState } from 'react';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
-import { Modal, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
 import { Masked } from '../../broadcast/Masked';
 import { AGENT_ICONS } from '../../assets/agentIcons.generated';
+import Modal from '../common/AppModal';
 import type { DelayedSendTrigger } from '../../commands/ghostexCli';
 import { agentIconTint, resolveAgentArtId } from '../../contract/mobileSummary';
 import { GhostexStrokeWidth } from '../../theme/palette';

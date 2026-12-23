@@ -6,7 +6,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { DarkTheme, DefaultTheme, NavigationContainer, type Theme } from '@react-navigation/native';
+import { DarkTheme, DefaultTheme, NavigationContainer, NavigationContext, type Theme } from '@react-navigation/native';
 import { createNativeStackNavigator, type NativeStackNavigationOptions } from '@react-navigation/native-stack';
 import { StatusBar } from 'expo-status-bar';
 import { Platform, StyleSheet, Text, View } from 'react-native';
@@ -118,6 +118,7 @@ import EasyConnectFallbackAsk from './src/components/security/EasyConnectFallbac
 import ApprovalAlerts from './src/components/security/ApprovalAlerts';
 import SwitchRequestToast from './src/components/common/SwitchRequestToast';
 import BroadcastIndicator from './src/components/common/BroadcastIndicator';
+import { WindowPages } from './src/components/common/AppModal';
 import { ToastHost } from './src/components/common/appToast';
 import { AlertHost } from './src/components/common/dialog/AlertHost';
 import { ComputerResourcesSheet } from './src/components/sessions/ComputerResourcesSheet';
@@ -195,7 +196,16 @@ function DuoStackNavigator({
   return <Stack.Navigator screenOptions={options}>{children}</Stack.Navigator>;
 }
 
+/** `WindowPages` stands around all the app draws: only under it does one window move at a time (AppModal.tsx). */
 export default function App() {
+  return (
+    <WindowPages.Provider value={NavigationContext}>
+      <AppContent />
+    </WindowPages.Provider>
+  );
+}
+
+function AppContent() {
   const appearance = useAppearance();
   const terminalSurface = useTerminalColours().chrome;
   const navigationTheme = useMemo<Theme>(() => {

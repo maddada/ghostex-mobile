@@ -11,8 +11,9 @@
  */
 import * as Clipboard from 'expo-clipboard';
 import { useCallback, useEffect, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import Modal from '../components/common/AppModal';
 import { useModalSafeArea } from '../components/common/modalSafeArea';
 import SheetBackdrop from '../components/common/SheetBackdrop';
 import { WebView } from 'react-native-webview';

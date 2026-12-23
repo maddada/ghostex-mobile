@@ -9,7 +9,6 @@ import {
   ActivityIndicator,
   Alert,
   Image,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -18,6 +17,7 @@ import {
   View,
 } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import Modal from '../components/common/AppModal';
 import { useModalSafeArea } from '../components/common/modalSafeArea';
 import * as Clipboard from 'expo-clipboard';
 

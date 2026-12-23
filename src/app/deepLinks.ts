@@ -12,7 +12,7 @@
  */
 
 import { CommonActions, createNavigationContainerRef } from '@react-navigation/native';
-import { Linking } from 'react-native';
+import { Linking, Platform } from 'react-native';
 
 import { useInventoryStore } from '../inventory/store';
 import type * as ComputerLoadFixModule from '../machines/computerLoadFix';
@@ -163,6 +163,9 @@ const appDeps: DeepLinkDeps = {
       // An opening that was superseded, or that the person moved on from, while the screens got ready navigates
       // nothing (a tapped notification's, or one whose attach ended at the time limit).
       if (current?.() === false) return;
+      // Over the share picker iOS would make the page a sheet too, and its windows would wait for the picker
+      // (`useSheetPage`): the picker goes first, as with Cancel.
+      if (Platform.OS === 'ios' && navigationRef.getCurrentRoute()?.name === 'ShareToChat') navigationRef.goBack();
       if (route.name === 'Terminal') navigationRef.navigate('Terminal', route.params);
       else if (route.name === 'Voice') navigationRef.navigate('Voice');
       else if (route.name === 'Accounts') navigationRef.navigate('Accounts', route.params);

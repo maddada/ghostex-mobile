@@ -14,6 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { sessionDeepLink } from '../app/deepLinkHandler';
 import { openDeepLink } from '../app/deepLinks';
 import { useWasmMaskedTexts } from '../broadcast/wasmMask';
+import { useSheetPage } from '../components/common/AppModal';
 import { machineShortName } from '../components/sessions/machineNotice';
 import { ShareCopy } from '../copy';
 import { useInventoryStore } from '../inventory/store';
@@ -84,6 +85,7 @@ function useChatRows(): ChatRow[] {
 }
 
 export default function ShareToChatScreen({ navigation }: Props) {
+  useSheetPage();
   const appearance = useAppearanceHeader();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const arrived = useShareInbox((state) => state.arrived);

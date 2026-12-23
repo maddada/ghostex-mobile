@@ -10,8 +10,9 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import Modal from '../../components/common/AppModal';
 import { useModalSafeArea } from '../../components/common/modalSafeArea';
 import { useFoldCardPlacement } from '../../components/common/foldAvoidance';
 import SheetBackdrop from '../../components/common/SheetBackdrop';

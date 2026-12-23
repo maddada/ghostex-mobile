@@ -12,7 +12,6 @@ import * as Clipboard from 'expo-clipboard';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Modal,
   Pressable,
   Share,
   StyleSheet,
@@ -21,6 +20,7 @@ import {
   ScrollView,
   View,
 } from 'react-native';
+import Modal from '../components/common/AppModal';
 import { useModalSafeArea } from '../components/common/modalSafeArea';
 
 import { MASK_DOTS, maskCode } from '../broadcast/mask';

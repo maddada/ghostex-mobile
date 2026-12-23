@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import Modal from '../components/common/AppModal';
 import {
   AGENT_HOTKEY_LABEL_MAX_LENGTH,
   AGENT_HOTKEYS_MAX_PER_AGENT,
