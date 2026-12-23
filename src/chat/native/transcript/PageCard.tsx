@@ -161,7 +161,7 @@ function PageCardBody({
   const waiting = later || (!answered && flags.unansweredQuestions.has(pageId));
   // Picks saved in the page but not sent: the card says so while it waits, following the page's
   // draft as its Inbox row does (desktop `page_card.rs`).
-  const unsent = waiting ? (flags.pageUnsentPicks[pageId] ?? '') : '';
+  const unsent = answered ? '' : (flags.pageUnsentPicks[pageId] ?? '');
   usePageCountRefresh(dispatch, waiting ? [pageId] : []);
   // Match the desktop row, including Summary view. Updating, For later and partial withdrawals stay open.
   const resolved =
@@ -206,7 +206,8 @@ function PageCardBody({
   if (answered && flags.answersBelow.has(pageId)) return null;
   const open = () => dispatch({ type: 'openMarkdownLink', href: url, external: false });
   if (collapsed) {
-    const countLabel = openQuestions === 1 ? '1 open question' : `${openQuestions} open questions`;
+    const countLabel =
+      unsent.length > 0 ? unsent : openQuestions === 1 ? '1 open question' : `${openQuestions} open questions`;
     return (
       <View style={singleLineShell(theme)} onLayout={onLayout}>
         <Pressable
