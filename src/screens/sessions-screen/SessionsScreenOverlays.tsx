@@ -11,6 +11,8 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { openTailscaleOrDownload } from '../../app/tailscale';
 import SessionLinksSheet from '../../chat/native/SessionLinksSheet';
 import { openSessionTab } from '../../chat/native/sessionShell';
+import { showAlert } from '../../components/common/dialog/alert';
+import { sessionAgentName } from '../../contract/mobileSummary/agentIcons';
 import { ProjectPickerSheet } from '../../chat/native/composer/ProjectPickerSheet';
 import { cloudBoxRowMenu } from '../../cloudBoxes/rowMenu';
 import { runPhoneBoxStart, type PhoneBoxStart } from '../../cloudBoxes/phoneStartFlow';
@@ -63,13 +65,14 @@ import { currentSidebarOrganization, takesProjectSessionOrder } from '../../sett
 import type { Appearance } from '../../theme/useAppearance';
 import CoordinatorDetailsSheet from './CoordinatorDetailsSheet';
 import CoordinatorPlaybookSheet from './CoordinatorPlaybookSheet';
-import { moveChatToProject, moveToProjectChoicesNow } from './move-to-project';
+import { ChatIsWorking, moveChatToProject, moveToProjectChoicesNow } from './move-to-project';
 import { newSessionSheetChoicesNow } from './new-session-place';
 import NewCoordinatorSheet from './NewCoordinatorSheet';
 import {
   NONE,
   sessionTitle,
   type Overlay,
+  type SessionContext,
 } from './session-actions';
 import type { useSessionsScreenActions } from './use-sessions-screen-actions';
 import type { useSessionsScreenMenus } from './use-sessions-screen-menus';
@@ -341,6 +344,29 @@ export function SessionsScreenOverlays({
     resolvePrimaryAgent,
   } = menus;
   const { tagFilters, tagLabel } = sortFilter;
+  const moveToProject = (ctx: SessionContext, targetProjectId: string, stopWorking: boolean): void => {
+    const { projectId, sessionId } = ctx.item.session;
+    void moveChatToProject(ctx.machine, { projectId, sessionId }, targetProjectId, stopWorking)
+      .then((moved) => openSessionTab(ctx.machine, moved.sessionId, moved.projectId))
+      .catch((error: unknown) => {
+        if (error instanceof ChatIsWorking) {
+          // `showAlert` waits for the project sheet to have gone, which iOS shows no other sheet over.
+          showAlert(
+            `${sessionAgentName(ctx.item.session).trim() || 'The agent'} is still working`,
+            'Moving stops it. Anything it was in the middle of stays unfinished.',
+            [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Stop and move', onPress: () => moveToProject(ctx, targetProjectId, true) },
+            ],
+          );
+          return;
+        }
+        setTransientStatus(error instanceof Error ? error.message : String(error), {
+          title: "Couldn't move the chat",
+          error: true,
+        });
+      });
+  };
   // The New session sheet's rows, read while it is open: New Chat first, then the projects.
   const newSessionSheet =
     overlay.kind === 'newSessionProject'
@@ -406,26 +432,14 @@ export function SessionsScreenOverlays({
       <ProjectPickerSheet
         visible={overlay.kind === 'moveToProject'}
         title="Move to project"
-        choices={overlay.kind === 'moveToProject' ? moveToProjectChoicesNow(overlay.ctx.machine.id) : []}
+        choices={overlay.kind === 'moveToProject' ? moveToProjectChoicesNow(overlay.ctx.machine.id, overlay.ctx.item.session.projectId) : []}
         onClose={() => setOverlay(NONE)}
         onPick={(choice) => {
           if (overlay.kind !== 'moveToProject') return;
           const { machine, item } = overlay.ctx;
           const target = choice.machines[0];
           setOverlay(NONE);
-          if (target === undefined) return;
-          void moveChatToProject(
-            machine,
-            { projectId: item.session.projectId, sessionId: item.session.sessionId },
-            target.projectId,
-          )
-            .then((moved) => openSessionTab(machine, moved.sessionId, moved.projectId))
-            .catch((error: unknown) =>
-              setTransientStatus(error instanceof Error ? error.message : String(error), {
-                title: "Couldn't move the chat",
-                error: true,
-              }),
-            );
+          if (target !== undefined) moveToProject({ machine, item }, target.projectId, false);
         }}
       />
 

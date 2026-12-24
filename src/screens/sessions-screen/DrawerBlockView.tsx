@@ -323,6 +323,14 @@ export default function DrawerBlockView(props: DrawerBlockViewProps): ReactEleme
   /** A project block: the header, then (open) its fold. `inCollection` drops the 18px block indent (collections.rs). */
   const projectCard = (card: ProjectCardBlock, inCollection: boolean): ReactElement => {
     const header = card.header;
+    if (header.isOwnLine === true) {
+      // A chat on its own line stands where a project does, with no heading over it (contract/chatPlaces.ts).
+      return (
+        <View key={`card:${header.key}`} style={styles.projectTopLevel}>
+          {projectFold(card)}
+        </View>
+      );
+    }
     const primaryAgent = props.primaryAgent(header);
     return (
       <View

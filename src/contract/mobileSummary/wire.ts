@@ -179,6 +179,7 @@ export type MobileSummaryWireRoot = {
   sidebarProjectCollections?: unknown;
   /** Server-normalized saved sidebar filters: {order, spaces}. */
   sidebarSpaces?: unknown;
+  chatPlaces?: unknown;
   /** Server-normalized custom session tag catalog: {order, tags}; absent when the daemon has none. */
   customSessionTags?: unknown;
   /** This computer's workspaces (`SidebarWorkspacesState`); absent on a daemon without workspaces. */

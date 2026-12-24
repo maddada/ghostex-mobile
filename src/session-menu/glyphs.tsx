@@ -6,7 +6,7 @@
  */
 
 import type { ReactElement } from 'react';
-import Svg, { Path } from 'react-native-svg';
+import Svg, { Path, Rect } from 'react-native-svg';
 
 import { COMMAND_ICONS, TAG_ICONS } from '../assets/tablerIcons.generated';
 import { AlarmGlyph } from '../components/sessions/unified/glyphs';
@@ -130,6 +130,25 @@ const ExternalLinkGlyph = strokeGlyph([
 const ArrowBarToUpGlyph = strokeGlyph(['M12 10l0 10', 'M12 10l4 4', 'M12 10l-4 4', 'M4 4l16 0']);
 const ArrowBarToDownGlyph = strokeGlyph(['M4 20l16 0', 'M12 14l0 -10', 'M12 14l4 -4', 'M12 14l-4 -4']);
 
+// Back to a project and Its own line (`titlebar/arrow-back-up.svg`, `titlebar/layout-board-split.svg`).
+const ArrowBackUpGlyph = strokeGlyph(['M9 14l-4 -4l4 -4', 'M5 10h11a4 4 0 1 1 0 8h-1']);
+
+function LayoutBoardSplitGlyph({ size, color }: GlyphProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      {[
+        [3, 3, 8],
+        [13, 3, 5],
+        [13, 10, 4],
+        [13, 16, 5],
+        [3, 13, 8],
+      ].map(([x, y, height]) => (
+        <Rect key={`${x}-${y}`} x={x} y={y} width={8} height={height} rx={1.1} fill={color} />
+      ))}
+    </Svg>
+  );
+}
+
 function ArrowUpGlyph(props: GlyphProps) {
   return <ArrowGlyph {...props} direction="up" />;
 }
@@ -146,6 +165,7 @@ function PaperclipGlyph({ size, color }: GlyphProps) {
 const SESSION_MENU_GLYPHS: Readonly<Record<string, (props: GlyphProps) => ReactElement>> = {
   alarm: AlarmGlyph,
   archive: ArchiveGlyph,
+  'arrow-back-up': ArrowBackUpGlyph,
   'arrow-bar-to-down': ArrowBarToDownGlyph,
   'arrow-bar-to-up': ArrowBarToUpGlyph,
   'arrow-down': ArrowDownGlyph,
@@ -182,6 +202,7 @@ const SESSION_MENU_GLYPHS: Readonly<Record<string, (props: GlyphProps) => ReactE
   headset: HeadsetGlyph,
   history: HistoryGlyph,
   'info-circle': InfoGlyph,
+  'layout-board-split': LayoutBoardSplitGlyph,
   link: LinkGlyph,
   'message-circle': MessageCircleGlyph,
   moon: SleepGlyph,

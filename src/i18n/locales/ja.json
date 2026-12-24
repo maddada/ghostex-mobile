@@ -1724,6 +1724,7 @@
  "No cap, or a share of the weekly limit no new thread starts above (85% of weekly and the like). Also ghostex coordinator setup weekly-cap.": "上限なし、または、超えると新しいスレッドを開始しない週間上限の割合(週間の85%など)。ghostex coordinator setup weekly-cap でも設定できます。",
  "No changes on this branch": "このブランチに変更はありません",
  "No chat matches.": "一致するチャットはありません。",
+ "No chats without a project.": "プロジェクトのないチャットはありません。",
  "No chats yet. Start a chat on your computer, then share again.": "チャットはまだありません。コンピューターでチャットを始めてから、もう一度共有してください。",
  "No closed sessions yet": "閉じたセッションはまだありません",
  "No community themes yet.": "コミュニティテーマはまだありません。",

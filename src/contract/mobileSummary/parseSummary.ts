@@ -7,6 +7,7 @@ import { sessionNotesOnIn } from '../../sessions/sessionNotesSwitch';
 import { sessionTagsOnIn } from '../../sessions/sessionTagsSwitch';
 import { parseExtensionPanels } from '../extensionPanels';
 import { parsePathProblem } from '../folderProblem';
+import { parseChatPlaces } from './chatPlaces';
 import { boolValue, firstNonEmpty, isObject, trimmedValue, type JsonObject } from './json';
 import { scanJsonObjects } from './jsonScan';
 import type {
@@ -602,6 +603,7 @@ function normalizeRoot(root: JsonObject): GhostexMobileSummary {
     projectCollections: parseProjectCollections(root.sidebarProjectCollections),
     projectCollectionsState: isObject(root.sidebarProjectCollections) ? root.sidebarProjectCollections : null,
     sidebarSpaces: parseSidebarSpaces(root.sidebarSpaces),
+    chatPlaces: parseChatPlaces(root.chatPlaces),
     customSessionTags: parseCustomSessionTags(root.customSessionTags),
     workspaces: parseWorkspaces(root.sidebarWorkspaces),
     extensionPanels: parseExtensionPanels(root.extensionPanels),

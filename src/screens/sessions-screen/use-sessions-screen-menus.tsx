@@ -173,6 +173,7 @@ import {
 } from './CoordinatorDetailsSheet';
 import { parseWorkLinkCandidates, type WorkLinkCandidates } from './work-link-picker';
 import { sidebarMenuView } from './sidebar-menu-view';
+import type { ChatPlaceMenu } from './chat-place';
 import { pinnedMovesOf, planPinnedMove, writesPinnedOrder, type PinnedPeer } from './pinned-move';
 import { useSessionMenuLayout } from '../../session-menu/layout';
 import {
@@ -317,6 +318,9 @@ export type SessionsScreenMenusDeps = {
   workChipActions: (target: MachineRecord | null, session: GhostexSession) => WorkChipActions | undefined;
   /** The GBots list (contract/gbots.ts): offered while the drawn computer has GBots on, and whether it shows now. */
   gbotsSpace: { available: boolean; shown: boolean; show: (shown: boolean) => void };
+  /** Where else a chat can stand in the list, and putting it there (./chat-place.ts). */
+  chatPlaceMenuOf: (session: GhostexSession) => ChatPlaceMenu | null;
+  placeChatInList: (session: GhostexSession, ownLine: boolean) => void;
 };
 
 export function useSessionsScreenMenus({
@@ -345,6 +349,8 @@ export function useSessionsScreenMenus({
   snoozeSession,
   workChipActions,
   gbotsSpace,
+  chatPlaceMenuOf,
+  placeChatInList,
 }: SessionsScreenMenusDeps) {
   // The one session menu's layout (session-menu/layout.ts): the chat core's, or the bundled copy until it answers.
   const sessionMenuLayout = useSessionMenuLayout();
@@ -903,6 +909,13 @@ export function useSessionsScreenMenus({
           setOverlay({ kind: 'moveToProject', ctx });
           return;
         }
+        case 'placeChat': {
+          const ctx = scope.session;
+          if (ctx === undefined) throw new Error('A place needs a chat.');
+          setOverlay(NONE);
+          placeChatInList(ctx.item.session, menuCommand.ownLine);
+          return;
+        }
         case 'sessionLinks': {
           const ctx = scope.session;
           if (ctx === undefined) throw new Error('Links need a session.');
@@ -1054,6 +1067,8 @@ export function useSessionsScreenMenus({
         snooze: true,
         tagListItems: summaryFor(ctx.machine.id)?.sessionTagListItems,
         parking: summaryFor(ctx.machine.id)?.enableSessionParking !== false,
+        movesFromAnyProject: summaryFor(ctx.machine.id)?.chatPlaces !== undefined,
+        place: chatPlaceMenuOf(ctx.item.session),
         pinnedMoves: pinnedMovesOf(pinnedPeersFor(ctx), ctx.machine.id, ctx.item.session.sessionId),
         actionsIcon:
           actionsEntry === null ? undefined : actionsEntry.action.actionType === 'browser' ? 'world' : 'player-play',
@@ -1094,7 +1109,9 @@ export function useSessionsScreenMenus({
         for (const projectBlock of block.projects) orderedHeaders.push(projectBlock.header);
       }
     }
-    const projectIds = orderedHeaders.map((entry) => entry.projectId).filter((projectId) => projectId.length > 0);
+    const projectIds = orderedHeaders
+      .filter((entry) => entry.isOwnLine !== true && entry.projectId.length > 0)
+      .map((entry) => entry.projectId);
     const index = projectIds.indexOf(ctx.header.projectId);
     const canMove = ctx.header.projectId.length > 0 && index >= 0;
     const moved = (direction: 'up' | 'down'): string[] => {

@@ -145,16 +145,19 @@ export function renameSessionCommand(sessionId: string, title: string, projectId
   );
 }
 
-/**
- * Move to project: `ghostex move-session-to-project --session-id <id> --project-id <id> --to <project id> --json`,
- * for a chat in No project (screens/sessions-screen/move-to-project.ts). Answers `{ok, session}`, the chat where it is
- * now.
- */
-export function moveSessionToProjectCommand(sessionId: string, projectId: string, targetProjectId: string): string {
-  return (
-    `ghostex move-session-to-project --session-id ${shellQuote(requireId(sessionId, 'session id'))}` +
-    `${projectFlag(projectId)} --to ${shellQuote(requireId(targetProjectId, 'project id'))} --json`
-  );
+/** Its own line: `ghostex lanes own <chat ref>` (screens/sessions-screen/chat-place.ts), answering `{ok, text, change}`. */
+export function lanesOwnCommand(chatRef: string): string {
+  return `ghostex lanes own ${shellQuote(requireId(chatRef, 'chat'))} --json`;
+}
+
+/** Back to its project: `ghostex lanes remove <chat ref> --to-project`, answering `{ok, text, change}`. */
+export function lanesFollowProjectCommand(chatRef: string): string {
+  return `ghostex lanes remove ${shellQuote(requireId(chatRef, 'chat'))} --json --to-project`;
+}
+
+/** Undoes one change of where chats stand, by the id its command answered. */
+export function lanesUndoCommand(change: string): string {
+  return `ghostex lanes undo ${shellQuote(requireId(change, 'change'))} --json`;
 }
 
 /**

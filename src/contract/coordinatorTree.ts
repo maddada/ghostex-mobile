@@ -308,6 +308,7 @@ export function needsUserOnly(session: GhostexSession): boolean {
  * session is an ordinary one while parking is off).
  */
 function isNestableThread(session: GhostexSession, ownSection: unknown): boolean {
+  if (session.listedUnder !== undefined) return true;
   if (staysUnderCoordinator(session)) return true;
   return parentKey(session) !== null && !isBrowser(session) && ownSection !== 'parked' && ownSection !== 'snoozed';
 }
@@ -477,7 +478,9 @@ export function nestCoordinatorThreads<S>(
   });
   const coordinators = new Map<string, number>();
   sessions.forEach((session, index) => {
-    if (session.isCoordinator || session.isLead === true) coordinators.set(keys[index], index);
+    if (session.isCoordinator || session.isLead === true || session.leadsLine === true) {
+      coordinators.set(keys[index], index);
+    }
   });
   if (coordinators.size === 0) return flat();
 
@@ -485,7 +488,7 @@ export function nestCoordinatorThreads<S>(
   const parentOf: (number | null)[] = sessions.map(() => null);
   sessions.forEach((session, index) => {
     if (!isNestableThread(session, baseSections[index])) return;
-    const parent = coordinators.get(parentKey(session) ?? '');
+    const parent = coordinators.get(session.listedUnder ?? parentKey(session) ?? '');
     if (parent === undefined || parent === index) return;
     children.set(parent, [...(children.get(parent) ?? []), index]);
     parentOf[index] = parent;
@@ -511,7 +514,10 @@ export function nestCoordinatorThreads<S>(
     else children.set(parent, kept);
   }
 
-  const isOlder = sessions.map((session) => !isRecentThread(session, nowMs, capabilities));
+  // A chat put in another's own line is no thread of it, so it never waits behind the older ones.
+  const isOlder = sessions.map(
+    (session) => session.listedUnder === undefined && !isRecentThread(session, nowMs, capabilities),
+  );
   for (const [parent, list] of children) {
     children.set(parent, [...list.filter((child) => !isOlder[child]), ...list.filter((child) => isOlder[child])]);
   }
@@ -520,7 +526,7 @@ export function nestCoordinatorThreads<S>(
   const isCollapsed = sessions.map(
     (session, index) =>
       children.has(index) &&
-      (session.isCoordinator || session.isLead === true) &&
+      (session.isCoordinator || session.isLead === true || session.leadsLine === true) &&
       !expandedCoordinators.has(keys[index]),
   );
   // What a row with threads draws in place of its own dot: a lead's linked sessions with its own, and the red dot
@@ -571,7 +577,7 @@ export function nestCoordinatorThreads<S>(
   const sectionOfRow = [...baseSections];
   // A lead (lead links) folds like a coordinator but has no "N older threads" row, so all its linked sessions stay
   // listed while it is open (gx-core threads.rs).
-  const leadParent = sessions.map((session) => session.isLead === true && !session.isCoordinator);
+  const leadParent = sessions.map((session) => !session.isCoordinator);
   // The coordinator banner's counts over its direct threads, folded or not (a lead has none).
   type Banner = {
     offers: number;

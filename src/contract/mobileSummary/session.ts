@@ -4,6 +4,7 @@
  */
 
 import type { ExtensionPanels } from '../extensionPanels';
+import type { ChatPlaces } from './chatPlaces';
 import type { JsonObject } from './json';
 import type { GhostexClaudeCloud } from '../claudeCloud';
 import type {
@@ -312,6 +313,23 @@ export type GhostexSession = {
    */
   attentionWorkingStartedAt: string;
 
+  /*
+   * Set by `withChatPlaces` (contract/chatPlaces.ts), never on the wire.
+   */
+  /** The project (or own line) the list draws it in, when that is not its own. */
+  listedIn?: string;
+  /**
+   * Its own project, while the list draws it elsewhere: what the row opens and acts in, and the name it shows there in
+   * small print. A Space can leave that project out of the list.
+   */
+  listedFrom?: { title: string; path: string; label?: string; worktree?: string };
+  /** A thread somebody put somewhere by hand, which stays there instead of under its coordinator. */
+  listedApart?: boolean;
+  /** The coordinatorRowKey of the chat whose own line it was put in. */
+  listedUnder?: string;
+  /** Chats were put in its own line, so its row folds them. */
+  leadsLine?: boolean;
+
   actions: GhostexSessionActions;
 };
 
@@ -383,6 +401,8 @@ export type GhostexMobileSummary = {
   projectCollectionsState: unknown;
   /** Ordered saved sidebar filters; empty when the daemon has no Spaces. */
   sidebarSpaces: GhostexSidebarSpaces;
+  /** Where the user put chats in the list, and whether Home leads its Spaces; absent on a computer from before it. */
+  chatPlaces?: ChatPlaces;
   /** Ordered user-defined session tags; empty when the daemon has none. */
   customSessionTags: GhostexCustomSessionTags;
   /** The computer's workspaces; null on a daemon without workspaces (nothing is filtered then). */

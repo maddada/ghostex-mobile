@@ -1724,6 +1724,7 @@
  "No cap, or a share of the weekly limit no new thread starts above (85% of weekly and the like). Also ghostex coordinator setup weekly-cap.": "无上限，或每周限额的某个比例，超过该比例的账户不会启动新线程（例如每周的 85%）。也可使用 ghostex coordinator setup weekly-cap。",
  "No changes on this branch": "此分支上没有更改",
  "No chat matches.": "没有匹配的聊天。",
+ "No chats without a project.": "没有不属于项目的聊天。",
  "No chats yet. Start a chat on your computer, then share again.": "还没有聊天。请在电脑上开始一个聊天，然后再次分享。",
  "No closed sessions yet": "还没有已关闭的会话",
  "No community themes yet.": "还没有社区主题。",

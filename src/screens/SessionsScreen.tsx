@@ -187,12 +187,15 @@ import type { RootStackParamList } from '../navigation/types';
 import {
   collectionIdByProjectId,
   filterSummaryForSpace,
-  resolveSelectedSpaceId,
-  spaceRowItems,
+  listSpaceItems,
+  resolveSpaceOfList,
   spaceSessionCounts,
   type SpaceRowItem,
 } from '../spaces/spaceFilter';
 import { firstProjectIcons, followsFirstProject } from '../spaces/firstProjectIcon';
+import { withChatPlaces } from '../contract/chatPlaces';
+import { chatPlaceMenu, placeChat } from './sessions-screen/chat-place';
+import { HOME_SPACE_ID, hasHomeSpace } from '../spaces/homeSpace';
 import { OTHER_SIDEBAR_SPACE_ID } from '../spaces/otherSpace';
 import { ACTIVE_SPACE_ID, activeProjectsOn, filterSummaryForActiveProjects } from '../spaces/activeProjects';
 import { removeActiveProjects } from '../spaces/removeActiveProjects';
@@ -409,7 +412,7 @@ export default function SessionsScreen({ navigation }: Props) {
   );
 
   const setTransientStatus = useCallback(
-    (message: string | null, options: Partial<Pick<Notice, 'title' | 'error' | 'announce'>> = {}): void => {
+    (message: string | null, options: Partial<Pick<Notice, 'title' | 'error' | 'announce' | 'action'>> = {}): void => {
       if (message === null) {
         setNotice(null);
         return;
@@ -529,7 +532,11 @@ export default function SessionsScreen({ navigation }: Props) {
           ),
     [machine, machines, inventoriesByMachineId, selectedWorkspaceId, workspaceIdOf],
   );
-  const listSummary = everyComputer?.summary ?? selectedSummary;
+  const placedSummary = useMemo(
+    () => (selectedSummary === null ? null : withChatPlaces(selectedSummary)),
+    [selectedSummary],
+  );
+  const listSummary = everyComputer?.summary ?? placedSummary;
   const machineSpaces = listSummary?.sidebarSpaces ?? EMPTY_SIDEBAR_SPACES;
   /*
    * The workspace tile leads the Space row only while the computer has more than one workspace
@@ -555,8 +562,8 @@ export default function SessionsScreen({ navigation }: Props) {
    */
   // The Active projects star (spaces/activeProjects.ts) shows while the computer's switch is on.
   const activeProjects = activeProjectsOn(selectedSummary);
-  const selectedSpaceId = resolveSelectedSpaceId(
-    machineSpaces,
+  const selectedSpaceId = resolveSpaceOfList(
+    listSummary,
     machine === null ? undefined : selectedSpaceIdByMachine[machine.id],
     activeProjects,
   );
@@ -575,7 +582,7 @@ export default function SessionsScreen({ navigation }: Props) {
     );
     return firstProjectIcons(every?.summary ?? selectedSummary);
   }, [machine, machines, machineSpaces, listSummary, selectedSummary, inventoriesByMachineId, selectedWorkspaceId, workspaceIdOf]);
-  const spaceItems = useMemo(() => spaceRowItems(machineSpaces, spaceProjectIcons), [machineSpaces, spaceProjectIcons]);
+  const spaceItems = useMemo(() => listSpaceItems(listSummary, spaceProjectIcons), [listSummary, spaceProjectIcons]);
   const hideProjectIcons = followsFirstProject(listSummary, selectedSpaceId);
   /** The Space row's ids in its order, for the list's swipe between Spaces. */
   const spaceSwipeOrder = useMemo(
@@ -598,10 +605,10 @@ export default function SessionsScreen({ navigation }: Props) {
       const drawerSpaceId =
         machineId === machine?.id
           ? selectedSpaceId
-          : resolveSelectedSpaceId(spaces, selectedSpaceIdByMachine[machineId]);
+          : resolveSpaceOfList(own, selectedSpaceIdByMachine[machineId]);
       // The project's own Space: a start from New session, a Unified group or the filter can be in another one.
       const spaceId =
-        own === null || spaces.order.length === 0
+        own === null || (spaces.order.length === 0 && !hasHomeSpace(own))
           ? null
           : agentSpaceOfProject(own, machineId, projectId, drawerSpaceId);
       const worktreeParent =
@@ -995,11 +1002,15 @@ export default function SessionsScreen({ navigation }: Props) {
       machine,
     );
     if (everyComputers !== null) return mergedTriageWaits(everyComputers, machines);
-    const scoped = withTagFilter(filterSummaryForSpace(selectedSummary, selectedSpaceId), shownTagFilters);
+    const scoped = withTagFilter(
+      filterSummaryForSpace(placedSummary ?? selectedSummary, selectedSpaceId),
+      shownTagFilters,
+    );
     return triageSessions(scoped).map((session) => ({ machine, session, capabilities: scoped.capabilities }));
   }, [
     machine,
     selectedSummary,
+    placedSummary,
     selectedSpaceId,
     selectedWorkspaceId,
     workspaceIdOf,
@@ -1019,6 +1030,29 @@ export default function SessionsScreen({ navigation }: Props) {
     setNotice({ ...next, id: noticeCounter.current });
   }, []);
 
+  /** The list's computer holds the places, for every computer's chats. */
+  const placeChatInList = (session: GhostexSession, ownLine: boolean): void => {
+    if (machine === null) return;
+    const list = machine;
+    const failed = (error: unknown): void =>
+      setTransientStatus(error instanceof Error ? error.message : String(error), {
+        title: "Couldn't move the chat",
+        error: true,
+      });
+    void placeChat(list, session, ownLine)
+      .then(({ says, undo }) => {
+        void refreshMachine(list).catch(() => undefined);
+        if (undo === null) return setTransientStatus(says);
+        const takeBack = (): void => {
+          setTransientStatus(null);
+          void undo()
+            .then(() => refreshMachine(list))
+            .catch(failed);
+        };
+        setTransientStatus(says, { action: { label: 'Undo', onPress: takeBack } });
+      })
+      .catch(failed);
+  };
   const menus = useSessionsScreenMenus({
     snoozeSession,
     entries,
@@ -1045,6 +1079,8 @@ export default function SessionsScreen({ navigation }: Props) {
     setTransientStatus,
     workChipActions,
     gbotsSpace: { available: gbotsAvailable, shown: gbotsShown, show: setGbotsView },
+    chatPlaceMenuOf: (session) => (unified.on ? null : chatPlaceMenu(listSummary, everyComputer, session)),
+    placeChatInList,
   });
   const { resolvePrimaryAgent, launchAgent, createProjectTerminal, openNewSessionMenu, forgetAgentMenuWork } = menus;
   // A newly paired computer: on to its newest chat, or an empty chat on it (./sessions-screen/use-pairing-landing.ts).
@@ -2038,6 +2074,8 @@ export default function SessionsScreen({ navigation }: Props) {
               label:
                 spaceMenu.spaceId === OTHER_SIDEBAR_SPACE_ID
                   ? 'Other shows the projects no Space claims. New Space and Sleep Inactive are on the computer.'
+                  : spaceMenu.spaceId === HOME_SPACE_ID
+                    ? 'Home shows Ghostex AI and the chats without a project.'
                   : spaceMenu.joinedWorkspaceName === undefined
                     ? 'Edit Space, New Space and Sleep Inactive are on the computer.'
                     : 'Edit Space, Hide Here and Sleep Inactive are on the computer.',
@@ -2074,7 +2112,11 @@ export default function SessionsScreen({ navigation }: Props) {
       {machine !== null &&
       !extensionPanels.active &&
       !gbotsShown &&
-      !hasHomeProject(inventoriesByMachineId[machine.id]?.summary) ? (
+      !hasHomeProject(inventoriesByMachineId[machine.id]?.summary) &&
+      // Before Ghostex AI's first use it has no project to be filtered by, and still belongs at Home alone.
+      (!hasHomeSpace(listSummary) ||
+        selectedSpaceId === HOME_SPACE_ID ||
+        listSummary?.chiefShowOnAllSpaces === true) ? (
         <ChiefRow
           rows={chiefRowModels}
           onOpen={(row) => withMachine(row.machineId, (target) => void attach(target, row.session))}
@@ -2218,7 +2260,11 @@ export default function SessionsScreen({ navigation }: Props) {
             }}
           />
         )}
-        <NoticeToast notice={notice} bottom={BOTTOM_BAR_OVER_LIST + 8 + triageHeight} />
+        <NoticeToast
+          notice={notice}
+          bottom={BOTTOM_BAR_OVER_LIST + 8 + triageHeight}
+          onDismiss={() => setNotice(null)}
+        />
       </SpaceSwipe>
       {triageDock}
       {/*

@@ -20,6 +20,7 @@ import { mergedRepoIdentities, repoIdentity } from '../../contract/unified/repo'
 import type { GhostexMobileSummary } from '../../contract/mobileSummary';
 import { useInventoryStore } from '../../inventory/store';
 import { enabledMachines, machineDisplayLabel, useMachinesStore } from '../../machines/store';
+import { HOME_SPACE_ID, hasHomeSpace } from '../../spaces/homeSpace';
 import { filterSummaryForSpace } from '../../spaces/spaceFilter';
 import { filterSummaryForWorkspace, projectWorkspaceIdOf, resolveWorkspaceId } from '../../workspaces/workspaceFilter';
 import type { NewSessionComputer } from './new-session-button';
@@ -201,7 +202,10 @@ export function agentSpaceOfProject(
   drawerSpaceId: string,
 ): string {
   // A Space of this summary (the drawer can be on another workspace's).
-  const drawerHere = drawerSpaceId === OTHER_SPACE_ID || summary.sidebarSpaces.spaces[drawerSpaceId] !== undefined;
+  const drawerHere =
+    drawerSpaceId === OTHER_SPACE_ID ||
+    (drawerSpaceId === HOME_SPACE_ID && hasHomeSpace(summary)) ||
+    summary.sidebarSpaces.spaces[drawerSpaceId] !== undefined;
   if (
     drawerHere &&
     filterSummaryForSpace(summary, drawerSpaceId).projects.some((project) => project.projectId === projectId)

@@ -37,6 +37,7 @@ import {
 import { COMMAND_ICONS } from '../../assets/tablerIcons.generated';
 import { MORE_DETAILS_LINE, sessionLinkText, sessionMentionText } from './sessionMention';
 import { claudeCloudPageUrl } from '../../contract/claudeCloud';
+import type { ChatPlaceMenu } from './chat-place';
 import { sessionAgentName } from '../../contract/mobileSummary/agentIcons';
 import { t } from '../../i18n';
 import { hasBackgroundWork } from '../../components/sessions/sessionStatus';
@@ -105,8 +106,10 @@ export type SidebarMenuCommand =
   | { type: 'sessionAction'; sessionId: string; action: 'linkWork'; kind: WorkLinkKind }
   /** The phone's own row: a voice call about this session (`src/voice/callAbout.ts`). */
   | { type: 'voiceCall'; sessionId: string }
-  /** Move to project: a chat in No project's project sheet (./move-to-project.ts). */
+  /** Move to project: the chat's project sheet (./move-to-project.ts). */
   | { type: 'moveToProject'; sessionId: string }
+  /** Its own line, or Back to its project (./chat-place.ts). */
+  | { type: 'placeChat'; sessionId: string; ownLine: boolean }
   /** A pinned session's Move to Top / Up / Down / to Bottom among the pinned rows drawn with it (./pinned-move.ts). */
   | { type: 'movePinned'; sessionId: string; move: PinnedMove }
   /** The Unified list's Snooze row: gxserver's `/api/snoozeSession` for the length (`null` asks for the end first), then a sleep (`contract/unified/snooze.ts`). */
@@ -515,7 +518,7 @@ export type SessionMenuInput = {
   project:
     | (Pick<
         GhostexProject,
-        'name' | 'path' | 'worktree' | 'workMode' | 'workLinear' | 'workGithubOff' | 'workTracker' | 'isNoProject'
+        'name' | 'path' | 'worktree' | 'workMode' | 'workLinear' | 'workGithubOff' | 'workTracker' | 'isNoProject' | 'isHome'
       > & { gitRemoteOriginUrl?: string | null })
     | null;
   /** The computer's gxserver has the voice agent, so the menu offers Voice Call. */
@@ -555,6 +558,10 @@ export type SessionMenuInput = {
    * pinned, while Pinned order is Most recently updated, or when a computer can't write the order. None when absent.
    */
   pinnedMoves?: readonly PinnedMove[];
+  /** Where else the chat can stand in the list (./chat-place.ts); none when absent. */
+  place?: ChatPlaceMenu | null;
+  /** Move to project is for the chats of every project; without it, for those in No project alone (an older computer). */
+  movesFromAnyProject?: boolean;
 };
 
 /**
@@ -901,6 +908,41 @@ function coordinatorPlaceRows(
   return rows;
 }
 
+/**
+ * Move to project's chats: one in No project or in any project of the user's, once it has started (a draft's tray picks
+ * its project). A coordinator and its threads belong to their tree (gx-core menus.rs `project_moves`).
+ */
+function canMoveToProject(
+  project: SessionMenuInput['project'],
+  session: GhostexSession,
+  fromAnyProject: boolean,
+): boolean {
+  if (project === null || session.kind !== 'agent' || session.isDraft === true) return false;
+  if (project.isNoProject === true) return true;
+  return (
+    fromAnyProject &&
+    project.isHome !== true &&
+    session.gbotsChat === undefined &&
+    !session.isChief &&
+    !session.isCoordinator &&
+    (session.coordinatorSessionId ?? '').length === 0
+  );
+}
+
+/** Where else the chat can stand, after Move to project (the desktop's gx_store/chat_places.rs). */
+function placeRows(session: GhostexSession, place: ChatPlaceMenu | null): SidebarMenuItem[] {
+  if (place === null) return [];
+  const command = (ownLine: boolean): SidebarMenuCommand => ({
+    type: 'placeChat',
+    sessionId: session.sessionId,
+    ownLine,
+  });
+  return [
+    ...(place.backTo === undefined ? [] : [row(`Back to ${place.backTo}`, 'arrow-back-up', command(false))]),
+    ...(place.canHaveOwnLine ? [row('Its own line', 'layout-board-split', command(true))] : []),
+  ];
+}
+
 /** The `markThreadDone` place (gx-core `thread_rows`): a thread's Mark Thread Done (disabled while it works or waits on an answer), or Reopen Thread once done. */
 function threadRows(session: GhostexSession, layout: SessionMenuLayout): SidebarMenuItem[] {
   if (session.isDraft === true || session.isCoordinator || (session.coordinatorSessionId ?? '').length === 0) return [];
@@ -1089,11 +1131,12 @@ export function sessionMenuPlaces(
           : [];
       }
       case 'moveToProject':
-        // CDXC:Projects 2026-11-27 (./move-to-project.ts): a chat in No project, once it has started (a draft's tray
-        // picks its project), as gx-core session.rs `move_to_project_item` offers it.
-        return project?.isNoProject === true && session.kind === 'agent' && session.isDraft !== true
-          ? [layoutRow(layout, 'moveToProject', { type: 'moveToProject', sessionId: id })]
-          : [];
+        return [
+          ...(canMoveToProject(project, session, input.movesFromAnyProject === true)
+            ? [layoutRow(layout, 'moveToProject', { type: 'moveToProject', sessionId: id })]
+            : []),
+          ...placeRows(session, input.place ?? null),
+        ];
       case 'coordinator': {
         // CDXC:Coordinators 2026-10-13 SEE-ALSO: the user's decision on `is_sleep_inactive_session` in server/src/coordinators/sleep_threads.rs, which decides which threads sleep (gx-core `coordinator_rows` draws the desktop's twin row). The disabled test is only the phone's Sleep Inactive hint, which never greys out a row gxserver would act on.
         const sleepInactive: SidebarMenuItem | null =

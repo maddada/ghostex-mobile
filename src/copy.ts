@@ -532,6 +532,12 @@ export const StateCardCopy = localized({
     body: 'The computer is connected and has no sessions. Start an agent and it shows up here.',
     actionHint: 'New session',
   },
+  /** Home with nothing in it (src/spaces/homeSpace.ts), in the desktop's words. */
+  homeEmpty: {
+    title: 'No chats without a project.',
+    body: '',
+    actionHint: 'New session',
+  },
   /** Active projects with nothing in it (src/spaces/activeProjects.ts). */
   activeProjectsEmpty: {
     title: 'Nothing active right now',
