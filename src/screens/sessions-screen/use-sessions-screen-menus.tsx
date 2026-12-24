@@ -173,7 +173,7 @@ import {
 } from './CoordinatorDetailsSheet';
 import { parseWorkLinkCandidates, type WorkLinkCandidates } from './work-link-picker';
 import { sidebarMenuView } from './sidebar-menu-view';
-import type { ChatPlaceMenu } from './chat-place';
+import type { ChatPlaceMenu, ChatPlaceTarget } from './chat-place';
 import { pinnedMovesOf, planPinnedMove, writesPinnedOrder, type PinnedPeer } from './pinned-move';
 import { useSessionMenuLayout } from '../../session-menu/layout';
 import {
@@ -320,7 +320,7 @@ export type SessionsScreenMenusDeps = {
   gbotsSpace: { available: boolean; shown: boolean; show: (shown: boolean) => void };
   /** Where else a chat can stand in the list, and putting it there (./chat-place.ts). */
   chatPlaceMenuOf: (session: GhostexSession) => ChatPlaceMenu | null;
-  placeChatInList: (session: GhostexSession, ownLine: boolean) => void;
+  placeChatInList: (session: GhostexSession, target: ChatPlaceTarget) => void;
 };
 
 export function useSessionsScreenMenus({
@@ -909,11 +909,17 @@ export function useSessionsScreenMenus({
           setOverlay({ kind: 'moveToProject', ctx });
           return;
         }
+        case 'showUnderProject': {
+          const ctx = scope.session;
+          if (ctx === undefined) throw new Error('A place needs a chat.');
+          setOverlay({ kind: 'showUnderProject', ctx });
+          return;
+        }
         case 'placeChat': {
           const ctx = scope.session;
           if (ctx === undefined) throw new Error('A place needs a chat.');
           setOverlay(NONE);
-          placeChatInList(ctx.item.session, menuCommand.ownLine);
+          placeChatInList(ctx.item.session, { to: menuCommand.ownLine ? 'ownLine' : 'follow' });
           return;
         }
         case 'sessionLinks': {

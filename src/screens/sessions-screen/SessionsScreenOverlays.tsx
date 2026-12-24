@@ -49,7 +49,7 @@ import { folderAskAiPrompt, folderFixedWords, type FolderProblemView } from '../
 import { resolveGitHostProvider } from '../../contract/gitProvider';
 import RecentProjectsSheet from './RecentProjectsSheet';
 import { machineSessionCounts, tileStatusLines, type TileStatusCounts } from '../../contract/grouping';
-import type { GhostexMobileSummary } from '../../contract/mobileSummary';
+import type { GhostexMobileSummary, GhostexSession } from '../../contract/mobileSummary';
 import type { ProjectSessionOrder } from '../../contract/mobileSummary/session';
 import { ProgressCopy, RenameCopy, SessionNoteCopy, StateCardCopy } from '../../copy';
 import type { MachineInventory } from '../../inventory/store';
@@ -65,6 +65,7 @@ import { currentSidebarOrganization, takesProjectSessionOrder } from '../../sett
 import type { Appearance } from '../../theme/useAppearance';
 import CoordinatorDetailsSheet from './CoordinatorDetailsSheet';
 import CoordinatorPlaybookSheet from './CoordinatorPlaybookSheet';
+import type { ChatPlaceTarget, placeProjectChoices } from './chat-place';
 import { ChatIsWorking, moveChatToProject, moveToProjectChoicesNow } from './move-to-project';
 import { newSessionSheetChoicesNow } from './new-session-place';
 import NewCoordinatorSheet from './NewCoordinatorSheet';
@@ -255,6 +256,11 @@ export type SessionsScreenOverlaysProps = {
   navigation: NativeStackScreenProps<RootStackParamList, 'Sessions'>['navigation'];
   actions: ReturnType<typeof useSessionsScreenActions>;
   menus: ReturnType<typeof useSessionsScreenMenus>;
+  /** Show under project: what its sheet lists, and what a pick does (./chat-place.ts). */
+  showUnder: {
+    choicesOf: (session: GhostexSession) => ReturnType<typeof placeProjectChoices>;
+    put: (session: GhostexSession, target: ChatPlaceTarget) => void;
+  };
   unified: { on: boolean; overlays: ReactNode };
   sortFilter: SortFilterInputs;
   machines: MachineRecord[];
@@ -286,6 +292,7 @@ export function SessionsScreenOverlays({
   navigation,
   actions,
   menus,
+  showUnder,
   unified,
   sortFilter,
   machines,
@@ -440,6 +447,22 @@ export function SessionsScreenOverlays({
           const target = choice.machines[0];
           setOverlay(NONE);
           if (target !== undefined) moveToProject({ machine, item }, target.projectId, false);
+        }}
+      />
+
+      {/* Show under project: the list's projects; a pick changes only where the chat stands. */}
+      <ProjectPickerSheet
+        visible={overlay.kind === 'showUnderProject'}
+        title="Show under project"
+        note="Changes only its place"
+        choices={overlay.kind === 'showUnderProject' ? showUnder.choicesOf(overlay.ctx.item.session).map(({ choice }) => choice) : []}
+        onClose={() => setOverlay(NONE)}
+        onPick={(picked) => {
+          if (overlay.kind !== 'showUnderProject') return;
+          const { session } = overlay.ctx.item;
+          const target = showUnder.choicesOf(session).find(({ choice }) => choice.repoKey === picked.repoKey)?.target;
+          setOverlay(NONE);
+          if (target !== undefined) showUnder.put(session, target);
         }}
       />
 

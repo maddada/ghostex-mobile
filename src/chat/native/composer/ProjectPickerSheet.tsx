@@ -60,6 +60,7 @@ export function ProjectPickerSheet({
   allComputers = false,
   choices,
   title = 'Move to project',
+  note,
   newChat = null,
   computer: startComputer = null,
   onClose,
@@ -71,6 +72,8 @@ export function ProjectPickerSheet({
   allComputers?: boolean;
   choices: UnifiedProjectChoice[];
   title?: string;
+  /** One line under the title: what a pick does. */
+  note?: string;
   /**
    * The New session sheet's first row, "New Chat" (new-session-place.ts `newSessionSheetChoicesNow`): drawn above the
    * projects with the message icon, on the picked computer like a project.
@@ -206,6 +209,7 @@ export function ProjectPickerSheet({
       title={title}
       maxHeight="70%"
     >
+      {note !== undefined ? <Text style={styles.explains}>{note}</Text> : null}
       <View style={styles.search}>
         <TextInput
           accessibilityLabel="Search projects"
@@ -399,5 +403,6 @@ const useStyles = themedStyles((P) => ({
     fontWeight: '600',
     textTransform: 'uppercase',
   },
+  explains: { paddingHorizontal: 16, paddingBottom: 6, color: P.muted, fontSize: 12 },
   empty: { paddingHorizontal: 12, paddingVertical: 14, color: P.muted, fontSize: 14 },
 }));

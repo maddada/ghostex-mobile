@@ -73,6 +73,8 @@ export type Overlay =
   | { kind: 'sessionLinks'; ctx: SessionContext }
   /** Move to project's project sheet (./move-to-project.ts). */
   | { kind: 'moveToProject'; ctx: SessionContext }
+  /** Show under project (./chat-place.ts). */
+  | { kind: 'showUnderProject'; ctx: SessionContext }
   /** An orchestrator's Goal & Instructions or Memory editor (./CoordinatorDetailsSheet.tsx). */
   | { kind: 'coordinatorDetails'; ctx: SessionContext; mode: 'goal' | 'memory' }
   /** An orchestrator's playbook, read-only (./CoordinatorPlaybookSheet.tsx). */

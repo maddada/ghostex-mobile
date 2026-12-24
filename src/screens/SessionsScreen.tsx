@@ -194,7 +194,7 @@ import {
 } from '../spaces/spaceFilter';
 import { firstProjectIcons, followsFirstProject } from '../spaces/firstProjectIcon';
 import { withChatPlaces } from '../contract/chatPlaces';
-import { chatPlaceMenu, placeChat } from './sessions-screen/chat-place';
+import { chatPlaceMenu, placeChat, placeProjectChoices, type ChatPlaceTarget } from './sessions-screen/chat-place';
 import { HOME_SPACE_ID, hasHomeSpace } from '../spaces/homeSpace';
 import { OTHER_SIDEBAR_SPACE_ID } from '../spaces/otherSpace';
 import { ACTIVE_SPACE_ID, activeProjectsOn, filterSummaryForActiveProjects } from '../spaces/activeProjects';
@@ -1031,7 +1031,7 @@ export default function SessionsScreen({ navigation }: Props) {
   }, []);
 
   /** The list's computer holds the places, for every computer's chats. */
-  const placeChatInList = (session: GhostexSession, ownLine: boolean): void => {
+  const placeChatInList = (session: GhostexSession, target: ChatPlaceTarget): void => {
     if (machine === null) return;
     const list = machine;
     const failed = (error: unknown): void =>
@@ -1039,7 +1039,7 @@ export default function SessionsScreen({ navigation }: Props) {
         title: "Couldn't move the chat",
         error: true,
       });
-    void placeChat(list, session, ownLine)
+    void placeChat(list, session, target)
       .then(({ says, undo }) => {
         void refreshMachine(list).catch(() => undefined);
         if (undo === null) return setTransientStatus(says);
@@ -2405,6 +2405,10 @@ export default function SessionsScreen({ navigation }: Props) {
         navigation={navigation}
         actions={actions}
         menus={menus}
+        showUnder={{
+          choicesOf: (session) => placeProjectChoices(listSummary, everyComputer, session),
+          put: placeChatInList,
+        }}
         unified={unified}
         sortFilter={{ summary: selectedSummary, hideProjects, offeredTagFilters, tagFilters, tagLabel }}
         machines={machines}

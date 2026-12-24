@@ -110,6 +110,8 @@ export type SidebarMenuCommand =
   | { type: 'moveToProject'; sessionId: string }
   /** Its own line, or Back to its project (./chat-place.ts). */
   | { type: 'placeChat'; sessionId: string; ownLine: boolean }
+  /** The list of projects it can be shown under. */
+  | { type: 'showUnderProject'; sessionId: string }
   /** A pinned session's Move to Top / Up / Down / to Bottom among the pinned rows drawn with it (./pinned-move.ts). */
   | { type: 'movePinned'; sessionId: string; move: PinnedMove }
   /** The Unified list's Snooze row: gxserver's `/api/snoozeSession` for the length (`null` asks for the end first), then a sleep (`contract/unified/snooze.ts`). */
@@ -929,7 +931,7 @@ function canMoveToProject(
   );
 }
 
-/** Where else the chat can stand, after Move to project (the desktop's gx_store/chat_places.rs). */
+/** Where else the chat can stand, a part of its own under Move to project (the desktop's gx_store/chat_places.rs). */
 function placeRows(session: GhostexSession, place: ChatPlaceMenu | null): SidebarMenuItem[] {
   if (place === null) return [];
   const command = (ownLine: boolean): SidebarMenuCommand => ({
@@ -938,8 +940,13 @@ function placeRows(session: GhostexSession, place: ChatPlaceMenu | null): Sideba
     ownLine,
   });
   return [
+    separator(),
     ...(place.backTo === undefined ? [] : [row(`Back to ${place.backTo}`, 'arrow-back-up', command(false))]),
+    ...(place.canGoUnderProject
+      ? [row('Show under project', 'switch-horizontal', { type: 'showUnderProject', sessionId: session.sessionId })]
+      : []),
     ...(place.canHaveOwnLine ? [row('Its own line', 'layout-board-split', command(true))] : []),
+    separator(),
   ];
 }
 

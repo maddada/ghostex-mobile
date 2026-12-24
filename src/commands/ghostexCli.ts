@@ -155,6 +155,16 @@ export function lanesFollowProjectCommand(chatRef: string): string {
   return `ghostex lanes remove ${shellQuote(requireId(chatRef, 'chat'))} --json --to-project`;
 }
 
+/** Under another project: `ghostex lanes add <the project's lane> <chat ref>`, answering `{ok, text, change}`. */
+export function lanesAddCommand(lane: string, chatRef: string): string {
+  return `ghostex lanes add ${shellQuote(requireId(lane, 'lane'))} ${shellQuote(requireId(chatRef, 'chat'))} --json`;
+}
+
+/** Among the chats without a project: `ghostex lanes remove <chat ref>`, answering `{ok, text, change}`. */
+export function lanesLooseCommand(chatRef: string): string {
+  return `ghostex lanes remove ${shellQuote(requireId(chatRef, 'chat'))} --json`;
+}
+
 /** Undoes one change of where chats stand, by the id its command answered. */
 export function lanesUndoCommand(change: string): string {
   return `ghostex lanes undo ${shellQuote(requireId(change, 'change'))} --json`;
