@@ -638,7 +638,15 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
       section: 'settings:agent:new-chats',
       title: label,
       anchor: null,
-      description: 'How it runs, and when its long chats are compacted.',
+      description: 'What its new chats start on, and how it runs.',
+    },
+    {
+      page: `agent-${family}`,
+      section: 'settings:agent:new-chats',
+      title: `Default model for ${label}`,
+      anchor: row('Default model'),
+      description: 'The model and effort its new chats start on.',
+      keywords: ['agentDefaultModels', 'effort', 'model'],
     },
     {
       page: `agent-${family}`,

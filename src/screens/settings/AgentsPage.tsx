@@ -3,8 +3,8 @@
  * per agent, whose page (AgentPage.tsx) has everything about it. All for the computer picked at the top.
  *
  * CDXC:AgentLauncher 2026-12-24 DECISION: User (phone Settings page 2) picked the rows the phone lacked: Default agent
- * ("Which agent a new chat starts with, on the Agents page"), Accounts ("A row that opens the Accounts page, which is
- * only behind Usage today") and Read aloud ("Turn it on for a computer from
+ * ("Which agent a new chat starts with, on the Agents page"), Default model ("On each agent's page") and Accounts ("A
+ * row that opens the Accounts page, which is only behind Usage today"), and Read aloud ("Turn it on for a computer from
  * the phone"). No project chats start in left the phone.
  * SEE-ALSO: packages/settings-catalog/src/default_agent.rs (what an unpicked Default agent does).
  */

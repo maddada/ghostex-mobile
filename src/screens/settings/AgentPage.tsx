@@ -1,4 +1,4 @@
-/** Settings › Agents › one agent: the session mode of its new chats, and when its long chats are compacted. */
+/** Settings › Agents › one agent: what its new chats start on, and when its long chats are compacted. */
 
 import { useSettingsComputer } from '../../settings/settingsComputer';
 import {
@@ -7,9 +7,10 @@ import {
   TERMINAL_MODE_LEGACY_WARNING,
   type AgentSessionMode,
 } from '../../settings/agentSessionMode';
-import { saveAgentSettings, saveCompaction, useAgentSettings } from '../../settings/agentSettings';
+import { agentOption, saveAgentSettings, saveCompaction, useAgentSettings } from '../../settings/agentSettings';
 import type { NativeModeFamily } from '../../settings/nativeModeAgents';
 import { AgentCompactionRows, compactsIdleChats, saveErrorCard } from './AgentCompactionRows';
+import { AgentDefaultModelRow } from './AgentDefaultModelRow';
 import { AgentSettingsState } from './AgentsPage';
 import { SettingsSection } from './SectionBoundary';
 import { PickerRow, SectionHeader, SettingsGroup, SettingsScreenLayout, ToggleRow } from './SettingsControls';
@@ -37,6 +38,7 @@ export default function AgentPage({ family }: { family: NativeModeFamily }) {
   }
   const { values } = loaded;
   const { compaction, modes } = values;
+  const agent = agentOption(values, family);
   const changeMode = (mode: AgentSessionMode) => {
     const next = { ...modes, [family]: mode };
     void saveAgentSettings(machine, 'agentSessionMode', { agentSessionMode: next }, (before) => ({
@@ -49,6 +51,15 @@ export default function AgentPage({ family }: { family: NativeModeFamily }) {
       <SettingsSection name="settings:agent:new-chats">
         <SectionHeader title="New chats" />
         <SettingsGroup>
+          {agent !== undefined && values.canSetModels ? (
+            <AgentDefaultModelRow
+              machine={machine}
+              family={family}
+              agent={agent}
+              values={values}
+              saveError={saveError}
+            />
+          ) : null}
           {modes !== null ? (
             <PickerRow
               label="Session mode"
