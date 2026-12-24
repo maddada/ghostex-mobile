@@ -7,7 +7,7 @@ import { useCallback } from 'react';
 import { Linking } from 'react-native';
 
 import type { MachineConnectionTarget } from '../../../machines/credentials';
-import { sessionOfLinkText } from '../../../screens/sessions-screen/sessionMention';
+import { openChatLink } from '../../../links/chatLink';
 import { machineTargetFor } from '../../../screens/terminal-screen/session-lookups';
 import { classifyMachineLink, visualPageAddress, type ComputerAddress } from '../../../webPreview/machineLinks';
 import { useOpenMachineLink } from '../../../webPreview/useOpenMachineLink';
@@ -58,10 +58,8 @@ export function usePageLinks(
         return;
       }
       // The thread that works on a card the reader sent on its own: its chat opens here, not through the website.
-      const thread = sessionOfLinkText(url);
-      if (thread !== null) {
+      if (openChatLink(url)) {
         setPage(null);
-        openNamedSession(machine, thread, show);
         return;
       }
       if (classifyMachineLink(url).kind === 'web') {

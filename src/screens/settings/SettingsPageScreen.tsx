@@ -9,6 +9,7 @@ import AllowedFoldersPage from './AllowedFoldersPage';
 import AutopilotPage from './AutopilotPage';
 import BackgroundModelPage from './BackgroundModelPage';
 import MediaGenPage from './MediaGenPage';
+import PastRecordingsPage from './PastRecordingsPage';
 import PermissionsPage from './PermissionsPage';
 import CollabPage from './CollabPage';
 import ChatPage from './ChatPage';
@@ -127,6 +128,8 @@ function SettingsPageBody({ page }: { page: SettingsPageId }) {
       return <ReadAloudVoicePage />;
     case 'dictateLanguage':
       return <DictateLanguagePage />;
+    case 'pastRecordings':
+      return <PastRecordingsPage />;
     case 'allowedFolders':
       return <AllowedFoldersPage />;
     case 'finishedSound':

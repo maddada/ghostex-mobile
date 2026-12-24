@@ -6,7 +6,7 @@
  */
 
 import type { ReactElement } from 'react';
-import Svg, { Path, Rect } from 'react-native-svg';
+import Svg, { Path } from 'react-native-svg';
 
 import { COMMAND_ICONS, TAG_ICONS } from '../assets/tablerIcons.generated';
 import { AlarmGlyph } from '../components/sessions/unified/glyphs';
@@ -101,11 +101,14 @@ const FolderMinusGlyph = strokeGlyph([
   'M12 19h-7a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2h4l3 3h7a2 2 0 0 1 2 2v3.5',
   'M16 19h6',
 ]);
-const CornerDownRightGlyph = strokeGlyph(['M6 6v6a3 3 0 0 0 3 3h10l-4 -4m0 8l4 -4']);
 const SwitchHorizontalGlyph = strokeGlyph(['M16 3l4 4l-4 4', 'M10 7l10 0', 'M8 13l-4 4l4 4', 'M4 17l9 0']);
 const ClockCheckGlyph = strokeGlyph(['M20.942 13.021a9 9 0 1 0 -9.407 7.967', 'M12 7v5l3 3', 'M15 19l2 2l4 -4']);
 const PlayerStopGlyph = strokeGlyph([
   'M5 7a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2l0 -10',
+]);
+// A project's Autopilot (`titlebar/plane.svg`).
+const PlaneGlyph = strokeGlyph([
+  'M16 10h4a2 2 0 0 1 0 4h-4l-4 7h-3l2 -7h-4l-2 2h-3l2 -4l-2 -4h3l2 2h4l-2 -7h3z',
 ]);
 const HistoryGlyph = strokeGlyph(['M12 8v4l3 2', 'M3.05 11a9 9 0 1 1 2.64 6.36', 'M3 17v-6h6']);
 const EditGlyph = strokeGlyph([
@@ -131,25 +134,6 @@ const ExternalLinkGlyph = strokeGlyph([
 const ArrowBarToUpGlyph = strokeGlyph(['M12 10l0 10', 'M12 10l4 4', 'M12 10l-4 4', 'M4 4l16 0']);
 const ArrowBarToDownGlyph = strokeGlyph(['M4 20l16 0', 'M12 14l0 -10', 'M12 14l4 -4', 'M12 14l-4 -4']);
 
-// Back to a project and Its own line (`titlebar/arrow-back-up.svg`, `titlebar/layout-board-split.svg`).
-const ArrowBackUpGlyph = strokeGlyph(['M9 14l-4 -4l4 -4', 'M5 10h11a4 4 0 1 1 0 8h-1']);
-
-function LayoutBoardSplitGlyph({ size, color }: GlyphProps) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      {[
-        [3, 3, 8],
-        [13, 3, 5],
-        [13, 10, 4],
-        [13, 16, 5],
-        [3, 13, 8],
-      ].map(([x, y, height]) => (
-        <Rect key={`${x}-${y}`} x={x} y={y} width={8} height={height} rx={1.1} fill={color} />
-      ))}
-    </Svg>
-  );
-}
-
 function ArrowUpGlyph(props: GlyphProps) {
   return <ArrowGlyph {...props} direction="up" />;
 }
@@ -166,7 +150,6 @@ function PaperclipGlyph({ size, color }: GlyphProps) {
 const SESSION_MENU_GLYPHS: Readonly<Record<string, (props: GlyphProps) => ReactElement>> = {
   alarm: AlarmGlyph,
   archive: ArchiveGlyph,
-  'arrow-back-up': ArrowBackUpGlyph,
   'arrow-bar-to-down': ArrowBarToDownGlyph,
   'arrow-bar-to-up': ArrowBarToUpGlyph,
   'arrow-down': ArrowDownGlyph,
@@ -187,7 +170,6 @@ const SESSION_MENU_GLYPHS: Readonly<Record<string, (props: GlyphProps) => ReactE
   'coordinator-captain-hat-small': CoordinatorGlyph,
   'coordinator-crown-points': CoordinatorGlyph,
   copy: CopyGlyph,
-  'corner-down-right': CornerDownRightGlyph,
   dots: DotsGlyph,
   edit: EditGlyph,
   'external-link': ExternalLinkGlyph,
@@ -204,7 +186,6 @@ const SESSION_MENU_GLYPHS: Readonly<Record<string, (props: GlyphProps) => ReactE
   headset: HeadsetGlyph,
   history: HistoryGlyph,
   'info-circle': InfoGlyph,
-  'layout-board-split': LayoutBoardSplitGlyph,
   link: LinkGlyph,
   'message-circle': MessageCircleGlyph,
   moon: SleepGlyph,
@@ -215,6 +196,7 @@ const SESSION_MENU_GLYPHS: Readonly<Record<string, (props: GlyphProps) => ReactE
   'pin-outline': PinOutlineGlyph,
   pinned: PinnedGlyph,
   'pinned-off': PinnedOffGlyph,
+  plane: PlaneGlyph,
   'player-play': PlayGlyph,
   'player-stop': PlayerStopGlyph,
   'plug-x': PlugXGlyph,

@@ -12,10 +12,8 @@
  */
 
 import { isAutopilotProject, withoutGbots } from '../contract/gbotsFilter';
-import { listedProjectId, spaceOfOwnLine } from '../contract/chatPlaces';
 import { showsBackgroundWork } from '../contract/grouping';
 import { hasQuestion, type GhostexMobileSummary, type GhostexSession } from '../contract/mobileSummary';
-import { hasHomeSpace } from './homeSpace';
 import { isSidebarSpaceProject } from './otherSpace';
 import { orderedSpaces } from './spaceFilter';
 
@@ -44,8 +42,7 @@ export type ActiveProjectsContext = { nowMs: number; focusedSessionId: string | 
 /** The computer shows the star: Spaces are on there and its `sidebarActiveProjects` is not off. */
 export function activeProjectsOn(summary: GhostexMobileSummary | null | undefined): boolean {
   if (summary == null) return false;
-  const hasSpaces = hasHomeSpace(summary) || orderedSpaces(summary.sidebarSpaces).length > 0;
-  return summary.sidebarActiveProjects !== false && hasSpaces;
+  return summary.sidebarActiveProjects !== false && orderedSpaces(summary.sidebarSpaces).length > 0;
 }
 
 /** gx-core `row_keeps_active`: whether this session keeps its project in the list at `nowMs`. */
@@ -93,9 +90,8 @@ export function activeProjectIds(summary: GhostexMobileSummary, context: ActiveP
       session.sessionId === context.focusedSessionId ||
       sessionKeepsActive(activeRuleSession(session, summary.capabilities.awaitingAnswer), context.nowMs);
     if (!keeps) continue;
-    const projectId = listedProjectId(session);
-    active.add(projectId);
-    const parent = parentOf.get(projectId);
+    active.add(session.projectId);
+    const parent = parentOf.get(session.projectId);
     if (parent !== undefined && parent.length > 0) active.add(parent);
   }
   return active;
@@ -154,15 +150,8 @@ export function filterSummaryForActiveProjects(
     ...kept.map((project) => project.projectId),
   ].filter((projectId, index, all) => all.indexOf(projectId) === index);
   const projectById = new Map(kept.map((project) => [project.projectId, project]));
-  const rank = (listedId: string): number => {
-    const line = projectById.get(listedId)?.ownLine;
-    const movedTo = line === undefined ? undefined : spaceOfOwnLine(line, summary.sidebarSpaces);
-    if (movedTo !== undefined) {
-      const at = orderedSpaces(summary.sidebarSpaces).findIndex((space) => space.spaceId === movedTo);
-      return at < 0 ? Number.MAX_SAFE_INTEGER : at;
-    }
-    const projectId = line?.homeProjectId ?? listedId;
-    const project = summary.projects.find((candidate) => candidate.projectId === projectId);
+  const rank = (projectId: string): number => {
+    const project = projectById.get(projectId);
     const parent = project?.worktreeParentProjectId ?? '';
     return spaceRankOfProject(
       summary,
@@ -191,7 +180,7 @@ export function filterSummaryForActiveProjects(
     workspaceGroups:
       summary.workspaceGroups == null ? summary.workspaceGroups : { ...summary.workspaceGroups, projectOrder: order },
     sessions: [
-      ...summary.sessions.filter((session) => keptIds.has(listedProjectId(session))),
+      ...summary.sessions.filter((session) => keptIds.has(session.projectId)),
       ...(includeAutopilot ? autopilotSessions : []),
     ],
   };

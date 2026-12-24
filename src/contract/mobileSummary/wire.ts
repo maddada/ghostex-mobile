@@ -80,13 +80,22 @@ export type MobileSummaryWireSession = {
   /** A coordinator started it as a thread, also one on another computer (gxserver coordinators/user_lists.rs). */
   startedByCoordinator?: boolean;
   /** On a coordinator: its threads on other computers (server/src/coordinators/remote_threads.rs); absent when none. */
-  coordinatorRemoteThreads?: Array<{ serverId?: string; projectId?: string; sessionId?: string; threadState?: string }>;
+  coordinatorRemoteThreads?: Array<{
+    serverId?: string;
+    projectId?: string;
+    sessionId?: string;
+    threadState?: string;
+    isSubworker?: boolean;
+    startedByCoordinator?: boolean;
+  }>;
   /** On a session linked to a lead (server/src/agents/lead_links): the lead's ids; absent otherwise. */
   leadProjectId?: string;
   leadSessionId?: string;
   /** On a lead: true, with how many sessions are linked to it. */
   isLead?: boolean;
   leadLinkCount?: number;
+  /** An agent in another session opened it (server/src/agents/subworker_links); absent otherwise. */
+  isSubworker?: boolean;
   /** Working with no output for long enough to count as stuck (server/src/coordinators/stall.rs); absent while it moves. */
   stuckSince?: string;
   /** The provider resume id the note is keyed by; absent before the agent starts. */
@@ -179,7 +188,6 @@ export type MobileSummaryWireRoot = {
   sidebarProjectCollections?: unknown;
   /** Server-normalized saved sidebar filters: {order, spaces}. */
   sidebarSpaces?: unknown;
-  chatPlaces?: unknown;
   /** Server-normalized custom session tag catalog: {order, tags}; absent when the daemon has none. */
   customSessionTags?: unknown;
   /** This computer's workspaces (`SidebarWorkspacesState`); absent on a daemon without workspaces. */

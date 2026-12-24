@@ -145,29 +145,24 @@ export function renameSessionCommand(sessionId: string, title: string, projectId
   );
 }
 
-/** Its own line: `ghostex lanes own <chat ref>` (screens/sessions-screen/chat-place.ts), answering `{ok, text, change}`. */
-export function lanesOwnCommand(chatRef: string): string {
-  return `ghostex lanes own ${shellQuote(requireId(chatRef, 'chat'))} --json`;
+/** Rename Project: `ghostex rename-project --project-id <id> --new-name=<name> --json` (its name in Ghostex only). */
+export function renameProjectCommand(projectId: string, name: string): string {
+  return (
+    `ghostex rename-project --project-id ${shellQuote(requireId(projectId, 'project id'))}` +
+    ` --new-name=${shellQuote(requireId(name, 'project name'))} --json`
+  );
 }
 
-/** Back to its project: `ghostex lanes remove <chat ref> --to-project`, answering `{ok, text, change}`. */
-export function lanesFollowProjectCommand(chatRef: string): string {
-  return `ghostex lanes remove ${shellQuote(requireId(chatRef, 'chat'))} --json --to-project`;
-}
-
-/** Under another project: `ghostex lanes add <the project's lane> <chat ref>`, answering `{ok, text, change}`. */
-export function lanesAddCommand(lane: string, chatRef: string): string {
-  return `ghostex lanes add ${shellQuote(requireId(lane, 'lane'))} ${shellQuote(requireId(chatRef, 'chat'))} --json`;
-}
-
-/** Among the chats without a project: `ghostex lanes remove <chat ref>`, answering `{ok, text, change}`. */
-export function lanesLooseCommand(chatRef: string): string {
-  return `ghostex lanes remove ${shellQuote(requireId(chatRef, 'chat'))} --json`;
-}
-
-/** Undoes one change of where chats stand, by the id its command answered. */
-export function lanesUndoCommand(change: string): string {
-  return `ghostex lanes undo ${shellQuote(requireId(change, 'change'))} --json`;
+/**
+ * Move to project: `ghostex move-session-to-project --session-id <id> --project-id <id> --to <project id> --json`,
+ * for a chat in No project (screens/sessions-screen/move-to-project.ts). Answers `{ok, session}`, the chat where it is
+ * now.
+ */
+export function moveSessionToProjectCommand(sessionId: string, projectId: string, targetProjectId: string): string {
+  return (
+    `ghostex move-session-to-project --session-id ${shellQuote(requireId(sessionId, 'session id'))}` +
+    `${projectFlag(projectId)} --to ${shellQuote(requireId(targetProjectId, 'project id'))} --json`
+  );
 }
 
 /**
@@ -335,13 +330,21 @@ export function settingsGetCommand(key: string): string {
 }
 
 /** Chief's Change Agent, on the model picked with it (a computer whose Ghostex predates the flags picks its own). */
-export function chiefSetAgentCommand(agentId: string, pick?: { model: string; effort: string }): string {
+export function chiefSetAgentCommand(
+  agentId: string,
+  pick?: { model: string; effort: string },
+  /** For a computer that keeps the chat (`chiefChangesAgentInPlace`): it says when to ask first, and this is the answer. */
+  asking?: { stopWorking?: boolean; newChat?: boolean },
+): string {
   const model = pick?.model.trim() ?? '';
   const effort = pick?.effort.trim() ?? '';
   return [
     `ghostex chief set-agent ${shellQuote(requireId(agentId, 'agent id'))}`,
     ...(model.length > 0 ? [`--model ${shellQuote(model)}`] : []),
     ...(model.length > 0 && effort.length > 0 ? [`--effort ${shellQuote(effort)}`] : []),
+    ...(asking === undefined ? [] : ['--ask']),
+    ...(asking?.stopWorking === true ? ['--stop-working'] : []),
+    ...(asking?.newChat === true ? ['--new-chat'] : []),
     '--json',
   ].join(' ');
 }

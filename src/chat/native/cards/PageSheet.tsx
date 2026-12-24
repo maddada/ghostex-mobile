@@ -17,7 +17,7 @@
  */
 
 import { Masked } from '../../../broadcast/Masked';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -31,6 +31,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import KeyboardAvoidingContainer from '../../../components/common/keyboard/KeyboardAvoidingContainer';
 import { useModalSafeArea } from '../../../components/common/modalSafeArea';
 import * as IntentLauncher from 'expo-intent-launcher';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
@@ -61,13 +62,16 @@ import { ShareLinkSheet } from '../../../sharing/ShareLinkSheet';
 import { useHeldLinkMenu } from '../../../webPreview/HeldLinkMenu';
 import { LINK_LONG_PRESS_SCRIPT } from '../../../webPreview/linkLongPress';
 import { queuePageAnswers, queuePageChange } from './pageAnswers';
+import { PageChangeBox, answersOf, pageChangePlace, type PageChangeAnswers, type PageChangePlace } from './PageChangeBox';
 import { forgetUnsavedDraft, keepUnsavedDraft, sendUnsavedDraft } from './pageDrafts';
 import { PAGE_DICTATION_SCRIPT, usePageDictation } from './pageDictation';
+import { PageArtBackdropView } from './PageArtBackdropView';
 import { usePageArtBackdrop, type PageOrigin, type SheetSize } from './pageArtBackdrop';
 import {
   PAGE_SCRIPT,
   PENDING_DRAFT_SCRIPT,
   RELOAD_SCRIPT,
+  changeBoxScript,
   pageIdOfPath,
   readPageMessage,
   resendScript,
@@ -193,6 +197,29 @@ function sheetUri(page: ComputerAddress, localPort: number): string {
   );
 }
 
+/** What a page drawn inside another sheet needs from the chat around it (Catch up, `CatchUpPageCard.tsx`). */
+export type PageHost = {
+  chat: RustChat;
+  machine: MachineConnectionTarget;
+  starredPages: readonly string[];
+  onOpenLink: (url: string) => void;
+};
+
+export const PageHostContext = createContext<PageHost | null>(null);
+
+/** The place of a page drawn inside another sheet: no window and no bar of its own. */
+export type PagePlace = {
+  /** The sheet whose backdrop the page continues, and the page's corner in it. */
+  sheetSize: SheetSize;
+  pageOrigin: PageOrigin;
+  /** The card's own light layer over the sheet's backdrop, which the page's tint takes in. */
+  wash: string;
+  /** The page is laid out, or could not be opened: its card may show it. */
+  onReady: () => void;
+  /** Set while the page is open: hands over what was typed and not saved yet, before it goes. */
+  leaving: RefObject<(() => Promise<void>) | null>;
+};
+
 export type PageSheetProps = {
   chat: RustChat;
   machine: MachineConnectionTarget;
@@ -215,9 +242,21 @@ export type PageSheetProps = {
   starredPages?: readonly string[];
   /** False for a page opened outside its chat, from the waiting card on the Sessions screen. */
   inChat?: boolean;
+  /** Draws the page in its parent's room instead of over the whole screen. */
+  inside?: PagePlace;
 };
 
-export function PageSheet({ chat, machine, page, starredPages, inChat, onClose, onHide, onOpenLink }: PageSheetProps) {
+export function PageSheet({
+  chat,
+  machine,
+  page,
+  starredPages,
+  inChat,
+  inside,
+  onClose,
+  onHide,
+  onOpenLink,
+}: PageSheetProps) {
   useHoldAutoReload(page !== null, 'live-page');
   const styles = useStyles();
   const P = useTranscriptTheme();
@@ -233,12 +272,14 @@ export function PageSheet({ chat, machine, page, starredPages, inChat, onClose, 
   const [measuredSheetSize, setMeasuredSheetSize] = useState<SheetSize | null>(null);
   const [measuredPageOrigin, setMeasuredPageOrigin] = useState<PageOrigin | null>(null);
   const sheetSize = useMemo<SheetSize>(
-    () => measuredSheetSize ?? { width: windowDims.width, height: windowDims.height },
-    [measuredSheetSize, windowDims.width, windowDims.height],
+    () => inside?.sheetSize ?? measuredSheetSize ?? { width: windowDims.width, height: windowDims.height },
+    [inside?.sheetSize, measuredSheetSize, windowDims.width, windowDims.height],
   );
   const pageOrigin = useMemo<PageOrigin>(
-    () => measuredPageOrigin ?? { x: safe.page.paddingLeft, y: safe.page.paddingTop + SHEET_BAR_MIN_HEIGHT },
-    [measuredPageOrigin, safe.page.paddingLeft, safe.page.paddingTop],
+    () =>
+      inside?.pageOrigin ??
+      measuredPageOrigin ?? { x: safe.page.paddingLeft, y: safe.page.paddingTop + SHEET_BAR_MIN_HEIGHT },
+    [inside?.pageOrigin, measuredPageOrigin, safe.page.paddingLeft, safe.page.paddingTop],
   );
   const webviewRef = useRef<WebView<object>>(null);
   // The machine record is rebuilt on every connection the inventory records; only its id matters.
@@ -264,6 +305,16 @@ export function PageSheet({ chat, machine, page, starredPages, inChat, onClose, 
   /** The page's theme while the reader may switch it (the ⋯ menu's Dark and Light), as the page says. */
   const [pageTheme, setPageTheme] = useState<'dark' | 'light' | null>(null);
   useEffect(() => setPageTheme(null), [pageId]);
+  /** The page's "Ask for changes" box, under it (`PageChangeBox.tsx`). */
+  const [changeBox, setChangeBox] = useState<PageChangePlace | null>(null);
+  const [changeAnswers, setChangeAnswers] = useState<PageChangeAnswers>({});
+  const [changeFocus, setChangeFocus] = useState(0);
+  const openingBox = useRef(false);
+  const [pageHeight, setPageHeight] = useState(0);
+  useEffect(() => {
+    openingBox.current = false;
+    setChangeBox(null);
+  }, [page, pageId]);
   const [refreshing, setRefreshing] = useState(false);
   const refreshingRef = useRef(false);
   const [appActive, setAppActive] = useState(() => AppState.currentState === 'active');
@@ -277,6 +328,7 @@ export function PageSheet({ chat, machine, page, starredPages, inChat, onClose, 
     baseColor: P.background,
     sheetSize,
     pageOrigin,
+    ...(inside !== undefined ? { wash: inside.wash } : {}),
   });
   const receiveBlurredArt = artBackdrop.receiveBlurredArt;
   // Hold the loading overlay briefly if the page finished before a first-time artwork blur returned,
@@ -287,6 +339,10 @@ export function PageSheet({ chat, machine, page, starredPages, inChat, onClose, 
     return () => clearTimeout(timer);
   }, [pageLoaded, artBackdrop.active, artBackdrop.blurred, blurWaitExpired]);
   const loading = !pageLoaded || (artBackdrop.active && artBackdrop.blurred === null && !blurWaitExpired);
+  const onReady = inside?.onReady;
+  useEffect(() => {
+    if (!loading || failure !== null) onReady?.();
+  }, [loading, failure, onReady]);
   // Push backdrop updates (rotation, theme/dimming changes, or first-time blur completion) into the live page.
   useEffect(() => {
     if (uri === null) return;
@@ -543,11 +599,51 @@ export function PageSheet({ chat, machine, page, starredPages, inChat, onClose, 
     });
   }, [keepPendingDraft, onHide, pageId, title]);
 
+  const closeChangeBox = useCallback(() => {
+    setChangeBox(null);
+    webviewRef.current?.injectJavaScript(changeBoxScript('cancelled'));
+  }, []);
+
+  /** The page's "Ask for changes" button or menu row, and its newer answers while the box is open. */
+  const changeBoxAsked = useCallback(
+    (message: { type: string; path: string; toggle: boolean; answers: unknown }) => {
+      if (page === null || pageId === null || pageIdOfPath(message.path) !== pageId) return;
+      const asks = message.type === 'askChanges';
+      if (changeBox !== null) {
+        if (asks && message.toggle) {
+          closeChangeBox();
+          return;
+        }
+        setChangeAnswers(answersOf(message.answers));
+        // Again after the page was loaded anew under the open box.
+        webviewRef.current?.injectJavaScript(changeBoxScript('open'));
+        if (asks) setChangeFocus((count) => count + 1);
+        return;
+      }
+      if (!asks || openingBox.current) return;
+      openingBox.current = true;
+      setChangeAnswers(answersOf(message.answers));
+      void pageChangePlace(machineRef.current, page, pageId)
+        .catch(() => null)
+        .then((place) => {
+          // Closed, or another page, meanwhile.
+          if (!openingBox.current) return;
+          openingBox.current = false;
+          webviewRef.current?.injectJavaScript(changeBoxScript(place === null ? 'unavailable' : 'open'));
+          if (place === null) return;
+          setChangeBox(place);
+          setChangeFocus((count) => count + 1);
+        });
+    },
+    [changeBox, closeChangeBox, page, pageId],
+  );
+
   /** Android's back: the first one arms, a second within `CLOSE_ARMED_FOR_MS` closes. */
   const backPressed = useCallback(() => {
-    if (armed) close();
+    if (changeBox !== null) closeChangeBox();
+    else if (armed) close();
     else setArmed(true);
-  }, [armed, close]);
+  }, [armed, changeBox, close, closeChangeBox]);
 
   /** Publishes the file again under the same address, then reloads where the reader was. */
   const refresh = useCallback(async () => {
@@ -655,18 +751,143 @@ export function PageSheet({ chat, machine, page, starredPages, inChat, onClose, 
       else if (message.type === 'submit') handOff(message.path, message.body, message.title);
       else if (message.type === 'change')
         handOff(message.path, message.body, message.title, { id: message.changeId, note: message.note });
+      else if (message.type === 'askChanges' || message.type === 'askChangesAnswers') changeBoxAsked(message);
       else if (message.type === 'dictate') askDictation(message.action);
       else if (message.type === 'blurredArt') receiveBlurredArt(message);
       else if (message.type === 'theme') setPageTheme(message.switchable ? message.theme : null);
       else close();
     },
-    [askDictation, close, handOff, heldLinkMenu, receiveBlurredArt],
+    [askDictation, changeBoxAsked, close, handOff, heldLinkMenu, receiveBlurredArt],
   );
+
+  const leaving = inside?.leaving;
+  useEffect(() => {
+    if (leaving === undefined) return undefined;
+    const target = machineRef.current;
+    const leave = async () => {
+      await keepPendingDraft();
+      if (pageId !== null) void sendUnsavedDraft(target.id, pageId);
+    };
+    leaving.current = leave;
+    return () => {
+      if (leaving.current === leave) leaving.current = null;
+    };
+  }, [leaving, keepPendingDraft, pageId]);
 
   if (page === null) return null;
   const retry = () => setAttempt((current) => current + 1);
   // What the page leaves free above the area's bottom in the laptop pose; 0 elsewhere.
   const pageInset = pageBottom === null ? 0 : foldUpperHalfInset(fold, pageBottom);
+  const pageArea = (
+    <View
+      style={styles.page}
+      onLayout={(event) => {
+        const { x, y, height } = event.nativeEvent.layout;
+        setPageBottom(y + height);
+        setMeasuredPageOrigin((prev) => (prev?.x === x && prev.y === y ? prev : { x, y }));
+        if (changeBox === null) setPageHeight(height);
+      }}
+    >
+      <View testID="page-area" style={[styles.page, pageInset > 0 && { marginBottom: pageInset }]}>
+        {uri !== null ? (
+          <WebView<object>
+            ref={webviewRef}
+            source={{ uri }}
+            originWhitelist={['http://*', 'https://*']}
+            style={[
+              styles.webview,
+              artBackdrop.active && styles.transparent,
+              artBackdrop.active && loading && styles.webviewLoading,
+            ]}
+            injectedJavaScriptBeforeContentLoaded={beforeContentScript}
+            injectedJavaScript={afterContentScript}
+            onMessage={received}
+            onShouldStartLoadWithRequest={shouldStartLoad}
+            onLoadStart={() => setFailure(null)}
+            onLoadEnd={() => {
+              setPageLoaded(true);
+              // A Send still on its way when the page reloaded goes again, so the sheet closes
+              // once the computer has the answers.
+              const sending = sendingRef.current;
+              if (sending !== null) webviewRef.current?.injectJavaScript(resendScript(sending));
+            }}
+            onNavigationStateChange={(state) => {
+              setTitle(state.title?.startsWith('http') ? '' : (state.title ?? ''));
+              followLinkedPage(state.url);
+            }}
+            onError={(event) => {
+              event.preventDefault();
+              // A link this sheet sent elsewhere comes back as a cancelled load, not a failure.
+              const { code, description } = event.nativeEvent;
+              if (code === -999 || description.includes('ERR_ABORTED')) return;
+              setFailure({
+                message: WebPreviewCopy.forwardedPageFailed(page.remotePort),
+                hint: WebPreviewCopy.connectionLostHint,
+              });
+            }}
+            renderError={() => <View style={[styles.webview, artBackdrop.active && styles.transparent]} />}
+            // CDXC:SessionChat 2026-12-12 DECISION: User (Live pages Q1413): a Live page's videos play inside the page on the phone, as on the computer; without these iOS opens its fullscreen player on Play and Android's fullscreen button does nothing.
+            allowsInlineMediaPlayback
+            allowsFullscreenVideo
+            // Links the page opens leave through `onOpenLink`, never as a window of their own.
+            setSupportMultipleWindows={false}
+            allowsLinkPreview={false}
+            webviewDebuggingEnabled={__DEV__}
+          />
+        ) : null}
+        {failure !== null ? (
+          <View style={[styles.state, artBackdrop.active && styles.transparent]}>
+            <Text style={styles.stateBody}>
+              <Masked text={failure.message} />
+            </Text>
+            {failure.hint.length > 0 ? (
+              <Text style={styles.stateHint}>
+                <Masked text={failure.hint} />
+              </Text>
+            ) : null}
+            <Pressable
+              accessibilityRole="button"
+              onPress={retry}
+              style={({ pressed }) => [styles.retry, pressed && { backgroundColor: P.input }]}
+            >
+              <Text style={styles.retryText}>{WebPreviewCopy.retryButton}</Text>
+            </Pressable>
+          </View>
+        ) : loading ? (
+          <View style={[styles.state, artBackdrop.active && styles.transparent]} pointerEvents="none">
+            <ActivityIndicator color={P.muted} />
+          </View>
+        ) : null}
+      </View>
+    </View>
+  );
+  const changeBoxUnder = changeBox !== null ? (
+      <PageChangeBox
+        key={changeBox.pageId}
+        place={changeBox}
+        title={title.length > 0 ? title : 'Live page'}
+        answers={changeAnswers}
+        room={Math.round((pageHeight || windowDims.height) * 0.6)}
+        focusRequestId={changeFocus}
+        onSent={() => {
+          webviewRef.current?.injectJavaScript(changeBoxScript('asked'));
+          setPictures(null);
+          sendingRef.current = null;
+          onClose();
+        }}
+        onCancel={closeChangeBox}
+      />
+    ) : null;
+  if (inside !== undefined) {
+    return (
+      <KeyboardAvoidingContainer enabled={changeBox !== null && Platform.OS === 'android'} style={styles.page}>
+        {pageArea}
+        {changeBoxUnder}
+        <ImageViewerModal chat={chat} viewer={pictures} onChange={setPictures} />
+        {heldLinkMenu.menu}
+      </KeyboardAvoidingContainer>
+    );
+  }
   return (
     <Modal
       visible
@@ -676,40 +897,16 @@ export function PageSheet({ chat, machine, page, starredPages, inChat, onClose, 
       statusBarTranslucent
       navigationBarTranslucent
     >
-      <View
-        style={[styles.sheet, safe.page]}
+      <KeyboardAvoidingContainer
+        // The chat box under the page keeps the bottom inset, and on iPhone the keyboard's lift, itself.
+        enabled={changeBox !== null && Platform.OS === 'android'}
+        style={[styles.sheet, safe.page, changeBox !== null && { paddingBottom: 0 }]}
         onLayout={(event) => {
           const { width, height } = event.nativeEvent.layout;
           setMeasuredSheetSize((prev) => (prev?.width === width && prev.height === height ? prev : { width, height }));
         }}
       >
-        {artBackdrop.active ? (
-          <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-            {artBackdrop.blurred !== null && artBackdrop.rect !== null ? (
-              <Image
-                source={{ uri: artBackdrop.blurred.dataUri }}
-                resizeMode="stretch"
-                fadeDuration={0}
-                style={{
-                  position: 'absolute',
-                  left: artBackdrop.rect.x,
-                  top: artBackdrop.rect.y,
-                  width: artBackdrop.rect.width,
-                  height: artBackdrop.rect.height,
-                }}
-              />
-            ) : artBackdrop.rawSource !== null ? (
-              <Image
-                source={artBackdrop.rawSource}
-                resizeMode="cover"
-                blurRadius={Platform.OS === 'ios' ? 30 : 25}
-                fadeDuration={0}
-                style={StyleSheet.absoluteFill}
-              />
-            ) : null}
-            <View style={[StyleSheet.absoluteFill, { backgroundColor: artBackdrop.tint }]} />
-          </View>
-        ) : null}
+        <PageArtBackdropView art={artBackdrop} />
         <View style={[styles.bar, artBackdrop.active && { borderBottomColor: P.ink(0.09) }]}>
           <View style={styles.heading}>
             {title.length > 0 ? (
@@ -754,7 +951,7 @@ export function PageSheet({ chat, machine, page, starredPages, inChat, onClose, 
                 title,
                 theme: pageTheme,
                 askForChanges: canAskForChanges,
-                withdraw: canWithdraw,
+                dismiss: canWithdraw,
                 inChat,
               })}
               onTheme={(theme) => {
@@ -766,7 +963,7 @@ export function PageSheet({ chat, machine, page, starredPages, inChat, onClose, 
                   'window.__ghostexKit&&window.__ghostexKit.openChangeBox&&window.__ghostexKit.openChangeBox();true;',
                 );
               }}
-              onWithdrawn={close}
+              onDismissed={close}
               dispatch={chat.dispatch}
               color={P.primary}
               onSnoozed={close}
@@ -796,87 +993,9 @@ export function PageSheet({ chat, machine, page, starredPages, inChat, onClose, 
             <Glyph name="x" size={CLOSE_GLYPH_SIZE} color={P.primary} />
           </Pressable>
         </View>
-        <View
-          style={styles.page}
-          onLayout={(event) => {
-            const { x, y, height } = event.nativeEvent.layout;
-            setPageBottom(y + height);
-            setMeasuredPageOrigin((prev) => (prev?.x === x && prev.y === y ? prev : { x, y }));
-          }}
-        >
-          <View testID="page-area" style={[styles.page, pageInset > 0 && { marginBottom: pageInset }]}>
-            {uri !== null ? (
-              <WebView<object>
-                ref={webviewRef}
-                source={{ uri }}
-                originWhitelist={['http://*', 'https://*']}
-                style={[
-                  styles.webview,
-                  artBackdrop.active && styles.transparent,
-                  artBackdrop.active && loading && styles.webviewLoading,
-                ]}
-                injectedJavaScriptBeforeContentLoaded={beforeContentScript}
-                injectedJavaScript={afterContentScript}
-                onMessage={received}
-                onShouldStartLoadWithRequest={shouldStartLoad}
-                onLoadStart={() => setFailure(null)}
-                onLoadEnd={() => {
-                  setPageLoaded(true);
-                  // A Send still on its way when the page reloaded goes again, so the sheet closes
-                  // once the computer has the answers.
-                  const sending = sendingRef.current;
-                  if (sending !== null) webviewRef.current?.injectJavaScript(resendScript(sending));
-                }}
-                onNavigationStateChange={(state) => {
-                  setTitle(state.title?.startsWith('http') ? '' : (state.title ?? ''));
-                  followLinkedPage(state.url);
-                }}
-                onError={(event) => {
-                  event.preventDefault();
-                  // A link this sheet sent elsewhere comes back as a cancelled load, not a failure.
-                  const { code, description } = event.nativeEvent;
-                  if (code === -999 || description.includes('ERR_ABORTED')) return;
-                  setFailure({
-                    message: WebPreviewCopy.forwardedPageFailed(page.remotePort),
-                    hint: WebPreviewCopy.connectionLostHint,
-                  });
-                }}
-                renderError={() => <View style={[styles.webview, artBackdrop.active && styles.transparent]} />}
-                // CDXC:SessionChat 2026-12-12 DECISION: User (Live pages Q1413): a Live page's videos play inside the page on the phone, as on the computer; without these iOS opens its fullscreen player on Play and Android's fullscreen button does nothing.
-                allowsInlineMediaPlayback
-                allowsFullscreenVideo
-                // Links the page opens leave through `onOpenLink`, never as a window of their own.
-                setSupportMultipleWindows={false}
-                allowsLinkPreview={false}
-                webviewDebuggingEnabled={__DEV__}
-              />
-            ) : null}
-            {failure !== null ? (
-              <View style={[styles.state, artBackdrop.active && styles.transparent]}>
-                <Text style={styles.stateBody}>
-                  <Masked text={failure.message} />
-                </Text>
-                {failure.hint.length > 0 ? (
-                  <Text style={styles.stateHint}>
-                    <Masked text={failure.hint} />
-                  </Text>
-                ) : null}
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={retry}
-                  style={({ pressed }) => [styles.retry, pressed && { backgroundColor: P.input }]}
-                >
-                  <Text style={styles.retryText}>{WebPreviewCopy.retryButton}</Text>
-                </Pressable>
-              </View>
-            ) : loading ? (
-              <View style={[styles.state, artBackdrop.active && styles.transparent]} pointerEvents="none">
-                <ActivityIndicator color={P.muted} />
-              </View>
-            ) : null}
-          </View>
-        </View>
-      </View>
+        {pageArea}
+        {changeBoxUnder}
+      </KeyboardAvoidingContainer>
       {/* Inside the sheet's modal so it opens over the page, which stays open underneath. */}
       <ImageViewerModal chat={chat} viewer={pictures} onChange={setPictures} />
       {canShare && pageId !== null ? (

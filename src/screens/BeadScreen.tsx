@@ -62,6 +62,7 @@ import { BeadsCopy } from '../copy';
 import { openComputerFile } from '../docs/openComputerFile';
 import type { RootStackParamList } from '../navigation/types';
 import { Masked } from '../broadcast/Masked';
+import MarkdownBox from '../components/common/MarkdownBox';
 import { useWasmMaskedText, useWasmMaskedTexts } from '../broadcast/wasmMask';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Bead'>;
@@ -649,20 +650,20 @@ function BeadScreenView({ navigation, route }: Props) {
           </Text>
         </Field>
 
-        <Text style={styles.heading}>{BeadsCopy.description.toUpperCase()}</Text>
+        <Text style={styles.heading}>{BeadsCopy.description}</Text>
         {detailsLoading && details === null ? (
           <ActivityIndicator color={theme.muted} style={styles.spinner} />
         ) : detailsError !== null && details === null ? (
           <Text style={styles.mutedLeft}>
             <Masked text={detailsError} />
           </Text>
+        ) : details?.description ? (
+          <MarkdownBox text={details.description} breaks onChat maxHeight={360} />
         ) : (
-          <Text style={details?.description ? styles.body : styles.mutedLeft} selectable>
-            {details?.description ? <Masked text={details.description} chat /> : BeadsCopy.noDescription}
-          </Text>
+          <Text style={styles.mutedLeft}>{BeadsCopy.noDescription}</Text>
         )}
 
-        <Text style={styles.heading}>{BeadsCopy.comments(details?.comments.length ?? row.commentCount).toUpperCase()}</Text>
+        <Text style={styles.heading}>{BeadsCopy.comments(details?.comments.length ?? row.commentCount)}</Text>
         {(details?.comments ?? []).map((entryComment, index) => {
           const when = parseBdTime(entryComment.createdAt);
           return (
@@ -672,9 +673,7 @@ function BeadScreenView({ navigation, route }: Props) {
                 {entryComment.author.length > 0 && when !== null ? ' · ' : ''}
                 {when !== null ? relativeAgo(when) : ''}
               </Text>
-              <Text style={styles.body} selectable>
-                <Masked text={entryComment.text} chat />
-              </Text>
+              <MarkdownBox text={entryComment.text} breaks onChat maxHeight={280} />
             </View>
           );
         })}
@@ -889,8 +888,7 @@ const useStyles = themedStyles((t) => ({
   chipText: { color: t.foreground, fontSize: 13, flexShrink: 1 },
   epicLink: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 },
   link: { color: t.foreground, fontSize: 14, textDecorationLine: 'underline', flexShrink: 1 },
-  heading: { color: t.muted, fontSize: 12, fontWeight: '600', letterSpacing: 0.4, marginTop: 20, marginBottom: 8 },
-  body: { color: t.prose, fontSize: 14, lineHeight: 21 },
+  heading: { color: t.muted, fontSize: 12, fontWeight: '600', marginTop: 20, marginBottom: 8 },
   muted: { color: t.muted, fontSize: 13 },
   mutedLeft: { color: t.muted, fontSize: 14 },
   spinner: { alignSelf: 'flex-start' },

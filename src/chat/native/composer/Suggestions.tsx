@@ -22,7 +22,7 @@ import { CoordinatorGlyph } from '../../../components/sessions/icons';
 import { sidebarInk } from '../../../components/sessions/rows';
 import { SidebarPalette } from '../../../theme/palette';
 import { ComputerIconGlyph } from '../../../components/sessions/ComputerIconGlyph';
-import { useServerComputerDrawing } from '../transcript/mentionedSession';
+import { useServerComputerLook } from '../transcript/mentionedSession';
 
 /** A working session's state in the `+` list: the working amber of the chat's pills. */
 const WORKING_COLOR = '#f5a524';
@@ -61,7 +61,7 @@ function SuggestionList({
           section: !active && position === 0 ? project.label : '',
         })),
       )
-    : rows.map((row, index) => ({ index, section: str(row, 'section').toUpperCase() }));
+    : rows.map((row, index) => ({ index, section: str(row, 'section') }));
   const highlighted = grouped && !visible.some((item) => item.index === selected) ? visible[0]?.index : selected;
   useEffect(() => {
     if (highlighted !== undefined && highlighted !== selected)
@@ -85,7 +85,7 @@ function SuggestionList({
           onPress={() => setChoosing(!choosing)}
           style={({ pressed }) => [styles.projectBar, pressed && styles.rowSelected]}
         >
-          <Text style={styles.caption}>{heading.toUpperCase()}</Text>
+          <Text style={styles.caption}>{heading}</Text>
           <Glyph name="folder" size={16} color={P.muted} />
           <Text style={styles.project}>{active?.label ?? FindPromptsCopy.allProjects}</Text>
           <Glyph name={choosing ? 'chevron-up' : 'chevron-down'} size={16} color={P.muted} />
@@ -119,7 +119,7 @@ function SuggestionList({
           })
         ) : (
           <>
-            {!grouped && heading.length > 0 ? <Text style={styles.heading}>{heading.toUpperCase()}</Text> : null}
+            {!grouped && heading.length > 0 ? <Text style={styles.heading}>{heading}</Text> : null}
             {status.length > 0 ? (
               <View style={styles.status}>
                 {isTrue(popup, 'loading') ? <ActivityIndicator size="small" color={P.muted} /> : null}
@@ -221,10 +221,10 @@ function SuggestionList({
 /** A `+` row's computer: that computer's own icon, the plain computer while it is unknown. */
 function RowComputer({ serverId, name }: { serverId: string; name: string }) {
   const P = useTranscriptTheme();
-  const drawing = useServerComputerDrawing(serverId);
+  const look = useServerComputerLook(serverId);
   return (
     <View accessible={name.length > 0} accessibilityLabel={name} style={{ flexShrink: 0 }}>
-      <ComputerIconGlyph drawing={drawing} size={16} color={P.muted} />
+      <ComputerIconGlyph look={look} size={16} color={P.muted} />
     </View>
   );
 }
@@ -254,7 +254,7 @@ const useStyles = themedStyles((P) => ({
     borderBottomWidth: 1,
     borderBottomColor: P.border,
   },
-  caption: { fontSize: 11, fontWeight: '600', letterSpacing: 1.4, color: P.muted, marginRight: 6 },
+  caption: { fontSize: 11, fontWeight: '600', color: P.muted, marginRight: 6 },
   project: { flex: 1, fontSize: 14, fontWeight: '500', color: P.foreground, paddingVertical: 5 },
   groupedLabel: { flex: 1, maxWidth: '100%' },
   state: { color: P.muted, fontSize: 12, maxWidth: '36%' },
@@ -266,7 +266,7 @@ const useStyles = themedStyles((P) => ({
     color: P.muted,
     fontSize: 11,
     fontWeight: '600',
-    letterSpacing: 1.4,
+   
   },
   status: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 8 },
   statusText: { flex: 1, color: P.muted, fontSize: 14 },

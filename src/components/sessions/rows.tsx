@@ -21,7 +21,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { AGENT_ICONS } from '../../assets/agentIcons.generated';
 import { useWasmMaskedText } from '../../broadcast/wasmMask';
 import { COMMAND_ICONS } from '../../assets/tablerIcons.generated';
-import { computerIconDrawing, useComputerIconsStore } from '../../machines/computerIcons';
+import { computerLook, useComputerIconsStore } from '../../machines/computerIcons';
 import { ComputerIconGlyph } from './ComputerIconGlyph';
 import { HOME_LABEL } from '../../contract/chief';
 import {
@@ -656,7 +656,7 @@ const buttonStyles = StyleSheet.create({
 });
 
 // ---------------------------------------------------------------------------
-// MACHINE_HEADER: muted 12dp ALL-CAPS; " …" suffix when collapsed, collapsed
+// MACHINE_HEADER: muted 12dp; " …" suffix when collapsed, collapsed
 // status counts, and an always-visible trailing overflow button (mobile-only
 // multi-machine construct, kept from the previous drawer).
 // ---------------------------------------------------------------------------
@@ -695,7 +695,7 @@ export function MachineHeaderRow({
       onLongPress={() => measurePress(rowRef, onMenu)}
     >
       <Text style={[machineHeaderStyles.title, { color: ink.muted }]} numberOfLines={1}>
-        {`${title.toUpperCase()}${collapsed ? ' …' : ''}`}
+        {`${title}${collapsed ? ' …' : ''}`}
       </Text>
       <View style={machineHeaderStyles.trailing}>
         {collapsed ? (
@@ -730,7 +730,6 @@ const machineHeaderStyles = StyleSheet.create({
     color: GhostexPalette.MUTED,
     fontSize: ds(12),
     fontWeight: '300',
-    letterSpacing: 0.9,
     minWidth: 0,
     flexShrink: 1,
   },
@@ -1262,20 +1261,20 @@ function folderMarkAmber(light: boolean): string {
  */
 export function ProjectMachineIcons({ machineIds }: { machineIds: readonly string[] }) {
   const ink = useSidebarInk();
-  const drawings = useComputerIconsStore(
+  const looks = useComputerIconsStore(
     useShallow((state) =>
       machineIds.map((machineId) => {
         const facts = state.facts[machineId];
-        return facts === undefined ? null : computerIconDrawing(facts);
+        return facts === undefined ? null : computerLook(facts);
       }),
     ),
   );
-  if (drawings.every((drawing) => drawing === null)) return null;
+  if (looks.every((look) => look === null)) return null;
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: ds(3), marginRight: ds(4) }}>
-      {drawings.map((drawing, index) =>
-        drawing === null ? null : (
-          <ComputerIconGlyph key={machineIds[index]} drawing={drawing} size={ds(12)} color={ink.muted} />
+      {looks.map((look, index) =>
+        look === null ? null : (
+          <ComputerIconGlyph key={machineIds[index]} look={look} size={ds(12)} color={ink.muted} />
         ),
       )}
     </View>

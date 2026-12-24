@@ -13,7 +13,6 @@ import {
 import { needsUserOnly } from '../coordinatorTree';
 import { withoutGbots } from '../gbotsFilter';
 import { effectiveSessionTag } from '../sessionTags';
-import { HOME_SPACE_ID, HOME_SPACE_LABEL, hasHomeSpace, spacesBesideHome, standsAtHome } from '../../spaces/homeSpace';
 import { collectionIdByProjectId, orderedSpaces } from '../../spaces/spaceFilter';
 import { filterSummaryForWorkspace } from '../../workspaces/workspaceFilter';
 import {
@@ -116,6 +115,7 @@ export function unifiedSessionInput(
     leadProjectId: session.leadProjectId,
     leadSessionId: session.leadSessionId,
     isLead: session.isLead,
+    isSubworker: session.isSubworker,
     threadState: session.coordinatorThreadState,
     attentionNeedsInput: session.attentionKind === 'needsInput',
     isCoordinator: session.isCoordinator,
@@ -150,18 +150,7 @@ export function unifiedMachineInput(computer: UnifiedComputer, alone: boolean): 
   const sideChats = sideChatNeedsOf(summary.sessions, summary.capabilities);
   const collections = collectionIdByProjectId(summary);
   const pathById = new Map(summary.projects.map((project) => [project.projectId, project.path ?? '']));
-  // Home first, holding what stands there and nothing else (src/spaces/homeSpace.ts).
-  const atHome = new Set(
-    hasHomeSpace(summary)
-      ? summary.projects.filter((project) => standsAtHome(summary, project)).map((project) => project.projectId)
-      : [],
-  );
-  const spaces = [
-    ...(hasHomeSpace(summary)
-      ? [{ spaceId: HOME_SPACE_ID, name: HOME_SPACE_LABEL, memberProjectIds: [...atHome], memberCollectionIds: [] }]
-      : []),
-    ...orderedSpaces(spacesBesideHome(summary)),
-  ];
+  const spaces = orderedSpaces(summary.sidebarSpaces);
   return {
     machine: computer.machineId,
     isLocal: alone,
@@ -188,7 +177,7 @@ export function unifiedMachineInput(computer: UnifiedComputer, alone: boolean): 
         worktreeParentPath: parent === '' ? null : (pathById.get(parent) ?? null),
         worktreeBranch: project.worktree?.branch ?? null,
         parentProjectId: parent === '' ? null : parent,
-        collectionId: atHome.has(project.projectId) ? null : (collections.get(project.projectId) ?? null),
+        collectionId: collections.get(project.projectId) ?? null,
         repos: project.repos,
       };
     }),

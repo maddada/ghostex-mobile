@@ -8,17 +8,18 @@
  */
 
 import { staysUnderCoordinator } from '../../contract/coordinatorTree';
-import { unifiedNewSessionTarget, type ActiveProject } from '../../contract/unified/choices';
+import { filteredNewSessionTarget, unifiedNewSessionTarget, type ActiveProject } from '../../contract/unified/choices';
 import { pickSnoozeEnd } from '../../components/common/dialog/pickSnoozeEnd';
 import { snoozeEnd } from '../../contract/unified/snooze';
 import { useCallback, useRef, useState } from 'react';
-import { Platform } from 'react-native';
+import { Linking, Platform } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import { GhostexNative } from '../../../modules/ghostex-native/src';
 
 import { openTailscaleOrDownload } from '../../app/tailscale';
 import type { ActionSheetItem } from '../../components/common/ActionSheet';
+import { showToast } from '../../components/common/appToast';
 import { AGENT_ICONS } from '../../assets/agentIcons.generated';
 import { isSessionChatSupportedAgent } from '../../chat/session-chat-helpers';
 import { runGhostexCli } from '../../components/sessions/cli';
@@ -28,11 +29,14 @@ import type { WorkChipActions } from '../../components/sessions/WorkChips';
 import { NewSessionProjectRow } from '../../components/sessions/NewSessionPlace';
 import { blockedDetail } from '../../components/sessions/sessionStatus';
 import { noteNewSessionIn, projectChoicesNow, repoKeyOfProject } from './new-session-place';
+import { ShareNewChatCopy } from '../../copy/share';
+import type { NewChatOpener } from './newChatOpener';
 import { agentMenuNotice } from './new-session-button';
 import { useUnifiedListStore } from './unified-list-store';
 import { hidesProjectsWithoutSessions, type DrawerBlock } from '../../components/sessions/drawerModel';
 import {
   ArrowGlyph,
+  BookGlyph,
   ChevronDownGlyph,
   ClockGlyph,
   CrewGlyph,
@@ -116,6 +120,7 @@ import {
   ConnectionsCopy,
   DocsCopy,
   FeedbackCopy,
+  GhostexDocsCopy,
   ImportChatsCopy,
   LinksCopy,
   ProgressCopy,
@@ -123,10 +128,12 @@ import {
   StripCopy,
   WebPreviewCopy,
 } from '../../copy';
+import { isDemoMachine } from '../../demo/identity';
 import { Glyph } from '../../chat/native/cards/icons';
 import { currentInbox } from '../../inbox/store';
 import type { OptimisticInventoryChange } from '../../inventory/optimistic';
 import { useInventoryStore } from '../../inventory/store';
+import { setProjectAutopilot, useProjectAutopilotStore } from '../../machines/projectAutopilot';
 import {
   enabledMachines,
   isMachineEnabled,
@@ -173,7 +180,6 @@ import {
 } from './CoordinatorDetailsSheet';
 import { parseWorkLinkCandidates, type WorkLinkCandidates } from './work-link-picker';
 import { sidebarMenuView } from './sidebar-menu-view';
-import type { ChatPlaceMenu, ChatPlaceTarget } from './chat-place';
 import { pinnedMovesOf, planPinnedMove, writesPinnedOrder, type PinnedPeer } from './pinned-move';
 import { useSessionMenuLayout } from '../../session-menu/layout';
 import {
@@ -209,6 +215,8 @@ import {
   type SidebarMenuCommand,
   type SidebarMenuMessage,
 } from './sidebar-menus';
+
+const GHOSTEX_DOCS_URL = 'https://ghostex.dev/docs';
 
 type SessionsNavigation = NativeStackScreenProps<RootStackParamList, 'Sessions'>['navigation'];
 
@@ -290,8 +298,22 @@ export type SessionsScreenMenusDeps = {
       keepOverlay?: boolean;
       stillOpen?: () => boolean;
       createdSessionIdOf?: (reason: string) => string | null;
+      onCreated?: (sessionId: string) => void;
+      onMissingAgent?: (agentName: string) => void;
     },
   ) => Promise<CreationRefusal | null>;
+  /** Starts a chat and opens it before the computer has made it (use-sessions-screen-actions.ts). */
+  openNewChat: (
+    target: MachineRecord,
+    command: string,
+    chatLaunch: {
+      agentId: string;
+      sessionAgentId?: string;
+      projectId: string;
+      title: string;
+      trackUntouchedDraft?: boolean;
+    },
+  ) => Promise<void>;
   runQuickAction: (target: MachineRecord, projectId: string, projectTitle: string, entry: QuickActionEntry) => void;
   runSessionCommand: (
     target: MachineRecord,
@@ -318,9 +340,6 @@ export type SessionsScreenMenusDeps = {
   workChipActions: (target: MachineRecord | null, session: GhostexSession) => WorkChipActions | undefined;
   /** The GBots list (contract/gbots.ts): offered while the drawn computer has GBots on, and whether it shows now. */
   gbotsSpace: { available: boolean; shown: boolean; show: (shown: boolean) => void };
-  /** Where else a chat can stand in the list, and putting it there (./chat-place.ts). */
-  chatPlaceMenuOf: (session: GhostexSession) => ChatPlaceMenu | null;
-  placeChatInList: (session: GhostexSession, target: ChatPlaceTarget) => void;
 };
 
 export function useSessionsScreenMenus({
@@ -339,6 +358,7 @@ export function useSessionsScreenMenus({
   attachCreated,
   runBulkSessionActions,
   runCreationFlow,
+  openNewChat,
   runQuickAction,
   runSessionCommand,
   sessionsForProject,
@@ -349,11 +369,10 @@ export function useSessionsScreenMenus({
   snoozeSession,
   workChipActions,
   gbotsSpace,
-  chatPlaceMenuOf,
-  placeChatInList,
 }: SessionsScreenMenusDeps) {
   // The one session menu's layout (session-menu/layout.ts): the chat core's, or the bundled copy until it answers.
   const sessionMenuLayout = useSessionMenuLayout();
+  const autopilotByMachineId = useProjectAutopilotStore((state) => state.byMachineId);
 
   // Desktop-parity context menus ---------------------------------------------
 
@@ -774,7 +793,9 @@ export function useSessionsScreenMenus({
       }
       case 'removeWorkspaceProjectForGroup': {
         const { header } = requireProject();
-        void runSessionCommand(machine, removeProjectCommand(header.projectId));
+        void runSessionCommand(machine, removeProjectCommand(header.projectId), {
+          optimisticChange: { kind: 'projectHide', projectId: header.projectId },
+        });
         return;
       }
       case 'setProjectMainFolder':
@@ -907,19 +928,6 @@ export function useSessionsScreenMenus({
           const ctx = scope.session;
           if (ctx === undefined) throw new Error('Move to project needs a chat.');
           setOverlay({ kind: 'moveToProject', ctx });
-          return;
-        }
-        case 'showUnderProject': {
-          const ctx = scope.session;
-          if (ctx === undefined) throw new Error('A place needs a chat.');
-          setOverlay({ kind: 'showUnderProject', ctx });
-          return;
-        }
-        case 'placeChat': {
-          const ctx = scope.session;
-          if (ctx === undefined) throw new Error('A place needs a chat.');
-          setOverlay(NONE);
-          placeChatInList(ctx.item.session, { to: menuCommand.ownLine ? 'ownLine' : 'follow' });
           return;
         }
         case 'sessionLinks': {
@@ -1073,8 +1081,6 @@ export function useSessionsScreenMenus({
         snooze: true,
         tagListItems: summaryFor(ctx.machine.id)?.sessionTagListItems,
         parking: summaryFor(ctx.machine.id)?.enableSessionParking !== false,
-        movesFromAnyProject: summaryFor(ctx.machine.id)?.chatPlaces !== undefined,
-        place: chatPlaceMenuOf(ctx.item.session),
         pinnedMoves: pinnedMovesOf(pinnedPeersFor(ctx), ctx.machine.id, ctx.item.session.sessionId),
         actionsIcon:
           actionsEntry === null ? undefined : actionsEntry.action.actionType === 'browser' ? 'world' : 'player-play',
@@ -1115,9 +1121,7 @@ export function useSessionsScreenMenus({
         for (const projectBlock of block.projects) orderedHeaders.push(projectBlock.header);
       }
     }
-    const projectIds = orderedHeaders
-      .filter((entry) => entry.isOwnLine !== true && entry.projectId.length > 0)
-      .map((entry) => entry.projectId);
+    const projectIds = orderedHeaders.map((entry) => entry.projectId).filter((projectId) => projectId.length > 0);
     const index = projectIds.indexOf(ctx.header.projectId);
     const canMove = ctx.header.projectId.length > 0 && index >= 0;
     const moved = (direction: 'up' | 'down'): string[] => {
@@ -1138,6 +1142,9 @@ export function useSessionsScreenMenus({
       case 'projectActions':
         setOverlay({ kind: 'actionsMenu', ctx });
         return;
+      case 'renameProject':
+        setOverlay({ kind: 'projectRename', ctx, error: null });
+        return;
       case 'files':
         setOverlay(NONE);
         navigation.navigate('Docs', {
@@ -1155,6 +1162,14 @@ export function useSessionsScreenMenus({
           projectName: header.title,
           projectPath: header.projectPath,
         });
+        return;
+      case 'autopilot':
+        setOverlay(NONE);
+        void setProjectAutopilot(
+          ctx.machine,
+          header.projectId,
+          autopilotByMachineId[ctx.machine.id]?.[header.projectId] !== true,
+        );
         return;
       case 'projectDetails':
         setOverlay({ kind: 'projectDetails', ctx });
@@ -1235,6 +1250,8 @@ export function useSessionsScreenMenus({
     const bot = summary?.projects.some(
       (project) => project.projectId === header.projectId && project.gbotsProject === true,
     );
+    // A GBot's folder is named after its bot, as on the desktop (gx-core sidebar_menu/project.rs).
+    if (!home && bot !== true && header.projectId.length > 0) own.push('renameProject');
     const menu = buildProjectMenu(
       {
         groupId: header.projectKey,
@@ -1246,6 +1263,7 @@ export function useSessionsScreenMenus({
         collections: summary?.projectCollections ?? [],
         own,
         ownDisabled,
+        autopilot: home || bot === true ? null : (autopilotByMachineId[ctx.machine.id]?.[header.projectId] ?? null),
         folders: home || bot === true ? null : projectFoldersOf(header),
       },
       sessionMenuLayout,
@@ -1910,6 +1928,18 @@ export function useSessionsScreenMenus({
         navigation.navigate('Feedback', target === null ? undefined : { machineId: target.id });
       },
     });
+    items.push({
+      kind: 'item',
+      key: 'ghostex-docs',
+      label: GhostexDocsCopy.menuLabel,
+      icon: <BookGlyph size={14} color={menuIconColor} />,
+      onPress: () => {
+        setOverlay(NONE);
+        void Linking.openURL(GHOSTEX_DOCS_URL).catch(() =>
+          showToast(GhostexDocsCopy.failed, { error: true, title: GhostexDocsCopy.failedTitle }),
+        );
+      },
+    });
     // CDXC:RemoteMachines 2026-11-12 DECISION: the user put Logs in the ☰ menu too (Q2737), once the Sessions status line that opened them went. Since Q669 B it is one level down, under More.
     items.push({
       kind: 'item',
@@ -1950,22 +1980,22 @@ export function useSessionsScreenMenus({
       const iconId = resolveAgentIconId(agent.icon, agentName);
       const chatFirst =
         useSettingsStore.getState().settings.preferredAgentInterface === 'chat' && isSessionChatSupportedAgent(iconId);
-      void runCreationFlow(
-        target,
-        createAgentCommand(agent.agentId, header.projectId, undefined, chatFirst, true),
-        ProgressCopy.startingAgent(agentName, header.title),
-        chatFirst
-          ? {
-              agentId: iconId,
-              sessionAgentId: agent.agentId,
-              projectId: header.projectId,
-              title: agentName,
-              trackUntouchedDraft: true,
-            }
-          : undefined,
-      );
+      const command = createAgentCommand(agent.agentId, header.projectId, undefined, chatFirst, true);
+      const chatLaunch = {
+        agentId: iconId,
+        sessionAgentId: agent.agentId,
+        projectId: header.projectId,
+        title: agentName,
+        trackUntouchedDraft: true,
+      };
+      // The demo makes its chat at once, and its scripted chat takes no text from outside.
+      if (chatFirst && !isDemoMachine(target)) void openNewChat(target, command, chatLaunch);
+      else {
+        const message = ProgressCopy.startingAgent(agentName, header.title);
+        void runCreationFlow(target, command, message, chatFirst ? chatLaunch : undefined);
+      }
     },
-    [agentChoiceContext, runCreationFlow, setTransientStatus],
+    [agentChoiceContext, openNewChat, runCreationFlow, setTransientStatus],
   );
 
   /**
@@ -2027,9 +2057,10 @@ export function useSessionsScreenMenus({
 
   /**
    * The header's New session (./new-session-button.tsx): immediately creates a Native draft in the
-   * open session's project, or No project when there is no open session (falling back to gx-core's
-   * `unifiedNewSessionTarget`), and opens its empty chat without showing a picker. With no connected
-   * project to start in, returns false so the screen offers Add computer, Add project, or says why.
+   * open session's project; with no open session, in the one project the Unified list is filtered to
+   * (`filteredNewSessionTarget`), else No project (falling back to `unifiedNewSessionTarget`), and
+   * opens its empty chat without showing a picker. With no connected project to start in, returns
+   * false so the screen offers Add computer, Add project, or says why.
    */
   const openNewSessionMenu = (input: {
     currentMachineId: string;
@@ -2055,6 +2086,12 @@ export function useSessionsScreenMenus({
     const active = activeProjectOf(selectedSessionKey);
     if (active !== null) {
       resolved = findConnectedHeader(active.machineId, active.projectId);
+    } else if (unifiedOn) {
+      const target = filteredNewSessionTarget(
+        useUnifiedListStore.getState().filter,
+        projectChoicesNow(currentMachineId),
+      );
+      if (target !== null) resolved = findConnectedHeader(target.machineId, target.projectId);
     }
     if (resolved === null) {
       // No open session (or its computer is disconnected): a chat in No project on the current or first connected
@@ -2073,7 +2110,7 @@ export function useSessionsScreenMenus({
     }
     if (resolved === null) {
       const choices = projectChoicesNow(currentMachineId);
-      const filter = unifiedOn ? useUnifiedListStore.getState().filter : { repos: [] };
+      const filter = unifiedOn ? useUnifiedListStore.getState().filter : { repos: [], machines: [] };
       const target = unifiedNewSessionTarget(filter, choices, active);
       if (target === null) return false;
       resolved = findConnectedHeader(target.machineId, target.projectId);
@@ -2116,7 +2153,7 @@ export function useSessionsScreenMenus({
     const homeId = noProjectIdIn(summary);
     let header = homeId === null ? null : headerOf(homeId);
     if (header === null) {
-      const target = unifiedNewSessionTarget({ repos: [] }, projectChoicesNow(machineId), null);
+      const target = unifiedNewSessionTarget({ repos: [], machines: [] }, projectChoicesNow(machineId), null);
       if (target === null || target.machineId !== machineId) return false;
       header = headerOf(target.projectId);
     }
@@ -2130,6 +2167,64 @@ export function useSessionsScreenMenus({
     if (!opensInChat) return false;
     launchAgent(machine, header, agent);
     return true;
+  };
+
+  /**
+   * "New chat in…" on the share picker (./newChatOpener.ts): a chat in the picked project on the agent New session
+   * would pick there, or the first one with a chat when that one has none, always in its Chat View (a share goes into
+   * a chat box). The picker stays up until the chat exists, and says itself why one did not start.
+   */
+  const openNewChatFor: NewChatOpener = async (place, request) => {
+    const machine = enabledMachines(useMachinesStore.getState()).find((entry) => entry.id === place.machineId) ?? null;
+    const summary = summaryFor(place.machineId);
+    const header =
+      summary === null
+        ? null
+        : projectHeaderOf(place.machineId, summary, place.projectId, { throughCollections: true });
+    const notice = agentMenuNotice({
+      connected: place.connected && machine !== null,
+      computer: place.label,
+      read: summary !== null,
+      found: header !== null && header.projectId.length > 0,
+    });
+    if (notice !== null || machine === null || header === null) return notice?.message ?? ShareNewChatCopy.failed;
+    const nameOf = (agent: GhostexAgentLauncher): string =>
+      agent.name !== undefined && agent.name.length > 0 ? agent.name : agent.agentId;
+    const iconOf = (agent: GhostexAgentLauncher): string => resolveAgentIconId(agent.icon, nameOf(agent));
+    const primary = resolvePrimaryAgent(header);
+    const agent = [...(primary === null ? [] : [primary]), ...header.agents].find((entry) =>
+      isSessionChatSupportedAgent(iconOf(entry)),
+    );
+    if (agent === undefined) return ShareNewChatCopy.noChatAgent;
+    let created = false;
+    let missing = false;
+    const refusal = await runCreationFlow(
+      machine,
+      createAgentCommand(agent.agentId, header.projectId, undefined, true, true),
+      ProgressCopy.startingAgent(nameOf(agent), header.title),
+      {
+        agentId: iconOf(agent),
+        sessionAgentId: agent.agentId,
+        projectId: header.projectId,
+        title: nameOf(agent),
+        trackUntouchedDraft: true,
+      },
+      {
+        keepOverlay: true,
+        stillOpen: request.stillWanted,
+        onCreated: (sessionId) => {
+          created = true;
+          noteNewSessionIn(machine.id, header.projectId);
+          request.onCreated(sessionId);
+        },
+        onMissingAgent: () => {
+          missing = true;
+        },
+      },
+    );
+    if (created || !request.stillWanted()) return null;
+    if (missing) return ShareNewChatCopy.notInstalled;
+    return refusal?.reason ?? ShareNewChatCopy.failed;
   };
 
   /** The project of the session open on the phone (`machineId:sessionId`), on its computer, or null. */
@@ -2460,6 +2555,7 @@ export function useSessionsScreenMenus({
     placeItems,
     openAgentMenuAt,
     openPairingChat,
+    openNewChatFor,
     openNewSessionMenu,
     closeAgentMenuThen,
     onAgentMenuDismissed,

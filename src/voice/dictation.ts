@@ -16,6 +16,7 @@
 
 import { GhostexNative, type LocalDictation } from '../../modules/ghostex-native/src';
 import { chatMachineLink } from '../chat/rust/machine-link';
+import { DictationKeptCopy } from '../copy';
 import type { MachineConnectionTarget } from '../machines/credentials';
 import { VOICE_SUPPORTED } from './conversation';
 import { recordingPath } from './dictationLevel';
@@ -71,7 +72,7 @@ export type DictationFailure = {
  */
 export function keptSentence(failure: DictationFailure): string | null {
   if (failure.waitsForHex) return 'Your recording is safe, and your computer transcribes it by itself once Hex is ready.';
-  if (failure.onComputer) return 'Your recording is safe in Past recordings.';
+  if (failure.onComputer) return DictationKeptCopy.onComputer;
   return failure.kept.kind === 'local' ? 'Your recording is safe on this phone.' : null;
 }
 
@@ -465,7 +466,7 @@ function outcome(answer: { result: Record<string, unknown> } | { error: string }
       : {
           kind: 'nothing',
           id: dictation.id || id,
-          message: 'No words were heard in the recording. It is kept on your computer in Settings > Dictation > Past recordings.',
+          message: 'No words were heard in the recording. It is kept in Settings > Voice > Past recordings.',
         };
   }
   return { kind: 'failed', ...failureOf(dictation, kept) };

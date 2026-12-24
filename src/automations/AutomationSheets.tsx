@@ -13,6 +13,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { AGENT_ICONS } from '../assets/agentIcons.generated';
 import { Glyph } from '../chat/native/transcript/icons';
 import { Masked } from '../broadcast/Masked';
+import MarkdownBox from '../components/common/MarkdownBox';
 import BottomSheet from '../components/common/BottomSheet';
 import { ChevronLeftGlyph } from '../components/sessions/icons';
 import { agentIconTint, resolveAgentIconId } from '../contract/mobileSummary';
@@ -258,9 +259,9 @@ export function AutomationDetailsBottomSheet({
             style={({ pressed }) => [styles.primaryButton, pressed && styles.primaryPressed, busy && styles.disabled]}
           >
             {busy ? (
-              <ActivityIndicator size="small" color={appearance.foreground} />
+              <ActivityIndicator size="small" color={appearance.mainButtonText} />
             ) : (
-              <Glyph name="player-play" size={14} color={appearance.foreground} />
+              <Glyph name="player-play" size={14} color={appearance.mainButtonText} />
             )}
             <Text style={styles.primaryLabel}>{AutomationsCopy.runNow}</Text>
           </Pressable>
@@ -280,9 +281,7 @@ export function AutomationDetailsBottomSheet({
           <View style={styles.section}>
             <Text style={styles.sectionLabel}>{AutomationsCopy.promptLabel}</Text>
             <View style={styles.card}>
-              <Text style={styles.promptBody} selectable>
-                <Masked text={automation.prompt} chat />
-              </Text>
+              <MarkdownBox text={automation.prompt} breaks maxHeight={320} />
             </View>
           </View>
         ) : null}
@@ -440,7 +439,7 @@ export function AutomationDetailsBottomSheet({
               onPress={() => onOpenSession(run, automationName)}
               style={({ pressed }) => [styles.primaryButton, pressed && styles.primaryPressed, busy && styles.disabled]}
             >
-              <Glyph name="external-link" size={14} color={appearance.foreground} />
+              <Glyph name="external-link" size={14} color={appearance.mainButtonText} />
               <Text style={styles.primaryLabel}>{AutomationsCopy.openSession}</Text>
             </Pressable>
           ) : null}
@@ -473,9 +472,7 @@ export function AutomationDetailsBottomSheet({
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>{AutomationsCopy.resultLabel}</Text>
           <View style={styles.card}>
-            <Text style={styles.promptBody} selectable>
-              <Masked text={runSummary(run)} chat />
-            </Text>
+            <MarkdownBox text={runSummary(run)} breaks maxHeight={320} />
           </View>
         </View>
 
@@ -571,13 +568,13 @@ const createStyles = (appearance: Appearance) =>
       paddingHorizontal: 14,
       height: 36,
       borderRadius: GhostexRadii.control,
-      backgroundColor: appearance.primaryFill,
+      backgroundColor: appearance.mainButton,
     },
     primaryPressed: {
-      backgroundColor: appearance.primaryFillPressed,
+      backgroundColor: appearance.mainButtonPressed,
     },
     primaryLabel: {
-      color: appearance.foreground,
+      color: appearance.mainButtonText,
       fontSize: 13.5,
       fontWeight: '600',
     },
@@ -616,10 +613,8 @@ const createStyles = (appearance: Appearance) =>
     },
     sectionLabel: {
       color: appearance.muted,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: '600',
-      textTransform: 'uppercase',
-      letterSpacing: 0.4,
       paddingHorizontal: 2,
     },
     card: {
@@ -628,11 +623,6 @@ const createStyles = (appearance: Appearance) =>
       backgroundColor: appearance.card,
       borderWidth: GhostexStrokeWidth,
       borderColor: appearance.border,
-    },
-    promptBody: {
-      color: appearance.foreground,
-      fontSize: 13.5,
-      lineHeight: 20,
     },
     groupCard: {
       borderRadius: GhostexRadii.section,

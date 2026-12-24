@@ -9,16 +9,13 @@
 
 import type {
   GhostexMobileSummary,
-  GhostexProject,
   GhostexProjectIcon,
   GhostexSidebarSpace,
   GhostexSidebarSpaces,
 } from '../contract/mobileSummary';
 import { isAutopilotProject, withoutGbots } from '../contract/gbotsFilter';
-import { listedProjectId, spaceOfOwnLine } from '../contract/chatPlaces';
 import { countTileStatus, isAutopilotRowOf, type TileStatusCounts } from '../contract/grouping';
 import { ACTIVE_SPACE_ID, filterSummaryForActiveProjects, type ActiveProjectsContext } from './activeProjects';
-import { HOME_SPACE_ICON, HOME_SPACE_ID, HOME_SPACE_LABEL, hasHomeSpace, spacesBesideHome, standsAtHome } from './homeSpace';
 import { isSidebarSpaceProject, isUnassignedSidebarSpaceProject, OTHER_SIDEBAR_SPACE_ID } from './otherSpace';
 
 /** The Space row as rendered: the machine's Spaces in order, then Other last. */
@@ -72,24 +69,6 @@ export function resolveSelectedSpaceId(
 }
 
 /**
- * The Space `summary`'s list shows: `resolveSelectedSpaceId` over the Spaces its row draws, with Home among them. A
- * stored Space that Home stands in for (./homeSpace.ts) is Home.
- */
-export function resolveSpaceOfList(
-  summary: GhostexMobileSummary | null,
-  storedSpaceId: string | undefined,
-  activeProjects = false,
-): string {
-  if (summary === null) return OTHER_SIDEBAR_SPACE_ID;
-  const spaces = spacesBesideHome(summary);
-  if (hasHomeSpace(summary) && storedSpaceId !== undefined) {
-    const isAtHome = summary.sidebarSpaces.spaces[storedSpaceId] !== undefined && !spaces.order.includes(storedSpaceId);
-    if (storedSpaceId === HOME_SPACE_ID || isAtHome) return HOME_SPACE_ID;
-  }
-  return resolveSelectedSpaceId(spaces, storedSpaceId, activeProjects);
-}
-
-/**
  * Collection ("group") each project resolves to, including one level of
  * worktree inheritance — mirroring `createProjectCollectionIdByProjectId` in
  * packages/core-ui/sidebar-app/drag-drop-geometry.ts.
@@ -134,8 +113,7 @@ export function filterSummaryForSpace(
     autopilotIds.size > 0 ? whole.sessions.filter((session) => autopilotIds.has(session.projectId)) : [];
   const summary = withoutGbots(whole);
   const spaces = orderedSpaces(summary.sidebarSpaces);
-  const hasHome = hasHomeSpace(summary);
-  if (spaces.length === 0 && !hasHome) {
+  if (spaces.length === 0) {
     if (autopilotProjects.length > 0 && summary.projects.some((project) => project.isHome === true)) {
       return {
         ...summary,
@@ -145,25 +123,11 @@ export function filterSummaryForSpace(
     }
     return summary;
   }
-  const atHome = hasHome && selectedSpaceId === HOME_SPACE_ID;
   const selectedSpace =
     selectedSpaceId === OTHER_SIDEBAR_SPACE_ID ? null : (summary.sidebarSpaces.spaces[selectedSpaceId] ?? null);
   const collectionByProjectId = collectionIdByProjectId(summary);
 
-  const keepProject = (project: GhostexProject): boolean => {
-    if (project.ownLine !== undefined) {
-      // A chat's own line is in its project's Space until it is taken to another, and never at Home.
-      if (atHome) return false;
-      const movedTo = spaceOfOwnLine(project.ownLine, summary.sidebarSpaces);
-      if (movedTo !== undefined) return movedTo === (selectedSpace?.spaceId ?? OTHER_SIDEBAR_SPACE_ID);
-      const homeId = project.ownLine.homeProjectId;
-      const home = summary.projects.find((candidate) => candidate.projectId === homeId);
-      return keepMember(homeId, home?.worktreeParentProjectId ?? '');
-    }
-    if (hasHome && (atHome || standsAtHome(summary, project))) return atHome && standsAtHome(summary, project);
-    return keepMember(project.projectId, project.worktreeParentProjectId);
-  };
-  const keepMember = (projectId: string, worktreeParentProjectId: string): boolean => {
+  const keepProject = (projectId: string, worktreeParentProjectId: string): boolean => {
     const membership = {
       collectionId: collectionByProjectId.get(projectId),
       parentProjectId: worktreeParentProjectId.length > 0 ? worktreeParentProjectId : undefined,
@@ -182,7 +146,7 @@ export function filterSummaryForSpace(
   const projects = summary.projects.filter(
     (project) =>
       (project.isHome === true && summary.chiefShowOnAllSpaces === true) ||
-      keepProject(project),
+      keepProject(project.projectId, project.worktreeParentProjectId),
   );
   const keptProjectIds = new Set(projects.map((project) => project.projectId));
   /*
@@ -197,9 +161,9 @@ export function filterSummaryForSpace(
   const sessions = summary.sessions.filter((session) =>
     session.isChief && homeKept
       ? true
-      : knownProjectIds.has(listedProjectId(session))
-        ? keptProjectIds.has(listedProjectId(session))
-        : selectedSpace === null && !atHome,
+      : knownProjectIds.has(session.projectId)
+        ? keptProjectIds.has(session.projectId)
+        : selectedSpace === null,
   );
   if (homeKept && autopilotProjects.length > 0) {
     return {
@@ -213,18 +177,6 @@ export function filterSummaryForSpace(
     return summary;
   }
   return { ...summary, projects, sessions };
-}
-
-/**
- * The row's items for `summary`: Home while its computer has it, then the Spaces beside it (`spaceRowItems`).
- */
-export function listSpaceItems(
-  summary: GhostexMobileSummary | null,
-  projectIcons: Readonly<Record<string, GhostexProjectIcon>> = {},
-): SpaceRowItem[] {
-  if (summary === null) return [];
-  const home = { spaceId: HOME_SPACE_ID, name: HOME_SPACE_LABEL, icon: HOME_SPACE_ICON, color: '#4f5663' };
-  return [...(hasHomeSpace(summary) ? [home] : []), ...spaceRowItems(spacesBesideHome(summary), projectIcons)];
 }
 
 /**

@@ -1,6 +1,6 @@
 /**
  * Docs viewer: one file from the computer, read over SSH. Files uses rendered documents, numbered source
- * or name-and-size metadata; chat and terminal links also open pictures and media here.
+ * or name-and-size metadata; pictures, video and audio open here from Files and from chat and terminal links alike.
  *
  * Markdown is rendered into a dark reading page; HTML runs as authored, with Agentation injected so
  * the page can be annotated (the header button turns it off and on). Both load from the phone's
@@ -14,7 +14,8 @@
  * picture from `http://localhost:3000/…`) is the computer's too: links open it from there, and
  * embedded files are copied into the mirror or loaded through a forward
  * (CDXC:RemoteMachines 2026-10-16 in `webPreview/machineLinks.ts`). Video and audio play from the
- * computer's gxserver (`docs/mediaStream.ts`). Opened from Files, its header is the design's preview
+ * computer's gxserver (`docs/mediaStream.ts`, `docs/playerPage.ts`), and an Excalidraw drawing is the computer's
+ * drawing page, shown for looking until the pencil brings its tools (`docs/drawingPage.ts`). Opened from Files, its header is the design's preview
  * header: Copy Full Path, Reference in Session (only when Files was opened from
  * an agent session), Share and Reload. Metadata keeps Reload in the header, Copy and Share below the file name.
  * Half folded like a laptop the page, with its loading and failure states (Retry), ends 8 pt above the fold, as the
@@ -22,7 +23,7 @@
  * fields, the annotation tool) that the app cannot move off the knick.
  */
 
-import { documentAppearanceScript, documentAppearanceStyles } from '../docs/plainDocument';
+import { documentAppearanceScript, documentAppearanceStyles, SOURCE_LINE_SCRIPT } from '../docs/plainDocument';
 import { useMemo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
 import { useHeldLinkMenu } from '../webPreview/HeldLinkMenu';
@@ -57,11 +58,20 @@ import { CopyGlyph, FileExportGlyph, PencilGlyph, ShareGlyph } from '../componen
 import { DocsCopy } from '../copy';
 import { agentationInjectionScript, parseDocPageMessage } from '../docs/agentation';
 import { assetLoaderAnswerScript, assetLoaderInjectionScript, parseDocAssetsMessage } from '../docs/assetLoader';
-import { buildDocPage, mirrorPathsToRemote, mirrorRequestedAssets, type DocPage } from '../docs/page';
+import { parseDrawingMessage, setDrawingEditingScript } from '../docs/drawingPage';
+import { buildDocPage, mirrorPathsToRemote, mirrorRequestedAssets, type DocPage, type MirroredDocPage } from '../docs/page';
 import { docNavigationFor, navigationWasTapped, type DocNavigation } from '../docs/pageRules';
 import { viewerProject } from '../docs/mediaStream';
 import { askZipDownload, handComputerFileToPhone, openComputerFile } from '../docs/openComputerFile';
-import { baseName, docKindForPath, extensionOf, MIRROR_FOLDER, normalizeRemotePath } from '../docs/paths';
+import {
+  baseName,
+  docKindForPath,
+  extensionOf,
+  isDrawing,
+  MIRROR_FOLDER,
+  normalizeRemotePath,
+  previewKindForPath,
+} from '../docs/paths';
 import { FileKindIcon } from '../files/FileRows';
 import { useProjectDocsRpc } from '../files/machine';
 import { formatFileSize, statProjectFile } from '../files/preview';
@@ -99,7 +109,7 @@ export default function DocViewerScreen({ navigation, route }: Props) {
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const insets = useSafeAreaInsets();
   const infoEdges = useScrollToBarEdges(styles.infoContent);
-  const { machineId, fragment, projectId, entryPath, size: listedSize, session } = route.params;
+  const { machineId, fragment, projectId, projectPath, entryPath, size: listedSize, session, line } = route.params;
   const remotePath = normalizeRemotePath(route.params.path);
   const machine = useMachinesStore((state) => state.machines.find((candidate) => candidate.id === machineId));
   const openMachineLink = useOpenMachineLink();
@@ -201,14 +211,16 @@ export default function DocViewerScreen({ navigation, route }: Props) {
             remotePath,
             appearanceRef.current,
             () => current !== generation.current,
-            viewerProject(target.id, projectId),
+            viewerProject(target.id, projectId) ??
+              (projectId !== undefined && projectPath !== undefined ? { projectId, projectPath } : null),
             fileSize,
+            line,
           ),
         )
         .then((page) => {
           if (current !== generation.current) return;
           setLoad({ kind: 'ready', page, nonce: current });
-          if (page.kind !== 'info' && page.kind !== 'source' && page.skippedAssets > 0) {
+          if ('skippedAssets' in page && page.skippedAssets > 0) {
             showNotice(DocsCopy.skippedAssets(page.skippedAssets));
           }
         })
@@ -217,7 +229,7 @@ export default function DocViewerScreen({ navigation, route }: Props) {
           setLoad({ kind: 'failed', message: error instanceof Error ? error.message : String(error) });
         });
     },
-    [fromFiles, listedSize, projectId, remotePath, rpc, showNotice],
+    [fromFiles, line, listedSize, projectId, projectPath, remotePath, rpc, showNotice],
   );
   const reload = useCallback(() => readPage(true), [readPage]);
 
@@ -228,11 +240,27 @@ export default function DocViewerScreen({ navigation, route }: Props) {
     };
   }, [readPage]);
 
-  const isHtml = info === null && docKindForPath(remotePath) === 'html';
+  // A file opened at a line shows as source, so an HTML file's page and its annotation tools are not here then.
+  const isHtml = info === null && line === undefined && docKindForPath(remotePath) === 'html';
+  // Only text goes into a chat's box, so a picture, drawing, video or audio file has no Reference in Session.
+  const isMedia =
+    line === undefined &&
+    (isDrawing(remotePath) || ['image', 'video', 'audio'].includes(previewKindForPath(remotePath) ?? ''));
   const toggleAnnotate = useCallback(() => {
     setAnnotate((current) => {
       annotationsEnabled = !current;
       return !current;
+    });
+  }, []);
+  /** Whether a drawing's tools show; null until its page is up and says so, and for every other file. */
+  const [drawingTools, setDrawingTools] = useState<boolean | null>(null);
+  const loadNonce = load.kind === 'ready' ? load.nonce : null;
+  useEffect(() => setDrawingTools(null), [loadNonce]);
+  const toggleDrawingTools = useCallback(() => {
+    setDrawingTools((showing) => {
+      if (showing === null) return null;
+      webViewRef.current?.injectJavaScript(setDrawingEditingScript(!showing));
+      return !showing;
     });
   }, []);
   // A PDF or ZIP file the phone does not show: Open hands it to the phone's own app (`files/handToPhone.ts`).
@@ -275,22 +303,42 @@ export default function DocViewerScreen({ navigation, route }: Props) {
       ...previewEntries(
         info !== null
           ? ['reload']
-          : previewActions({ sessionContext: addFileToContext !== null, share: shareFile !== null }),
+          : previewActions({ sessionContext: addFileToContext !== null && !isMedia, share: shareFile !== null }).filter(
+              // A drawing's bar has the pencil, so its path is copied from the list (hold the file) and the name keeps its room.
+              (action) => action !== 'copyPath' || !isDrawing(remotePath),
+            ),
         { copyPath, addToSessionContext: addFileToContext, share: shareFile, reload },
         { copyPathLabel: fromFiles !== null ? DocsCopy.copyFullPath : DocsCopy.copyPath, sharing },
       ),
+      ...(drawingTools === null
+        ? []
+        : [
+            {
+              key: 'edit-drawing',
+              label: drawingTools ? DocsCopy.stopEditingDrawing : DocsCopy.editDrawing,
+              icon: (size: number) => (
+                <PencilGlyph size={size} color={drawingTools ? appearance.accent : appearance.foreground} />
+              ),
+              onPress: toggleDrawingTools,
+              selected: drawingTools,
+            },
+          ]),
     ],
     [
       addFileToContext,
       annotate,
       copyPath,
+      drawingTools,
       fromFiles,
       info,
       isHtml,
+      isMedia,
       reload,
+      remotePath,
       shareFile,
       sharing,
       toggleAnnotate,
+      toggleDrawingTools,
       appearance,
     ],
   );
@@ -304,14 +352,16 @@ export default function DocViewerScreen({ navigation, route }: Props) {
     });
   }, [buttons, navigation, shownName]);
   // On the iPhone Duo the same buttons stand in the side bar under Back. An HTML page's annotation tool
-  // has text fields, so there the rail keeps clear of the keyboard, annotating or not (it never moves
+  // has text fields, as a drawing has, so there the rail keeps clear of the keyboard, annotating or not (it never moves
   // when the switch flips).
-  useStackScreenRail(useMemo(() => ({ entries: buttons, reserveKeyboard: isHtml }), [buttons, isHtml]));
+  const takesText = isHtml || isDrawing(remotePath);
+  useStackScreenRail(useMemo(() => ({ entries: buttons, reserveKeyboard: takesText }), [buttons, takesText]));
 
   const page = load.kind === 'ready' && load.page.kind !== 'info' ? load.page : null;
   const loadedPage = useRef<typeof page>(null);
   loadedPage.current = page;
   const isSource = page?.kind === 'source';
+  const live = page?.kind === 'live' ? page : null;
   useEffect(() => {
     if (page !== null && page.kind !== 'html') {
       webViewRef.current?.injectJavaScript(documentAppearanceScript(appearance));
@@ -323,7 +373,9 @@ export default function DocViewerScreen({ navigation, route }: Props) {
         ? null
         : page.kind === 'source'
           ? { html: page.html }
-          : { uri: fragment ? `${page.uri}#${encodeURIComponent(fragment)}` : page.uri },
+          : page.kind === 'live'
+            ? { html: page.html, baseUrl: page.baseUrl }
+            : { uri: fragment ? `${page.uri}#${encodeURIComponent(fragment)}` : page.uri },
     [fragment, page],
   );
 
@@ -377,6 +429,8 @@ export default function DocViewerScreen({ navigation, route }: Props) {
       // A frame's own navigations stay in the frame, which the page's policy limits to `blob:`.
       if (request.isTopFrame === false) return true;
       if (page === null) return false;
+      // The page's own address, which it is loaded with (a drawing's Reload in the page is a new read here).
+      if (page.kind === 'live' && request.url.split('#')[0] === page.baseUrl.split('#')[0]) return true;
       const tapped = navigationWasTapped(lastTouchAt.current, Date.now(), request.navigationType, Platform.OS);
       const link = docNavigationFor(request.url, remotePath, tapped);
       if (link.kind === 'stay') return true;
@@ -431,7 +485,7 @@ export default function DocViewerScreen({ navigation, route }: Props) {
    */
   const forwardRequestedAddresses = useCallback(
     async (
-      requestingPage: Exclude<DocPage, { kind: 'info' | 'source' }>,
+      requestingPage: MirroredDocPage,
       urls: readonly string[],
     ): Promise<Record<string, string>> => {
       const target = machineRef.current;
@@ -464,6 +518,11 @@ export default function DocViewerScreen({ navigation, route }: Props) {
   const handleMessage = useCallback(
     (event: WebViewMessageEvent) => {
       if (page?.kind === 'source') return;
+      if (page?.kind === 'live') {
+        const drawing = page.what === 'drawing' ? parseDrawingMessage(event.nativeEvent.data) : null;
+        if (drawing !== null) setDrawingTools(drawing.editing);
+        return;
+      }
       if (heldLinkMenu.takeMessage(event.nativeEvent.data)) return;
       const assets = parseDocAssetsMessage(event.nativeEvent.data);
       if (assets !== null) {
@@ -529,7 +588,7 @@ export default function DocViewerScreen({ navigation, route }: Props) {
             <Text style={styles.infoMeta}>
               {DocsCopy.infoMeta(
                 info.size === null ? DocsCopy.sizeUnknown : formatFileSize(info.size),
-                DocsCopy.infoKind(extensionOf(remotePath), info.reason === 'image'),
+                DocsCopy.infoKind(extensionOf(remotePath), info.reason === 'image' || info.reason === 'largeImage'),
               )}
             </Text>
             <Text style={styles.infoMeta}>{DocsCopy.infoWhy[info.reason]}</Text>
@@ -584,28 +643,36 @@ export default function DocViewerScreen({ navigation, route }: Props) {
           ref={webViewRef}
           source={themedSource ?? undefined}
           accessibilityLabel={isSource ? DocsCopy.sourceView(shownName) : undefined}
-          javaScriptEnabled={!isSource}
+          // The source page's policy runs no script of its own; the app's own line script needs it on.
+          javaScriptEnabled={!isSource || line !== undefined}
           originWhitelist={isSource ? ['about:blank'] : ['*']}
           // Source is inline escaped text, not an authored page with access to sibling assets. A page
           // reads its own folder's mirror (its project's, for Markdown), not other pages' copies.
-          allowingReadAccessToURL={page.kind === 'source' ? undefined : page.readAccessUri}
+          allowingReadAccessToURL={'readAccessUri' in page ? page.readAccessUri : undefined}
           // Android loads the mirror from the Docs loader's origin with no file access at all
           // (DOCS_LOADER_ORIGIN in docs/paths.ts); iOS reads it from `file://`.
-          androidCacheAssetFolder={isSource ? undefined : MIRROR_FOLDER}
+          androidCacheAssetFolder={isSource || live !== null ? undefined : MIRROR_FOLDER}
           allowFileAccess={false}
-          allowFileAccessFromFileURLs={Platform.OS === 'ios' && !isSource}
+          allowFileAccessFromFileURLs={Platform.OS === 'ios' && !isSource && live === null}
           allowUniversalAccessFromFileURLs={false}
-          // A player page names the computer's stream through a phone forward, which is not the page's to report.
-          injectedJavaScriptBeforeContentLoaded={
-            isSource || page.kind === 'video' || page.kind === 'audio' ? undefined : ASSET_LOADER_SCRIPT
+          // A player or drawing page reads the computer's file through a phone forward, which is not the page's to report.
+          injectedJavaScriptBeforeContentLoaded={isSource || live !== null ? undefined : ASSET_LOADER_SCRIPT}
+          injectedJavaScript={
+            isSource
+              ? line !== undefined
+                ? SOURCE_LINE_SCRIPT
+                : undefined
+              : live !== null
+                ? undefined
+                : injectedScript
           }
-          injectedJavaScript={isSource ? undefined : injectedScript}
           onMessage={isSource ? undefined : handleMessage}
           onShouldStartLoadWithRequest={isSource ? undefined : handleShouldStartLoad}
           style={styles.webview}
           containerStyle={styles.webview}
           setSupportMultipleWindows={false}
           allowsInlineMediaPlayback
+          allowsFullscreenVideo
           allowsLinkPreview={false}
           allowsBackForwardNavigationGestures={false}
           webviewDebuggingEnabled={__DEV__}

@@ -12,6 +12,8 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 
 import type { ProjectedMessage } from '../../rust/document';
 import { useNativeChatUi, useTranscriptEnv, useTranscriptFlags } from './context';
+import { AnswerPictureTiles } from '../composer/answerPictures';
+import { answerWords } from '../composer/answerText';
 import { Glyph } from './icons';
 import { LinkWords } from './LinkWords';
 import {
@@ -207,7 +209,7 @@ function SinglePageAnswersCard({
                     <View style={styles.mark}>
                       <Glyph name="pencil" size={13} color={theme.muted} />
                     </View>
-                    <Text style={[styles.answer, { color: theme.foreground }]}>{`“${row.value}”`}</Text>
+                    <WrittenAnswer text={row.value} />
                   </View>
                 ) : labels.length > 0 ? (
                   <View style={styles.checks}>
@@ -216,7 +218,7 @@ function SinglePageAnswersCard({
                         <View style={styles.mark}>
                           <Glyph name="check" size={13} color={theme.muted} />
                         </View>
-                        <Text style={[styles.answer, { color: theme.foreground }]}>{label}</Text>
+                        <Text style={[styles.answer, styles.markedText, { color: theme.foreground }]}>{label}</Text>
                       </View>
                     ))}
                   </View>
@@ -227,7 +229,7 @@ function SinglePageAnswersCard({
                       <Glyph name="pencil" size={13} color={theme.muted} />
                     </View>
                     <View style={styles.markedText}>
-                      <Text style={[styles.answer, { color: theme.foreground }]}>{`“${own}”`}</Text>
+                      <WrittenAnswer text={own} />
                       <Text style={[styles.ownAside, { color: theme.muted }]}>{ownAnswerLabel}</Text>
                     </View>
                   </View>
@@ -475,11 +477,24 @@ function SkippedLine({ tag, label, runs }: { tag: string; label: string; runs: u
  * A note, two lines until More opens it: muted after a speech mark under its answer, or, for the
  * reader's own note on the whole form (`lead`), in the foreground's normal type.
  */
+/** Typed words in quotes, with the pictures added to them as tiles underneath. */
+function WrittenAnswer({ text }: { text: string }) {
+  const { theme } = useTranscriptEnv();
+  const words = answerWords(text).trim();
+  return (
+    <View style={styles.markedText}>
+      {words.length > 0 ? <Text style={[styles.answer, { color: theme.foreground }]}>{`“${words}”`}</Text> : null}
+      <AnswerPictureTiles answer={text} />
+    </View>
+  );
+}
+
 function AnswerNote({ disclosureKey, note, lead = false }: { disclosureKey: string; note: string; lead?: boolean }) {
   const { theme } = useTranscriptEnv();
   const { disclosures } = useNativeChatUi();
   const [whole, toggleWhole] = useDisclosure(disclosures, disclosureKey, false);
-  const long = note.length > NOTE_TWO_LINES || note.split('\n').length > 2;
+  const words = answerWords(note).trim();
+  const long = words.length > NOTE_TWO_LINES || words.split('\n').length > 2;
   return (
     <View style={styles.noteBox}>
       <View style={[styles.marked, styles.noteLine]}>
@@ -488,12 +503,17 @@ function AnswerNote({ disclosureKey, note, lead = false }: { disclosureKey: stri
             <Glyph name="message" size={13} color={theme.muted} />
           </View>
         )}
-        <Text
-          numberOfLines={long && !whole ? 2 : undefined}
-          style={[styles.note, lead ? styles.leadNote : null, { color: lead ? theme.foreground : theme.muted }]}
-        >
-          {note}
-        </Text>
+        <View style={styles.markedText}>
+          {words.length > 0 ? (
+            <Text
+              numberOfLines={long && !whole ? 2 : undefined}
+              style={[styles.note, lead ? styles.leadNote : null, { color: lead ? theme.foreground : theme.muted }]}
+            >
+              {words}
+            </Text>
+          ) : null}
+          <AnswerPictureTiles answer={note} />
+        </View>
       </View>
       {long ? (
         <Pressable hitSlop={6} accessibilityRole="button" onPress={toggleWhole}>
@@ -539,10 +559,10 @@ const styles = chatTextSheet({
   questionText: { flex: 1, minWidth: 0 },
   question: { fontSize: 13, lineHeight: 19 },
   tag: { fontSize: 11.0, lineHeight: 19, flexShrink: 0, opacity: 0.75 },
-  answer: { flex: 1, minWidth: 0, fontSize: 14, lineHeight: 20, fontWeight: '500' },
+  answer: { fontSize: 14, lineHeight: 20, fontWeight: '500' },
   noteBox: { marginTop: 3, alignItems: 'flex-start', gap: 1 },
   noteLine: { alignSelf: 'stretch' },
-  note: { flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 18 },
+  note: { fontSize: 12.5, lineHeight: 18 },
   moreNote: { fontSize: 12.5, lineHeight: 18, fontWeight: '500', marginTop: 5 },
   more: { fontSize: 12, paddingTop: 2 },
   delivery: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, paddingTop: 10 },

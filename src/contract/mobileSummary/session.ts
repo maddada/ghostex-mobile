@@ -4,8 +4,7 @@
  */
 
 import type { ExtensionPanels } from '../extensionPanels';
-import type { ChatPlaces } from './chatPlaces';
-import type { JsonObject } from './json';
+import type { JsonObject, RemoteThreadRef } from './json';
 import type { GhostexClaudeCloud } from '../claudeCloud';
 import type {
   GhostexAgentLauncher,
@@ -189,7 +188,7 @@ export type GhostexSession = {
    * (`<serverId>:<projectId>:<sessionId>`), with the state its computer last saw. Empty when none, or
    * from a computer that predates the field. The Unified list nests them under it (contract/unified/tree.ts).
    */
-  coordinatorRemoteThreads: Array<{ globalRef: string; threadState: string }>;
+  coordinatorRemoteThreads: RemoteThreadRef[];
   /**
    * On a session linked to a lead (lead links, server/src/agents/lead_links): the lead's ids ('' otherwise). The
    * drawer nests it under the lead like a thread (coordinatorTree.ts); it stays an ordinary session.
@@ -199,6 +198,12 @@ export type GhostexSession = {
   /** The session leads others through lead links: its linked sessions nest and fold under it like a coordinator's threads, with the crew badge (`crewBadgeOf`). */
   isLead: boolean;
   leadLinkCount: number;
+  /**
+   * An agent in another session opened it, so it folds under that session and never stands in the list by itself
+   * (server/src/agents/subworker_links; gx-core `SessionRow::is_subworker`). Under a coordinator's worker its opener is in
+   * the coordinator fields above, so it follows every worker rule; else in the lead fields. Absent otherwise.
+   */
+  isSubworker?: true;
   /** Working with no output for long enough to count as stuck ('' while it moves, or from an older computer). */
   stuckSince: string;
   /**
@@ -313,23 +318,6 @@ export type GhostexSession = {
    */
   attentionWorkingStartedAt: string;
 
-  /*
-   * Set by `withChatPlaces` (contract/chatPlaces.ts), never on the wire.
-   */
-  /** The project (or own line) the list draws it in, when that is not its own. */
-  listedIn?: string;
-  /**
-   * Its own project, while the list draws it elsewhere: what the row opens and acts in, and the name it shows there in
-   * small print. A Space can leave that project out of the list.
-   */
-  listedFrom?: { title: string; path: string; label?: string; worktree?: string };
-  /** A thread somebody put somewhere by hand, which stays there instead of under its coordinator. */
-  listedApart?: boolean;
-  /** The coordinatorRowKey of the chat whose own line it was put in. */
-  listedUnder?: string;
-  /** Chats were put in its own line, so its row folds them. */
-  leadsLine?: boolean;
-
   actions: GhostexSessionActions;
 };
 
@@ -401,8 +389,6 @@ export type GhostexMobileSummary = {
   projectCollectionsState: unknown;
   /** Ordered saved sidebar filters; empty when the daemon has no Spaces. */
   sidebarSpaces: GhostexSidebarSpaces;
-  /** Where the user put chats in the list, and whether Home leads its Spaces; absent on a computer from before it. */
-  chatPlaces?: ChatPlaces;
   /** Ordered user-defined session tags; empty when the daemon has none. */
   customSessionTags: GhostexCustomSessionTags;
   /** The computer's workspaces; null on a daemon without workspaces (nothing is filtered then). */
@@ -543,10 +529,22 @@ export type GhostexMobileSummary = {
 /**
  * The sessions the lists show: every one but side chats, which their main chat's Side chats pill
  * lists instead (gx-protocol `PresentationSession::listed_in_sidebar`, the desktop's same rule).
- * Chief of Staff is a row too, pinned first in Main Hub (contract/grouping.ts).
+ * Chief of Staff is a row too, pinned first in Main Hub (contract/grouping.ts). A subworker whose opener is on another
+ * computer shows only under that opener (mergedComputers.ts links it), so it is left out while that one is not here.
  */
-export function visibleSessions<T extends { sideChatParentSessionId?: string }>(sessions: readonly T[]): T[] {
-  return sessions.filter((session) => !session.sideChatParentSessionId);
+export function visibleSessions<
+  T extends {
+    sideChatParentSessionId?: string;
+    isSubworker?: true;
+    coordinatorSessionId?: string;
+    leadSessionId?: string;
+  },
+>(sessions: readonly T[]): T[] {
+  return sessions.filter(
+    (session) =>
+      !session.sideChatParentSessionId &&
+      !(session.isSubworker && !session.coordinatorSessionId && !session.leadSessionId),
+  );
 }
 
 /**
@@ -562,7 +560,9 @@ export function isCoordinatorWorker(session: {
   isCoordinator: boolean;
   coordinatorSessionId: string;
   startedByCoordinator?: true;
+  isSubworker?: true;
 }): boolean {
   if (session.isCoordinator) return false;
+  if (session.isSubworker) return true;
   return session.coordinatorSessionId.length > 0 || session.startedByCoordinator === true;
 }

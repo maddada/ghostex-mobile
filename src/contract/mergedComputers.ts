@@ -103,26 +103,6 @@ function unionCollections(
   return collections;
 }
 
-/** The list computer's places, with the lanes of every computer's projects and groups. */
-function unionPlaces(
-  computers: readonly MergeComputer[],
-  rename: (machineIndex: number, projectId: string) => string,
-): GhostexMobileSummary['chatPlaces'] {
-  const places = computers[0]!.summary.chatPlaces;
-  if (places === undefined) return undefined;
-  const projects: Record<string, string> = {};
-  const groups: Record<string, string> = {};
-  const helpHomes: string[] = [];
-  computers.forEach(({ summary }, index) => {
-    for (const [projectId, lane] of Object.entries(summary.chatPlaces?.projects ?? {})) {
-      projects[rename(index, projectId)] ??= lane;
-    }
-    for (const [groupId, lane] of Object.entries(summary.chatPlaces?.groups ?? {})) groups[groupId] ??= lane;
-    helpHomes.push(...(summary.chatPlaces?.helpHomes ?? []).map((projectId) => rename(index, projectId)));
-  });
-  return { ...places, projects, groups, helpHomes };
-}
-
 /**
  * Links each coordinator's threads on another computer of the list to it, so the Project list nests them under it.
  *
@@ -151,10 +131,14 @@ function linkRemoteThreads(sessions: GhostexSession[], origins: Map<GhostexSessi
       if (linked === coordinator || linked.coordinatorSessionId.length > 0) continue;
       const origin = origins.get(linked);
       if (origin === undefined || origin.machineId === origins.get(coordinator)?.machineId) continue;
+      // A subworker of a session outside a coordinator's tree is no worker (gx-core `lead_linked`).
+      const ordinary = thread.isSubworker === true && thread.startedByCoordinator !== true;
       const nested: GhostexSession = {
         ...linked,
-        coordinatorProjectId: coordinator.projectId,
-        coordinatorSessionId: coordinator.sessionId,
+        ...(thread.isSubworker ? { isSubworker: true as const } : {}),
+        ...(ordinary
+          ? { leadProjectId: coordinator.projectId, leadSessionId: coordinator.sessionId }
+          : { coordinatorProjectId: coordinator.projectId, coordinatorSessionId: coordinator.sessionId }),
         coordinatorThreadState: thread.threadState,
       };
       origins.delete(linked);
@@ -242,6 +226,8 @@ export function mergeComputers(computers: readonly MergeComputer[]): MergedCompu
           : {
               ...session,
               projectId: rename(machineIndex, session.projectId),
+              leadProjectId:
+                session.leadProjectId.length > 0 ? rename(machineIndex, session.leadProjectId) : session.leadProjectId,
               coordinatorProjectId:
                 session.coordinatorProjectId.length > 0
                   ? rename(machineIndex, session.coordinatorProjectId)
@@ -275,7 +261,6 @@ export function mergeComputers(computers: readonly MergeComputer[]): MergedCompu
       workspaceGroups: { ...(primary.summary.workspaceGroups ?? {}), projectOrder, projects: groupProjects },
       projectCollections: unionCollections(computers, rename),
       sidebarSpaces: unionSpaces(computers, rename),
-      chatPlaces: unionPlaces(computers, rename),
     },
     origins,
     copies,

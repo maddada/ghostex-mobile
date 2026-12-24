@@ -85,7 +85,7 @@ export function referenceRows(copied: string, pill: string): MenuRow[] {
 }
 
 /**
- * A page's ⋯ rows under their headings: "This page" (Snooze while the page waits, Star, then Copy
+ * A page's ⋯ rows under their headings: "This page" (Snooze while the page waits, Dismiss, Star, then Copy
  * reference and Reference in chat, `[<label of its title>](page:<id>)` for both) and "Share" (Share
  * link when the computer offers links, Export page, Import answers). `shared` is whether the page
  * already has a link, `null` when Share link is not offered. The reference names the page by the
@@ -102,7 +102,7 @@ export function pageMenuRows(
     url = '',
     theme = null,
     askForChanges = false,
-    withdraw = false,
+    dismiss = false,
     inChat = true,
   }: {
     snooze: boolean;
@@ -114,8 +114,8 @@ export function pageMenuRows(
     theme?: 'dark' | 'light' | null;
     /** Show "Ask for changes…" under "Ask the agent". */
     askForChanges?: boolean;
-    /** Show "Withdraw page" under "Ask the agent". */
-    withdraw?: boolean;
+    /** Show "Dismiss", the Inbox row's own, after Snooze. */
+    dismiss?: boolean;
     /** The page's chat is behind the sheet; without it Reference in chat, which puts a pill in its chat box, is left out. */
     inChat?: boolean;
   },
@@ -125,23 +125,15 @@ export function pageMenuRows(
   return [
     { heading: true, label: 'This page' },
     ...(snooze ? [snoozeRow(pageId)] : []),
+    ...(dismiss
+      ? [{ label: 'Dismiss', iconPath: 'titlebar/x.svg', command: { type: 'cancelQuestion', id: pageId } }]
+      : []),
     starRow(pageId, starred),
     ...(link.length > 0 ? referenceRows(link, link).slice(0, inChat ? 2 : 1) : []),
-    ...(askForChanges || withdraw
+    ...(askForChanges
       ? [
           { heading: true, label: 'Ask the agent' },
-          ...(askForChanges
-            ? [{ label: 'Ask for changes\u2026', iconPath: 'titlebar/edit.svg', command: { local: 'askForChanges' } }]
-            : []),
-          ...(withdraw
-            ? [
-                {
-                  label: 'Withdraw page',
-                  iconPath: 'titlebar/file-minus.svg',
-                  command: { type: 'withdrawPage', id: pageId, title },
-                },
-              ]
-            : []),
+          { label: 'Ask for changes\u2026', iconPath: 'titlebar/edit.svg', command: { local: 'askForChanges' } },
         ]
       : []),
     // The page's Dark / Light switch lives here, not on the page (CDXC:SessionChat 2026-12-06
@@ -185,7 +177,7 @@ export function CardMoreMenu({
   onReferenced,
   onTheme,
   onAskForChanges,
-  onWithdrawn,
+  onDismissed,
   size = 18,
 }: {
   rows: MenuRow[];
@@ -198,8 +190,8 @@ export function CardMoreMenu({
   onTheme?: (theme: 'dark' | 'light') => void;
   /** Ask for changes… was picked (opens the page's inline drawer). */
   onAskForChanges?: () => void;
-  /** Withdraw page was picked (closes the page sheet). */
-  onWithdrawn?: () => void;
+  /** Dismiss was picked (closes the page sheet). */
+  onDismissed?: () => void;
   size?: number;
 }) {
   const [open, setOpen] = useState(false);
@@ -269,7 +261,7 @@ export function CardMoreMenu({
           }
           dispatch(command as UserAction);
           if (command.type === 'snoozeQuestion') onSnoozed?.();
-          if (command.type === 'withdrawPage') onWithdrawn?.();
+          if (command.type === 'cancelQuestion') onDismissed?.();
         }}
       />
     </>

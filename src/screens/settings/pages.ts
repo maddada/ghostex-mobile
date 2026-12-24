@@ -15,6 +15,7 @@ import {
 } from '../../copy';
 import { CrashReportsSettingsCopy } from '../../copy/crashReports';
 import { MacPermissionsCopy } from '../../copy/macPermissions';
+import { PastRecordingsCopy } from '../../copy/pastRecordings';
 import { CRASH_REPORTS_IN_SETTINGS } from '../../feedback/crashReports';
 import { OTA_ENABLED } from '../../updates/overTheAir';
 import { LIVE_ACTIVITY_SUPPORTED } from '../../notifications/liveActivity';
@@ -47,6 +48,7 @@ export type SettingsPageId =
   | 'demo'
   | 'readAloudVoice'
   | 'dictateLanguage'
+  | 'pastRecordings'
   | 'allowedFolders'
   | 'finishedSound'
   | 'needsYouSound'
@@ -125,6 +127,8 @@ export const SETTINGS_PAGES: Readonly<
   readAloudVoice: { title: 'Read aloud voice', description: "Which of this phone's voices reads replies aloud." },
   // Opened from Settings › Voice, for the computer picked there; not listed on the Settings home.
   dictateLanguage: { title: 'Language', description: 'The language Dictate listens for.' },
+  // The same: the recordings of the computer picked there.
+  pastRecordings: { title: PastRecordingsCopy.title, description: PastRecordingsCopy.description },
   // Opened from Settings › Permissions, for the computer picked there; not listed on the Settings home.
   allowedFolders: {
     title: 'Allowed folders',

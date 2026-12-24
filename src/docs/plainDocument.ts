@@ -9,7 +9,7 @@ import { GhostexPalette } from '../theme/palette';
 import { isLightBackground, readableSecondaryText, type SidebarAppearance } from '../theme/sidebarAppearance';
 import { FILE_VIEWER_CODE_SIZE } from './textSizes';
 
-function escapeHtml(text: string): string {
+export function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/gu, (character) => `&#${character.charCodeAt(0)};`);
 }
 
@@ -26,7 +26,8 @@ export function documentAppearanceScript(appearance: SidebarAppearance): string 
   return `(function(){var style=document.getElementById('ghostex-document-theme');if(style)style.textContent=${JSON.stringify(documentAppearanceStyles(appearance))};})();true;`;
 }
 
-function shell(title: string, styles: string, body: string, appearance: SidebarAppearance): string {
+/** A page of the viewer's own, in the theme's colours. */
+export function documentShell(title: string, styles: string, body: string, appearance: SidebarAppearance): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -45,21 +46,35 @@ ${body}
 
 /** Text the viewer shows as written, long lines wrapped so the phone never scrolls sideways. */
 export function renderTextDocument(text: string, title: string, appearance: SidebarAppearance): string {
-  return shell(title, TEXT_STYLES, `<pre class="plain-text">${escapeHtml(text)}</pre>`, appearance);
+  return documentShell(title, TEXT_STYLES, `<pre class="plain-text">${escapeHtml(text)}</pre>`, appearance);
 }
 
 /**
  * Source as the project file browser shows it (the design): monospace with
  * line numbers, lines kept whole and scrolled sideways so indentation stays readable; the numbers are not
- * selected with the text.
+ * selected with the text. `line` (1-based) is marked, as the desktop marks a search result it opens
+ * (`SOURCE_LINE_SCRIPT` brings it into view).
  */
-export function renderSourceDocument(text: string, title: string, appearance: SidebarAppearance): string {
+export function renderSourceDocument(
+  text: string,
+  title: string,
+  appearance: SidebarAppearance,
+  line?: number,
+): string {
   const lines = text.split(/\r?\n/u);
   // A file's closing newline ends its last line; it opens no line of its own.
   if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
-  const numbered = lines.map((line, index) => `<span class="ln">${index + 1}</span>${escapeHtml(line)}`).join('\n');
-  return shell(title, sourceStyles(String(lines.length).length), `<pre class="source">${numbered}</pre>`, appearance);
+  const numbered = lines
+    .map((words, index) => {
+      const row = `<span class="ln">${index + 1}</span>${escapeHtml(words)}`;
+      return index + 1 === line ? `<span id="found-line">${row}</span>` : row;
+    })
+    .join('\n');
+  return documentShell(title, sourceStyles(String(lines.length).length), `<pre class="source">${numbered}</pre>`, appearance);
 }
+
+/** Run by the app in a source page opened at a line: the line in the middle of the screen, from its start. */
+export const SOURCE_LINE_SCRIPT = `(function () { var line = document.getElementById('found-line'); if (line) line.scrollIntoView({ block: 'center', inline: 'start' }); })(); true;`;
 
 /**
  * A page holding one picture; `fileName` is its name in the same folder.
@@ -69,7 +84,7 @@ export function renderSourceDocument(text: string, title: string, appearance: Si
  * SEE-ALSO: apps/desktop/src/app/native_docs/picture_zoom.rs (the desktop's picture zoom).
  */
 export function renderImageDocument(fileName: string, title: string, appearance: SidebarAppearance): string {
-  return shell(
+  return documentShell(
     title,
     IMAGE_STYLES,
     `<main class="picture"><img src="${escapeHtml(encodeURIComponent(fileName))}" alt="${escapeHtml(title)}"></main>` +
@@ -116,26 +131,6 @@ const IMAGE_SCRIPT = `(function () {
   });
 })();`;
 
-/**
- * A page that plays one video or audio file from `src` (the computer's stream, `mediaStream.ts`).
- * A file the phone cannot decode, or a stream that stopped answering, says so in the page.
- */
-export function renderMediaDocument(kind: 'video' | 'audio', src: string, title: string, appearance: SidebarAppearance): string {
-  const source = escapeHtml(src);
-  const player =
-    kind === 'video'
-      ? `<video controls playsinline preload="metadata" src="${source}"></video>`
-      : `<audio controls preload="metadata" src="${source}"></audio>`;
-  return shell(
-    title,
-    MEDIA_STYLES,
-    `<main class="media media-${kind}">${player}<p class="media-name">${escapeHtml(title)}</p>` +
-      `<p class="media-error" hidden>This file can't play on the phone. Reload to try again, or open it on the computer.</p></main>` +
-      `<script>(function () { var player = document.querySelector('video, audio'); player.addEventListener('error', function () { document.querySelector('.media-error').hidden = false; }); })();</script>`,
-    appearance,
-  );
-}
-
 const BASE_STYLES = `
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--gx-page); color: var(--gx-text); }
@@ -175,6 +170,7 @@ function sourceStyles(numberDigits: number): string {
   -webkit-user-select: none;
   user-select: none;
 }
+#found-line { background: var(--gx-active); box-shadow: 0 0 0 3px var(--gx-active); border-radius: 2px; }
 `;
 }
 
@@ -195,21 +191,4 @@ const IMAGE_STYLES = `
   height: auto;
   background: repeating-conic-gradient(var(--gx-card) 0% 25%, var(--gx-active) 0% 50%) 50% / 16px 16px;
 }
-`;
-
-const MEDIA_STYLES = `
-.media {
-  box-sizing: border-box;
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
-}
-.media video { width: 100%; max-height: 80vh; background: #000; border-radius: 8px; }
-.media audio { width: 100%; }
-.media-name { margin: 0; color: var(--gx-muted); font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; overflow-wrap: anywhere; text-align: center; }
-.media-error { margin: 0; color: var(--gx-danger); font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; text-align: center; }
 `;

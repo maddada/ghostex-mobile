@@ -1,10 +1,11 @@
 /**
  * Files: a project's file browser on the phone. The whole project folder, one folder at a
  * time as it is opened (gxserver's project-scope listing, `src/files/`), the Markdown and HTML files changed
- * last on top, a search over the whole project with the desktop's file type filter, and per row a menu with
- * Open and Copy Full Path, and for files Share… and, in a browser opened from an agent session, Add to Session
- * Context. Markdown and HTML open rendered in the Docs viewer, other text as source, and pictures, binary and
- * large files by name and size in that same viewer. Nothing here changes the project.
+ * last on top, a search over the whole project's file names or the words in them, with the desktop's file type
+ * filter in the ⋯ menu, and per row a menu with Open and Copy Full Path, and for files Share… and, in a browser opened from an
+ * agent session, Add to Session Context. Markdown and HTML open rendered in the Docs viewer, other text as source,
+ * pictures, video, audio and Excalidraw drawings as a chat link opens them, and what the phone cannot show by name
+ * and size in that same viewer. Nothing here changes the project.
  * Half folded like a laptop the list runs across the fold (`components/common/foldGap.tsx`): its rows, which take
  * their state from this screen, continue below the fold's band, and no row or section title is drawn on the knick, at
  * rest or while scrolling.
@@ -28,45 +29,42 @@
 import { useMemo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
 import * as Clipboard from 'expo-clipboard';
+import { useFocusEffect } from '@react-navigation/native';
 
 import type { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
+  BackHandler,
   FlatList,
-  Pressable,
   RefreshControl,
   StyleSheet,
   Text,
-  TextInput,
   useWindowDimensions,
   View,
-  type ViewInstance,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FoldListFrame } from '../components/common/foldGap';
 import { NoticeCard } from '../components/common/NoticeCard';
 import HeaderButton from '../components/common/HeaderButton';
-import { measureInWindow } from '../components/common/measureInWindow';
 import NoticeToast, { type Notice } from '../components/common/NoticeToast';
+import NothingFound from '../components/common/NothingFound';
 import { useLaptopFold } from '../components/common/verticalBar/laptopFold';
 import { NO_BAR_INSETS } from '../components/common/verticalBar/layout';
 import { useStackScreenRail } from '../components/common/verticalBar/stackRail';
-import { useHeaderMenu, useScrollToBarEdges } from '../components/common/verticalBar/VerticalBarArea';
+import { useHeaderMenu, useHeaderPlacement, useScrollToBarEdges } from '../components/common/verticalBar/VerticalBarArea';
 import ContextMenu, { type ContextMenuItem, type MenuAnchor } from '../components/sessions/ContextMenu';
 import {
   CopyGlyph,
   EyeGlyph,
   EyeOffGlyph,
-  FilterGlyph,
   MessagePlusGlyph,
+  SearchGlyph,
   ShareGlyph,
-  XGlyph,
 } from '../components/sessions/icons';
 import { EllipsisIcon, ExternalLinkIcon, RefreshIcon } from '../components/terminal/icons';
 import { DocsCopy } from '../copy';
 import { listProjectDocs, resolveDocsEntryPath } from '../docs/client';
 import type { DocsEntry } from '../docs/entries';
-import { openComputerPage } from '../docs/openComputerFile';
 import { FileRow, FileRowContent, FolderRow, FolderRowContent, type MeasureAnchor } from '../files/FileRows';
 import {
   browserFile,
@@ -78,7 +76,7 @@ import {
   type TreeRow,
 } from '../files/list';
 import { currentMachine, useProjectDocsRpc } from '../files/machine';
-import { statProjectFile } from '../files/preview';
+import { openProjectFile } from '../files/openProjectFile';
 import { failureMessage } from '../files/request';
 import { rowMenuActions, type RowAction } from '../files/rowMenu';
 import {
@@ -90,6 +88,15 @@ import {
   type TypeFilter,
 } from '../files/search';
 import { canShareFiles } from '../files/shareSheet';
+import { FilesSearchBar, PickedTypes, SearchInSwitch } from '../files/FilesSearchBar';
+import { MoreMatchesRow, TextMatchRow } from '../files/TextMatchRow';
+import {
+  searchProjectText,
+  TEXT_MATCH_LIMIT,
+  type SearchIn,
+  type TextMatch,
+  type TextSearchAnswer,
+} from '../files/textSearch';
 import { useProjectTree } from '../files/useProjectTree';
 import { useAddToSessionContext } from '../files/useSessionContext';
 import { useShareFile } from '../files/useShareFile';
@@ -109,16 +116,33 @@ const SEARCH_DELAY_MS = 300;
 /** On a wide window (the unfolded iPhone Duo) the list stays one readable column, as in the design. */
 const COLUMN_MAX_WIDTH = 720;
 const MENU_ICON_SIZE = 14;
+/** The matching lines a file first lists in a text search; the rest open under its last one. */
+const LINES_PER_FILE = 5;
 
 /** The last top level and Recently changed per project, so returning to Files shows them at once while they refresh. */
 const browserCache = new Map<string, { root: readonly DocsEntry[] | null; recent: readonly BrowserFile[] }>();
 
-type FileListRow = { kind: 'file'; key: string; file: BrowserFile; depth: number; location: string | null };
+type FileListRow = {
+  kind: 'file';
+  key: string;
+  file: BrowserFile;
+  depth: number;
+  location: string | null;
+  /** In a search for words: how many of its lines matched, on the top row of its card. */
+  matchCount?: number;
+};
 type Row =
   | { kind: 'section'; key: string; title: string }
   | { kind: 'status'; key: string; text: string }
-  /** An empty list or a failed search, as a notice card with what to do about it. */
-  | { kind: 'notice'; key: string; title: string; detail: string | null; then: 'clearSearch' | 'searchAgain' | 'refresh' }
+  /** How much a search for words found, under the switch. */
+  | { kind: 'found'; key: string; text: string }
+  | { kind: 'nothing'; key: string; title: string; detail: string }
+  /** An empty project or a failed search, as a notice card with what to do about it. */
+  | { kind: 'notice'; key: string; title: string; detail: string | null; then: 'searchAgain' | 'refresh' }
+  /** The computer's Ghostex is too old to search the text in files. */
+  | { kind: 'update'; key: string }
+  | { kind: 'match'; key: string; file: BrowserFile; match: TextMatch; last: boolean }
+  | { kind: 'moreMatches'; key: string; path: string; count: number }
   | Extract<TreeRow, { kind: 'folder' }>
   | FileListRow;
 
@@ -144,7 +168,12 @@ type RowMenu =
       measure: MeasureAnchor;
     };
 
-type SearchState = { key: string; answer: SearchAnswer | null; error: string | null };
+type SearchState = {
+  key: string;
+  names: SearchAnswer | null;
+  text: TextSearchAnswer | 'tooOld' | null;
+  error: string | null;
+};
 
 /** A file row outside the tree (Recently changed, search): it names its folder, or the project at the top level. */
 function placedRow(key: string, file: BrowserFile, projectName: string): FileListRow {
@@ -154,6 +183,54 @@ function placedRow(key: string, file: BrowserFile, projectName: string): FileLis
 
 function fileListRow(row: Extract<TreeRow, { kind: 'file' }>): FileListRow {
   return { ...row, location: null };
+}
+
+/** A text search's rows: each file with its first matching lines, and one row for the rest of them. */
+function textSearchRows(
+  { files, matchCount, capped }: TextSearchAnswer,
+  words: string,
+  projectName: string,
+  showHidden: boolean,
+  allLines: ReadonlySet<string>,
+): Row[] {
+  const shown = showHidden ? files : files.filter(({ file }) => !isHiddenPath(file.displayPath));
+  if (shown.length === 0) {
+    return [
+      {
+        kind: 'nothing',
+        key: 'empty',
+        title: DocsCopy.noTextMatches(words),
+        detail: DocsCopy.noTextMatchesDetail,
+      },
+    ];
+  }
+  const count = showHidden ? matchCount : shown.reduce((sum, { matches }) => sum + matches.length, 0);
+  const out: Row[] = [{ kind: 'found', key: 'matches', text: DocsCopy.textSearchSection(count, shown.length) }];
+  for (const { file, matches } of shown) {
+    out.push({ ...placedRow(`text:${file.path}`, file, projectName), matchCount: matches.length });
+    // One line past the limit would cost as much room as the row that opens it.
+    const listed =
+      allLines.has(file.path) || matches.length <= LINES_PER_FILE + 1 ? matches : matches.slice(0, LINES_PER_FILE);
+    listed.forEach((match, index) =>
+      out.push({
+        kind: 'match',
+        key: `line:${file.path}:${index}`,
+        file,
+        match,
+        last: index === matches.length - 1,
+      }),
+    );
+    if (listed.length < matches.length) {
+      out.push({
+        kind: 'moreMatches',
+        key: `more:${file.path}`,
+        path: file.path,
+        count: matches.length - listed.length,
+      });
+    }
+  }
+  if (capped) out.push({ kind: 'status', key: 'capped', text: DocsCopy.textSearchCapped(TEXT_MATCH_LIMIT) });
+  return out;
 }
 
 export default function DocsScreen({ navigation, route }: Props) {
@@ -202,14 +279,39 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
   const [recentError, setRecentError] = useState<string | null>(null);
   const [recentRun, setRecentRun] = useState(0);
   const [query, setQuery] = useState('');
+  const [searchIn, setSearchIn] = useState<SearchIn>('names');
+  const [searchFocused, setSearchFocused] = useState(false);
+  // On a phone with its header on top, the search row takes the header's place while searching. In a pane, and where
+  // the iPhone Duo keeps the header beside its status items, the field stands in the page instead.
+  const headerOnTop = useHeaderPlacement().kind === 'top';
+  const searchTakesHeader = !inPane && headerOnTop;
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchOnTop = searchTakesHeader && searchOpen;
+  const openSearch = useCallback(() => setSearchOpen(true), []);
+  const closeSearch = useCallback(() => {
+    setQuery('');
+    setSearchIn('names');
+    setSearchOpen(false);
+  }, []);
+  // Android's Back ends the search first, as the row's own arrow does.
+  useFocusEffect(
+    useCallback(() => {
+      if (!searchOnTop) return undefined;
+      const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+        closeSearch();
+        return true;
+      });
+      return () => subscription.remove();
+    }, [closeSearch, searchOnTop]),
+  );
+  /** Text search: the files whose every matching line is listed. */
+  const [allLines, setAllLines] = useState<ReadonlySet<string>>(() => new Set());
   const [types, setTypes] = useState<readonly TypeFilter[]>([]);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const [search, setSearch] = useState<SearchState | null>(null);
   const [searchRun, setSearchRun] = useState(0);
   const [opening, setOpening] = useState<string | null>(null);
   const [rowMenu, setRowMenu] = useState<{ menu: RowMenu; open: boolean } | null>(null);
-  const [filterMenu, setFilterMenu] = useState<{ anchor: MenuAnchor; open: boolean } | null>(null);
-  const filterButtonRef = useRef<ViewInstance | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const noticeCounter = useRef(0);
 
@@ -257,20 +359,27 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
 
   // The project-wide search, and the type filter's listing when only types are picked.
   const trimmed = query.trim();
-  const searchKey = trimmed.length === 0 && types.length === 0 ? null : `${trimmed}\u0000${types.join(',')}`;
+  // With nothing typed there is no text to look for: picked types then list their files, on either side of the switch.
+  const searchingIn: SearchIn = trimmed.length === 0 ? 'names' : searchIn;
+  const searchKey =
+    trimmed.length === 0 && types.length === 0 ? null : `${trimmed}\u0000${types.join(',')}\u0000${searchingIn}`;
   useEffect(() => {
     if (searchKey === null) return undefined;
-    const [term = '', picked = ''] = searchKey.split('\u0000');
+    const [term = '', picked = '', where = 'names'] = searchKey.split('\u0000');
     const pickedTypes = TYPE_FILTERS.map((filter) => filter.id).filter((id) => picked.split(',').includes(id));
     let ignore = false;
     // Waits until typing pauses (SEARCH_DELAY_MS), so a term goes out once rather than for every keystroke.
     const timer = setTimeout(() => {
-      searchProjectFiles(rpc, projectId, term, pickedTypes).then(
+      const request =
+        where === 'text'
+          ? searchProjectText(rpc, projectId, term, pickedTypes).then((text) => ({ names: null, text }))
+          : searchProjectFiles(rpc, projectId, term, pickedTypes).then((names) => ({ names, text: null }));
+      request.then(
         (answer) => {
-          if (!ignore) setSearch({ key: searchKey, answer, error: null });
+          if (!ignore) setSearch({ key: searchKey, ...answer, error: null });
         },
         (failure: unknown) => {
-          if (!ignore) setSearch({ key: searchKey, answer: null, error: failureMessage(failure) });
+          if (!ignore) setSearch({ key: searchKey, names: null, text: null, error: failureMessage(failure) });
         },
       );
     }, SEARCH_DELAY_MS);
@@ -304,21 +413,25 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
     [machineId, projectId, projectPath, showNotice],
   );
 
-  // A Ghostex page opens as its page (`openComputerPage`); every other file opens in the Docs viewer, which applies
-  // the browser's preview policy.
-  // A search result carries no size, so it is measured first: a file over 2 MB never opens its content. A browser
+  // Opens a file where the phone shows it (`openProjectFile`), at `line` for a line of a text search. A browser
   // opened from an agent session hands that session on, for the preview's Reference in Session.
   const openFile = useCallback(
-    (file: BrowserFile) => {
+    (file: BrowserFile, line?: number) => {
       if (opening !== null) return;
       setOpening(file.path);
       void (async () => {
         try {
-          const size = file.size ?? (await statProjectFile(rpc, projectId, file.path));
           const path = await resolveDocsEntryPath(currentMachine(machineId), projectId, projectPath, file.path);
-          if (await openComputerPage(navigation, machineId, path, { projectId })) return;
-          const from = session !== undefined ? { session } : {};
-          navigation.push('DocViewer', { machineId, projectId, entryPath: file.path, path, size, ...from });
+          await openProjectFile(navigation, {
+            machineId,
+            projectId,
+            projectPath,
+            entryPath: file.path,
+            path,
+            size: file.size,
+            ...(session !== undefined ? { session } : {}),
+            ...(line !== undefined ? { line } : {}),
+          });
         } catch (failure) {
           showNotice(failureMessage(failure), true, DocsCopy.openFailed);
         } finally {
@@ -326,7 +439,7 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
         }
       })();
     },
-    [machineId, navigation, opening, projectId, projectPath, rpc, session, showNotice],
+    [machineId, navigation, opening, projectId, projectPath, session, showNotice],
   );
 
   const filtering = trimmed.length === 0 && types.length > 0;
@@ -359,19 +472,19 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
     [],
   );
 
-  // An open row or filter menu stays at its row or button when the window changes (the iPhone rotating, the
-  // Duo unfolding): both are measured again where they stand now, and the menu stays open. Measured in a
-  // layout effect when the window's new size is committed (before that frame is painted), and again in the held
-  // row's and the filter button's own layout callbacks whenever the list lays them out later; no timer guesses.
+  // An open row menu stays at its row when the window changes (the iPhone rotating, the Duo unfolding): the row is
+  // measured again where it stands now, and the menu stays open. Measured in a layout effect when the window's new
+  // size is committed (before that frame is painted), and again in the held row's own layout callback whenever the
+  // list lays it out later; no timer guesses.
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
-  // The follow callbacks stay the same functions (the effect below runs on window changes only) and read the
-  // menus committed last; set here, before that effect and before any layout callback of this commit.
-  const openMenus = useRef({ rowMenu, filterMenu });
+  // The follow callback stays the same function (the effect below runs on window changes only) and reads the menu
+  // committed last; set here, before that effect and before any layout callback of this commit.
+  const openMenu = useRef(rowMenu);
   useLayoutEffect(() => {
-    openMenus.current = { rowMenu, filterMenu };
-  }, [filterMenu, rowMenu]);
+    openMenu.current = rowMenu;
+  }, [rowMenu]);
   const followRowMenu = useCallback(() => {
-    const row = openMenus.current.rowMenu;
+    const row = openMenu.current;
     if (row?.open !== true) return;
     row.menu.measure((anchor) =>
       setRowMenu((current) =>
@@ -381,22 +494,17 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
       ),
     );
   }, []);
-  const followFilterMenu = useCallback(() => {
-    if (openMenus.current.filterMenu?.open !== true) return;
-    measureInWindow(filterButtonRef, (anchor) =>
-      setFilterMenu((current) => (current?.open === true ? { ...current, anchor } : current)),
-    );
-  }, []);
   // Prevents the visible jump of an open menu painted for one frame at its row's place in the old window.
   useLayoutEffect(() => {
     followRowMenu();
-    followFilterMenu();
-  }, [followFilterMenu, followRowMenu, windowHeight, windowWidth]);
+  }, [followRowMenu, windowHeight, windowWidth]);
 
   const rows = useMemo<Row[]>(() => {
     if (searchKey !== null) {
       if (searched === null) return [{ kind: 'status', key: 'searching', text: DocsCopy.searching }];
-      if (searched.answer === null) {
+      if (searched.text === 'tooOld') return [{ kind: 'update', key: 'update' }];
+      if (searched.text !== null) return textSearchRows(searched.text, trimmed, projectName, showHidden, allLines);
+      if (searched.names === null) {
         return [
           {
             kind: 'notice',
@@ -407,17 +515,20 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
           },
         ];
       }
-      const { entries, truncated, incomplete } = searched.answer;
+      const { entries, truncated, incomplete } = searched.names;
       const files = searchedFiles(entries, showHidden);
       const out: Row[] = [];
       const empty: Row | null =
         files.length === 0
           ? {
-              kind: 'notice',
+              kind: 'nothing',
               key: 'empty',
-              title: DocsCopy.noMatches,
-              detail: incomplete ? DocsCopy.searchIncompleteDetail : DocsCopy.noMatchesDetail,
-              then: 'clearSearch',
+              title: filtering ? DocsCopy.noTypeMatches : DocsCopy.noMatches(trimmed),
+              detail: incomplete
+                ? DocsCopy.searchIncompleteDetail
+                : filtering
+                  ? DocsCopy.noTypeMatchesDetail
+                  : DocsCopy.noMatchesDetail,
             }
           : null;
       if (filtering) {
@@ -426,10 +537,10 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
         for (const row of filteredTreeRows(files, collapsed)) out.push(row.kind === 'file' ? fileListRow(row) : row);
         return out;
       }
-      out.push({ kind: 'section', key: 'matches', title: DocsCopy.searchSection(files.length) });
+      if (empty !== null) return [empty];
+      out.push({ kind: 'found', key: 'matches', text: DocsCopy.searchSection(files.length) });
       for (const entry of files) out.push(placedRow(`match:${entry.path}`, browserFile(entry), projectName));
-      if (empty !== null) out.push(empty);
-      else if (truncated) out.push({ kind: 'status', key: 'truncated', text: DocsCopy.searchTruncated });
+      if (truncated) out.push({ kind: 'status', key: 'truncated', text: DocsCopy.searchTruncated });
       return out;
     }
     const out: Row[] = [];
@@ -438,7 +549,7 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
       out.push({ kind: 'section', key: 'recent', title: DocsCopy.recentSection });
       for (const file of recentShown) out.push(placedRow(`recent:${file.path}`, file, projectName));
       if (recentError !== null) out.push({ kind: 'status', key: 'recent-error', text: recentError });
-      out.push({ kind: 'section', key: 'folders', title: DocsCopy.foldersSection });
+      out.push({ kind: 'section', key: 'folders', title: DocsCopy.allFiles });
     }
     const listed = treeRows(folders, expanded, showHidden);
     for (const row of listed) out.push(row.kind === 'file' ? fileListRow(row) : row);
@@ -455,7 +566,20 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
       });
     }
     return out;
-  }, [collapsed, expanded, filtering, folders, projectName, recent, recentError, searchKey, searched, showHidden]);
+  }, [
+    allLines,
+    collapsed,
+    expanded,
+    filtering,
+    folders,
+    projectName,
+    recent,
+    recentError,
+    searchKey,
+    searched,
+    showHidden,
+    trimmed,
+  ]);
 
   const heldPath =
     rowMenu === null || !rowMenu.open
@@ -478,21 +602,42 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
               <Masked text={item.text} />
             </Text>
           );
+        case 'found':
+          return (
+            <Text style={styles.found} accessibilityLiveRegion="polite">
+              {item.text}
+            </Text>
+          );
+        case 'nothing':
+          return <NothingFound title={item.title} detail={item.detail} />;
         case 'notice':
           return (
             <NoticeCard
-              icon={item.then === 'searchAgain' ? undefined : item.then === 'clearSearch' ? 'search' : 'folder'}
+              icon={item.then === 'searchAgain' ? undefined : 'folder'}
               tone={item.then === 'searchAgain' ? 'error' : 'neutral'}
               title={item.title}
               detail={item.detail}
               action={
-                item.then === 'clearSearch'
-                  ? { label: DocsCopy.clearTheSearch, onPress: () => setQuery('') }
-                  : item.then === 'searchAgain'
-                    ? { label: DocsCopy.tryAgain, onPress: () => setSearchRun((run) => run + 1) }
-                    : { label: DocsCopy.refresh, onPress: refresh }
+                item.then === 'searchAgain'
+                  ? { label: DocsCopy.tryAgain, onPress: () => setSearchRun((run) => run + 1) }
+                  : { label: DocsCopy.refresh, onPress: refresh }
               }
               style={styles.noticeCard}
+            />
+          );
+        case 'update':
+          return (
+            <View style={styles.noticeCard}>
+              <UpdateComputerCard machineId={machineId} detail={DocsCopy.textSearchOldDetail} />
+            </View>
+          );
+        case 'match':
+          return <TextMatchRow file={item.file} match={item.match} last={item.last} onOpen={openFile} />;
+        case 'moreMatches':
+          return (
+            <MoreMatchesRow
+              count={item.count}
+              onPress={() => setAllLines((current) => new Set(current).add(item.path))}
             />
           );
         case 'folder':
@@ -517,6 +662,7 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
               file={item.file}
               depth={item.depth}
               location={item.location}
+              matchCount={item.matchCount}
               opening={opening === item.file.path}
               held={heldPath === item.file.path}
               onOpen={openFile}
@@ -531,6 +677,7 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
       copyPath,
       followRowMenu,
       heldPath,
+      machineId,
       openFile,
       openFileMenu,
       openFolderMenu,
@@ -548,7 +695,8 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
     );
     setCollapsed(new Set());
   };
-  const filterItems: ContextMenuItem[] = [
+  const typeItems: ContextMenuItem[] = [
+    { kind: 'heading', key: 'types', label: DocsCopy.filterByType },
     {
       kind: 'item',
       key: 'all',
@@ -556,7 +704,6 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
       selected: types.length === 0,
       onPress: () => pickType(null),
     },
-    { kind: 'separator', key: 'types' },
     ...TYPE_FILTERS.map((filter): ContextMenuItem => ({
       kind: 'item',
       key: filter.id,
@@ -652,50 +799,23 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
 
   return (
     <View style={styles.screen}>
-      <View style={controlColumn}>
-        <View style={styles.searchBar}>
-          <Pressable
-            ref={filterButtonRef}
-            accessibilityRole="button"
-            accessibilityLabel={types.length === 0 ? DocsCopy.filterByType : DocsCopy.filterShowing(pickedLabels)}
-            accessibilityState={{ selected: types.length > 0, expanded: filterMenu?.open === true }}
-            hitSlop={3}
-            onPress={() => measureInWindow(filterButtonRef, (anchor) => setFilterMenu({ anchor, open: true }))}
-            onLayout={followFilterMenu}
-            style={({ pressed }) => [
-              styles.filterButton,
-              types.length > 0 && styles.filterButtonOn,
-              pressed && styles.pressed,
-            ]}
-          >
-            <FilterGlyph size={16} color={types.length > 0 ? appearance.accent : appearance.muted} />
-            {types.length > 0 ? <View style={styles.filterDot} /> : null}
-          </Pressable>
-          <TextInput
-            keyboardAppearance={appearance.light ? 'light' : 'dark'}
-            style={styles.searchInput}
-            value={query}
-            onChangeText={setQuery}
-            placeholder={DocsCopy.searchPlaceholder}
-            placeholderTextColor={appearance.muted}
-            accessibilityLabel={DocsCopy.searchPlaceholder}
-            autoCapitalize="none"
-            autoCorrect={false}
-            spellCheck={false}
-            clearButtonMode="never"
-            returnKeyType="search"
-          />
-          {query.length > 0 ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={DocsCopy.clearSearch}
-              onPress={() => setQuery('')}
-              style={({ pressed }) => [styles.clearButton, pressed && styles.pressed]}
-            >
-              <XGlyph size={14} color={appearance.muted} />
-            </Pressable>
-          ) : null}
-        </View>
+      <View style={[controlColumn, searchOnTop && { paddingTop: safeArea.top }]}>
+        {searchOnTop ? (
+          <FilesSearchBar query={query} onChange={setQuery} onBack={closeSearch} />
+        ) : searchTakesHeader ? null : (
+          <View style={styles.searchLine}>
+            <View style={styles.searchField}>
+              <FilesSearchBar query={query} onChange={setQuery} onFocusChange={setSearchFocused} />
+            </View>
+            {inPane ? <PaneMenuButton refresh={refresh} projectName={projectName} typeItems={typeItems} /> : null}
+          </View>
+        )}
+        {searchOnTop || searchFocused || query.length > 0 || searchIn === 'text' ? (
+          <SearchInSwitch value={searchIn} onChange={setSearchIn} />
+        ) : null}
+        {types.length > 0 ? (
+          <PickedTypes text={DocsCopy.filterShowing(pickedLabels)} onClear={() => pickType(null)} />
+        ) : null}
       </View>
       {rootError !== null && searchKey === null ? (
         <View style={controlColumn}>
@@ -741,15 +861,15 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
         />
       </FoldListFrame>
       {placement.kind === 'screen' ? (
-        <DocsScreenChrome navigation={placement.navigation} projectName={projectName} refresh={refresh} />
+        <DocsScreenChrome
+          navigation={placement.navigation}
+          projectName={projectName}
+          refresh={refresh}
+          typeItems={typeItems}
+          onSearch={searchTakesHeader ? openSearch : null}
+          hidden={searchOnTop}
+        />
       ) : null}
-      <ContextMenu
-        visible={filterMenu?.open === true}
-        title={DocsCopy.filterByType}
-        items={filterItems}
-        onClose={() => setFilterMenu((current) => (current === null ? null : { ...current, open: false }))}
-        rowAnchor={filterMenu?.anchor}
-      />
       <ContextMenu
         visible={rowMenu?.open === true}
         title={menu === null ? '' : menu.kind === 'file' ? menu.file.name : menu.folder.name}
@@ -764,78 +884,20 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
   );
 }
 
-/** The Files screen's title, Refresh and the Files menu, in its header or, on the iPhone Duo, in the side bar. */
-function DocsScreenChrome({
-  navigation,
-  projectName,
-  refresh,
-}: {
-  navigation: Props['navigation'];
-  projectName: string;
-  refresh: () => void;
-}) {
+/** The Files menu's rows: Refresh, the hidden files switch and the file types to list. */
+function useFilesMenuItems(refresh: () => void, typeItems: ContextMenuItem[], close: () => void): ContextMenuItem[] {
   const appearance = useAppearance();
-  const styles = useMemo(() => createStyles(appearance), [appearance]);
   const showHidden = useSettingsStore((state) => state.settings.showHiddenFiles);
   const settingsHydrated = useSettingsStore((state) => state.hydrated);
   const setSetting = useSettingsStore((state) => state.setSetting);
-  const headerMenu = useHeaderMenu();
-  const openHeaderMenu = headerMenu.open;
-  // The native header draws the title as given: the project name is masked first in Broadcast mode.
-  const shownProjectName = useWasmMaskedText(projectName);
-  useLayoutEffect(() => {
-    navigation.setOptions({
-      title: projectName.length > 0 ? `${DocsCopy.listTitle} · ${shownProjectName}` : DocsCopy.listTitle,
-      headerRight: () => (
-        <View style={styles.headerButtons}>
-          <HeaderButton
-            label={DocsCopy.refresh}
-            onPress={refresh}
-            icon={<RefreshIcon size={18} color={appearance.foreground} />}
-          />
-          <HeaderButton
-            label={DocsCopy.filesMenu}
-            onPress={() => openHeaderMenu()}
-            buttonRef={headerMenu.buttonRef}
-            icon={<EllipsisIcon size={18} color={appearance.foreground} />}
-          />
-        </View>
-      ),
-    });
-  }, [headerMenu.buttonRef, navigation, openHeaderMenu, projectName, shownProjectName, refresh, styles, appearance]);
-  // On the iPhone Duo the same buttons stand in the side bar under Back; the search field takes the keyboard.
-  useStackScreenRail(
-    useMemo(
-      () => ({
-        entries: [
-          {
-            key: 'refresh',
-            label: DocsCopy.refresh,
-            icon: (size: number) => <RefreshIcon size={size} color={appearance.foreground} />,
-            onPress: refresh,
-          },
-          {
-            key: 'files-menu',
-            label: DocsCopy.filesMenu,
-            icon: (size: number) => <EllipsisIcon size={size} color={appearance.foreground} />,
-            onPress: openHeaderMenu,
-          },
-        ],
-        reserveKeyboard: true,
-      }),
-      [openHeaderMenu, refresh, appearance],
-    ),
-  );
-
-  const closeHeaderMenu = () => headerMenu.setVisible(false);
-  const headerMenuItems: ContextMenuItem[] = [
+  return [
     {
       kind: 'item',
       key: 'refresh',
       label: DocsCopy.refresh,
       icon: <RefreshIcon size={MENU_ICON_SIZE} color={appearance.foreground} />,
       onPress: () => {
-        closeHeaderMenu();
+        close();
         refresh();
       },
     },
@@ -851,69 +913,149 @@ function DocsScreenChrome({
       selected: showHidden,
       disabled: !settingsHydrated,
       onPress: () => {
-        closeHeaderMenu();
+        close();
         setSetting('showHiddenFiles', !showHidden);
       },
     },
+    { kind: 'separator', key: 'before-types' },
+    // Several types can be picked, so the menu stays open while they are.
+    ...typeItems,
   ];
+}
 
+type FilesMenuProps = { projectName: string; refresh: () => void; typeItems: ContextMenuItem[] };
+
+/** The Files menu of a files pane on the iPhone Duo, which has no header: a ⋯ beside the search field. */
+function PaneMenuButton({ projectName, refresh, typeItems }: FilesMenuProps) {
+  const appearance = useAppearance();
+  const menu = useHeaderMenu();
+  const close = () => menu.setVisible(false);
+  const items = useFilesMenuItems(refresh, typeItems, close);
+  return (
+    <>
+      <View style={paneStyles.menuButton}>
+        <HeaderButton
+          label={DocsCopy.filesMenu}
+          onPress={() => menu.open()}
+          buttonRef={menu.buttonRef}
+          icon={<EllipsisIcon size={18} color={appearance.foreground} />}
+        />
+      </View>
+      <ContextMenu
+        visible={menu.visible}
+        title={DocsCopy.listTitle}
+        subtitle={projectName}
+        items={items}
+        onClose={close}
+        anchor={menu.anchor}
+      />
+    </>
+  );
+}
+
+/** The Files screen's title, Search and the Files menu, in its header or, on the iPhone Duo, in the side bar. */
+function DocsScreenChrome({
+  navigation,
+  projectName,
+  refresh,
+  typeItems,
+  onSearch,
+  hidden,
+}: FilesMenuProps & {
+  navigation: Props['navigation'];
+  /** Puts the search row in the header's place; null where the search field stands in the page. */
+  onSearch: (() => void) | null;
+  /** The search row stands in the header's place. */
+  hidden: boolean;
+}) {
+  const appearance = useAppearance();
+  const styles = useMemo(() => createStyles(appearance), [appearance]);
+  const headerMenu = useHeaderMenu();
+  const openHeaderMenu = headerMenu.open;
+  // The native header draws the title as given: the project name is masked first in Broadcast mode.
+  const shownProjectName = useWasmMaskedText(projectName);
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      headerShown: !hidden,
+      title: projectName.length > 0 ? `${DocsCopy.listTitle} · ${shownProjectName}` : DocsCopy.listTitle,
+      headerRight: () => (
+        <View style={styles.headerButtons}>
+          {onSearch === null ? null : (
+            <HeaderButton
+              label={DocsCopy.searchPlaceholder}
+              onPress={onSearch}
+              icon={<SearchGlyph size={19} color={appearance.foreground} />}
+            />
+          )}
+          <HeaderButton
+            label={DocsCopy.filesMenu}
+            onPress={() => openHeaderMenu()}
+            buttonRef={headerMenu.buttonRef}
+            icon={<EllipsisIcon size={18} color={appearance.foreground} />}
+          />
+        </View>
+      ),
+    });
+  }, [
+    headerMenu.buttonRef,
+    hidden,
+    navigation,
+    onSearch,
+    openHeaderMenu,
+    projectName,
+    shownProjectName,
+    styles,
+    appearance,
+  ]);
+  // On the iPhone Duo the same menu stands in the side bar under Back; the search field takes the keyboard.
+  useStackScreenRail(
+    useMemo(
+      () => ({
+        entries: [
+          {
+            key: 'files-menu',
+            label: DocsCopy.filesMenu,
+            icon: (size: number) => <EllipsisIcon size={size} color={appearance.foreground} />,
+            onPress: openHeaderMenu,
+          },
+        ],
+        reserveKeyboard: true,
+      }),
+      [openHeaderMenu, appearance],
+    ),
+  );
+  const close = () => headerMenu.setVisible(false);
+  const items = useFilesMenuItems(refresh, typeItems, close);
   return (
     <ContextMenu
       visible={headerMenu.visible}
       title={DocsCopy.listTitle}
       subtitle={projectName}
-      items={headerMenuItems}
-      onClose={closeHeaderMenu}
+      items={items}
+      onClose={close}
       anchor={headerMenu.anchor}
     />
   );
 }
 
+const paneStyles = StyleSheet.create({ menuButton: { marginLeft: -4, marginRight: 8, marginTop: 4 } });
+
 const createStyles = (appearance: Appearance) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: appearance.background },
   column: { width: '100%', maxWidth: COLUMN_MAX_WIDTH, alignSelf: 'center' },
   headerButtons: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  pressed: { opacity: 0.6 },
-  searchBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginHorizontal: 12,
-    marginTop: 8,
-    marginBottom: 4,
-    paddingLeft: 2,
-    paddingRight: 2,
-    height: 40,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: appearance.border,
-    backgroundColor: appearance.input,
-  },
-  // 34 pt inside the 40 pt field, as in the design (above the 28 pt minimum).
-  filterButton: { width: 34, height: 34, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  filterButtonOn: { backgroundColor: 'rgba(125,211,252,0.12)' },
-  filterDot: {
-    position: 'absolute',
-    top: 5,
-    right: 5,
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: appearance.accent,
-  },
-  searchInput: { flex: 1, color: appearance.foreground, fontSize: 15, paddingVertical: 0 },
-  clearButton: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
+  searchLine: { flexDirection: 'row', alignItems: 'center' },
+  searchField: { flex: 1, minWidth: 0 },
   listContent: { paddingTop: 4 },
   sectionTitle: {
     color: appearance.muted,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '600',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
     paddingHorizontal: 16,
     paddingTop: 16,
     paddingBottom: 6,
   },
+  found: { color: appearance.muted, fontSize: 13, lineHeight: 18, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 9 },
   status: { color: appearance.muted, fontSize: 13, lineHeight: 19, paddingHorizontal: 16, paddingVertical: 10 },
   errorCard: { margin: 12 },
   noticeCard: { marginHorizontal: 12, marginVertical: 8 },

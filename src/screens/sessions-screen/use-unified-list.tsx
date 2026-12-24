@@ -37,7 +37,7 @@ import {
   type UnifiedShelf,
   type UnifiedStatus,
 } from '../../contract/unified/build';
-import { unifiedProjectChoices, type UnifiedProjectChoice } from '../../contract/unified/choices';
+import { joiningFilter, unifiedProjectChoices, type UnifiedProjectChoice } from '../../contract/unified/choices';
 import { toggleUnifiedFilter, unifiedFilterLabel, unifiedFilterMenu } from '../../contract/unified/filterMenu';
 import {
   closableProjects,
@@ -86,7 +86,7 @@ import { SessionCopy } from '../../copy';
 import { NoticeCard } from '../../components/common/NoticeCard';
 import { staysUnderCoordinator, type RowNesting } from '../../contract/coordinatorTree';
 import { ancestorsOf, drawnLines, rowsInTree } from '../../contract/unified/tree';
-import type { MachineInventory } from '../../inventory/store';
+import { useInventoryStore, type MachineInventory } from '../../inventory/store';
 import { agentMenuNotice, type NewSessionNotice } from './new-session-button';
 import { machineDisplayLabel, type MachineRecord } from '../../machines/store';
 import { attachSessionKey } from '../../terminal/sessions';
@@ -98,7 +98,7 @@ import { sessionTarget, type PreviewTarget } from '../wall/previews';
 import { UnifiedSessionTile } from '../wall/SessionTile';
 import WallTileRow from '../wall/WallTileRow';
 import { lifecycleSessionAction, parkSessionAction, type BulkSessionAction, type Overlay } from './session-actions';
-import { shelfOpen, useUnifiedListStore } from './unified-list-store';
+import { shelfOpen, startedJustNow, useUnifiedListStore } from './unified-list-store';
 import { unifiedPinnedPeersOf } from './pinned-move';
 import { useSettingsStore } from '../../settings/store';
 import { useWasmMaskedText } from '../../broadcast/wasmMask';
@@ -110,7 +110,10 @@ const SNOOZE_TIMEOUT_MS = 15_000;
 /**
  * Snooze (a wake time) or Unsnooze (`null`) through gxserver, as the desktop's does
  * (gx-core sidebar_actions/snooze.rs): gxserver owns the wake time and refuses one in the past,
- * so nothing is patched ahead of it, and an accepted snooze is followed by an ordinary sleep.
+ * and an accepted snooze is followed by an ordinary sleep. The row moves on the tap and goes back
+ * when gxserver refuses.
+ *
+ * CDXC:Sessions 2026-12-24 DECISION: User, on the page "What else can feel instant", picked "Pin, park or snooze": it shows at once, and a refusal puts the row back and says why. The phone matches the desktop (gx-core sidebar_actions/press.rs).
  */
 export function makeSnoozeSession(deps: {
   runBulkSessionActions: (target: MachineRecord, actions: readonly BulkSessionAction[]) => Promise<void>;
@@ -119,12 +122,20 @@ export function makeSnoozeSession(deps: {
 }) {
   return async (target: MachineRecord, session: GhostexSession, wakeAt: Date | null): Promise<void> => {
     const params = { projectId: session.projectId, sessionId: session.sessionId };
+    const patch = { snoozedUntil: wakeAt?.toISOString() };
+    const mutationIds = useInventoryStore
+      .getState()
+      .beginOptimisticMutations(target.id, [
+        { kind: 'sessionPatch', sessionId: session.sessionId, patch, confirmPatch: patch },
+      ])
+      .filter((id) => id !== null);
     const answer = await chatMachineLink(target).rpc(
       wakeAt === null ? 'unsnoozeSession' : 'snoozeSession',
       wakeAt === null ? params : { ...params, snoozedUntil: wakeAt.toISOString() },
       SNOOZE_TIMEOUT_MS,
     );
     if (answer.error !== null) {
+      useInventoryStore.getState().rollbackOptimisticMutations(target.id, mutationIds);
       deps.setTransientStatus(
         wakeAt === null
           ? `Couldn't unsnooze: ${answer.error.message}`
@@ -132,6 +143,7 @@ export function makeSnoozeSession(deps: {
       );
       return;
     }
+    useInventoryStore.getState().commitOptimisticMutations(target.id, mutationIds);
     // A snoozed Native chat is not put to sleep: Ghostex stops its idle agent by itself (CDXC:SessionSleep 2026-11-27 in sidebar-menus.ts `canSleep`).
     if (wakeAt !== null && session.nonCliMode !== true) {
       await deps.runBulkSessionActions(target, [lifecycleSessionAction(session, true)]);
@@ -390,9 +402,9 @@ export function useUnifiedList(deps: UnifiedListDeps) {
   /**
    * Opening a session brings it on screen, from the list, a coordinator's Workers sheet, a notification or a link, as
    * the desktop's reveal does (gx-core unified_sidebar/reveal.rs): the coordinators above it unfold, the shelf and
-   * project group holding its card open, and a filter or search that leaves it out gives way. The open session is
-   * watched rather than each way in, and a reveal completes only once the saved folds are read and every computer's
-   * list has answered, so a thread whose coordinator's computer answers later still nests and unfolds. Each time a
+   * project group holding its card open, and a filter or search that leaves it out gives way (a session just started
+   * here joins the filter instead). The open session is watched rather than each way in, and a reveal completes only
+   * once the saved folds are read and every computer's list has answered, so a thread whose coordinator's computer answers later still nests and unfolds. Each time a
    * session is opened it is revealed once (again only when a computer that answers later gives it coordinators it did not have),
    * so folding its coordinator again afterwards sticks; a session in no list yet stays pending until it is. The open
    * session is listed rather than its coordinator's older threads (`focusedSession`).
@@ -460,7 +472,8 @@ export function useUnifiedList(deps: UnifiedListDeps) {
         foldsShelf && !shelfOpen(shelf, toggledShelves, repoKey) ? (repoKey === null ? shelf : `${repoKey}|${shelf}`) : null,
       groupKey: inGroup ? card.repo.key : null,
       // Every revealed row is let through: a search can keep its coordinator for a sibling and still hide it.
-      filter: admittingFilter(view.filter, row),
+      // A session just started here joins the picks instead, and leaves the search as it is.
+      filter: startedJustNow(selectedSessionKey) ? joiningFilter(view.filter, row) : admittingFilter(view.filter, row),
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [on, selectedSessionKey, view, storeReady, inventoriesReady]);
@@ -571,7 +584,7 @@ export function useUnifiedList(deps: UnifiedListDeps) {
               kind: 'older',
               key: `older:${crew.key}`,
               coordinatorKey: crew.key,
-              label: SessionCopy.olderThreadsRow(crew.older, crew.finished, crew.olderShown),
+              label: SessionCopy.olderThreadsRow(crew.older, crew.finished, crew.olderShown, crew.olderAreSubworkers),
               nesting: line.nesting,
             });
           }

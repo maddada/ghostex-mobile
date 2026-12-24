@@ -19,7 +19,6 @@ import {
   type CoordinatorBadge,
   type RowNesting,
 } from './coordinatorTree';
-import { placeOwnLines } from './chatPlaces';
 import { isAutopilotProject, withoutGbots } from './gbotsFilter';
 import { isNewSidebarSession, isSidebarDraftSectionSession } from './sessionDrafts';
 import {
@@ -34,7 +33,6 @@ import {
   type GhostexSession,
   type GhostexSessionGroup,
   type GhostexSummaryCapabilities,
-  type OwnLine,
   visibleSessions,
 } from './mobileSummary';
 import { folderInRepository, mergeRepoIdentities, projectRepoKey, repoIdentity } from './unified/repo';
@@ -151,8 +149,6 @@ export type ProjectHeaderItem = {
   isHome?: boolean;
   /** The No project project: the message icon, a Chats heading, a New Chat row and a menu of New Chat alone. */
   isNoProject?: boolean;
-  /** A chat's own line (contract/chatPlaces.ts): its rows stand in the list with no header over them. */
-  isOwnLine?: boolean;
   /** The computer's Chief, on the home project's header; `null` before its first open. */
   chief?: GhostexSession | null;
   /** Legacy per-session groupId carried for sparse payloads. */
@@ -361,9 +357,8 @@ export type DrawerItemType = DrawerItem['type'];
 // Keys and helpers.
 // ---------------------------------------------------------------------------
 
-/** Project key derivation: where the user put it (`listedIn`), then `id:` → `path:` → `name:` → `session:` fallback. */
+/** Project key derivation: `id:` → `path:` → `name:` → `session:` fallback. */
 export function projectKeyForSession(session: GhostexSession): string {
-  if (session.listedIn !== undefined) return `id:${session.listedIn}`;
   if (session.projectId.length > 0) return `id:${session.projectId}`;
   if (session.projectPath.length > 0) return `path:${session.projectPath}`;
   if (session.projectName.length > 0) return `name:${session.projectName}`;
@@ -1018,7 +1013,7 @@ function withOlderThreadRows(items: DrawerItem[]): DrawerItem[] {
       coordinatorKey: coordinatorRowKey(item.session),
       depth: nesting.depth,
       passingLines: nesting.passingLinesBelow,
-      label: SessionCopy.olderThreadsRow(nesting.olderThreads, nesting.finishedThreads, nesting.olderShown),
+      label: SessionCopy.olderThreadsRow(nesting.olderThreads, nesting.finishedThreads, nesting.olderShown, nesting.olderAreSubworkers),
       collectionColor: item.collectionColor,
       groupId: item.groupId,
       inSessionGroup: item.inSessionGroup,
@@ -1111,24 +1106,31 @@ function mergeRepositoryCopyBuckets(
  */
 function foldCrossProjectThreads(
   summary: GhostexMobileSummary,
-  projectById: ReadonlyMap<string, GhostexProject>,
   sessionsByProjectKey: Map<string, GhostexSession[]>,
 ): Set<string> {
   const moved = new Set<string>();
   if (summary.sidebarView === 'unified') return moved;
+  // A subworker follows its worker, which its coordinator may have moved first (gx-core thread_fold.rs `MAX_CHAIN`).
+  for (let step = 0; step < 4 && foldOnce(sessionsByProjectKey, moved); step += 1);
+  return moved;
+}
+
+function foldOnce(sessionsByProjectKey: Map<string, GhostexSession[]>, moved: Set<string>): boolean {
   const bucketOfCoordinator = new Map<string, string>();
   for (const [bucketKey, bucket] of sessionsByProjectKey) {
     for (const session of bucket) {
-      if (session.isCoordinator) bucketOfCoordinator.set(coordinatorRowKey(session), bucketKey);
+      if (session.isCoordinator || session.isLead) bucketOfCoordinator.set(coordinatorRowKey(session), bucketKey);
     }
   }
-  if (bucketOfCoordinator.size === 0) return moved;
+  if (bucketOfCoordinator.size === 0) return false;
   const moves: { from: string; to: string; session: GhostexSession }[] = [];
   for (const [bucketKey, bucket] of sessionsByProjectKey) {
     for (const session of bucket) {
-      const parentProjectId = session.coordinatorProjectId ?? '';
-      const parentSessionId = session.coordinatorSessionId ?? '';
-      if (parentProjectId.length === 0 || parentSessionId.length === 0 || session.listedApart === true) continue;
+      const [parentProjectId, parentSessionId] =
+        session.isSubworker && (session.coordinatorSessionId ?? '').length === 0
+          ? [session.leadProjectId, session.leadSessionId]
+          : [session.coordinatorProjectId ?? '', session.coordinatorSessionId ?? ''];
+      if (parentProjectId.length === 0 || parentSessionId.length === 0) continue;
       const target = bucketOfCoordinator.get(
         coordinatorRowKey({ projectId: parentProjectId, sessionId: parentSessionId }),
       );
@@ -1146,7 +1148,7 @@ function foldCrossProjectThreads(
     sessionsByProjectKey.get(to)?.push(session);
     moved.add(coordinatorRowKey(session));
   }
-  return moved;
+  return moves.length > 0;
 }
 
 /**
@@ -1165,10 +1167,13 @@ function withMovedThreads(
     if (!moved.has(coordinatorRowKey(session)) && !staysUnderCoordinator(session)) continue;
     const coordinatorInBucket = sessions.some(
       (listed) =>
-        listed.projectId === session.coordinatorProjectId && listed.sessionId === session.coordinatorSessionId,
+        listed.projectId === (session.coordinatorProjectId || session.leadProjectId) &&
+        listed.sessionId === (session.coordinatorSessionId || session.leadSessionId),
     );
     if (!coordinatorInBucket) continue;
-    const group = groups.find((candidate) => candidate.sessionIds.includes(session.coordinatorSessionId));
+    const group = groups.find((candidate) => 
+      candidate.sessionIds.includes(session.coordinatorSessionId || session.leadSessionId),
+    );
     home.set(session.sessionId, group?.groupId ?? null);
   }
   if (home.size === 0) return groups;
@@ -1290,7 +1295,7 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
 
   const worktreeOf = foldWorktreeBuckets(summary, projectById, sessionsByProjectKey);
   const copiesOf = mergeRepositoryCopyBuckets(summary, projectById, sessionsByProjectKey);
-  const movedThreads = foldCrossProjectThreads(summary, projectById, sessionsByProjectKey);
+  const movedThreads = foldCrossProjectThreads(summary, sessionsByProjectKey);
 
   // Desktop display layout: the wire order (server sortOrder) is the stable
   // manual base; browser-first/pinned-first/autopilot/draft-first/activity sorting is applied on top
@@ -1416,9 +1421,7 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
     const loneSessionsSection = ownSections.size === 1 && ownSections.has('sessions');
     const shownProjectSessions = projectSessions.filter((session) => !isFolded(session));
 
-    const ownLine = project?.ownLine;
-    if (ownLine !== undefined && allProjectSessions.length === 0) return;
-    const collapsed = !expandedProjectKeys.has(projectKey) && autopilotRows !== 'only' && ownLine === undefined;
+    const collapsed = !expandedProjectKeys.has(projectKey) && autopilotRows !== 'only';
     const merged = copiesOf.get(projectKey);
     const folders = merged !== undefined ? projectCopies(merged, allProjectSessions) : null;
     items.push({
@@ -1429,7 +1432,6 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
       projectId,
       isHome: project?.isHome === true,
       isNoProject: project?.isNoProject === true,
-      ...(ownLine === undefined ? {} : { isOwnLine: true }),
       chief: project?.isHome === true ? (summary.sessions.find((session) => session.isChief) ?? null) : undefined,
       legacyGroupId,
       title: projectTitle,
@@ -1483,7 +1485,7 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
 
     const sessionItem = (session: GhostexSession, groupId: string): SessionItem => {
       // A worktree session this project lists acts in its worktree's own project.
-      const worktree = session.listedFrom === undefined ? worktreeOf.get(session.projectId) : undefined;
+      const worktree = worktreeOf.get(session.projectId);
       if (worktree !== undefined) {
         return {
           type: 'SESSION',
@@ -1522,20 +1524,7 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
           isAutopilotSupervisor: true,
         };
       }
-      const item = sessionItemOf(session, groupId);
-      const own = session.listedFrom;
-      // A chat the user put here opens and acts in its own project (contract/chatPlaces.ts).
-      return own === undefined
-        ? item
-        : {
-            ...item,
-            projectId: session.projectId,
-            groupId: session.groupId,
-            projectTitle: own.title,
-            projectPath: own.path,
-            threadProject: own.label,
-            ...(own.worktree === undefined ? {} : { worktree: own.worktree }),
-          };
+      return sessionItemOf(session, groupId);
     };
     const sessionItemOf = (session: GhostexSession, groupId: string): SessionItem => ({
       type: 'SESSION',
@@ -1623,11 +1612,6 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
       emitSessionsWithKindLabels(workingSessions, '');
     };
 
-    if (ownLine !== undefined) {
-      // One row and what it started under it, with no headings (gx-core placed_chats.rs `own_plan`).
-      for (const session of tree.sessions) if (!isFolded(session)) items.push(sessionItem(session, ''));
-      return;
-    }
     if (namedGroups.length === 0) {
       /**
        * CDXC:Projects 2026-10-13 DECISION: User: "remove this feature, no more show less / show
@@ -1748,18 +1732,7 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
     emittedProjectKeys.add(key);
     emitProject(key);
   }
-  // Then the chats without a project, from a computer that has Home (gx-core sidebar_view/home_space.rs).
-  for (const project of summary.chatPlaces === undefined ? [] : summary.projects) {
-    const key = `id:${project.projectId}`;
-    if (project.isNoProject !== true || !sessionsByProjectKey.has(key) || emittedProjectKeys.has(key)) continue;
-    emittedProjectKeys.add(key);
-    emitProject(key);
-  }
 
-  /** What stands in the list from here, by its lane: a group of projects, a project, or a chat's own line. */
-  const entries: { lane: string | undefined; entry: () => void }[] = [];
-  const places = summary.chatPlaces;
-  const groupLaneOf = new Map<string, string>();
   for (const collection of summary.projectCollections) {
     const memberKeys = collection.projectIds
       .map((projectId) => `id:${projectId}`)
@@ -1771,13 +1744,6 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
     }
     const counts = countSessions(collectionSessions, summary.capabilities);
     const collectionCollapsed = !expandedCollectionIds.has(collection.collectionId);
-    for (const key of memberKeys) emittedProjectKeys.add(key);
-    const groupLane = places?.groups[collection.collectionId];
-    for (const projectId of groupLane === undefined ? [] : collection.projectIds) {
-      const lane = places?.projects[projectId];
-      if (lane !== undefined && groupLane !== undefined) groupLaneOf.set(lane, groupLane);
-    }
-    entries.push({ lane: groupLane, entry: () => {
     items.push({
       type: 'COLLECTION_HEADER',
       key: `collection:${collection.collectionId}`,
@@ -1797,28 +1763,17 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
       awakeCount: counts.awakeCount,
       containsActive: collectionCollapsed && collectionSessions.some(isActive),
     });
-    if (collectionCollapsed) return;
+    for (const key of memberKeys) emittedProjectKeys.add(key);
+    if (collectionCollapsed) continue;
     for (const key of memberKeys) {
       emitProject(key, collection.color);
     }
-    } });
   }
 
-  const lines: { line: OwnLine; entry: () => void }[] = [];
   for (const projectKey of orderedProjectKeys) {
     if (emittedProjectKeys.has(projectKey)) continue;
-    const projectId = projectKey.startsWith('id:') ? projectKey.slice(3) : '';
-    const entry = (): void => emitProject(projectKey);
-    const line = projectById.get(projectId)?.ownLine;
-    if (line === undefined) entries.push({ lane: places?.projects[projectId], entry });
-    else lines.push({ line, entry });
+    emitProject(projectKey);
   }
-  const laneNow = (lane: string): string => groupLaneOf.get(lane) ?? lane;
-  const laneOf = (projectId: string): string | undefined => {
-    const lane = places?.projects[projectId];
-    return lane === undefined ? undefined : laneNow(lane);
-  };
-  for (const entry of placeOwnLines(entries, lines, laneOf, laneNow)) entry();
   return withOlderThreadRows(items);
 }
 

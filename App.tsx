@@ -88,6 +88,7 @@ import SessionsScreen from './src/screens/SessionsScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
 import SettingsPageScreen from './src/screens/settings/SettingsPageScreen';
 import { SETTINGS_PAGES } from './src/screens/settings/pages';
+import StartingChatScreen from './src/screens/StartingChatScreen';
 import TerminalScreen from './src/screens/TerminalScreen';
 import VoiceScreen from './src/screens/VoiceScreen';
 import { initVoice } from './src/voice/conversation';
@@ -439,6 +440,15 @@ export default function App() {
                     component={TerminalScreen}
                     options={({ route }) => ({
                       title: route.params.title ?? 'Terminal',
+                      headerStyle: { backgroundColor: terminalSurface.background },
+                      contentStyle: { backgroundColor: terminalSurface.background },
+                    })}
+                  />
+                  <Stack.Screen
+                    name="StartingChat"
+                    component={StartingChatScreen}
+                    options={({ route }) => ({
+                      title: route.params.title,
                       headerStyle: { backgroundColor: terminalSurface.background },
                       contentStyle: { backgroundColor: terminalSurface.background },
                     })}

@@ -231,6 +231,10 @@ mockModule('./workItemParts', () => ({
         onPress: () => (row.replyTarget !== undefined ? onReplyTarget(row.replyTarget) : onPick(row.command)),
       } as never),
     ),
+  workMenuRows: (row: Record<string, any> | null) =>
+    (row?.menu ?? []).map(({ action, label }: { action: string; label: string }) =>
+      action === 'askForChanges' ? { label, replyTarget: row?.[action] } : { label, command: row?.[action] },
+    ),
   openWorkReply: (target: unknown) => replies.push(target),
 }));
 
@@ -240,12 +244,22 @@ const { StatusesSection } = await import('./InboxStatuses');
 
 const ASK = 'Ask for changes…';
 const askForChanges = { name: 'Release report', send: { type: 'requestPageChanges', id: 'p1' } };
-const withdraw = { type: 'withdrawPage', id: 'p1' };
 const seen = { type: 'inboxStatuses', op: 'seen', key: 'page:p1' };
 const finished = {
   id: 'finished',
   label: 'Finished',
-  rows: [{ key: 'page:p1', title: 'Release report', askForChanges, withdraw, seen }],
+  rows: [
+    {
+      key: 'page:p1',
+      title: 'Release report',
+      askForChanges,
+      seen,
+      menu: [
+        { action: 'askForChanges', label: ASK },
+        { action: 'seen', label: 'Seen' },
+      ],
+    },
+  ],
 };
 
 /** The section on `os` with the row's menu open. */
@@ -266,7 +280,7 @@ test('iOS: Ask for changes… opens its Reply once the menu has gone, and the me
   screen.press(ASK);
   expect(replies).toEqual([]);
   expect(screen.shows(ASK)).toBe(true);
-  expect(screen.shows('Withdraw page')).toBe(true);
+  expect(screen.shows('Seen')).toBe(true);
   screen.settle();
   expect(replies).toEqual([askForChanges]);
   expect(screen.shows(ASK)).toBe(false);
@@ -293,8 +307,8 @@ test('Android: Ask for changes… opens its Reply at once', () => {
 });
 
 for (const os of ['ios', 'android'] as const) {
-  test(`${os}: Withdraw page and Seen run at once and close the menu`, () => {
-    for (const [label, command] of [['Withdraw page', withdraw], ['Seen', seen]] as const) {
+  test(`${os}: Seen runs at once and closes the menu`, () => {
+    for (const [label, command] of [['Seen', seen]] as const) {
       const { screen, dispatched } = openMenu(os);
       screen.press(label);
       screen.settle();

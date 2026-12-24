@@ -21,9 +21,12 @@ import { create } from 'zustand';
 import { GhostexNative, type VoiceEvent } from '../../modules/ghostex-native/src';
 import { logAppEvent } from '../app/appLog';
 import { chatMachineLink } from '../chat/rust/machine-link';
+import { machineIdOfGlobalRef } from '../chat/rust/sessionDirectory';
+import { VoiceStopCardCopy } from '../copy/voiceStopCard';
 import { isRecord } from '../docs/entries';
 import type { MachineConnectionTarget } from '../machines/credentials';
 import { enabledMachines, useMachinesStore } from '../machines/store';
+import { machineTargetFor } from '../screens/terminal-screen/session-lookups';
 import {
   focusChangeNotice,
   focusQuery,
@@ -49,6 +52,7 @@ import { saveGbotVoice } from './gbotVoice';
 import { parseCallSessions, type CallSessions } from './callSessions';
 import { captionParagraphs, toolLineFrame } from './lines';
 import { microphoneAllowed, microphoneDeniedMessage } from './microphone';
+import { parseStopCard, stopChoiceIds, type VoiceStopCard, type VoiceStopChoice } from './stopCard';
 import { prepareWaitingMusicForCall } from './waitingMusic';
 
 /** Where the conversation is: not running, opening, talking, reconnecting after a dropped link, over. */
@@ -118,6 +122,8 @@ type VoiceState = {
   callSessions: CallSessions | null;
   /** The `projectId:sessionId` a tap asked the running call to move to, until the computer answers (`focus` frame, `focusNotFound`, or `ready`). */
   pendingFocus: string | null;
+  /** The "Stop this one?" card on screen (`stopCard.ts`). */
+  stopCard: VoiceStopCard | null;
   /** The call microphone kept stopping, so each turn is recorded while Talk is held (`clipTalk.ts`). */
   clipTalk: boolean;
 };
@@ -189,6 +195,7 @@ const INITIAL: VoiceState = {
   requestedFocus: null,
   callSessions: null,
   pendingFocus: null,
+  stopCard: null,
   clipTalk: false,
 };
 
@@ -386,6 +393,7 @@ function finish(message: string, problem?: VoiceProblem): void {
     toolLabel: null,
     paused: false,
     shownSession: null,
+    stopCard: null,
     ...(problem ? { problem } : {}),
   });
 }
@@ -470,6 +478,7 @@ function onFrame(json: string): void {
         voice: text('voice') || null,
         ...(options.length > 0 ? { voiceOptions: options } : {}),
         pushToTalk: frame.callMode === 'pushToTalk',
+        ...(frame.resumed === true ? {} : { stopCard: null }),
         callModeLive,
         // Such a gxserver switches the call when the mode is saved, so the call's mode is the setting's.
         ...(callModeLive ? { callMode: frame.callMode === 'pushToTalk' ? ('pushToTalk' as const) : ('regular' as const) } : {}),
@@ -596,6 +605,14 @@ function onFrame(json: string): void {
       set({ callSessions: list });
       return;
     }
+    case 'confirm':
+      // The agent isn't sure which chat to stop. A newer card replaces the one on screen.
+      voiceLog('the computer asked which chat to stop');
+      set({ stopCard: parseStopCard(frame) });
+      return;
+    case 'confirmDone':
+      if (useVoiceStore.getState().stopCard?.id === text('id')) set({ stopCard: null });
+      return;
     case 'announcement':
       noticeSeq += 1;
       pushLine({ kind: 'announcement', key: `announcement-${noticeSeq}`, text: text('text') });
@@ -1635,6 +1652,61 @@ export function forgetVoiceMemory(): void {
     return;
   }
   void GhostexNative.voiceSendControl('forgetMemory').catch(() => undefined);
+}
+
+/**
+ * A press on the "Stop this one?" card: `choice` is the chat whose Stop was pressed, null for Cancel.
+ *
+ * CDXC:VoiceMode 2026-12-24 WHY:
+ * The desktop answers with a `confirm` frame on the call's socket. A native call's socket (`GhostexVoice.kt` /
+ * `.swift`) forwards only its fixed frames, so there the phone stops the chat itself, over the route the chat's own
+ * Stop and the voice agent use (`/api/interruptSessionChat`), and tells the agent in the call's text, which shows as
+ * the person's words. A chat on a computer this phone has no link to is left to the agent, told to stop it. A native
+ * build that forwards `confirm` can answer as the desktop does.
+ * SEE-ALSO: server/src/voice_agent/conversation/card.rs in the Ghostex repo (`answer_confirm`).
+ */
+export async function answerStopCard(choice: VoiceStopChoice | null): Promise<void> {
+  const card = useVoiceStore.getState().stopCard;
+  if (card === null || card.stopping !== null || target === null) return;
+  if (clipTalkActive()) {
+    // The computer answers with `confirmDone`, which takes the card down.
+    const sent = clipSend({ type: 'confirm', id: card.id, session: choice?.session ?? null });
+    set({ stopCard: { ...card, failed: !sent } });
+    return;
+  }
+  const down = (): void => {
+    if (useVoiceStore.getState().stopCard?.id === card.id) set({ stopCard: null });
+  };
+  const tell = async (words: string): Promise<void> => {
+    const problem = await sendVoiceText(words);
+    if (problem !== null) notice(problem);
+  };
+  if (choice === null) {
+    down();
+    await tell(VoiceStopCardCopy.leave);
+    return;
+  }
+  const ids = stopChoiceIds(choice.session);
+  const elsewhere = ids?.elsewhere === true ? machineIdOfGlobalRef(choice.session) : null;
+  const machine = ids === null ? null : ids.elsewhere ? (elsewhere === null ? null : machineTargetFor(elsewhere)) : target;
+  if (ids === null || machine === null) {
+    down();
+    await tell(`${VoiceStopCardCopy.stopIt} “${choice.title}”`);
+    return;
+  }
+  const call = callSeq;
+  set({ stopCard: { ...card, stopping: choice.session, failed: false } });
+  const stopped = await chatMachineLink(machine)
+    .rpc('interruptSessionChat', { projectId: ids.projectId, sessionId: ids.sessionId }, READ_TIMEOUT_MS)
+    .then((answer) => answer.error === null)
+    .catch(() => false);
+  if (call !== callSeq) return;
+  if (stopped) {
+    down();
+    await tell(`${VoiceStopCardCopy.stopped} “${choice.title}”`);
+    return;
+  }
+  if (useVoiceStore.getState().stopCard?.id === card.id) set({ stopCard: { ...card, stopping: null, failed: true } });
 }
 
 /** Back to idle once the ended conversation is dismissed. */

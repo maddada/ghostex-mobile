@@ -68,6 +68,11 @@ export function cancelConnectionAttempt(machineId: string): void {
   unansweredChecks.delete(machineId);
 }
 
+/** Whether an attempt is dialling `machineId` now (its tunnel included), past any check of the old connection. */
+export function isDialling(machineId: string): boolean {
+  return attempts.get(machineId)?.dialed === true;
+}
+
 /** Ends a computer's connection and its Easy Connect tunnel; never throws. */
 async function dropConnection(machineId: string): Promise<void> {
   unansweredChecks.delete(machineId);

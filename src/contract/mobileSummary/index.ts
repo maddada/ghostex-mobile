@@ -34,7 +34,6 @@ export type {
   GhostexWorkspaces,
   QuickActionScope,
 } from './model';
-export type { ChatPlaces, OwnLine, OwnLinePlace } from './chatPlaces';
 export { NO_SUMMARY_CAPABILITIES, hasQuestion, isCoordinatorWorker, visibleSessions } from './session';
 export type {
   GhostexAttentionKind,

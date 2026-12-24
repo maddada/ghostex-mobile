@@ -237,8 +237,10 @@ export type ActionFields = {
 
   // ---- sending ------------------------------------------------------------------------------
   /** `interrupt`: interrupt and send, which stops the agent's running turn first (the core's `interrupts_turn`). */
-  /** `caret`: where pictures still uploading go in `text` (core `composer/attaching.rs`). */
-  send: { text: string; draftVersion: DraftVersion; imagePaths?: string[]; sendNow?: boolean; interrupt?: boolean; caret?: number };
+  /** `caret`: where pictures still uploading go in `text` (core `composer/attaching.rs`). `clearArm`: a typed `/clear` may wait for the next message (`clearArmed`). */
+  send: { text: string; draftVersion: DraftVersion; imagePaths?: string[]; sendNow?: boolean; interrupt?: boolean; caret?: number; clearArm?: boolean };
+  /** Keep this session: takes a waiting `/clear` back (core `composer/clear_arm.rs`). */
+  clearKeep: {};
   queue: { text: string; draftVersion: DraftVersion; caret?: number };
   compact: { text: string; draftVersion: DraftVersion; caret?: number };
   /** Ask-on-Enter compact-before-sending prompt (core `composer/compact_prompt.rs`). */
@@ -353,6 +355,8 @@ export type ActionFields = {
   asyncQuestionOption: { key: string; index: number };
   asyncQuestionSend: {};
   asyncQuestionSkip: {};
+  /** Pictures for the answer are being saved: its Send waits (core `questions/async_controller.rs`). */
+  asyncQuestionImagesPending: { pending: boolean };
   dismissNotice: {};
   noticePrimary: { kind?: string; choiceIndex?: number };
   noticeSecondary: { kind?: string; choiceIndex?: number };

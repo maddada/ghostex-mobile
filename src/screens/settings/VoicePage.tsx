@@ -124,6 +124,7 @@ import { SettingsSearchAnchor } from './search/SettingsSearchAnchor';
 import { computerName, useVoiceComputer } from './voiceComputer';
 import { VoiceKeyBlock } from './VoiceKeyBlock';
 import { isDemoMachine } from '../../demo/identity';
+import { PastRecordingsCopy } from '../../copy/pastRecordings';
 import { DemoCopy } from '../../demo/copy';
 
 export default function VoicePage() {
@@ -377,6 +378,11 @@ function DictateSection({ machine }: { machine: MachineRecord }) {
           card={changeCard('language')}
         />
       ) : null}
+      <LinkRow
+        title={PastRecordingsCopy.title}
+        description={PastRecordingsCopy.description}
+        onPress={() => navigation.navigate('SettingsPage', { page: 'pastRecordings' })}
+      />
     </SettingsSection>
   );
 }

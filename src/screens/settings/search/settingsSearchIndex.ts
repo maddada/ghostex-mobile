@@ -658,6 +658,14 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     description: 'The language Dictate listens for.',
     catalog: 'dictateLanguage',
   },
+  {
+    page: 'voice',
+    section: 'settings:voice:dictate',
+    group: 'Dictate',
+    title: 'Past recordings',
+    description: 'Listen to what you dictated, copy it, or have it transcribed again.',
+    keywords: ['dictation history', 'recording', 'play', 'transcribe again', 'copy', 'old dictations'],
+  },
   // VoiceKeyBlock.tsx: its rows' titles change with the provider and the saved key, so the result lands on the
   // section's top.
   {
@@ -1239,14 +1247,6 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   },
   {
     page: 'coordinators',
-    section: 'settings:coordinators:low-usage',
-    group: 'When usage runs low',
-    title: 'Keep every account under',
-    description: 'A new thread never starts on an account that has used this much of its weekly limit.',
-    catalog: 'coordinatorWeeklyCap',
-  },
-  {
-    page: 'coordinators',
     section: 'settings:coordinators:computers',
     title: 'Where threads run',
     description: 'Computers a coordinator may start threads on.',
@@ -1269,6 +1269,15 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     description: 'Worker threads cut off when Ghostex closed continue by themselves; off, their coordinator asks first.',
     catalog: 'coordinatorContinueWorkersAfterRestart',
     keywords: ['restart', 'resume', 'carry on', 'continue', 'workers', 'threads', 'closed'],
+  },
+  {
+    page: 'coordinators',
+    section: 'settings:coordinators:playbook',
+    group: 'Playbook',
+    title: 'Close finished workers',
+    description: 'Worker chats close two hours after they finish; open questions go to your Inbox first.',
+    catalog: 'closeFinishedWorkers',
+    keywords: ['close', 'finished', 'done', 'workers', 'threads', 'tidy', 'two hours', 'automatically'],
   },
   {
     page: 'coordinators',
@@ -1717,6 +1726,16 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   },
   {
     page: 'privacy',
+    section: 'settings:privacy:broadcast',
+    group: 'Broadcast mode',
+    title: 'Turn on Broadcast mode automatically',
+    description:
+      "Broadcast mode turns on while this phone records or mirrors its screen, or Ghostex shares a computer's screen. It turns off again when that stops.",
+    catalog: 'broadcastAutoOn',
+    keywords: ['broadcast', 'automatic', 'auto', 'record', 'recording', 'mirror', 'remote screen', 'privacy'],
+  },
+  {
+    page: 'privacy',
     section: 'settings:privacy:analytics',
     group: 'Usage analytics',
     title: ANALYTICS_TOGGLE_TITLE,
@@ -1746,6 +1765,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
 const SUB_PAGE_PARENT: Partial<Record<SettingsPageId, SettingsPageId>> = {
   readAloudVoice: 'chat',
   dictateLanguage: 'voice',
+  pastRecordings: 'voice',
   terminalPaletteDark: 'theme',
   terminalPaletteLight: 'theme',
   crashReports: 'connection',

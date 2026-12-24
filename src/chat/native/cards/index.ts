@@ -10,7 +10,7 @@
 
 export { NativeChatCards, type NativeChatCardsProps } from './NativeChatCards';
 export { NativeChatOverlays, type NativeChatOverlaysProps } from './NativeChatOverlays';
-export { PageSheet, type PageSheetProps } from './PageSheet';
+export { PageHostContext, PageSheet, type PageSheetProps } from './PageSheet';
 export { ResourceSheet } from './ResourceSheet';
 export { questionReplacesComposer } from './QuestionCard';
 export { composerNotReady } from './ComposerNotReadyCard';
@@ -24,7 +24,13 @@ export { QuestionExchangeCards } from './QuestionExchangeCards';
 export { subagentOpenAction } from './AgentPanels';
 
 // The previews the transcript opens.
-export { openChatImageViewer, openChatTablePreview, closeChatOverlays, type ChatImage } from './overlayStore';
+export {
+  openChatDiagramPreview,
+  openChatImageViewer,
+  openChatTablePreview,
+  closeChatOverlays,
+  type ChatImage,
+} from './overlayStore';
 export { useChatImage, type ChatImageSource } from './useChatImage';
 export { tableChatText, tableCsv, tableRightAligned, tableTextRows } from './TablePreview';
 export type { TranscriptItemRenderer } from './SubagentViewer';

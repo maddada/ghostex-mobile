@@ -92,6 +92,23 @@ export function combineArtTint(
   return `rgba(${r},${g},${b},${alpha.toFixed(3)})`;
 }
 
+/** An opaque colour of any spelling as `rgba(…)`. */
+export function colorTint(color: string): string {
+  const [r = 0, g = 0, b = 0] = parseColorRgb(color) ?? [];
+  return `rgba(${r},${g},${b},1)`;
+}
+
+/** One `rgba(…)` that looks like the see-through `top` painted over `bottom`. */
+export function layerOverTint(top: string, bottom: string): string {
+  const parts = (color: string) => (color.match(/[\d.]+/gu) ?? []).map(Number);
+  const [tr = 0, tg = 0, tb = 0, ta = 1] = parts(top);
+  const [br = 0, bg = 0, bb = 0, ba = 1] = parts(bottom);
+  const alpha = ta + ba * (1 - ta);
+  if (alpha <= 1e-6) return 'rgba(0,0,0,0)';
+  const mix = (over: number, under: number) => Math.round((over * ta + under * ba * (1 - ta)) / alpha);
+  return `rgba(${mix(tr, br)},${mix(tg, bg)},${mix(tb, bb)},${alpha.toFixed(3)})`;
+}
+
 /** Whether a still artwork backdrop is active for the given appearance (`lightOverride` defaults to app appearance). */
 export function useHasScreenArtBackdrop(lightOverride?: boolean): boolean {
   const appLight = useAppearanceIsLight();

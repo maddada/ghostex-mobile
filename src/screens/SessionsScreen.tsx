@@ -8,6 +8,7 @@
 
 import { Children, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CountBadge } from '../components/common/CountBadge';
+import { setNewChatOpener } from './sessions-screen/newChatOpener';
 import { setNewSessionOpener } from './sessions-screen/newSessionOpener';
 import { SessionsScreenOverlays, tileCountsLine } from './sessions-screen/SessionsScreenOverlays';
 import {
@@ -112,6 +113,12 @@ import {
   homeProjectIdIn,
   MAIN_HUB_EXPLANATION,
   CHIEF_CHANGE_AGENT_BODY,
+  CHIEF_SET_AGENT_TIMEOUT_MS,
+  CHIEF_WORKING_BODY,
+  CHIEF_WORKING_CONFIRM,
+  CHIEF_WORKING_TITLE,
+  chiefChangesAgentInPlace,
+  chiefSetAgentAsks,
   CHIEF_CHANGE_AGENT_TITLE,
   parseChiefAgents,
   parseChiefDefaultAgent,
@@ -138,6 +145,9 @@ import { gbotsOnIn, gbotsSpace, openedByChief, type GbotChatItem } from '../cont
 import GbotsList from '../components/sessions/GbotsList';
 import { GbotsMainCard, GbotsMainPill, useGbotsMain } from '../components/sessions/GbotsMainCard';
 import SessionRow from '../components/sessions/SessionRow';
+import { openComputerFile } from '../docs/openComputerFile';
+import { openProjectFile } from '../files/openProjectFile';
+import { failureMessage } from '../files/request';
 import { DemoCopy } from '../demo/copy';
 import { isDemoMachine } from '../demo/identity';
 import { createSessionInGroupCommand } from '../commands/ghostexCli';
@@ -150,6 +160,7 @@ import {
 import { EMPTY_SIDEBAR_SPACES, NO_SUMMARY_CAPABILITIES, type GhostexSession } from '../contract/mobileSummary';
 import {
   ContextMenuCopy,
+  DocsCopy,
   DuoChromeCopy,
   NewSessionCopy,
   PanesCopy,
@@ -177,9 +188,10 @@ import {
   type MachineRecord,
 } from '../machines/store';
 import {
-  computerIconDrawing,
+  computerLook,
   forgetComputerIcon,
   readComputerIcon,
+  restoreComputerIcons,
   setConnectedComputers,
   useComputerIconsStore,
 } from '../machines/computerIcons';
@@ -187,15 +199,12 @@ import type { RootStackParamList } from '../navigation/types';
 import {
   collectionIdByProjectId,
   filterSummaryForSpace,
-  listSpaceItems,
-  resolveSpaceOfList,
+  resolveSelectedSpaceId,
+  spaceRowItems,
   spaceSessionCounts,
   type SpaceRowItem,
 } from '../spaces/spaceFilter';
 import { firstProjectIcons, followsFirstProject } from '../spaces/firstProjectIcon';
-import { withChatPlaces } from '../contract/chatPlaces';
-import { chatPlaceMenu, placeChat, placeProjectChoices, type ChatPlaceTarget } from './sessions-screen/chat-place';
-import { HOME_SPACE_ID, hasHomeSpace } from '../spaces/homeSpace';
 import { OTHER_SIDEBAR_SPACE_ID } from '../spaces/otherSpace';
 import { ACTIVE_SPACE_ID, activeProjectsOn, filterSummaryForActiveProjects } from '../spaces/activeProjects';
 import { removeActiveProjects } from '../spaces/removeActiveProjects';
@@ -412,7 +421,7 @@ export default function SessionsScreen({ navigation }: Props) {
   );
 
   const setTransientStatus = useCallback(
-    (message: string | null, options: Partial<Pick<Notice, 'title' | 'error' | 'announce' | 'action'>> = {}): void => {
+    (message: string | null, options: Partial<Pick<Notice, 'title' | 'error' | 'announce'>> = {}): void => {
       if (message === null) {
         setNotice(null);
         return;
@@ -532,11 +541,7 @@ export default function SessionsScreen({ navigation }: Props) {
           ),
     [machine, machines, inventoriesByMachineId, selectedWorkspaceId, workspaceIdOf],
   );
-  const placedSummary = useMemo(
-    () => (selectedSummary === null ? null : withChatPlaces(selectedSummary)),
-    [selectedSummary],
-  );
-  const listSummary = everyComputer?.summary ?? placedSummary;
+  const listSummary = everyComputer?.summary ?? selectedSummary;
   const machineSpaces = listSummary?.sidebarSpaces ?? EMPTY_SIDEBAR_SPACES;
   /*
    * The workspace tile leads the Space row only while the computer has more than one workspace
@@ -562,8 +567,8 @@ export default function SessionsScreen({ navigation }: Props) {
    */
   // The Active projects star (spaces/activeProjects.ts) shows while the computer's switch is on.
   const activeProjects = activeProjectsOn(selectedSummary);
-  const selectedSpaceId = resolveSpaceOfList(
-    listSummary,
+  const selectedSpaceId = resolveSelectedSpaceId(
+    machineSpaces,
     machine === null ? undefined : selectedSpaceIdByMachine[machine.id],
     activeProjects,
   );
@@ -582,7 +587,7 @@ export default function SessionsScreen({ navigation }: Props) {
     );
     return firstProjectIcons(every?.summary ?? selectedSummary);
   }, [machine, machines, machineSpaces, listSummary, selectedSummary, inventoriesByMachineId, selectedWorkspaceId, workspaceIdOf]);
-  const spaceItems = useMemo(() => listSpaceItems(listSummary, spaceProjectIcons), [listSummary, spaceProjectIcons]);
+  const spaceItems = useMemo(() => spaceRowItems(machineSpaces, spaceProjectIcons), [machineSpaces, spaceProjectIcons]);
   const hideProjectIcons = followsFirstProject(listSummary, selectedSpaceId);
   /** The Space row's ids in its order, for the list's swipe between Spaces. */
   const spaceSwipeOrder = useMemo(
@@ -605,10 +610,10 @@ export default function SessionsScreen({ navigation }: Props) {
       const drawerSpaceId =
         machineId === machine?.id
           ? selectedSpaceId
-          : resolveSpaceOfList(own, selectedSpaceIdByMachine[machineId]);
+          : resolveSelectedSpaceId(spaces, selectedSpaceIdByMachine[machineId]);
       // The project's own Space: a start from New session, a Unified group or the filter can be in another one.
       const spaceId =
-        own === null || (spaces.order.length === 0 && !hasHomeSpace(own))
+        own === null || spaces.order.length === 0
           ? null
           : agentSpaceOfProject(own, machineId, projectId, drawerSpaceId);
       const worktreeParent =
@@ -818,7 +823,7 @@ export default function SessionsScreen({ navigation }: Props) {
         slow,
         onConnect: explained ? () => setOverlay({ kind: 'connections' }) : undefined,
         counts,
-        iconDrawing: iconFacts !== undefined ? computerIconDrawing(iconFacts) : undefined,
+        icon: iconFacts !== undefined ? computerLook(iconFacts) : undefined,
       };
     });
     return [...tabs, MACHINE_TAB_ADD];
@@ -828,6 +833,7 @@ export default function SessionsScreen({ navigation }: Props) {
    * Each computer's icon (machines/computerIcons.ts): asked once a connected computer's sessions have loaded, asked
    * again after it was away; the connected ones decide whether session rows show it (more than one).
    */
+  useEffect(() => void restoreComputerIcons(), []);
   useEffect(() => {
     const isConnected = (machineId: string): boolean => {
       const inventory = inventoriesByMachineId[machineId];
@@ -878,6 +884,7 @@ export default function SessionsScreen({ navigation }: Props) {
     workChipActions,
     runBulkSessionActions,
     runCreationFlow,
+    openNewChat,
     reconnectMachine,
     runQuickAction,
     closeProject,
@@ -1002,15 +1009,11 @@ export default function SessionsScreen({ navigation }: Props) {
       machine,
     );
     if (everyComputers !== null) return mergedTriageWaits(everyComputers, machines);
-    const scoped = withTagFilter(
-      filterSummaryForSpace(placedSummary ?? selectedSummary, selectedSpaceId),
-      shownTagFilters,
-    );
+    const scoped = withTagFilter(filterSummaryForSpace(selectedSummary, selectedSpaceId), shownTagFilters);
     return triageSessions(scoped).map((session) => ({ machine, session, capabilities: scoped.capabilities }));
   }, [
     machine,
     selectedSummary,
-    placedSummary,
     selectedSpaceId,
     selectedWorkspaceId,
     workspaceIdOf,
@@ -1030,29 +1033,6 @@ export default function SessionsScreen({ navigation }: Props) {
     setNotice({ ...next, id: noticeCounter.current });
   }, []);
 
-  /** The list's computer holds the places, for every computer's chats. */
-  const placeChatInList = (session: GhostexSession, target: ChatPlaceTarget): void => {
-    if (machine === null) return;
-    const list = machine;
-    const failed = (error: unknown): void =>
-      setTransientStatus(error instanceof Error ? error.message : String(error), {
-        title: "Couldn't move the chat",
-        error: true,
-      });
-    void placeChat(list, session, target)
-      .then(({ says, undo }) => {
-        void refreshMachine(list).catch(() => undefined);
-        if (undo === null) return setTransientStatus(says);
-        const takeBack = (): void => {
-          setTransientStatus(null);
-          void undo()
-            .then(() => refreshMachine(list))
-            .catch(failed);
-        };
-        setTransientStatus(says, { action: { label: 'Undo', onPress: takeBack } });
-      })
-      .catch(failed);
-  };
   const menus = useSessionsScreenMenus({
     snoozeSession,
     entries,
@@ -1070,6 +1050,7 @@ export default function SessionsScreen({ navigation }: Props) {
     attachCreated,
     runBulkSessionActions,
     runCreationFlow,
+    openNewChat,
     runQuickAction,
     runSessionCommand,
     sessionsForProject,
@@ -1079,8 +1060,6 @@ export default function SessionsScreen({ navigation }: Props) {
     setTransientStatus,
     workChipActions,
     gbotsSpace: { available: gbotsAvailable, shown: gbotsShown, show: setGbotsView },
-    chatPlaceMenuOf: (session) => (unified.on ? null : chatPlaceMenu(listSummary, everyComputer, session)),
-    placeChatInList,
   });
   const { resolvePrimaryAgent, launchAgent, createProjectTerminal, openNewSessionMenu, forgetAgentMenuWork } = menus;
   // A newly paired computer: on to its newest chat, or an empty chat on it (./sessions-screen/use-pairing-landing.ts).
@@ -1171,7 +1150,7 @@ export default function SessionsScreen({ navigation }: Props) {
       setChiefMenu(null);
       setProgress(`Starting ${CHIEF_NAME}…`);
       try {
-        const result = await runGhostexCli(target, command);
+        const result = await runGhostexCli(target, command, { timeoutMs: CHIEF_SET_AGENT_TIMEOUT_MS });
         setProgress(null);
         const chief = (result.json as { chief?: { sessionId?: unknown } } | null)?.chief;
         if (typeof chief?.sessionId === 'string') await attachCreated(target, chief.sessionId);
@@ -1194,6 +1173,8 @@ export default function SessionsScreen({ navigation }: Props) {
     command: string;
     changeAgent: boolean;
     dontAskAgain: boolean;
+    /** The agent works: the question is whether to stop it. */
+    working?: boolean;
   } | null>(null);
   const runChiefAsking = useCallback(
     (target: MachineRecord, command: string, changeAgent: boolean): void => {
@@ -1205,6 +1186,42 @@ export default function SessionsScreen({ navigation }: Props) {
       setChiefConfirm({ target, command, changeAgent, dontAskAgain: false });
     },
     [inventoriesByMachineId, runChief],
+  );
+  /** Change Agent on a computer that keeps the chat: asks only when the computer says to. */
+  const changeChiefAgent = useCallback(
+    async (target: MachineRecord, agentId: string): Promise<void> => {
+      setChiefMenu(null);
+      setProgress('Changing the agent…');
+      try {
+        const result = await runGhostexCli(target, chiefSetAgentCommand(agentId, undefined, {}), {
+          timeoutMs: CHIEF_SET_AGENT_TIMEOUT_MS,
+        });
+        setProgress(null);
+        const asks = chiefSetAgentAsks(result.json);
+        if (asks !== null) {
+          setChiefConfirm({
+            target,
+            command: chiefSetAgentCommand(
+              agentId,
+              undefined,
+              asks === 'working' ? { stopWorking: true } : { stopWorking: true, newChat: true },
+            ),
+            changeAgent: true,
+            dontAskAgain: false,
+            working: asks === 'working',
+          });
+          return;
+        }
+        const chief = (result.json as { chief?: { sessionId?: unknown } } | null)?.chief;
+        if (typeof chief?.sessionId === 'string') await attachCreated(target, chief.sessionId);
+        void refreshMachine(target);
+      } catch (error) {
+        setProgress(null);
+        if (reportMissingAgentError(target.id, error)) return;
+        setTransientStatus(error instanceof Error ? error.message : String(error));
+      }
+    },
+    [attachCreated, refreshMachine, setTransientStatus],
   );
   const answerChiefConfirm = useCallback(
     (start: boolean): void => {
@@ -1281,13 +1298,17 @@ export default function SessionsScreen({ navigation }: Props) {
         earlierChats = parseChiefEarlierChats(status.json);
         if (row.session !== null) {
           const current = row.session.agent;
+          const inPlace = chiefChangesAgentInPlace(status.json);
           agents = parseChiefAgents(status.json).map(
             (agent): ContextMenuItem => ({
               kind: 'item',
               key: `chief-agent-${agent.agentId}`,
               label: agent.name,
               selected: agent.agentId === current,
-              onPress: () => runChiefAsking(target, chiefSetAgentCommand(agent.agentId), true),
+              onPress: () =>
+                inPlace
+                  ? void changeChiefAgent(target, agent.agentId)
+                  : runChiefAsking(target, chiefSetAgentCommand(agent.agentId), true),
             }),
           );
         }
@@ -1362,7 +1383,7 @@ export default function SessionsScreen({ navigation }: Props) {
         ],
       });
     },
-    [machine?.id, runChiefAsking, sidebarAppearance.foreground],
+    [changeChiefAgent, machine?.id, runChiefAsking, sidebarAppearance.foreground],
   );
 
   openChiefMenuAgain.current = openChiefMenu;
@@ -1736,6 +1757,12 @@ export default function SessionsScreen({ navigation }: Props) {
   });
   // A pane's empty list offers New session through this screen (sessions-screen/newSessionOpener.ts).
   useEffect(() => setNewSessionOpener(() => openNewSessionRef.current()), []);
+  // The share picker's "New chat in…" starts its chat through this screen (sessions-screen/newChatOpener.ts).
+  const openNewChatRef = useRef(menus.openNewChatFor);
+  useEffect(() => {
+    openNewChatRef.current = menus.openNewChatFor;
+  });
+  useEffect(() => setNewChatOpener((place, request) => openNewChatRef.current(place, request)), []);
   // Memoized on the header's inputs, so unrelated list updates do not republish the side bar.
   const railButtons = useMemo<RailButtons>(() => {
     const color = sidebarAppearance.foreground;
@@ -2074,8 +2101,6 @@ export default function SessionsScreen({ navigation }: Props) {
               label:
                 spaceMenu.spaceId === OTHER_SIDEBAR_SPACE_ID
                   ? 'Other shows the projects no Space claims. New Space and Sleep Inactive are on the computer.'
-                  : spaceMenu.spaceId === HOME_SPACE_ID
-                    ? 'Home shows Ghostex AI and the chats without a project.'
                   : spaceMenu.joinedWorkspaceName === undefined
                     ? 'Edit Space, New Space and Sleep Inactive are on the computer.'
                     : 'Edit Space, Hide Here and Sleep Inactive are on the computer.',
@@ -2112,11 +2137,7 @@ export default function SessionsScreen({ navigation }: Props) {
       {machine !== null &&
       !extensionPanels.active &&
       !gbotsShown &&
-      !hasHomeProject(inventoriesByMachineId[machine.id]?.summary) &&
-      // Before Ghostex AI's first use it has no project to be filtered by, and still belongs at Home alone.
-      (!hasHomeSpace(listSummary) ||
-        selectedSpaceId === HOME_SPACE_ID ||
-        listSummary?.chiefShowOnAllSpaces === true) ? (
+      !hasHomeProject(inventoriesByMachineId[machine.id]?.summary) ? (
         <ChiefRow
           rows={chiefRowModels}
           onOpen={(row) => withMachine(row.machineId, (target) => void attach(target, row.session))}
@@ -2150,22 +2171,36 @@ export default function SessionsScreen({ navigation }: Props) {
         <ConfirmDialog
           visible
           title={
-            chiefConfirm.changeAgent ? CHIEF_CHANGE_AGENT_TITLE : `Start a new chat with ${CHIEF_NAME}?`
+            chiefConfirm.working === true
+              ? CHIEF_WORKING_TITLE
+              : chiefConfirm.changeAgent ? CHIEF_CHANGE_AGENT_TITLE : `Start a new chat with ${CHIEF_NAME}?`
           }
           body={
-            chiefConfirm.changeAgent
+            chiefConfirm.working === true
+              ? CHIEF_WORKING_BODY
+              : chiefConfirm.changeAgent
               ? CHIEF_CHANGE_AGENT_BODY
               : `This chat stays under ${CHIEF_NAME} as an earlier chat. Its goal, memory and threads carry over to the new one.`
           }
-          confirmLabel={chiefConfirm.changeAgent ? 'Change Agent' : 'New Chat'}
-          checkbox={{
-            label: "Don't ask again",
-            checked: chiefConfirm.dontAskAgain,
-            onToggle: () =>
-              setChiefConfirm((current) =>
-                current === null ? null : { ...current, dontAskAgain: !current.dontAskAgain },
-              ),
-          }}
+          confirmLabel={
+            chiefConfirm.working === true
+              ? CHIEF_WORKING_CONFIRM
+              : chiefConfirm.changeAgent
+                ? 'Change Agent'
+                : 'New Chat'
+          }
+          checkbox={
+            chiefConfirm.working === true
+              ? undefined
+              : {
+                  label: "Don't ask again",
+                  checked: chiefConfirm.dontAskAgain,
+                  onToggle: () =>
+                    setChiefConfirm((current) =>
+                      current === null ? null : { ...current, dontAskAgain: !current.dontAskAgain },
+                    ),
+                }
+          }
           onConfirm={() => answerChiefConfirm(true)}
           onCancel={() => answerChiefConfirm(false)}
         />
@@ -2260,11 +2295,7 @@ export default function SessionsScreen({ navigation }: Props) {
             }}
           />
         )}
-        <NoticeToast
-          notice={notice}
-          bottom={BOTTOM_BAR_OVER_LIST + 8 + triageHeight}
-          onDismiss={() => setNotice(null)}
-        />
+        <NoticeToast notice={notice} bottom={BOTTOM_BAR_OVER_LIST + 8 + triageHeight} />
       </SpaceSwipe>
       {triageDock}
       {/*
@@ -2394,6 +2425,25 @@ export default function SessionsScreen({ navigation }: Props) {
             setTransientStatus(error instanceof Error ? error.message : String(error));
           });
         }}
+        onOpenFile={(file) => {
+          setSessionSearch(null);
+          if (file.entryPath === null) {
+            // In one of the project's extra folders, which Files does not list: opened as a chat link to it is.
+            openComputerFile(navigation, file.machineId, file.path, {
+              projectId: file.projectId,
+              notify: (message, error, title) =>
+                showNotice({ message, error, ...(title !== undefined ? { title } : {}) }),
+            });
+            return;
+          }
+          // Its size and its page link come from the computer first, so the tap is answered meanwhile.
+          showNotice({ message: DocsCopy.opening, error: false, lasting: true });
+          void openProjectFile(navigation, { ...file, entryPath: file.entryPath, size: null }).then(
+            () => setNotice((current) => (current?.lasting === true ? null : current)),
+            (error: unknown) =>
+              showNotice({ title: DocsCopy.openFailed, message: failureMessage(error), error: true }),
+          );
+        }}
         onClose={() => setSessionSearch(null)}
       />
 
@@ -2405,10 +2455,6 @@ export default function SessionsScreen({ navigation }: Props) {
         navigation={navigation}
         actions={actions}
         menus={menus}
-        showUnder={{
-          choicesOf: (session) => placeProjectChoices(listSummary, everyComputer, session),
-          put: placeChatInList,
-        }}
         unified={unified}
         sortFilter={{ summary: selectedSummary, hideProjects, offeredTagFilters, tagFilters, tagLabel }}
         machines={machines}

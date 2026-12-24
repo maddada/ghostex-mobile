@@ -3,12 +3,12 @@
  * transcript menu, a terminal `file://` link, a link inside the file viewer). What the phone's file
  * viewer shows opens there (`previewKindForPath`); a PDF is downloaded through the computer's gxserver
  * and opens in the phone's own PDF app (Quick Look on the iPhone), a ZIP file the same way once the
- * person agrees to the download (`files/handToPhone.ts`); an Excalidraw drawing opens the computer's
- * drawing page (the one the desktop's Open Externally shows, which saves back) in the Web preview.
+ * person agrees to the download (`files/handToPhone.ts`); an Excalidraw drawing opens in the viewer too, as the
+ * computer's drawing page made ready for the phone (`docs/drawingPage.ts`).
  * Anything else copies its path, which is all the phone can offer for it.
  *
  * CDXC:RemoteMachines 2026-10-16 DECISION:
- * User picked: PDFs on the phone "download through the computer's gxserver and open in the phone's own PDF viewer (Android intent; iOS share/QuickLook if the phone app supports iOS)", and Excalidraw drawings "open the computer's drawing page in the phone's web preview through the gxserver connection", instead of copying the path. On iOS the PDF opens in the Web preview because WebKit renders PDFs natively, which needs no new native module (a share sheet or QuickLook would).
+ * User picked: PDFs on the phone "download through the computer's gxserver and open in the phone's own PDF viewer (Android intent; iOS share/QuickLook if the phone app supports iOS)", and Excalidraw drawings "open the computer's drawing page in the phone's web preview through the gxserver connection", instead of copying the path (since 2026-12-24 in the file viewer, for looking first: src/docs/drawingPage.ts). On iOS the PDF opens in the Web preview because WebKit renders PDFs natively, which needs no new native module (a share sheet or QuickLook would).
  * SEE-ALSO: src/docs/mediaStream.ts (the file link), server/src/file_links/ (what it serves).
  * CDXC:RemoteMachines 2026-12-03 SEE-ALSO:
  * PDFs open in the phone's own app on the iPhone too now (Quick Look), and ZIP files ask, download and open in the
@@ -31,24 +31,15 @@ import type { RootStackParamList } from '../navigation/types';
 import { gxserverComputerPort, gxserverPhoneOrigin, type ComputerAddress } from '../webPreview/machineLinks';
 import {
   computerBrowserLinkPath,
-  computerFileLinkPath,
   computerPagePath,
   computerFileUrl,
   viewerProject,
 } from './mediaStream';
-import { baseName, extensionOf, normalizeRemotePath, previewKindForPath } from './paths';
-
-/** What opens a file the phone's viewer does not show: one of the phone's apps, or the drawing page. */
-type Opener = PhoneAppKind | 'drawing';
-
-function openerForPath(path: string): Opener | null {
-  if (extensionOf(path) === 'excalidraw') return 'drawing';
-  return phoneAppKindFor(path);
-}
+import { baseName, isDrawing, normalizeRemotePath, previewKindForPath } from './paths';
 
 /** Whether the phone opens `path` at all, rather than only copying it. */
 export function phoneOpensFile(path: string): boolean {
-  return previewKindForPath(path) !== null || openerForPath(path) !== null;
+  return previewKindForPath(path) !== null || isDrawing(path) || phoneAppKindFor(path) !== null;
 }
 
 type FileNavigation = Pick<NativeStackNavigationProp<RootStackParamList>, 'push' | 'navigate'>;
@@ -121,42 +112,21 @@ export function openComputerFile(
     });
     return;
   }
-  if (previewKindForPath(target) !== null) {
+  if (previewKindForPath(target) !== null || isDrawing(target)) {
     openInViewer();
     return;
   }
-  const opener = openerForPath(target);
-  if (opener === null || machine === undefined) {
+  const kind = phoneAppKindFor(target);
+  if (kind === null || machine === undefined) {
     void Clipboard.setStringAsync(target);
     options.notify(DocsCopy.pathCopiedNote(target), false, DocsCopy.cantPreview);
     return;
   }
-  if (opener !== 'drawing') {
-    const kind = opener;
-    const hand = (): void => {
-      void handComputerFileToPhone(machine, target, project, kind, options.notify);
-    };
-    if (kind === 'zip') askZipDownload(baseName(target), null, hand);
-    else hand();
-    return;
-  }
-  const opened = (async () => {
-    const [linkPath, remotePort] = await Promise.all([
-      computerFileLinkPath(machine, target, project),
-      gxserverComputerPort(machine),
-    ]);
-    // gxserver binds `127.0.0.1`, so the preview shares the chat's forward to it.
-    navigation.navigate('WebPreview', {
-      machineId,
-      scheme: 'http',
-      remotePort,
-      host: '127.0.0.1',
-      path: linkPath,
-    });
-  })();
-  opened.catch((error: unknown) => {
-    options.notify(error instanceof Error ? error.message : String(error), true, DocsCopy.openFailed);
-  });
+  const hand = (): void => {
+    void handComputerFileToPhone(machine, target, project, kind, options.notify);
+  };
+  if (kind === 'zip') askZipDownload(baseName(target), null, hand);
+  else hand();
 }
 
 /**
@@ -178,7 +148,7 @@ export function openComputerFileInBrowser(
   // Android's Web preview can't draw a PDF: it downloads through the same browser link (which
   // resolves a project or `~/` path and keeps the chat rule) and opens in the phone's PDF app, as a
   // tap on it does.
-  if (Platform.OS === 'android' && openerForPath(normalizeRemotePath(path)) === 'pdf') {
+  if (Platform.OS === 'android' && phoneAppKindFor(normalizeRemotePath(path)) === 'pdf') {
     void (async () => {
       options.notify(DocsCopy.openingPdf, false);
       const [linkPath, origin] = await Promise.all([

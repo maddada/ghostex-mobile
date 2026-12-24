@@ -93,6 +93,7 @@ import { focusBannerDetail } from '../voice/focus';
 import { GbotCallBanner, useGbotCallOpen } from '../voice/GbotCallBanner';
 import { HeadsetGlyph, MicrophoneGlyph } from '../voice/VoiceButton';
 import { VoiceHoldButton } from '../voice/VoiceHoldButton';
+import { VoiceStopCard } from '../voice/VoiceStopCard';
 import { VoiceStopPill } from '../voice/VoiceStopPill';
 import { VoiceTextBox } from '../voice/VoiceTextBox';
 import { VoiceMemoryCard } from '../voice/VoiceMemoryCard';
@@ -890,6 +891,8 @@ export default function VoiceScreen({ navigation }: Props) {
               </Svg>
             </Pressable>
           ) : null}
+
+          <VoiceStopCard />
 
           {/* After the call too: a caption copied then still says "Copied". */}
           {active || voice.phase === 'ended' ? <VoiceStopPill slidOff={holdSlidOff} /> : null}

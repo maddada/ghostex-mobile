@@ -51,7 +51,6 @@ const KINDS = [
   { key: 'hard', kind: 'focused', title: 'Hard, focused work' },
   { key: 'simple', kind: 'simple', title: 'Simple work' },
 ] as const;
-const WEEKLY_CAPS = [70, 80, 85, 90, 95];
 const REPLY_LINE_CHOICES = [8, 12, 16, 24, 40, 60];
 const REPLY_CHAR_CHOICES = [600, 1000, 1500, 2000, 3000, 5000, 8000];
 
@@ -66,7 +65,6 @@ type View_ = {
   setup: {
     work: Partial<Record<'large' | 'hard' | 'simple', WorkPickLabels>>;
     lowUsage?: { choice?: string; otherAgent?: string };
-    weeklyCap?: number | null;
   };
   agents: Agent[];
   computers: { name: string; local?: boolean; allowed?: boolean }[];
@@ -74,6 +72,8 @@ type View_ = {
   useCoordinatorV2?: boolean;
   /** "Continue worker threads after Ghostex closes"; a computer from before 2026-12-16 answers none. */
   continueWorkersAfterRestart?: boolean;
+  /** "Close finished workers"; a computer from before 2026-12-24 answers none. */
+  closeFinishedWorkers?: boolean;
 };
 type Answer<T> = { result: T | null; error: string | null; outdated: boolean };
 
@@ -343,8 +343,6 @@ function CoordinatorsBody({
   const agents = view.agents ?? [];
   const low = view.setup.lowUsage ?? {};
   const choice = low.choice === 'switch' || low.choice === 'stay' ? low.choice : 'ask';
-  const cap = typeof view.setup.weeklyCap === 'number' ? Math.round(view.setup.weeklyCap) : null;
-  const caps = cap !== null && !WEEKLY_CAPS.includes(cap) ? [...WEEKLY_CAPS, cap].sort((a, b) => a - b) : WEEKLY_CAPS;
 
   const [playbook, setPlaybook] = useState<PlaybookView | null>(null);
   const [viewing, setViewing] = useState(false);
@@ -372,6 +370,13 @@ function CoordinatorsBody({
   useEffect(() => {
     if (typeof view.continueWorkersAfterRestart === 'boolean') setContinueWorkers(view.continueWorkersAfterRestart);
   }, [view.continueWorkersAfterRestart]);
+  /** "Close finished workers", the same way. */
+  const [closeFinished, setCloseFinished] = useState<boolean | null>(
+    typeof view.closeFinishedWorkers === 'boolean' ? view.closeFinishedWorkers : null,
+  );
+  useEffect(() => {
+    if (typeof view.closeFinishedWorkers === 'boolean') setCloseFinished(view.closeFinishedWorkers);
+  }, [view.closeFinishedWorkers]);
   useEffect(() => {
     let cancelled = false;
     void call<typeof playbook>(machine, 'readCoordinatorPlaybook', {}).then((answer) => {
@@ -504,16 +509,6 @@ function CoordinatorsBody({
             onChange={(next) => set({ otherAgent: next })}
           />
         ) : null}
-        <PickerRow
-          label="Keep every account under"
-          subtitle="A new thread never starts on an account that has used this much of its weekly limit."
-          options={[
-            { value: 'none', label: 'No cap' },
-            ...caps.map((entry) => ({ value: String(entry), label: `${entry}% of weekly` })),
-          ]}
-          value={cap === null ? 'none' : String(cap)}
-          onChange={(next) => set({ weeklyCap: next === 'none' ? null : Number(next) })}
-        />
       </SettingsSection>
       <SettingsSection name="settings:coordinators:computers">
         <SectionHeader title="Where threads run" />
@@ -559,6 +554,22 @@ function CoordinatorsBody({
               void saveCoordinatorSwitch(machine, 'coordinatorContinueWorkersAfterRestart', next).then((failed) => {
                 if (failed !== null) {
                   setContinueWorkers(!next);
+                  onError(failed);
+                } else reread();
+              });
+            }}
+          />
+        ) : null}
+        {closeFinished !== null ? (
+          <ToggleRow
+            label="Close finished workers"
+            detail="A worker's chat closes by itself two hours after it finishes. Anything it still needs from you goes to your Inbox first. Pinned chats and chats with unmerged work stay open, and a closed chat opens again with its history."
+            value={closeFinished}
+            onValueChange={(next) => {
+              setCloseFinished(next);
+              void saveCoordinatorSwitch(machine, 'closeFinishedWorkers', next).then((failed) => {
+                if (failed !== null) {
+                  setCloseFinished(!next);
                   onError(failed);
                 } else reread();
               });
@@ -621,7 +632,7 @@ function CoordinatorsBody({
                           ? (playbook?.sections ?? []).map((section) => (
                               <LinkRow
                                 key={section.id}
-                                title={`## ${section.heading}`}
+                                title={section.heading}
                                 description={sectionStatusLine(section)}
                                 onPress={() => {
                                   setEditError(null);
@@ -785,7 +796,7 @@ function CoordinatorsBody({
                   ? (playbook?.sections ?? []).map((section) => (
                       <LinkRow
                         key={section.id}
-                        title={`## ${section.heading}`}
+                        title={section.heading}
                         description={sectionStatusLine(section)}
                         onPress={() => {
                           setEditError(null);

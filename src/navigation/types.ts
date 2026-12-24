@@ -74,6 +74,8 @@ export type RootStackParamList = {
    */
   MachineSection: MachineSectionParams;
   Terminal: { sessionKey: string; machineId: string; title?: string };
+  /** A new chat its computer is still making (chat/native/startingChats.ts). */
+  StartingChat: { startingId: string; title: string };
   /** Find Prompts: search every prompt this machine sent to an agent (`gx f`). */
   FindPrompts: { machineId: string };
   /** One Find result in full, addressed by its stable prompt key. */
@@ -150,12 +152,16 @@ export type RootStackParamList = {
     fragment?: string;
     /** The session's project, whose file link streams a video or audio file (`docs/mediaStream.ts`). */
     projectId?: string;
+    /** Opened from Files: that project's folder, for a computer whose list of projects is not here yet. */
+    projectPath?: string;
     /** Opened from Files: the file's path in the project, which Share… fetches. */
     entryPath?: string;
     /** Opened from Files: the listed size; null when unknown. Enables the browser's preview policy. */
     size?: number | null;
     /** Opened from Files from an agent session: the session Reference in Session fills. */
     session?: ContextSession;
+    /** Opened from a line Files' text search found (1-based): the file as source, at that line. */
+    line?: number;
   };
   /**
    * Send Bug / Feedback; `machineId` is the computer the "Collect details with AI to help the developer" switch uses,

@@ -4,15 +4,13 @@
  * and the Cloud Box start prompt. Moved from src/screens/SessionsScreen.tsx, which keeps the state and the handlers.
  */
 
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { Platform } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import { openTailscaleOrDownload } from '../../app/tailscale';
 import SessionLinksSheet from '../../chat/native/SessionLinksSheet';
 import { openSessionTab } from '../../chat/native/sessionShell';
-import { showAlert } from '../../components/common/dialog/alert';
-import { sessionAgentName } from '../../contract/mobileSummary/agentIcons';
 import { ProjectPickerSheet } from '../../chat/native/composer/ProjectPickerSheet';
 import { cloudBoxRowMenu } from '../../cloudBoxes/rowMenu';
 import { runPhoneBoxStart, type PhoneBoxStart } from '../../cloudBoxes/phoneStartFlow';
@@ -49,11 +47,12 @@ import { folderAskAiPrompt, folderFixedWords, type FolderProblemView } from '../
 import { resolveGitHostProvider } from '../../contract/gitProvider';
 import RecentProjectsSheet from './RecentProjectsSheet';
 import { machineSessionCounts, tileStatusLines, type TileStatusCounts } from '../../contract/grouping';
-import type { GhostexMobileSummary, GhostexSession } from '../../contract/mobileSummary';
+import type { GhostexMobileSummary } from '../../contract/mobileSummary';
 import type { ProjectSessionOrder } from '../../contract/mobileSummary/session';
-import { ProgressCopy, RenameCopy, SessionNoteCopy, StateCardCopy } from '../../copy';
+import { ProgressCopy, ProjectRenameCopy, RenameCopy, SessionNoteCopy, StateCardCopy } from '../../copy';
 import type { MachineInventory } from '../../inventory/store';
 import LinksSheet from '../../links/LinksSheet';
+import { refreshProjectAutopilot } from '../../machines/projectAutopilot';
 import { machineDisplayLabel, machineName, type MachineRecord } from '../../machines/store';
 import type { RootStackParamList } from '../../navigation/types';
 import { closeAfterDoneOnIn } from '../../sessions/delayedActionsSwitch';
@@ -65,15 +64,14 @@ import { currentSidebarOrganization, takesProjectSessionOrder } from '../../sett
 import type { Appearance } from '../../theme/useAppearance';
 import CoordinatorDetailsSheet from './CoordinatorDetailsSheet';
 import CoordinatorPlaybookSheet from './CoordinatorPlaybookSheet';
-import type { ChatPlaceTarget, placeProjectChoices } from './chat-place';
-import { ChatIsWorking, moveChatToProject, moveToProjectChoicesNow } from './move-to-project';
+import { moveChatToProject, moveToProjectChoicesNow } from './move-to-project';
 import { newSessionSheetChoicesNow } from './new-session-place';
 import NewCoordinatorSheet from './NewCoordinatorSheet';
 import {
   NONE,
+  refusedProjectNames,
   sessionTitle,
   type Overlay,
-  type SessionContext,
 } from './session-actions';
 import type { useSessionsScreenActions } from './use-sessions-screen-actions';
 import type { useSessionsScreenMenus } from './use-sessions-screen-menus';
@@ -256,11 +254,6 @@ export type SessionsScreenOverlaysProps = {
   navigation: NativeStackScreenProps<RootStackParamList, 'Sessions'>['navigation'];
   actions: ReturnType<typeof useSessionsScreenActions>;
   menus: ReturnType<typeof useSessionsScreenMenus>;
-  /** Show under project: what its sheet lists, and what a pick does (./chat-place.ts). */
-  showUnder: {
-    choicesOf: (session: GhostexSession) => ReturnType<typeof placeProjectChoices>;
-    put: (session: GhostexSession, target: ChatPlaceTarget) => void;
-  };
   unified: { on: boolean; overlays: ReactNode };
   sortFilter: SortFilterInputs;
   machines: MachineRecord[];
@@ -292,7 +285,6 @@ export function SessionsScreenOverlays({
   navigation,
   actions,
   menus,
-  showUnder,
   unified,
   sortFilter,
   machines,
@@ -317,6 +309,7 @@ export function SessionsScreenOverlays({
     runSessionCommand,
     runCreationFlow,
     submitRename,
+    submitProjectRename,
     submitSessionNote,
     restoreRecentProject,
   } = actions;
@@ -351,29 +344,14 @@ export function SessionsScreenOverlays({
     resolvePrimaryAgent,
   } = menus;
   const { tagFilters, tagLabel } = sortFilter;
-  const moveToProject = (ctx: SessionContext, targetProjectId: string, stopWorking: boolean): void => {
-    const { projectId, sessionId } = ctx.item.session;
-    void moveChatToProject(ctx.machine, { projectId, sessionId }, targetProjectId, stopWorking)
-      .then((moved) => openSessionTab(ctx.machine, moved.sessionId, moved.projectId))
-      .catch((error: unknown) => {
-        if (error instanceof ChatIsWorking) {
-          // `showAlert` waits for the project sheet to have gone, which iOS shows no other sheet over.
-          showAlert(
-            `${sessionAgentName(ctx.item.session).trim() || 'The agent'} is still working`,
-            'Moving stops it. Anything it was in the middle of stays unfinished.',
-            [
-              { text: 'Cancel', style: 'cancel' },
-              { text: 'Stop and move', onPress: () => moveToProject(ctx, targetProjectId, true) },
-            ],
-          );
-          return;
-        }
-        setTransientStatus(error instanceof Error ? error.message : String(error), {
-          title: "Couldn't move the chat",
-          error: true,
-        });
-      });
-  };
+  // A project menu's Autopilot row needs its computer's answer, asked for each time one opens.
+  const autopilotMachine = overlay.kind === 'projectMenu' ? overlay.ctx.machine : null;
+  const autopilotMachineId = autopilotMachine?.id;
+  useEffect(() => {
+    if (autopilotMachine !== null) void refreshProjectAutopilot(autopilotMachine).catch(() => undefined);
+    // The record's identity changes with every list refresh; its id names the computer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autopilotMachineId]);
   // The New session sheet's rows, read while it is open: New Chat first, then the projects.
   const newSessionSheet =
     overlay.kind === 'newSessionProject'
@@ -439,30 +417,26 @@ export function SessionsScreenOverlays({
       <ProjectPickerSheet
         visible={overlay.kind === 'moveToProject'}
         title="Move to project"
-        choices={overlay.kind === 'moveToProject' ? moveToProjectChoicesNow(overlay.ctx.machine.id, overlay.ctx.item.session.projectId) : []}
+        choices={overlay.kind === 'moveToProject' ? moveToProjectChoicesNow(overlay.ctx.machine.id) : []}
         onClose={() => setOverlay(NONE)}
         onPick={(choice) => {
           if (overlay.kind !== 'moveToProject') return;
           const { machine, item } = overlay.ctx;
           const target = choice.machines[0];
           setOverlay(NONE);
-          if (target !== undefined) moveToProject({ machine, item }, target.projectId, false);
-        }}
-      />
-
-      {/* Show under project: the list's projects; a pick changes only where the chat stands. */}
-      <ProjectPickerSheet
-        visible={overlay.kind === 'showUnderProject'}
-        title="Show under project"
-        note="Changes only its place"
-        choices={overlay.kind === 'showUnderProject' ? showUnder.choicesOf(overlay.ctx.item.session).map(({ choice }) => choice) : []}
-        onClose={() => setOverlay(NONE)}
-        onPick={(picked) => {
-          if (overlay.kind !== 'showUnderProject') return;
-          const { session } = overlay.ctx.item;
-          const target = showUnder.choicesOf(session).find(({ choice }) => choice.repoKey === picked.repoKey)?.target;
-          setOverlay(NONE);
-          if (target !== undefined) showUnder.put(session, target);
+          if (target === undefined) return;
+          void moveChatToProject(
+            machine,
+            { projectId: item.session.projectId, sessionId: item.session.sessionId },
+            target.projectId,
+          )
+            .then((moved) => openSessionTab(machine, moved.sessionId, moved.projectId))
+            .catch((error: unknown) =>
+              setTransientStatus(error instanceof Error ? error.message : String(error), {
+                title: "Couldn't move the chat",
+                error: true,
+              }),
+            );
         }}
       />
 
@@ -734,6 +708,23 @@ export function SessionsScreenOverlays({
         />
       ) : null}
 
+      {overlay.kind === 'projectRename' ? (
+        <PromptDialog
+          visible
+          title={ProjectRenameCopy.title}
+          body={ProjectRenameCopy.body}
+          placeholder={ProjectRenameCopy.inputHint}
+          initialValue={
+            refusedProjectNames.get(`${overlay.ctx.machine.id}:${overlay.ctx.header.projectId}`) ??
+            overlay.ctx.header.title
+          }
+          error={overlay.error}
+          confirmLabel="Rename"
+          onSubmit={(value) => void submitProjectRename(overlay.ctx, value)}
+          onCancel={() => setOverlay(NONE)}
+        />
+      ) : null}
+
       {overlay.kind === 'collectionRename' ? (
         <PromptDialog
           visible
@@ -957,7 +948,9 @@ export function SessionsScreenOverlays({
               confirm: true,
               onPress: () => {
                 setOverlay(NONE);
-                void runSessionCommand(machine, removeProjectCommand(header.projectId));
+                void runSessionCommand(machine, removeProjectCommand(header.projectId), {
+                  optimisticChange: { kind: 'projectHide', projectId: header.projectId },
+                });
               },
             });
             return (

@@ -1,6 +1,5 @@
 import type { GhostexPathProblem } from '../folderProblem';
 import type { GitHostProvider } from '../gitProvider';
-import type { OwnLine } from './chatPlaces';
 
 /**
  * The normalized model's project, launcher, workspace and session-link types.
@@ -70,8 +69,6 @@ export type GhostexProject = {
    * parent (see src/spaces/otherSpace.ts).
    */
   worktreeParentProjectId: string;
-  /** Set by `withChatPlaces` (never on the wire): no project but a chat that stands on its own line in the list. */
-  ownLine?: OwnLine;
   /**
    * Issues Workflow (formerly Work mode) is on for this project: a Linear key applies to it or `gh`
    * is signed in on the computer (`workMode: true` on the wire, absent when off). Its sessions get

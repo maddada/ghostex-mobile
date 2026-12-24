@@ -24,7 +24,6 @@ import {
   type SessionItem,
   type TileStatusCounts,
 } from '../../contract/grouping';
-import { listedProjectId, withChatPlaces } from '../../contract/chatPlaces';
 import { CHIEF_LABEL } from '../../contract/chief';
 import { computerShortName } from '../../machines/computerShortNames';
 import { coordinatorRowKey } from '../../contract/coordinatorTree';
@@ -36,7 +35,6 @@ import { StateCardCopy } from '../../copy';
 import type { MachineInventory } from '../../inventory/store';
 import { machineDisplayLabel, machineName, type MachineRecord } from '../../machines/store';
 import { ACTIVE_SPACE_ID } from '../../spaces/activeProjects';
-import { HOME_SPACE_ID } from '../../spaces/homeSpace';
 import { filterSummaryForSpace } from '../../spaces/spaceFilter';
 import { filterSummaryForWorkspace } from '../../workspaces/workspaceFilter';
 
@@ -103,7 +101,7 @@ export function withTagFilter(
 ): GhostexMobileSummary {
   if (filters === undefined || filters.length === 0) return summary;
   const sessions = summary.sessions.filter((session) => matchesTagFilters(effectiveSessionTag(session), filters));
-  const withSessions = new Set(sessions.map(listedProjectId));
+  const withSessions = new Set(sessions.map((session) => session.projectId));
   const parentOf = new Map(summary.projects.map((project) => [project.projectId, project.worktreeParentProjectId]));
   for (const projectId of [...withSessions]) {
     const parent = parentOf.get(projectId);
@@ -255,11 +253,9 @@ function machineBlocks(
       expandedDraftSessionKeys: new Set(collapse.expandedDraftSessionKeysByMachine?.[machine.id] ?? []),
       summary: withTagFilter(
         filterSummaryForSpace(
-          withChatPlaces(
-            selectedWorkspaceId === null
-              ? inventory.summary
-              : filterSummaryForWorkspace(inventory.summary, selectedWorkspaceId),
-          ),
+          selectedWorkspaceId === null
+            ? inventory.summary
+            : filterSummaryForWorkspace(inventory.summary, selectedWorkspaceId),
           selectedSpaceId,
         ),
         tagFilters,
@@ -276,8 +272,12 @@ function machineBlocks(
   );
   if (items.length === 0) {
     if ((tagFilters?.length ?? 0) > 0) return [tagFilterEmptyBlock(machine.id, tagFilterLabel)];
-    const copy = selectedSpaceId === HOME_SPACE_ID ? StateCardCopy.homeEmpty : StateCardCopy.empty;
-    return [rowBlock(machine.id, stateCardItem('empty', copy.title, copy.body, copy.actionHint))];
+    return [
+      rowBlock(
+        machine.id,
+        stateCardItem('empty', StateCardCopy.empty.title, StateCardCopy.empty.body, StateCardCopy.empty.actionHint),
+      ),
+    ];
   }
   // One computer: its Ghostex AI and Autopilot rows still read the computer's name (`nameHomeMachineRows`).
   // GBots have their own list since 2026-12-10 (contract/gbots.ts), so Main Hub carries none.
@@ -438,9 +438,8 @@ export function everyComputerList(
       ),
     })),
   ]);
-  const placed = { ...merged, summary: withChatPlaces(merged.summary, merged) };
   // The left-out selected computer gives the list nothing, so it is not one of the computers project headers name.
-  return ownOffline ? { ...placed, computerCount: others.length } : placed;
+  return ownOffline ? { ...merged, computerCount: others.length } : merged;
 }
 
 /**
@@ -629,12 +628,7 @@ function mergedBlocks(input: DrawerListInput, selected: MachineRecord, merged: M
   );
   if (items.length === 0) {
     if ((input.tagFilters?.length ?? 0) > 0) return [tagFilterEmptyBlock(selected.id, input.tagFilterLabel)];
-    const copy =
-      input.selectedSpaceId === ACTIVE_SPACE_ID
-        ? StateCardCopy.activeProjectsEmpty
-        : input.selectedSpaceId === HOME_SPACE_ID
-          ? StateCardCopy.homeEmpty
-          : StateCardCopy.empty;
+    const copy = input.selectedSpaceId === ACTIVE_SPACE_ID ? StateCardCopy.activeProjectsEmpty : StateCardCopy.empty;
     return [rowBlock(selected.id, stateCardItem('empty', copy.title, copy.body, 'actionHint' in copy ? copy.actionHint : ''))];
   }
   const restored = withOrigins(

@@ -1081,6 +1081,9 @@ export type ChatDocument = {
   /** The line above the chat box while the chat shows its saved copy and Ghostex has not answered
    * yet; null otherwise. Absent from an older core. Desktop: `saved_copy_line.rs`. */
   savedCopy?: SavedCopyNotice | null;
+  /** The line on the chat box while a typed `/clear` waits for the next message, with the button that takes it back
+   * (core `composer/clear_arm.rs`). Desktop: `clear_armed.rs`. */
+  clearArmed?: { text: string; keepLabel: string } | null;
   skillsLoading: boolean;
   filesLoading: boolean;
   /** A preview's own display settings; absent on a real session. */
