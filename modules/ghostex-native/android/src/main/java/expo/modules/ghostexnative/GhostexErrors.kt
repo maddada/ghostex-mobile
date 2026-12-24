@@ -7,7 +7,9 @@ import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.concurrent.TimeoutException
+import net.schmizz.sshj.common.DisconnectReason
 import net.schmizz.sshj.connection.channel.OpenFailException
+import net.schmizz.sshj.transport.TransportException
 import net.schmizz.sshj.userauth.UserAuthException
 
 /** Error codes shared with the TS contract (GhostexNative.types.ts / ARCHITECTURE.md). */
@@ -60,6 +62,11 @@ private fun causeChain(error: Throwable): Sequence<Throwable> = sequence {
   }
 }
 
+/** The connection ended or went silent, rather than the server ending it with a reason of its own. */
+private fun isDrop(error: Throwable): Boolean =
+  error is TimeoutException ||
+    (error is TransportException && error.disconnectReason == DisconnectReason.UNKNOWN)
+
 /**
  * Map an SSH failure onto a Ghostex contract error code. [fallbackCode] is used when the
  * exception does not clearly identify auth/reachability/timeout problems (e.g. channel or
@@ -78,7 +85,10 @@ internal fun mapSshError(error: Throwable, fallbackCode: String): GhostexExcepti
     it is SocketException && it.message?.contains("reset", ignoreCase = true) == true
   }
   val code = when {
-    chain.any { it is UserAuthException } -> GhostexErrorCode.AUTH_FAILED
+    // sshj also throws UserAuthException when the connection drops or stalls between two sign-in
+    // answers, with the reason below it. That is no refusal, and must be tried again (iOS: isDeadLogin).
+    chain.any { it is UserAuthException } && chain.none(::isDrop) ->
+      GhostexErrorCode.AUTH_FAILED
     chain.any { it is UnknownHostException || it is NoRouteToHostException } -> GhostexErrorCode.UNREACHABLE
     refused || reset -> GhostexErrorCode.REFUSED
     chain.any { it is SocketTimeoutException || it is TimeoutException } -> GhostexErrorCode.TIMEOUT
