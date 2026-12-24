@@ -34,6 +34,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import { ContextMenuCopy } from '../../copy';
+import { useHoldAutoReload } from '../../updates/reloadRestore';
 
 import { useFoldCardPlacement } from '../common/foldAvoidance';
 import { anchoredMenuOrigin, menuRoomBeside, rowMenuOrigin, type MenuRoom } from '../common/verticalBar/layout';
@@ -284,6 +285,7 @@ export default function ContextMenu({
   const placement = useHeaderPlacement();
   const divisions = useFoldDivisions();
   const [openInfo, setOpenInfo] = useState<string | null>(null);
+  useHoldAutoReload(visible, 'context-menu');
   // The row waiting for its second tap; any other tap in the menu, or the menu closing, ends it.
   const confirm = useConfirmInPlace(visible);
   /** A tap on a row or button: a confirm one arms or acts, any other one disarms the armed row and acts. */

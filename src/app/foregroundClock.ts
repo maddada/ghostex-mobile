@@ -7,6 +7,8 @@
 
 import { AppState, type AppStateStatus } from 'react-native';
 
+import { noteCovered, noteUncovered } from './uncoveredClock';
+
 let backgroundSince: number | null = AppState.currentState === 'background' ? Date.now() : null;
 
 /** Told each time the app goes to the background (false) or comes back to the front (true). */
@@ -14,7 +16,9 @@ const frontListeners = new Set<(inFront: boolean) => void>();
 
 /** Records an AppState change; returns how long the app was away when it just came back to the front. */
 export function noteAppState(next: AppStateStatus, now = Date.now()): number | null {
+  if (next === 'active') noteUncovered();
   if (next === 'background') {
+    noteCovered();
     if (backgroundSince === null) {
       backgroundSince = now;
       for (const listener of [...frontListeners]) listener(false);

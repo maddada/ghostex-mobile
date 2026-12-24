@@ -65,7 +65,8 @@
   "patchedDependencies": {
     "react-native-screens@4.30.0": "patches/react-native-screens@4.30.0.patch",
     "react-native-webview@14.0.1": "patches/react-native-webview@14.0.1.patch",
-    "expo-camera@58.0.10": "patches/expo-camera@58.0.10.patch"
+    "expo-camera@58.0.10": "patches/expo-camera@58.0.10.patch",
+    "react-native@0.88.0": "patches/react-native@0.88.0.patch"
   },
   "expo": {
     "autolinking": {

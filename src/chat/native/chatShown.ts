@@ -12,3 +12,11 @@ export const ChatShownContext = createContext(true);
 export function useChatShown(): boolean {
   return useContext(ChatShownContext);
 }
+
+/**
+ * Whether the reader sees this chat: its screen is focused, it is not parked (`WarmChats.tsx`) and it is visible. Only
+ * then does it show a question's Reply sheet (`QuestionReply.tsx`) and take an answer (`AnswerGuard.tsx`). Its own
+ * context, so a chat that parks or comes back redraws only what reads it, not every row that reads `NativeChatUi`. An
+ * open sheet gives its content its own value (`Sheet.tsx`): it stays in front whatever the chat behind it does.
+ */
+export const ChatInViewContext = createContext(false);

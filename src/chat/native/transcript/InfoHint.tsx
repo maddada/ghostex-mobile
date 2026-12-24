@@ -7,6 +7,7 @@ import { useRef, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewInstance, type ViewStyle } from 'react-native';
 
 import { useLaptopFold } from '../../../components/common/verticalBar/laptopFold';
+import { useHoldAutoReload } from '../../../updates/reloadRestore';
 import { Glyph } from './icons';
 import { useTranscriptTheme } from './theme';
 import { chatTextSheet } from './chatText';
@@ -37,6 +38,7 @@ export function InfoHint({
   const icon = useRef<ViewInstance>(null);
   const [anchor, setAnchor] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
   const [bubbleHeight, setBubbleHeight] = useState<number | null>(null);
+  useHoldAutoReload(anchor !== null, 'info-hint');
   const screen = useWindowDimensions();
   const fold = useLaptopFold();
   const close = () => {

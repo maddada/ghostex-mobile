@@ -10,7 +10,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, type ReactNode } from 'react';
 
 import type { RustChat } from '../../rust/useRustChat';
-import { ChatShownContext } from '../chatShown';
+import { ChatInViewContext, ChatShownContext } from '../chatShown';
 import type { ChatDocument, ChatLook, Json } from '../../rust/document';
 import { arr, obj, str, type JsonRecord } from './json';
 import { OPEN_STATUSES } from '../cards/questionAge';
@@ -79,12 +79,6 @@ export type NativeChatUi = {
 };
 
 const UiContext = createContext<NativeChatUi | null>(null);
-/**
- * Whether the reader sees this chat: its screen is focused, it is not parked (`WarmChats.tsx`) and it is visible. Only
- * then does it show a question's Reply sheet (`QuestionReply.tsx`). Its own context, so a chat that parks or comes back
- * redraws only what reads it, not every row that reads `NativeChatUi`.
- */
-const InViewContext = createContext(false);
 
 export function NativeChatUiProvider({
   chat,
@@ -215,10 +209,10 @@ export function NativeChatUiProvider({
   return (
     <UiContext.Provider value={value}>
       <ChatShownContext.Provider value={shown}>
-        <InViewContext.Provider value={inView}>
+        <ChatInViewContext.Provider value={inView}>
           {/* For the pictures of the cards and sheets beside the transcript (an answer's tiles). */}
           <ChatImagesProvider value={chat.state?.images ?? NO_IMAGES}>{children}</ChatImagesProvider>
-        </InViewContext.Provider>
+        </ChatInViewContext.Provider>
       </ChatShownContext.Provider>
     </UiContext.Provider>
   );
@@ -249,9 +243,9 @@ export function useOptionalNativeChatUi(): NativeChatUi | null {
   return useContext(UiContext);
 }
 
-/** Whether the reader sees this chat (`InViewContext`); false outside a chat screen. */
+/** Whether the reader sees this chat (`ChatInViewContext`); false outside a chat screen. */
 export function useChatInView(): boolean {
-  return useContext(InViewContext);
+  return useContext(ChatInViewContext);
 }
 
 /** The computer this chat runs on (`NativeChatUi.homeMachineId`), or null outside a chat screen. */

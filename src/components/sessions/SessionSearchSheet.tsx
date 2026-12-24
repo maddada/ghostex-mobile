@@ -58,6 +58,7 @@ import {
   type SessionSearchSource,
 } from '../../sessions/sessionSearch';
 import { GhostexStrokeWidth, SetupPalette } from '../../theme/palette';
+import { useHoldAutoReload } from '../../updates/reloadRestore';
 import { useKeyboardTop } from '../common/keyboard/keyboardFrame';
 import KeyboardAvoidingContainer from '../common/keyboard/KeyboardAvoidingContainer';
 import { FOLD_CLEARANCE } from '../common/verticalBar/layout';
@@ -146,6 +147,7 @@ export default function SessionSearchSheet({
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const safe = useModalSafeArea();
+  useHoldAutoReload(visible, 'session-search');
   const inputRef = useRef<TextInputInstance | null>(null);
   const [query, setQuery] = useState('');
   const inventoriesByMachineId = useInventoryStore((state) => state.inventoriesByMachineId);

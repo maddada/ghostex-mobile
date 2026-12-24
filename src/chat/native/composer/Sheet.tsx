@@ -26,6 +26,7 @@ import { AlertOutlet, closeOrCancelAlert } from '../../../components/common/dial
 import { useGrabberDrag } from '../../../components/common/useGrabberDrag';
 import { useSheetPresence } from '../../../components/common/useSheetPresence';
 import { useHoldAutoReload } from '../../../updates/reloadRestore';
+import { ChatInViewContext } from '../chatShown';
 import { Glyph } from './icons';
 import { PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
 
@@ -120,7 +121,11 @@ export function Sheet(props: SheetProps) {
   // What the panel shows: the live props, then the last ones while it slides away.
   const lastProps = useRef(props);
   if (visible) lastProps.current = props;
-  const { title, onBack, accessory, subtitle, children, backdrop, maxHeight = '80%' } = lastProps.current;
+  const { title, onBack, accessory, subtitle, backdrop, maxHeight = '80%' } = lastProps.current;
+  // An open sheet stays in front when the chat behind it goes out of sight, and so do the answers in it.
+  const children = (
+    <ChatInViewContext.Provider value={visible}>{lastProps.current.children}</ChatInViewContext.Provider>
+  );
   const drag = useGrabberDrag(visible, onClose);
   return (
     <Modal

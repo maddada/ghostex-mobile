@@ -20,6 +20,7 @@ import { recentDropCount, latestRoundTrip } from '../../machines/connectionHealt
 import { machineName } from '../../machines/store';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import { GhostexPalette, GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
+import { useHoldAutoReload } from '../../updates/reloadRestore';
 import { useFoldSheetMaxHeight } from '../common/foldAvoidance';
 import { useModalSafeArea } from '../common/modalSafeArea';
 import { SetupButton } from '../onboarding/SetupPrimitives';
@@ -90,6 +91,7 @@ export default function ConnectionsSheet({
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const safe = useModalSafeArea();
   const foldMaxHeight = useFoldSheetMaxHeight({ avoidsKeyboard: false });
+  useHoldAutoReload(true, 'connections');
   const counts = {
     failed: entries.filter((entry) => entry.status === 'failed').length,
     slow: entries.filter((entry) => entry.status === 'slow').length,

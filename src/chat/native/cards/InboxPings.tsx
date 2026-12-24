@@ -19,11 +19,12 @@ import { FoldChevron } from '../transcript/foldChevron';
 import { animateNextFold } from '../transcript/foldMotion';
 import { PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { Sheet } from '../composer/Sheet';
+import { AT_ONCE, useAnswerGuard } from './AnswerGuard';
 import { Glyph } from './icons';
 import { ASKS_GROUP_NAME } from './inboxLabels';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
 import { workActions } from './workActions';
-import { WorkMenuList, type WorkMenuRow } from './workItemParts';
+import { answersNothing, WorkMenuList, type WorkMenuRow } from './workItemParts';
 
 /** The dock's Pings header, or null from an older core or with no ping. */
 export function dockPings(document: ChatDocument | null): JsonRecord | null {
@@ -163,16 +164,20 @@ export function MarkAllReadButton({
     const timer = setTimeout(() => setHint(false), 1500);
     return () => clearTimeout(timer);
   }, [hint]);
+  // Approve all answers for the items it names, so with one more or one less it is another question.
+  const waits = useAnswerGuard(JSON.stringify([command.pageIds, command.statusIds]), []);
+  const guard = answersNothing(command) ? AT_ONCE : waits;
   return (
     <View style={styles.markWrap}>
       <Pressable
+        key={guard.key}
         accessibilityRole="button"
         accessibilityLabel={label}
         hitSlop={{ top: 11, bottom: 11, left: 8, right: 8 }}
-        onPress={() => {
+        onPress={guard.press(() => {
           setHint(false);
           dispatch(command as never);
-        }}
+        })}
         onLongPress={() => setHint(true)}
         style={({ pressed }) => [styles.mark, pressed && { backgroundColor: P.neutralFillPressed }]}
       >
