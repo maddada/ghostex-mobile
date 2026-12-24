@@ -1,25 +1,48 @@
 diff --git a/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java b/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java
-index 80c68034b193a47bedb56ca527352de9548e8ac6..61fd68a19aa1578c00a8052aa0c24721c42a3d6c 100644
+index 80c68034b193a47bedb56ca527352de9548e8ac6..e195377bb2f0b53de237081b4a36e8837082c176 100644
 --- a/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java
 +++ b/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java
-@@ -19,6 +19,7 @@ import androidx.annotation.NonNull;
+@@ -4,11 +4,14 @@ import android.annotation.SuppressLint;
+ import android.graphics.Rect;
+ import android.net.Uri;
+ import android.text.TextUtils;
++import android.util.Base64;
+ import android.view.ActionMode;
+ import android.view.Menu;
+ import android.view.MenuItem;
+ import android.view.MotionEvent;
+ import android.view.View;
++import android.view.inputmethod.EditorInfo;
++import android.view.inputmethod.InputConnection;
+ import android.webkit.JavascriptInterface;
+ import android.webkit.ValueCallback;
+ import android.webkit.WebChromeClient;
+@@ -17,8 +20,12 @@ import android.webkit.WebViewClient;
+ 
+ import androidx.annotation.NonNull;
  import androidx.annotation.Nullable;
++import androidx.core.view.inputmethod.EditorInfoCompat;
++import androidx.core.view.inputmethod.InputConnectionCompat;
++import androidx.core.view.inputmethod.InputContentInfoCompat;
  import androidx.webkit.JavaScriptReplyProxy;
  import androidx.webkit.WebMessageCompat;
 +import androidx.webkit.WebViewAssetLoader;
  import androidx.webkit.WebViewCompat;
  import androidx.webkit.WebViewFeature;
  
-@@ -41,6 +42,8 @@ import com.facebook.react.views.scroll.ScrollEventType;
+@@ -41,6 +48,11 @@ import com.facebook.react.views.scroll.ScrollEventType;
  import com.reactnativecommunity.webview.events.TopCustomMenuSelectionEvent;
  import com.reactnativecommunity.webview.events.TopMessageEvent;
  
++import java.io.ByteArrayOutputStream;
 +import java.io.File;
++import java.io.IOException;
++import java.io.InputStream;
 +
  import org.json.JSONException;
  import org.json.JSONObject;
  
-@@ -79,6 +82,25 @@ public class RNCWebView extends WebView implements LifecycleEventListener {
+@@ -79,6 +91,82 @@ public class RNCWebView extends WebView implements LifecycleEventListener {
      protected boolean nestedScrollEnabled = false;
      protected ProgressChangedFilter progressChangedFilter;
  
@@ -40,6 +63,63 @@ index 80c68034b193a47bedb56ca527352de9548e8ac6..61fd68a19aa1578c00a8052aa0c24721
 +        cacheAssetLoader = new WebViewAssetLoader.Builder()
 +            .addPathHandler("/" + folder + "/", new WebViewAssetLoader.InternalStoragePathHandler(getContext(), directory))
 +            .build();
++    }
++
++    /** The most one picture may weigh: what the computer's gxserver takes. */
++    private static final int KEYBOARD_IMAGE_MAX_BYTES = 32 * 1024 * 1024;
++
++    /**
++     * Ghostex patch: a picture the keyboard inserts (Gboard's clipboard, Samsung's keyboard) reaches
++     * the page as a `paste` event, the one long-press Paste fires. WebView names no content types to
++     * the keyboard (Chromium's AndroidMediaInsertion is off by default), so a tap on a picture there
++     * did nothing.
++     */
++    @Override
++    public @Nullable InputConnection onCreateInputConnection(EditorInfo outAttrs) {
++        InputConnection connection = super.onCreateInputConnection(outAttrs);
++        if (connection == null) return null;
++        EditorInfoCompat.setContentMimeTypes(outAttrs, new String[]{"image/*"});
++        return InputConnectionCompat.createWrapper(connection, outAttrs, (content, flags, options) -> takeKeyboardImage(content, flags));
++    }
++
++    private boolean takeKeyboardImage(InputContentInfoCompat content, int flags) {
++        boolean granted = (flags & InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION) != 0;
++        String mimeType = null;
++        for (int i = 0; i < content.getDescription().getMimeTypeCount(); i++) {
++            String type = content.getDescription().getMimeType(i);
++            if (type.startsWith("image/")) {
++                mimeType = type;
++                break;
++            }
++        }
++        if (mimeType == null) return false;
++        try {
++            if (granted) content.requestPermission();
++        } catch (RuntimeException error) {
++            return false;
++        }
++        final String type = mimeType;
++        new Thread(() -> {
++            String data = null;
++            try (InputStream input = getContext().getContentResolver().openInputStream(content.getContentUri())) {
++                ByteArrayOutputStream bytes = new ByteArrayOutputStream();
++                byte[] chunk = new byte[64 * 1024];
++                int read;
++                while (input != null && (read = input.read(chunk)) >= 0 && bytes.size() <= KEYBOARD_IMAGE_MAX_BYTES) bytes.write(chunk, 0, read);
++                if (bytes.size() > 0 && bytes.size() <= KEYBOARD_IMAGE_MAX_BYTES) data = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP);
++            } catch (IOException | RuntimeException error) {
++                FLog.w("RNCWebView", "The keyboard's picture could not be read", error);
++            } finally {
++                if (granted) content.releasePermission();
++            }
++            if (data == null) return;
++            final String script = "(function(b,t){var a=document.activeElement;while(a&&a.shadowRoot&&a.shadowRoot.activeElement)a=a.shadowRoot.activeElement;if(!a)return;"
++                + "var s=atob(b),u=new Uint8Array(s.length);for(var i=0;i<s.length;i++)u[i]=s.charCodeAt(i);"
++                + "var d=new DataTransfer();d.items.add(new File([u],'image.'+t.slice(6).replace(/\\W.*/,''),{type:t}));"
++                + "a.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true,composed:true}));})('" + data + "'," + JSONObject.quote(type) + ");";
++            post(() -> evaluateJavascript(script, null));
++        }, "RNCWebViewKeyboardImage").start();
++        return true;
 +    }
 +
      /**
