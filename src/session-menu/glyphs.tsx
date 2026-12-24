@@ -101,6 +101,7 @@ const FolderMinusGlyph = strokeGlyph([
   'M12 19h-7a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2h4l3 3h7a2 2 0 0 1 2 2v3.5',
   'M16 19h6',
 ]);
+const CornerDownRightGlyph = strokeGlyph(['M6 6v6a3 3 0 0 0 3 3h10l-4 -4m0 8l4 -4']);
 const SwitchHorizontalGlyph = strokeGlyph(['M16 3l4 4l-4 4', 'M10 7l10 0', 'M8 13l-4 4l4 4', 'M4 17l9 0']);
 const ClockCheckGlyph = strokeGlyph(['M20.942 13.021a9 9 0 1 0 -9.407 7.967', 'M12 7v5l3 3', 'M15 19l2 2l4 -4']);
 const PlayerStopGlyph = strokeGlyph([
@@ -186,6 +187,7 @@ const SESSION_MENU_GLYPHS: Readonly<Record<string, (props: GlyphProps) => ReactE
   'coordinator-captain-hat-small': CoordinatorGlyph,
   'coordinator-crown-points': CoordinatorGlyph,
   copy: CopyGlyph,
+  'corner-down-right': CornerDownRightGlyph,
   dots: DotsGlyph,
   edit: EditGlyph,
   'external-link': ExternalLinkGlyph,

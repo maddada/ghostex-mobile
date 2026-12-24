@@ -943,7 +943,7 @@ function placeRows(session: GhostexSession, place: ChatPlaceMenu | null): Sideba
     separator(),
     ...(place.backTo === undefined ? [] : [row(`Back to ${place.backTo}`, 'arrow-back-up', command(false))]),
     ...(place.canGoUnderProject
-      ? [row('Show under project', 'switch-horizontal', { type: 'showUnderProject', sessionId: session.sessionId })]
+      ? [row('Show under project', 'corner-down-right', { type: 'showUnderProject', sessionId: session.sessionId })]
       : []),
     ...(place.canHaveOwnLine ? [row('Its own line', 'layout-board-split', command(true))] : []),
     separator(),
