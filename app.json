@@ -12,6 +12,7 @@
       "./plugins/withAndroidReleaseSigning.js",
       "./plugins/withAndroidReleaseSize.js",
       "./plugins/withLoopbackCleartext.js",
+      "./plugins/withoutFirebaseAutoStart.js",
       "./plugins/withVoiceLiveActivity.js",
       "./plugins/withWidgets.js",
       "./plugins/withShareExtension.js",
