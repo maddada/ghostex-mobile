@@ -317,6 +317,10 @@ export const SessionCopy = localized({
    * Desktop in-project kind disclosures (session-group-section.tsx renders
    * these as Browser / Pinned / Sessions above the first row of each kind).
    */
+  /** A Ghostex Flow lane's headings (contract/flowLanes.ts), the desktop's words. */
+  threadsKindLabel: 'Threads',
+  recentKindLabel: 'Recent',
+  moreChatsKindLabel: 'More chats',
   browserKindLabel: 'Browser',
   pinnedKindLabel: 'Pinned',
   autopilotKindLabel: 'Autopilot',
@@ -1515,6 +1519,45 @@ export const DocsCopy = localized({
 } as const);
 
 /** Share into Ghostex: the chat picker another app's share opens (src/screens/ShareToChatScreen.tsx). */
+/** The list by lanes, in Ghostex Flow's layout. */
+export const LaneCopy = localized({
+  layoutLabel: 'Ghostex Flow',
+  layoutDetail: 'List your chats in lanes, as Flow does on your computer. Off: projects and their chats, as now.',
+  tooOld: (computer: string): string => `Update Ghostex on ${computer} to list its chats in lanes.`,
+  home: 'Home shows Ghostex AI and the chats without a project.',
+  failed: "Couldn't change the lanes",
+  notPlaced: (lane: string): string => `Your new chat is not in ${lane}`,
+  hideEmpty: 'Hide lanes without chats',
+  showEmpty: 'Show all lanes',
+  newLane: 'New lane',
+  renameLane: 'Rename lane',
+  deleteLane: 'Delete lane',
+  newChatHere: 'New chat here',
+  rename: 'Rename',
+  create: 'Create',
+  undo: 'Undo',
+  coordinator: 'Coordinator',
+  lane: 'Lane',
+  laneName: 'Lane name',
+  enterName: 'Enter a name.',
+  movesIn: (chat: string): string => `"${chat}" moves into it.`,
+  moveToLane: 'Move to lane',
+  onlyItsPlace: 'Changes only its place',
+  ownLane: 'Its own lane',
+  noProject: 'No project',
+  projects: 'Projects',
+  project: 'Project',
+  chats: 'Chats',
+  threads: 'Threads',
+  computers: 'Computers',
+  computer: 'Computer',
+  moveChat: 'Move this chat to another lane',
+  laneIn: (space: string): string => `Lane in ${space}`,
+  working: (count: number): string => `${count} working`,
+  waiting: (count: number): string => (count === 1 ? '1 waits for you' : `${count} wait for you`),
+  detailsOf: (lane: string): string => `Lane ${lane}`,
+} as const);
+
 export const ShareCopy = {
   title: 'Send to a chat',
   cancel: 'Cancel',

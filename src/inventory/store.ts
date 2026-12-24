@@ -782,6 +782,12 @@ useSettingsStore.subscribe((state, previous) => {
   const own = (settings: typeof state.settings) =>
     `${settings.sessionsListLayout}|${settings.sessionsListGroupByProject}|${settings.sessionsListWorkingSection}|${settings.sessionsListHideProjectsWithoutSessions}`;
   if (own(state.settings) !== own(previous.settings)) reorganizeAll();
+  if (state.settings.sessionsFlowLayout === previous.settings.sessionsFlowLayout) return;
+  // The lists come from the computers with the lanes, or without them again.
+  reorganizeAll();
+  closePushedLists();
+  const store = useInventoryStore.getState();
+  if (store.polling) void store.refreshAll();
 });
 
 // A computer that pushes its list shows each change as it arrives, not on the next poll tick.

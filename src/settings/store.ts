@@ -339,6 +339,13 @@ export type GhostexSettings = ThemeColourSettings & {
    */
   sessionsListHideProjectsWithoutSessions: boolean | null;
   /**
+   * The Sessions list in Ghostex Flow's layout, by lanes (contract/flowLanes.ts); off, Classic's projects.
+   *
+   * CDXC:Islands 2026-12-24 DECISION:
+   * User, of the phone: "we need separate flow and classic here also (classic still puts stuff in folders while if i toggle on flow in settings then we stick to flow layout in the phone app's sessions view (which mirrors the sidebar of the desktop app basically exactly)". Off at start and this phone's own (approved on a Live page): a computer set to Flow never changes the phone's list.
+   */
+  sessionsFlowLayout: boolean;
+  /**
    * Show the "Tailscale isn't connected" notice on Sessions when Tailscale is off on this phone and
    * the computer cannot be reached (Settings > Connection; the notice's close button turns it off).
    */
@@ -513,6 +520,7 @@ export function defaultSettings(): GhostexSettings {
     sessionsListGroupByProject: false,
     sessionsListWorkingSection: true,
     sessionsListHideProjectsWithoutSessions: null,
+    sessionsFlowLayout: false,
     tailscaleReminder: true,
     showHiddenFiles: false,
     sessionListView: 'list',
@@ -941,6 +949,7 @@ function sanitizeSettings(value: unknown): GhostexSettings {
       typeof record.sessionsListHideProjectsWithoutSessions === 'boolean'
         ? record.sessionsListHideProjectsWithoutSessions
         : defaults.sessionsListHideProjectsWithoutSessions,
+    sessionsFlowLayout: bool('sessionsFlowLayout', defaults.sessionsFlowLayout),
     tailscaleReminder: bool('tailscaleReminder', defaults.tailscaleReminder),
     showHiddenFiles: bool('showHiddenFiles', defaults.showHiddenFiles),
     sessionListView: record.sessionListView === 'tiles' ? 'tiles' : defaults.sessionListView,

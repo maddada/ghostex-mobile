@@ -224,7 +224,7 @@ export default function NativeChatScreen({
   const theme = useTranscriptTheme();
   const document = chat.state?.document ?? null;
   const [exporting, setExporting] = useState(false);
-  const place = useMemo(() => ({ machineId: machine.id, projectId }), [machine.id, projectId]);
+  const place = useMemo(() => ({ machineId: machine.id, projectId, sessionId }), [machine.id, projectId, sessionId]);
   // More actions is still sliding away as this arrives, and iOS drops a modal presented during another's dismissal;
   // Android's dialogs have no such wait.
   const openExport = useCallback(() => {

@@ -543,6 +543,8 @@ export function useSessionsScreenActions({
       target: MachineRecord,
       command: string,
       chatLaunch: NonNullable<Parameters<typeof attachCreated>[2]>,
+      /** The chat exists; it opens meanwhile. */
+      onCreated?: (sessionId: string) => void,
     ): Promise<void> => {
       setOverlay(NONE);
       const starting = useStartingChats.getState();
@@ -572,6 +574,7 @@ export function useSessionsScreenActions({
         }
         if (!isDemoMachine(target)) recordOnboardingStep('first_session', target);
         forgetStartingChatRetry(startingId);
+        onCreated?.(sessionId);
         const attached = attachCreated(target, sessionId, chatLaunch, {
           launchOptions: createdLaunchOptions(result.json),
           open: (params) => {

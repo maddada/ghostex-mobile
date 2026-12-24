@@ -243,6 +243,8 @@ export function parseSession(value: unknown): GhostexSession | null {
     agentIcon: trimmedValue(value, 'agentIcon'),
     agentName: trimmedValue(value, 'agentName'),
     globalRef: trimmedValue(value, 'globalRef'),
+    ...(trimmedValue(value, 'flowLane').length > 0 ? { flowLane: trimmedValue(value, 'flowLane') } : {}),
+    ...(value.flowRecent === true ? { flowRecent: true as const } : {}),
     kind: trimmedValue(value, 'kind'),
     surface: trimmedValue(value, 'surface'),
     createdAt: trimmedValue(value, 'createdAt'),

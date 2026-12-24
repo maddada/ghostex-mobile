@@ -1,5 +1,6 @@
 import type { GhostexPathProblem } from '../folderProblem';
 import type { GitHostProvider } from '../gitProvider';
+import type { GhostexSession } from './session';
 
 /**
  * The normalized model's project, launcher, workspace and session-link types.
@@ -35,8 +36,51 @@ export type GhostexProjectIcon = {
   isWorktree: boolean;
 };
 
+/** One of a computer's Ghostex Flow lanes, as it sends them (packages/gx-core/src/flow_lanes/phone.rs). */
+export type GhostexFlowLane = {
+  id: string;
+  name: string;
+  /** Its projects, the main one first: each one's key and name on every computer, and this computer's folders of it. */
+  projects: { key: string; label: string; ids: string[] }[];
+  /** Its coordinator (for a chat's own lane, that chat) by `globalRef`. */
+  lead?: string;
+  /** Someone picked that coordinator. */
+  leadPicked?: true;
+  /** The lane is one chat's own. */
+  own?: true;
+  /** Someone made it, so it can be deleted. */
+  made?: true;
+  hidden?: true;
+  /** Only another computer has its projects or its chat, so the computer the list goes by can't change it. */
+  elsewhere?: true;
+  /** Where it was dragged to among the lanes. */
+  place?: number;
+  space?: { id: string; name: string };
+};
+
+/** A computer's lanes, sent to a phone whose list is set to Ghostex Flow (`flow` in the summary). */
+export type GhostexFlow = {
+  /** From top to bottom. */
+  lanes: GhostexFlowLane[];
+  /** The lane of each chat of another computer that someone put in one, by `globalRef`. */
+  placed: Record<string, string>;
+  /** The lane of each project that someone put in one, by its key. */
+  placedProjects: Record<string, string>;
+};
+
+/** The lane a project of the phone's Flow list stands for (contract/flowLanes.ts). */
+export type FlowLaneOfProject = {
+  lane: GhostexFlowLane;
+  /** Its coordinator, or its one chat, in the list; null without one. */
+  lead: GhostexSession | null;
+};
+
 export type GhostexProject = {
   projectId: string;
+  /** In the phone's Flow list: this is a lane, drawn with its coordinator as its header (contract/flowLanes.ts). */
+  flowLane?: FlowLaneOfProject;
+  /** In the phone's Flow list: the chats without a lane, under Recent and More chats. */
+  flowLoose?: true;
   name?: string;
   path?: string;
   /** The project at the computer's home folder, whose header is Ghostex AI's row (server/src/chief/home.rs). */

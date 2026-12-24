@@ -1,6 +1,6 @@
 /**
  * The where pill in the pill strip (`PillsStrip.tsx`): one pill split by a hairline, the
- * computer's own icon with the project on the left, the branch on the right (a fork in a worktree).
+ * computer's own icon and name with the project on the left, the branch on the right (a fork in a worktree).
  * A tap or a long press opens its sheet: where the session runs, a tap on a value copies it, and
  * the Folder row has Copy path and Open folder (the project's Files browser, the phone's stand-in
  * for a folder window). gx-chat-core words all of it (`wherePill`,
@@ -20,12 +20,15 @@
  * hover, so a tap or a long press opens the details the desktop shows on hover and click; the actions
  * the phone cannot do are left out.
  *
- * CDXC:SessionChat 2026-11-18 DECISION:
- * User, of the pill reading "Ghostex · This computer | main": "no need to mention the name of the
- * machine here. instead just show the icon of the machine that i set instead of the pc icon shown
- * there on the left". The pill no longer names the computer (its sheet still does); its icon is the
- * computer's own, as the computer tabs draw it (`machines/computerIcons.ts`), and today's plain icon
- * only while that is not known yet.
+ * CDXC:SessionChat 2026-12-24 DECISION:
+ * User: "i want to actually bring back showing the machine the project is running on in the pills bar above the chat,
+ * and we ned to show the name of the lane also and some details about the lane if possible (like we show about the
+ * project basically)", and in Flow "no need to show the branch for example"; asked where the name comes back, "Back on
+ * both", the computer and the phone. The pill names the computer again by its short name, before the project. In
+ * Ghostex Flow's layout it names the computer and the lane, without the project and the branch, and the lane opens its
+ * own details (`LaneSheet.tsx`). This supersedes the 2026-11-18 decision that left the name out ("no need to mention
+ * the name of the machine here"); the icon that one asked for stays the computer's own (`machines/computerIcons.ts`),
+ * with the plain one only while that is not known yet.
  *
  * CDXC:Git 2026-11-30 DECISION:
  * User (W58 Q285, of the desktop's branch picker on this pill, issue #876: "Add on phone"): the
@@ -48,6 +51,9 @@ import type { WherePill as WherePillState, WherePillButton } from '../../rust/do
 import type { UserAction } from '../../rust/actions';
 import { ComputerIconGlyph } from '../../../components/sessions/ComputerIconGlyph';
 import { FlowerGlyph } from '../../../components/sessions/icons';
+import { useSidebarInk } from '../../../components/sessions/rows';
+import { LaneCopy } from '../../../copy';
+import { computerShortName } from '../../../machines/computerShortNames';
 import { computerLook, useComputerIconsStore } from '../../../machines/computerIcons';
 import type { UnifiedChoiceMachine } from '../../../contract/unified/choices';
 import { chatMoveComputers, chatMoveProjects } from '../chatMove';
@@ -63,11 +69,11 @@ import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 export type WhereTier = 'full' | 'short' | 'icon';
 export const WHERE_TIERS: readonly WhereTier[] = ['full', 'short', 'icon'];
 
-/** The widest the project and the branch may be at each tier; 0 hides one. */
-const CAPS: Record<WhereTier, { project: number; branch: number }> = {
-  full: { project: 140, branch: 170 },
-  short: { project: 110, branch: 120 },
-  icon: { project: 0, branch: 90 },
+/** The widest the computer, the project and the branch may be at each tier; 0 hides one. */
+const CAPS: Record<WhereTier, { computer: number; project: number; branch: number }> = {
+  full: { computer: 110, project: 140, branch: 170 },
+  short: { computer: 80, project: 110, branch: 120 },
+  icon: { computer: 0, project: 0, branch: 90 },
 };
 
 /** The glyphs the core names that the phone draws; anything else falls back to a folder. */
@@ -106,12 +112,18 @@ function machineGlyph(pill: WherePillState): GlyphName {
   }
 }
 
-/** The computer's own icon with its letters, as its tabs wear it, or null while the phone has not read it. */
-function useMachineLook(pill: WherePillState): ComputerLook | null {
+/**
+ * The computer's own icon with its letters, as its tabs wear it (null while the phone has not read it), and its short
+ * name.
+ */
+function useMachine(pill: WherePillState): { look: ComputerLook | null; name: string } {
   const own = pill.machine.kind === 'this' || pill.machine.kind === 'remote';
   const machineId = useServerMachineId(own ? (pill.machine.serverId ?? '') : '');
   const facts = useComputerIconsStore((state) => (machineId.length > 0 ? state.facts[machineId] : undefined));
-  return facts !== undefined ? computerLook(facts) : null;
+  return {
+    look: facts !== undefined ? computerLook(facts) : null,
+    name: own ? computerShortName(pill.machine.name, facts?.shortName) : pill.machine.name,
+  };
 }
 
 /** The pill at `tier` (defaults to `full`). */
@@ -122,6 +134,7 @@ export function WherePill({
   onPress,
   branchOpen = false,
   onBranchPress,
+  lane,
 }: {
   pill: WherePillState;
   tier?: WhereTier;
@@ -131,11 +144,14 @@ export function WherePill({
   branchOpen?: boolean;
   /** Opens the branch list; the branch half is its own button while the pill offers one. */
   onBranchPress?: () => void;
+  /** In Ghostex Flow's layout: the chat's lane, null of name for a chat without one. */
+  lane?: { name: string | null; gold: boolean; open: boolean; onPress: () => void };
 }) {
-  const styles = useStyles();
+  const styles = useWhereStyles();
   const P = useTranscriptTheme();
   const caps = CAPS[tier];
-  const look = useMachineLook(pill);
+  const { look, name } = useMachine(pill);
+  const ink = useSidebarInk();
   const menu = pill.branchMenu ?? null;
   const place = (
     <>
@@ -147,13 +163,61 @@ export function WherePill({
       ) : (
         <Glyph name={machineGlyph(pill)} size={14} color={P.cardMuted} />
       )}
-      {caps.project > 0 ? (
-        <Text style={[styles.text, { maxWidth: caps.project }]} numberOfLines={1}>
-          {pill.project}
+      {caps.computer > 0 && name.length > 0 ? (
+        <Text style={[styles.text, { maxWidth: caps.computer }]} numberOfLines={1}>
+          {name}
         </Text>
+      ) : null}
+      {caps.project > 0 && lane === undefined && pill.project !== pill.machine.name ? (
+        <>
+          {name.length > 0 ? <Text style={[styles.text, { color: P.cardMuted }]}>·</Text> : null}
+          <Text style={[styles.text, { maxWidth: caps.project }]} numberOfLines={1}>
+            {pill.project}
+          </Text>
+        </>
       ) : null}
     </>
   );
+  if (lane !== undefined) {
+    return (
+      <View style={styles.pill}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={name}
+          accessibilityState={{ expanded: open }}
+          onPress={onPress}
+          disabled={onPress === undefined}
+          hitSlop={{ top: 4, bottom: 4, left: 4 }}
+          style={({ pressed }) => [
+            styles.half,
+            styles.placeHalf,
+            lane.name === null && styles.branchHalf,
+            (pressed || open) && styles.pillPressed,
+          ]}
+        >
+          {place}
+        </Pressable>
+        {lane.name === null ? null : (
+          <>
+            <View style={styles.hairline} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={LaneCopy.detailsOf(lane.name)}
+              accessibilityState={{ expanded: lane.open }}
+              onPress={lane.onPress}
+              hitSlop={{ top: 4, bottom: 4, right: 4 }}
+              style={({ pressed }) => [styles.half, styles.branchHalf, (pressed || lane.open) && styles.pillPressed]}
+            >
+              <Glyph name="coordinator-crown-points" size={14} color={lane.gold ? ink.mainCrown : P.cardMuted} />
+              <Text style={[styles.text, { maxWidth: caps.branch }]} numberOfLines={1}>
+                {lane.name}
+              </Text>
+            </Pressable>
+          </>
+        )}
+      </View>
+    );
+  }
   const branch =
     pill.branch !== null ? (
       <>
@@ -243,7 +307,7 @@ export function BranchSheet({
   onClose: () => void;
   dispatch: (action: UserAction) => void;
 }) {
-  const styles = useStyles();
+  const styles = useWhereStyles();
   const P = useTranscriptTheme();
   const menu = pill?.branchMenu ?? null;
   const revision = menu?.revision ?? 0;
@@ -294,6 +358,7 @@ export function WhereSheet({
   dispatch,
   onOpenFolder,
   chat = null,
+  inLanes = false,
 }: {
   pill: WherePillState | null | undefined;
   open: boolean;
@@ -301,10 +366,12 @@ export function WhereSheet({
   dispatch: (action: UserAction) => void;
   /** Where the chat is, for the lists that move it. */
   chat?: { machineId: string; projectId: string } | null;
+  /** In Ghostex Flow's layout, which leaves the branch out. */
+  inLanes?: boolean;
   /** Opens the project's Files browser; without it Open folder is left out. */
   onOpenFolder?: () => void;
 }) {
-  const styles = useStyles();
+  const styles = useWhereStyles();
   const P = useTranscriptTheme();
   const [copied, setCopied] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -432,6 +499,7 @@ export function WhereSheet({
           {movable ? placeRow('project', pill.card.title) : null}
           {movable ? placeRow('computer', pill.card.subtitle) : null}
           {pill.card.rows.map((row) => {
+            if (inLanes && row.id === 'branch') return null;
             const done = copied === row.id;
             // Open folder is the phone's Files browser, where it has one.
             const buttons = (row.buttons ?? []).filter(
@@ -498,7 +566,7 @@ export function WhereSheet({
   );
 }
 
-const useStyles = themedStyles((P) => ({
+export const useWhereStyles = themedStyles((P) => ({
   /** The panel pills' shape (`ChatPills.tsx` `pill`), split in two halves. */
   pill: {
     flexDirection: 'row',

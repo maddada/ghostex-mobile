@@ -13,6 +13,8 @@ import type {
   GhostexAgentLauncher,
   GhostexCustomSessionTag,
   GhostexCustomSessionTags,
+  GhostexFlow,
+  GhostexFlowLane,
   GhostexGbotsBot,
   GhostexGbotsComputer,
   GhostexProject,
@@ -533,6 +535,45 @@ export function parseWorkspaces(value: unknown): GhostexWorkspaces | null {
   };
 }
 
+function textByKey(value: unknown): Record<string, string> {
+  if (!isObject(value)) return {};
+  return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
+}
+
+/** `flow` (server/src/ghostex_cli/sessions/flow_lanes.rs); absent from a computer that wasn't asked or can't send it. */
+function parseFlow(value: unknown): GhostexFlow | undefined {
+  if (!isObject(value) || !Array.isArray(value.lanes)) return undefined;
+  const lanes = value.lanes.flatMap((entry): GhostexFlowLane[] => {
+    if (!isObject(entry)) return [];
+    const id = trimmedValue(entry, 'id');
+    if (id.length === 0) return [];
+    const lead = trimmedValue(entry, 'lead');
+    const projects = Array.isArray(entry.projects) ? entry.projects.filter(isObject) : [];
+    const spaceId = isObject(entry.space) ? trimmedValue(entry.space, 'id') : '';
+    return [
+      {
+        id,
+        name: trimmedValue(entry, 'name'),
+        projects: projects.map((project) => ({
+          key: trimmedValue(project, 'key'),
+          label: trimmedValue(project, 'label'),
+          ids: stringIds(project.ids),
+        })),
+        ...(lead.length > 0 ? { lead } : {}),
+        ...(entry.leadPicked === true ? { leadPicked: true as const } : {}),
+        ...(entry.own === true ? { own: true as const } : {}),
+        ...(entry.made === true ? { made: true as const } : {}),
+        ...(entry.hidden === true ? { hidden: true as const } : {}),
+        ...(typeof entry.place === 'number' ? { place: entry.place } : {}),
+        ...(spaceId.length > 0 && isObject(entry.space)
+          ? { space: { id: spaceId, name: trimmedValue(entry.space, 'name') } }
+          : {}),
+      },
+    ];
+  });
+  return { lanes, placed: textByKey(value.placed), placedProjects: textByKey(value.placedProjects) };
+}
+
 function normalizeRoot(root: JsonObject): GhostexMobileSummary {
   const rawSessions = Array.isArray(root.sessions) ? root.sessions : [];
   const sessions: GhostexSession[] = [];
@@ -587,6 +628,7 @@ function normalizeRoot(root: JsonObject): GhostexMobileSummary {
     }
   }
   const workspaceGroups = parseWorkspaceGroups(root.workspaceGroups);
+  const flow = parseFlow(root.flow);
   const globalQuickActionsSupported = isObject(root.capabilities) && root.capabilities.globalQuickActions === true;
   return {
     sessions,
@@ -599,6 +641,7 @@ function normalizeRoot(root: JsonObject): GhostexMobileSummary {
     globalQuickActionsSupported,
     pinnedSidebarOrderSupported: isObject(root.capabilities) && root.capabilities.pinnedSidebarOrder === true,
     workspaceGroups,
+    ...(flow === undefined ? {} : { flow }),
     projectCollections: parseProjectCollections(root.sidebarProjectCollections),
     projectCollectionsState: isObject(root.sidebarProjectCollections) ? root.sidebarProjectCollections : null,
     sidebarSpaces: parseSidebarSpaces(root.sidebarSpaces),

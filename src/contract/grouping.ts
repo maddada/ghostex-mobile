@@ -27,6 +27,7 @@ import {
   NO_SUMMARY_CAPABILITIES,
   type GhostexAgentLauncher,
   type GhostexMobileSummary,
+  type GhostexFlowLane,
   type GhostexProject,
   type GhostexProjectIcon,
   type GhostexQuickAction,
@@ -149,6 +150,13 @@ export type ProjectHeaderItem = {
   isHome?: boolean;
   /** The No project project: the message icon, a Chats heading, a New Chat row and a menu of New Chat alone. */
   isNoProject?: boolean;
+  /** In Ghostex Flow's layout: this is a lane, headed by its coordinator or its one chat (./flowLanes.ts). */
+  lane?: {
+    info: GhostexFlowLane;
+    lead: SessionItem | null;
+    /** What its dots say: closed, of everything in it; open, of its lead alone. */
+    status: SectionStatusCounts;
+  };
   /** The computer's Chief, on the home project's header; `null` before its first open. */
   chief?: GhostexSession | null;
   /** Legacy per-session groupId carried for sparse payloads. */
@@ -374,6 +382,9 @@ export function groupCollapseKey(projectKey: string, groupId: string): string {
  * Keep the project-level Parked disclosure accessible independently of ordinary row clipping and named groups.
  */
 export type SessionKindSection =
+  | 'threads'
+  | 'recent'
+  | 'more'
   | 'browser'
   | 'pinned'
   | 'autopilot'
@@ -384,6 +395,9 @@ export type SessionKindSection =
   | 'snoozed';
 
 export const SESSION_KIND_LABELS: Readonly<Record<SessionKindSection, string>> = {
+  threads: SessionCopy.threadsKindLabel,
+  recent: SessionCopy.recentKindLabel,
+  more: SessionCopy.moreChatsKindLabel,
   browser: SessionCopy.browserKindLabel,
   pinned: SessionCopy.pinnedKindLabel,
   autopilot: SessionCopy.autopilotKindLabel,
@@ -416,9 +430,10 @@ const SECTIONS_APART: readonly SessionKindSection[] = ['drafts', 'parked', 'snoo
  *
  * CDXC:Chief 2026-11-27 DECISION:
  * User (Q5289 A): Autopilot is its own section in Ghostex AI, "always collapse autopilot section by default", as gx-core
- * sidebar_view/inputs.rs `SectionCollapse` (autopilot: true) folds it on the desktop.
+ * sidebar_view/inputs.rs `SectionCollapse` (autopilot: true) folds it on the desktop. A lane's Threads and More chats
+ * start folded there too (sidebar_view/lanes.rs `place_rows`).
  */
-const FOLDED_FIRST: readonly SessionKindSection[] = ['working', 'parked', 'snoozed', 'autopilot'];
+const FOLDED_FIRST: readonly SessionKindSection[] = ['working', 'parked', 'snoozed', 'autopilot', 'threads', 'more'];
 
 /** gx-core `session_is_snoozed`: a wake time still ahead; a past one never hides a session. */
 export function isSnoozedSession(session: GhostexSession, nowMs: number = Date.now()): boolean {
@@ -1023,6 +1038,54 @@ function withOlderThreadRows(items: DrawerItem[]): DrawerItem[] {
   return result;
 }
 
+type SectionedRows = ReturnType<typeof nestCoordinatorThreads<SessionKindSection>>;
+
+/**
+ * A lane's rows without its lead, whose header the lane is: its threads come first, a level up, under Threads
+ * (gx-core sidebar_view/lanes.rs `place_rows`).
+ */
+function withoutLead(tree: SectionedRows, leadKey: string): SectionedRows {
+  const depthOf = (session: GhostexSession): number => tree.nesting.get(coordinatorRowKey(session))?.depth ?? 0;
+  const at = tree.sessions.findIndex((session) => coordinatorRowKey(session) === leadKey);
+  if (at < 0) return tree;
+  const depth = depthOf(tree.sessions[at]);
+  let end = at + 1;
+  while (end < tree.sessions.length && depthOf(tree.sessions[end]) > depth) end += 1;
+  const threads = tree.sessions.slice(at + 1, end);
+  const sections = new Map(tree.sections);
+  const nesting = new Map(tree.nesting);
+  for (const thread of threads) {
+    const key = coordinatorRowKey(thread);
+    sections.set(key, 'threads');
+    const spot = nesting.get(key);
+    if (spot === undefined) continue;
+    const up = depth + 1;
+    nesting.set(key, {
+      ...spot,
+      depth: spot.depth - up,
+      lastChild: spot.depth > up && spot.lastChild,
+      passingLines: spot.passingLines >> up,
+      passingLinesBelow: spot.passingLinesBelow >> up,
+    });
+  }
+  return { sessions: [...threads, ...tree.sessions.slice(0, at), ...tree.sessions.slice(end)], sections, nesting };
+}
+
+/** The chats without a lane under Recent and More chats, a thread with the chat it is under (gx-core `place_rows`). */
+function recentAndMore(tree: SectionedRows): SectionedRows {
+  const sections = new Map(tree.sections);
+  let under: SessionKindSection = 'more';
+  for (const session of tree.sessions) {
+    const key = coordinatorRowKey(session);
+    const section = tree.sections.get(key);
+    if (section !== 'drafts' && section !== 'working' && section !== 'sessions') continue;
+    if ((tree.nesting.get(key)?.depth ?? 0) === 0) under = session.flowRecent === true ? 'recent' : 'more';
+    sections.set(key, under);
+  }
+  const rank = (session: GhostexSession): number => (sections.get(coordinatorRowKey(session)) === 'more' ? 1 : 0);
+  return { ...tree, sessions: stableSort(tree.sessions, (left, right) => rank(left) - rank(right)), sections };
+}
+
 /**
  * CDXC:Worktrees 2026-11-06 SEE-ALSO: the DECISION in packages/gx-core/src/sidebar_view/worktree_fold.rs. While the computer's Worktree sessions show in their project is on (the default), the Project list moves every worktree project's sessions into its parent project's bucket and drops the worktree's own entry; a row there names its worktree's branch and still acts in the worktree's project. The Unified list groups worktrees by repository itself, so it never folds.
  */
@@ -1387,15 +1450,25 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
      * members are nested inside that group below.
      */
     const kindSection = (session: GhostexSession): SessionKindSection => sessionKindSection(session, nowMs, rules);
-    const tree = nestCoordinatorThreads(
+    const lane = project?.flowLane;
+    const leadKey = lane?.lead == null ? null : coordinatorRowKey(lane.lead);
+    const nested = nestCoordinatorThreads(
       allProjectSessions.filter((session) => !inNamedGroup(session)),
       summary.capabilities,
-      expandedCoordinatorKeys,
+      // A lane's lead is its header, which its Threads heading folds in its place.
+      leadKey === null ? expandedCoordinatorKeys : new Set([...expandedCoordinatorKeys, leadKey]),
       kindSection,
       expandedCoordinatorOlderKeys,
       nowMs,
       isActive,
     );
+    const leadNesting = leadKey === null ? undefined : nested.nesting.get(leadKey);
+    const tree =
+      leadKey !== null
+        ? withoutLead(nested, leadKey)
+        : project?.flowLoose === true
+          ? recentAndMore(nested)
+          : nested;
     const nesting = new Map(tree.nesting);
     const sectionOf = (session: GhostexSession): SessionKindSection =>
       tree.sections.get(coordinatorRowKey(session)) ?? kindSection(session);
@@ -1418,10 +1491,28 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
      * CDXC:Sidebar 2026-10-27 SEE-ALSO: the 2026-09-24 decision in apps/desktop/src/app/native_sidebar/rows.rs (`hide_lone_sessions_heading`). A project whose own rows are all ordinary sessions (no browser, pinned, draft or parked rows; its session groups are drawn apart) shows no Sessions heading, so nothing can fold those rows away either.
      */
     const ownSections = new Set(tree.sessions.map(sectionOf));
-    const loneSessionsSection = ownSections.size === 1 && ownSections.has('sessions');
-    const shownProjectSessions = projectSessions.filter((session) => !isFolded(session));
+    const loneSessionsSection =
+      ownSections.size === 1 && (ownSections.has('sessions') || ownSections.has('threads') || ownSections.has('recent'));
+    const shownProjectSessions = projectSessions.filter(
+      (session) => !isFolded(session) && sectionOf(session) !== 'threads',
+    );
 
     const collapsed = !expandedProjectKeys.has(projectKey) && autopilotRows !== 'only';
+    /** A lane's lead as its header has it: a row that is not drawn, for opening, its menu and its dot. */
+    const laneLead = (session: GhostexSession, at: RowNesting | undefined): SessionItem => ({
+      type: 'SESSION',
+      key: `session:${projectKey}:${session.sessionId}`,
+      machineId,
+      projectKey,
+      projectId,
+      groupId: session.groupId,
+      projectTitle,
+      projectPath,
+      session,
+      capabilities: summary.capabilities,
+      nesting: at,
+      coordinatorBadge: crewBadgeOf(session, badges, at),
+    });
     const merged = copiesOf.get(projectKey);
     const folders = merged !== undefined ? projectCopies(merged, allProjectSessions) : null;
     items.push({
@@ -1432,6 +1523,18 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
       projectId,
       isHome: project?.isHome === true,
       isNoProject: project?.isNoProject === true,
+      ...(lane === undefined
+        ? {}
+        : {
+            lane: {
+              info: lane.lane,
+              lead: lane.lead === null ? null : laneLead(lane.lead, leadNesting),
+              status: countSectionSessions(
+                collapsed ? allProjectSessions : lane.lead === null ? [] : [lane.lead],
+                summary.capabilities,
+              ),
+            },
+          }),
       chief: project?.isHome === true ? (summary.sessions.find((session) => session.isChief) ?? null) : undefined,
       legacyGroupId,
       title: projectTitle,
@@ -1548,6 +1651,7 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
     // A thread moved here from another project names it (CDXC:Coordinators 2026-12-16 in gx-core thread_fold.rs); a
     // thread from No project or the home folder names none, as on the desktop.
     const threadProjectOf = (session: GhostexSession): { threadProject?: string } => {
+      if (session.flowProject !== undefined) return { threadProject: session.flowProject };
       if (session.projectId === projectId || !movedThreads.has(coordinatorRowKey(session))) return {};
       const own = projectById.get(session.projectId);
       if (own === undefined || own.isNoProject === true || own.isHome === true) return {};
@@ -1567,9 +1671,9 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
       const labelledSections = new Set<SessionKindSection>();
       for (const session of sessions) {
         const section = sectionOf(session);
-        if (section === 'sessions') emitDraftSection();
+        if (section === 'sessions' || section === 'recent' || section === 'more') emitDraftSection();
         const kindCollapseKey = sessionKindCollapseKey(projectKey, section);
-        const unlabelled = section === 'sessions' && loneSessionsSection;
+        const unlabelled = loneSessionsSection;
         // Drafts, Working, Parked and Snoozed start folded (gx-core sidebar_view/inputs.rs). The Autopilot list has no
         // headings: every row shows.
         const kindCollapsed =
@@ -1589,7 +1693,8 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
             projectKey,
             section,
             kindCollapseKey,
-            label: isNoProject && section === 'sessions' ? 'Chats' : SESSION_KIND_LABELS[section],
+            label:
+              (isNoProject || lane !== undefined) && section === 'sessions' ? 'Chats' : SESSION_KIND_LABELS[section],
             collapsed: kindCollapsed,
             status: countSectionSessions(
               sectionPool.filter((candidate) => sectionOf(candidate) === section),
@@ -1601,6 +1706,32 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
         if (kindCollapsed || isFolded(session)) continue;
         items.push(sessionItem(session, groupId));
       }
+    };
+
+    // The threads of a lane's lead. The ones behind its older threads row still count, so they have their heading while
+    // none of them is drawn.
+    const emitThreadSection = (): void => {
+      const threads = tree.sessions.filter((session) => sectionOf(session) === 'threads');
+      if (threads.length === 0 || lane?.lead == null) return;
+      emitSessionsWithKindLabels(threads, '');
+      const open = loneSessionsSection || expandedParkedSessionKeys.has(sessionKindCollapseKey(projectKey, 'threads'));
+      if (!open || leadNesting === undefined || leadNesting.olderThreads === 0) return;
+      items.push({
+        type: 'COORDINATOR_OLDER',
+        key: `older:${projectKey}:${lane.lead.sessionId}`,
+        machineId,
+        projectKey,
+        coordinatorKey: coordinatorRowKey(lane.lead),
+        depth: -1,
+        passingLines: 0,
+        label: SessionCopy.olderThreadsRow(
+          leadNesting.olderThreads,
+          leadNesting.finishedThreads,
+          leadNesting.olderShown,
+          leadNesting.olderAreSubworkers,
+        ),
+        groupId: '',
+      });
     };
 
     // Drafts, then Working, sit above the first Sessions row (gx-core sidebar_view/inputs.rs section order).
@@ -1619,6 +1750,7 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
        * its "Show N more" row and the saved collapsed lists are gone (gx-core sidebar_view/sections.rs
        * holds the desktop's half). Section headings still collapse.
        */
+      emitThreadSection();
       emitSessionsWithKindLabels(shownProjectSessions, legacyGroupId);
       emitDraftSection();
       emitSessionsWithKindLabels(parkedSessions, '');

@@ -546,7 +546,7 @@ function faceRadius(shape: FaceShape) {
   return shape === 'start' ? buttonStyles.faceStart : shape === 'end' ? buttonStyles.faceEnd : buttonStyles.faceWhole;
 }
 
-function HeaderButton({
+export function HeaderButton({
   accessibilityLabel,
   onPress,
   onAnchorPress,
@@ -583,7 +583,7 @@ function HeaderButton({
   );
 }
 
-function AgentSplitButton({
+export function AgentSplitButton({
   primaryAgent,
   onLaunchPrimary,
   onOpenMenu,

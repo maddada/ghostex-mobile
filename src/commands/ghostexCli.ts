@@ -67,10 +67,11 @@ function projectFlag(projectId?: string): string {
  * Older computers ignore `--recent-preview` and send full history. Only a summary with
  * `moreRecentProjects` triggers another read when the sheet opens. A computer whose Ghostex predates
  * `--icon-refs` ignores the flag and sends its icons in the list as before; a newer one sends a ref per icon, which
- * `projectIconsCommand` resolves once (src/inventory/projectIcons.ts).
+ * `projectIconsCommand` resolves once (src/inventory/projectIcons.ts). `flowLanes`, for a list set to Ghostex Flow,
+ * asks for the lanes too; an older computer ignores that as well, and its list stays Classic.
  */
-export function sessionsListCommand(): string {
-  return 'ghostex sessions --json --mobile-summary --icon-refs --recent-preview';
+export function sessionsListCommand(flowLanes = false): string {
+  return `ghostex sessions --json --mobile-summary --icon-refs --recent-preview${flowLanes ? ' --flow-lanes' : ''}`;
 }
 
 /** The pictures behind icon refs a summary named: `ghostex sessions --json --project-icons <ref,…>`. */
@@ -163,6 +164,41 @@ export function moveSessionToProjectCommand(sessionId: string, projectId: string
     `ghostex move-session-to-project --session-id ${shellQuote(requireId(sessionId, 'session id'))}` +
     `${projectFlag(projectId)} --to ${shellQuote(requireId(targetProjectId, 'project id'))} --json`
   );
+}
+
+/** Puts a chat in a lane: `ghostex lanes add <lane> <chat ref>`. Every `lanes` change answers `{ok, text, change}`. */
+export function lanesAddCommand(lane: string, chatRef: string): string {
+  return `ghostex lanes add ${shellQuote(requirePositional(lane, 'lane'))} ${shellQuote(requirePositional(chatRef, 'chat'))} --json`;
+}
+
+/** Gives a chat a lane of its own. */
+export function lanesOwnCommand(chatRef: string): string {
+  return `ghostex lanes own ${shellQuote(requirePositional(chatRef, 'chat'))} --json`;
+}
+
+/** Puts a chat among the ones without a lane. */
+export function lanesLooseCommand(chatRef: string): string {
+  return `ghostex lanes remove ${shellQuote(requirePositional(chatRef, 'chat'))} --json`;
+}
+
+/** A new lane, in a Space and with a chat in it when they are named. */
+export function lanesNewCommand(name: string, { chat, space }: { chat?: string; space?: string } = {}): string {
+  const flag = (key: string, value: string | undefined) => (value === undefined ? '' : ` --${key}=${shellQuote(value)}`);
+  return `ghostex lanes new ${shellQuote(requirePositional(name, 'lane name'))}${flag('space', space)}${flag('chat', chat)} --json`;
+}
+
+export function lanesRenameCommand(lane: string, name: string): string {
+  return `ghostex lanes rename ${shellQuote(requirePositional(lane, 'lane'))} ${shellQuote(requirePositional(name, 'lane name'))} --json`;
+}
+
+/** Deletes a lane someone made; its chats go back to their projects. */
+export function lanesDeleteCommand(lane: string): string {
+  return `ghostex lanes delete ${shellQuote(requirePositional(lane, 'lane'))} --json`;
+}
+
+/** Undoes one change, by the id its command answered. */
+export function lanesUndoCommand(change: string): string {
+  return `ghostex lanes undo ${shellQuote(requirePositional(change, 'change'))} --json`;
 }
 
 /**

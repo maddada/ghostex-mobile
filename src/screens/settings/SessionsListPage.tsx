@@ -1,10 +1,11 @@
+import { useState } from 'react';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
-import { SessionGroupsCopy } from '../../copy';
+import { LaneCopy, SessionGroupsCopy } from '../../copy';
 import type { RootStackParamList } from '../../navigation/types';
 import { useInventoryStore } from '../../inventory/store';
-import { machineNameById, useMachinesStore } from '../../machines/store';
+import { isMachineEnabled, machineNameById, useMachinesStore } from '../../machines/store';
 import { useSettingsStore } from '../../settings/store';
 import { setGroupSessionsByTags } from '../../settingsSync/groupingSwitch';
 import { setSidebarSetting } from '../../settingsSync/settingsSync';
@@ -76,7 +77,27 @@ export default function SessionsListPage() {
   const carrying = useSettingsStore((state) => state.settings.settingsSyncThroughPhone);
   const oneLineCards = useSettingsStore((state) => state.settings.sessionsUnifiedOneLineCards);
   const setSetting = useSettingsStore((state) => state.setSetting);
-  const unified = organization.sidebarView === 'unified';
+  const flowLayout = useSettingsStore((state) => state.settings.sessionsFlowLayout);
+  // The list is by lanes, so the rows about Classic's lists and projects have nothing to change.
+  const machines = useMachinesStore((state) => state.machines);
+  // As the list picks its computer (`listMachine` in components/sessions/drawerModel.ts).
+  const othersHaveLanes = useInventoryStore((state) =>
+    machines.some((entry) => {
+      const inventory = state.inventoriesByMachineId[entry.id];
+      return isMachineEnabled(entry) && inventory?.serverSummary?.flow !== undefined && inventory.lastError === null;
+    }),
+  );
+  const byLanes =
+    flowLayout &&
+    (selectedSummary?.flow !== undefined || (othersHaveLanes && organization.sidebarSeparateByMachine !== true));
+  // A computer that answered since the switch was set and sent no lanes is too old for them.
+  const [layoutSetAt, setLayoutSetAt] = useState(0);
+  const tooOldForLanes = useInventoryStore((state) => {
+    const inventory = selectedMachineId === null ? undefined : state.inventoriesByMachineId[selectedMachineId];
+    const answered = inventory?.serverSummary != null && (inventory.loadedAt ?? 0) > layoutSetAt;
+    return flowLayout && answered && inventory.serverSummary?.flow === undefined ? selectedMachineId : null;
+  });
+  const unified = organization.sidebarView === 'unified' && !byLanes;
   const toggle = (key: keyof SidebarOrganization, label: string, detail?: string) => (
     <ToggleRow
       label={label}
@@ -91,18 +112,32 @@ export default function SessionsListPage() {
       <SettingsSection name="settings:sessions-list:sidebar">
         <SectionHeader title="Layout" />
         <FromPrimaryLine category="spaces" />
-        <SegmentedRow
-          label="Sidebar"
-          options={VIEW_OPTIONS}
-          value={organization.sidebarView}
-          onChange={(next) => setSidebarSetting('sidebarView', next)}
+        <ToggleRow
+          label={LaneCopy.layoutLabel}
+          detail={LaneCopy.layoutDetail}
+          value={flowLayout}
+          onValueChange={(next) => {
+            setLayoutSetAt(Date.now());
+            setSetting('sessionsFlowLayout', next);
+          }}
         />
-        <Caption>
-          {unified
-            ? 'Every session in one list, with the ones that need you on top.'
-            : 'Each project with its sessions under it.'}{' '}
-          Both show every connected computer together unless Computers is set to A tab each.
-        </Caption>
+        {tooOldForLanes !== null && !byLanes ? <Caption>{LaneCopy.tooOld(machineNameById(tooOldForLanes))}</Caption> : null}
+        {byLanes ? null : (
+          <>
+            <SegmentedRow
+              label="Sidebar"
+              options={VIEW_OPTIONS}
+              value={organization.sidebarView}
+              onChange={(next) => setSidebarSetting('sidebarView', next)}
+            />
+            <Caption>
+              {unified
+                ? 'Every session in one list, with the ones that need you on top.'
+                : 'Each project with its sessions under it.'}{' '}
+              Both show every connected computer together unless Computers is set to A tab each.
+            </Caption>
+          </>
+        )}
         <BoolChoiceRow
           label="Computers"
           choices={[
@@ -113,7 +148,7 @@ export default function SessionsListPage() {
           onChange={(next) => setSidebarSetting('sidebarSeparateByMachine', next as never)}
         />
         <Caption>A tab each: one computer at a time, each with its own tab, project list and Spaces.</Caption>
-        {organization.sidebarSeparateByMachine
+        {organization.sidebarSeparateByMachine || byLanes
           ? null
           : toggle(
               'sidebarMergeRepositoryCopies',
@@ -188,6 +223,8 @@ export default function SessionsListPage() {
                 Session order: update Ghostex on {machineNameById(orderComputer.machineId)} to change it from this phone.
               </Caption>
             ) : null}
+            {byLanes ? null : (
+              <>
             <BoolChoiceRow
               label="Worktree sessions"
               choices={[
@@ -198,6 +235,8 @@ export default function SessionsListPage() {
               onChange={(next) => setSidebarSetting('worktreeSessionsInProject', next as never)}
             />
             <Caption>In their repository: listed under the repository's project, with the worktree's branch on the row.</Caption>
+              </>
+            )}
             {/* CDXC:RemoteMachines 2026-11-15 DECISION (packages/gx-core/src/sidebar_view/merged.rs): off by default;
                 the Unified list always leaves a computer that isn't connected out, and Separate by machine gives each its
                 own tab. */}

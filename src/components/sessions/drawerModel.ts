@@ -27,6 +27,7 @@ import {
 import { CHIEF_LABEL } from '../../contract/chief';
 import { computerShortName } from '../../machines/computerShortNames';
 import { coordinatorRowKey } from '../../contract/coordinatorTree';
+import { flowList } from '../../contract/flowLanes';
 import { creatingCopy, mergeComputers, type MergedComputers, type SessionOrigin } from '../../contract/mergedComputers';
 import { matchesTagFilters } from '../../contract/sessionTagList';
 import { effectiveSessionTag } from '../../contract/sessionTags';
@@ -296,6 +297,10 @@ function machineBlocks(
  * that couldn't connect (a red cloud icon), so the list was its failure card alone, which the screen hides behind
  * the notice line, and the line is left out while its red icon shows (2026-11-15): the list was empty, with no
  * Space row, while two other computers were connected.
+ *
+ * With the phone's list set to Ghostex Flow, a selected computer too old to send lanes gives its place to a connected
+ * one that sent them, unless each computer has its own list: opening a chat there would otherwise turn every
+ * computer's list back into Classic's.
  */
 export function listMachine(
   selected: MachineRecord | null,
@@ -305,11 +310,26 @@ export function listMachine(
   const listed = selected === null ? undefined : machines.find((entry) => entry.id === selected.id);
   if (listed !== undefined) {
     const inventory = inventoriesByMachineId[listed.id];
-    if (inventory === undefined || inventory.summary !== null || inventory.lastError === null) return listed;
+    const own = inventory?.summary;
+    if (own != null && own.flow === undefined && own.separateByMachine !== true) {
+      return laneMachine(machines, inventoriesByMachineId) ?? listed;
+    }
+    if (inventory === undefined || own != null || inventory.lastError === null) return listed;
   }
   const withList = machines.filter((entry) => inventoriesByMachineId[entry.id]?.summary != null);
   const anchor = withList.find((entry) => inventoriesByMachineId[entry.id]?.lastError === null) ?? withList[0];
   return anchor ?? selected;
+}
+
+/** The first connected computer that sent Ghostex Flow's lanes; none has them while the phone's list is Classic. */
+export function laneMachine(
+  machines: readonly MachineRecord[],
+  inventoriesByMachineId: Record<string, MachineInventory>,
+): MachineRecord | undefined {
+  return machines.find((entry) => {
+    const inventory = inventoriesByMachineId[entry.id];
+    return inventory?.summary?.flow !== undefined && inventory.lastError === null;
+  });
 }
 
 export function buildDrawerList(input: DrawerListInput): DrawerBlock[] {
@@ -398,10 +418,14 @@ export function hideProjectsWithoutSessions(
  * Active projects, which lists every computer's active projects (gx-core active_projects.rs
  * `project_list_merges_machines`). Each computer is read in its own shown workspace. `null`: the selected computer's
  * list alone.
+ *
+ * While the selected computer sent its Ghostex Flow lanes (the phone's list is set to Flow) this is always that list by
+ * lanes (contract/flowLanes.ts), of one computer too; `byProjects` reads it as Classic's projects all the same.
  */
 export function everyComputerList(
   input: Pick<DrawerListInput, 'machines' | 'inventoriesByMachineId' | 'selectedWorkspaceId' | 'workspaceIdOf' | 'selectedSpaceId'>,
   selected: MachineRecord,
+  { byProjects = false }: { byProjects?: boolean } = {},
 ): MergedComputers | null {
   const ownInventory = input.inventoriesByMachineId[selected.id];
   const ownSummary = ownInventory?.summary ?? null;
@@ -423,13 +447,15 @@ export function everyComputerList(
     return inventory?.summary != null && inventory.lastError === null;
   });
   const active = input.selectedSpaceId === ACTIVE_SPACE_ID;
-  if (!active && (own.separateByMachine === true || (others.length === 0 && !ownOffline))) return null;
+  const byLanes = own.flow !== undefined && !byProjects;
+  const alone = !active && (own.separateByMachine === true || (others.length === 0 && !ownOffline));
+  if (alone && !byLanes) return null;
   const inWorkspace = (summary: GhostexMobileSummary, workspaceId: string | null) =>
     workspaceId === null ? summary : filterSummaryForWorkspace(summary, workspaceId);
   const ownShown = inWorkspace(own, input.selectedWorkspaceId);
-  const merged = mergeComputers([
+  const computers = [
     { machineId: selected.id, summary: ownShown },
-    ...others.map((machine) => ({
+    ...(alone ? [] : others).map((machine) => ({
       machineId: machine.id,
       summary: withoutSpacesFiledElsewhere(
         inWorkspace(input.inventoriesByMachineId[machine.id]!.summary!, input.workspaceIdOf?.(machine.id) ?? null),
@@ -437,7 +463,9 @@ export function everyComputerList(
         ownShown,
       ),
     })),
-  ]);
+  ];
+  const byProject = mergeComputers(computers);
+  const merged = byLanes ? (flowList(byProject, computers) ?? byProject) : byProject;
   // The left-out selected computer gives the list nothing, so it is not one of the computers project headers name.
   return ownOffline ? { ...merged, computerCount: others.length } : merged;
 }
@@ -501,20 +529,32 @@ function withoutSpacesFiledElsewhere(
 
 /** Each drawn row of the one list given back its own computer, and each entry's header its creating copy. */
 function withOrigins(items: DrawerItem[], merged: MergedComputers, listMachineId: string, summaryOf: (machineId: string) => GhostexMobileSummary | null): DrawerItem[] {
-  return items.map((item): DrawerItem => {
-    if (item.type === 'SESSION') {
-      const origin = merged.origins.get(item.session);
-      if (origin === undefined || origin.machineId === listMachineId) return item;
-      return {
-        ...item,
+  const onOwnComputer = (item: SessionItem): SessionItem => {
+    const origin = merged.origins.get(item.session);
+    if (origin === undefined || (origin.machineId === listMachineId && merged.byLanes !== true)) return item;
+    const project = merged.byLanes
+      ? summaryOf(origin.machineId)?.projects.find(({ projectId }) => projectId === origin.session.projectId)
+      : undefined;
+    return {
+      ...item,
+      // In a lane the row still is one of its own project.
+      ...(project === undefined
+        ? {}
+        : { projectTitle: project.name ?? '', projectPath: project.path ?? '', groupId: origin.session.groupId }),
         machineId: origin.machineId,
         // The list's folds were read under the list's copy, whose project may be renamed to the entry's.
         listCoordinatorKey: coordinatorRowKey(item.session),
         session: origin.session,
         capabilities: origin.capabilities,
         projectId: origin.session.projectId,
-      };
-    }
+    };
+  };
+  return items.map((listed): DrawerItem => {
+    if (listed.type === 'SESSION') return onOwnComputer(listed);
+    const item =
+      listed.type === 'PROJECT_HEADER' && listed.lane?.lead != null
+        ? { ...listed, lane: { ...listed.lane, lead: onOwnComputer(listed.lane.lead) } }
+        : listed;
     if (item.type === 'PROJECT_HEADER' && item.isNoProject === true) {
       // The one No project entry names no computer (its rows carry theirs), and its New Chat starts on the list's
       // computer, not on the copy a chat last started in (gx-core merged.rs `is_one_no_project_entry`, Q313); only a
@@ -846,7 +886,7 @@ function autopilotBlocks(input: DrawerListInput, selected: MachineRecord): Drawe
   const nowMs = input.nowMs ?? Date.now();
   const { collapse } = input;
   // Active projects' rule merges every connected computer whatever Separate by machine says.
-  const merged = everyComputerList({ ...input, selectedSpaceId: ACTIVE_SPACE_ID }, selected);
+  const merged = everyComputerList({ ...input, selectedSpaceId: ACTIVE_SPACE_ID }, selected, { byProjects: true });
   const summary = merged?.summary ?? input.inventoriesByMachineId[selected.id]?.summary ?? null;
   if (summary === null) return [];
   const focused = input.selectedSessionKey ?? null;

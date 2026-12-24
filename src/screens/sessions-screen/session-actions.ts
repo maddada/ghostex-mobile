@@ -26,7 +26,7 @@ import type {
 } from '../../contract/grouping';
 import { claudeCloudCloseSleeps } from '../../contract/claudeCloud';
 import type { MenuAnchor } from '../../components/sessions/ContextMenu';
-import type { GhostexSession } from '../../contract/mobileSummary';
+import type { GhostexFlowLane, GhostexSession } from '../../contract/mobileSummary';
 import { SessionCopy } from '../../copy';
 import type { OptimisticInventoryChange } from '../../inventory/optimistic';
 import {
@@ -76,6 +76,11 @@ export type Overlay =
   | { kind: 'sessionLinks'; ctx: SessionContext }
   /** Move to project's project sheet, for a chat in No project (./move-to-project.ts). */
   | { kind: 'moveToProject'; ctx: SessionContext }
+  /** In Ghostex Flow's layout (./LaneOverlays.tsx): where a chat can go, a lane's menu, and its name. */
+  | { kind: 'moveToLane'; ctx: SessionContext }
+  | { kind: 'laneMenu'; machineId: string; header: ProjectHeaderItem }
+  /** The name of a new lane, for `chat` (called `title`) when there is one, or a new one for `lane`. */
+  | { kind: 'laneName'; lane?: GhostexFlowLane; chat?: string; title?: string }
   /** An orchestrator's Goal & Instructions or Memory editor (./CoordinatorDetailsSheet.tsx). */
   | { kind: 'coordinatorDetails'; ctx: SessionContext; mode: 'goal' | 'memory' }
   /** An orchestrator's playbook, read-only (./CoordinatorPlaybookSheet.tsx). */

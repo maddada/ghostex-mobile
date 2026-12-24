@@ -134,6 +134,17 @@ const ExternalLinkGlyph = strokeGlyph([
 const ArrowBarToUpGlyph = strokeGlyph(['M12 10l0 10', 'M12 10l4 4', 'M12 10l-4 4', 'M4 4l16 0']);
 const ArrowBarToDownGlyph = strokeGlyph(['M4 20l16 0', 'M12 14l0 -10', 'M12 14l4 -4', 'M12 14l-4 -4']);
 
+// Its own lane (`titlebar/layout-board-split.svg`).
+export function LayoutBoardSplitGlyph({ size, color }: GlyphProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      {['M3 3h8v8h-8z', 'M13 3h8v5h-8z', 'M13 10h8v4h-8z', 'M13 16h8v5h-8z', 'M3 13h8v8h-8z'].map((d) => (
+        <Path key={d} d={d} fill={color} stroke={color} strokeWidth={0.8} strokeLinejoin="round" />
+      ))}
+    </Svg>
+  );
+}
+
 function ArrowUpGlyph(props: GlyphProps) {
   return <ArrowGlyph {...props} direction="up" />;
 }

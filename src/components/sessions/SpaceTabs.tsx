@@ -42,7 +42,8 @@ import {
 } from 'react-native';
 
 import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
-import { COMMAND_ICONS } from '../../assets/tablerIcons.generated';
+import { COMMAND_ICONS, WORKSPACE_ICONS, type TablerIconComponent } from '../../assets/tablerIcons.generated';
+import { HOME_SPACE_ID } from '../../contract/flowLanes';
 import { useDiscoveredIconUri } from '../../inventory/projectIcons';
 import { ACTIVE_SPACE_COLOR, ACTIVE_SPACE_ICON, ACTIVE_SPACE_ID } from '../../spaces/activeProjects';
 import { OTHER_SIDEBAR_SPACE_ICON, OTHER_SIDEBAR_SPACE_ID, OTHER_SIDEBAR_SPACE_LABEL } from '../../spaces/otherSpace';
@@ -88,10 +89,16 @@ export function spaceIconColor(color: string, ink: SidebarInk): string {
 }
 
 /** A Space's icon at a menu row's 14 (the Space menu's Show Space row). */
+function spaceGlyph(item: SpaceRowItem): TablerIconComponent {
+  // The house is in the workspaces' set, not in the one a Space's own icon is picked from.
+  if (item.spaceId === HOME_SPACE_ID) return WORKSPACE_ICONS.home;
+  return COMMAND_ICONS[item.icon] ?? COMMAND_ICONS.stack;
+}
+
 export function spaceMenuIcon(item: SpaceRowItem, ink: SidebarInk): ReactElement {
   if (item.spaceId === ACTIVE_SPACE_ID) return <StarGlyph size={14} color={ACTIVE_SPACE_COLOR} filled />;
   if (item.icon === SPACE_COLOR_TILE_ICON) return <SpaceColorTile size={14} color={spaceIconColor(item.color, ink)} />;
-  const Icon = COMMAND_ICONS[item.icon] ?? COMMAND_ICONS.stack;
+  const Icon = spaceGlyph(item);
   return <Icon size={14} color={spaceIconColor(item.color, ink)} />;
 }
 
@@ -108,13 +115,14 @@ function SpaceColorTile({ size, color }: { size: number; color: string }): React
 }
 
 /**
- * The row's tiles in order: the star (while on), the workspace's own Spaces, Other, then the Spaces
+ * The row's tiles in order: Home (in Ghostex Flow's layout), the star (while on), the workspace's own Spaces, Other, then the Spaces
  * of the other workspaces it shows. A swipe on the list steps through it (SpaceSwipe.tsx).
  */
 export function spaceRowOrder(spaces: readonly SpaceRowItem[], activeProjects: boolean): SpaceRowItem[] {
-  const own = spaces.filter((space) => space.joinedWorkspaceName === undefined);
+  const home = spaces.filter((space) => space.spaceId === HOME_SPACE_ID);
+  const own = spaces.filter((space) => space.joinedWorkspaceName === undefined && space.spaceId !== HOME_SPACE_ID);
   const joined = spaces.filter((space) => space.joinedWorkspaceName !== undefined);
-  return [...(activeProjects ? [ACTIVE_ROW_ITEM] : []), ...own, OTHER_ROW_ITEM, ...joined];
+  return [...home, ...(activeProjects ? [ACTIVE_ROW_ITEM] : []), ...own, OTHER_ROW_ITEM, ...joined];
 }
 
 export default function SpaceTabs({
@@ -196,7 +204,7 @@ export default function SpaceTabs({
         const joinedStart =
           item.joinedWorkspaceName !== undefined && items[index - 1]?.joinedWorkspaceName === undefined;
         const star = item.spaceId === ACTIVE_SPACE_ID;
-        const Icon = COMMAND_ICONS[item.icon] ?? COMMAND_ICONS.stack;
+        const Icon = spaceGlyph(item);
         const sessionCounts = countsBySpaceId[item.spaceId];
         // The Space being shown has its sessions on screen, so only the other tiles carry a status dot (desktop `assemble.rs`).
         const counts = sessionCounts === undefined || selected ? undefined : sessionCounts;

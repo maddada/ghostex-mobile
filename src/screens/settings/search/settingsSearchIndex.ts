@@ -242,6 +242,13 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     page: 'sessionsList',
     section: 'settings:sessions-list:sidebar',
     group: 'Layout',
+    title: 'Ghostex Flow',
+    description: 'List your chats in lanes, as Flow does on your computer.',
+  },
+  {
+    page: 'sessionsList',
+    section: 'settings:sessions-list:sidebar',
+    group: 'Layout',
     formerGroup: 'Sidebar',
     title: 'Sidebar',
     description: 'Project sidebar or Unified sidebar.',

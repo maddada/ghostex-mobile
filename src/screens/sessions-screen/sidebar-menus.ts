@@ -48,6 +48,7 @@ import { sessionNotesOnIn } from '../../sessions/sessionNotesSwitch';
 import { closeAfterDoneOnIn, delayedSendOnIn } from '../../sessions/delayedActionsSwitch';
 import { sessionTagsOnIn } from '../../sessions/sessionTagsSwitch';
 import { beadsOnIn } from '../../beads/featureSwitch';
+import { LaneCopy } from '../../copy';
 import type { PinnedMove } from './pinned-move';
 import {
   assembleSessionMenu,
@@ -107,6 +108,7 @@ export type SidebarMenuCommand =
   | { type: 'voiceCall'; sessionId: string }
   /** Move to project: a chat in No project's project sheet (./move-to-project.ts). */
   | { type: 'moveToProject'; sessionId: string }
+  | { type: 'moveToLane'; sessionId: string }
   /** A pinned session's Move to Top / Up / Down / to Bottom among the pinned rows drawn with it (./pinned-move.ts). */
   | { type: 'movePinned'; sessionId: string; move: PinnedMove }
   /** The Unified list's Snooze row: gxserver's `/api/snoozeSession` for the length (`null` asks for the end first), then a sleep (`contract/unified/snooze.ts`). */
@@ -555,6 +557,8 @@ export type SessionMenuInput = {
    * pinned, while Pinned order is Most recently updated, or when a computer can't write the order. None when absent.
    */
   pinnedMoves?: readonly PinnedMove[];
+  /** The list is by lanes and this chat can go to another one (./lanes.ts). */
+  canMoveToLane?: boolean;
 };
 
 /**
@@ -1095,9 +1099,14 @@ export function sessionMenuPlaces(
       case 'moveToProject':
         // CDXC:Projects 2026-11-27 (./move-to-project.ts): a chat in No project, once it has started (a draft's tray
         // picks its project), as gx-core session.rs `move_to_project_item` offers it.
-        return project?.isNoProject === true && session.kind === 'agent' && session.isDraft !== true
-          ? [layoutRow(layout, 'moveToProject', { type: 'moveToProject', sessionId: id })]
-          : [];
+        return [
+          ...(project?.isNoProject === true && session.kind === 'agent' && session.isDraft !== true
+            ? [layoutRow(layout, 'moveToProject', { type: 'moveToProject', sessionId: id })]
+            : []),
+          ...(input.canMoveToLane === true
+            ? [row(LaneCopy.moveToLane, 'switch-horizontal', { type: 'moveToLane', sessionId: id })]
+            : []),
+        ];
       case 'coordinator': {
         // CDXC:Coordinators 2026-10-13 SEE-ALSO: the user's decision on `is_sleep_inactive_session` in server/src/coordinators/sleep_threads.rs, which decides which threads sleep (gx-core `coordinator_rows` draws the desktop's twin row). The disabled test is only the phone's Sleep Inactive hint, which never greys out a row gxserver would act on.
         const sleepInactive: SidebarMenuItem | null =

@@ -21,7 +21,7 @@ import { logAppEvent } from '../app/appLog';
 import { FailureCopy } from '../copy';
 import { readablePowerShellError } from '../remote/powershell';
 import type { MachineConnectionTarget } from '../machines/credentials';
-import { pushedSummaryFresh, pushedSummaryOrWait, type PushedSummary } from './summaryStream';
+import { listsLanes, pushedSummaryFresh, pushedSummaryOrWait, type PushedSummary } from './summaryStream';
 
 export const INVENTORY_EXEC_TIMEOUT_MS = 20000;
 
@@ -51,7 +51,7 @@ export async function fetchInventory(
   }
   await ensureConnected(machine);
   options.onConnected?.();
-  const result = await execRemoteCommand(machine.id, sessionsListCommand(), INVENTORY_EXEC_TIMEOUT_MS);
+  const result = await execRemoteCommand(machine.id, sessionsListCommand(listsLanes()), INVENTORY_EXEC_TIMEOUT_MS);
   const output = `${result.stdout}\n${result.stderr}`.trim();
   if (result.exitCode !== 0) {
     throw new Error(output.length > 0 ? output : FailureCopy.emptyOutput);

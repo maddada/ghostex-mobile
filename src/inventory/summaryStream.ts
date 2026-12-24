@@ -19,6 +19,7 @@ import { FrameInflater } from '../remote/inflate';
 import type { MachineConnectionTarget } from '../machines/credentials';
 import { isCloudBoxMachineId } from '../cloudBoxes/types';
 import { isDemoMachine } from '../demo/identity';
+import { useSettingsStore } from '../settings/store';
 import { foldListFrame, type ListState } from './summaryPatch';
 
 export const SESSIONS_LIST_STREAM_CAPABILITY = 'sessionsListStream';
@@ -80,6 +81,11 @@ let streamsAllowed = true;
 let changeListener: ((machineId: string) => void) | null = null;
 let readCounter = 0;
 let nextStreamId = 1;
+
+/** Whether this phone's list is set to Ghostex Flow, so a computer is asked for its lanes too (contract/flowLanes.ts). */
+export function listsLanes(): boolean {
+  return useSettingsStore.getState().settings.sessionsFlowLayout;
+}
 
 /** Controls whether background handshakes may proactively open pushed streams (tracks `polling`). */
 export function setPushedListsAllowed(allowed: boolean): void {
@@ -278,7 +284,7 @@ function ensureStream(machine: MachineConnectionTarget): void {
 
 function open(machineId: string, stream: Stream, localPort: number, authToken: string, deflate: boolean): void {
   // `iconRefs=1` names project icons by ref (src/inventory/projectIcons.ts); a Ghostex without it ignores the option.
-  const url = `ws://127.0.0.1:${localPort}/api/events?protocolVersion=${PROTOCOL_VERSION}&stream=sessionsList&iconRefs=1&recentPreview=1${deflate ? '&encoding=deflate' : ''}`;
+  const url = `ws://127.0.0.1:${localPort}/api/events?protocolVersion=${PROTOCOL_VERSION}&stream=sessionsList&iconRefs=1&recentPreview=1${listsLanes() ? '&flowLanes=1' : ''}${deflate ? '&encoding=deflate' : ''}`;
   // React Native's WebSocket takes headers, so the token never travels in the URL.
   const socket = new (WebSocket as unknown as HeaderWebSocket)(url, undefined, {
     headers: { Authorization: `Bearer ${authToken}`, [PROTOCOL_HEADER]: String(PROTOCOL_VERSION) },

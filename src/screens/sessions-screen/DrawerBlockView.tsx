@@ -21,10 +21,12 @@ import type { MenuAnchor } from '../../components/sessions/ContextMenu';
 import type { DrawerBlock, ProjectCardBlock } from '../../components/sessions/drawerModel';
 import { projectFoldSections } from '../../components/sessions/projectFold';
 import {
+  AgentSplitButton,
   CollectionHeaderRow,
   collectionHeaderTint,
   ds,
   GroupHeaderRow,
+  HeaderButton,
   HEADER_CHEVRON_INSET,
   inkStyleSheets,
   ProjectEmptyRow,
@@ -34,11 +36,13 @@ import {
   TOUCH_ROW_HEIGHT,
   useSidebarInk,
 } from '../../components/sessions/rows';
+import { LaneHeaderRow } from '../../components/sessions/LaneHeaderRow';
 import { SessionKindLabelRow } from '../../components/sessions/SectionKindLabelRow';
 import { ChiefPlaceholderRow } from '../../components/sessions/ChiefRow';
 import { ProjectFolderRows, ProjectFoldersChip } from '../../components/sessions/ProjectFolders';
 import { machineDisplayLabel, useMachinesStore } from '../../machines/store';
 import SessionRow, { treeAnchorBelowRow } from '../../components/sessions/SessionRow';
+import { MoreGlyph } from '../../components/sessions/icons';
 import type { WorkChipActions } from '../../components/sessions/WorkChips';
 import { sessionLinksDisplay } from '../../chat/native/sessionLinks';
 import type {
@@ -80,6 +84,8 @@ export type DrawerBlockActions = {
   folderMark: (machineId: string, header: ProjectHeaderItem) => void;
   /** A press on one of a project's folder rows (components/sessions/ProjectFolders.tsx): its menu; null is the main folder. */
   folderMenu: (machineId: string, header: ProjectHeaderItem, folder: string | null) => void;
+  /** A lane's long press and ⋯ (Ghostex Flow's layout). */
+  laneMenu: (machineId: string, header: ProjectHeaderItem) => void;
   /** Main Hub's "Start here" row: starts the computer's Chief of Staff on its default agent. */
   openHomeChief: (machineId: string, header: ProjectHeaderItem) => void;
   /** Main Hub's "Start here" row long press: opens Earlier Chats even while no chat is open. */
@@ -320,9 +326,57 @@ export default function DrawerBlockView(props: DrawerBlockViewProps): ReactEleme
     );
   };
 
+  /** A lane: its header, then (open) its rows. One that is a single plain chat is that chat's row. */
+  const laneCard = (card: ProjectCardBlock, { lead, status }: NonNullable<ProjectHeaderItem['lane']>): ReactElement => {
+    const { header } = card;
+    const agent = props.primaryAgent(header);
+    if (lead !== null && !lead.session.isCoordinator && (lead.nesting?.threadCount ?? 0) === 0) {
+      return tileColumns === null ? (
+        <View key={`card:${header.key}`} style={[styles.loneRow, styles.oneChatLane]}>
+          {sessionRow(lead)}
+        </View>
+      ) : (
+        tileRow(`card:${header.key}`, [lead], tileColumns)
+      );
+    }
+    const openMenu = (): void => actions.laneMenu(...acting(header));
+    return (
+      <View key={`card:${header.key}`} style={styles.projectTopLevel}>
+        <LaneHeaderRow
+          title={header.title}
+          hasLead={lead !== null}
+          gold={lead?.session.isCoordinator === true}
+          collapsed={header.collapsed}
+          active={lead !== null && sessionKey(lead.machineId, lead.session.sessionId) === selectedSessionKey}
+          holdsActive={header.containsActive}
+          status={status}
+          ringColor={props.rowSurface}
+          onOpen={() => {
+            if (lead !== null) actions.openSession(lead.machineId, lead);
+          }}
+          onToggle={() => actions.toggleProject(machineId, header)}
+          onMenu={openMenu}
+        >
+          <HeaderButton accessibilityLabel="Lane options" onPress={openMenu}>
+            <MoreGlyph size={ds(14)} color={ink.muted} />
+          </HeaderButton>
+          {agent === null ? null : (
+            <AgentSplitButton
+              primaryAgent={agent}
+              onLaunchPrimary={() => actions.launchPrimary(...acting(header), agent)}
+              onOpenMenu={() => actions.agentMenu(...acting(header))}
+            />
+          )}
+        </LaneHeaderRow>
+        {!header.collapsed && card.children.length > 0 ? projectFold(card) : null}
+      </View>
+    );
+  };
+
   /** A project block: the header, then (open) its fold. `inCollection` drops the 18px block indent (collections.rs). */
   const projectCard = (card: ProjectCardBlock, inCollection: boolean): ReactElement => {
     const header = card.header;
+    if (header.lane !== undefined) return laneCard(card, header.lane);
     const primaryAgent = props.primaryAgent(header);
     return (
       <View
@@ -504,6 +558,7 @@ const styles = StyleSheet.create({
     paddingLeft: ds(18 + 3),
     paddingRight: ds(5 + 3),
   },
+  oneChatLane: { marginBottom: ds(10) },
   /* rows.rs: the open rows, 3px in from each side (session_list.rs SESSION_INSET_X) and 3px below. */
   rows: {
     paddingHorizontal: ds(3),

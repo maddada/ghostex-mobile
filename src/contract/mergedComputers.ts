@@ -41,6 +41,8 @@ export type MergedComputers = {
   copies: Map<string, ProjectCopyOrigin[]>;
   /** How many computers the list was made of. */
   computerCount: number;
+  /** Its projects are Ghostex Flow's lanes (./flowLanes.ts). */
+  byLanes?: true;
 };
 
 function displayName(project: GhostexProject): string {

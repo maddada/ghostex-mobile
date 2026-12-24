@@ -53,22 +53,23 @@ export default function NoticeToast({
   const reduceMotion = useReduceMotion();
   // Read when a notice comes or goes, so switching the setting does not show the current notice again.
   const reducesMotion = useEffectEvent(() => reduceMotion);
+  // Only a fade that ran to its end hides the toast: one stopped by the next notice leaves that notice shown.
+  const hide = useEffectEvent((leaving: Notice | null) => {
+    const gone = () => setShown((current) => (current === leaving ? null : current));
+    if (reducesMotion()) {
+      opacity.stopAnimation();
+      opacity.setValue(0);
+      gone();
+      return;
+    }
+    Animated.timing(opacity, { toValue: 0, duration: 200, useNativeDriver: true }).start(({ finished }) => {
+      if (finished) gone();
+    });
+  });
   useEffect(() => {
-    // Only a fade that ran to its end hides the toast: one stopped by the next notice leaves that notice shown.
-    const hide = () => {
-      if (reducesMotion()) {
-        opacity.stopAnimation();
-        opacity.setValue(0);
-        setShown(null);
-        return;
-      }
-      Animated.timing(opacity, { toValue: 0, duration: 200, useNativeDriver: true }).start(({ finished }) => {
-        if (finished) setShown(null);
-      });
-    };
     if (notice === null) {
-      hide();
-      return undefined;
+      hide(shown);
+      return;
     }
     setShown(notice);
     if (notice.announce === true && Platform.OS === 'ios') {
@@ -78,6 +79,12 @@ export default function NoticeToast({
         if (safe !== null && safe.length > 0) AccessibilityInfo.announceForAccessibility(safe);
       });
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `shown` is read as it is when the notice goes.
+  }, [notice]);
+  // The fade begins once the card is there: begun before it, it can end on a busy phone before the card arrives, which
+  // then stays invisible.
+  useEffect(() => {
+    if (shown === null) return undefined;
     if (reducesMotion()) {
       opacity.stopAnimation();
       opacity.setValue(1);
@@ -85,11 +92,11 @@ export default function NoticeToast({
       opacity.setValue(0);
       Animated.timing(opacity, { toValue: 1, duration: 150, useNativeDriver: true }).start();
     }
-    if (notice.lasting === true) return undefined;
+    if (shown.lasting === true) return undefined;
     // The notice's reading time, then it leaves.
-    const timer = setTimeout(hide, notice.durationMs ?? NOTICE_SHOWN_MS);
+    const timer = setTimeout(() => hide(shown), shown.durationMs ?? NOTICE_SHOWN_MS);
     return () => clearTimeout(timer);
-  }, [notice, opacity]);
+  }, [shown, opacity]);
   // A notice can quote agent text (a tapped answer, a session's title), so it is read as Markdown.
   const shownTitle = useWasmMaskedText(shown?.title ?? '', { chat: true });
   const shownMessage = useWasmMaskedText(shown?.message ?? '', { chat: true });

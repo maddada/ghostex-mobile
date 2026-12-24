@@ -9,6 +9,7 @@ import type { GhostexClaudeCloud } from '../claudeCloud';
 import type {
   GhostexAgentLauncher,
   GhostexCustomSessionTags,
+  GhostexFlow,
   GhostexGbotsChat,
   GhostexProject,
   GhostexProjectCollection,
@@ -58,6 +59,12 @@ export type GhostexSession = {
   agentIcon: string;
   agentName: string;
   globalRef: string;
+  /** The Ghostex Flow lane it is in (`GhostexFlow`), `ungrouped` for none; only sent beside the summary's `flow`. */
+  flowLane?: string;
+  /** Without a lane, and it runs or waits for the user. */
+  flowRecent?: true;
+  /** In the phone's Flow list: the name of its project, on a chat in a lane of others (contract/flowLanes.ts). */
+  flowProject?: string;
   kind: string;
   surface: string;
   createdAt: string;
@@ -379,6 +386,11 @@ export type GhostexMobileSummary = {
    */
   pinnedSidebarOrderSupported?: boolean;
   workspaceGroups: GhostexWorkspaceGroups | null;
+  /**
+   * The computer's Ghostex Flow lanes, while this phone's list is set to Flow (`sessionsFlowLayout`) and the computer
+   * can send them; without them the list is Classic's.
+   */
+  flow?: GhostexFlow;
   /** Ordered colored project collections; empty when the overlay is absent. */
   projectCollections: GhostexProjectCollection[];
   /**

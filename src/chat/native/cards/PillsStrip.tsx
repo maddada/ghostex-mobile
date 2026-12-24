@@ -48,6 +48,8 @@ import { BoostPill, BoostSheet, registerBoostSheetOpener } from './Boosts';
 import { NativeSwitchPill } from './NativeSwitchPill';
 import { SavedDraftPill, SavedDraftSheet } from './SavedDraftPill';
 import { SentHistoryPill, SentHistorySheet } from './SentHistorySheet';
+import { useLaneOfChat } from '../../../sessions/shownLanes';
+import { LaneSheet } from './LaneSheet';
 import { BranchSheet, WherePill, WhereSheet } from './WherePill';
 import { VISUAL, type ArmedAction } from './WorkingStrip';
 
@@ -178,7 +180,7 @@ export function PillsStrip({
   draftToggles?: DraftStripToggles | null;
   controlPanel?: ReactNode;
   /** Where the chat is, for the where pill's lists that move it. */
-  place?: { machineId: string; projectId: string } | null;
+  place?: { machineId: string; projectId: string; sessionId: string } | null;
   /** Opens the "Switch to Native?" confirm sheet (`Q4768`, `Q4769`). */
   onSwitchToNative?: (offer: NativeSwitchOffer) => void;
   /** Cancels a queued mid-reply Terminal -> Native switch (`Q4771`). */
@@ -248,6 +250,10 @@ export function PillsStrip({
   }, [nativeSwitchQueued]);
   const nativeSwitchReason = nativeSwitchQueued ? (document.nativeSwitch?.queuedTooltip ?? '') : '';
   const [whereOpen, setWhereOpen] = useState(false);
+  // In Ghostex Flow's layout the pill names the chat's lane, whose half opens the lane's details.
+  const at = useLaneOfChat(place?.machineId, place?.sessionId);
+  const [laneOpen, setLaneOpen] = useState(false);
+  const closeLane = useCallback(() => setLaneOpen(false), []);
   const closeWhere = useCallback(() => setWhereOpen(false), []);
   // The where pill's branch list (`BranchSheet`): the list's revision when the branch half was
   // tapped, null while closed. The tap reads the list again, and the sheet fills when it lands.
@@ -374,6 +380,16 @@ export function PillsStrip({
                 onPress={() => setWhereOpen(true)}
                 branchOpen={branchAskedAt !== null}
                 onBranchPress={openBranches}
+                {...(at === null
+                  ? {}
+                  : {
+                      lane: {
+                        name: at.lane?.lane.name ?? null,
+                        gold: at.lane?.lead?.isCoordinator === true,
+                        open: laneOpen,
+                        onPress: () => setLaneOpen(true),
+                      },
+                    })}
               />
             ) : null}
             {shown && where?.machine.kind === 'remote' && onRemoteScreen !== undefined ? (
@@ -495,8 +511,10 @@ export function PillsStrip({
         onClose={closeWhere}
         dispatch={chat.dispatch}
         chat={place}
+        inLanes={at !== null}
         {...(onOpenFolder !== undefined ? { onOpenFolder } : {})}
       />
+      <LaneSheet at={at} open={laneOpen} onClose={closeLane} />
       <BranchSheet pill={where} askedAt={branchAskedAt} onClose={closeBranches} dispatch={chat.dispatch} />
     </>
   );

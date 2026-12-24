@@ -125,9 +125,12 @@ import {
   LinksCopy,
   ProgressCopy,
   InboxCopy,
+  LaneCopy,
   StripCopy,
   WebPreviewCopy,
 } from '../../copy';
+import type { MergedComputers } from '../../contract/mergedComputers';
+import { canMoveToLane, putInLaneOf } from './lanes';
 import { isDemoMachine } from '../../demo/identity';
 import { Glyph } from '../../chat/native/cards/icons';
 import { currentInbox } from '../../inbox/store';
@@ -246,6 +249,9 @@ export function createdButNotStartedSessionId(reason: string): string | null {
 }
 
 export type SessionsScreenMenusDeps = {
+  /** The list the screen draws, of every computer or by lanes, and the computer it goes by. */
+  list: MergedComputers | null;
+  listMachine: MachineRecord | null;
   entries: DrawerBlock[];
   collapse: {
     collapseAllProjects: (machineId: string) => void;
@@ -313,6 +319,7 @@ export type SessionsScreenMenusDeps = {
       title: string;
       trackUntouchedDraft?: boolean;
     },
+    onCreated?: (sessionId: string) => void,
   ) => Promise<void>;
   runQuickAction: (target: MachineRecord, projectId: string, projectTitle: string, entry: QuickActionEntry) => void;
   runSessionCommand: (
@@ -343,6 +350,8 @@ export type SessionsScreenMenusDeps = {
 };
 
 export function useSessionsScreenMenus({
+  list,
+  listMachine,
   entries,
   collapse,
   lastActionByProject,
@@ -930,6 +939,12 @@ export function useSessionsScreenMenus({
           setOverlay({ kind: 'moveToProject', ctx });
           return;
         }
+        case 'moveToLane': {
+          const ctx = scope.session;
+          if (ctx === undefined) throw new Error('Move to lane needs a chat.');
+          setOverlay({ kind: 'moveToLane', ctx });
+          return;
+        }
         case 'sessionLinks': {
           const ctx = scope.session;
           if (ctx === undefined) throw new Error('Links need a session.');
@@ -1081,6 +1096,7 @@ export function useSessionsScreenMenus({
         snooze: true,
         tagListItems: summaryFor(ctx.machine.id)?.sessionTagListItems,
         parking: summaryFor(ctx.machine.id)?.enableSessionParking !== false,
+        canMoveToLane: canMoveToLane(list, ctx.item.session),
         pinnedMoves: pinnedMovesOf(pinnedPeersFor(ctx), ctx.machine.id, ctx.item.session.sessionId),
         actionsIcon:
           actionsEntry === null ? undefined : actionsEntry.action.actionType === 'browser' ? 'world' : 'player-play',
@@ -1965,6 +1981,19 @@ export function useSessionsScreenMenus({
     [agentChoiceContext, agentChoices],
   );
 
+  /** A chat started from a lane without a project goes into that lane. */
+  const intoLane = useCallback(
+    (target: MachineRecord, header: ProjectHeaderItem, sessionId: string): void => {
+      const summary = useInventoryStore.getState().inventoriesByMachineId[target.id]?.summary ?? null;
+      putInLaneOf(header, listMachine, summary, sessionId).catch((error: unknown) =>
+        setTransientStatus(error instanceof Error ? error.message : String(error), {
+          title: LaneCopy.notPlaced(header.title),
+        }),
+      );
+    },
+    [listMachine, setTransientStatus],
+  );
+
   const launchAgent = useCallback(
     (target: MachineRecord, header: ProjectHeaderItem, agent: GhostexAgentLauncher): void => {
       if (header.projectId.length === 0) {
@@ -1989,13 +2018,14 @@ export function useSessionsScreenMenus({
         trackUntouchedDraft: true,
       };
       // The demo makes its chat at once, and its scripted chat takes no text from outside.
-      if (chatFirst && !isDemoMachine(target)) void openNewChat(target, command, chatLaunch);
+      const onCreated = (sessionId: string): void => intoLane(target, header, sessionId);
+      if (chatFirst && !isDemoMachine(target)) void openNewChat(target, command, chatLaunch, onCreated);
       else {
         const message = ProgressCopy.startingAgent(agentName, header.title);
-        void runCreationFlow(target, command, message, chatFirst ? chatLaunch : undefined);
+        void runCreationFlow(target, command, message, chatFirst ? chatLaunch : undefined, { onCreated });
       }
     },
-    [agentChoiceContext, openNewChat, runCreationFlow, setTransientStatus],
+    [agentChoiceContext, intoLane, openNewChat, runCreationFlow, setTransientStatus],
   );
 
   /**
@@ -2400,6 +2430,8 @@ export function useSessionsScreenMenus({
         groupId: header.projectId.length === 0 && header.legacyGroupId.length > 0 ? header.legacyGroupId : undefined,
       }),
       ProgressCopy.creatingTerminal(header.title),
+      undefined,
+      { onCreated: (sessionId) => intoLane(ctx.machine, header, sessionId) },
     );
   };
 

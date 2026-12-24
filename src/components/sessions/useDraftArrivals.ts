@@ -13,6 +13,8 @@ import { useEffect, useRef } from 'react';
 
 import { DraftArrivals, OpenedArrivals, sessionRevealPlan, type DraftRow } from '../../contract/draftArrivals';
 import { projectKeyForSession, sessionKindSection } from '../../contract/grouping';
+import type { MergedComputers } from '../../contract/mergedComputers';
+import type { GhostexSession } from '../../contract/mobileSummary';
 import type { UnifiedRow } from '../../contract/unified/build';
 import type { MachineInventory } from '../../inventory/store';
 import { useUnifiedListStore } from '../../screens/sessions-screen/unified-list-store';
@@ -32,6 +34,8 @@ function createdMs(createdAt: string): number | null {
 export function useOpenProjectDraftsOnArrival(
   inventoriesByMachineId: Record<string, MachineInventory>,
   enabled: boolean,
+  /** In Ghostex Flow's layout: the list by lanes, whose lane is what opens, and the computer its folds are kept under. */
+  byLanes: { list: MergedComputers; machineId: string } | null,
 ): void {
   const trackers = useRef(new Map<string, DraftArrivals>());
   const openedTrackers = useRef(new Map<string, OpenedArrivals>());
@@ -43,6 +47,8 @@ export function useOpenProjectDraftsOnArrival(
       return;
     }
     const nowMs = Date.now();
+    const listed = new Map<GhostexSession, GhostexSession>();
+    if (byLanes !== null) for (const [row, origin] of byLanes.list.origins) listed.set(origin.session, row);
     for (const [machineId, inventory] of Object.entries(inventoriesByMachineId)) {
       if (!inventory.hasLoaded || inventory.fromCache) continue;
       const sessions = inventory.summary?.sessions;
@@ -51,7 +57,7 @@ export function useOpenProjectDraftsOnArrival(
         .filter((session) => sessionKindSection(session, nowMs) === 'drafts')
         .map((session) => ({
           id: session.sessionId,
-          collapseKey: projectKeyForSession(session),
+          collapseKey: projectKeyForSession(listed.get(session) ?? session),
           createdMs: createdMs(session.createdAt),
         }));
       let tracker = trackers.current.get(machineId);
@@ -60,7 +66,7 @@ export function useOpenProjectDraftsOnArrival(
         trackers.current.set(machineId, tracker);
       }
       for (const arrival of tracker.observe(drafts, nowMs)) {
-        useCollapseStore.getState().openDrafts(machineId, arrival.collapseKey);
+        useCollapseStore.getState().openDrafts(byLanes?.machineId ?? machineId, arrival.collapseKey);
       }
       let opened = openedTrackers.current.get(machineId);
       if (opened === undefined) {
@@ -82,9 +88,15 @@ export function useOpenProjectDraftsOnArrival(
       const session = sessions.find((candidate) => candidate.sessionId === openId);
       const summary = inventory.summary;
       if (session === undefined || summary === null || summary === undefined) continue;
-      useCollapseStore.getState().openSession(machineId, sessionRevealPlan(summary, session, nowMs));
+      const row = listed.get(session);
+      if (byLanes === null || row === undefined) {
+        useCollapseStore.getState().openSession(machineId, sessionRevealPlan(summary, session, nowMs));
+      } else {
+        const plan = sessionRevealPlan(byLanes.list.summary, row, nowMs);
+        useCollapseStore.getState().openSession(byLanes.machineId, plan);
+      }
     }
-  }, [inventoriesByMachineId, enabled, selectedSessionKey]);
+  }, [inventoriesByMachineId, enabled, selectedSessionKey, byLanes]);
 }
 
 /** The Unified list's Drafts shelf. */

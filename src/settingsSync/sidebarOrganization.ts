@@ -195,6 +195,20 @@ export function useSidebarOrganization(summary: GhostexMobileSummary | null): Si
  * off sends none, server/src/ghostex_cli/sessions/inventory.rs).
  */
 export function organizeSummary(summary: GhostexMobileSummary): GhostexMobileSummary {
+  return withFlowLayout(organizedSummary(summary), useSettingsStore.getState().settings.sessionsFlowLayout);
+}
+
+/**
+ * The list is by lanes while this phone is set to Ghostex Flow and the computer sent them: that is the Project list,
+ * whatever Sidebar says. A computer too old to send them keeps the list it had.
+ */
+function withFlowLayout(summary: GhostexMobileSummary, on: boolean): GhostexMobileSummary {
+  if (summary.flow === undefined) return summary;
+  if (!on) return { ...summary, flow: undefined };
+  return summary.sidebarView === 'unified' ? { ...summary, sidebarView: 'project' } : summary;
+}
+
+function organizedSummary(summary: GhostexMobileSummary): GhostexMobileSummary {
   const synced = syncedSidebarValues(useSyncedEntriesStore.getState().values);
   const own = phoneOwnValues(useSettingsStore.getState().settings);
   if (Object.keys(synced).length === 0 && Object.keys(own).length === 0) return summary;

@@ -42,6 +42,8 @@ export type MobileSummaryWireSession = {
   agentIcon?: string;
   agentName?: string;
   globalRef?: string;
+  flowLane?: string;
+  flowRecent?: boolean;
   kind?: string;
   /** "browser" sorts first. */
   surface?: string;

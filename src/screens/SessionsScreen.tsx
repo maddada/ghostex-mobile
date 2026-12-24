@@ -139,6 +139,8 @@ import { agentChoicePlace, parseAgentChoiceScope, type AgentChoiceContext } from
 import { useLauncherStore } from '../components/sessions/launcherStore';
 import { expandedGroupBackground, inkWash, sidebarInk } from '../components/sessions/rows';
 import SessionSearchSheet, { type ProjectHistoryScope } from '../components/sessions/SessionSearchSheet';
+import { NewLaneRow } from '../components/sessions/LaneHeaderRow';
+import { HOME_SPACE_ID } from '../contract/flowLanes';
 import DrawerBlockView, { type DrawerBlockActions } from './sessions-screen/DrawerBlockView';
 import { useGbots } from './sessions-screen/use-gbots';
 import { gbotsOnIn, gbotsSpace, openedByChief, type GbotChatItem } from '../contract/gbots';
@@ -162,6 +164,7 @@ import {
   ContextMenuCopy,
   DocsCopy,
   DuoChromeCopy,
+  LaneCopy,
   NewSessionCopy,
   PanesCopy,
   ProgressCopy,
@@ -236,6 +239,9 @@ import {
   SESSIONS_HEADER_HEIGHT,
   styles,
 } from './sessions-screen/styles';
+import { LaneOverlays } from './sessions-screen/LaneOverlays';
+import { runLaneChange, spaceOfNewLane } from './sessions-screen/lanes';
+import { useShownLanes } from '../sessions/shownLanes';
 import { useSessionsScreenActions } from './sessions-screen/use-sessions-screen-actions';
 import { useSessionsScreenMenus } from './sessions-screen/use-sessions-screen-menus';
 import { makeSnoozeSession, useUnifiedList } from './sessions-screen/use-unified-list';
@@ -584,6 +590,7 @@ export default function SessionsScreen({ navigation }: Props) {
     const every = everyComputerList(
       { machines, inventoriesByMachineId: connected, selectedWorkspaceId, workspaceIdOf, selectedSpaceId: '' },
       machine,
+      { byProjects: true },
     );
     return firstProjectIcons(every?.summary ?? selectedSummary);
   }, [machine, machines, machineSpaces, listSummary, selectedSummary, inventoriesByMachineId, selectedWorkspaceId, workspaceIdOf]);
@@ -941,7 +948,11 @@ export default function SessionsScreen({ navigation }: Props) {
     workChipActions,
     wall: tileColumns === null ? null : { columns: tileColumns, appearance: sidebarAppearance },
   });
-  useOpenProjectDraftsOnArrival(inventoriesByMachineId, !unified.on);
+  const laneFolds = useMemo(
+    () => (everyComputer?.byLanes === true && machine !== null ? { list: everyComputer, machineId: machine.id } : null),
+    [everyComputer, machine],
+  );
+  useOpenProjectDraftsOnArrival(inventoriesByMachineId, !unified.on, laneFolds);
   const pullRefresh = useCallback((): void => {
     if (machine === null) return;
     setPullRefreshing(true);
@@ -1035,6 +1046,8 @@ export default function SessionsScreen({ navigation }: Props) {
 
   const menus = useSessionsScreenMenus({
     snoozeSession,
+    list: everyComputer,
+    listMachine: machine,
     entries,
     collapse,
     lastActionByProject,
@@ -1470,6 +1483,16 @@ export default function SessionsScreen({ navigation }: Props) {
     ],
   );
 
+  // An open chat's pill names its lane (sessions/shownLanes.ts).
+  useEffect(() => {
+    const open = (machineId: string, session: GhostexSession): void => {
+      const target = machineById(machineId);
+      if (target !== null) void attach(target, session);
+    };
+    const byLanes = everyComputer?.byLanes === true && machine !== null;
+    useShownLanes.setState({ shown: byLanes ? { list: everyComputer, computer: machine, open } : null });
+  }, [everyComputer, machine, machineById, attach]);
+
   /** The session a voice call on the phone is about, as an attachSessionKey (the row's green headset). */
   const voiceCallSessionKey = useVoiceStore((state) =>
     voiceActive(state.phase) && state.machineId !== null && (state.focus ?? state.requestedFocus) !== null
@@ -1545,6 +1568,8 @@ export default function SessionsScreen({ navigation }: Props) {
       ),
     agentMenu: (machineId, header) =>
       withMachine(machineId, (target) => setOverlay({ kind: 'agentMenu', ctx: { machine: target, header } })),
+    laneMenu: (machineId, header) =>
+      withMachine(machineId, () => setOverlay({ kind: 'laneMenu', machineId, header }), true),
     openHomeChief: (machineId) => withMachine(machineId, (target) => void openChiefPicker(target)),
     openHomeChiefMenu: (machineId) =>
       withMachine(
@@ -1625,6 +1650,10 @@ export default function SessionsScreen({ navigation }: Props) {
       </Text>
     </>
   );
+  const emptyOnes =
+    everyComputer?.byLanes === true
+      ? { hide: LaneCopy.hideEmpty, show: LaneCopy.showEmpty }
+      : { hide: 'Hide projects without sessions', show: 'Show all projects' };
   // The Inbox card above the bar: the last row scrolls clear of it, and the toasts stand above it.
   const [triageHeight, setTriageHeight] = useState(0);
   useEffect(() => setToastLift(triageHeight), [triageHeight]);
@@ -2099,7 +2128,9 @@ export default function SessionsScreen({ navigation }: Props) {
               kind: 'note',
               key: 'computer-side',
               label:
-                spaceMenu.spaceId === OTHER_SIDEBAR_SPACE_ID
+                spaceMenu.spaceId === HOME_SPACE_ID
+                  ? LaneCopy.home
+                  : spaceMenu.spaceId === OTHER_SIDEBAR_SPACE_ID
                   ? 'Other shows the projects no Space claims. New Space and Sleep Inactive are on the computer.'
                   : spaceMenu.joinedWorkspaceName === undefined
                     ? 'Edit Space, New Space and Sleep Inactive are on the computer.'
@@ -2137,6 +2168,8 @@ export default function SessionsScreen({ navigation }: Props) {
       {machine !== null &&
       !extensionPanels.active &&
       !gbotsShown &&
+      // By lanes, Ghostex AI is at Home alone.
+      (everyComputer?.byLanes !== true || selectedSpaceId === HOME_SPACE_ID) &&
       !hasHomeProject(inventoriesByMachineId[machine.id]?.summary) ? (
         <ChiefRow
           rows={chiefRowModels}
@@ -2268,22 +2301,27 @@ export default function SessionsScreen({ navigation }: Props) {
               style: [styles.list, listEdges.scroll],
               contentContainerStyle: [styles.listContent, listEdges.content, listBottom],
               refreshControl: listRefreshControl,
-              ListHeaderComponent: <>{extensionPanels.sections('projectsTop')}</>,
+              ListHeaderComponent: (
+                <>
+                  {extensionPanels.sections('projectsTop')}
+                  {everyComputer?.byLanes === true && !autopilotOn ? (
+                    <NewLaneRow onPress={() => setOverlay({ kind: 'laneName' })} />
+                  ) : null}
+                </>
+              ),
               ListFooterComponent: (
                 <>
                   {visibleEntries.emptyProjects > 0 ? (
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={
-                        showAllProjects
-                          ? 'Hide projects without sessions'
-                          : `Show all projects, ${visibleEntries.emptyProjects} hidden`
+                        showAllProjects ? emptyOnes.hide : `${emptyOnes.show}, ${visibleEntries.emptyProjects} hidden`
                       }
                       onPress={() => setShowAllProjects((showing) => !showing)}
                       style={[styles.showAllProjects, { flexDirection: 'row', alignItems: 'center', gap: 6 }]}
                     >
                       <Text style={[styles.showAllProjectsText, { color: inkWash(listInk, 0.55) }]}>
-                        {showAllProjects ? 'Hide projects without sessions' : 'Show all projects'}
+                        {showAllProjects ? emptyOnes.hide : emptyOnes.show}
                       </Text>
                       {!showAllProjects ? <CountBadge count={visibleEntries.emptyProjects} /> : null}
                     </Pressable>
@@ -2473,6 +2511,26 @@ export default function SessionsScreen({ navigation }: Props) {
         setPhoneBoxStart={setPhoneBoxStart}
         afterProjectSheet={afterProjectSheet}
         sortedConnectionEntries={sortedConnectionEntries}
+      />
+
+      <LaneOverlays
+        overlay={overlay}
+        setOverlay={setOverlay}
+        list={everyComputer?.byLanes === true ? everyComputer : null}
+        spaceId={spaceOfNewLane(selectedSpaceId)}
+        summaryOf={(machineId) => inventoriesByMachineId[machineId]?.summary ?? null}
+        machineOf={machineById}
+        change={(change) => {
+          if (machine !== null) void runLaneChange(machine, change);
+        }}
+        onNewChat={({ machineId, header }) =>
+          withMachine(machineId, (target) => {
+            setOverlay(NONE);
+            const agent = resolvePrimaryAgent(header);
+            if (agent === null) createProjectTerminal({ machine: target, header });
+            else launchAgent(target, header, agent);
+          })
+        }
       />
 
       <PairingLevelSheet
