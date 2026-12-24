@@ -72,7 +72,8 @@ class GhostexTerminalRegistry {
 
   fun get(sessionKey: String): GhostexTerminalEntry? = entries[sessionKey]
 
-  fun keys(): List<String> = entries.keys.toList()
+  /** `ArrayList`, not `toList()`, which can throw when the only entry goes meanwhile (GhostexPortForward.close). */
+  fun keys(): List<String> = ArrayList(entries.keys)
 
   fun register(entry: GhostexTerminalEntry) {
     entries[entry.sessionKey] = entry
