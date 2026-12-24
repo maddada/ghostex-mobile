@@ -40,7 +40,7 @@ import {
 import { useSettingsStore } from '../../settings/store';
 import { queueWhileWorking, useSyncedEntriesStore } from '../../settingsSync/syncedEntries';
 import { readComposerBoot, type ComposerBootRead } from './boot';
-import { ComposerModel, type ComposerModelState, type SubmitMode, type SubmitOptions } from './composer';
+import { ComposerModel, type ComposerModelState, type LeftPicture, type SubmitMode, type SubmitOptions } from './composer';
 import { createChatCoreBackend, type ChatCoreBackend } from './core-backend';
 import { formatFrameEventJson } from './wasm-core/bridgeEncoding';
 import {
@@ -278,6 +278,10 @@ function fileName(uri: string): string {
 const UPLOAD_ATTEMPTS = 2;
 /** The wait before that second try, so a link that was waking up has come back. */
 const UPLOAD_RETRY_DELAY_MS = 1500;
+/** `closeOnceUploaded`: how often a left chat is looked at, and the longest it waits for its files and for what they left. */
+const LEFT_CHECK_MS = 250;
+const LEFT_UPLOAD_MAX_MS = 15 * 60_000;
+const LEFT_SETTLE_MAX_MS = 30_000;
 
 /** The error card's words when a message's picture failed to upload twice: Send uploads it again. */
 function pictureFailedMessage(reason: string | null): string {
@@ -631,6 +635,12 @@ export class RustChatHost {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    // The failed pictures are nowhere but in this chat box: its next host puts them back (`readComposerBoot`).
+    if (this.composer.state.ready) {
+      const left = this.composer.leftPictures();
+      if (left.length > 0) leftPictures.set(this.retainedKey, left);
+      else leftPictures.delete(this.retainedKey);
+    }
     this.teardownCore();
     if (this.draftRetryTimer !== null) clearTimeout(this.draftRetryTimer);
     this.listeners.clear();
@@ -1070,7 +1080,30 @@ export class RustChatHost {
       this.dispatch({ type: 'attachmentsStarted', id });
       return { id, file, token };
     });
-    for (const { id, file, token } of started) await this.attachOne(id, file, token);
+    this.uploadsUnderway += started.length;
+    for (const { id, file, token } of started) {
+      try {
+        await this.attachOne(id, file, token);
+      } finally {
+        this.uploadsUnderway -= 1;
+      }
+    }
+  }
+
+  /** The chat box's files still on their way to the computer (`attachFiles`). */
+  private uploadsUnderway = 0;
+
+  /** Whether a file of the chat box is still going up, so this chat must not end yet (`closeOnceUploaded`). */
+  uploading(): boolean {
+    return this.uploadsUnderway > 0 && !this.disposed && this.state.status !== 'failed';
+  }
+
+  /** Whether what an upload that ended left to do is still under way: the draft's save, or the message that waited. */
+  settlingUpload(): boolean {
+    if (this.disposed || this.core === null) return false;
+    const { pendingSend, heldSend } = this.composer.state;
+    const busy = this.queue.length > 0 || this.driving || this.driveScheduled || this.carryingSend;
+    return busy || pendingSend || heldSend !== null || (this.state.document?.unsending?.length ?? 0) > 0;
   }
 
   /**
@@ -1464,7 +1497,7 @@ export class RustChatHost {
         // Whether this computer has its Chat Status Line on: the boot read is this phone's storage,
         // so the computer's answer joins it here (`statusLineSwitch.ts`).
         read.chatSettings.statusLine = chatStatusLineOnFor(this.target.machine.id);
-        this.composer.init(read, this.target.sessionId);
+        this.composer.init(read, this.target.sessionId, leftPictures.get(this.retainedKey));
         answers.push({ type: 'composerBootRead', read });
         markSessionOpen(this.openTraceKey, 'bootRead');
         // The boot read clears the core's title, and a retried read comes after `setTitle` already
@@ -2189,7 +2222,18 @@ export class RustChatHost {
 
 // ---- one host per chat ---------------------------------------------------------------------------
 
-const hosts = new Map<string, { host: RustChatHost; references: number; machineId: string; pageBox: boolean }>();
+type HostEntry = {
+  host: RustChatHost;
+  references: number;
+  machineId: string;
+  pageBox: boolean;
+  /** Every screen left it while a file was going up: `closeOnceUploaded` ends it. */
+  closing?: boolean;
+};
+
+const hosts = new Map<string, HostEntry>();
+/** The failed pictures each closed chat still had in its chat box, for as long as the app runs. */
+const leftPictures = new Map<string, readonly LeftPicture[]>();
 const hostStartedListeners = new Set<(machineId: string, host: RustChatHost) => void>();
 
 /** Registers a listener invoked whenever a new `RustChatHost` starts (e.g. to replay in-flight Live page submits). */
@@ -2240,8 +2284,8 @@ function hostKey(machineId: string, projectId: string, sessionId: string): strin
 /**
  * The host for a chat, created and started on first use and shared by every caller until the last
  * one releases it (a dev shadow and the future native screen can hold the same chat at once). The last
- * release disposes it a microtask later, unless it was taken again by then: a chat screen that moves to
- * another place in one React commit (the terminal screen's chat into one of the iPhone Duo's panes and
+ * release disposes it a microtask later (once its uploads ended, `closeOnceUploaded`), unless it was taken
+ * again by then: a chat screen that moves to another place in one React commit (the terminal screen's chat into one of the iPhone Duo's panes and
  * back, `src/panes/`) releases its host and takes it again in the same effects pass, and keeps its
  * transcript, its composer and its live read rather than starting over.
  */
@@ -2262,6 +2306,7 @@ export function acquireRustChatHost(target: RustChatTarget): { host: RustChatHos
     }
   }
   entry.references += 1;
+  if (entry.closing) entry.host.setShown(true);
   const held = entry;
   let released = false;
   return {
@@ -2272,13 +2317,44 @@ export function acquireRustChatHost(target: RustChatTarget): { host: RustChatHos
       held.references -= 1;
       if (held.references > 0) return;
       queueMicrotask(() => {
-        if (held.references === 0 && hosts.get(key) === held) {
-          hosts.delete(key);
-          held.host.dispose();
+        if (held.references > 0 || held.closing || hosts.get(key) !== held) return;
+        if (held.host.uploading()) {
+          held.closing = true;
+          void closeOnceUploaded(key, held);
+          return;
         }
+        hosts.delete(key);
+        held.host.dispose();
       });
     },
   };
+}
+
+/**
+ * CDXC:Clipboard 2026-12-24 WHY: a chat left while a photo was going up ended at once, and the photo with it: the draft
+ * kept only its stand-in, so the user came back to their words and a picture that was gone. The chat now stays, hidden,
+ * until its uploads ended and the draft (or the message that waited for them) is on its way, and a screen that opens it
+ * meanwhile gets it back as it is. The times bound a transfer or a send that never answers.
+ */
+async function closeOnceUploaded(key: string, held: HostEntry): Promise<void> {
+  const leftAt = Date.now();
+  let endedAt: number | null = null;
+  while (held.references === 0 && hosts.get(key) === held) {
+    held.host.setShown(false);
+    const now = Date.now();
+    if (held.host.uploading() && now - leftAt < LEFT_UPLOAD_MAX_MS) {
+      endedAt = null;
+    } else {
+      endedAt ??= now;
+      if (!held.host.settlingUpload() || now - endedAt >= LEFT_SETTLE_MAX_MS) {
+        hosts.delete(key);
+        held.host.dispose();
+        break;
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, LEFT_CHECK_MS));
+  }
+  held.closing = false;
 }
 
 /**

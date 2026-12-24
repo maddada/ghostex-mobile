@@ -182,6 +182,8 @@ export type RootStackParamList = {
   AttentionList: undefined;
   /** The Inbox of every project (`inbox/list.ts`), from its row on the Sessions screen. */
   Inbox: undefined;
+  /** Catch up through it (`inbox/runStore.ts` holds the run). */
+  InboxCatchUp: undefined;
   /** Share into Ghostex: the chat picker for what another app shared (`share/shareInbox.ts`). */
   ShareToChat: undefined;
   /**

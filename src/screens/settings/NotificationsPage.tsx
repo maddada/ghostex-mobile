@@ -411,7 +411,7 @@ function AlertsFor() {
 function SoundRows() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const settings = useSettingsStore((state) => state.settings);
-  const notifying = !ANDROID || settings.notifications.enabled;
+  const notifying = NOTIFICATIONS_SUPPORTED && (!ANDROID || settings.notifications.enabled);
   if (!notifying && !settings.doneNotificationSound) {
     return <Caption>{NotificationsCopy.settings.soundDetail}</Caption>;
   }

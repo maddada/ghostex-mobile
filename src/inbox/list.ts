@@ -19,6 +19,9 @@ export type InboxAnswer = {
   command: unknown;
 };
 
+/** What the reader sends in their own words, or several picks at once: the command takes them as `text` or `picks`. */
+export type InboxReply = { name: string; command: Record<string, unknown> };
+
 export type InboxItem = {
   id: string;
   sessionId: string;
@@ -39,7 +42,28 @@ export type InboxItem = {
   busy: boolean;
   /** Null when it can only be answered in its chat. */
   answers: InboxAnswer[] | null;
-  /** The command that marks a finished item read. */
+  /** An agent has stopped until this is answered. */
+  urgent: boolean;
+  /** The words under the title, as Markdown. */
+  body: string;
+  /** Text to run in a terminal, for its Copy. */
+  copies: string;
+  /** The words that led to it ("You asked for this"). */
+  why: { label: string; text: string } | null;
+  /** What can be ticked where several answers go together, sent through `reply`. */
+  choices: { label: string; description: string; recommended: boolean }[];
+  /** Snooze's rows with their commands (`runSnoozeChoice`), a line among them as `{separator: true}`. */
+  snooze: Record<string, unknown>[];
+  /** Takes it out of the Inbox without an answer. */
+  dismiss: { label: string; command: unknown } | null;
+  /** Closes a question that was answered in the chat in the reader's own words. */
+  markAnswered: unknown;
+  /** Its menu's rows, in order (`menu.ts`); null from a Ghostex that lists none yet. */
+  menu: InboxMenuEntry[] | null;
+  /** What Copy reference copies. */
+  reference: string;
+  reply: InboxReply | null;
+  /** The command that marks a finished item seen. */
   read: unknown;
   /** For something the reader should look at (gx-chat-core `inbox_review`); null for the rest. */
   review: { pill: string; icon: string; what: string; opened: boolean; approve: unknown } | null;
@@ -48,6 +72,9 @@ export type InboxItem = {
   /** Why the last answer did not go through. */
   refused: string;
 };
+
+/** A row of an item's menu, or with no action a heading over the ones after it. */
+export type InboxMenuEntry = { action: string | null; label: string };
 
 export type InboxSnoozed = {
   id: string;
@@ -130,6 +157,9 @@ function itemOf(row: Fields): InboxItem {
         }))
       : null;
   const page = fields(row.page);
+  const why = fields(row.why);
+  const dismiss = fields(row.dismiss);
+  const reply = fields(row.reply);
   return {
     id: text(row.id),
     sessionId: text(row.sessionId),
@@ -148,6 +178,29 @@ function itemOf(row: Fields): InboxItem {
       text(page.pageId).length > 0 && text(page.url).length > 0 ? { id: text(page.pageId), url: text(page.url) } : null,
     busy: row.busy === true,
     answers,
+    urgent: row.urgent === true,
+    body: text(row.body),
+    copies: text(row.command),
+    why: text(why.text).length > 0 ? { label: text(why.label), text: text(why.text) } : null,
+    choices: list(row.choices).map((choice) => ({
+      label: text(choice.label),
+      description: text(choice.description),
+      recommended: choice.recommended === true,
+    })),
+    snooze: list(row.snooze),
+    dismiss: typeof dismiss.command === 'object' ? { label: text(dismiss.label), command: dismiss.command } : null,
+    markAnswered: row.markAnswered ?? null,
+    menu: Array.isArray(row.menu)
+      ? list(row.menu).map((entry) => ({
+          action: entry.heading === true ? null : text(entry.action),
+          label: text(entry.label),
+        }))
+      : null,
+    reference: text(row.reference),
+    reply:
+      typeof reply.command === 'object' && reply.command !== null
+        ? { name: text(reply.name), command: fields(reply.command) }
+        : null,
     read: row.read ?? null,
     review:
       typeof row.review === 'object' && row.review !== null
@@ -198,9 +251,28 @@ export function inboxItemKey(machineId: string, item: { sessionId: string; id: s
 
 export type InboxEntry = { project: InboxProject; item: InboxItem };
 
+/** Everything open in a project, in the order the list shows it. */
+export const itemsOf = (project: InboxProject): InboxItem[] => [
+  ...project.pings,
+  ...project.review,
+  ...project.finished,
+];
+
 /**
- * Everything shown, in the order Catch up goes through it: project by project as listed, in each the chats with pings
- * before those with something to review and those that only finished something, and each chat's own items the same way.
+ * The items an agent has stopped for, for the Urgent group on top of the list. One thing in the whole Inbox needs no
+ * group.
+ */
+export function urgentIn(inbox: InboxList): InboxEntry[] {
+  if (inbox.pings + inbox.review + inbox.finished < 2) return [];
+  return inbox.shown.flatMap((project) =>
+    project.pings.filter((item) => item.urgent).map((item) => ({ project, item })),
+  );
+}
+
+/**
+ * Everything shown, in the order of the card above the Sessions screen's bottom bar: project by project as listed, in
+ * each the chats with pings before those with something to review and those that only finished something, and each
+ * chat's own items the same way. Catch up has its own order (`run.ts`).
  */
 export function inboxInOrder(inbox: InboxList): InboxEntry[] {
   return inbox.shown.flatMap((project) => {

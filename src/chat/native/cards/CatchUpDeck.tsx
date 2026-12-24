@@ -17,7 +17,7 @@ import { themedStyles, useTranscriptTheme, PROSE_SIZE } from '../transcript/them
 import { Glyph } from './icons';
 import { PageArtBackdropView } from './PageArtBackdropView';
 import { usePageArtBackdrop, type SheetSize } from './pageArtBackdrop';
-import { PageHostContext, PageSheet } from './PageSheet';
+import { PageHostContext, PageSheet, type InlinePage, type PagePlace } from './PageSheet';
 
 const ARRIVE_MS = 280;
 const GROW_MS = 520;
@@ -105,6 +105,7 @@ export function DeckPageCard({
   origin,
   leaving,
   onOpenFull,
+  draw,
 }: {
   url: string;
   title: string;
@@ -115,7 +116,12 @@ export function DeckPageCard({
   /** The deck's corner in the sheet. */
   origin: { x: number; y: number };
   leaving: RefObject<(() => Promise<void>) | null>;
-  onOpenFull: () => void;
+  onOpenFull?: () => void;
+  /**
+   * Draws the page itself where this chat's page would be drawn, for a Catch up outside a chat (`screens/inbox/`):
+   * at its place, with how far it has come in and the line over it, which holds the page's own buttons.
+   */
+  draw?: (page: { inside: PagePlace; shown: InlinePage['shown']; head: InlinePage['head'] }) => ReactNode;
 }) {
   const P = useTranscriptTheme();
   const styles = useStyles();
@@ -151,56 +157,84 @@ export function DeckPageCard({
     };
   }, [width, full.x, full.y, full.width, full.height, small]);
   const shown = useAnimatedStyle(() => ({ opacity: Math.min(1, grown.value * 2) }));
+  const headWidth = useAnimatedStyle(() => ({ width: width - 30 + (full.width + 28 - width) * grown.value }), [
+    width,
+    full.width,
+  ]);
+  const top = (tools: ReactNode) => (
+    <Animated.View style={headWidth} onLayout={({ nativeEvent: { layout } }) => setHead(layout.height)}>
+      <View style={styles.pageHead}>
+        <Text style={styles.pageMeta} numberOfLines={1}>
+          {meta}
+        </Text>
+        {tools}
+      </View>
+      {above}
+    </Animated.View>
+  );
   const waiting = useAnimatedStyle(() => ({ opacity: 1 - Math.min(1, grown.value * 3) }));
+  const place: PagePlace | null =
+    sheetSize === null
+      ? null
+      : {
+          sheetSize,
+          // The card's border is one point.
+          pageOrigin: { x: origin.x + full.x + 1, y: origin.y + full.y + 1 + head },
+          wash: pageWash(P.light),
+          onReady,
+          leaving,
+        };
   return (
     <Animated.View
       style={[styles.deck, arrive]}
       onLayout={({ nativeEvent: { layout } }) => setRoom({ width: layout.width, height: layout.height })}
     >
-      {room !== null && host !== null ? (
+      {room !== null && (host !== null || draw !== undefined) ? (
         <Animated.View style={[styles.pageCard, { backgroundColor: pageWash(P.light) }, card]}>
-          <View onLayout={({ nativeEvent: { layout } }) => setHead(layout.height)}>
-            <View style={styles.pageHead}>
-              <Text style={styles.pageMeta} numberOfLines={1}>
-                {meta}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Open page"
-                hitSlop={8}
-                onPress={onOpenFull}
-                style={({ pressed }) => [styles.pageOpen, pressed && { backgroundColor: P.ink(0.08) }]}
-              >
-                <Glyph name="external-link" size={16} color={P.cardMuted} />
-              </Pressable>
+          {draw !== undefined ? (
+            <View style={{ position: 'absolute', left: 0, top: 0, width: full.width - 2, height: full.height - 2 }}>
+              {place !== null ? draw({ inside: place, shown, head: top }) : top(null)}
             </View>
-            {above}
-          </View>
-          <Animated.View
-            style={[
-              { position: 'absolute', left: 0, top: head, width: full.width, height: Math.max(0, full.height - head) },
-              shown,
-            ]}
-          >
-            {sheetSize !== null ? (
-              <PageSheet
-                chat={host.chat}
-                machine={host.machine}
-                page={page}
-                starredPages={host.starredPages}
-                onClose={nowhere}
-                onOpenLink={host.onOpenLink}
-                inside={{
-                  sheetSize,
-                  // The card's border is one point.
-                  pageOrigin: { x: origin.x + full.x + 1, y: origin.y + full.y + 1 + head },
-                  wash: pageWash(P.light),
-                  onReady,
-                  leaving,
-                }}
-              />
-            ) : null}
-          </Animated.View>
+          ) : (
+            <>
+              {top(
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Open page"
+                  hitSlop={8}
+                  onPress={onOpenFull}
+                  style={({ pressed }) => [styles.pageOpen, pressed && { backgroundColor: P.ink(0.08) }]}
+                >
+                  <Glyph name="external-link" size={16} color={P.cardMuted} />
+                </Pressable>,
+              )}
+              <Animated.View
+                style={[
+                  {
+                    position: 'absolute',
+                    left: 0,
+                    top: head,
+                    width: full.width,
+                    height: Math.max(0, full.height - head),
+                  },
+                  shown,
+                ]}
+              >
+                {place !== null && host !== null ? (
+                  <PageSheet
+                    chat={host.chat}
+                    machine={host.machine}
+                    page={page}
+                    sentFrom={host.sentFrom}
+                    starredPages={host.starredPages}
+                    onClose={nowhere}
+                    onOpenLink={host.onOpenLink}
+                    inside={place}
+                  />
+                ) : null}
+              </Animated.View>
+            </>
+          )}
           <Animated.View pointerEvents="none" style={[styles.waiting, { top: head }, waiting]}>
             <Text style={styles.pageTitle} numberOfLines={3}>
               {title}

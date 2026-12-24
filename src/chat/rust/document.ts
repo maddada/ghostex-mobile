@@ -878,6 +878,7 @@ export type ChatDocument = {
   /**
    * The card under each waiting or failed message, by its `startupDelivery.promptId`: `{ promptId, level, icon, title, sentence,
    * buttons, menu }` (`level` is `working`, `needs` or `failed`; each button or row is `{ id, label, icon?, primary?, command }`).
+   * `details` is the reason as it came, there while the card's Details are open.
    * Core: `composer/delivery_card.rs`. Absent from an older core.
    */
   deliveryCards?: { [promptId: string]: Json };

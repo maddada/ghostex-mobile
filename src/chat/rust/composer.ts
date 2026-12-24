@@ -103,6 +103,9 @@ export type ComposerModelState = {
  */
 export type FailedPicture = { key: number; uri: string; name?: string; error: string; token?: number };
 
+/** A failed picture of a chat box that closed (`ComposerModel.leftPictures`), and whether its stand-in was in the text. */
+export type LeftPicture = FailedPicture & { inText: boolean };
+
 export type ComposerHooks = {
   dispatch(action: UserAction): void;
   document(): ChatDocument | null;
@@ -379,7 +382,7 @@ export class ComposerModel {
   // ---- the core's composer requests ----------------------------------------------------------
 
   /** `composerInit`: the boot read's client id, draft identity and stored text. */
-  init(read: { clientId?: unknown; entry?: unknown }, sessionId: string): void {
+  init(read: { clientId?: unknown; entry?: unknown }, sessionId: string, left: readonly LeftPicture[] = []): void {
     const entry = (read.entry ?? {}) as { text?: unknown; parked?: unknown; submitted?: unknown; version?: unknown };
     const version = (entry.version ?? {}) as { draftId?: unknown; revision?: unknown };
     // A core that restarted (its page crashed or reloaded) finds the field already ready: what it
@@ -399,6 +402,7 @@ export class ComposerModel {
       caret: null,
       replaceSequence: text === this.state.text ? this.state.replaceSequence : this.state.replaceSequence + 1,
     });
+    if (!restarted) this.restorePictures(left);
     // The new core gets what the field shows when it is not what the store held.
     if (typedBeforeReady !== null || (restarted && text !== restored)) {
       this.set({ revision: this.state.revision + 1 });
@@ -407,6 +411,23 @@ export class ComposerModel {
     }
     // The stash badge and the session-note dot need their first read (`native-composer-chrome.ts`).
     this.hooks.dispatch({ type: 'refreshComposerChrome', sessionId });
+  }
+
+  /** The failed pictures the chat box holds as its chat closes: they are on this phone only, so no draft brings them back. */
+  leftPictures(): LeftPicture[] {
+    const present = new Set(findUploadTokens(this.state.text).map((entry) => entry.token));
+    return this.state.failedPictures.map((picture) => ({
+      ...picture,
+      inText: picture.token !== undefined && present.has(picture.token),
+    }));
+  }
+
+  /** Puts them back as the chat opens again, but for one whose stand-in left the draft meanwhile (sent or edited elsewhere). */
+  private restorePictures(left: readonly LeftPicture[]): void {
+    const present = new Set(findUploadTokens(this.state.text).map((entry) => entry.token));
+    for (const { inText, key: _key, ...picture } of left) {
+      if (!inText || (picture.token !== undefined && present.has(picture.token))) this.uploadFailed(picture);
+    }
   }
 
   /** An upload into the field began (`RustChatHost.attachFiles`); answers the id the core knows it by. */

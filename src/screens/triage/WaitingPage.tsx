@@ -1,5 +1,5 @@
 /**
- * A Live page opened from the waiting card: the chat's own page sheet (`PageSheet.tsx`) over the Sessions screen,
+ * A Live page opened from the waiting card (and in Catch up through the Inbox, `screens/inbox/`): the chat's own page sheet (`PageSheet.tsx`) over the Sessions screen,
  * without the chat. The Inbox names the page's address, or the session's chat core does (`jumpToQuestion`), marking a
  * page that only waits to be seen; the core serves the sheet's menu, and the page sends its answers to its computer itself.
  *
@@ -11,7 +11,7 @@
 import * as Clipboard from 'expo-clipboard';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { PageSheet } from '../../chat/native/cards';
+import { PageSheet, type InlinePage, type PagePlace } from '../../chat/native/cards';
 import { readExportedPage, shareExportedPage } from '../../chat/native/cards/pageExport';
 import { usePageLinks } from '../../chat/native/cards/pageLinks';
 import { toastKindOfLevel } from '../../chat/native/ChatToast';
@@ -32,14 +32,17 @@ export type OpenedPage = { id: string; url?: string };
 export type WaitingPageProps = {
   target: TriageTarget;
   page: OpenedPage;
+  /** Shows it in a card of its opener's screen: Catch up through the Inbox (`screens/inbox/`). */
+  inside?: PagePlace;
+  inline?: InlinePage;
   onClose: () => void;
 };
 
-export default function WaitingPage({ target, page: { id, url }, onClose }: WaitingPageProps) {
+export default function WaitingPage({ target, page: { id, url }, inside, inline, onClose }: WaitingPageProps) {
   const chat = useRustChat(target);
   const [page, setPage] = useState<ComputerAddress | null>(() => (url === undefined ? null : visualPageAddress(url)));
-  const latest = useRef({ target, onClose });
-  latest.current = { target, onClose };
+  const latest = useRef({ target, onClose, inline });
+  latest.current = { target, onClose, inline };
 
   useEffect(() => {
     const { host, release } = acquireRustChatHost(latest.current.target);
@@ -83,8 +86,9 @@ export default function WaitingPage({ target, page: { id, url }, onClose }: Wait
   }, [id, url]);
 
   const change = useCallback((next: ComputerAddress | null): void => {
-    if (next === null) latest.current.onClose();
-    else setPage(next);
+    if (next !== null) setPage(next);
+    // Inline the page is still there when the reader is back from where its link went.
+    else if (latest.current.inline === undefined) latest.current.onClose();
   }, []);
   const openLink = usePageLinks(target.machine, target.projectId, change, show);
   return (
@@ -92,8 +96,11 @@ export default function WaitingPage({ target, page: { id, url }, onClose }: Wait
       chat={chat}
       machine={target.machine}
       page={page}
+      sentFrom={{ projectId: target.projectId, sessionId: target.sessionId }}
       starredPages={chat.state?.document?.starredPages ?? []}
       inChat={false}
+      inside={inside}
+      inline={inline}
       onClose={onClose}
       onOpenLink={openLink}
     />

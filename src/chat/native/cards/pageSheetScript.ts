@@ -59,7 +59,16 @@ export const PAGE_SCRIPT = `(() => {
         }
       },
     });
-  offer('__ghostexHostSubmit', 1024 * 1024, (sent) => send({ type: 'submit', ...sent }));
+  // What was typed last goes along, for the page when the send is cancelled (Cancel in PageAnswersWaiting.tsx).
+  offer('__ghostexHostSubmit', 1024 * 1024, (sent) => {
+    let draft = null;
+    let editedAt = null;
+    try {
+      draft = ghostex.__pending();
+      editedAt = ghostex.__pendingAt();
+    } catch (_) {}
+    send({ type: 'submit', ...sent, draft, editedAt });
+  });
   offer('__ghostexHostChange', 24 * 1024 * 1024, (sent, parsed) =>
     send({ type: 'change', ...sent, changeId: String(parsed.changeId || ''), note: String(parsed.note || '') }),
   );
@@ -233,7 +242,15 @@ export type PageMessage =
   /** The page asked to close (`window.close()`). */
   | { type: 'close' }
   /** The page handed over its answers (`__ghostexHostSubmit`): `body` is what it would post to `/answers`. */
-  | { type: 'submit'; path: string; body: string; title: string }
+  | {
+      type: 'submit';
+      path: string;
+      body: string;
+      title: string;
+      /** What it had not saved on its computer yet, and the time of its last edit. */
+      draft: Record<string, unknown> | null;
+      editedAt: number | null;
+    }
   /** The page handed over a request for a change (`__ghostexHostChange`): `body` is what it would post to `/request-changes`. */
   | { type: 'change'; path: string; body: string; title: string; changeId: string; note: string }
   /**
@@ -378,6 +395,8 @@ export function readPageMessage(payload: string): PageMessage | null {
       path: message.path,
       body: message.body,
       title: typeof message.title === 'string' ? message.title : '',
+      draft: record(message.draft),
+      editedAt: typeof message.editedAt === 'number' && Number.isFinite(message.editedAt) ? message.editedAt : null,
     };
   }
   if (message.type === 'change') {

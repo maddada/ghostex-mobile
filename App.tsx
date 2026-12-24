@@ -104,6 +104,7 @@ import ScanCodeScreen from './src/screens/ScanCodeScreen';
 import CantReachScreen from './src/screens/CantReachScreen';
 import AttentionListScreen from './src/screens/AttentionListScreen';
 import InboxScreen from './src/screens/InboxScreen';
+import InboxCatchUpScreen from './src/screens/inbox/InboxCatchUpScreen';
 import ShareToChatScreen from './src/screens/ShareToChatScreen';
 import ChangesScreen from './src/screens/ChangesScreen';
 import DocsScreen from './src/screens/DocsScreen';
@@ -509,6 +510,7 @@ export default function App() {
                     options={{ title: NotificationsCopy.title }}
                   />
                   <Stack.Screen name="Inbox" component={InboxScreen} options={{ title: InboxCopy.title }} />
+                  <Stack.Screen name="InboxCatchUp" component={InboxCatchUpScreen} options={{ headerShown: false }} />
                   <Stack.Screen
                     name="ShareToChat"
                     component={ShareToChatScreen}

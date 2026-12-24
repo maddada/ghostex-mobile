@@ -27,7 +27,14 @@ import { chatMachineLink } from '../../rust/machine-link';
 import { useRustChat } from '../../rust/useRustChat';
 import { NativeComposer } from '../composer/NativeComposer';
 import { themedStyles } from '../transcript/theme';
-import { notePageChange, queuePageChange } from './pageAnswers';
+import {
+  cancelledChange,
+  forgetCancelledChange,
+  notePageChange,
+  queuePageChange,
+  type PageSentFrom,
+} from './pageAnswers';
+import { PageAnswersCopy } from '../../../copy';
 
 /** How long a sent request waits for its files before its words go back to the box. */
 const GIVE_UP_AFTER_MS = 10 * 60_000;
@@ -46,8 +53,8 @@ export type PageChangePlace = {
   target: RustChatTarget;
   /** "PM v2 · working", from the computer. */
   hint: string;
-  /** An earlier request of this page that was not sent. */
-  unsent: { note: string; reason: string } | null;
+  /** An earlier request of this page that was not sent; `cancelled` on this phone. */
+  unsent: { note: string; reason: string; cancelled: boolean } | null;
 };
 
 const record = (value: unknown): Record<string, unknown> =>
@@ -83,13 +90,18 @@ export async function pageChangePlace(
   const chat = chatOfTarget(machine, status);
   if (chat === null) return null;
   const unsent = record(status.changeUnsent);
+  const cancelled = await cancelledChange(machine.id, pageId);
   return {
     machine,
     page,
     pageId,
     target: { ...chat, pageBox: pageId },
     hint: text(record(status.target).hint),
-    unsent: text(unsent.note) ? { note: text(unsent.note), reason: text(unsent.reason) } : null,
+    unsent: cancelled
+      ? { note: cancelled, reason: PageAnswersCopy.youCancelled, cancelled: true }
+      : text(unsent.note)
+        ? { note: text(unsent.note), reason: text(unsent.reason), cancelled: false }
+        : null,
   };
 }
 
@@ -103,9 +115,15 @@ export function answersOf(value: unknown): PageChangeAnswers {
  * Follows a sent request after the sheet closed: the chat core hands its text over once its files are in, and it
  * goes to the phone's queue. A file that could not be attached, or that takes too long, leaves the words in the box.
  */
-function sendWhenReady(place: PageChangePlace, title: string, answers: PageChangeAnswers): void {
+function sendWhenReady(
+  place: PageChangePlace,
+  title: string,
+  answers: PageChangeAnswers,
+  sentFrom: PageSentFrom | undefined,
+): void {
   const { machine, page, pageId, target } = place;
   const { host, release } = acquireRustChatHost(target);
+  const editedAt = Date.now();
   let over = false;
   const finish = (): void => {
     if (over) return;
@@ -127,7 +145,12 @@ function sendWhenReady(place: PageChangePlace, title: string, answers: PageChang
     if (request.action !== 'pageChangeReady') return;
     const { text: note, changeId } = record(request.params);
     if (typeof note !== 'string' || typeof changeId !== 'string') return;
-    queuePageChange(machine, page, pageId, JSON.stringify({ ...answers, changeId, note }), title, { id: changeId, note });
+    const body = JSON.stringify({ ...answers, changeId, note });
+    const draft = record(answers.draft);
+    queuePageChange(machine, page, pageId, body, title, { id: changeId, note }, {
+      ...(Object.keys(draft).length > 0 ? { typed: { draft, editedAt } } : {}),
+      ...(sentFrom === undefined ? {} : { from: sentFrom }),
+    });
     finish();
   });
   notePageChange(machine, pageId, title, true);
@@ -137,6 +160,8 @@ export type PageChangeBoxProps = {
   place: PageChangePlace;
   title: string;
   answers: PageChangeAnswers;
+  /** The chat the page is open in. */
+  sentFrom?: PageSentFrom;
   /** The most height the box may take, its header included. */
   room: number;
   /** Bumped each time the page asks for the box: the field takes the keyboard. */
@@ -155,6 +180,7 @@ export function PageChangeBox({
   place,
   title,
   answers,
+  sentFrom,
   room,
   focusRequestId,
   onSent,
@@ -162,8 +188,8 @@ export function PageChangeBox({
 }: PageChangeBoxProps) {
   const styles = useStyles();
   const chat = useRustChat(place.target);
-  const latest = useRef({ place, title, answers, onSent });
-  latest.current = { place, title, answers, onSent };
+  const latest = useRef({ place, title, answers, sentFrom, onSent });
+  latest.current = { place, title, answers, sentFrom, onSent };
   const [failure, setFailure] = useState(place.unsent?.reason ?? '');
 
   const { onViewRequest, composer } = chat;
@@ -179,7 +205,7 @@ export function PageChangeBox({
           });
         } else if (request.kind === 'hostAction' && request.action === 'pageChangeSent') {
           const now = latest.current;
-          sendWhenReady(now.place, now.title, now.answers);
+          sendWhenReady(now.place, now.title, now.answers, now.sentFrom);
           now.onSent();
         }
       }),
@@ -192,8 +218,11 @@ export function PageChangeBox({
   useEffect(() => {
     if (!ready || composer === null || restored.current) return;
     restored.current = true;
-    const note = latest.current.place.unsent?.note ?? '';
-    if (note.length > 0 && (chat.state?.composer.text ?? '').trim().length === 0) composer.replace(note);
+    const { unsent, machine, pageId } = latest.current.place;
+    if (unsent === null || (chat.state?.composer.text ?? '').trim().length > 0) return;
+    composer.replace(unsent.note);
+    // The box keeps them from here on.
+    if (unsent.cancelled) forgetCancelledChange(machine.id, pageId);
   }, [ready, composer, chat.state]);
 
   const picks = Object.keys(record(answers.pickedSoFar)).length;
