@@ -8,10 +8,11 @@
  */
 
 import { useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import Modal from '../components/common/AppModal';
 import {
   EXTRA_KEYS_MAX_PER_ROW,
   EXTRA_KEY_LABEL_MAX_LENGTH,

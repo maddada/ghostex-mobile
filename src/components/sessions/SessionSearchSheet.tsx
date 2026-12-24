@@ -19,7 +19,6 @@ import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
 import {
   ActivityIndicator,
-  Modal,
   Pressable,
   SectionList,
   StyleSheet,
@@ -31,6 +30,7 @@ import {
   type TextStyle,
   useWindowDimensions,
 } from 'react-native';
+import Modal from '../common/AppModal';
 import { useModalSafeArea } from '../common/modalSafeArea';
 
 import { AGENT_ICONS } from '../../assets/agentIcons.generated';

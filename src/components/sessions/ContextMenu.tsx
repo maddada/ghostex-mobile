@@ -20,7 +20,6 @@ import { useMemo, Fragment, useState, type ReactElement, type ReactNode } from '
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
 import {
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -35,6 +34,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import { ContextMenuCopy } from '../../copy';
 
+import Modal from '../common/AppModal';
 import { useFoldCardPlacement } from '../common/foldAvoidance';
 import { anchoredMenuOrigin, menuRoomBeside, rowMenuOrigin, type MenuRoom } from '../common/verticalBar/layout';
 import {

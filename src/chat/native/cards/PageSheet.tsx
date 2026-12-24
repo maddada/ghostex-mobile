@@ -23,7 +23,6 @@ import {
   AppState,
   Image,
   Linking,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -31,6 +30,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import Modal from '../../../components/common/AppModal';
 import KeyboardAvoidingContainer from '../../../components/common/keyboard/KeyboardAvoidingContainer';
 import { useModalSafeArea } from '../../../components/common/modalSafeArea';
 import * as IntentLauncher from 'expo-intent-launcher';
@@ -876,7 +876,11 @@ export function PageSheet({ chat, machine, page, starredPages, inChat, onClose, 
                 injectedJavaScript={afterContentScript}
                 onMessage={received}
                 onShouldStartLoadWithRequest={shouldStartLoad}
-                onLoadStart={() => setFailure(null)}
+                onLoadStart={() => {
+                  setFailure(null);
+                  // A page loaded anew did not hand over the draft that is kept: that it has nothing open says nothing.
+                  keptFromPageRef.current = false;
+                }}
                 onLoadEnd={() => {
                   setPageLoaded(true);
                   // A Send still on its way when the page reloaded goes again, so the sheet closes

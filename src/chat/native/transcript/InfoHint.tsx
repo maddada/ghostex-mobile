@@ -4,8 +4,18 @@
  */
 
 import { useRef, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewInstance, type ViewStyle } from 'react-native';
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+  type StyleProp,
+  type ViewInstance,
+  type ViewStyle,
+} from 'react-native';
 
+import Modal from '../../../components/common/AppModal';
 import { useLaptopFold } from '../../../components/common/verticalBar/laptopFold';
 import { Glyph } from './icons';
 import { useTranscriptTheme } from './theme';
