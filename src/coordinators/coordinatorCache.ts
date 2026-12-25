@@ -20,7 +20,8 @@
 import { chatMachineLink } from '../chat/rust/machine-link';
 import { sessionChatRpc } from '../chat/rust/transport';
 import type { ChatRpcError } from '../chat/rust/events';
-import { isCloudBoxMachineId } from '../cloudBoxes/types';
+import { cloudBoxEntryOfMachine } from '../cloudBoxes/store';
+import { isCloudBoxMachineId, isReachable } from '../cloudBoxes/types';
 import { cloudBoxRequestGate } from '../cloudBoxes/wake';
 import {
   coordinatorEditCommand,
@@ -143,6 +144,12 @@ type InFlightEntry<T> = {
   promise: Promise<T>;
 };
 
+type PlaybookInFlightEntry = {
+  reqId: number;
+  startedPairing: number;
+  promise: Promise<string | null>;
+};
+
 let nextInFlightId = 0;
 
 const detailsCache = new Map<string, CachedCoordinatorDetails>();
@@ -154,12 +161,11 @@ const controlPanelCache = new Map<string, CachedControlPanel>();
  * that started before a save can never overwrite newer saved data.
  */
 const detailsMutationGen = new Map<string, number>();
-const playbookMutationGen = new Map<string, number>();
 
 /** Active in-flight reads keyed by target to deduplicate prefetch + explicit taps. */
 const inFlightDetailsLight = new Map<string, InFlightEntry<CachedCoordinatorDetails | null>>();
 const inFlightDetailsFull = new Map<string, InFlightEntry<CachedCoordinatorDetails | null>>();
-const inFlightPlaybooks = new Map<string, InFlightEntry<string | null>>();
+const inFlightPlaybooks = new Map<string, PlaybookInFlightEntry>();
 
 export function coordinatorCacheKey(machineId: string, projectId: string, sessionId: string): string {
   return `${machineId}\0${projectId}\0${sessionId}`;
@@ -186,7 +192,6 @@ function clearMachineCoordinatorCache(machineId: string): void {
   for (const key of Array.from(detailsMutationGen.keys())) {
     if (keyMatchesMachine(key, machineId)) detailsMutationGen.delete(key);
   }
-  playbookMutationGen.delete(machineId);
   for (const key of Array.from(inFlightDetailsLight.keys())) {
     if (keyMatchesMachine(key, machineId)) inFlightDetailsLight.delete(key);
   }
@@ -216,16 +221,23 @@ function bumpDetailsMutationGenByKey(key: string): number {
   return next;
 }
 
-function getPlaybookMutationGen(machineId: string): number {
-  return playbookMutationGen.get(machineId) ?? 0;
+function pruneDetailsMutationGenIfUnused(key: string): void {
+  if (
+    !detailsCache.has(key) &&
+    !controlPanelCache.has(key) &&
+    !inFlightDetailsLight.has(key) &&
+    !inFlightDetailsFull.has(key)
+  ) {
+    detailsMutationGen.delete(key);
+  }
 }
 
 function evictOldestIfNeeded<T extends { fetchedAt: number }>(
   map: Map<string, T>,
   key: string,
   maxSize: number,
-): void {
-  if (map.has(key) || map.size < maxSize) return;
+): string | null {
+  if (map.has(key) || map.size < maxSize) return null;
   let oldestKey: string | null = null;
   let oldestAt = Infinity;
   for (const [candidateKey, candidate] of map.entries()) {
@@ -235,6 +247,7 @@ function evictOldestIfNeeded<T extends { fetchedAt: number }>(
     }
   }
   if (oldestKey !== null) map.delete(oldestKey);
+  return oldestKey;
 }
 
 export function parseStandingRules(raw: unknown): StandingRule[] {
@@ -300,8 +313,9 @@ function storeDetails(key: string, parsed: CoordinatorDetails, standingRulesKnow
           standingRulesKnown,
           fetchedAt: Date.now(),
         };
-  evictOldestIfNeeded(detailsCache, key, MAX_CACHED_COORDINATORS);
+  const evicted = evictOldestIfNeeded(detailsCache, key, MAX_CACHED_COORDINATORS);
   detailsCache.set(key, entry);
+  if (evicted !== null) pruneDetailsMutationGenIfUnused(evicted);
   return entry;
 }
 
@@ -313,8 +327,9 @@ function storePlaybook(key: string, guide: string): CachedCoordinatorPlaybook {
 }
 
 function storeControlPanel(key: string, data: ControlPanelPageLike): void {
-  evictOldestIfNeeded(controlPanelCache, key, MAX_CACHED_CONTROL_PANELS);
+  const evicted = evictOldestIfNeeded(controlPanelCache, key, MAX_CACHED_CONTROL_PANELS);
   controlPanelCache.set(key, { data, fetchedAt: Date.now() });
+  if (evicted !== null) pruneDetailsMutationGenIfUnused(evicted);
 }
 
 export function getCachedCoordinatorDetails(
@@ -449,7 +464,7 @@ export function recordControlPanelSnapshot(
         fetchedAt: options.fromSave ? Date.now() : existing.fetchedAt,
       });
     } else if (options.fromSave && hasGoal && hasInstructions && hasNotes) {
-      evictOldestIfNeeded(detailsCache, key, MAX_CACHED_COORDINATORS);
+      const evicted = evictOldestIfNeeded(detailsCache, key, MAX_CACHED_COORDINATORS);
       detailsCache.set(key, {
         title: '',
         goal: draft.goal,
@@ -460,6 +475,7 @@ export function recordControlPanelSnapshot(
         standingRulesKnown: hasStandingRules,
         fetchedAt: Date.now(),
       });
+      if (evicted !== null) pruneDetailsMutationGenIfUnused(evicted);
     }
   }
   storeControlPanel(key, data);
@@ -473,6 +489,10 @@ export function recordControlPanelSnapshot(
  */
 export function isMachineReachableForPrefetch(machine: MachineConnectionTarget): boolean {
   if (isDemoMachine(machine)) return false;
+  if (isCloudBoxMachineId(machine.id)) {
+    const entry = cloudBoxEntryOfMachine(machine.id);
+    if (entry === null || !isReachable(entry.box.state)) return false;
+  }
   const link = chatMachineLink(machine);
   if (link.current() !== 'socket' || link.silentSince() !== null) return false;
   const inv = useInventoryStore.getState().inventoriesByMachineId[machine.id];
@@ -498,20 +518,22 @@ async function httpCoordinatorRpc(
   timeoutMs: number,
   options: { allowDial: boolean },
 ): Promise<{ kind: 'ok'; result: unknown } | { kind: 'fallBack' } | { kind: 'error'; error: ChatRpcError }> {
-  if (isCloudBoxMachineId(machine.id)) {
-    if (!options.allowDial) {
-      const link = chatMachineLink(machine);
-      if (link.current() !== 'socket') return { kind: 'fallBack' };
-      const sent = await link.request(method, params, timeoutMs);
-      if (sent.kind !== 'answered') return { kind: 'fallBack' };
-      if (sent.answer.error !== null) return { kind: 'error', error: sent.answer.error };
-      return { kind: 'ok', result: sent.answer.result };
+  const link = chatMachineLink(machine);
+  if (!options.allowDial) {
+    if (link.current() !== 'socket') return { kind: 'fallBack' };
+    const sent = await link.passiveRequest(method, params, timeoutMs);
+    if (sent.kind !== 'answered') return { kind: 'fallBack' };
+    if (sent.answer.error !== null) {
+      if (isUnsupportedEndpointError(sent.answer.error)) return { kind: 'fallBack' };
+      return { kind: 'error', error: sent.answer.error };
     }
+    return { kind: 'ok', result: sent.answer.result };
+  }
+  if (isCloudBoxMachineId(machine.id)) {
     const refused = await cloudBoxRequestGate(machine.id, method);
     if (refused !== null) return { kind: 'error', error: refused };
   }
-  const link = chatMachineLink(machine);
-  const route = options.allowDial ? await link.route() : link.current();
+  const route = await link.route();
   if (route !== 'socket') return { kind: 'fallBack' };
   const sent = await link.request(method, params, timeoutMs);
   if (sent.kind !== 'answered') return { kind: 'fallBack' };
@@ -600,7 +622,6 @@ export function prefetchCoordinatorPlaybook(machine: MachineConnectionTarget, pr
   }
 
   const reqId = ++nextInFlightId;
-  const startedGen = getPlaybookMutationGen(machine.id);
   const startedPairing = pairingEpoch(machine.id);
   const promise = (async (): Promise<string | null> => {
     try {
@@ -620,7 +641,6 @@ export function prefetchCoordinatorPlaybook(machine: MachineConnectionTarget, pr
           : null;
       if (guide === null) return null;
       if (!samePairing(machine.id, startedPairing)) return null;
-      if (getPlaybookMutationGen(machine.id) !== startedGen) return null;
       return storePlaybook(key, guide).guide;
     } catch {
       return null;
@@ -631,7 +651,7 @@ export function prefetchCoordinatorPlaybook(machine: MachineConnectionTarget, pr
     }
   })();
 
-  inFlightPlaybooks.set(key, { reqId, startedGen, startedPairing, promise });
+  inFlightPlaybooks.set(key, { reqId, startedPairing, promise });
 }
 
 /**
@@ -750,17 +770,12 @@ export async function fetchCoordinatorPlaybook(
   projectId: string,
 ): Promise<string> {
   const key = playbookCacheKey(machine.id, projectId);
-  const startedGen = getPlaybookMutationGen(machine.id);
   const startedPairing = pairingEpoch(machine.id);
 
   const existing = inFlightPlaybooks.get(key);
-  if (existing !== undefined && existing.startedGen === startedGen && existing.startedPairing === startedPairing) {
+  if (existing !== undefined && existing.startedPairing === startedPairing) {
     const joined = await existing.promise;
-    if (
-      joined !== null &&
-      samePairing(machine.id, startedPairing) &&
-      getPlaybookMutationGen(machine.id) === startedGen
-    ) {
+    if (joined !== null && samePairing(machine.id, startedPairing)) {
       return joined;
     }
   }
@@ -798,9 +813,6 @@ export async function fetchCoordinatorPlaybook(
       if (!samePairing(machine.id, startedPairing)) {
         throw new Error('This computer was re-paired. Open this sheet again.');
       }
-      if (getPlaybookMutationGen(machine.id) !== startedGen) {
-        return guide;
-      }
       return storePlaybook(key, guide).guide;
     } catch (error) {
       rawError = error instanceof Error ? error : new Error(String(error));
@@ -812,7 +824,7 @@ export async function fetchCoordinatorPlaybook(
     }
   })();
 
-  inFlightPlaybooks.set(key, { reqId, startedGen, startedPairing, promise });
+  inFlightPlaybooks.set(key, { reqId, startedPairing, promise });
   const result = await promise;
   if (result !== null) return result;
   if (rawError !== null) throw rawError;
@@ -831,6 +843,7 @@ export async function saveCoordinatorDetailsRpc(
   edit: CoordinatorDetailsEdit,
 ): Promise<void> {
   const key = coordinatorCacheKey(machine.id, target.projectId, target.sessionId);
+  const startedPairing = pairingEpoch(machine.id);
   bumpDetailsMutationGenByKey(key);
 
   const hasCoordinatorFields =
@@ -855,15 +868,20 @@ export async function saveCoordinatorDetailsRpc(
       }
       await runGhostexCli(machine, coordinatorEditCommand(target.globalRef, edit));
     }
-    recordSavedCoordinatorDetails(machine.id, target.projectId, target.sessionId, {
-      title: target.title,
-      goal: edit.goal,
-      instructions: edit.instructions,
-      notes: edit.notes,
-    });
+    if (samePairing(machine.id, startedPairing)) {
+      recordSavedCoordinatorDetails(machine.id, target.projectId, target.sessionId, {
+        title: target.title,
+        goal: edit.goal,
+        instructions: edit.instructions,
+        notes: edit.notes,
+      });
+    }
   }
 
   if (edit.standingRules !== undefined) {
+    if (!samePairing(machine.id, startedPairing)) {
+      throw new Error('This computer was re-paired. Open this sheet again.');
+    }
     const answer = await sessionChatRpc(
       machine,
       'coordinatorControlPanel',
@@ -886,9 +904,11 @@ export async function saveCoordinatorDetailsRpc(
       resultObj !== null && Array.isArray(resultObj.rules)
         ? parseStandingRules(resultObj.rules)
         : edit.standingRules;
-    recordSavedCoordinatorDetails(machine.id, target.projectId, target.sessionId, {
-      title: target.title,
-      standingRules: savedRules,
-    });
+    if (samePairing(machine.id, startedPairing)) {
+      recordSavedCoordinatorDetails(machine.id, target.projectId, target.sessionId, {
+        title: target.title,
+        standingRules: savedRules,
+      });
+    }
   }
 }

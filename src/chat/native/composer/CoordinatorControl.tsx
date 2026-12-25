@@ -456,6 +456,7 @@ export function CoordinatorControl({
         pendingRefreshRef.current = false;
         const base = initial ?? result.draft;
         const nextPage: Page = { ...result, draft: base };
+        live.current = { ...live.current, page: nextPage, draft: base, proposal: false, edit: null };
         setPage(nextPage);
         setDraft(base);
         setReview(false);
@@ -472,14 +473,27 @@ export function CoordinatorControl({
         setWorker(result.worker);
       } else if (op === 'saveProfile' && page && draft) {
         const nextPage: Page = { ...page, profiles: result.profiles };
-        recordControlPanelSnapshot(machine.id, projectId, sessionId, nextPage, {
-          fromSave: false,
-          startedDetailsGen,
-          startedPairing,
-        });
+        // In new-coordinator draft mode (`!sessionId`), keep the server's cached default draft
+        // rather than persisting the private `initial` launch draft into the shared cache.
+        const cachedDraft = !sessionId
+          ? (getCachedControlPanel<Page>(machine.id, projectId, sessionId)?.draft ?? page.draft)
+          : page.draft;
+        recordControlPanelSnapshot(
+          machine.id,
+          projectId,
+          sessionId,
+          { ...nextPage, draft: cachedDraft },
+          {
+            fromSave: false,
+            startedDetailsGen,
+            startedPairing,
+          },
+        );
         if (!live.current.open || openSeqRef.current !== seq) return;
+        const nextDraft: CoordinatorDraft = { ...draft, config: { ...draft.config, profile: profile.trim() } };
+        live.current = { ...live.current, page: nextPage, draft: nextDraft };
         setPage(nextPage);
-        setDraft({ ...draft, config: { ...draft.config, profile: profile.trim() } });
+        setDraft(nextDraft);
         setProfile('');
         setPicker('');
       } else if (op === 'dismiss' && page) {
@@ -496,6 +510,8 @@ export function CoordinatorControl({
           startedPairing,
         });
         if (!live.current.open || openSeqRef.current !== seq) return;
+        const nextDraft = proposal ? page.draft : live.current.draft;
+        live.current = { ...live.current, page: nextPage, draft: nextDraft, proposal: false };
         setPage(nextPage);
         if (proposal) setDraft(page.draft);
         setReview(false);

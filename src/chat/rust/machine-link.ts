@@ -41,7 +41,8 @@ import {
   tryFastPathServerEndpoint,
 } from './serverEndpoint';
 import { boxForward, boxHandshake, closeBoxForward, type BoxEndpoint } from '../../cloudBoxes/boxLink';
-import { isCloudBoxMachineId } from '../../cloudBoxes/types';
+import { cloudBoxEntryOfMachine, homeMachineOf } from '../../cloudBoxes/store';
+import { isCloudBoxMachineId, isReachable } from '../../cloudBoxes/types';
 import { isDemoMachine } from '../../demo/identity';
 import type { RpcAnswer } from './transport';
 import type { ChatRpcProblem } from './core-types';
@@ -814,11 +815,12 @@ class ChatMachineLink {
     try {
       const box = await boxHandshake(this.machine.id);
       if (box === null) return { route: 'unavailable' };
-      await boxForward(this.machine.id, box);
+      const localPort = await boxForward(this.machine.id, box);
       return {
         route: 'socket',
         endpoint: {
           port: box.info.gxserverPort,
+          localPort,
           authToken: box.info.gxserverToken,
           // A box runs the gxserver its creator installed, which has the send ledger.
           sendLedger: true,
@@ -911,7 +913,9 @@ class ChatMachineLink {
   private async forward(endpoint: Endpoint): Promise<number> {
     if (endpoint.box !== undefined) {
       try {
-        return await boxForward(this.machine.id, endpoint.box);
+        const localPort = await boxForward(this.machine.id, endpoint.box);
+        endpoint.localPort = localPort;
+        return localPort;
       } catch (error) {
         this.recheck();
         throw error;
@@ -963,6 +967,45 @@ class ChatMachineLink {
       }
     }
     return { kind: 'fallBack' };
+  }
+
+  /**
+   * Passive, non-dialing, non-repairing HTTP request over an already-established forward.
+   * Never calls `ensureConnected`, `startPortForward`, `boxForward`, or `repair()`, so background
+   * prefetches cannot dial offline computers, open new forwards, trigger reconnect storms, or
+   * probe paused/stopped Cloud Boxes.
+   */
+  async passiveRequest(method: string, params: unknown, timeoutMs: number): Promise<LinkAnswer> {
+    const state = this.state;
+    if (state.kind !== 'socket') return { kind: 'fallBack' };
+    const { port, localPort, box } = state.endpoint;
+    if (!localPort) return { kind: 'fallBack' };
+    if (box !== undefined) {
+      const entry = cloudBoxEntryOfMachine(this.machine.id);
+      if (entry === null || !isReachable(entry.box.state)) return { kind: 'fallBack' };
+      if (box.info.transport === 'direct') {
+        const home = homeMachineOf(box.info.boxId);
+        if (home === null || !(await GhostexNative.isConnected(home.id).catch(() => false))) {
+          return { kind: 'fallBack' };
+        }
+        const forwards = await GhostexNative.listPortForwards(home.id).catch(() => []);
+        if (!forwards.some((f) => f.localPort === localPort)) return { kind: 'fallBack' };
+      }
+    } else {
+      if (!(await GhostexNative.isConnected(this.machine.id).catch(() => false))) return { kind: 'fallBack' };
+      const forwards = await GhostexNative.listPortForwards(this.machine.id).catch(() => []);
+      if (
+        state !== this.state ||
+        state.endpoint.localPort !== localPort ||
+        !forwards.some((f) => f.remotePort === port && f.localPort === localPort)
+      ) {
+        return { kind: 'fallBack' };
+      }
+    }
+    if (state !== this.state || state.endpoint.localPort !== localPort) return { kind: 'fallBack' };
+    const result = await this.attemptOnce(state.endpoint, method, params, timeoutMs, localPort);
+    if (state !== this.state || result.kind !== 'answered') return { kind: 'fallBack' };
+    return result;
   }
 
   /** Device checks observe the existing link. Never run request's repair or token recovery. */

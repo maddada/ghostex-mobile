@@ -246,22 +246,41 @@ export default function TerminalMenu(props: TerminalMenuProps) {
   const layout = useSessionMenuLayout();
   // The submenus opened so far (Coordinator, Copy, More…), each a page of the same card.
   const [menuPath, setMenuPath] = useState<readonly string[]>([]);
+  const sessionProjectId = props.session?.projectId ?? null;
+  const sessionSessionId = props.session?.sessionId ?? null;
+  const sessionGlobalRef = props.session?.globalRef ?? null;
+  const sessionIsCoordinator = props.session?.isCoordinator === true;
+  const sessionIsChief = props.session?.isChief === true;
   useEffect(() => {
     if (!visible) {
       setMenuPath([]);
       return;
     }
-    if (props.session !== null && props.machineId !== null && (props.session.isCoordinator || props.session.isChief)) {
+    if (
+      props.machineId !== null &&
+      sessionProjectId !== null &&
+      sessionSessionId !== null &&
+      sessionGlobalRef !== null &&
+      (sessionIsCoordinator || sessionIsChief)
+    ) {
       const target = machineRecordFor(props.machineId);
       if (target !== null) {
         prefetchCoordinatorDetails(target, {
-          projectId: props.session.projectId,
-          sessionId: props.session.sessionId,
-          globalRef: props.session.globalRef,
+          projectId: sessionProjectId,
+          sessionId: sessionSessionId,
+          globalRef: sessionGlobalRef,
         });
       }
     }
-  }, [visible, props.machineId, props.session]);
+  }, [
+    visible,
+    props.machineId,
+    sessionProjectId,
+    sessionSessionId,
+    sessionGlobalRef,
+    sessionIsCoordinator,
+    sessionIsChief,
+  ]);
 
   const view = sidebarMenuView(
     terminalMenu(props, layout),

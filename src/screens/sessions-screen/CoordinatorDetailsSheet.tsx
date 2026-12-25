@@ -90,7 +90,7 @@ function mergeNotes(baseline: readonly string[], current: readonly string[], inc
 
 function standingRuleIdentity(rule: StandingRule): string {
   const id = rule.id.trim();
-  return id.length > 0 ? `id:${id}` : `text:${rule.text.toLowerCase()}`;
+  return id.length > 0 ? `id:${id}` : `new:${rule.when}:${rule.text.toLowerCase()}`;
 }
 
 /** 3-way merge for standing rules: keeps local trigger edits, additions, and removals while adopting server updates. */
@@ -101,21 +101,24 @@ function mergeStandingRules(
 ): StandingRule[] {
   const currentByKey = new Map<string, StandingRule>();
   for (const rule of current) currentByKey.set(standingRuleIdentity(rule), rule);
-  const baselineKeys = new Set(baseline.map(standingRuleIdentity));
+  const baselineByKey = new Map<string, StandingRule>();
+  for (const rule of baseline) baselineByKey.set(standingRuleIdentity(rule), rule);
 
   const merged: StandingRule[] = [];
   for (const inc of incoming) {
     const key = standingRuleIdentity(inc);
     const cur = currentByKey.get(key);
+    const base = baselineByKey.get(key);
     if (cur !== undefined) {
-      merged.push(cur.when !== inc.when ? { ...inc, when: cur.when } : inc);
-    } else if (!baselineKeys.has(key)) {
+      const when = base !== undefined && cur.when !== base.when ? cur.when : inc.when;
+      merged.push(when !== inc.when ? { ...inc, when } : inc);
+    } else if (base === undefined) {
       merged.push(inc);
     }
   }
   for (const cur of current) {
     const key = standingRuleIdentity(cur);
-    if (baselineKeys.has(key)) continue;
+    if (baselineByKey.has(key)) continue;
     const duplicate = merged.some(
       (existing) =>
         standingRuleIdentity(existing) === key ||
@@ -419,7 +422,7 @@ export default function CoordinatorDetailsSheet({
                   <Text style={styles.loadingText}>{loadingMessage}</Text>
                 </View>
               ) : null}
-              {mode === 'goal' ? (
+              {loaded && mode === 'goal' ? (
                 <>
                   <View style={styles.field}>
                     <Text style={styles.fieldLabel}>Goal</Text>
