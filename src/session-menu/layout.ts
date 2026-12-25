@@ -41,6 +41,8 @@ export type SessionMenuEntry = {
   icon: string;
   altLabel?: string;
   altIcon?: string;
+  /** The shorter name a tile of the chat's ⋯ shows; screen readers still read `label`. */
+  tileLabel?: string;
   /** The hotkey catalog action whose key the row shows on the desktop. */
   hotkey?: string;
   danger?: boolean;
@@ -72,7 +74,7 @@ export type SessionMenuMake<T> = {
   /** The More submenu, or a named one (only called with at least one row). */
   more(label: string, icon: string, items: T[]): T;
   /**
-   * A named group inside More (only the phone chat's: Write, Files and code, Chat; only called with at least one row).
+   * A named group inside More (only the phone chat's, such as Write and Chat; only called with at least one row).
    * A menu without it reads More's flat rows instead.
    */
   group?(label: string, items: T[]): T;

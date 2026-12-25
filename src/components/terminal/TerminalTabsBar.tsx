@@ -1,6 +1,6 @@
 /**
  * Terminal tabs bar (terminal-screen.md §1). Lives INSIDE the terminal header
- * row (between the back and overflow buttons) and fills its remaining width;
+ * row (beside whatever buttons the view has there) and fills its remaining width;
  * there is no separate title text. 36-high capsule track; equal-width tabs when
  * each would be ≥120 wide, otherwise a horizontal scroll whose tabs are sized
  * so the next one always peeks in (`tabStripLayout`, which records the decision:

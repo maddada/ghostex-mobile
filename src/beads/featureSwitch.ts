@@ -2,7 +2,7 @@
  * Whether a computer has the Beads view switched on: its Settings > Extensions > Beads switch
  * (`kanbanViewTabHidden`), which its session summary names in `builtInFeatures` (id `kanban`)
  * only while it is on. While it is off, or the computer is too old to say, the phone shows no
- * Beads row in the session or terminal menus, opens no Beads screen, and sends no Beads call
+ * Beads row in the session, chat or terminal menus, opens no Beads screen, and sends no Beads call
  * (`client.ts` refuses before anything leaves the phone), so no read, poll or sync runs for it.
  *
  * CDXC:ProjectBoard 2026-11-13 DECISION:
