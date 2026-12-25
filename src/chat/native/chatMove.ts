@@ -116,11 +116,12 @@ export class ChatMoveStopped extends Error {
   }
 }
 
-/** A gxserver from before the endpoint. */
+/** A gxserver from before the endpoint. Over SSH that is `unsupportedClient`, whose message names no endpoint. */
 function isUnknownEndpoint(error: ChatRpcError): boolean {
   return (
-    ['notFound', 'unknownEndpoint', 'unsupportedClient', 'unsupportedOperation'].includes(error.code ?? '') &&
-    /\/api\/|unknown/iu.test(error.message)
+    error.code === 'unsupportedClient' ||
+    (['notFound', 'unknownEndpoint', 'unsupportedOperation'].includes(error.code ?? '') &&
+      /\/api\/|unknown/iu.test(error.message))
   );
 }
 
