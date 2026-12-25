@@ -5,7 +5,8 @@ import WidgetKit
 /// The widget extension `plugins/withWidgets.js` adds to the app: the presentations of the one Ghostex Live
 /// Activity and the Home Screen widgets (`modules/ghostex-widgets/ios/Extension`). The app starts and updates the
 /// activity (`GhostexLiveActivityModule.swift`) and writes the widgets' snapshot; the extension only renders what it
-/// is given and never reaches the network.
+/// is given and never reaches the network. Approve/Deny and the pagers are App Intents (`GhostexBoardIntents.swift`,
+/// the Live Activity's pager in `GhostexActivityAttributes.swift`).
 @main
 struct GhostexLiveActivityBundle: WidgetBundle {
   var body: some Widget {
@@ -17,30 +18,11 @@ struct GhostexLiveActivityBundle: WidgetBundle {
 struct GhostexLiveActivityWidget: Widget {
   var body: some WidgetConfiguration {
     ActivityConfiguration(for: GhostexActivityAttributes.self) { context in
-      LockScreenCard(content: context.state, isStale: context.isStale)
-        .activityBackgroundTint(ActivityStyle.surface)
-        .activitySystemActionForegroundColor(ActivityStyle.text)
+      LockScreenPresentation(content: context.state, isStale: context.isStale, activityID: context.activityID)
+        .activityBackgroundTint(BoardPalette.lockScreen.background)
+        .activitySystemActionForegroundColor(BoardPalette.lockScreen.text)
     } dynamicIsland: { context in
-      DynamicIsland {
-        DynamicIslandExpandedRegion(.leading) {
-          CountLabel(kind: .working, count: context.state.counts.working, showsWord: false)
-            .padding(.leading, 6)
-        }
-        DynamicIslandExpandedRegion(.trailing) {
-          CountLabel(kind: .waiting, count: context.state.counts.waiting, showsWord: false)
-            .padding(.trailing, 6)
-        }
-        DynamicIslandExpandedRegion(.bottom) {
-          ExpandedRows(content: context.state, isStale: context.isStale)
-        }
-      } compactLeading: {
-        CompactCount(kind: .working, count: context.state.counts.working, isStale: context.isStale)
-      } compactTrailing: {
-        CompactCount(kind: .waiting, count: context.state.counts.waiting, isStale: context.isStale)
-      } minimal: {
-        MinimalCounts(counts: context.state.counts, isStale: context.isStale)
-      }
-      .keylineTint(ActivityStyle.waiting)
+      ActivityIsland(content: context.state, isStale: context.isStale, activityID: context.activityID).dynamicIsland
     }
   }
 }

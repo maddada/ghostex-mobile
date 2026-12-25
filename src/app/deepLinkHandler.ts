@@ -6,13 +6,17 @@
  * - `ghostex://settings/notifications` opens Settings › Notifications (iOS in-app notification settings) on top of the
  *   Settings list, as the list's own row opens it (`settingsPageStack`).
  * - A pairing link (`https://ghostex.dev/pair#…`) opens the scanner with it.
- * - `ghostex://session?machineId=…&sessionId=…[&title=…][&view=question]` opens the session as a tap in
+ * - `ghostex://session?machineId=…&sessionId=…[&title=…][&view=question|terminal]` opens the session as a tap in
  *   the Sessions list does: in its Chat View when it opens there, else its terminal (attached first).
  *   The Android persistent notification's rows, the agent notifications and the Live Activity's rows send it.
  *   A row of the Android persistent notification adds `source=notification`: its tap also marks the session's rows
  *   read, as opening it from the bell's list does (`markOpened`), so a Done session leaves the list on both.
  *   `view=question` (a "has a question" notification or Live Activity row) opens the Chat View, where the
  *   question card stands in place of the composer; a session without a Chat View opens its terminal.
+ *   `view=terminal` (a widget's or Live Activity's "Terminal view" button, for a request only the terminal answers)
+ *   attaches and opens the terminal also where the session opens in its Chat View, and after a successful attach of a
+ *   current opening saves the Terminal View for the session from then on (`saveTerminalView`); one that ended at the
+ *   time limit holds the tab on its terminal with Retry and saves nothing.
  *   At a cold start the link waits until the stores that decide or overwrite the session's view are
  *   loaded (`storesReady`); the computer's session list may still be missing then: the session is
  *   attached, and once the list shows it (during the attach, or read anew right after it) a question link
@@ -36,7 +40,7 @@ const APPROVALS_LINK = 'ghostex://approvals';
 const COMPUTER_LOAD_LINK = 'ghostex://computer-load';
 const NOTIFICATIONS_SETTINGS_LINK = 'ghostex://settings/notifications';
 
-export type SessionLinkView = 'question';
+export type SessionLinkView = 'question' | 'terminal';
 
 export type SessionLink = {
   machineId: string;
@@ -131,7 +135,7 @@ export function parseAccountsLink(url: string): { machineId: string | null } | n
   return { machineId: machineId !== null && machineId.length > 0 ? machineId : null };
 }
 
-/** The link that opens a session (and, for `view: 'question'`, its question card). */
+/** The link that opens a session (for `view: 'question'` its question card, for `view: 'terminal'` its terminal). */
 export function sessionDeepLink(link: {
   machineId: string;
   sessionId: string;
@@ -163,11 +167,12 @@ export function parseSessionLink(url: string): SessionLink | null {
   const machineId = queryParam(url, 'machineId') ?? '';
   const sessionId = queryParam(url, 'sessionId') ?? '';
   if (machineId.length === 0 || sessionId.length === 0) return null;
+  const view = queryParam(url, 'view');
   return {
     machineId,
     sessionId,
     title: queryParam(url, 'title') ?? '',
-    view: queryParam(url, 'view') === 'question' ? 'question' : null,
+    view: view === 'question' || view === 'terminal' ? view : null,
     source: queryParam(url, 'source') === 'notification' ? 'notification' : null,
   };
 }
@@ -212,6 +217,11 @@ export type DeepLinkDeps = {
    * screen, the panes waiting until the person brings them back (`usePaneStore`'s `questionHold`).
    */
   showChatView(sessionKey: string): void;
+  /**
+   * Saves this tab's Terminal View from now on, for a terminal link (`view=terminal`) whose attach succeeded, and ends a
+   * Chat View the Chat/Terminal toggle showed for it.
+   */
+  saveTerminalView?(sessionKey: string): void;
   /**
    * Attaches the session's terminal and selects its tab. `current`, when the link opens a tapped notification, is
    * that opening's check: an attach that waited for an opening under way selects nothing once it fails.
@@ -301,7 +311,10 @@ function openSession(
   const session = deps.session(link.machineId, link.sessionId);
   const title =
     session !== undefined && session.title.length > 0 ? session.title : link.title.length > 0 ? link.title : undefined;
-  const chat = session !== undefined && (link.view === 'question' ? session.hasChatView : session.opensInChatView);
+  const chat =
+    session !== undefined &&
+    link.view !== 'terminal' &&
+    (link.view === 'question' ? session.hasChatView : session.opensInChatView);
   if (chat) {
     const openChat = (): void => {
       const sessionKey = deps.openChatTab(machine, {
@@ -346,6 +359,10 @@ function openSession(
       // Only a current opening's timeout holds the tab on its terminal: a newer opening of the session (in its Chat
       // View, say) is the person's newer choice.
       if (timedOut) deps.holdTerminal(sessionKey);
+      // A terminal link's Terminal View is saved only after a successful attach of an opening still current among every
+      // entry path's (a link from outside the app has no `current`): a timed-out tab is held, nothing saved, and a newer
+      // opening is the person's newer choice.
+      if (!timedOut && link.view === 'terminal' && opening()) deps.saveTerminalView?.(sessionKey);
       // On a cold start the summary may only have arrived during the attach.
       deps.revealWorkspace(link.machineId, link.sessionId);
       // A question's Chat View only after a successful attach: a timed-out tab stays on its terminal's failure and

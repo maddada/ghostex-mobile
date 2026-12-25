@@ -74,9 +74,20 @@ export default function RunFoot({
   }
   if (only?.busy === true) {
     return (
-      <View style={styles.bar}>
-        <Text style={[styles.gone, { color: muted }]}>{InboxCopy.sending}</Text>
-      </View>
+      <>
+        {undo}
+        <View style={styles.bar}>
+          <Text style={[styles.gone, { color: muted }]}>{InboxCopy.sending}</Text>
+          <RunButton
+            label={InboxCopy.later}
+            glyph="clock"
+            grow={false}
+            appearance={appearance}
+            testID="inbox-run-later"
+            onPress={onLater}
+          />
+        </View>
+      </>
     );
   }
 

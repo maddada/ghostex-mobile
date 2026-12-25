@@ -90,7 +90,10 @@ export function noteGxserverVersion(machineId: string, version: string): void {
   logAppEvent(`gxserver: ${machineId} runs ${version}`);
 }
 
-/** Asks gxserver's open `GET /api/health` over a forward the phone already holds for its version; only for the log. */
+/**
+ * Asks gxserver's open `GET /api/health` over a forward the phone already holds for its version, for the log and for
+ * whether a widget may offer Approve and Deny (`src/notifications/approvals.ts`).
+ */
 export async function readGxserverVersion(machineId: string, localPort: number): Promise<void> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), VERSION_TIMEOUT_MS);

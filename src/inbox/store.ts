@@ -9,12 +9,15 @@
 import { useMemo } from 'react';
 import { create } from 'zustand';
 
+import { obj, str } from '../chat/native/cards/json';
+import { answeredApproval } from '../chat/rust/host';
 import { chatMachineLink } from '../chat/rust/machine-link';
 import { randomUuid } from '../chat/rust/host-records';
 import { clearToast, showToast } from '../components/common/appToast';
 import { InboxCopy } from '../copy';
 import { useInventoryStore } from '../inventory/store';
 import { enabledMachines, machineDisplayLabel, useMachinesStore } from '../machines/store';
+import { approvalWaitFor } from '../notifications/approvals';
 import { useAttentionFeedStore } from '../notifications/feedStore';
 import { onInboxChanged } from './inboxChanges';
 import {
@@ -248,6 +251,60 @@ export async function answerInboxItem(
   if (!(await sendInboxAnswer(project, item, command, answerId, undo === null ? 0 : UNDO_MS))) clearToast(toast);
 }
 
+/**
+ * The threads' approvals that are held, by row, with the key of their card; null once the row had another card. Such an
+ * approval stands under the coordinator: only the end of the row's id names the thread, and its answers name the card
+ * alone. So the thread's own chat has to show the answered approval first, and the hold ends with the row, another card
+ * or another approval, as a card's key can come again.
+ */
+let heldThreads: ReadonlyMap<string, string | null> = new Map();
+const threadCard = ({ answers }: InboxItem): string => str(answers?.[0]?.command, 'key');
+/** Claude Code's screen breaks a long command into rows. */
+const unbroken = (command: string): string => command.replace(/\s+/gu, '');
+
+// Subscribed before anything that draws the list, so it is drawn by these.
+useInboxStore.subscribe(({ projects }) => {
+  const held = new Map<string, string | null>();
+  for (const { machineId, pings } of Object.values(projects).flat()) {
+    for (const item of pings) {
+      const [projectId = '', sessionId = ''] = item.id.split(':').slice(-2);
+      const answered = answeredApproval(machineId, projectId, sessionId);
+      if (answered === null || unbroken(answered.command) !== unbroken(item.allows?.code ?? '')) continue;
+      const row = inboxItemKey(machineId, item);
+      const before = heldThreads.get(row);
+      if (answered.shown === 'another' || (before === undefined && answered.shown !== 'answered')) continue;
+      held.set(row, before === undefined || before === threadCard(item) ? threadCard(item) : null);
+    }
+  }
+  heldThreads = held;
+});
+
+/**
+ * Whether the item is the approval its session last had answered from a widget or the Live Activity. Its answers tell,
+ * not its id, which the same command asked again has too: the hook's name the call, the screen's the `detectedAt` of
+ * their card. The next card can come with that same `detectedAt`, so then only while nothing else is asked.
+ */
+export function answeredOutside({ machineId, projectId }: InboxProject, item: InboxItem): boolean {
+  if (heldThreads.get(inboxItemKey(machineId, item)) === threadCard(item)) return true;
+  const answered = answeredApproval(machineId, projectId, item.sessionId);
+  if (answered === null) return false;
+  const { toolUseId, command, noticeDetectedAt, shown } = answered;
+  const sent = (item.answers ?? []).map((answer) => obj(answer.command)?.answer);
+  if (sent.some((to) => str(to, 'toolUseId') === toolUseId && str(to, 'promptSummary') === command)) return true;
+  if (!sent.some((to) => str(to, 'noticeDetectedAt') === noticeDetectedAt)) return false;
+  return shown === 'unknown' ? approvalWaitFor(machineId, item.sessionId) === null : shown !== 'another';
+}
+
+/** The project with such an approval busy, so its card and menu take no answer; without one as it is. */
+function withAnswered(project: InboxProject): InboxProject {
+  if (!project.pings.some((item) => answeredOutside(project, item))) return project;
+  const pings = project.pings.map((item) => (answeredOutside(project, item) ? { ...item, busy: true } : item));
+  return { ...project, pings };
+}
+
+/** Joins the list again: an approval was answered outside the chat, or another one came after it. */
+export const redrawInbox = (): void => useInboxStore.setState({});
+
 /** Every computer's Inbox as one list, in the Sessions list's project order. */
 function joinedNow(
   { projects, leaving, asked }: InboxState,
@@ -262,7 +319,7 @@ function joinedNow(
         machineId: machine.id,
         name: machineDisplayLabel(machine),
         online: feeds[machine.id]?.status !== 'unreachable',
-        projects: projects[machine.id],
+        projects: projects[machine.id]?.map(withAnswered),
         order:
           summary === null || summary === undefined
             ? undefined

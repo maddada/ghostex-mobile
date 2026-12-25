@@ -21,6 +21,11 @@ public final class GhostexLiveActivityModule: Module {
   /// The activities whose token updates are already observed, by activity id.
   private var observed: Set<String> = []
   private var startTokenTask: Task<Void, Never>?
+  /// The states of the tapped answers (`GhostexAnswerLog`), removed in `OnDestroy`.
+  private var answersObserver: NSObjectProtocol?
+  /// Every write of this module to the activity (start, update, end), one after another and in one order with the
+  /// pager's taps (`GhostexActivityPageIntent`, which writes by itself); closed in `OnDestroy`.
+  private let writes = GhostexActivityWrites(in: GhostexActivityAttributes.order)
   /// Guards `latestTokens` and `observed`: the async functions and the token streams run on different threads.
   private let lock = NSLock()
 
@@ -31,19 +36,27 @@ public final class GhostexLiveActivityModule: Module {
 
     OnCreate {
       // An activity that outlived the last run keeps its token: observe it again.
-      for activity in Self.liveActivities() {
+      for activity in GhostexActivityAttributes.liveActivities() {
         self.observeTokens(of: activity)
       }
       self.observeStartTokens()
+      self.observeAnswers()
     }
 
     OnDestroy {
       self.startTokenTask?.cancel()
+      if let answersObserver = self.answersObserver {
+        NotificationCenter.default.removeObserver(answersObserver)
+        self.answersObserver = nil
+      }
+      // An update still queued writes nothing after this, and no ActivityKit call is admitted any more; a tap on the
+      // pager writes again once the next module is up.
+      self.writes.close()
     }
 
     // Reads ActivityKit's in-process list; no I/O.
     Function("hasActivity") { () -> Bool in
-      !Self.liveActivities().isEmpty
+      !GhostexActivityAttributes.liveActivities().isEmpty
     }
 
     // The latest tokens by kind ("update", "start"); empty until iOS issued one.
@@ -52,41 +65,59 @@ public final class GhostexLiveActivityModule: Module {
     }
 
     AsyncFunction("start") { (stateJson: String, staleDateMs: Double) async throws in
-      let content = try Self.content(stateJson, staleDateMs)
-      if let activity = Self.liveActivities().first {
-        await activity.update(content)
-        self.observeTokens(of: activity)
-        return
-      }
-      let activity: Activity<GhostexActivityAttributes>
-      do {
-        activity = try Activity.request(attributes: GhostexActivityAttributes(), content: content, pushType: .token)
-      } catch {
-        // A build without the push entitlement, or push refused: the activity still runs, updated by the app.
-        do {
-          activity = try Activity.request(attributes: GhostexActivityAttributes(), content: content, pushType: nil)
-        } catch {
-          throw LiveActivityRequestException(error.localizedDescription)
+      let (state, staleDate) = try Self.decode(stateJson, staleDateMs)
+      try await self.writes.run {
+        if let activity = GhostexActivityAttributes.liveActivities().first {
+          let next = try self.content(state, staleDate: staleDate, on: activity)
+          guard await self.writes.call({ await activity.show(next.state, staleDate: next.staleDate) }) != nil else { return }
+          self.observeTokens(of: activity)
+          return
         }
+        let first = try self.content(state, staleDate: staleDate, on: nil)
+        let content = ActivityContent(state: first.state, staleDate: first.staleDate)
+        let requested: Activity<GhostexActivityAttributes>?
+        do {
+          requested = try self.writes.callLocked {
+            try Activity.request(attributes: GhostexActivityAttributes(), content: content, pushType: .token)
+          }
+        } catch {
+          // A build without the push entitlement, or push refused: the activity still runs, updated by the app.
+          do {
+            requested = try self.writes.callLocked {
+              try Activity.request(attributes: GhostexActivityAttributes(), content: content, pushType: nil)
+            }
+          } catch {
+            throw LiveActivityRequestException(error.localizedDescription)
+          }
+        }
+        // None when the module was torn down before the request: nothing was started.
+        guard let activity = requested else { return }
+        self.observeTokens(of: activity)
       }
-      self.observeTokens(of: activity)
     }
 
     AsyncFunction("update") { (stateJson: String, staleDateMs: Double) async throws in
-      let content = try Self.content(stateJson, staleDateMs)
-      // One activity per phone: any other one, left from an earlier run, is ended.
-      for (index, activity) in Self.liveActivities().enumerated() {
-        if index == 0 {
-          await activity.update(content)
-        } else {
-          await activity.end(nil, dismissalPolicy: .immediate)
+      let (state, staleDate) = try Self.decode(stateJson, staleDateMs)
+      try await self.writes.run {
+        // One activity per phone: any other one, left from an earlier run, is ended. Each ActivityKit call is
+        // admitted only while the module is not torn down, after its payload is read and built.
+        for (index, activity) in GhostexActivityAttributes.liveActivities().enumerated() {
+          if index == 0 {
+            let next = try self.content(state, staleDate: staleDate, on: activity)
+            guard await self.writes.call({ await activity.show(next.state, staleDate: next.staleDate) }) != nil else { return }
+          } else {
+            let ended: Void? = await self.writes.call { await activity.end(nil, dismissalPolicy: .immediate) }
+            guard ended != nil else { return }
+          }
         }
       }
     }
 
-    AsyncFunction("end") { () async in
-      for activity in Activity<GhostexActivityAttributes>.activities {
-        await activity.end(nil, dismissalPolicy: .immediate)
+    AsyncFunction("end") { () async throws in
+      try await self.writes.run {
+        for activity in Activity<GhostexActivityAttributes>.activities {
+          guard await self.writes.call({ await activity.end(nil, dismissalPolicy: .immediate) }) != nil else { return }
+        }
       }
       _ = self.locked { self.latestTokens.removeValue(forKey: "update") }
     }
@@ -131,25 +162,45 @@ public final class GhostexLiveActivityModule: Module {
     sendEvent("onPushToken", ["kind": kind, "token": hex])
   }
 
-  /// Activities that are on screen: neither ended nor dismissed.
-  private static func liveActivities() -> [Activity<GhostexActivityAttributes>] {
-    Activity<GhostexActivityAttributes>.activities.filter { $0.activityState == .active || $0.activityState == .stale }
+  /// What became of the answers tapped on the widgets and the Live Activity (`GhostexAnswerLog` in
+  /// `modules/ghostex-widgets/ios/Shared`, which posts them on every change; keep the names and the key in step). Asks
+  /// for them once, since the answer that started the app is older than this module.
+  private func observeAnswers() {
+    answersObserver = NotificationCenter.default.addObserver(
+      forName: Notification.Name("io.ghostex.liveActivity.answers"), object: nil, queue: nil
+    ) { [weak self] note in
+      guard let text = note.userInfo?["entries"] as? String else { return }
+      do {
+        let answers = try JSONDecoder().decode([GhostexActivityAnswer].self, from: Data(text.utf8))
+        self?.writes.show(answers, in: GhostexActivityAttributes.liveActivities)
+      } catch {
+        NSLog("GhostexLiveActivity: the state of an answer could not be read: %@", "\(error)")
+      }
+    }
+    NotificationCenter.default.post(name: Notification.Name("io.ghostex.liveActivity.answersAsked"), object: nil)
   }
 
-  private static func content(_ stateJson: String, _ staleDateMs: Double) throws -> ActivityContent<GhostexActivityContent> {
-    let state: GhostexActivityContent
+  /// The app's content state and stale date from JavaScript.
+  private static func decode(_ stateJson: String, _ staleDateMs: Double) throws -> (GhostexActivityContent, Date) {
     do {
-      state = try JSONDecoder().decode(GhostexActivityContent.self, from: Data(stateJson.utf8))
+      let state = try JSONDecoder().decode(GhostexActivityContent.self, from: Data(stateJson.utf8))
+      return (state, Date(timeIntervalSince1970: staleDateMs / 1000))
     } catch {
       throw InvalidLiveActivityStateException(String(describing: error))
     }
-    let fitted: GhostexActivityContent
+  }
+
+  /// The pager's place and the tapped answers live in the content state and the app's state carries neither: the place
+  /// `activity` shows when the write runs stays while nothing but times changed or an answer is under way, else page 1
+  /// (`GhostexActivityWrites.content`); fitted into ActivityKit's 4 KB.
+  private func content(
+    _ state: GhostexActivityContent, staleDate: Date, on activity: Activity<GhostexActivityAttributes>?
+  ) throws -> (state: GhostexActivityContent, staleDate: Date?) {
     do {
-      fitted = try state.fitted(with: GhostexActivityAttributes())
+      return try writes.content(state, staleDate: staleDate, on: activity)
     } catch {
       throw InvalidLiveActivityStateException(String(describing: error))
     }
-    return ActivityContent(state: fitted, staleDate: Date(timeIntervalSince1970: staleDateMs / 1000))
   }
 }
 

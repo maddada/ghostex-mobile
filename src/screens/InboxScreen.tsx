@@ -47,7 +47,14 @@ import {
   type InboxSnoozed,
 } from '../inbox/list';
 import type { InboxPart } from '../inbox/run';
-import { answerInboxItem, leaveOutInboxProject, muteInboxProject, refreshEveryInbox, useInbox } from '../inbox/store';
+import {
+  answeredOutside,
+  answerInboxItem,
+  leaveOutInboxProject,
+  muteInboxProject,
+  refreshEveryInbox,
+  useInbox,
+} from '../inbox/store';
 import {
   changeInboxRun,
   inboxRun,
@@ -338,7 +345,8 @@ export default function InboxScreen({ navigation }: Props) {
         { kind: 'note', key: 'mute-note', label: InboxCopy.muteNote },
       ];
     }
-    const { project, item } = menu;
+    const { project } = menu;
+    const item = answeredOutside(project, menu.item) ? { ...menu.item, busy: true } : menu.item;
     const items: ContextMenuItem[] = [];
     if (item.allows !== null) {
       const { code, path, more, why } = item.allows;

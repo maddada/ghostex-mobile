@@ -17,20 +17,23 @@ import SwiftUI
 /// extension reuses the app's existing marks for the same purpose, telling which agent a row is, as in the session
 /// list, and adds no new asset source. The marks of third-party agents belong to their makers; no licence for them
 /// is recorded here.
-/// 18 pt, the size of the mark in the design's row. Decorative: the row's text names the agent.
+/// Decorative: the row's text names the agent. `size` is the set's mark size for the surface (13 to 20 pt);
+/// `color`, when given, replaces the agent's tint (the tinted widget draws every mark in one grey).
 struct AgentMarkView: View {
   let iconId: String
   let tint: UInt32
+  var size: CGFloat = 18
+  var color: Color? = nil
 
   var body: some View {
-    Image("AgentMark-\(iconId)")
+    Image("AgentMark-\(iconId)", bundle: BoardAssets.bundle)
       .resizable()
       .scaledToFit()
-      .foregroundStyle(Color(
+      .foregroundStyle(color ?? Color(
         red: Double((tint >> 16) & 0xFF) / 255,
         green: Double((tint >> 8) & 0xFF) / 255,
         blue: Double(tint & 0xFF) / 255))
-      .frame(width: 18, height: 18)
+      .frame(width: size, height: size)
       .accessibilityHidden(true)
   }
 }

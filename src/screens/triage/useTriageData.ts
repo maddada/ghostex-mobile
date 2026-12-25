@@ -2,9 +2,9 @@
  * What the triage reads beyond the computer's session list, only while it is on screen: the chat of each session whose
  * approval or question it answers. `useTriageChats` holds the session's chat host (`acquireRustChatHost`), the same chat
  * core and warm link the session's Chat View uses (a Chat View opened meanwhile shares it), publishes only the card
- * fields (`prompt`, `questionCard`, `terminalNotice`, `noticeVisible`) and the newest open form or Live page
- * (`chatAsk`), and hands taps to that core, each only while the chat still asks what the card it came from read.
- * Sessions no longer needing it, and the triage on leaving, release it.
+ * fields (`prompt`, `questionCard`, `terminalNotice`, `noticeVisible`, `approvalPending`) and the newest open form or
+ * Live page (`chatAsk`), and hands taps to that core, each only while the chat still asks what the card it came from
+ * read. Sessions no longer needing it, and the triage on leaving, release it.
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -103,6 +103,8 @@ export function useTriageChats(targets: readonly TriageTarget[]): Readonly<Recor
             shown.document?.questionCard === document?.questionCard &&
             shown.document?.terminalNotice === document?.terminalNotice &&
             shown.document?.noticeVisible === document?.noticeVisible &&
+            // Its card only: a held answer is a new object in every frame.
+            shown.document?.approvalPending?.card === document?.approvalPending?.card &&
             JSON.stringify(shown.document?.ask ?? null) === JSON.stringify(ask)
           ) {
             return current;
@@ -115,6 +117,7 @@ export function useTriageChats(targets: readonly TriageTarget[]): Readonly<Recor
                   questionCard: document.questionCard,
                   terminalNotice: document.terminalNotice,
                   noticeVisible: document.noticeVisible,
+                  approvalPending: document.approvalPending,
                   ask,
                 };
           return { ...current, [key]: { document: card, masks, ...of, dispatch } };

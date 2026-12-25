@@ -46,8 +46,14 @@ import { rowsInTree } from '../../contract/unified/tree';
 /** The newest unanswered question form or Live page the chat holds (`chatAsk`). */
 export type TriageAsk = { id: string; kind: 'form' | 'page'; title: string };
 
-/** The blocking prompt and the stored card or notice the session's chat draws, and what else it asks. */
-export type TriageDocument = Pick<ChatDocument, 'prompt' | 'questionCard' | 'terminalNotice' | 'noticeVisible'> & {
+/**
+ * The blocking prompt and the stored card or notice the session's chat draws, which of the two holds an answer, and what
+ * else it asks.
+ */
+export type TriageDocument = Pick<
+  ChatDocument,
+  'prompt' | 'questionCard' | 'terminalNotice' | 'noticeVisible' | 'approvalPending'
+> & {
   ask?: TriageAsk | null;
 };
 
@@ -238,7 +244,8 @@ export function chatEntry(document: TriageDocument | null): TriageEntry | null {
         commandCut: card.approvalDisplay?.commandCut ?? '',
         ask: command.length > 0 ? '' : card.approvalAsk || APPROVAL_ASK_FALLBACK,
         tool: str(prompt, 'tool'),
-        busy: card.busy,
+        // An answered approval is held until its prompt is gone, as on the chat's own cards.
+        busy: card.busy || document?.approvalPending?.card === 'prompt',
         reconnecting: card.reconnecting === true,
         approve: { label: TriageCopy.allow, action: approvalAnswer(true) },
         deny: { label: TriageCopy.deny, action: approvalAnswer(false) },
@@ -305,7 +312,7 @@ export function chatEntry(document: TriageDocument | null): TriageEntry | null {
         commandCut: code.length > 0 ? str(approval, 'codeCut') : '',
         ask: command.length > 0 ? '' : str(notice, 'detail'),
         tool: '',
-        busy: card?.busy === true,
+        busy: card?.busy === true || document.approvalPending?.card === 'notice',
         reconnecting: card?.reconnecting === true,
         approve: { label: str(approve, 'collapsedLabel'), action: { type: 'answer', answer: asJson(approve.answer) } },
         deny: { label: str(deny, 'collapsedLabel'), action: { type: 'answer', answer: asJson(deny.answer) } },

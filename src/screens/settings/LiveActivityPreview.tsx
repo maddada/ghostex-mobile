@@ -1,70 +1,68 @@
 /**
- * What the Live Activity switches control, drawn once with sample agents (the
- * design's preview, so that it is clear what the switches control). A picture of
- * the Lock Screen card, not live data: the real one is rendered by the widget extension
- * (modules/ghostex-live-activity/ios/Extension/GhostexActivityViews.swift), whose colours and layout it repeats:
- * glyph and number on the top line, and in each row the time and then the state's glyph at the right edge, no state
- * words.
- * `showSessionNames` is the "Show session names" switch: on, a row leads with its agent's mark and its session's
- * sample name, since the mark is then what tells the agent, as on the real card; off, it is drawn as before the
- * switch, with the agent's name and no mark.
+ * What the Live Activity switches control, drawn once with sample agents, so that it is clear what they change. A
+ * picture of the Lock Screen card, not live data: the real one is drawn by the widget extension
+ * (modules/ghostex-live-activity/ios/Extension/GhostexActivityViews.swift, `LockScreenBoard` with rows of
+ * `LockRow.Style.regular`), and the sizes, colours and words here are that card's. It is dark on a light page too, as on
+ * the Lock Screen. The samples hold no approval, so no button stands here that does nothing.
+ *
+ * `showSessionNames` is the "Show session names" switch: a row leads with its session's sample name, or with its
+ * agent's name while it is off. `hideProjectNames` leaves the projects out.
+ *
+ * The real card's text keeps one size; this one follows the phone's text size, as the rest of Settings does. With larger
+ * text a row that has no room for its state beside the name puts state and time on a line below, and the counts wrap.
  */
 
-import { useMemo } from 'react';
-import { useAppearance, type Appearance } from '../../theme/useAppearance';
-import { StyleSheet, Text, View } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
+import { useState } from 'react';
+import { Image, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { AGENT_ICONS } from '../../assets/agentIcons.generated';
 import { agentIconTint } from '../../contract/mobileSummary';
 import { LiveActivityCopy } from '../../copy';
-import { GhostexPalette, SidebarPalette } from '../../theme/palette';
-import { readableSecondaryText } from '../../theme/sidebarAppearance';
+import { SidebarPalette } from '../../theme/palette';
+import { useAppearance } from '../../theme/useAppearance';
 
 type PreviewState = (typeof LiveActivityCopy.previewRows)[number]['state'];
-type PreviewIcon = (typeof LiveActivityCopy.previewRows)[number]['icon'];
 
-/** Glyphs of the design (24-unit paths), so colour never carries the state alone. */
-const GLYPHS: Record<PreviewState, { path: string; color: string }> = {
-  working: { path: 'M12 3a9 9 0 1 1-9 9', color: SidebarPalette.ROW_WORKING },
-  waiting: {
-    path: 'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM12 7.5V12l3 2',
-    color: SidebarPalette.ROW_ATTENTION,
-  },
-  question: {
-    path: 'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM9.5 9.5a2.6 2.6 0 0 1 5 .9c0 1.7-2.5 2.2-2.5 3.6M12 17h.01',
-    color: SidebarPalette.ROW_QUESTION,
-  },
-  finished: {
-    path: 'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM8 12.5l2.7 2.7L16 10',
-    color: GhostexPalette.MUTED,
-  },
+/** The samples' states: the place in the header, most urgent first, the dot's colour, and the room dot and word take. */
+const STATES: Record<PreviewState, { rank: number; color: string; width: number }> = {
+  question: { rank: 0, color: SidebarPalette.ROW_QUESTION, width: 100 },
+  finished: { rank: 1, color: SidebarPalette.ROW_ATTENTION, width: 64 },
+  working: { rank: 2, color: SidebarPalette.ROW_WORKING, width: 64 },
 };
+const STATE_ORDER = [...new Set(LiveActivityCopy.previewRows.map((row) => row.state))].sort(
+  (a, b) => STATES[a].rank - STATES[b].rank,
+);
 
-function Glyph({ state, size }: { state: PreviewState; size: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Path
-        d={GLYPHS[state].path}
-        stroke={GLYPHS[state].color}
-        strokeWidth={2.4}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </Svg>
-  );
+/** The widths the real card is drawn in (`LockScreenPresentation.widths`): the widest one that fits. */
+const CARD_WIDTHS = [371, 364, 338, 320];
+const FRAME_PADDING = 14;
+const MARK_SIZE = 18;
+const TIME_WIDTH = 35;
+
+function cardWidth(room: number): number {
+  return CARD_WIDTHS.find((width) => width <= room) ?? room;
 }
 
-/** The size of the agent's mark in a row (the real card's is 18 pt in a 29 pt row). */
-const MARK_SIZE = 16;
+/** The real card's estimate of a text's width (`GhostexHeaderFit.textWidth`). */
+function textWidth(text: string, size: number, bold: boolean): number {
+  let width = 0;
+  for (const character of text) {
+    if (/[0-9]/.test(character)) width += 0.6;
+    else if (character === ' ') width += 0.27;
+    else if (character === '·' || character === '.') width += 0.3;
+    else width += bold ? 0.54 : 0.5;
+  }
+  return width * size;
+}
 
-/**
- * An agent's mark in its own tint, as the session list and the real card draw it. The real card is always dark;
- * this one follows the theme, so a tint too light for the card (Codex's white on a light card) moves toward the
- * text colour as far as the card needs.
- */
-function markColor(icon: PreviewIcon, appearance: Appearance): string {
-  return readableSecondaryText(agentIconTint(icon), appearance.foreground, [appearance.card]);
+/** Whether a row keeps its project beside the name (`GhostexHeaderFit.lockProjectFits`), at the phone's text size. */
+function projectFits(name: string, project: string, state: PreviewState, fontScale: number): boolean {
+  const texts = textWidth(name, 14.5, true) + textWidth(project, 12.5, false) + STATES[state].width + TIME_WIDTH;
+  return texts * fontScale + 8 <= 336 - 18 - 6 - 6 - 10;
+}
+
+function Dot({ state }: { state: PreviewState }) {
+  return <View style={[styles.dot, { backgroundColor: STATES[state].color }]} />;
 }
 
 export default function LiveActivityPreview({
@@ -75,146 +73,198 @@ export default function LiveActivityPreview({
   hideProjectNames?: boolean;
 }) {
   const appearance = useAppearance();
-  const styles = useMemo(() => createStyles(appearance), [appearance]);
-  const marks = useMemo(
-    () =>
-      LiveActivityCopy.previewRows.map((row) => {
-        const Mark = AGENT_ICONS[row.icon];
-        return Mark === undefined ? null : <Mark size={MARK_SIZE} color={markColor(row.icon, appearance)} />;
-      }),
-    [appearance],
-  );
+  const { fontScale } = useWindowDimensions();
+  const [frameWidth, setFrameWidth] = useState<number | null>(null);
+  const rows = LiveActivityCopy.previewRows;
+  const counts = STATE_ORDER.map((state) => ({
+    state,
+    count: rows.filter((row) => row.state === state).length,
+  })).filter(({ count }) => count > 0);
   return (
     <View
-      style={styles.frame}
+      style={[styles.frame, { backgroundColor: appearance.background }]}
+      onLayout={(event) => setFrameWidth(event.nativeEvent.layout.width)}
       accessible
       accessibilityRole="image"
       accessibilityLabel={
         showSessionNames ? LiveActivityCopy.previewLabelWithSessionNames : LiveActivityCopy.previewLabel
       }
     >
-      <View style={styles.card}>
+      <View style={[styles.card, frameWidth !== null && { width: cardWidth(frameWidth - 2 * FRAME_PADDING) }]}>
         <View style={styles.head}>
-          <View style={styles.count}>
-            <Glyph state="working" size={14} />
-            <Text style={[styles.headText, styles.number]}>1</Text>
+          <Image
+            source={require('../../../modules/ghostex-live-activity/ios/Extension/Assets.xcassets/GhostexMark.imageset/GhostexMark.png')}
+            style={styles.logo}
+          />
+          <View style={styles.counts}>
+            {counts.map(({ state, count }, index) => (
+              <View key={state} style={styles.count}>
+                <View style={styles.countDot}>
+                  <Dot state={state} />
+                </View>
+                <Text style={[styles.countText, styles.number]}>{count}</Text>
+                <Text style={styles.countText}>{LiveActivityCopy.previewWords[state]}</Text>
+                {index < counts.length - 1 ? <Text style={styles.countText}>·</Text> : null}
+              </View>
+            ))}
           </View>
-          <View style={styles.count}>
-            <Glyph state="waiting" size={14} />
-            <Text style={[styles.headText, styles.number]}>2</Text>
-          </View>
-          <Text style={styles.more}>{LiveActivityCopy.more(1)}</Text>
         </View>
-        {LiveActivityCopy.previewRows.map((row, index) => (
-          <View key={`${row.agent}:${row.project}`} style={[styles.row, index > 0 && styles.rowDivider]}>
-            {showSessionNames ? <View style={styles.mark}>{marks[index]}</View> : null}
-            <View style={styles.identity}>
-              <Text style={[styles.agent, row.state === 'finished' && styles.secondary]} numberOfLines={1}>
-                {showSessionNames ? row.session : row.agent}
-              </Text>
-              {hideProjectNames ? null : (
-                <Text style={styles.project} numberOfLines={1}>
-                  {row.project}
-                </Text>
-              )}
+        {rows.map((row) => {
+          const name = showSessionNames ? row.session : row.agent;
+          const Mark = AGENT_ICONS[row.icon];
+          return (
+            <View key={row.session} style={[styles.row, fontScale > 1 && styles.rowWraps]}>
+              <View style={styles.lead}>
+                <View style={styles.mark}>
+                  {Mark === undefined ? null : <Mark size={MARK_SIZE} color={agentIconTint(row.icon)} />}
+                </View>
+                <View style={styles.identity}>
+                  <Text style={styles.name} numberOfLines={1}>
+                    {name}
+                  </Text>
+                  {!hideProjectNames && projectFits(name, row.project, row.state, fontScale) ? (
+                    <Text style={styles.project} numberOfLines={1}>
+                      {row.project}
+                    </Text>
+                  ) : null}
+                </View>
+              </View>
+              <View style={styles.tail}>
+                <View style={styles.state}>
+                  <Dot state={row.state} />
+                  <Text style={styles.stateText}>{LiveActivityCopy.previewWords[row.state]}</Text>
+                </View>
+                <Text style={[styles.time, { minWidth: TIME_WIDTH * fontScale }]}>{row.time}</Text>
+              </View>
             </View>
-            <Text style={styles.time}>{row.time}</Text>
-            <View style={styles.state}>
-              <Glyph state={row.state} size={13} />
-            </View>
-          </View>
-        ))}
+          );
+        })}
       </View>
     </View>
   );
 }
 
-const createStyles = (appearance: Appearance) => StyleSheet.create({
+/** The Lock Screen card's text colours (`BoardPalette.lockScreen`). */
+const INK = '#FFFFFF';
+const SECONDARY_INK = 'rgba(255,255,255,0.72)';
+
+const styles = StyleSheet.create({
   frame: {
     borderRadius: 28,
-    padding: 14,
-    backgroundColor: appearance.background,
+    padding: FRAME_PADDING,
+    alignItems: 'center',
   },
   card: {
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: appearance.border,
-    backgroundColor: appearance.card,
+    width: '100%',
+    maxWidth: CARD_WIDTHS[0],
+    borderRadius: 22,
+    // The real card's translucent black lies on iOS's own material, which an app cannot draw: this is how both look.
+    backgroundColor: '#121317',
+    paddingTop: 6,
     paddingHorizontal: 14,
-    paddingTop: 10,
-    paddingBottom: 6,
-    gap: 4,
+    paddingBottom: 4,
   },
   head: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    minHeight: 20,
+    gap: 6,
+    minHeight: 22,
+    paddingBottom: 2,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.08)',
+  },
+  logo: {
+    width: 15,
+    height: 15,
+    borderRadius: 15 / 4,
+  },
+  counts: {
+    flex: 1,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    columnGap: 3,
   },
   count: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 3,
   },
-  headText: {
-    color: appearance.foreground,
-    fontSize: 13,
+  countDot: {
+    transform: [{ translateY: 0.75 }],
+  },
+  countText: {
+    color: INK,
+    fontSize: 11,
+    fontWeight: '500',
   },
   number: {
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },
-  more: {
-    marginLeft: 'auto',
-    color: appearance.muted,
-    fontSize: 12,
-    fontWeight: '600',
+  dot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    minHeight: 29,
+    columnGap: 6,
+    minHeight: 28,
   },
-  rowDivider: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(255,255,255,0.08)',
+  rowWraps: {
+    flexWrap: 'wrap',
+  },
+  lead: {
+    flexGrow: 1,
+    flexShrink: 1,
+    maxWidth: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   mark: {
-    width: 18,
+    width: MARK_SIZE,
     alignItems: 'center',
   },
   identity: {
-    flex: 1,
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'baseline',
     gap: 6,
-    minWidth: 0,
   },
-  agent: {
-    color: appearance.foreground,
+  name: {
+    color: INK,
     fontSize: 14,
     fontWeight: '600',
-    flexShrink: 0,
-  },
-  secondary: {
-    color: appearance.muted,
-  },
-  project: {
-    color: appearance.muted,
-    fontSize: 13,
     flexShrink: 1,
   },
-  /** The glyph's own column at the right edge, so the rows' glyphs line up whatever the time's length. */
+  /** The project gives way before the name does. */
+  project: {
+    color: SECONDARY_INK,
+    fontSize: 12,
+    flexShrink: 1000,
+  },
+  tail: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginLeft: 'auto',
+  },
   state: {
-    width: 14,
-    alignItems: 'flex-end',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  stateText: {
+    color: INK,
+    fontSize: 12,
+    fontWeight: '500',
   },
   time: {
-    width: 38,
+    color: SECONDARY_INK,
+    fontSize: 11,
     textAlign: 'right',
-    color: appearance.muted,
-    fontSize: 12,
     fontVariant: ['tabular-nums'],
   },
 });

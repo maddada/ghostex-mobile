@@ -61,7 +61,9 @@ export type ActivityController = {
    * `contentState.ts`), `enabled` the Settings switch (`liveActivityEnabled`), `hostsCurrent` false while any
    * computer with agents sends no start times or attention kind (`computersNeedingUpdate`), `inFront` whether the
    * app is in front (active) now. Called again when `inFront` changes, so a start that waited for the front, or
-   * that iOS refused in an earlier stretch in front, is asked for then.
+   * that iOS refused in an earlier stretch in front, is asked for then. `keepShown`: the app cannot draw everything yet
+   * since its start, so a running activity stays as it is; without an agent to show it still ends after
+   * `END_AFTER_IDLE_MS`.
    */
   process: (
     state: LiveActivityContentState,
@@ -69,6 +71,7 @@ export type ActivityController = {
     enabled: boolean,
     hostsCurrent: boolean,
     inFront: boolean,
+    keepShown?: boolean,
   ) => void;
 };
 
@@ -86,9 +89,12 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** The content without its data time, to tell a changed content from a newer read of the same one. */
+/**
+ * The content without its data time and the seconds that count from it, to tell a changed content from a newer read of
+ * the same one. A session those seconds are for is in the numbers, so one that comes or goes still changes this.
+ */
 function shapeOf(state: LiveActivityContentState): string {
-  return JSON.stringify({ ...state, updatedAt: '' });
+  return JSON.stringify({ ...state, updatedAt: '', hiddenFinishedUntil: undefined });
 }
 
 export function createActivityController<Handle>(deps: ActivityControllerDeps<Handle>): ActivityController {
@@ -136,7 +142,7 @@ export function createActivityController<Handle>(deps: ActivityControllerDeps<Ha
   };
 
   return {
-    process: (state, workingStints, enabled, hostsCurrent, inFront) => {
+    process: (state, workingStints, enabled, hostsCurrent, inFront, keepShown = false) => {
       if (inFront && !wasInFront) frontStretch += 1;
       wasInFront = inFront;
 
@@ -199,6 +205,7 @@ export function createActivityController<Handle>(deps: ActivityControllerDeps<Ha
         endActivity('15 minutes without a working or waiting agent');
         return;
       }
+      if (keepShown) return;
 
       const shape = shapeOf(state);
       const dataTime = Date.parse(state.updatedAt);

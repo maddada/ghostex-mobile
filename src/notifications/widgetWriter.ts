@@ -23,8 +23,8 @@
  */
 
 import type { UsageBar } from '../usage/usageMeters';
-import { cutRowNames, genericRowNames, type ActivitySource } from './contentState';
-import { buildSnapshot, type WidgetAgent } from './widgetSnapshot';
+import { cutRowNames, genericRowNames, type ActivitySource, type ApprovalSource } from './contentState';
+import { buildSnapshot, type WidgetSession } from './widgetSnapshot';
 
 export const USAGE_READ_EVERY_MS = 120_000;
 export const USAGE_MAX_AGE_MS = 300_000;
@@ -57,6 +57,10 @@ export type WidgetInputs = {
   polling: boolean;
   /** The Settings switch (`liveActivitySessionNames`): the agents lead with their sessions' names. */
   showSessionNames: boolean;
+  /** A computer's name as the app shows it, for the rows while sessions come from more than one computer. */
+  computerName: (machineId: string) => string;
+  /** The app's approval requests (`approvals.ts`); absent, no session carries one. */
+  approvals?: ApprovalSource;
   /** Broadcast mode (`screenshotMode`): the agents' names are masked before they are written (`maskNames`). */
   broadcastMode?: boolean;
   /** The masks' generation (`wasmMaskGeneration`): new private values mask the names again. */
@@ -73,7 +77,7 @@ export type WidgetWriterDeps = {
    * Masks the agents' names while Broadcast mode is on (`broadcastRows.ts`); null when they could not be masked in
    * time, and the snapshot is then written with generic names (`genericRowNames`).
    */
-  maskNames?: (agents: readonly WidgetAgent[]) => Promise<WidgetAgent[] | null>;
+  maskNames?: (sessions: readonly WidgetSession[]) => Promise<WidgetSession[] | null>;
 };
 
 export type WidgetWriter = {
@@ -107,18 +111,21 @@ export function createWidgetWriter(deps: WidgetWriterDeps): WidgetWriter {
    * is known to be stored as `names`, it is stored before such a write, also when it is `unknown`, and a failure
    * to store it stops the write; it is cleared only after a write or delete without names went through. So
    * whatever fails or is cut short, a file that carries names always has `names` in storage.
+   * `unmasked`: the call writes a snapshot built with Broadcast mode off. It does nothing when Broadcast mode came on
+   * while it waited, so no name or command is written any more; the masked snapshot or the delete is queued behind it.
    */
-  const run = (shown: string, names: boolean, call: () => Promise<void>): Promise<void> => {
+  const run = (shown: string, names: boolean, call: () => Promise<void>, unmasked = false): Promise<void> => {
     lastShown = shown;
     namesQueued = names;
     queue = queue
-      .then(() => (names && deps.host.namesRecord() !== 'names' ? deps.host.rememberNames(true) : undefined))
-      .then(call)
-      .then(() => {
+      .then(async () => {
+        if (names && deps.host.namesRecord() !== 'names') await deps.host.rememberNames(true);
+        if (unmasked && lastInputs?.broadcastMode === true) return;
+        await call();
         lastCommitted = shown;
+        await deps.host.reloadTimelines();
+        if (!names && deps.host.namesRecord() !== 'none') await deps.host.rememberNames(false);
       })
-      .then(() => deps.host.reloadTimelines())
-      .then(() => (!names && deps.host.namesRecord() !== 'none' ? deps.host.rememberNames(false) : undefined))
       .catch((error: unknown) => {
         // The next refresh writes again.
         lastShown = null;
@@ -165,23 +172,33 @@ export function createWidgetWriter(deps: WidgetWriterDeps): WidgetWriter {
     const maskNames = deps.maskNames;
     // Broadcast mode: full names, masked and then cut (`cutRowNames`).
     const masking = broadcastMode && maskNames !== undefined;
-    const snapshot = buildSnapshot(inputs.sources, now, bars, inputs.showSessionNames, !masking);
+    const snapshot = buildSnapshot(
+      inputs.sources,
+      now,
+      bars,
+      inputs.showSessionNames,
+      inputs.computerName,
+      inputs.approvals,
+      !masking,
+    );
+    // The data time and the stale time follow each other; the widgets show both to the minute.
     // `broadcastMode` stays last: a snapshot written masked is told by how this ends (`writtenMasked`).
     const shown = JSON.stringify({
       ...snapshot,
       writtenAt: snapshot.writtenAt.slice(0, 16),
+      staleAt: snapshot.staleAt.slice(0, 16),
       maskGeneration: broadcastMode ? (inputs.maskGeneration ?? 0) : 0,
       broadcastMode,
     });
     if (shown === lastShown) return queue;
     if (!masking) {
       const json = JSON.stringify(snapshot);
-      return run(shown, inputs.showSessionNames, () => deps.host.write(json));
+      return run(shown, inputs.showSessionNames, () => deps.host.write(json), !broadcastMode);
     }
     return run(shown, inputs.showSessionNames, async () => {
-      const agents = await maskNames(snapshot.agents);
+      const sessions = await maskNames(snapshot.sessions);
       await deps.host.write(
-        JSON.stringify({ ...snapshot, agents: cutRowNames(agents ?? genericRowNames(snapshot.agents)) }),
+        JSON.stringify({ ...snapshot, sessions: cutRowNames(sessions ?? genericRowNames(snapshot.sessions)) }),
       );
     });
   };

@@ -2676,9 +2676,9 @@ export const NotificationChoicesCopy = localized({
 } as const);
 
 /**
- * Settings › Live Activity (approved mockup). The activity's own words (working,
- * waiting, has a question, finished, "+N more", "Updated <time>") are drawn by the widget extension
- * (modules/ghostex-live-activity/ios/Extension); the preview here repeats them.
+ * Settings › Notifications › Live Activity (approved mockup). The activity's own words (Needs you, has a question,
+ * failed, finished, waiting, working,"+N more", "Updated <time>") are drawn by the widget extension
+ * (modules/ghostex-live-activity/ios/Extension); the preview here repeats those of its samples.
  */
 export const LiveActivityCopy = localized({
   /** The page's row on the Settings home and its title (`src/screens/settings/pages.ts`). */
@@ -2705,14 +2705,15 @@ export const LiveActivityCopy = localized({
     `Ghostex on ${name} is too old for the Live Activity, so none starts until it is updated.`,
   previewTitle: 'Preview',
   previewLabel:
-    'Preview of the Live Activity: 1 working, 2 waiting, one more agent. Claude Code in ghostex-mobile has a question, Codex in homeserver is waiting, Codex in ghostex-mobile is working, omp in Ghostex finished.',
+    'Preview of the Live Activity: 1 has a question, 2 finished, 1 working. Claude Code has a question, omp in Ghostex finished, Codex in homeserver finished, Codex in ghostex-mobile is working.',
   /** The same preview while "Show session names" is on: each row's session, and the agent its mark shows. */
   previewLabelWithSessionNames:
-    'Preview of the Live Activity: 1 working, 2 waiting, one more agent. Widget refresh, Claude Code, in ghostex-mobile has a question. Backup script, Codex, in homeserver is waiting. Release notes, Codex, in ghostex-mobile is working. Sidebar search, omp, in Ghostex finished.',
-  more: (count: number) => `+${count} more`,
+    'Preview of the Live Activity: 1 has a question, 2 finished, 1 working. Widget refresh, Claude Code, has a question. Sidebar search, omp, in Ghostex finished. Backup script, Codex, in homeserver finished. Release notes, Codex, in ghostex-mobile is working.',
+  /** The card's word for each state of the samples. It stays English in every language, as on the card. */
+  previewWords: { question: 'has a question', finished: 'finished', working: 'working' },
   /**
-   * Sample rows of the preview: agent, its artwork, session name, project, state and time, as the design's Lock
-   * Screen. A row leads with `session` and the agent's mark while "Show session names" is on, else with `agent`.
+   * Sample rows of the preview in the card's order: agent, its artwork, session name, project, state and time. A row
+   * leads with `session` while "Show session names" is on, else with `agent`. The first has no room for its project.
    */
   previewRows: [
     {
@@ -2723,7 +2724,8 @@ export const LiveActivityCopy = localized({
       state: 'question',
       time: '4m',
     },
-    { agent: 'Codex', icon: 'codex', session: 'Backup script', project: 'homeserver', state: 'waiting', time: '1m' },
+    { agent: 'omp', icon: 'omp', session: 'Sidebar search', project: 'Ghostex', state: 'finished', time: '18m' },
+    { agent: 'Codex', icon: 'codex', session: 'Backup script', project: 'homeserver', state: 'finished', time: '1m' },
     {
       agent: 'Codex',
       icon: 'codex',
@@ -2732,7 +2734,6 @@ export const LiveActivityCopy = localized({
       state: 'working',
       time: '12m',
     },
-    { agent: 'omp', icon: 'omp', session: 'Sidebar search', project: 'Ghostex', state: 'finished', time: '18m' },
   ],
 } as const);
 

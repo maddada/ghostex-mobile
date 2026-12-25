@@ -23,7 +23,7 @@ import { usePaneStore } from '../panes/store';
 import { sessionHasChatView, sessionOpensInChatView } from '../screens/terminal-screen/session-lookups';
 import { useSettingsStore } from '../settings/store';
 import { attachSessionKey, TerminalOpenTimedOut, useTerminalStore } from '../terminal/sessions';
-import { holdTerminal } from '../terminal/terminalHold';
+import { holdTerminal, saveTerminalView } from '../terminal/terminalHold';
 import { revealSessionWorkspace } from '../workspaces/store';
 import { beginOpening, noteNavigation } from './currentOpening';
 import { handleDeepLink, settingsPageStack, type DeepLinkDeps } from './deepLinkHandler';
@@ -151,6 +151,7 @@ const appDeps: DeepLinkDeps = {
     usePaneStore.getState().setQuestionHold(sessionKey);
     requestOpenAskDetails(sessionKey);
   },
+  saveTerminalView,
   attachSession: (machine, session, current) => useTerminalStore.getState().attachSession(machine, session, { current }),
   defaultMachineId: () => {
     const state = useMachinesStore.getState();

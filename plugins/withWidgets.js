@@ -38,9 +38,15 @@ const SOURCE_FILES = [
   'ghostex-live-activity/ios/Extension/GhostexActivityViews.swift',
   'ghostex-live-activity/ios/Extension/GhostexAgentMarks.swift',
   'ghostex-widgets/ios/Shared/GhostexWidgetStore.swift',
+  'ghostex-widgets/ios/Shared/GhostexBoard.swift',
+  'ghostex-widgets/ios/Shared/GhostexCommandParts.swift',
+  'ghostex-widgets/ios/Shared/GhostexBoardSnapshot.swift',
+  'ghostex-widgets/ios/Shared/GhostexAnswerLog.swift',
+  'ghostex-widgets/ios/Shared/GhostexBoardIntents.swift',
   'ghostex-widgets/ios/Extension/GhostexWidgetSnapshot.swift',
   'ghostex-widgets/ios/Extension/GhostexStatusWidget.swift',
   'ghostex-widgets/ios/Extension/GhostexStatusViews.swift',
+  'ghostex-widgets/ios/Extension/GhostexBoardParts.swift',
 ];
 const RESOURCE_FILES = ['ghostex-live-activity/ios/Extension/Assets.xcassets'];
 /** The target's build phases, all of them this plugin's: name, type and files. */

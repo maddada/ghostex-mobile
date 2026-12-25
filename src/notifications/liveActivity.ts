@@ -1,10 +1,10 @@
 /**
- * Runs the Live Activity for the app's lifetime: every change of the inventory, the machines, the
- * settings or the app's state (AppState) rebuilds the content state from the polled summaries and hands it to the
- * controller, which starts, updates or ends the activity through ActivityKit. ActivityKit starts an activity only for
- * an app in front, so the controller learns whether the app is active, and the change to active is a pass of its own:
- * an agent read in the background starts its activity when the app comes to front, also before the next read. iOS
- * only; on Android the native module does not exist and nothing is installed.
+ * Runs the Live Activity for the app's lifetime: every change of the inventory, the machines, the app's approval
+ * requests (`approvals.ts`), the settings or the app's state (AppState) rebuilds the content state from the polled
+ * summaries and hands it to the controller, which starts, updates or ends the activity through ActivityKit.
+ * ActivityKit starts an activity only for an app in front, so the controller learns whether the app is active, and the
+ * change to active is a pass of its own: an agent read in the background starts its activity when the app comes to
+ * front, also before the next read. iOS only; on Android the native module does not exist and nothing is installed.
  *
  * `updateLiveActivity` applies the latest summaries after a background push refreshed them. It installs the existing
  * consumer when a background launch mounted no screen, and resolves once ActivityKit has the result.
@@ -34,14 +34,15 @@ import {
   type ActivityController,
   type LiveActivityAdapter,
 } from './activityController';
+import { currentApprovals, initApprovals, mayWriteContent, onApprovalsChange } from './approvals';
 import { LOCKED_STALE_AFTER_MS, lockedPushesOn } from './liveActivityPushState';
 import {
   buildContentState,
-  cutRowNames,
-  genericRowNames,
   computersNeedingUpdate,
+  maskedContentState,
   workingStints,
   type ActivitySource,
+  type ApprovalSource,
   type FinishedMemory,
 } from './contentState';
 
@@ -57,6 +58,8 @@ let queue: Promise<void> = Promise.resolve();
 let pendingCalls = 0;
 /** The inputs of the last pass, so the store updates of a poll that changed nothing cost nothing. */
 let lastInputs: {
+  /** Nothing was written in that pass (`mayWriteContent`). */
+  keepShown: boolean;
   sources: readonly ActivitySource[];
   enabled: boolean;
   showSessionNames: boolean;
@@ -65,6 +68,7 @@ let lastInputs: {
   /** The masks' generation (`wasmMaskGeneration`): new private values mask the rows again. */
   maskGeneration: number;
   inFront: boolean;
+  approvals: ApprovalSource;
 } | null = null;
 /** Goes up with each pass, so a pass still masking its names never sends after a newer one. */
 let syncSequence = 0;
@@ -139,6 +143,7 @@ function sameInputs(
   broadcastMode: boolean,
   maskGeneration: number,
   inFront: boolean,
+  approvals: ApprovalSource,
 ): boolean {
   if (
     lastInputs === null ||
@@ -148,6 +153,7 @@ function sameInputs(
     lastInputs.showSessionNames !== showSessionNames ||
     lastInputs.hideProjectNames !== hideProjectNames ||
     lastInputs.inFront !== inFront ||
+    lastInputs.approvals !== approvals ||
     lastInputs.sources.length !== sources.length
   ) {
     return false;
@@ -163,8 +169,8 @@ function sameInputs(
   });
 }
 
-/** A computer's name as the app shows it, for a row while the activity shows more than one computer. */
-function computerName(machineId: string): string {
+/** A computer's name as the app shows it, for a row while the activity or the widgets show more than one computer. */
+export function computerName(machineId: string): string {
   const machine = useMachinesStore.getState().machines.find((entry) => entry.id === machineId);
   if (machine === undefined) return '';
   return broadcastModeForOutsideText() ? machineDisplayLabelForBroadcast(machine) : machineDisplayLabel(machine);
@@ -173,8 +179,9 @@ function computerName(machineId: string): string {
 /** Brings the activity in line with the latest summaries, the settings and whether the app is in front. */
 function syncLiveActivity(): void {
   const settings = useSettingsStore.getState();
-  // The switches are stored settings: nothing starts or ends before they are read.
-  if (controller === null || !settings.hydrated) return;
+  // The switches are stored settings: nothing starts or ends before they are read. The synced ones too: until then
+  // Broadcast mode counts as on (`broadcastModeForOutsideText`), which would take the names off a running activity.
+  if (controller === null || !settings.hydrated || !useSyncedEntriesStore.getState().loaded) return;
   const {
     liveActivityEnabled: enabled,
     liveActivitySessionNames: showSessionNames,
@@ -184,8 +191,28 @@ function syncLiveActivity(): void {
   const inFront = AppState.currentState === 'active';
   const broadcastMode = broadcastModeForOutsideText();
   const maskGeneration = wasmMaskGeneration();
-  if (sameInputs(sources, enabled, showSessionNames, hideProjectNames, broadcastMode, maskGeneration, inFront)) return;
-  lastInputs = { sources, enabled, showSessionNames, hideProjectNames, broadcastMode, maskGeneration, inFront };
+  const approvals = currentApprovals();
+  const machines = useMachinesStore.getState();
+  // What an earlier run of the app left on the Lock Screen stays until there is something to show in its place.
+  const noComputer = machines.hydrated && enabledMachines(machines).length === 0;
+  const keepShown = !mayWriteContent(sources) && !noComputer;
+  if (
+    lastInputs?.keepShown === keepShown &&
+    sameInputs(sources, enabled, showSessionNames, hideProjectNames, broadcastMode, maskGeneration, inFront, approvals)
+  ) {
+    return;
+  }
+  lastInputs = {
+    keepShown,
+    sources,
+    enabled,
+    showSessionNames,
+    hideProjectNames,
+    broadcastMode,
+    maskGeneration,
+    inFront,
+    approvals,
+  };
   const now = Date.now();
   const sequence = ++syncSequence;
   const content = buildContentState(
@@ -195,12 +222,13 @@ function syncLiveActivity(): void {
     showSessionNames,
     computerName,
     hideProjectNames,
+    approvals,
     !broadcastMode,
   );
   const stints = workingStints(sources, now);
   const current = computersNeedingUpdate(sources).length === 0;
   const send = (state: typeof content): void => {
-    if (sequence === syncSequence) controller?.process(state, stints, enabled, current, inFront);
+    if (sequence === syncSequence) controller?.process(state, stints, enabled, current, inFront, keepShown);
   };
   if (!broadcastMode) {
     send(content);
@@ -209,7 +237,7 @@ function syncLiveActivity(): void {
   }
   // Broadcast mode: the rows' names are masked first (broadcastRows.ts); not masked in time, they carry generic names.
   latestSync = maskRowNames(content.agents).then((agents) => {
-    send({ ...content, agents: cutRowNames(agents ?? genericRowNames(content.agents)) });
+    send(maskedContentState(content, agents));
   });
 }
 
@@ -234,6 +262,8 @@ export function initLiveActivity(): void {
   subscribeMaskGeneration(syncLiveActivity);
   useSettingsStore.subscribe(syncLiveActivity);
   useSyncedEntriesStore.subscribe(syncLiveActivity);
+  initApprovals(currentSources);
+  onApprovalsChange(syncLiveActivity);
   AppState.addEventListener('change', syncLiveActivity);
   syncLiveActivity();
 }

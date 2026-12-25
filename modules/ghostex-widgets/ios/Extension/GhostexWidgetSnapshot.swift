@@ -1,9 +1,10 @@
 import Foundation
 
-/// The widget snapshot (format version 2) as the widgets read it. The app writes it after each
-/// session refresh (`src/notifications/widgetSnapshot.ts`); it carries agent identity, tint, project, state and times,
-/// no prompt, reply or title text. Any other version, a missing or an unreadable file, and an agent in a state other than
-/// working or waiting read as nil: the widget then shows its empty state, never placeholder values.
+/// The widget snapshot of format version 2, as the app wrote it before version 3 (`GhostexBoardSnapshot`). Kept so a
+/// file written by the previous app version still draws after an update, until the app's next refresh writes version
+/// 3. It carries agent identity, tint, project, state (working or waiting) and times, no session ids and no request.
+/// Any other version, a missing or an unreadable file, and an agent in a state other than working or waiting read as
+/// nil: the widget then shows its empty state, never placeholder values.
 ///
 /// Compiled into the widget extension next to the Live Activity's `Shared/` files, whose counts and ISO time parsing
 /// (`ActivityTime`, which takes the app's milliseconds) it reuses.
@@ -94,13 +95,31 @@ struct GhostexWidgetSnapshot: Decodable, Hashable {
     data.flatMap { try? JSONDecoder().decode(Self.self, from: $0) }
   }
 
-  /// No agent works or waits: only then may a widget say so. Counted agents can have no row (a computer that sends
-  /// no start time, an approval without a time), so an empty agent list alone does not mean it.
-  var noAgentWorkingOrWaiting: Bool { counts.working == 0 && counts.waiting == 0 }
-
   /// The shown resets still to come after `date`, in order: the timeline's later entries, at which a passed reset
   /// leaves its bar's label.
   func resets(after date: Date) -> [Date] {
     Array(Set(usageBars.compactMap(\.resetsAt).filter { $0 > date })).sorted()
+  }
+
+  /// Version 2 has no stale time; it counts as old as the Live Activity's content does (2 minutes,
+  /// `STALE_AFTER_MS` in `activityController.ts`).
+  static let staleAfter: TimeInterval = 120
+
+  var staleAt: Date { writtenAt.addingTimeInterval(Self.staleAfter) }
+
+  /// The board of a version 2 file: its working and waiting agents, without ids (a tap opens the app) and without
+  /// requests (no card is offered).
+  func board(at now: Date) -> GhostexBoard {
+    GhostexBoard(
+      sessions: agents.map { agent in
+        GhostexBoardSession(
+          machineId: "", sessionId: "", name: agent.agentName, icon: agent.agentIcon, tint: agent.agentTint,
+          project: agent.project, computer: nil, status: agent.state == .working ? .working : .waiting,
+          since: agent.sinceAt)
+      },
+      counts: [.working: counts.working, .waiting: counts.waiting], dataTime: writtenAt, isStale: now >= staleAt,
+      usageBars: usageBars.map { GhostexBoardUsageBar(label: $0.label, usedPercent: $0.usedPercent, resetsAt: $0.resetsAt) },
+      // Version 2 lists at most eight agents and names no others; the widgets show no "+N more".
+      moreCount: 0)
   }
 }

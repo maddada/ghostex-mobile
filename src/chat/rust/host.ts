@@ -91,6 +91,7 @@ import { coreUnavailableMessage, PAGE_COPY_FAILED_CODE } from './wasm-core/pageL
 import { AttachmentCarrier } from './carryAttachments';
 import { SessionChatStream, sessionChatRpc, type RpcAnswer } from './transport';
 import { markSessionOpen } from '../../terminal/openTiming';
+import { arr, asJson, obj, str } from '../native/cards/json';
 import { dictationInserted } from '../native/composer/dictationTarget';
 import {
   receivePageThumbnail,
@@ -716,7 +717,7 @@ export class RustChatHost {
    */
 
   /** Whether the chat must not be drawn now: Broadcast mode is on and its core has not masked with the current values. */
-  private masksHeld(): boolean {
+  masksHeld(): boolean {
     if (!isBroadcastModeOn() || isWasmScreenMaskUnsupported()) return false;
     const ack = currentMaskAck();
     return ack === null || this.maskedAck !== ack;
@@ -2132,7 +2133,7 @@ export class RustChatHost {
     if (frame.minimap) next.minimap = frame.minimap;
     if (frame.rowDetails) next.rowDetails = frame.rowDetails;
     if (frame.snapshot) {
-      next.document = frame.snapshot;
+      next.document = holdAnswered(this.retainedKey, frame.snapshot);
       next.status = 'running';
     }
     // Values that changed while the frame was made hold it too.
@@ -2144,6 +2145,12 @@ export class RustChatHost {
       markSessionOpen(this.openTraceKey, 'cachedPaint');
     this.state.stats.framesPublished += 1;
     this.update({ ...next, revision: frame.revision });
+  }
+
+  /** Draws the document again after `holdAnsweredApproval`. */
+  drawAnswered(): void {
+    const { document } = this.state;
+    if (document !== null) this.update({ document: holdAnswered(this.retainedKey, document) });
   }
 
   private update(next: Partial<RustChatState>): void {
@@ -2218,6 +2225,90 @@ export class RustChatHost {
     this.endDictationRequests();
     this.update({ status: 'failed', error: message });
   }
+}
+
+// ---- approvals answered outside the chat ---------------------------------------------------------
+
+/**
+ * An approval answered from a widget or the Live Activity, past the chat: the hook's call and command, and the
+ * `detectedAt` of the screen's card when the answer went to that one.
+ */
+export type AnsweredApproval = { toolUseId: string; command: string; noticeDetectedAt: string | null };
+
+/**
+ * The last one of each chat, by `retainedKey`, also for a chat that opens later. It lives here because the core holds
+ * only the answers it sent itself, and Claude Code's hook approval stands until the allowed command is done: a Deny
+ * tapped there would stop that command. It outlasts its card, as the core's own dismissal does, so a frame without the
+ * card cannot give the buttons back.
+ */
+const answeredOutside = new Map<string, AnsweredApproval>();
+
+/**
+ * Which of the document's cards is the answered approval, shown or not. No single field tells it from the next one,
+ * which must never be held: that can ask the same command; Codex asks for a command and for its network access under
+ * one id; and gxserver gives a screen prompt that comes back with the same words within ten minutes its old
+ * `detectedAt`. So the screen's card counts only without another call's approval beside it.
+ */
+function answeredCard(key: string, document: ChatDocument | null): 'notice' | 'prompt' | null {
+  const answered = answeredOutside.get(key);
+  if (answered === undefined || document === null) return null;
+  const { prompt, terminalNotice } = document;
+  const command = str(prompt, 'realSummary') || str(prompt, 'summary');
+  const same = str(prompt, 'toolUseId') === answered.toolUseId && command === answered.command;
+  if (!same && obj(prompt) !== null) return null;
+  return str(terminalNotice, 'detectedAt') === answered.noticeDetectedAt ? 'notice' : same ? 'prompt' : null;
+}
+
+/**
+ * The document with the answered approval's card, its dock row and the triage's buttons dimmed and held, as the
+ * core does for an answer sent in the chat (gx-chat-core `questions/pending_approval.rs`, `extras/dock_approvals.rs`).
+ * An answer the core holds itself stays as it is.
+ */
+function holdAnswered(key: string, document: ChatDocument): ChatDocument {
+  const card = answeredCard(key, document);
+  if (card === null || document.approvalPending) return document;
+  if (card === 'notice' ? !document.noticeVisible : !document.questionCard.visible) return document;
+  const held: ChatDocument = { ...document, approvalPending: { label: '', card, sending: 'Sending…' } };
+  // The hook's card beside its screen's card, after the computer refused an answer to that one. Not the other way round:
+  // `busy` holds the buttons of a notice too, and the one beside the answered hook's card may be the next question.
+  if (card === 'notice' && document.questionCard.visible) held.questionCard = { ...document.questionCard, busy: true };
+  if (document.approvalInDock === card) {
+    const dock = obj(document.workDock);
+    const rows = arr(dock?.rows).map((row) => (str(row, 'kind') === 'approval' ? { ...obj(row), busy: true } : row));
+    held.workDock = asJson({ ...dock, rows });
+    // Catch up draws the row a second time, its answers in a list of their own.
+    const catchUp = obj(dock?.catchUp);
+    const ask = obj(catchUp?.ask);
+    if (str(ask?.row, 'kind') === 'approval' && Array.isArray(ask?.answers)) {
+      const answers = arr(ask?.answers).map((answer) => ({ ...obj(answer), busy: true }));
+      const heldAsk = { ...ask, row: { ...obj(ask?.row), busy: true }, answers };
+      held.workDock = asJson({ ...dock, rows, catchUp: { ...catchUp, ask: heldAsk } });
+    }
+  }
+  return held;
+}
+
+/** The computer took an answer to this approval that did not go through the session's chat: its card is held there. */
+export function holdAnsweredApproval(
+  machineId: string,
+  projectId: string,
+  sessionId: string,
+  answered: AnsweredApproval,
+): void {
+  const key = hostKey(machineId, projectId, sessionId);
+  answeredOutside.set(key, answered);
+  hosts.get(key)?.host.drawAnswered();
+}
+
+/** The approval last answered outside the chat, and whether the chat, if it is open, shows it still or another one. */
+export function answeredApproval(machineId: string, projectId: string, sessionId: string) {
+  const key = hostKey(machineId, projectId, sessionId);
+  const answered = answeredOutside.get(key);
+  if (answered === undefined) return null;
+  const document = hosts.get(key)?.host.getState().document ?? null;
+  const asks = (obj(document?.prompt) ?? obj(document?.terminalNotice)) !== null;
+  const shown = answeredCard(key, document) !== null ? 'answered' : asks ? 'another' : 'nothing';
+  return { ...answered, shown: document === null ? 'unknown' : shown };
 }
 
 // ---- one host per chat ---------------------------------------------------------------------------
