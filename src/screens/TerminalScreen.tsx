@@ -889,22 +889,6 @@ export default function TerminalScreen({ navigation, route }: Props) {
   // does (the editor closes, its draft stays, the keyboard stays up) and leaves the pad closed. Read from the room on
   // every render, as for a layer.
   const editorStandsAlone = editorShown && !pad.open && padReach === null;
-  // While a finger is on the pad's toggle, from its first touch until it is up or its touch is cancelled, the stack's
-  // swipe back to Sessions does not start, so neither the hold nor the drag is taken for it (`useTerminalPanes` writes
-  // it, with a question opened from the attention list pane). The native stack reads its two options at different
-  // times: `gestureEnabled` only as a touch begins, so turning it off keeps every touch that begins meanwhile (another
-  // finger) from starting the swipe, but not the toggle's own touch, which began before; `gestureResponseDistance` as
-  // the full-width swipe is about to begin, after the finger has moved, so an empty band keeps the toggle's own touch
-  // from starting it. The swipe from the screen's very left edge reads neither once the touch is down; the toggle's
-  // place on the left stands farther in to stay clear of it (`PAD_LEFT_MARGIN`). The finger going up, its touch being
-  // cancelled, the pad going away and leaving the screen turn the swipe back on, and so does a session switch (the
-  // touch belonged to the session it began in). At every other time the swipe works as before.
-  const [padHeld, setPadHeld] = useState(false);
-  const [heldSessionKey, setHeldSessionKey] = useState(padSessionKey);
-  if (heldSessionKey !== padSessionKey) {
-    setHeldSessionKey(padSessionKey);
-    setPadHeld(false);
-  }
 
   // The round buttons with the pad switched off stand above what covers the terminal (in the laptop pose: the fold).
   const floatingLift =
@@ -1011,6 +995,14 @@ export default function TerminalScreen({ navigation, route }: Props) {
   const shownAgentProgress = useWasmMaskedText(agentProgress ?? '');
 
   // What a touch, a pick, the Panes button and Back do with the two panes; the keyboard follows the active one.
+  // `holdSwipeBack`: while a finger is on the pad or one of its layers, from its first touch until it is up, its touch
+  // is cancelled or what it touched is gone, the stack's swipe back to Sessions or the Inbox does not start, also when
+  // the session changes meanwhile. The native stack reads its two options at different times: `gestureEnabled` only as
+  // a touch begins, so turning it off keeps every touch that begins meanwhile (another finger) from starting the swipe,
+  // but not the pad's own touch, which began before; `gestureResponseDistance` as the full-width swipe is about to
+  // begin, after the finger has moved, so an empty band keeps the pad's own touch from starting it. The swipe from the
+  // screen's very left edge reads neither once the touch is down; the toggle's place on the left stands farther in to
+  // stay clear of it (`PAD_LEFT_MARGIN`). At every other time the swipe works as before.
   const {
     goBack,
     activatePane,
@@ -1023,6 +1015,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
     showsTwoPanes,
     chooserSlot,
     selectedPaneSlot,
+    holdSwipeBack,
   } = useTerminalPanes({
     panes,
     navigation,
@@ -1042,7 +1035,6 @@ export default function TerminalScreen({ navigation, route }: Props) {
     dismissKeyboard,
     showSessions,
     setProgress: setAgentProgress,
-    padHeld,
     padOpen: keyboardEntry.padOpen,
     touchSelected: keyboardEntry.touchSelected,
   });
@@ -1159,6 +1151,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
         bottomInset={insets.bottom}
         onHeightChange={setLayerHeight}
         onClose={padGivesWay ? closePadLayer : undefined}
+        onHold={holdSwipeBack}
       />
     ) : null;
   const broadcastMode = useBroadcastMode();
@@ -1888,7 +1881,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
             gaps={padRoomGaps}
             placement={pad.placement}
             onMove={pad.movePad}
-            onHold={setPadHeld}
+            onHold={holdSwipeBack}
             layer={pad.layer}
             onLayer={pad.selectLayer}
             agentAvailable={pad.agentAvailable}
