@@ -174,6 +174,8 @@ export const ComposerInput = forwardRef<
     maxHeight: number;
     /** The expanded box (More actions' Expand): the field stands this tall even when the draft is short. */
     minHeight?: number;
+    /** Room kept free right of the text, inside the field, so its scroll bar stays at the field's edge. */
+    rightRoom: number;
     onTextChange: (text: string) => void;
     onCaret: (caret: number) => void;
     /** Images the keyboard inserted or Paste put in (`GhostexImageIntakeView`, Android). */
@@ -204,6 +206,7 @@ export const ComposerInput = forwardRef<
     placeholder,
     maxHeight,
     minHeight,
+    rightRoom,
     onTextChange,
     onCaret,
     onImages,
@@ -665,7 +668,7 @@ export const ComposerInput = forwardRef<
           style={[
             styles.input,
             PIECE_LINES && children !== null ? null : styles.line,
-            { maxHeight, ...(minHeight !== undefined ? { minHeight } : {}) },
+            { maxHeight, paddingRight: rightRoom, ...(minHeight !== undefined ? { minHeight } : {}) },
           ]}
           {...TEXT_DROPS}
         >
@@ -679,7 +682,7 @@ export const ComposerInput = forwardRef<
     <View>
       {field_}
       {firstHintLine !== null ? (
-        <Text style={[styles.hint, { color: P.placeholder }]} numberOfLines={1} pointerEvents="none">
+        <Text style={[styles.hint, { color: P.placeholder, right: rightRoom }]} numberOfLines={1} pointerEvents="none">
           {firstHintLine}
         </Text>
       ) : null}
@@ -773,7 +776,7 @@ const useStyles = themedStyles((P) => ({
     minHeight: 24,
     paddingTop: 2,
     paddingBottom: 2,
-    paddingHorizontal: 0,
+    paddingLeft: 0,
   },
   // The field's line height: on the field itself, or on Android with chips on each piece of its text (`PIECE_LINES`).
   line: { lineHeight: 21 },

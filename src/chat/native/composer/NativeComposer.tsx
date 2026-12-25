@@ -221,6 +221,8 @@ const SEND_WIDTH = 32;
 const FOOTER_GAP = 8;
 /** The box's inset on either side, up to the leading icon and to Send. */
 const CARD_PADDING = 14;
+/** The Expand button at a long text's top right. */
+const EXPAND_SIZE = 26;
 const CLEARANCE = 8;
 /** The chat's height before the screen has measured it, for the field's share of it. */
 const CHAT_HEIGHT_ESTIMATE = 640;
@@ -1818,6 +1820,7 @@ export function NativeComposer({
                             placeholder={placeholder}
                             maxHeight={inputMaxHeightFor(bottom)}
                             {...(fillsRoom ? { minHeight: inputMaxHeightFor(bottom) } : {})}
+                            rightRoom={CARD_PADDING + (expandShown ? EXPAND_SIZE + FOOTER_GAP : 0)}
                             onTextChange={(next) => {
                               pendingSuggestionPickRef.current = false;
                               sendAfterSuggestionPickRef.current = false;
@@ -2063,8 +2066,20 @@ const useStyles = themedStyles((P) => ({
     paddingBottom: 8,
     gap: 6,
   },
-  editorRow: { flexDirection: 'row', alignItems: 'flex-start', gap: FOOTER_GAP },
-  expand: { width: 26, height: 26, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
+  /**
+   * CDXC:SessionChat 2026-12-25 DECISION: User, of the computer's chat box: "Why is the scroll bar in the wrong spot here? It used to be always on the very right. Now it's being pushed. This is wrong." The field reaches the box's right edge, where the iPhone draws its scroll bar, and the Expand button stands in the field's own right padding (`rightRoom`), never beside the field. SEE-ALSO: `SCROLLBAR_EDGE` in apps/desktop/src/app/native_chat/composer_rows.rs.
+   */
+  editorRow: { flexDirection: 'row', alignItems: 'flex-start', gap: FOOTER_GAP, marginRight: -CARD_PADDING },
+  expand: {
+    position: 'absolute',
+    top: 0,
+    right: CARD_PADDING,
+    width: EXPAND_SIZE,
+    height: EXPAND_SIZE,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   grow: { flex: 1, minWidth: 0 },
   /** Pulled up to 4pt under the text (`CONTROLS_GAP` in `composer_rows.rs`), so two rows stay as low as they can. */
   footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: FOOTER_GAP, marginTop: -2 },
