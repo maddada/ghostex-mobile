@@ -136,7 +136,7 @@ export type GhostexSettings = ThemeColourSettings & {
    */
   liveActivitySessionNamesDefaultedOn: boolean;
   /**
-   * Omits folder and project names from Apple/Expo push notifications, local alerts, and Lock Screen Live Activities.
+   * Omits folder and project names from push notifications, local alerts, and Lock Screen Live Activities.
    * Off by default (opt-in privacy toggle).
    */
   hideProjectNames: boolean;

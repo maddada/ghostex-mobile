@@ -90,7 +90,7 @@ import {
 import { readableSecondaryText } from '../theme/sidebarAppearance';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
 import { sessionKey, type AttentionInbox } from './attentionRows';
-import { attentionInboxOf, type Notice } from './attentionInbox';
+import { attentionInboxOf, updateNotices, useComputersToUpdateForPush, type Notice } from './attentionInbox';
 import {
   feedKindLabel,
   feedRelativeTime,
@@ -157,9 +157,9 @@ function accentOf(row: PanelRow): string {
 }
 
 /**
- * The enabled computers' notices (one too old to share its notifications), whether the list still loads, and the
- * computer named when none can be read; with the inbox, which says which waiting sessions have a question (a tap on
- * such a card opens the question card).
+ * The enabled computers' update cards (one too old to share its notifications, or to push them while Ghostex is
+ * closed), whether the list still loads, and the computer named when none can be read; with the inbox, which says
+ * which waiting sessions have a question (a tap on such a card opens the question card).
  */
 export function useAttentionInbox(): {
   inbox: AttentionInbox;
@@ -175,6 +175,7 @@ export function useAttentionInbox(): {
   const inventories = useInventoryStore((state) => state.inventoriesByMachineId);
   const settingsLoaded = useSettingsStore((state) => state.hydrated);
   const removedKeys = useSettingsStore((state) => state.settings.attentionRemovedSessions);
+  const toUpdate = useComputersToUpdateForPush();
   return useMemo(() => {
     const { inbox, loadingIds, legacyIds, unreachableIds } = attentionInboxOf({
       feeds,
@@ -185,19 +186,14 @@ export function useAttentionInbox(): {
       removedKeys,
     });
     const enabled = enabledMachines({ machines });
-    const notices: Notice[] = [];
-    for (const machine of enabled) {
-      if (legacyIds.includes(machine.id)) {
-        notices.push({ key: machine.id, text: NotificationsCopy.tooOld(machineDisplayLabel(machine)) });
-      }
-    }
+    const notices = updateNotices(machines, legacyIds, toUpdate);
     const failing = enabled.find((machine) => unreachableIds.includes(machine.id));
     const unreachable =
       failing !== undefined && legacyIds.length + unreachableIds.length === enabled.length
         ? machineDisplayLabel(failing)
         : null;
     return { inbox, notices, loading: loadingIds.length > 0, unreachable, unreachableIds };
-  }, [feeds, closed, machines, inventories, settingsLoaded, removedKeys]);
+  }, [feeds, closed, machines, inventories, settingsLoaded, removedKeys, toUpdate]);
 }
 
 /** The sessions whose wait is a question, by `sessionKey`: opening their card opens the question card. */
@@ -977,10 +973,7 @@ export default function AttentionList({
     <>
       {notices.map((notice) => (
         <View key={notice.key} style={styles.noticeCard}>
-          <UpdateComputerCard
-            machineId={notice.key}
-            detail={NotificationsCopy.tooOldDetail(machineNameById(notice.key))}
-          />
+          <UpdateComputerCard machineId={notice.key} detail={notice.text} />
         </View>
       ))}
       {panel.offlineNotice !== null ? (

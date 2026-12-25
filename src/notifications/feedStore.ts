@@ -141,6 +141,12 @@ type AttentionFeedState = {
    */
   pushComputers: readonly string[] | null;
   /**
+   * The saved computers whose last answer in this launch came from a Ghostex that cannot push through Apple
+   * (`noteOlderPush`): their endpoint does not list `pushRelayAlerts`, or they are too old for the feed itself. A
+   * computer that has not answered yet is not here, one that answered stays while it cannot be reached or is hidden.
+   */
+  olderPushComputers: readonly string[];
+  /**
    * Enabled push computers that registered without `pushSeparateNeedsYou` in this launch, so Settings › Notifications
    * can name them when Approvals, Questions and Waiting do not share one choice.
    */
@@ -159,6 +165,7 @@ export const useAttentionFeedStore = create<AttentionFeedState>()(() => ({
   feeds: {},
   permission: null,
   pushComputers: null,
+  olderPushComputers: [],
   legacySplitComputers: [],
   closed: {},
   restores: {},
@@ -507,6 +514,19 @@ export function pushAccepted(machineId: string, holds: boolean): void {
   announcedEvents.whenLoaded(() => {
     announcedEvents.setPushAccepted(machineId, holds);
     showPushComputers();
+  });
+}
+
+/**
+ * What a computer's answer said about its Ghostex: too old to push through Apple (`olderPushComputers`), or not. An
+ * answer that comes after the computer was removed is not kept.
+ */
+export function noteOlderPush(machineId: string, older: boolean): void {
+  const known = useAttentionFeedStore.getState().olderPushComputers;
+  if (known.includes(machineId) === older) return;
+  if (older && !useMachinesStore.getState().machines.some((machine) => machine.id === machineId)) return;
+  useAttentionFeedStore.setState({
+    olderPushComputers: older ? [...known, machineId] : known.filter((id) => id !== machineId),
   });
 }
 
@@ -886,6 +906,7 @@ const source = new FeedEventSource({
     const previous = useAttentionFeedStore.getState().feeds[machineId];
     // Rows already read stay visible under the notice that the computer cannot be reached now.
     setFeed(machineId, { ...previous, status: outcome.reason, rows: previous?.rows ?? [] });
+    if (outcome.reason === 'legacy') noteOlderPush(machineId, true);
   },
   onNewRows: (machineId, rows) => {
     const events = rows
@@ -1597,6 +1618,8 @@ export function initAttentionNotifications(): void {
   if (installed) return;
   installed = true;
   installNotificationCentre(openTapped, takeForegroundPush, () => openDeepLink(notificationsSettingsDeepLink()));
+  // The bell's update cards show only while iOS lets Ghostex notify (`computersToUpdateForPush`).
+  void refreshNotificationPermission();
   // A tapped Android persistent notification row opens its session as the bell's row does.
   setSessionOpenedMarker(markSessionOpened);
   // What was announced before this launch, so a late copy of it stays silent (`eventIdentity.ts`, rule 4).
@@ -1623,6 +1646,7 @@ export function initAttentionNotifications(): void {
   useMachinesStore.subscribe(() => {
     const saved = new Set(useMachinesStore.getState().machines.map((machine) => machine.id));
     for (const id of [...heldByChoice.keys()]) if (!saved.has(id)) dropHeld(id);
+    for (const id of useAttentionFeedStore.getState().olderPushComputers) if (!saved.has(id)) noteOlderPush(id, false);
     keepKnownComputers();
     const ids = new Set(enabledMachines(useMachinesStore.getState()).map((machine) => machine.id));
     const feeds = useAttentionFeedStore.getState().feeds;

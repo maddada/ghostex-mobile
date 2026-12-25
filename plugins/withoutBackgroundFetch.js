@@ -1,9 +1,9 @@
-// The app declares one iOS background mode, `remote-notification`, so iOS may start it briefly for a push
-// with content-available. expo-task-manager, which runs that push's background task, comes with an Expo
-// config plugin that Expo applies on its own to every app that installs it, and that plugin adds `fetch`
-// (background fetch). The app never asks for background fetch, and a background mode an app does not use
-// has no place in the Info.plist of an app sent to App Review, so this plugin takes `fetch` out again and
-// leaves every other mode as it is.
+// For push the app declares one iOS background mode, `remote-notification` (`withPushNotifications.js`), so iOS
+// may start it briefly for a push with content-available. expo-task-manager is only linked on Android, but it
+// comes with an Expo config plugin that Expo applies on its own to every app that installs it, and that plugin
+// adds `fetch` (background fetch) to the iOS project too. The app never asks for background fetch, and a
+// background mode an app does not use has no place in the Info.plist of an app sent to App Review, so this
+// plugin takes `fetch` out again and leaves every other mode as it is.
 const { withInfoPlist } = require('expo/config-plugins');
 
 module.exports = function withoutBackgroundFetch(config) {

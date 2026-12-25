@@ -2540,6 +2540,9 @@ export const NotificationsCopy = localized({
     `${machine} runs a Ghostex that can’t share its notifications with the phone. Update Ghostex on that computer.`,
   /** Under "Update Ghostex on <computer>" on the update card. */
   tooOldDetail: (machine: string) => `${machine}’s Ghostex is too old to send its notifications to this phone.`,
+  /** The same card for a computer whose Ghostex cannot send notifications through Apple. */
+  olderPushDetail: (machine: string) =>
+    `Until Ghostex on ${machine} is updated, it can’t notify this iPhone while Ghostex is closed.`,
   tryAgain: 'Try again',
   bell: 'Notifications',
   bellNeedsYou: (count: number) => `Notifications, ${plural(count, 'needs you', 'need you')}`,

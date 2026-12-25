@@ -28,7 +28,8 @@ export const ENDPOINT_TIMEOUT_MS = 20_000;
 const FAST_PATH_PROBE_TIMEOUT_MS = 3_000;
 const PROTOCOL_VERSION = 1;
 const PROTOCOL_HEADER = 'x-gxserver-protocol-version';
-const ENDPOINT_CACHE_STORAGE_KEY = 'serverEndpoint.cache.v1';
+/** Not `v1`: that one may hold capabilities beside the version of a newer gxserver, and nothing tells which do. */
+const ENDPOINT_CACHE_STORAGE_KEY = 'serverEndpoint.cache.v2';
 
 /**
  * The address the computer's end of the forward dials: gxserver binds `127.0.0.1` only, as the
@@ -171,6 +172,8 @@ export type ServerEndpointAnswer =
 
 export type FastPathEndpointResult = Extract<ServerEndpointAnswer, { kind: 'endpoint' }> & {
   localPort: number;
+  /** The version gxserver named while its cached capabilities were confirmed. */
+  version: string;
 };
 
 /**
@@ -240,8 +243,9 @@ export async function tryFastPathServerEndpoint(
   const cached = mem ?? persisted;
   if (cached === undefined || cached.protocolVersion !== PROTOCOL_VERSION) return null;
 
-  // Cold launch (persisted only) requires a recorded server version so a daemon upgrade always refreshes capabilities.
-  if (mem === undefined && cached.version === undefined) return null;
+  // Requires a recorded server version so a daemon upgrade always refreshes capabilities. The version read now is no
+  // substitute, not even for an endpoint in memory: gxserver may have been upgraded since its capabilities were read.
+  if (cached.version === undefined) return null;
 
   const storedDeviceToken = await getDeviceApiToken(machine.id);
   const candidateToken = storedDeviceToken ?? mem?.authToken ?? null;
@@ -273,7 +277,7 @@ export async function tryFastPathServerEndpoint(
   if (health.status !== 200 || health.protocolVersion !== PROTOCOL_VERSION || health.port !== cached.port) {
     return null;
   }
-  if (cached.version !== undefined && health.version !== cached.version) {
+  if (health.version !== cached.version) {
     // gxserver version changed since capabilities were cached; fall back to `ghostex server endpoint`.
     return null;
   }
@@ -281,17 +285,15 @@ export async function tryFastPathServerEndpoint(
     return null;
   }
   if ((endpointForgetGen.get(machine.id) ?? 0) !== startGen) return null;
-  if (health.version !== null) {
-    noteGxserverVersion(machine.id, health.version);
-    noteServerEndpointIdentity(machine.id, cached.port, health.version, health.buildIdentity ?? undefined);
-  }
+  noteGxserverVersion(machine.id, health.version);
+  noteServerEndpointIdentity(machine.id, cached.port, health.version, health.buildIdentity ?? undefined);
   reportedPorts.set(machine.id, cached.port);
   inMemoryEndpoints.set(machine.id, {
     port: cached.port,
     authToken,
     protocolVersion: PROTOCOL_VERSION,
     capabilities: [...cached.capabilities],
-    ...(health.version !== null ? { version: health.version } : cached.version !== undefined ? { version: cached.version } : {}),
+    version: health.version,
     ...(health.buildIdentity !== null
       ? { buildIdentity: health.buildIdentity }
       : cached.buildIdentity !== undefined
@@ -305,6 +307,7 @@ export async function tryFastPathServerEndpoint(
     protocolVersion: PROTOCOL_VERSION,
     capabilities: [...cached.capabilities],
     localPort,
+    version: health.version,
   };
 }
 

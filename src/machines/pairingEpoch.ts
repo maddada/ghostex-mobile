@@ -17,6 +17,7 @@
 
 const epochs = new Map<string, number>();
 const listeners = new Set<(machineId: string) => void>();
+const savedListeners = new Set<(machineId: string) => void>();
 
 /** The entry's pairing epoch now; work that saves a result onto the entry keeps this to check. */
 export function pairingEpoch(machineId: string): number {
@@ -34,7 +35,30 @@ export function samePairing(machineId: string, epoch: number): boolean {
  */
 export function notePairingChanged(machineId: string): void {
   epochs.set(machineId, pairingEpoch(machineId) + 1);
-  for (const listener of listeners) {
+  tell(listeners, machineId);
+}
+
+/**
+ * The change `notePairingChanged` announced is saved: from here on the entry reaches the computer it means now. Called
+ * once per save, in the same step that replaces the record; never for a save that failed or for a removal.
+ *
+ * CDXC:RemotePairing 2026-12-22 WHY: the change is announced before the new address is written, and other updates
+ * replace the record in between (the time it was last connected, its pairing id, hiding it). Notifications took the
+ * first of them for the save and gave the new computer the key of the one before. A corrected Easy Connect code changes
+ * no field of the record, so the record cannot tell; only the save can.
+ *
+ * CDXC:RemotePairing 2026-12-23 WHY: the record is on the phone's storage before the app replaces its own and says so
+ * here. Said earlier, a failed write or the app ending just then brought the address before back at the next start, and
+ * the computer there got the key the new one already had. While a save runs, the phone can still connect to the
+ * computer before, which can take a key. So the change is announced again right before each write, and once more right
+ * before the record is replaced: that ends such a connection and deletes such a key.
+ */
+export function notePairingSaved(machineId: string): void {
+  tell(savedListeners, machineId);
+}
+
+function tell(told: ReadonlySet<(machineId: string) => void>, machineId: string): void {
+  for (const listener of told) {
     try {
       listener(machineId);
     } catch {
@@ -47,4 +71,10 @@ export function notePairingChanged(machineId: string): void {
 export function onPairingChanged(listener: (machineId: string) => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
+}
+
+/** Runs `listener` each time a changed pairing of an entry is saved; returns the unsubscribe. */
+export function onPairingSaved(listener: (machineId: string) => void): () => void {
+  savedListeners.add(listener);
+  return () => savedListeners.delete(listener);
 }

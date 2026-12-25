@@ -21,6 +21,7 @@ import { create } from 'zustand';
 import { chatMachineLink, unreachableMessage } from '../chat/rust/machine-link';
 import { isDemoMachine } from '../demo/identity';
 import type { MachineConnectionTarget } from './credentials';
+import { onPairingChanged, pairingEpoch, samePairing } from './pairingEpoch';
 import { machineNameById } from './store';
 import {
   answerError,
@@ -84,6 +85,8 @@ function patch(machineId: string, change: (tools: MachineTools) => Partial<Machi
     return { byMachineId: { ...state.byMachineId, [machineId]: { ...before, ...change(before) } } };
   });
 }
+// What the computer before answered, or still answers, says nothing about the one the entry means now.
+onPairingChanged((machineId) => patch(machineId, () => EMPTY));
 
 /** Whether anything on the computer is still installing (the screen keeps reading it). */
 export function anyJobActive(tools: MachineTools): boolean {
@@ -148,12 +151,14 @@ export async function refreshMachineTools(
     Date.now() - before.refreshedAt < options.ifOlderThanMs
   )
     return;
+  const epoch = pairingEpoch(machine.id);
   patch(machine.id, () => ({ reading: true }));
   const [agents, integrations, tools] = await Promise.all([
     call(machine, 'agentCliMaintenance', { action: 'list' }),
     call(machine, 'machineIntegrations', { action: 'status' }),
     call(machine, 'managedTools', { action: 'list', includeDesktopControl: true }),
   ]);
+  if (!samePairing(machine.id, epoch)) return;
   patch(machine.id, () => ({
     reading: false,
     refreshedAt: Date.now(),
@@ -169,6 +174,7 @@ export async function refreshMachineTools(
 /** A row's action: install or update an agent CLI or a tool, install or remove a skill. */
 export async function runRowAction(machine: MachineConnectionTarget, key: string, action: RowAction): Promise<void> {
   if (current(machine.id).starting[key]) return;
+  const epoch = pairingEpoch(machine.id);
   patch(machine.id, (tools) => ({
     starting: { ...tools.starting, [key]: true },
     failed: Object.fromEntries(Object.entries(tools.failed).filter(([failedKey]) => failedKey !== key)),
@@ -198,6 +204,7 @@ export async function runRowAction(machine: MachineConnectionTarget, key: string
   } else {
     answer = await call(machine, 'machineIntegrations', { action: action.operation, skillName: id });
   }
+  if (!samePairing(machine.id, epoch)) return;
   patch(machine.id, (tools) => {
     const starting = { ...tools.starting };
     delete starting[key];
@@ -236,11 +243,13 @@ function sleep(ms: number): Promise<void> {
 /** Reads again every two seconds while an install runs on the computer. */
 async function follow(machine: MachineConnectionTarget): Promise<void> {
   if (current(machine.id).following) return;
+  const epoch = pairingEpoch(machine.id);
   patch(machine.id, () => ({ following: true }));
   const started = Date.now();
   try {
     while (Date.now() - started < FOLLOW_LIMIT_MS) {
       await sleep(POLL_MS);
+      if (!samePairing(machine.id, epoch)) return;
       patch(machine.id, () => ({ refreshedAt: null }));
       const before = current(machine.id);
       if (!before.reading) {
@@ -249,6 +258,7 @@ async function follow(machine: MachineConnectionTarget): Promise<void> {
           call(machine, 'agentCliMaintenance', { action: 'list' }),
           call(machine, 'managedTools', { action: 'list', includeDesktopControl: true }),
         ]);
+        if (!samePairing(machine.id, epoch)) return;
         patch(machine.id, (state) => ({
           reading: false,
           refreshedAt: Date.now(),
@@ -260,6 +270,6 @@ async function follow(machine: MachineConnectionTarget): Promise<void> {
       if (!anyJobActive(current(machine.id))) return;
     }
   } finally {
-    patch(machine.id, () => ({ following: false }));
+    if (samePairing(machine.id, epoch)) patch(machine.id, () => ({ following: false }));
   }
 }

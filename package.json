@@ -73,6 +73,12 @@
         "buildFromSource": [
           "expo-camera"
         ]
+      },
+      "ios": {
+        "exclude": [
+          "expo-notifications",
+          "expo-task-manager"
+        ]
       }
     }
   }

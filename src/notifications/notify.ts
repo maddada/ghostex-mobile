@@ -70,7 +70,7 @@ export type NotificationRequest = {
   data: NotificationData;
 };
 
-/** The system's notification centre (expo-notifications, a fake in tests). */
+/** The system's notification centre (`notificationCentre.ts`, on Android `notificationCentre.android.ts`; a fake in tests). */
 export type NotificationCentre = { post(request: NotificationRequest): Promise<void> };
 
 export type NotifyDeps = {

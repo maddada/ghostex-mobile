@@ -8,15 +8,73 @@
  * code; the Android notification, its one Android-only attention surface, reads the same inbox.
  */
 
-import { enabledMachines, machineDisplayLabel, useMachinesStore, type MachineRecord } from '../machines/store';
+import { useMemo } from 'react';
+
+import { NotificationsCopy } from '../copy';
+import {
+  enabledMachines,
+  machineDisplayLabel,
+  machineName,
+  useMachinesStore,
+  type MachineRecord,
+} from '../machines/store';
 import { useInventoryStore, type MachineInventory } from '../inventory/store';
 import { useSettingsStore } from '../settings/store';
 import type { ClosedSession } from '../sessions/sessionSearch';
 
 import { buildAttentionList, machineFeed, type AttentionInbox, type MachineFeed } from './attentionRows';
 import { useAttentionFeedStore, type MachineFeedState } from './feedStore';
+import type { PermissionState } from './firstAsk';
+import { PUSH_SERVICE } from './notificationCentre';
 
+/** An update card above the bell's list: its computer's id, and what the old Ghostex there keeps from working. */
 export type Notice = { key: string; text: string };
+
+/**
+ * The computers whose update card says that they can't notify this iPhone while Ghostex is closed, in their order:
+ * the shown ones that answered as too old for it (`olderPushComputers`). None while notifications are off or iOS
+ * does not let Ghostex notify, since an update would bring none then, and none on Android, whose pushes these computers
+ * send through Expo. The one rule for the bell's list and Settings › Notifications.
+ */
+export function computersToUpdateForPush(inputs: {
+  machines: readonly MachineRecord[];
+  older: readonly string[];
+  notificationsOn: boolean;
+  permission: PermissionState | null;
+}): MachineRecord[] {
+  if (PUSH_SERVICE !== 'apple' || !inputs.notificationsOn || inputs.permission !== 'granted') return [];
+  return enabledMachines({ machines: [...inputs.machines] }).filter((machine) => inputs.older.includes(machine.id));
+}
+
+/** `computersToUpdateForPush` as the stores say it now. */
+export function useComputersToUpdateForPush(): MachineRecord[] {
+  const machines = useMachinesStore((state) => state.machines);
+  const older = useAttentionFeedStore((state) => state.olderPushComputers);
+  const permission = useAttentionFeedStore((state) => state.permission);
+  const notificationsOn = useSettingsStore((state) => state.settings.notifications.enabled);
+  return useMemo(
+    () => computersToUpdateForPush({ machines, older, notificationsOn, permission }),
+    [machines, older, notificationsOn, permission],
+  );
+}
+
+/**
+ * The update cards above the bell's list, at most one for each shown computer: one too old for the list itself says
+ * that, whatever the notification switch and iOS say; else one of `toUpdate` (`computersToUpdateForPush`).
+ */
+export function updateNotices(
+  machines: readonly MachineRecord[],
+  legacyIds: readonly string[],
+  toUpdate: readonly MachineRecord[],
+): Notice[] {
+  return enabledMachines({ machines: [...machines] }).flatMap((machine) => {
+    if (legacyIds.includes(machine.id)) {
+      return [{ key: machine.id, text: NotificationsCopy.tooOldDetail(machineName(machine)) }];
+    }
+    if (!toUpdate.some((computer) => computer.id === machine.id)) return [];
+    return [{ key: machine.id, text: NotificationsCopy.olderPushDetail(machineName(machine)) }];
+  });
+}
 
 export type AttentionInboxInputs = {
   feeds: Readonly<Record<string, MachineFeedState>>;

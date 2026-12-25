@@ -11,6 +11,7 @@ import { chatMachineLink, unreachableMessage } from '../chat/rust/machine-link';
 import { showToast } from '../components/common/appToast';
 import { isDemoMachine } from '../demo/identity';
 import type { MachineConnectionTarget } from '../machines/credentials';
+import { onPairingChanged, pairingEpoch, samePairing } from '../machines/pairingEpoch';
 import { machineNameById } from '../machines/store';
 import { loadDictate } from './dictateSettings';
 import { hexSetupPercent, type HexSetupView } from './hexSetupModel';
@@ -39,6 +40,18 @@ export const useHexSetupStore = create<HexSetupState>(() => ({
 
 /** Goes up with every new request that follows the setup: an older follower stops. */
 let follower = 0;
+
+/*
+CDXC:Dictate 2026-12-24 WHY: the setup is followed every second with the record it began with, and each question turns
+that computer's link back to the address in it. After the entry's address changed that was the computer before, so the
+new one could stay without this phone's notification registration. The computer before finishes the setup on its own;
+the phone asks it nothing more and shows nothing of it as the new one's.
+*/
+onPairingChanged((machineId) => {
+  if (useHexSetupStore.getState().machine?.id !== machineId) return;
+  follower += 1;
+  useHexSetupStore.setState({ machine: null, visible: false, view: null, error: null });
+});
 
 async function ask(
   machine: MachineConnectionTarget,
@@ -107,7 +120,9 @@ export async function openHexSetup(machine: MachineConnectionTarget): Promise<bo
   if (isDemoMachine(machine)) return false;
   if (!isShown(machine)) useHexSetupStore.setState({ machine, view: null });
   const mine = ++follower;
+  const epoch = pairingEpoch(machine.id);
   const answer = await ask(machine, 'setupState');
+  if (!samePairing(machine.id, epoch)) return true;
   if ('error' in answer && answer.outdated) return false;
   if (mine !== follower) return true;
   useHexSetupStore.setState(
@@ -136,7 +151,11 @@ export function startHexSetup(addParts = false): void {
 export function endHexSetup(action: 'setupCancel' | 'setupForget'): void {
   const { machine } = useHexSetupStore.getState();
   useHexSetupStore.setState({ visible: false, view: null, error: null });
-  if (machine !== null) void follow(machine, action).then(() => loadDictate(machine, true));
+  if (machine === null) return;
+  const epoch = pairingEpoch(machine.id);
+  void follow(machine, action).then(() => {
+    if (samePairing(machine.id, epoch)) void loadDictate(machine, true);
+  });
 }
 
 /** How far the setup the phone follows on `machineId` is, 0 to 99; null while none runs. */

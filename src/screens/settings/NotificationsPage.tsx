@@ -1,11 +1,13 @@
 /**
  * Settings > Notifications (was Sounds): one master switch and separate Sound, Silent or Off choices for
  * Approvals, Questions (with an Include worker questions sub-switch while Questions is not Off), Waiting,
- * Finished, Errors and Workers, plus the older-computer notice when a push computer predates separate kinds,
- * the delivery text, test notification, quiet the phone while at a computer, hide project names and the attention
- * sound with the Agent finished and Agent needs you sounds. When the master switch is off, the per-kind controls
- * stay hidden (while keeping their stored choices). When the phone blocks notifications the page says so and leads to
- * its settings, because the system asks only once (iOS) or twice (Android).
+ * Finished, Errors and Workers, plus the delivery text, test notification, quiet the phone while at a computer,
+ * hide project names and the attention sound with the Agent finished and Agent needs you sounds. When the master
+ * switch is off, the per-kind controls stay hidden (while keeping their stored choices). When the phone blocks
+ * notifications the page says so and leads to its settings, because the system asks only once (iOS) or twice
+ * (Android). On the iPhone a computer whose Ghostex is too old to notify while the app is closed has its update card
+ * in the master switch's row (`computersToUpdateForPush`).
+ * On Android a notice names the push computers that predate separate kinds (`olderComputerNotice`).
  * Android says a few things in its own words (`AndroidNotificationsCopy`: no Live Activity, no widgets, Do Not Disturb
  * instead of Focus) and also controls which chats the ongoing notification lists.
  *
@@ -23,7 +25,9 @@ import { Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-nati
 import type { RootStackParamList } from '../../navigation/types';
 import { NotificationChoicesCopy, NotificationSoundsCopy, NotificationsCopy } from '../../copy';
 import { AndroidNotificationsCopy } from '../../copy/androidNotifications';
-import { enabledMachines, machineDisplayLabel, useMachinesStore } from '../../machines/store';
+import { enabledMachines, machineDisplayLabel, machineName, useMachinesStore } from '../../machines/store';
+import { UpdateComputerCard } from '../../machines/UpdateComputerCard';
+import { useComputersToUpdateForPush } from '../../notifications/attentionInbox';
 import {
   askForNotificationsOnce,
   refreshNotificationPermission,
@@ -32,10 +36,10 @@ import {
 import { NOTIFICATIONS_SUPPORTED, postTestNotification } from '../../notifications/notificationCentre';
 import {
   hasAnySoundChoice,
-  olderComputerNotice,
   type AlertChoice,
   type AlertKindKey,
   type NotificationSettings,
+  olderComputerNotice,
   testNotificationSound,
   withAlertChoices,
 } from '../../notifications/settings';
@@ -59,6 +63,7 @@ import {
   ToggleRow,
   useRowStyle,
   useSettingsStyles,
+  type RowCardSpec,
 } from './SettingsControls';
 import { SettingsSearchAnchor } from './search/SettingsSearchAnchor';
 
@@ -241,12 +246,16 @@ function AgentNotifications() {
   const machines = useMachinesStore((state) => state.machines);
   const enabled = enabledMachines({ machines });
   const pushing = pushComputers === null || enabled.some((machine) => pushComputers.includes(machine.id));
-  const olderComputers = olderComputerNotice(
-    notifications,
-    enabled.map((machine) => ({ id: machine.id, label: machineDisplayLabel(machine) })),
-    legacySplitComputers,
-    pushComputers,
-  );
+  // The iPhone's computers all take the separate kinds, or have the update card below.
+  const olderComputers = ANDROID
+    ? olderComputerNotice(
+        notifications,
+        enabled.map((machine) => ({ id: machine.id, label: machineDisplayLabel(machine) })),
+        legacySplitComputers,
+        pushComputers,
+      )
+    : null;
+  const toUpdate = useComputersToUpdateForPush();
   const copy = NotificationsCopy.settings;
   // On Android a permission taken away in its settings can read as one that can still be asked for.
   const blocked = permission === 'denied' || (ANDROID && notifications.enabled && permission === 'undetermined');
@@ -273,7 +282,8 @@ function AgentNotifications() {
       ) : null}
       <SectionHeader title={copy.sectionAgents} />
       {/* The phone blocking notifications is about this switch: its warning sits in the switch's row, with no Dismiss
-          because the switches do nothing until it is fixed (CDXC:Settings 2026-12-09 on `RowCard`). */}
+          because the switches do nothing until it is fixed (CDXC:Settings 2026-12-09 on `RowCard`). A computer too
+          old to notify while the app is closed is about it too: its update card folds into the yellow i. */}
       <SettingsGroup>
         <ToggleRow
           label={copy.master}
@@ -288,7 +298,22 @@ function AgentNotifications() {
                   detail: SettingsWords.blockedText,
                   action: { label: SettingsWords.openSettings, onPress: () => void Linking.openSettings() },
                 }
-              : null
+              : toUpdate.map((computer): RowCardSpec => {
+                  const name = machineName(computer);
+                  return {
+                    tone: 'warning',
+                    title: `Update Ghostex on ${name}`,
+                    dismissKey: `push-update:${computer.id}`,
+                    render: ({ style, dismiss }) => (
+                      <UpdateComputerCard
+                        machineId={computer.id}
+                        detail={NotificationsCopy.olderPushDetail(name)}
+                        secondaryAction={dismiss}
+                        style={style}
+                      />
+                    ),
+                  };
+                })
           }
         />
         <SettingToggle

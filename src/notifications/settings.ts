@@ -119,7 +119,7 @@ function choiceLabel(choice: AlertChoice): string {
  * and text, naming those of `computers` (the shown ones, in their order) that `bundling` lists and that take this
  * phone's pushes (`pushComputers`; null while unknown, then each counts), and the choice they apply to all three now.
  * Null while the master switch is off, while the three agree (the bundled choice then is each of them), or when no
- * such computer is left.
+ * such computer is left. Android only: every computer that sends through Apple takes the three choices one by one.
  */
 export function olderComputerNotice(
   settings: Pick<NotificationSettings, 'enabled' | 'choices'>,

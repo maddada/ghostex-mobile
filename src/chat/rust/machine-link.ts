@@ -167,6 +167,8 @@ type Endpoint = {
   authToken: string;
   sendLedger: boolean;
   capabilities: readonly string[];
+  /** The Ghostex version these capabilities are from (`noteServerVersion`), once gxserver named it. */
+  version?: string;
   /** A Cloud Box's gxserver (`cloudbox:` machine): reached through `cloudBoxes/boxLink.ts`, not SSH. */
   box?: BoxEndpoint;
 };
@@ -206,6 +208,9 @@ type LinkState =
   | { kind: 'probing'; done: Promise<ChatRoute> }
   | { kind: 'socket'; endpoint: Endpoint }
   | { kind: 'legacy' | 'unavailable'; until: number };
+
+type HandshakeOutcome =
+  { route: 'socket'; endpoint: Endpoint } | { route: 'legacy' } | { route: 'unavailable'; busy?: boolean };
 
 /** React Native's WebSocket constructor, whose third argument the DOM typings do not know. */
 type HeaderWebSocket = new (
@@ -332,6 +337,8 @@ class ChatMachineLink {
   private state: LinkState = { kind: 'unknown' };
   /** The last handshake found the computer out of channels (`unavailable`, busy), until the next one settles. */
   private lastHandshakeBusy = false;
+  /** A handshake runs while `state` keeps what the computer said before (`noteServerVersion`). */
+  private askingAnew = false;
   /** The route the last handshake settled on, so listeners hear only real changes. */
   private lastRoute: ChatRoute | null = null;
   private readonly routeListeners = new Set<(route: ChatRoute) => void>();
@@ -425,32 +432,43 @@ class ChatMachineLink {
     if (known !== null) return Promise.resolve(known);
     if (this.state.kind === 'probing') return this.state.done;
     const handshakeAt = Date.now();
-    const done = this.handshake().then((outcome) => {
-      const previous = this.lastRoute;
-      this.lastRoute = outcome.route;
-      const busy = outcome.route === 'unavailable' && outcome.busy === true;
-      this.lastHandshakeBusy = busy;
-      this.state =
-        outcome.route === 'socket'
-          ? { kind: 'socket', endpoint: outcome.endpoint }
-          : {
-              kind: outcome.route,
-              until:
-                Date.now() +
-                (outcome.route === 'legacy' ? LEGACY_RECHECK_MS : busy ? BUSY_RECHECK_MS : UNAVAILABLE_RECHECK_MS),
-            };
-      // Every handshake, with its time and the connection's route: a slow or failing one is part of a drop's story.
-      logAppEvent(
-        `Chat link: ${this.machine.id} handshake ${outcome.route} in ${Date.now() - handshakeAt}ms over ${routeLabel(this.machine)}${
-          busy ? ' (computer busy, asking again soon)' : ''
-        }`,
-      );
-      if (outcome.route !== previous) for (const listener of this.routeListeners) listener(outcome.route);
-      if (outcome.route === 'socket') this.ensureSocket();
-      return outcome.route;
-    });
+    const done = this.handshake().then((outcome) => this.settle(outcome, handshakeAt));
     this.state = { kind: 'probing', done };
     return done;
+  }
+
+  /** What a handshake found holds from now on. */
+  private settle(outcome: HandshakeOutcome, handshakeAt: number): ChatRoute {
+    const previous = this.lastRoute;
+    this.lastRoute = outcome.route;
+    const busy = outcome.route === 'unavailable' && outcome.busy === true;
+    this.lastHandshakeBusy = busy;
+    this.state =
+      outcome.route === 'socket'
+        ? { kind: 'socket', endpoint: outcome.endpoint }
+        : {
+            kind: outcome.route,
+            until:
+              Date.now() +
+              (outcome.route === 'legacy' ? LEGACY_RECHECK_MS : busy ? BUSY_RECHECK_MS : UNAVAILABLE_RECHECK_MS),
+          };
+    // Every handshake, with its time and the connection's route: a slow or failing one is part of a drop's story.
+    logAppEvent(
+      `Chat link: ${this.machine.id} handshake ${outcome.route} in ${Date.now() - handshakeAt}ms over ${routeLabel(this.machine)}${
+        busy ? ' (computer busy, asking again soon)' : ''
+      }`,
+    );
+    if (outcome.route !== previous) for (const listener of this.routeListeners) listener(outcome.route);
+    if (outcome.route === 'socket') {
+      const { machine } = this;
+      const { box, capabilities } = outcome.endpoint;
+      // After this handshake settles, so a listener's own requests don't wait on it.
+      if (box === undefined) {
+        setTimeout(() => handshakeListeners.forEach((listener) => listener(machine, capabilities)), 0);
+      }
+      this.ensureSocket();
+    }
+    return outcome.route;
   }
 
   /**
@@ -736,9 +754,7 @@ class ChatMachineLink {
 
   // ---- the handshake -----------------------------------------------------------------------------
 
-  private async handshake(): Promise<
-    { route: 'socket'; endpoint: Endpoint } | { route: 'legacy' } | { route: 'unavailable'; busy?: boolean }
-  > {
+  private async handshake(): Promise<HandshakeOutcome> {
     if (isCloudBoxMachineId(this.machine.id)) return this.boxHandshake();
     // An answer read over the connection of a pairing the entry no longer has is that computer's
     // endpoint and token, not this entry's (machines/pairingEpoch.ts).
@@ -750,8 +766,6 @@ class ChatMachineLink {
       if (!samePairing(this.machine.id, epoch)) return { route: 'unavailable' };
       if (fast !== null) {
         const sendLedger = fast.capabilities.includes('sendRequestLedger');
-        const machine = this.machine;
-        setTimeout(() => handshakeListeners.forEach((listener) => listener(machine, fast.capabilities)), 0);
         return {
           route: 'socket',
           endpoint: {
@@ -760,6 +774,7 @@ class ChatMachineLink {
             authToken: fast.authToken,
             sendLedger,
             capabilities: fast.capabilities,
+            version: fast.version,
           },
         };
       }
@@ -770,29 +785,32 @@ class ChatMachineLink {
       // A computer on another wire protocol keeps the exec path, whose CLI speaks its own daemon's.
       if (answer.protocolVersion !== PROTOCOL_VERSION) return { route: 'legacy' };
       const forward = await GhostexNative.startPortForward(this.machine.id, answer.port, GXSERVER_FORWARD_HOST);
-      // Record the daemon's version & build identity (for logs and future cold-launch fast-path verification).
+      const endpoint: Endpoint = {
+        port: answer.port,
+        localPort: forward.localPort,
+        authToken: answer.authToken,
+        sendLedger: answer.capabilities.includes('sendRequestLedger'),
+        capabilities: answer.capabilities,
+      };
+      // Record the daemon's version & build identity (for logs, `noteServerVersion` and future cold-launch
+      // fast-path verification).
       void probeServerHealth(forward.localPort, answer.authToken).then((health) => {
+        // The entry means another computer by now, and this one's version is not to stand beside its capabilities.
+        if (!samePairing(this.machine.id, epoch)) return;
         if (health !== null && health.status === 200 && health.version !== null) {
+          // The first version read stands: a later one that differs is a change.
+          endpoint.version ??= health.version;
           noteGxserverVersion(this.machine.id, health.version);
-          noteServerEndpointIdentity(this.machine.id, answer.port, health.version, health.buildIdentity ?? undefined);
+          // Once a later handshake replaced this one, its capabilities are the stored ones: this look came after them.
+          const current = this.state.kind === 'socket' && this.state.endpoint === endpoint;
+          if (current && endpoint.version === health.version) {
+            noteServerEndpointIdentity(this.machine.id, answer.port, health.version, health.buildIdentity ?? undefined);
+          }
         } else {
           void readGxserverVersion(this.machine.id, forward.localPort);
         }
       });
-      const sendLedger = answer.capabilities.includes('sendRequestLedger');
-      const machine = this.machine;
-      // After this handshake settles, so a listener's own requests don't wait on it.
-      setTimeout(() => handshakeListeners.forEach((listener) => listener(machine, answer.capabilities)), 0);
-      return {
-        route: 'socket',
-        endpoint: {
-          port: answer.port,
-          localPort: forward.localPort,
-          authToken: answer.authToken,
-          sendLedger,
-          capabilities: answer.capabilities,
-        },
-      };
+      return { route: 'socket', endpoint };
     } catch (error) {
       // An sshd with `AllowTcpForwarding no` will never carry the link; anything else may pass.
       const code = errorCode(error);
@@ -846,6 +864,43 @@ class ChatMachineLink {
   forgetEndpoint(): void {
     forgetCachedServerEndpoint(this.machine.id);
     this.recheck();
+  }
+
+  /**
+   * gxserver just named the version it runs (the health check, an update status). The capabilities here are those of
+   * the version the handshake met, so another one now means that Ghostex there was updated or put back and no request
+   * failed on the way: the endpoint is asked for once, and the handshake's listeners hear what this version offers.
+   * The same when the handshake's own look at the version got no answer: this one may be of a newer Ghostex than the
+   * capabilities, and kept with them it would hide that change for good, also after a new start of the app.
+   * Until the answer is there, and when none comes, what the computer said before stands, so nothing takes a computer
+   * the link still reaches for an unknown one; the next version named then asks again. The open socket and running
+   * requests go on. Says nothing while no endpoint is settled.
+   */
+  noteServerVersion(version: string): void {
+    const held = this.state;
+    if (held.kind !== 'socket' || this.askingAnew) return;
+    const { endpoint } = held;
+    if (endpoint.box !== undefined || endpoint.version === version) return;
+    logAppEvent(
+      `Chat link: ${this.machine.id} runs Ghostex ${version} now, was ${endpoint.version ?? 'not known'}; asked anew`,
+    );
+    this.askingAnew = true;
+    const askedAt = Date.now();
+    void this.handshake().then((outcome) => {
+      this.askingAnew = false;
+      // The endpoint was forgotten or repaired meanwhile: the handshake after that decides.
+      if (this.state !== held) return;
+      if (outcome.route === 'unavailable') {
+        logAppEvent(`Chat link: ${this.machine.id} could not be asked anew; what it said before stands`);
+        return;
+      }
+      if (outcome.route === 'socket' && outcome.endpoint.version === undefined) {
+        // Named before these capabilities were read: if Ghostex changed in between, the next version named differs.
+        outcome.endpoint.version = version;
+        noteServerEndpointIdentity(this.machine.id, outcome.endpoint.port, version);
+      }
+      this.settle(outcome, askedAt);
+    });
   }
 
   /**

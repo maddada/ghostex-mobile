@@ -31,13 +31,7 @@
           "speechRecognitionPermission": "Ghostex turns what you dictate in the chat into text."
         }
       ],
-      [
-        "expo-notifications",
-        {
-          "enableRemoteNotifications": true,
-          "enableBackgroundRemoteNotifications": true
-        }
-      ],
+      "./plugins/withPushNotifications.js",
       "./plugins/withoutBackgroundFetch.js"
     ],
     "ios": {
