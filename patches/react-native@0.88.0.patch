@@ -1,0 +1,28 @@
+diff --git a/src/private/renderer/events/ReactNativeResponder.js b/src/private/renderer/events/ReactNativeResponder.js
+index 1323f08c4a0ab0474b4c7d9caffc662eb81827b4..249d2174aae8a1bf43d779a4528df3b333d32c14 100644
+--- a/src/private/renderer/events/ReactNativeResponder.js
++++ b/src/private/renderer/events/ReactNativeResponder.js
+@@ -632,6 +632,23 @@ export function processResponderEvent(
+   const target: ReadOnlyElement | null =
+     eventTarget instanceof ReadOnlyElement ? eventTarget : null;
+ 
++  // Ghostex patch: a view that leaves the screen under a finger never hears the lift, so its press stays here. The next
++  // tap was then lost, or pressed the old button. A first finger finds no press of another one: end what is left.
++  if (
++    responderNode != null &&
++    isStartish(topLevelType) &&
++    Array.isArray(nativeEvent.touches) &&
++    nativeEvent.touches.length === 1
++  ) {
++    dispatchResponderEvent(
++      responderNode,
++      'responderTerminate',
++      nativeEvent,
++      target,
++    );
++    changeResponder(null, false);
++  }
++
+   // Negotiation: determine if a new responder should be set
+   if (canTriggerTransfer(topLevelType, target, nativeEvent) && target != null) {
+     const wantsResponderNode = negotiateResponder(

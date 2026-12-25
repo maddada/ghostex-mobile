@@ -29,6 +29,7 @@ import { LogsCopy, SendLogsCopy } from '../../copy';
 import SendLogsReview from './SendLogsReview';
 import { exportLogs, scrubbedLogLines } from '../../feedback/logExport';
 import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
+import { useHoldAutoReload } from '../../updates/reloadRestore';
 
 export type LogsSheetProps = {
   visible: boolean;
@@ -46,6 +47,7 @@ export default function LogsSheet({ visible, onClose, exportNow = false }: LogsS
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const safe = useModalSafeArea();
   const foldMaxHeight = useFoldSheetMaxHeight({ avoidsKeyboard: true });
+  useHoldAutoReload(visible, 'logs');
   const entries = useAppLogStore((state) => state.entries);
   const [copied, setCopied] = useState(false);
   const [reviewing, setReviewing] = useState(false);

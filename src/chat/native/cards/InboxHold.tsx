@@ -10,8 +10,9 @@
  * `native_chat/inbox_hold.rs`. It is copied here because the phone's core answers over a bridge,
  * and a touch needs the rows at once.
  */
-import { useEffect, type ReactNode } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { Pressable, Text, View, type HostInstance } from 'react-native';
+import * as GestureHandler from 'react-native-gesture-handler';
 
 import { themedStyles } from '../transcript/theme';
 import { str, type JsonRecord } from './json';
@@ -51,8 +52,8 @@ export function newLabel(waiting: number): string {
 
 /**
  * The Inbox's list inside the hold: a finger landing on it holds the rows (`onHold`), lifting or
- * leaving lets go (`onRelease`, also when the list goes away under it), and the "N new" pill floats
- * over its top while rows wait. A tap on the pill shows them (`onShowWaiting`).
+ * leaving lets go (`onRelease`, also when the list or what the finger is on goes away under it), and
+ * the "N new" pill floats over its top while rows wait. A tap on the pill shows them (`onShowWaiting`).
  */
 export function InboxHoldArea({
   waiting,
@@ -71,24 +72,83 @@ export function InboxHoldArea({
   // The list folding or closing mid-touch sends no touch end: let go then too.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => onRelease, []);
+  const release = useRef(onRelease);
+  release.current = onRelease;
+  /*
+   * How many fingers are on the list. A button that goes away under its finger (the answers of a card that changes) sends
+   * no touch end, so the list's own touches cannot say when that finger lifts. This gesture hangs on the list and counts
+   * on. It never becomes active, so it takes the touch from nothing: not from a scroll, a swipe, a long press or a button.
+   */
+  const counted = useRef(0);
+  // The views under the fingers, for what the gesture does not count: a finger on a list that scrolls, which ends the
+  // count, or in a sheet that a row opened.
+  const touched = useRef(new Map<number | string, HostInstance>());
+  const letGoIfNoneIsLeft = useCallback(() => {
+    if (counted.current > 0) return;
+    for (const [finger, view] of touched.current) if (!view.isConnected) touched.current.delete(finger);
+    if (touched.current.size === 0) release.current();
+  }, []);
+  const letGo = useCallback(() => {
+    counted.current = 0;
+    touched.current.clear();
+    release.current();
+  }, []);
+  const config = useMemo<GestureHandler.ManualGestureConfig>(
+    () => ({
+      disableReanimated: true,
+      cancelsTouchesInView: false,
+      onTouchesDown: ({ numberOfTouches }) => {
+        counted.current = numberOfTouches;
+      },
+      onTouchesUp: ({ numberOfTouches }) => {
+        if (numberOfTouches === 0) letGo();
+        else counted.current = numberOfTouches;
+      },
+      onTouchesCancel: () => {
+        counted.current = 0;
+        letGoIfNoneIsLeft();
+      },
+    }),
+    [letGo, letGoIfNoneIsLeft],
+  );
+  const count = GestureHandler.useManualGesture(config);
+  useEffect(() => {
+    if (touched.current.size > 0) letGoIfNoneIsLeft();
+  });
   const label = newLabel(waiting);
   return (
-    <View style={styles.area} onTouchStart={onHold} onTouchEnd={onRelease} onTouchCancel={onRelease}>
-      {children}
-      {waiting > 0 ? (
-        <View style={styles.pillRow} pointerEvents="box-none">
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Show ${label}`}
-            hitSlop={8}
-            style={styles.pill}
-            onPress={onShowWaiting}
-          >
-            <Text style={styles.pillText}>{label}</Text>
-          </Pressable>
-        </View>
-      ) : null}
-    </View>
+    <GestureHandler.GestureDetector gesture={count}>
+      <View
+        collapsable={false}
+        style={styles.area}
+        onTouchStart={({ target, nativeEvent }) => {
+          if (typeof target === 'object') {
+            for (const { identifier } of nativeEvent.changedTouches) touched.current.set(identifier, target);
+          }
+          onHold();
+        }}
+        onTouchEnd={({ nativeEvent }) => {
+          for (const { identifier } of nativeEvent.changedTouches) touched.current.delete(identifier);
+          letGoIfNoneIsLeft();
+        }}
+        onTouchCancel={letGo}
+      >
+        {children}
+        {waiting > 0 ? (
+          <View style={styles.pillRow} pointerEvents="box-none">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Show ${label}`}
+              hitSlop={8}
+              style={styles.pill}
+              onPress={onShowWaiting}
+            >
+              <Text style={styles.pillText}>{label}</Text>
+            </Pressable>
+          </View>
+        ) : null}
+      </View>
+    </GestureHandler.GestureDetector>
   );
 }
 

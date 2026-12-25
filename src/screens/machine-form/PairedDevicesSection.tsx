@@ -10,10 +10,12 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
+import { useIsFocused } from '@react-navigation/native';
 import { Text, View } from 'react-native';
 
 import { SetupButton } from '../../components/onboarding/SetupPrimitives';
 import { EditMachineCopy } from '../../copy/machines';
+import { useAnswerGuard } from '../../chat/native/cards/AnswerGuard';
 import { chatMachineLink } from '../../chat/rust/machine-link';
 import type { ApprovalRequest } from '../../security/approvalPayload';
 import { approveRequest } from '../../security/approvals';
@@ -64,6 +66,41 @@ export function readPairedDevicesList(result: unknown): PairedDevicesList | null
       : [];
   });
   return { devices, pending };
+}
+
+/** Approve and Deny of one waiting device. A device that asks again, with another PIN or other words, is another request. */
+function PendingAnswers({
+  device,
+  locked,
+  onApprove,
+  onDeny,
+}: {
+  device: PendingDevice;
+  locked: boolean;
+  onApprove: () => void;
+  onDeny: () => void;
+}) {
+  const copy = EditMachineCopy.pairedDevices;
+  const approvable = hasApproverKey() && device.approvalId.length > 0;
+  const guard = useAnswerGuard(
+    JSON.stringify([device.id, device.approvalId, device.pin, device.words]),
+    approvable ? [copy.approve, copy.deny] : [copy.deny],
+    useIsFocused(),
+  );
+  return (
+    <>
+      {approvable ? (
+        <SetupButton
+          key={`approve:${guard.key}`}
+          small
+          label={copy.approve}
+          disabled={locked}
+          onPress={guard.press(onApprove)}
+        />
+      ) : null}
+      <SetupButton key={`deny:${guard.key}`} small label={copy.deny} disabled={locked} onPress={guard.press(onDeny)} />
+    </>
+  );
 }
 
 export default function PairedDevicesSection({ machine, reachable }: { machine: MachineRecord; reachable: boolean }) {
@@ -176,10 +213,12 @@ export default function PairedDevicesSection({ machine, reachable }: { machine: 
                 </Text>
               </View>
               <View style={{ gap: 6 }}>
-                {hasApproverKey() && device.approvalId ? (
-                  <SetupButton small label={copy.approve} disabled={busy !== null} onPress={() => void approve(device)} />
-                ) : null}
-                <SetupButton small label={copy.deny} disabled={busy !== null} onPress={() => void remove(device.id)} />
+                <PendingAnswers
+                  device={device}
+                  locked={busy !== null}
+                  onApprove={() => void approve(device)}
+                  onDeny={() => void remove(device.id)}
+                />
               </View>
             </View>
           );

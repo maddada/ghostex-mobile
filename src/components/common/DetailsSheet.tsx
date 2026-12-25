@@ -14,6 +14,7 @@ import { useModalSafeArea } from './modalSafeArea';
 import SheetBackdrop from './SheetBackdrop';
 
 import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
+import { useHoldAutoReload } from '../../updates/reloadRestore';
 
 export type DetailsEntry = {
   label: string;
@@ -33,6 +34,7 @@ export default function DetailsSheet({ visible, title, subtitle, entries, onClos
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const safe = useModalSafeArea();
   const foldMaxHeight = useFoldSheetMaxHeight({ avoidsKeyboard: false });
+  useHoldAutoReload(visible, 'details');
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={[styles.backdrop, safe.frame]}>

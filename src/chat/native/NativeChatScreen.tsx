@@ -72,6 +72,7 @@ import { useKeyboardTop } from '../../components/common/keyboard/keyboardFrame';
 import { useArmedActions } from './armedActions';
 import { NativeChatCards, NativeChatOverlays, PageHostContext, PageSheet, ResourceSheet, questionReplacesComposer } from './cards';
 import { ErrorLine } from './cards/ErrorLine';
+import { dockCatchUp } from './cards/InboxCatchUp';
 import { WorkDock, dockHeightCap, workDockShown } from './cards/WorkCards';
 import { SuggestedPromptPill, suggestedPromptGapBelow } from './cards/SuggestedPromptPill';
 import { useChatColumn } from './chatColumn';
@@ -797,8 +798,14 @@ export default function NativeChatScreen({
    * nobody sees), and its core holds its redraw clocks (`setShown`), while its events keep arriving and applying.
    */
   const { setShown } = chat;
+  // Catch up stays in front when another chat opens, so its chat keeps drawing for it. It first hears that it was hidden
+  // all the same, which stops the countdown of "Compact before sending?".
+  const catchUpOpen = dockCatchUp(document) !== null;
   useEffect(() => {
     setShown(!parked);
+    if (catchUpOpen) setShown(true);
+  }, [catchUpOpen, parked, setShown]);
+  useEffect(() => {
     if (!parked) return undefined;
     setDetailsOpen(false);
     setShownPage(null);

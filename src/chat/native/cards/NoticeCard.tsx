@@ -21,7 +21,7 @@ import { useChatViewSize } from '../chatPlacement';
 import type { RustChat } from '../../rust/useRustChat';
 import { phoneKeepsCancel } from './dialogCancel';
 import { foldedNoticeChoices } from './answers';
-import { arr, asJson, isTrue, num, obj, str } from './json';
+import { arr, asJson, isTrue, num, obj, realStr, str } from './json';
 import { MONO_FONT, themedStyles, useTranscriptTheme } from '../transcript/theme';
 import {
   CARD_TEXT_SIZE,
@@ -33,6 +33,7 @@ import {
 } from './primitives';
 import { Glyph } from './icons';
 import { DetailsToggle } from './DetailsToggle';
+import { useAnswerGuard, type AnswerGuard } from './AnswerGuard';
 import { ApprovalSpansText, hasShortApprovalDisplay } from './ApprovalText';
 import { AutoBlockLine, PendingAnswerNote, ToneButton, ToneCard, dimPending } from './ToneCard';
 import { PanelBlocks } from './PanelBlocks';
@@ -43,6 +44,23 @@ import type { CardHostAction } from './types';
 import { InlineChoices } from './workItemParts';
 import { FoldChevron } from '../transcript/foldChevron';
 import { InfoHint } from '../transcript/QuestionForm';
+
+/**
+ * The dialog buttons that answer it. The others move in it, and each step redraws the agent's screen as another notice,
+ * so holding them back would swallow every second of a few quick steps.
+ */
+const DIALOG_ANSWERS = ['confirm', 'sessionOnly', 'cancel'];
+
+/** The words of everything that answers a notice, wherever its card draws it (`useAnswerGuard`). */
+function noticeAnswers(notice: Record<string, unknown> | null): string[] {
+  const dialogActions = arr(obj(obj(notice?.dialog)?.presentation)?.actions);
+  return [
+    ...arr(notice?.choices),
+    ...arr(notice?.actions),
+    ...arr(obj(notice?.actionMenu)?.items),
+    ...dialogActions.filter((action) => DIALOG_ANSWERS.includes(str(action, 'action'))),
+  ].map((answer) => realStr(answer, 'title') || realStr(answer, 'label'));
+}
 
 export function NoticeCard({
   chat,
@@ -68,6 +86,8 @@ export function NoticeCard({
   const [choiceWidths, setChoiceWidths] = useState<Record<string, number>>({});
   // The notice whose action menu is open, by key, so a new notice opens with it shut.
   const [menuKey, setMenuKey] = useState<string | null>(null);
+  // Folded answers are out of sight, so they wait from the moment they are opened.
+  const guard = useAnswerGuard([key, expandedKey, moreKey, menuKey].join(), noticeAnswers(notice));
   const dialogInput = useDialogInput(obj(notice?.dialog));
   if (notice === null || document.noticeVisible !== true) return null;
 
@@ -99,7 +119,7 @@ export function NoticeCard({
     }
     const copyTitle = str(obj(obj(dialog.presentation)?.copy), 'title');
     const panelTitle = str(obj(dialog.presentation), 'title');
-    const parts = terminalDialogParts(chat, dialog, busy, dialogInput, look);
+    const parts = terminalDialogParts(chat, dialog, busy, dialogInput, look, guard);
     // "Ready to code?" with "Tell Claude what to change" highlighted: the plan the feedback is about stays readable
     // above the field (notice.rs).
     const feedbackPlan = obj(notice.plan);
@@ -152,7 +172,7 @@ export function NoticeCard({
   const actions: ReactNode[] = [];
   const footerEnd: ReactNode[] = [];
   if (panel && !rateLimit && dialog !== null) {
-    const parts = terminalDialogParts(chat, dialog, busy, dialogInput, look);
+    const parts = terminalDialogParts(chat, dialog, busy, dialogInput, look, guard);
     body.push(...parts.body);
     footerEnd.push(...parts.actions);
   }
@@ -302,11 +322,11 @@ export function NoticeCard({
           .filter((choice) => moreOpen || obj(choice)?.folded !== true)
           .map((choice, index) => (
             <DialogChoiceRow
-              key={`${num(choice, 'index') ?? index}`}
+              key={`${num(choice, 'index') ?? index}:${guard.key}`}
               choice={obj(choice) ?? {}}
               disabled={busy}
               regularLabel={rateLimit}
-              onPress={() => dispatch({ type: 'answer', answer: asJson(obj(choice)?.answer) })}
+              onPress={guard.press(() => dispatch({ type: 'answer', answer: asJson(obj(choice)?.answer) }))}
             />
           ))}
         {more !== null && !moreOpen ? (
@@ -365,7 +385,7 @@ export function NoticeCard({
             ))
           : null}
         {shownChoices.map((choice, index) => (
-          <View key={`${num(choice, 'index') ?? index}`} style={choiceStyle}>
+          <View key={`${num(choice, 'index') ?? index}:${guard.key}`} style={choiceStyle}>
             {/* CDXC:SessionChat 2026-09-26 DECISION: User: a notice card's choice must never wrap onto 2 lines; truncate it with "..." and show the whole label on hover. The phone has no hover, so pressing and holding shows it. SEE-ALSO: apps/desktop/src/app/native_chat/notice.rs */}
             <ChoiceRow
               label={str(choice, collapsed ? 'collapsedLabel' : 'label')}
@@ -373,7 +393,7 @@ export function NoticeCard({
               dense={collapsed}
               singleLine
               disabled={busy}
-              onPress={() => dispatch({ type: 'answer', answer: asJson(obj(choice)?.answer) })}
+              onPress={guard.press(() => dispatch({ type: 'answer', answer: asJson(obj(choice)?.answer) }))}
             />
           </View>
         ))}
@@ -381,7 +401,7 @@ export function NoticeCard({
     );
   }
   if (!collapsed && !rateLimit && !panel && dialog !== null) {
-    const parts = terminalDialogParts(chat, dialog, busy, dialogInput, look);
+    const parts = terminalDialogParts(chat, dialog, busy, dialogInput, look, guard);
     body.push(...parts.body);
     footerEnd.push(...parts.actions);
     // No Esc key on a phone: a numbered dialog with no "No" row keeps a way out (dialogCancel.ts).
@@ -389,12 +409,12 @@ export function NoticeCard({
       const dialogId = str(dialog, 'id');
       footerEnd.push(
         <ToneButton
-          key="dialog-action:cancel"
+          key={`dialog-action:cancel:${guard.key}`}
           kind="secondary"
           label="Cancel"
-          onPress={() =>
-            dispatch({ type: 'answer', answer: { kind: 'terminalDialog', dialogId, dialogAction: 'cancel' } })
-          }
+          onPress={guard.press(() =>
+            dispatch({ type: 'answer', answer: { kind: 'terminalDialog', dialogId, dialogAction: 'cancel' } }),
+          )}
         />,
       );
     }
@@ -430,10 +450,10 @@ export function NoticeCard({
     } else {
       actions.push(
         <ToneButton
-          key={`action:${str(lead, 'id')}`}
+          key={`action:${str(lead, 'id')}:${guard.key}`}
           kind="primary"
           label={str(lead, 'label')}
-          onPress={() => dispatch({ type: 'answer', answer: asJson(obj(lead)?.answer) })}
+          onPress={guard.press(() => dispatch({ type: 'answer', answer: asJson(obj(lead)?.answer) }))}
         />,
       );
     }
@@ -528,10 +548,10 @@ export function NoticeCard({
     // The first action the chat answers itself is the one filled button when no account switch took that place.
     actions.push(
       <ToneButton
-        key={`action:${str(action, 'id')}`}
+        key={`action:${str(action, 'id')}:${guard.key}`}
         kind={actions.length === 0 ? 'primary' : 'secondary'}
         label={str(action, 'label')}
-        onPress={() => dispatch({ type: 'answer', answer: asJson(obj(action)?.answer) })}
+        onPress={guard.press(() => dispatch({ type: 'answer', answer: asJson(obj(action)?.answer) }))}
       />,
     );
   }
@@ -594,11 +614,12 @@ export function NoticeCard({
         </View>
         {menuOpen ? (
           <InlineChoices
+            key={guard.key}
             answers={menu.entries.map((entry, index) => ({ label: entry.label, command: { pick: index } }))}
             disabled={busy}
             onPick={(command) => {
               const entry = menu.entries[num(command, 'pick') ?? -1];
-              if (entry === undefined) return;
+              if (entry === undefined || !guard.armed()) return;
               setMenuKey(null);
               entry.run();
             }}
@@ -824,6 +845,7 @@ function terminalDialogParts(
   busy: boolean,
   [inputValue, setInputValue]: DialogInput,
   { styles, P, cardText, wellStyle }: DialogLook,
+  guard: AnswerGuard,
 ): { body: ReactNode[]; actions: ReactNode[] } {
   const { dispatch } = chat;
   const dialogId = str(dialog, 'id');
@@ -879,11 +901,13 @@ function terminalDialogParts(
   if (input === 'text' || input === 'search') {
     const search = input === 'search';
     const multiline = isTrue(presentation, 'multilineInput');
-    const submit = () =>
+    const send = () =>
       dispatch({
         type: 'answer',
         answer: { kind: 'terminalDialog', dialogId, dialogAction: search ? 'text' : 'submit', text: inputValue },
       });
+    // A search only filters the dialog's rows.
+    const submit = search ? send : guard.press(send);
     body.push(
       <TextInput
         key="input"
@@ -903,7 +927,7 @@ function terminalDialogParts(
     // Beside numbered rows the labelled Confirm is the one filled button (terminal_dialog.rs).
     actions.push(
       <ToneButton
-        key="submit"
+        key={search ? 'search' : `submit:${guard.key}`}
         kind={search && hasRows ? 'secondary' : 'primary'}
         label={search ? 'Search' : str(presentation, 'submitLabel')}
         onPress={submit}
@@ -939,20 +963,21 @@ function terminalDialogParts(
     );
   }
   for (const action of arr(presentation?.actions)) {
+    const answers = DIALOG_ANSWERS.includes(str(action, 'action'));
+    const send = () =>
+      dispatch({
+        type: 'answer',
+        answer: { kind: 'terminalDialog', dialogId, dialogAction: asJson(obj(action)?.action) },
+      });
     actions.push(
       <ToneButton
-        key={`dialog-action:${str(action, 'action')}`}
+        key={`dialog-action:${str(action, 'action')}${answers ? `:${guard.key}` : ''}`}
         // The labelled Confirm says what Enter picks, so it is the card's filled button (terminal_dialog.rs).
         kind={hasRows && str(action, 'action') === 'confirm' ? 'primary' : 'secondary'}
         label={str(action, 'label')}
         // The button named after the highlighted row keeps one width as the highlight moves (terminal_dialog.rs).
         slotWidth={obj(action)?.highlightedRow === true ? 200 : undefined}
-        onPress={() =>
-          dispatch({
-            type: 'answer',
-            answer: { kind: 'terminalDialog', dialogId, dialogAction: asJson(obj(action)?.action) },
-          })
-        }
+        onPress={answers ? guard.press(send) : send}
       />,
     );
   }

@@ -19,9 +19,10 @@ import type { ChatDocument } from '../../rust/document';
 import { FoldChevron } from '../transcript/foldChevron';
 import { animateNextFold } from '../transcript/foldMotion';
 import { PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
+import { useAnswerGuard } from './AnswerGuard';
 import { Glyph, type GlyphName } from './icons';
 import { VISUAL as WORKING_VISUAL } from './WorkingStrip';
-import { arr, isTrue, obj, str, type JsonRecord } from './json';
+import { arr, isTrue, obj, realStr, str, type JsonRecord } from './json';
 import { workActions } from './workActions';
 import { DOCK_HEADER_PAD_R, DockHeaderEnd, MarkAllReadButton } from './InboxPings';
 import { InboxRowIcon, inboxRow } from './InboxRow';
@@ -443,6 +444,7 @@ export function WhatToCheck({ row, dispatch }: { row: JsonRecord; dispatch: (act
  * desktop draws the same foot (apps/desktop/src/app/native_chat/suggestion_card.rs).
  */
 export function SuggestionFoot({
+  card,
   actions,
   busy,
   dispatch,
@@ -450,6 +452,8 @@ export function SuggestionFoot({
   before,
   afterSheet,
 }: {
+  /** The suggestion's row key (`useAnswerGuard`). */
+  card: string;
   actions: JsonRecord;
   busy: boolean;
   dispatch: (action: never) => void;
@@ -464,6 +468,7 @@ export function SuggestionFoot({
   const notNow = obj(actions.notNow);
   const reply = obj(actions.reply);
   const doIt = obj(actions.doIt);
+  const guard = useAnswerGuard(card, [realStr(notNow, 'label'), realStr(doIt, 'label')]);
   const draft = useReplyDraft(scope, reply !== null ? SESSION_REPLY_ROW : null);
   const openReply = () => {
     if (reply === null) return;
@@ -476,10 +481,11 @@ export function SuggestionFoot({
     <View style={styles.suggestionFoot}>
       {notNow !== null ? (
         <Pressable
+          key={`notNow:${guard.key}`}
           accessibilityRole="button"
           disabled={busy}
           hitSlop={8}
-          onPress={() => dispatch(notNow.command as never)}
+          onPress={guard.press(() => dispatch(notNow.command as never))}
         >
           <Text style={styles.notNow}>{str(notNow, 'label')}</Text>
         </Pressable>
@@ -496,7 +502,12 @@ export function SuggestionFoot({
           />
         ) : null}
         {doIt !== null ? (
-          <WorkButton label={str(doIt, 'label')} disabled={busy} onPress={() => dispatch(doIt.command as never)} />
+          <WorkButton
+            key={`doIt:${guard.key}`}
+            label={str(doIt, 'label')}
+            disabled={busy}
+            onPress={guard.press(() => dispatch(doIt.command as never))}
+          />
         ) : null}
       </View>
     </View>

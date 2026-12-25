@@ -7,11 +7,13 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 
+import { useIsFocused } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useWasmMaskedTexts } from '../broadcast/wasmMask';
+import { useAnswerGuard } from '../chat/native/cards/AnswerGuard';
 import { NoticeCard } from '../components/common/NoticeCard';
 import { SetupButton } from '../components/onboarding/SetupPrimitives';
 import { ApprovalsCopy } from '../copy';
@@ -192,28 +194,47 @@ export default function ApprovalsScreen({ navigation, route }: Props) {
             ) : null}
             {ask === null && request.detail ? <Text style={styles.meta}>{maskText(request.detail)}</Text> : null}
             {ask?.check ? <Text style={styles.meta}>{maskText(ask.check)}</Text> : null}
-            {/* Deny, then Approve, as on the computer (the approval cards page). */}
             <View style={styles.buttons}>
-              <SetupButton
-                small
-                label={ApprovalsCopy.deny}
-                disabled={busy !== null}
-                onPress={() => void decide(request, false)}
-              />
-              <SetupButton
-                small
-                variant="primary"
-                label={ApprovalsCopy.approve}
-                busy={busy === request.id}
-                disabled={busy !== null || !hasApproverKey()}
-                onPress={() => void decide(request, true)}
-              />
+              <RequestAnswers id={request.id} busy={busy} onDecide={(approve) => void decide(request, approve)} />
             </View>
           </View>
           );
         })}
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+/** Deny, then Approve, as on the computer (the approval cards page). `busy`: the request being answered, which locks all. */
+function RequestAnswers({
+  id,
+  busy,
+  onDecide,
+}: {
+  id: string;
+  busy: string | null;
+  onDecide: (approve: boolean) => void;
+}) {
+  const guard = useAnswerGuard(id, [ApprovalsCopy.deny, ApprovalsCopy.approve], useIsFocused());
+  return (
+    <>
+      <SetupButton
+        key={`deny:${guard.key}`}
+        small
+        label={ApprovalsCopy.deny}
+        disabled={busy !== null}
+        onPress={guard.press(() => onDecide(false))}
+      />
+      <SetupButton
+        key={`approve:${guard.key}`}
+        small
+        variant="primary"
+        label={ApprovalsCopy.approve}
+        busy={busy === id}
+        disabled={busy !== null || !hasApproverKey()}
+        onPress={guard.press(() => onDecide(true))}
+      />
+    </>
   );
 }
 
