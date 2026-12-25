@@ -251,9 +251,11 @@ export type MenuSheetProps = {
   onDismissed?: () => void;
   /** A search field over the rows (`MenuSearch`). */
   search?: MenuSearch | null;
+  /** Fires when the user navigates into a submenu page. */
+  onOpenSubmenu?: (title: string) => void;
 };
 
-export function MenuSheet({ rows, title, onClose, onCommand, header, onDismissed, search }: MenuSheetProps) {
+export function MenuSheet({ rows, title, onClose, onCommand, header, onDismissed, search, onOpenSubmenu }: MenuSheetProps) {
   const styles = useStyles();
   const P = useTranscriptTheme();
   const [path, setPath] = useState<SubmenuStep[]>([]);
@@ -336,7 +338,9 @@ export function MenuSheet({ rows, title, onClose, onCommand, header, onDismissed
               onRun={run}
               onOpen={(child) => {
                 confirm.disarm();
-                setPath([...opened, { id: child.id ?? '', label: child.title ?? '' }]);
+                const submenuTitle = child.title ?? '';
+                onOpenSubmenu?.(submenuTitle);
+                setPath([...opened, { id: child.id ?? '', label: submenuTitle }]);
               }}
               confirm={confirm}
               confirmKey={`${opened.map((step) => step.label).join('/')}:${index}`}

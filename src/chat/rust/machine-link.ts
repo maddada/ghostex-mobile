@@ -127,6 +127,9 @@ const READ_ONLY_METHODS = new Set([
   'readSessionTerminalTail',
   'readSessionChatReport',
   'readSessionAgentNote',
+  'readCoordinator',
+  'readCoordinatorPlaybook',
+  'readCoordinatorGuide',
   'readCoordinatorThreads',
   'sessionForkBranches',
   'agentAccounts',
@@ -891,6 +894,10 @@ class ChatMachineLink {
     if (method === 'projectPickerPlaces') {
       const record = params as { pin?: unknown; unpin?: unknown } | null;
       return record?.pin === undefined && record?.unpin === undefined;
+    }
+    if (method === 'coordinatorControlPanel') {
+      const op = (params as { op?: unknown } | null)?.op;
+      return op === 'read' || op === 'stamp' || op === 'ruleList' || op === 'preview';
     }
     const sendRequestId = (params as { sendRequestId?: unknown } | null)?.sendRequestId;
     return LEDGER_SEND_METHODS.has(method) && endpoint.sendLedger && typeof sendRequestId === 'string';

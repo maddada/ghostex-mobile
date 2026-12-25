@@ -10,6 +10,7 @@ import { Children, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { CountBadge } from '../components/common/CountBadge';
 import { setNewChatOpener } from './sessions-screen/newChatOpener';
 import { setNewSessionOpener } from './sessions-screen/newSessionOpener';
+import { prefetchCoordinatorDetails } from '../coordinators/coordinatorCache';
 import { SessionsScreenOverlays, tileCountsLine } from './sessions-screen/SessionsScreenOverlays';
 import {
   agentSpaceOfProject,
@@ -1103,8 +1104,16 @@ export default function SessionsScreen({ navigation }: Props) {
     launchAgent,
     resolvePrimaryAgent,
     runCreationFlow: (target, command, message) => runCreationFlow(target, command, message),
-    openSessionMenu: (target, item) =>
-      setOverlay({ kind: 'sessionMenu', ctx: { machine: target, item }, menuPath: [] }),
+    openSessionMenu: (target, item) => {
+      if (item.session.isCoordinator || item.session.isChief) {
+        prefetchCoordinatorDetails(target, {
+          projectId: item.session.projectId,
+          sessionId: item.session.sessionId,
+          globalRef: item.session.globalRef,
+        });
+      }
+      setOverlay({ kind: 'sessionMenu', ctx: { machine: target, item }, menuPath: [] });
+    },
     openProjectMenu: (target, header) =>
       setOverlay({ kind: 'projectMenu', ctx: { machine: target, header }, menuPath: [] }),
     notify: (title, message) => setTransientStatus(message, { title }),
@@ -1520,6 +1529,13 @@ export default function SessionsScreen({ navigation }: Props) {
       withMachine(
         machineId,
         (target) => {
+          if (item.session.isCoordinator || item.session.isChief) {
+            prefetchCoordinatorDetails(target, {
+              projectId: item.session.projectId,
+              sessionId: item.session.sessionId,
+              globalRef: item.session.globalRef,
+            });
+          }
           const sessionOptions = () =>
             setOverlay({ kind: 'sessionMenu', ctx: { machine: target, item }, menuPath: [] });
           // Chief of Staff's row starts with its own New Chat and Change Agent (CDXC:Chief 2026-11-08 in contract/chief.ts).

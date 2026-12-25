@@ -60,6 +60,7 @@ import { unifiedSwipeActions } from '../../contract/unified/strip';
 import { pickSnoozeEnd } from '../../components/common/dialog/pickSnoozeEnd';
 import { CUSTOM_SNOOZE_LABEL, SNOOZE_CHOICES, snoozeEnd } from '../../contract/unified/snooze';
 import { chatMachineLink } from '../../chat/rust/machine-link';
+import { prefetchCoordinatorDetails } from '../../coordinators/coordinatorCache';
 import ContextMenu, { type ContextMenuItem, type MenuAnchor } from '../../components/sessions/ContextMenu';
 import { ds, inkStyleSheets, inkWash, SessionListToggleRow, sidebarInk, useSidebarInk } from '../../components/sessions/rows';
 import { lastInteractionLabel } from '../../components/sessions/sessionStatus';
@@ -735,6 +736,13 @@ export function useUnifiedList(deps: UnifiedListDeps) {
     const target = machineById(row.machine);
     if (target === null) return;
     const session = row.session.source!;
+    if (session.isCoordinator || session.isChief) {
+      prefetchCoordinatorDetails(target, {
+        projectId: session.projectId,
+        sessionId: session.sessionId,
+        globalRef: session.globalRef,
+      });
+    }
     const sessionOptions = (): void =>
       setOverlay({
         kind: 'sessionMenu',

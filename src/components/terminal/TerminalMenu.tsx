@@ -19,7 +19,12 @@
 import { useEffect, useState } from 'react';
 
 import type { GhostexSession } from '../../contract/mobileSummary';
+import {
+  prefetchCoordinatorDetails,
+  prefetchCoordinatorPlaybook,
+} from '../../coordinators/coordinatorCache';
 import { useInventoryStore } from '../../inventory/store';
+import { machineRecordFor } from '../../screens/terminal-screen/session-lookups';
 import {
   assembleSessionMenu,
   entryDanger,
@@ -242,14 +247,50 @@ export default function TerminalMenu(props: TerminalMenuProps) {
   // The submenus opened so far (Coordinator, Copy, More…), each a page of the same card.
   const [menuPath, setMenuPath] = useState<readonly string[]>([]);
   useEffect(() => {
-    if (!visible) setMenuPath([]);
-  }, [visible]);
+    if (!visible) {
+      setMenuPath([]);
+      return;
+    }
+    if (props.session !== null && props.machineId !== null && (props.session.isCoordinator || props.session.isChief)) {
+      const target = machineRecordFor(props.machineId);
+      if (target !== null) {
+        prefetchCoordinatorDetails(target, {
+          projectId: props.session.projectId,
+          sessionId: props.session.sessionId,
+          globalRef: props.session.globalRef,
+        });
+      }
+    }
+  }, [visible, props.machineId, props.session]);
 
   const view = sidebarMenuView(
     terminalMenu(props, layout),
     menuPath,
     {
-      openPath: setMenuPath,
+      openPath: (next) => {
+        if (
+          props.session !== null &&
+          props.machineId !== null &&
+          props.session.isCoordinator &&
+          next.length > 0 &&
+          next[next.length - 1] === entryLabel(layout, 'coordinator')
+        ) {
+          const target = machineRecordFor(props.machineId);
+          if (target !== null) {
+            prefetchCoordinatorPlaybook(target, props.session.projectId);
+            prefetchCoordinatorDetails(
+              target,
+              {
+                projectId: props.session.projectId,
+                sessionId: props.session.sessionId,
+                globalRef: props.session.globalRef,
+              },
+              { includeStandingRules: true },
+            );
+          }
+        }
+        setMenuPath(next);
+      },
       run: (command) => {
         if (command.type === 'host') onSelect(command.action as TerminalMenuActionId);
         else if (props.session !== null && props.machineId !== null) {

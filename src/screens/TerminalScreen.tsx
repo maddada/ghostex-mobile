@@ -179,6 +179,7 @@ import { boxMachineRecord, useCloudBoxesStore } from '../cloudBoxes/store';
 import { boxIdOfMachine } from '../cloudBoxes/types';
 import CloudBoxPill from '../components/terminal/CloudBoxPill';
 import CoordinatorPlaybookSheet, { loadCoordinatorPlaybook } from './sessions-screen/CoordinatorPlaybookSheet';
+import { getCachedCoordinatorPlaybook } from '../coordinators/coordinatorCache';
 import type { MachineConnectionTarget } from '../machines/credentials';
 import { showAlert } from '../components/common/dialog/alert';
 import { Masked } from '../broadcast/Masked';
@@ -1990,6 +1991,8 @@ export default function TerminalScreen({ navigation, route }: Props) {
 
       {playbook !== null ? (
         <CoordinatorPlaybookSheet
+          key={`${playbook.machine.id}:${playbook.projectId}`}
+          initialGuide={getCachedCoordinatorPlaybook(playbook.machine.id, playbook.projectId)?.guide ?? null}
           load={() => loadCoordinatorPlaybook(playbook.machine, playbook.projectId)}
           computer={machineNameById(playbook.machine.id)}
           onClose={() => setPlaybook(null)}
