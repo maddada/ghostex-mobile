@@ -92,7 +92,6 @@ import {
   mainHubMachineChoice,
   NO_PROJECT_NAME,
   NO_PROJECT_REPO_KEY,
-  setCarryCoordinatorDraft,
   takeCarryCoordinatorDraft,
   type PendingDraftTarget,
 } from './draftProjectChoices';
@@ -246,7 +245,7 @@ function terminalReadinessTint(document: ChatDocument): string | null {
 
 /**
  * The mic's hold menu (Dictate): the voice agent's row where the mic carries it, the engine as the section's heading,
- * Transcribe previous (the newest recording that has no text yet) and the computer's Voice settings.
+ * Transcribe previous (the newest recording that has no text yet) and the computer's Dictation settings.
  */
 export function dictationMenuRows({
   voiceInMic,
@@ -276,7 +275,7 @@ export function dictationMenuRows({
   /*
    * CDXC:SessionChat 2026-11-28 DECISION:
    * User, of this sheet: "clean up this so the extra subtitle text is hidden under an info icon that I need to
-   * click on to read more". Where Dictate transcribes and what Voice settings holds are each an (i) at the end of
+   * click on to read more". Where Dictate transcribes and what Dictation settings holds are each an (i) at the end of
    * their row, shown on a tap (`InfoHint`); a tap on the row still runs it. An engine that is not ready keeps its
    * line in view: it says why the mic is dimmed and what to do.
    */
@@ -284,7 +283,7 @@ export function dictationMenuRows({
     rows.push({
       heading: true,
       label: 'This phone',
-      info: 'Transcribes on this phone. Turn it off in Settings › Voice.',
+      info: 'Transcribes on this phone. Turn it off in Settings › This phone › Dictation.',
     });
   } else if (engine !== null) {
     const status = engineStatusLine(engine, machineLabel);
@@ -311,7 +310,7 @@ export function dictationMenuRows({
     });
   }
   rows.push({
-    label: 'Voice settings',
+    label: 'Dictation settings',
     info: `Dictate's engine and language on ${machineLabel}.`,
     iconPath: 'titlebar/settings.svg',
     command: { type: 'composerHost', action: 'voiceSettings' },
@@ -830,7 +829,7 @@ export function NativeComposer({
           void dictation.transcribePrevious();
           return;
         case 'voiceSettings':
-          // Settings › Voice, on this chat's computer (NativeChatScreen opens it).
+          // Settings › Dictation, on this chat's computer (NativeChatScreen opens it).
           if (chat.machine !== null) host('voiceSettings', { machineId: chat.machine.id });
           return;
         case 'toggleExpanded':
@@ -1096,7 +1095,7 @@ export function NativeComposer({
   });
 
   // A long press on the microphone says what transcribes on this computer, and offers Transcribe
-  // previous (the newest recording that has no text yet) and the computer's Voice settings.
+  // previous (the newest recording that has no text yet) and the computer's Dictation settings.
   const openDictationMenu = useCallback(() => {
     void dictation.previous().then((previous) => {
       const rows = dictationMenuRows({
@@ -1580,7 +1579,7 @@ export function NativeComposer({
             onCancel={() => void dictation.cancel()}
             onRetry={() => void dictation.retry()}
             onFix={() => {
-              // Open settings: the computer's Voice settings, where the engine and the keys are.
+              // Open settings: the computer's Dictation settings, where the engine and the keys are.
               if (chat.machine !== null) host('voiceSettings', { machineId: chat.machine.id });
             }}
             onSetUpHex={setUpHex}

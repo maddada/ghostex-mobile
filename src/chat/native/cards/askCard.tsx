@@ -75,7 +75,7 @@ export function AskCard({
   lined?: boolean;
   /**
    * The footer's padding and gaps tightened (12 and 6, not 14 and 8) so a row of a few buttons fits one line on a
-   * 360dp phone (the question form's: the (i) icon, For later, Skip all, Send answers).
+   * 360dp phone (the question form's: the (i) icon, ⋯, For later, Send answers).
    */
   tightFooter?: boolean;
 }) {
@@ -341,10 +341,10 @@ export function PrimaryButton({
 }
 
 /**
- * The quiet button beside the primary one (the question form's Skip all): a faint fill of the
+ * The quiet button beside the primary one (the question form's For later): a faint fill of the
  * foreground, the normal text colour, no border, the primary button's size.
  *
- * CDXC:SessionChat 2026-10-16 DECISION: User: "skip all looks disabled cuz it's darker color"; shown a mockup of options, they picked "soft fill": the foreground at 10% on the dark theme and 7% on the light one, normal text colour, no border. Send answers keeps the solid fill. Matches the desktop `ask_soft_button` (apps/desktop/src/app/native_chat/ask_card.rs) and the page kit's `.gx-skip-all`.
+ * CDXC:SessionChat 2026-10-16 DECISION: User: "skip all looks disabled cuz it's darker color"; shown a mockup of options, they picked "soft fill": the foreground at 10% on the dark theme and 7% on the light one, normal text colour, no border. Send answers keeps the solid fill. Matches the desktop `ask_soft_button` (apps/desktop/src/app/native_chat/ask_card.rs).
  */
 export function SoftButton({ label, onPress, tight }: { label: string; onPress: () => void; tight?: boolean }) {
   const styles = useStyles();

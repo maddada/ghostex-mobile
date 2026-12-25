@@ -16,6 +16,7 @@ import { useWasmMaskedText } from '../broadcast/wasmMask';
 import { COMMAND_ICONS } from '../assets/tablerIcons.generated';
 import { UsageRow } from '../chat/native/composer/AccountsPanel';
 import { useBroadcastMode } from '../settingsSync/broadcastMode';
+import Chevron from '../components/common/Chevron';
 import ActionSheet from '../components/common/ActionSheet';
 import { NoticeCard } from '../components/common/NoticeCard';
 import { CliProxyCopy } from '../copy';
@@ -217,7 +218,7 @@ export function CliProxyStatusBody({
             </Text>
             <Text style={styles.paragraph}>{CliProxyCopy.computerDescription}</Text>
           </View>
-          {canPick ? <Text style={styles.chevron}>⌄</Text> : null}
+          {canPick ? <Chevron down /> : null}
         </Pressable>
 
         <Pressable

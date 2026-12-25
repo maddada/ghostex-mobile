@@ -1,5 +1,5 @@
 /**
- * Settings › Voice › Past recordings: the dictations kept on the computer picked in Settings › Voice, newest first and
+ * Settings › Dictation › Past recordings: the dictations kept on the computer picked at the top, newest first and
  * grouped by day. A row is quiet: a round play button, when it was and how long, the words, and Copy and Transcribe
  * again as small icons; Transcribe is spelled out only where there are no words yet. As on the computer, words
  * transcribed here are copied too.
@@ -17,6 +17,7 @@ import { useWasmMaskedText } from '../../broadcast/wasmMask';
 import { PastRecordingsCopy as Copy } from '../../copy/pastRecordings';
 import { Glyph } from '../../chat/native/cards/icons';
 import type { MachineRecord } from '../../machines/store';
+import { useSettingsComputer } from '../../settings/settingsComputer';
 import { GhostexRadii } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import type { ServerDictation } from '../../voice/dictation';
@@ -41,7 +42,7 @@ import {
   useSettingsStyles,
   type RowCardSpec,
 } from './SettingsControls';
-import { computerName, useVoiceComputer } from './voiceComputer';
+import { computerName } from './voiceComputer';
 
 /** Rows read at first; Show more adds this many again. */
 const PAGE = 40;
@@ -50,7 +51,7 @@ const COPIED_MS = 1_800;
 type Sound = { id: string; audio: { mime: string; base64: string } | null };
 
 export default function PastRecordingsPage() {
-  const { machine } = useVoiceComputer();
+  const { machine } = useSettingsComputer();
   if (machine === null) {
     return (
       <SettingsScreenLayout>

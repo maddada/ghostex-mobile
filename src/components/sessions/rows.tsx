@@ -25,7 +25,7 @@ import { computerLook, useComputerIconsStore } from '../../machines/computerIcon
 import { ComputerIconGlyph } from './ComputerIconGlyph';
 import { HOME_LABEL } from '../../contract/chief';
 import {
-  agentIconTint,
+  agentIconColor,
   resolveAgentArtId,
   type GhostexAgentLauncher,
   type GhostexProjectIcon,
@@ -609,7 +609,7 @@ export function AgentSplitButton({
         onPress={onLaunchPrimary}
       >
         {/* The agent's own colored logo, as gx-core `colored_agent_logo` gives the desktop's split. */}
-        <Icon size={ds(14)} color={agentIconTint(iconId)} />
+        <Icon size={ds(14)} color={agentIconColor(iconId, ink.light, ink.text)} />
       </HeaderButton>
       <HeaderButton accessibilityLabel="Select agent" width={ds(17)} shape="end" onAnchorPress={onOpenMenu}>
         <ChevronDownGlyph size={ds(14)} color={ink.muted} />

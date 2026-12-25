@@ -1,12 +1,12 @@
 /**
  * A computer's page (Machines > a computer, Sessions' Remote Settings): whether it is connected and how, its
- * Approvals, the devices that can reach it, then the More rows (name and Sessions tab, Ghostex updates, agents and
+ * Approvals, its power and memory switches, the devices that can reach it, then the More rows (name and Sessions tab, Ghostex updates, agents and
  * tools, Advanced, Connect to another computer) that each open a short page, and Remove at the bottom. Nothing on it is saved with a button.
  * CDXC:RemotePairing 2026-11-10 in src/copy/machines.ts (`ComputerPageCopy`) has the user's pick.
  */
 
-import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View, type ScrollViewInstance } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -76,6 +76,7 @@ import {
 import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 import { useAppearance } from '../../theme/useAppearance';
 import { machineCardStatus, machineCardTitle } from '../machines-screen/machineCardModel';
+import ComputerPowerSection from './ComputerPowerSection';
 import { joinNames } from '../settings/agentsHub/parts';
 import { EasyConnectFallbackSwitch } from './EasyConnectFallbackSwitch';
 import PairedDevicesSection from './PairedDevicesSection';
@@ -92,7 +93,16 @@ type Navigation = NativeStackNavigationProp<RootStackParamList, 'MachineForm'>;
 /** How often the page asks again whether Easy Connect is on there, while it isn't known to be. */
 const EASY_CONNECT_RECHECK_MS = 15_000;
 
-export default function ComputerPage({ navigation, machineId }: { navigation: Navigation; machineId: string }) {
+export default function ComputerPage({
+  navigation,
+  machineId,
+  at,
+}: {
+  navigation: Navigation;
+  machineId: string;
+  /** Opened from a Settings search result: the part it scrolls to. */
+  at?: 'power';
+}) {
   const machine = useMachinesStore((state) => state.machines.find((entry) => entry.id === machineId) ?? null);
   /**
    * Set once the computer is gone. Navigation waits for the next commit because App.tsx swaps the navigator's
@@ -112,16 +122,18 @@ export default function ComputerPage({ navigation, machineId }: { navigation: Na
 
   if (removed !== 'no' || machine === null) return <SafeAreaView style={{ flex: 1 }} edges={['bottom']} />;
   if (isDemoMachine(machine)) return <DemoMachineForm onRemoved={noteRemoved} />;
-  return <ComputerPageBody navigation={navigation} machine={machine} onRemoved={noteRemoved} />;
+  return <ComputerPageBody navigation={navigation} machine={machine} at={at} onRemoved={noteRemoved} />;
 }
 
 function ComputerPageBody({
   navigation,
   machine,
+  at,
   onRemoved,
 }: {
   navigation: Navigation;
   machine: MachineRecord;
+  at: 'power' | undefined;
   onRemoved: () => void;
 }) {
   const appearance = useAppearance();
@@ -129,6 +141,14 @@ function ComputerPageBody({
   const formStyles = useFormStyles();
   const edges = useScrollToBarEdges(formStyles.scroll);
   const copy = ComputerPageCopy;
+  const scroll = useRef<ScrollViewInstance>(null);
+  // The switches are read from the computer after the page opens: it scrolls once they are drawn, and only once.
+  const landed = useRef(at === undefined);
+  const showPower = (layout: { y: number; height: number }) => {
+    if (landed.current || layout.height < 1) return;
+    landed.current = true;
+    scroll.current?.scrollTo({ y: Math.max(0, layout.y - 12), animated: false });
+  };
   const isFocused = useIsFocused();
   const inventory = useInventoryStore((state) => state.inventoriesByMachineId[machine.id]);
   const status = machineCardStatus(machine, inventory);
@@ -392,7 +412,7 @@ function ComputerPageBody({
 
   return (
     <SafeAreaView style={formStyles.page} edges={['bottom']}>
-      <ScrollView style={edges.scroll} contentContainerStyle={[formStyles.scroll, edges.content]}>
+      <ScrollView ref={scroll} style={edges.scroll} contentContainerStyle={[formStyles.scroll, edges.content]}>
         {inventory?.lastError !== undefined && inventory.lastError !== null ? (
           <View style={formStyles.errorCallout}>
             <Text style={formStyles.errorCalloutText}>
@@ -582,6 +602,12 @@ function ComputerPageBody({
             </View>
           </>
         ) : null}
+
+        <View style={{ gap: formStyles.scroll.gap }} onLayout={(event) => showPower(event.nativeEvent.layout)}>
+          <FormSection name="machine-form:power">
+            <ComputerPowerSection machine={machine} reachable={reachable} />
+          </FormSection>
+        </View>
 
         {easyConnect ? (
           <FormSection name="machine-form:paired-devices">

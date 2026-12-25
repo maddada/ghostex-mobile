@@ -540,7 +540,7 @@ function displayProjectName(session: GhostexSession): string {
   return 'Ungrouped';
 }
 
-function projectDisplayName(project: GhostexProject): string {
+export function projectDisplayName(project: GhostexProject): string {
   if (project.name !== undefined && project.name.length > 0) return project.name;
   if (project.path !== undefined && project.path.length > 0) return project.path;
   return 'Project';

@@ -35,7 +35,7 @@ import { ChevronRightGlyph } from '../../components/sessions/icons';
 import { STATUS_DOT_SIZE, useSidebarInk } from '../../components/sessions/rows';
 import { OverlappedDots } from '../../components/sessions/StatusDotStack';
 import {
-  agentIconTint,
+  agentIconColor,
   resolveAgentIconId,
   type GhostexSession,
   type GhostexSummaryCapabilities,
@@ -233,7 +233,7 @@ export default function TriageCard({
             onPress={onOpen}
             style={({ pressed }) => [styles.head, pressed ? { backgroundColor: appearance.cardActive } : null]}
           >
-            <Icon size={18} color={agentIconTint(iconId)} />
+            <Icon size={18} color={agentIconColor(iconId, ink.light, ink.text)} />
             <View style={styles.name}>
               <Text style={[styles.title, { color: appearance.foreground }]} numberOfLines={1}>
                 {shownTitle}

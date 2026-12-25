@@ -285,6 +285,19 @@ export const ComputerPageCopy = localized({
     reason: 'Turn on Never stop for approvals',
     failed: 'Not turned on',
   },
+  power: {
+    label: 'Power and memory',
+    keepAwakeAlways: {
+      label: 'Always keep this computer awake',
+      detail: 'Your phone can always reach it. The screen still turns off.',
+    },
+    memoryGuardEnabled: {
+      label: 'Stop sessions that run it out of memory',
+      detail: 'Before memory runs out, Ghostex stops what an agent started that uses the most.',
+    },
+    memoryGuardNotify: { label: 'Notify me when it steps in', detail: null },
+    failed: "Couldn't save it",
+  },
   moreLabel: 'More',
   rows: {
     name: { easyConnect: 'Name and Sessions tab', tailscale: 'Name, address and password' },

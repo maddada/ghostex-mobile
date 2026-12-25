@@ -249,8 +249,7 @@ function PageCardBody({
   const starred = pageId.length > 0 && flags.starredPages.has(pageId);
   const menu =
     pageId.length > 0 ? (
-      // This page: Snooze while it waits, Star, Copy reference and Reference in chat; Share:
-      // optional Share link, Export page and Import answers (`cards/CardMoreMenu.tsx` `pageMenuRows`).
+      // The rows are `cards/CardMoreMenu.tsx` `pageMenuRows`, with Reference in chat as on the desktop's card.
       <CardMoreMenu
         rows={pageMenuRows(pageId, {
           snooze: waiting,
@@ -258,6 +257,7 @@ function PageCardBody({
           shared: canShare ? sharedPages.has(pageId) : null,
           title: realTitle || title,
           url,
+          referenceInChat: true,
         })}
         dispatch={dispatch}
         color={theme.muted}

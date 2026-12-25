@@ -11,7 +11,6 @@ export const ConnectorsCopy = localized({
   workspaceLabel: 'Workspace',
   back: 'Connectors',
   connectApp: 'Connect app',
-  connectAppDetail: 'Pick an app to share with every agent.',
   needsAttention: 'Needs attention',
   codexFailed: (server: string) => `${server} didn't start in Codex`,
   codexFailedDetail: (reason: string) => `${reason}. It's in Codex's own settings, so fix it there.`,

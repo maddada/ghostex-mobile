@@ -1,3 +1,4 @@
+import type { AutomationAgentOption, AutomationDefinition, AutomationTargetProject } from '../automations/model';
 import type { AddProjectSourceId } from '../addProject/client';
 import type { ContextSession } from '../files/sessionContext';
 import type { RemoteScreenLink } from '../notifications/screenTarget';
@@ -8,13 +9,14 @@ import type { SettingsSearchFocus } from '../screens/settings/search/settingsSea
  * Add/edit machine form params. `tailcatToken` prefills the Easy Connect
  * address when the scanner read a bare legacy address. `focus` opens the
  * editor with that field focused (Can't reach → Wrong password → Edit machine).
- * `machineId` alone opens that computer's page; one part of its settings is `MachineSection`.
+ * `machineId` alone opens that computer's page, with `at: 'power'` scrolled to its Power and memory; one part of its settings is `MachineSection`.
  */
 export type MachineFormParams =
   | {
       machineId?: string;
       tailcatToken?: string;
       focus?: 'password';
+      at?: 'power';
       section?: never;
     }
   | undefined;
@@ -27,6 +29,7 @@ export type MachineSectionParams = {
   section: MachineFormSection;
   tailcatToken?: never;
   focus?: never;
+  at?: never;
 };
 
 /** Root native-stack route map. */
@@ -124,6 +127,16 @@ export type RootStackParamList = {
   Beads: { machineId: string; projectId: string; projectName: string; projectPath: string };
   /** One bead of that project, full screen; back returns to the list where it was. */
   Bead: { machineId: string; projectId: string; projectPath: string; beadId: string };
+  /** Makes a Space (`spaceId` null) or changes one, on the computer that has it. */
+  SpaceEditor: {
+    /** The computer whose Spaces and projects the form shows and saves. */
+    machineId: string;
+    /** The computer the list stands on, whose shown Space a new one becomes. */
+    listMachineId: string;
+    spaceId: string | null;
+    /** The workspace of the Space; null on a computer without workspaces. */
+    workspaceId: string | null;
+  };
   /**
    * Automations (GitHub #708): scheduled automations, Runs and Triage on a connected computer,
    * optionally scoped to one project (opened from a project menu) or all projects (main menu / Settings search).
@@ -136,6 +149,18 @@ export type RootStackParamList = {
         projectPath?: string;
       }
     | undefined;
+  /**
+   * Creates an automation (`automation` null) or edits one. The Automations list hands over what it already read from
+   * the computer: its agents, the projects to pick from, and the project its own list is narrowed to.
+   */
+  AutomationEditor: {
+    machineId: string;
+    automation: AutomationDefinition | null;
+    agents: readonly AutomationAgentOption[];
+    projects: readonly AutomationTargetProject[];
+    projectId: string | null;
+    defaultAgentId: string | null;
+  };
   /** Media Gen gallery & quick generator backed by the main computer. */
   MediaGen:
     | {
@@ -212,7 +237,7 @@ export type RootStackParamList = {
   CommandPadKeysEditor: undefined;
   /** Settings › Licences: one component's licence texts, by the `name` and `version` of its notices entry. */
   LicenceNotice: { name: string; version: string };
-  /** Settings › Connection › Crash reports: one kept crash report, by its id (iOS). */
+  /** Settings › Devices › Crash reports: one kept crash report, by its id (iOS). */
   CrashReport: { id: string };
   /** Add Project step 1: pick a source on an already-chosen machine. */
   AddProjectSource: { machineId: string };

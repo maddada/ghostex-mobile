@@ -1182,6 +1182,16 @@ export function updateProjectCollectionsCommand(state: unknown): string {
   return 'ghostex update-sidebar-project-collections --state-json ' + `${shellQuote(JSON.stringify(state))} --json`;
 }
 
+/** `ghostex read-sidebar-spaces --json`: the computer's own Spaces document. */
+export function readSidebarSpacesCommand(): string {
+  return 'ghostex read-sidebar-spaces --json';
+}
+
+/** `ghostex update-sidebar-spaces --state-json <json> --json`: saves the whole Spaces document. */
+export function updateSidebarSpacesCommand(state: unknown): string {
+  return `ghostex update-sidebar-spaces --state-json ${shellQuote(JSON.stringify(state))} --json`;
+}
+
 /** Reorder: `ghostex move-project --json --project-id <id> --direction <up|down>`. */
 export function moveProjectCommand(projectId: string, direction: 'up' | 'down'): string {
   if (direction !== 'up' && direction !== 'down') {
@@ -1444,6 +1454,22 @@ export function automationSetEnabledCommand(
   );
 }
 
+/** `ghostex automation-save --definition-json <json> [--project-id <id>] [--project-path <path>]` */
+export function automationSaveCommand(
+  definition: Record<string, unknown>,
+  project?: { projectId?: string; projectPath?: string },
+): string {
+  return `ghostex automation-save --definition-json ${shellQuote(JSON.stringify(definition))}${automationProjectFlags(project)}`;
+}
+
+/** `ghostex automation-delete --automation-id <id> [--project-id <id>] [--project-path <path>]` */
+export function automationDeleteCommand(
+  automationId: string,
+  project?: { projectId?: string; projectPath?: string },
+): string {
+  return `ghostex automation-delete --automation-id ${shellQuote(requireId(automationId, 'automation id'))}${automationProjectFlags(project)}`;
+}
+
 /** `ghostex automation-run-now --automation-id <id> [--project-id <id>] [--project-path <path>]` */
 export function automationRunNowCommand(
   automationId: string,
@@ -1458,6 +1484,14 @@ export function automationMarkRunReadCommand(
   project?: { projectId?: string; projectPath?: string },
 ): string {
   return `ghostex automation-mark-run-read --run-id ${shellQuote(requireId(runId, 'run id'))}${automationProjectFlags(project)}`;
+}
+
+/** `ghostex automation-cancel-reminder <id> [--project-id <id>] [--project-path <path>]` (gxserver 12.16+). */
+export function automationCancelReminderCommand(
+  reminderId: string,
+  project?: { projectId?: string; projectPath?: string },
+): string {
+  return `ghostex automation-cancel-reminder ${shellQuote(requireId(reminderId, 'reminder id'))}${automationProjectFlags(project)}`;
 }
 
 /** `ghostex automation-archive-run --run-id <id> --remove-worktree false [--project-id <id>] [--project-path <path>]` */

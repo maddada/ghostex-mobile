@@ -123,7 +123,7 @@ function parsePort(value: string): number | null {
 export default function MachineFormScreen(props: Props) {
   const params = props.route.params;
   if (props.route.name === 'MachineForm' && params?.machineId !== undefined && params.focus === undefined) {
-    return <ComputerPage navigation={props.navigation as never} machineId={params.machineId} />;
+    return <ComputerPage navigation={props.navigation as never} machineId={params.machineId} at={params.at} />;
   }
   /*
    * CDXC:MachineCredentials 2026-11-27 WHY:

@@ -38,7 +38,7 @@ import { useModalSafeArea } from '../common/modalSafeArea';
 import { AGENT_ICONS } from '../../assets/agentIcons.generated';
 import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import { useBroadcastMode } from '../../settingsSync/broadcastMode';
-import { agentIconTint, isCoordinatorWorker, resolveAgentArtId, visibleSessions, type GhostexSession } from '../../contract/mobileSummary';
+import { agentIconColor, isCoordinatorWorker, resolveAgentArtId, visibleSessions, type GhostexSession } from '../../contract/mobileSummary';
 import { resolveSessionTag } from '../../contract/sessionTags';
 import { SessionSearchCopy } from '../../copy';
 import { NoticeCard } from '../common/NoticeCard';
@@ -424,7 +424,7 @@ export default function SessionSearchSheet({
         </View>
       ) : (
         <View style={styles.glyphImage}>
-          <AgentIcon size={18} color={agentIconTint(iconId)} />
+          <AgentIcon size={18} color={agentIconColor(iconId, appearance.light, appearance.foreground)} />
         </View>
       );
     const time = sessionSearchRelativeTime(item.timestamp, nowMs);

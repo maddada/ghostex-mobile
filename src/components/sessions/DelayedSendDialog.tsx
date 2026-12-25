@@ -13,7 +13,7 @@ import { Modal, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'rea
 import { Masked } from '../../broadcast/Masked';
 import { AGENT_ICONS } from '../../assets/agentIcons.generated';
 import type { DelayedSendTrigger } from '../../commands/ghostexCli';
-import { agentIconTint, resolveAgentArtId } from '../../contract/mobileSummary';
+import { agentIconColor, resolveAgentArtId } from '../../contract/mobileSummary';
 import { GhostexStrokeWidth } from '../../theme/palette';
 import DateTimeWheelSheet from '../common/dialog/DateTimeWheelSheet';
 import { useFoldCardPlacement } from '../common/foldAvoidance';
@@ -210,7 +210,7 @@ export default function DelayedSendDialog({
               <Text style={styles.title}>Session Automations</Text>
               <Text style={styles.body}>Configure automations for this agent session.</Text>
               <View style={styles.sessionTarget}>
-                <TargetIcon size={14} color={agentIconTint(targetIconId)} />
+                <TargetIcon size={14} color={agentIconColor(targetIconId, appearance.light, appearance.foreground)} />
                 <Text numberOfLines={1} style={styles.sessionTargetTitle}>
                   <Masked text={sessionTargetLabel} />
                 </Text>

@@ -869,6 +869,8 @@ export type ChatDocument = {
 
   /** The blocking question card. Desktop: `question.rs`, `approval.rs`. */
   questionCard: QuestionCard;
+  /** The card a safety check stop leaves above the chat box, or null. Desktop: `safety_stop.rs`. */
+  safetyStop?: SafetyStop | null;
   /** The async question strip a working agent shows. Desktop: `async_questions.rs`. */
   asyncQuestions: AsyncQuestions;
   /** Whether the terminal notice card shows. Desktop: `notice.rs`. */
@@ -1626,6 +1628,15 @@ export type ApprovalCardDisplay = {
   reason?: ApprovalDisplay;
   /** What the computer left out of the command before it reached the card, said under it. */
   commandCut?: string;
+};
+
+export type SafetyStop = {
+  title: string;
+  text: string;
+  /** Empty while the summary for a new chat is being written. A press sends `questionOption` with its index. */
+  options: { label: string; primary: boolean }[];
+  busy: boolean;
+  reconnecting: boolean;
 };
 
 export type QuestionCard = {

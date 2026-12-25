@@ -20,7 +20,6 @@
 
 import { useNavigation } from '@react-navigation/native';
 import { useMachinesStore } from '../../machines/store';
-import { chooseVoiceComputer } from '../../voice/dictateSettings';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Clipboard from 'expo-clipboard';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -61,10 +60,11 @@ import { useGbotOfChat } from '../../voice/gbotCall';
 import { useVoiceCapability } from '../../voice/VoiceButton';
 import { startVoice, useVoiceStore, voiceActive } from '../../voice/conversation';
 import { sessionNotesOnIn } from '../../sessions/sessionNotesSwitch';
+import { compactionPlace } from '../../screens/settings/compactionPlace';
 import { offersSwitchToTerminalBased } from '../../settings/experience';
 import { useSettingsStore } from '../../settings/store';
 import { agentsHubProjectPath, openAgentsHubAt } from '../../settings/agentsHub';
-import { pickCompactionComputer } from '../../settings/compactionComputer';
+import { pickSettingsComputer } from '../../settings/settingsComputer';
 import { pickConnectorsComputer } from '../../settings/connectors';
 import GbotSettingsHost from '../../screens/sessions-screen/GbotSettingsHost';
 import type { GbotSettingsTab } from '../../screens/sessions-screen/GbotSettingsSheet';
@@ -627,15 +627,16 @@ export default function NativeChatScreen({
       else if (action === 'autopilotSettings') {
         // The Autopilot pill's "Autopilot settings…": Settings › Autopilot, on this chat's computer.
         useMachinesStore.getState().selectMachine(machine.id);
+        pickSettingsComputer(machine.id);
         voiceNavigation.navigate('SettingsPage', { page: 'autopilot' });
       } else if (action === 'openAgentsHub') {
         // The Skills menu's Manage skills: Settings › Agents Hub on this chat's computer and project.
         openAgentsHubAt(machine.id, agentsHubProjectPath(machine.id, projectId));
         voiceNavigation.navigate('SettingsPage', { page: 'agentsHub' });
       } else if (action === 'voiceSettings') {
-        // The Dictate menu's Voice settings: Settings › Voice, already on this chat's computer.
-        chooseVoiceComputer(machine.id);
-        voiceNavigation.navigate('SettingsPage', { page: 'voice' });
+        // The Dictate menu's Voice settings: Settings › Dictation, already on this chat's computer.
+        pickSettingsComputer(machine.id);
+        voiceNavigation.navigate('SettingsPage', { page: 'dictation' });
       } else if (action === 'voiceCall') {
         callVoiceAbout(
           machine,
@@ -1476,15 +1477,8 @@ function useChatViewRequests(
             ) {
               // The compact card's Settings (the row that says when it asks) and an automatic compaction's
               // Open this setting: the row the core names, on this chat's computer.
-              pickCompactionComputer(machineId);
-              navigation.navigate('SettingsPage', {
-                page: 'chat',
-                focus: {
-                  section: 'settings:chat:claude-code',
-                  target: { kind: 'row', label: searchOf(request.params) },
-                  at: Date.now(),
-                },
-              });
+              pickSettingsComputer(machineId);
+              navigation.navigate('SettingsPage', compactionPlace(searchOf(request.params)));
             } else if (request.action === 'openSettingsPage' && pageOf(request.params) === 'agents') {
               // The model picker's "+": this computer's Agent CLIs, where agents are installed.
               navigation.navigate('MachineSection', { machineId, section: 'tools' });

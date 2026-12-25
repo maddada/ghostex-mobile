@@ -19,6 +19,7 @@ import { GhostexNative } from '../../../modules/ghostex-native/src';
 
 import { openTailscaleOrDownload } from '../../app/tailscale';
 import type { ActionSheetItem } from '../../components/common/ActionSheet';
+import { firstSpaceTarget } from '../../spaces/spaceEditorTarget';
 import { showToast } from '../../components/common/appToast';
 import { AGENT_ICONS } from '../../assets/agentIcons.generated';
 import { isSessionChatSupportedAgent } from '../../chat/session-chat-helpers';
@@ -50,7 +51,6 @@ import {
   MessageCircleGlyph,
   MoreGlyph,
   MessagePlusGlyph,
-  NoteGlyph,
   PaletteGlyph,
   PencilGlyph,
   PinGlyph,
@@ -107,6 +107,7 @@ import { GbotGhost } from '../../components/sessions/GbotFace';
 import { noProjectIdIn } from '../../contract/chief';
 import { projectHeaderOf, type ProjectHeaderItem } from '../../contract/grouping';
 import {
+  agentIconColor,
   agentIconTint,
   displayStatus,
   EMPTY_CUSTOM_SESSION_TAGS,
@@ -118,7 +119,6 @@ import {
 import {
   AutomationsCopy,
   ConnectionsCopy,
-  DocsCopy,
   FeedbackCopy,
   GhostexDocsCopy,
   ImportChatsCopy,
@@ -145,6 +145,7 @@ import {
   type MachineRecord,
 } from '../../machines/store';
 import { useSettingsStore } from '../../settings/store';
+import { openNoProjectFolder } from '../../settings/openOnComputer';
 import { setSidebarSetting } from '../../settingsSync/settingsSync';
 import type { RootStackParamList } from '../../navigation/types';
 import { OpenScreenMenuRow } from '../../remoteScreen/OpenScreenMenuRow';
@@ -1222,7 +1223,7 @@ export function useSessionsScreenMenus({
      * User (Q5282 A): No project's menu is New Chat and Hide only (gx-core sidebar_menu/project.rs). The phone hides
      * no project, so it keeps New Chat alone.
      * CDXC:Projects 2026-12-15 DECISION: User (Q1605 notes): No project's menu also has Configure, which opens the
-     * folder its chats start in; on the phone that field is on Settings › Chat (screens/settings/NoProjectFolderRows.tsx).
+     * folder its chats start in. That field is on the computer only, so Configure opens it there (screens/settings/search/computerOnlySettings.ts).
      */
     if (header.isNoProject === true) {
       return {
@@ -1246,7 +1247,7 @@ export function useSessionsScreenMenus({
             icon: <SettingsGlyph size={14} color={menuIconColor} />,
             onPress: () => {
               setOverlay(NONE);
-              navigation.navigate('SettingsPage', { page: 'chat' });
+              void openNoProjectFolder(ctx.machine);
             },
           },
         ],
@@ -1883,6 +1884,7 @@ export function useSessionsScreenMenus({
   /** The ☰ menu's More (Q669 B, see `appMenuItems`): the rows used less often. */
   const appMenuMoreItems = (target: MachineRecord | null): ContextMenuItem[] => {
     const automationsTarget = target ?? enabledMachines(useMachinesStore.getState())[0] ?? null;
+    const firstSpace = target === null ? null : firstSpaceTarget(target.id, summaryFor(target.id));
     const items: ContextMenuItem[] = [
       {
         kind: 'item',
@@ -1896,6 +1898,20 @@ export function useSessionsScreenMenus({
           navigation.navigate('Automations', { machineId: automationsTarget.id });
         },
       },
+      ...(firstSpace === null
+        ? []
+        : [
+            {
+              kind: 'item' as const,
+              key: 'new-space',
+              label: 'New Space',
+              icon: <PlusGlyph size={14} color={menuIconColor} />,
+              onPress: () => {
+                setOverlay(NONE);
+                navigation.navigate('SpaceEditor', firstSpace);
+              },
+            },
+          ]),
       {
         kind: 'item',
         key: 'media-gen',
@@ -2315,7 +2331,7 @@ export function useSessionsScreenMenus({
       kind: 'item' as const,
       key: agent.agentId,
       label: name,
-      icon: <Icon size={14} color={agentIconTint(artId)} />,
+      icon: <Icon size={14} color={agentIconColor(artId, appearance.light, appearance.foreground)} />,
       selected,
       selectedPresentation: 'emphasis' as const,
       trailingIcon: supportsChat ? <MessageCircleGlyph size={14} color={appearance.mutedGlyph} /> : undefined,
@@ -2495,7 +2511,7 @@ export function useSessionsScreenMenus({
         label: name,
         icon:
           Icon !== undefined ? (
-            <Icon size={14} color={agentIconTint(iconId)} />
+            <Icon size={14} color={agentIconColor(iconId, appearance.light, appearance.foreground)} />
           ) : (
             <WorldGlyph size={14} color={agentIconTint('browser')} />
           ),

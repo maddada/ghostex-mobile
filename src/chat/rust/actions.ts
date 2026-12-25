@@ -312,7 +312,6 @@ export type ActionFields = {
   formText: { form: string; question: number; text: string; core?: string; rev?: number; caret?: number };
   formNotes: { form: string; text: string; core?: string; rev?: number; caret?: number };
   formSend: { form: string };
-  formSkipAll: { form: string };
   formToggle: { form: string };
   /**
    * Dictate's words, for the core to type into a draft (`questions/dictation.rs`): the question

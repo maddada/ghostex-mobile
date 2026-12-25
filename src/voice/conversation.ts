@@ -1256,7 +1256,7 @@ export async function saveComputerCallMode(
 }
 
 /**
- * One change Settings › Voice saves in the computer's voice agent settings: "Answer when I say …"
+ * One change Settings › Voice Agent saves in the computer's voice agent settings: "Answer when I say …"
  * (`voiceAgentWaitForReply`), the language (`voiceAgentLanguage`), one language's turn words
  * (`voiceAgentTurnWords`; an empty list brings back that language's defaults), or read-out settings
  * (`readOut`, only the kinds sent are changed).
@@ -1324,7 +1324,7 @@ function isLanguageList(value: unknown): value is { code: string; label: string 
 
 /**
  * The language fields of a `readVoiceAgent` answer, or null from a gxserver without them (it then
- * keeps English and "reply", and Settings › Voice shows what it showed before).
+ * keeps English and "reply", and Settings › Voice Agent shows what it showed before).
  */
 function voiceAgentLanguageFrom(machine: MachineConnectionTarget, result: Record<string, unknown>): VoiceAgentLanguage | null {
   const { language, languages, turnWords, turnWordDefaults } = result;
@@ -1354,7 +1354,7 @@ function voiceAgentLanguageFrom(machine: MachineConnectionTarget, result: Record
  * levels the computer offers for it, in its order. The levels are the computer's words ("whole", "summarize", "omit",
  * or one a later computer adds), so a level a newer computer offers shows without a phone update.
  *
- * CDXC:VoiceMode 2026-11-28 SEE-ALSO: the six read-out settings, their defaults (today's read-out) and what each level does are explained in server/src/voice_agent/read_out.rs (CDXC:VoiceMode 2026-11-28 WHY), which holds them per computer; Settings › Voice shows them in a Read-out section and saves one kind at a time.
+ * CDXC:VoiceMode 2026-11-28 SEE-ALSO: the six read-out settings, their defaults (today's read-out) and what each level does are explained in server/src/voice_agent/read_out.rs (CDXC:VoiceMode 2026-11-28 WHY), which holds them per computer; Settings › Voice Agent shows them in a Read-out section and saves one kind at a time.
  */
 export type VoiceReadOutKind = 'questions' | 'diffs' | 'commands' | 'code' | 'paths' | 'longAnswers';
 
@@ -1446,9 +1446,11 @@ export function voiceReadOutLevelDetail(kind: VoiceReadOutKind, level: string): 
   }
 }
 
-/** Settings › Voice's note under the Read-out rows. */
-export const VOICE_READ_OUT_NOTE =
-  "Omit for Diffs or Commands: Ghostex doesn't send an approval's change or command to OpenAI or xAI. Where the approval can be answered by voice, you can do it without hearing it; some approvals can only be answered in the terminal. A session's own chat messages can still contain them and still reach the provider: when you have them read, and when a call about that session starts with its latest messages. The other Omit settings only change what the agent says aloud.";
+/** Settings › Voice Agent's note under the Read-out rows. */
+export const VOICE_READ_OUT_NOTE = [
+  "Omit for Diffs or Commands keeps an approval's change or command from OpenAI and xAI. You can still answer the approval by voice where that is possible, without hearing it.",
+  "A session's own chat messages can still contain them and still reach the provider. The other Omit settings only change what the agent says aloud.",
+];
 
 /** A locale's primary language subtag, lowercase: "de" from "de-DE"; undefined when it has none. */
 export function primaryLanguage(locale: string): string | undefined {
@@ -1458,7 +1460,7 @@ export function primaryLanguage(locale: string): string | undefined {
 
 /**
  * The phone's language as a lowercase primary subtag ("de"): the `language` a call sends, which the
- * computer speaks while its setting is "device", and the language Settings › Voice shows for "Same
+ * computer speaks while its setting is "device", and the language Settings › Voice Agent shows for "Same
  * as this phone".
  *
  * CDXC:VoiceMode 2026-11-25 WHY: the phone's first preferred language in its system settings, read natively. The app is localized in English only, so iOS reports English as the app's locale (what `Intl` says) even on a German iPhone, and the agent would speak English there. A native build from before `preferredLanguage` has no such function: the app's locale, as before, so a newer update on an older app still starts calls. Dictate keeps its own hint (`dictation.ts`).
@@ -1526,7 +1528,7 @@ export function sameTurnWord(a: string, b: string, language: string): boolean {
 }
 
 /**
- * The label and second line of Settings › Voice's "Answer when I say …" switch. Without `words` (a
+ * The label and second line of Settings › Voice Agent's "Answer when I say …" switch. Without `words` (a
  * computer too old to have turn words per language) it is today's text, word for word.
  */
 export function waitForReplyText(words: string[] | null): { label: string; detail: string } {

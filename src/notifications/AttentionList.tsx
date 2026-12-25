@@ -64,7 +64,7 @@ import { MoreGlyph } from '../components/sessions/icons';
 import { useLaptopFold } from '../components/common/verticalBar/laptopFold';
 import { NO_BAR_INSETS } from '../components/common/verticalBar/layout';
 import { useScrollToBarEdges } from '../components/common/verticalBar/VerticalBarArea';
-import { agentIconTint, resolveAgentIconId } from '../contract/mobileSummary';
+import { agentIconColor, resolveAgentIconId } from '../contract/mobileSummary';
 import { NotificationsCopy } from '../copy';
 import { ActivityLogCopy } from '../copy/activityLog';
 import { useInventoryStore } from '../inventory/store';
@@ -209,7 +209,7 @@ function TileIcon({ row, appearance }: { row: PanelRow; appearance: Appearance }
   const iconId = row.agentName.length > 0 ? resolveAgentIconId(undefined, row.agentName) : null;
   const Icon = iconId !== null && (iconId !== 'terminal' || row.agentName === 'terminal') ? AGENT_ICONS[iconId] : null;
   if (Icon !== undefined && Icon !== null && iconId !== null) {
-    return <Icon size={18} color={agentIconTint(iconId)} />;
+    return <Icon size={18} color={agentIconColor(iconId, appearance.light, appearance.foreground)} />;
   }
   return <PanelGlyph name={feedKindGlyph(row.kind)} size={18} color={colorWithOpacity(appearance.foreground, 84)} />;
 }

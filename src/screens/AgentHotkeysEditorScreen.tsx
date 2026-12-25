@@ -13,15 +13,10 @@ import {
   type AgentHotkey,
   type ConfigurableAgentId,
 } from '../settings/agentHotkeys';
-import {
-  destructiveButtonFills,
-  GhostexPalette,
-  GhostexRadii,
-  GhostexStrokeWidth,
-  mixHexColors,
-} from '../theme/palette';
+import { destructiveButtonFills, GhostexRadii, GhostexStrokeWidth, mixHexColors } from '../theme/palette';
 import { readableSecondaryText } from '../theme/sidebarAppearance';
 import type { Appearance } from '../theme/useAppearance';
+import Chevron from '../components/common/Chevron';
 import { useFoldCardPlacement } from '../components/common/foldAvoidance';
 import { useModalSafeArea } from '../components/common/modalSafeArea';
 import { SettingsCopy } from '../copy';
@@ -156,7 +151,7 @@ export default function AgentHotkeysEditorScreen() {
             onPress={() => setAgentPickerVisible(true)}
           >
             <Text style={styles.dropdownLabel}>{AGENT_NAMES[agentId]}</Text>
-            <Text style={styles.dropdownChevron}>⌄</Text>
+            <Chevron down />
           </Pressable>
 
           <Text style={styles.sectionHeader}>Current hotkeys</Text>

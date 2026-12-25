@@ -27,6 +27,7 @@ import { chatMachineLink } from '../chat/rust/machine-link';
 import { isDemoMachine } from '../demo/identity';
 import type { MachineConnectionTarget } from '../machines/credentials';
 import { isMachineEnabled, machineNameById, useMachinesStore, type MachineRecord } from '../machines/store';
+import { pickSettingsComputer, settingsComputerAmong, useSettingsComputerPick } from './settingsComputer';
 
 const READ_TIMEOUT_MS = 15_000;
 const CONNECT_TIMEOUT_MS = 30_000;
@@ -355,16 +356,11 @@ export async function startConnect(
 type ProbeState = {
   /** Per computer: whether its map answered, and when it was asked. */
   probes: Record<string, { on: boolean; at: number }>;
-  /** The computer picked at the top of Settings › Connectors. */
-  pickedId: string | null;
-  pick: (machineId: string) => void;
+  /** The computer a chat opened the page for, listed even before its map answered. */
+  askedId: string | null;
 };
 
-const useConnectorsProbe = create<ProbeState>((set) => ({
-  probes: {},
-  pickedId: null,
-  pick: (machineId) => set({ pickedId: machineId }),
-}));
+const useConnectorsProbe = create<ProbeState>(() => ({ probes: {}, askedId: null }));
 
 const probing = new Set<string>();
 
@@ -395,7 +391,8 @@ export function probeConnectorsComputers(machines: MachineRecord[]): void {
 
 /** Opens Settings › Connectors at `machineId` (the chat's Session details › Connectors › Manage). */
 export function pickConnectorsComputer(machineId: string): void {
-  useConnectorsProbe.getState().pick(machineId);
+  useConnectorsProbe.setState({ askedId: machineId });
+  pickSettingsComputer(machineId);
 }
 
 /** Whether Settings lists Connectors: some computer answered its map. Asks the computers as Settings shows. */
@@ -409,30 +406,25 @@ export function useConnectorsListed(): boolean {
 }
 
 /**
- * The computers Settings › Connectors offers (the ones whose map answered, plus the one picked even before its
- * answer), and the one it shows: the picked one, else the selected computer, else the first.
+ * The computers Settings › Connectors offers (the ones whose map answered, plus the one a chat opened it for even
+ * before its answer), and the one it shows: the computer Settings changes, while it is one of them. `probe` off reads
+ * what is already known, without asking the computers.
  */
-export function useConnectorsComputer(): {
+export function useConnectorsComputer(probe = true): {
   machine: MachineRecord | null;
   machines: MachineRecord[];
-  pick: (machineId: string) => void;
 } {
   const all = useMachinesStore((state) => state.machines);
   const selectedId = useMachinesStore((state) => state.selectedMachineId);
   const probes = useConnectorsProbe((state) => state.probes);
-  const pickedId = useConnectorsProbe((state) => state.pickedId);
-  const pick = useConnectorsProbe((state) => state.pick);
+  const askedId = useConnectorsProbe((state) => state.askedId);
+  const pickedId = useSettingsComputerPick();
   useEffect(() => {
-    probeConnectorsComputers(all);
-  }, [all]);
+    if (probe) probeConnectorsComputers(all);
+  }, [all, probe]);
   return useMemo(() => {
     const usable = usableMachines(all);
-    const machines = usable.filter((entry) => probes[entry.id]?.on === true || entry.id === pickedId);
-    const machine =
-      machines.find((entry) => entry.id === pickedId) ??
-      machines.find((entry) => entry.id === selectedId) ??
-      machines[0] ??
-      null;
-    return { machine, machines, pick };
-  }, [all, probes, pickedId, selectedId, pick]);
+    const machines = usable.filter((entry) => probes[entry.id]?.on === true || entry.id === askedId);
+    return { machine: settingsComputerAmong(machines, pickedId, selectedId), machines };
+  }, [all, probes, askedId, pickedId, selectedId]);
 }

@@ -8,6 +8,7 @@
  * desktop's row, whose sizes sit in a pill: here the title needs that room).
  */
 
+import { chatNoteWords } from '../../../copy/chatNotes';
 import { Pressable, Text, View } from 'react-native';
 
 import type { UserAction } from '../../rust/actions';
@@ -37,9 +38,9 @@ export function CompactionRow({
 }) {
   const { theme, dispatch } = useTranscriptEnv();
   const find = useRowFind();
-  const label = str(suppressed, 'label');
+  const label = chatNoteWords(str(suppressed, 'label'));
   const sizes = str(obj(arr(suppressed.statuses)[0]) ?? {}, 'detail');
-  const note = str(compaction, 'note');
+  const note = chatNoteWords(str(compaction, 'note'));
   const undo = obj(compaction.undo);
   const menu = arr(compaction.menu)
     .map((row) => obj(row))

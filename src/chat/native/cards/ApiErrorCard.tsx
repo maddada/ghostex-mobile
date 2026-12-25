@@ -6,6 +6,7 @@
  * (`packages/gx-chat-core/src/transcript/api_errors.rs`, the 2026-10-15 decision there).
  */
 
+import { chatNoteWords } from '../../../copy/chatNotes';
 import { Masked } from '../../../broadcast/Masked';
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -17,7 +18,7 @@ import { DetailsToggle } from './DetailsToggle';
 import { ToneButton, ToneCard } from './ToneCard';
 import { useTranscriptTheme } from '../transcript/theme';
 
-const GLYPHS: ReadonlySet<string> = new Set(['wifi-off', 'server', 'clock']);
+const GLYPHS: ReadonlySet<string> = new Set(['wifi-off', 'server', 'clock', 'shield-alert']);
 
 function glyph(name: string): GlyphName {
   return (GLYPHS.has(name) ? name : 'server') as GlyphName;
@@ -49,6 +50,7 @@ export function ApiErrorCard({ card, dispatch }: { card: unknown; dispatch: (act
   const countdownTo = typeof status?.countdownTo === 'number' ? status.countdownTo : null;
   const now = useNow(countdownTo);
   if (value === null) return null;
+  const title = chatNoteWords(str(value, 'title'));
   let label = str(status, 'label');
   if (countdownTo !== null) {
     const remaining = Math.ceil((countdownTo - now) / 1000);
@@ -62,11 +64,11 @@ export function ApiErrorCard({ card, dispatch }: { card: unknown; dispatch: (act
     <ToneCard
       tone={str(value, 'tone') || 'warning'}
       icon={glyph(str(value, 'icon'))}
-      title={str(value, 'title')}
-      accessibilityLabel={str(value, 'title')}
+      title={title}
+      accessibilityLabel={title}
       body={[
         <Text key="body" style={[styles.detail, { color: P.muted }]}>
-          {str(value, 'body')}
+          {chatNoteWords(str(value, 'body'))}
         </Text>,
         ...(label === ''
           ? []
@@ -103,11 +105,12 @@ export function ApiErrorNote({ error, time }: { error: unknown; time: unknown })
   const P = useTranscriptTheme();
   const value = obj(error);
   const label = str(time, 'label');
+  const title = chatNoteWords(str(value, 'title'));
   return (
     <View style={styles.note}>
       <Glyph name={glyph(str(value, 'icon'))} size={13} color={P.muted} />
       <Text style={[styles.noteText, { color: P.muted }]} numberOfLines={1}>
-        {label === '' ? str(value, 'title') : `${str(value, 'title')} · ${label}`}
+        {label === '' ? title : `${title} · ${label}`}
       </Text>
     </View>
   );

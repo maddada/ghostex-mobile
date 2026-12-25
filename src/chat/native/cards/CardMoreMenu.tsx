@@ -10,12 +10,8 @@
  * first, and a starred page's row in Chat Resources shows a yellow star. The rest of the decision
  * is on gx-chat-core questions/later.rs `starred_page_ids`.
  *
- * CDXC:SessionChat 2026-11-25 DECISION:
- * The desktop page window's ⋯ menu took the user's pick "A (but bit darker bg in darkmode pls) + D + G"
- * (apps/desktop/src/app/window/visual_page_modal/more_menu_panel.rs). Asked whether the phone gets D's
- * section headings too, the user answered yes: a page's ⋯ sheet groups its rows under "This page" (Snooze,
- * Star) and "Share" (Share link, Export page, Import answers), with the sheet's own headings
- * (`pageMenuRows`). No title row (the page sheet's bar already shows the title) and no glass.
+ * CDXC:SessionChat 2026-12-24 DECISION:
+ * User, of the desktop page window's ⋯ menu ("please lets simplify this now"), picked "B. Like the Inbox menu" on the page "A shorter Live page menu" (apps/desktop/src/app/window/visual_page_modal/more_menu_panel.rs), which said the phone gets the same rows: "Off my list" (Snooze, Dismiss), "Use elsewhere" (Copy reference, Share link), then More with Star, Export page, Import answers and a Light theme switch. Ask for changes stays, under "Tell the agent": the page sheet has no button for it. Reference in chat stays on the card in the chat only (the user asked for it there, 2026-12-13 in native_chat/page_card.rs). Supersedes the "This page" and "Share" headings of 2026-11-25. No glass here.
  *
  * CDXC:SessionChat 2026-11-13 DECISION:
  * User, asked whether the phone gets Snooze for forms and pages (Q2940): "on phone just a clock icon under the 3 dots". So no Snooze button on the card: a ⋯ on the form card, the page card and the page sheet's bar holds Snooze (a clock), which opens its lengths; the page sheet closes once the page is snoozed. Export page and Import answers moved into the page's ⋯ too, as on the desktop (apps/desktop/src/app/window/visual_page_modal/more_menu.rs). A snoozed form or page leaves the dock and the unanswered counts until it comes back, and the agent is told nothing.
@@ -85,12 +81,13 @@ export function referenceRows(copied: string, pill: string): MenuRow[] {
 }
 
 /**
- * A page's ⋯ rows under their headings: "This page" (Snooze while the page waits, Dismiss, Star, then Copy
- * reference and Reference in chat, `[<label of its title>](page:<id>)` for both) and "Share" (Share
- * link when the computer offers links, Export page, Import answers). `shared` is whether the page
- * already has a link, `null` when Share link is not offered. The reference names the page by the
- * 32-hex id of its address (`/visual/<id>`): `pageId` when it is one, else the one in `url`; the
- * reference rows are left out without one.
+ * A page's ⋯ rows, in the order of the desktop's page window menu (`more_menu_panel.rs`
+ * `menu_lines` and `more_lines`): "Off my list" (Snooze while the page waits, Dismiss), "Tell the agent"
+ * (Ask for changes), "Use elsewhere" (Copy reference, Share link when the computer offers links),
+ * then More with Star, Export page, Import answers and Light theme. `shared` is whether the page
+ * already has a link, `null` when Share link is not offered. The reference
+ * (`[<label of its title>](page:<id>)`) names the page by the 32-hex id of its address
+ * (`/visual/<id>`): `pageId` when it is one, else the one in `url`; the row is left out without one.
  */
 export function pageMenuRows(
   pageId: string,
@@ -103,70 +100,99 @@ export function pageMenuRows(
     theme = null,
     askForChanges = false,
     dismiss = false,
-    inChat = true,
+    referenceInChat = false,
   }: {
     snooze: boolean;
     starred: boolean;
     shared: boolean | null;
     title?: string;
     url?: string;
-    /** The page's theme while the reader may switch it; `null` leaves Dark and Light out. */
+    /** The page's theme while the reader may switch it; `null` leaves Light theme out. */
     theme?: 'dark' | 'light' | null;
-    /** Show "Ask for changes…" under "Ask the agent". */
+    /** Show "Ask for changes…" under "Tell the agent". */
     askForChanges?: boolean;
     /** Show "Dismiss", the Inbox row's own, after Snooze. */
     dismiss?: boolean;
-    /** The page's chat is behind the sheet; without it Reference in chat, which puts a pill in its chat box, is left out. */
-    inChat?: boolean;
+    /** Show Reference in chat after Copy reference: the page's card in its own chat. */
+    referenceInChat?: boolean;
   },
 ): MenuRow[] {
   const id = /^[0-9a-f]{32}$/iu.test(pageId) ? pageId : pageIdOfUrl(url);
   const link = id.length > 0 ? pageLink(title, id) : '';
+  const section = (label: string, rows: MenuRow[]): MenuRow[] =>
+    rows.length > 0 ? [{ heading: true, label }, ...rows] : [];
   return [
-    { heading: true, label: 'This page' },
-    ...(snooze ? [snoozeRow(pageId)] : []),
-    ...(dismiss
-      ? [{ label: 'Dismiss', iconPath: 'titlebar/x.svg', command: { type: 'cancelQuestion', id: pageId } }]
-      : []),
-    starRow(pageId, starred),
-    ...(link.length > 0 ? referenceRows(link, link).slice(0, inChat ? 2 : 1) : []),
-    ...(askForChanges
-      ? [
-          { heading: true, label: 'Ask the agent' },
-          { label: 'Ask for changes\u2026', iconPath: 'titlebar/edit.svg', command: { local: 'askForChanges' } },
-        ]
-      : []),
-    // The page's Dark / Light switch lives here, not on the page (CDXC:SessionChat 2026-12-06
-    // DECISION in server/src/visual_pages/kit.rs; the desktop's page window menu has the same rows).
-    ...(theme !== null ? themeRows(theme) : []),
-    { heading: true, label: 'Share' },
-    ...(shared !== null ? [shareLinkRow(shared)] : []),
-    ...pageRows(pageId),
-  ];
-}
-
-/** A page's Dark and Light, ticked on the page's theme. */
-export function themeRows(theme: 'dark' | 'light'): MenuRow[] {
-  return [
-    { heading: true, label: 'Theme' },
+    ...section('Off my list', [
+      ...(snooze ? [snoozeRow(pageId)] : []),
+      ...(dismiss
+        ? [{ label: 'Dismiss', iconPath: 'titlebar/x.svg', command: { type: 'cancelQuestion', id: pageId } }]
+        : []),
+    ]),
+    ...section(
+      'Tell the agent',
+      askForChanges
+        ? [{ label: 'Ask for changes\u2026', iconPath: 'titlebar/edit.svg', command: { local: 'askForChanges' } }]
+        : [],
+    ),
+    ...section('Use elsewhere', [
+      ...(link.length > 0 ? referenceRows(link, link).slice(0, referenceInChat ? 2 : 1) : []),
+      ...(shared !== null ? [shareLinkRow(shared)] : []),
+    ]),
+    { separator: true },
     {
-      label: 'Dark',
-      iconPath: 'modals/settings/moon.svg',
-      checked: theme === 'dark',
-      command: { local: 'pageTheme', theme: 'dark' },
-    },
-    {
-      label: 'Light',
-      iconPath: 'modals/settings/sun.svg',
-      checked: theme === 'light',
-      command: { local: 'pageTheme', theme: 'light' },
+      label: 'More',
+      iconPath: 'titlebar/dots.svg',
+      children: [
+        starRow(pageId, starred),
+        ...pageRows(pageId),
+        // The page's theme is switched here, not on the page (CDXC:SessionChat 2026-12-06 DECISION in
+        // server/src/visual_pages/kit.rs; the desktop's page window menu has the same row).
+        ...(theme !== null ? [lightThemeRow(theme)] : []),
+      ],
     },
   ];
 }
 
 /**
+ * Two menus as one: the rows `more` has under a heading `own` has too go under that one, so no heading
+ * shows twice; the rest follows `own`'s.
+ */
+export function joinMenus(own: MenuRow[], more: MenuRow[]): MenuRow[] {
+  const sections: { heading: string | null; rows: MenuRow[] }[] = [];
+  for (const row of [...own, ...more]) {
+    const heading = row.heading === true ? String(row.label) : null;
+    if (heading !== null) {
+      const known = sections.some((section) => section.heading === heading);
+      sections.push({ heading, rows: known ? [] : [row] });
+    } else if (row.separator === true || sections.length === 0) {
+      sections.push({ heading: null, rows: [row] });
+    } else {
+      sections[sections.length - 1]?.rows.push(row);
+    }
+  }
+  const joined: typeof sections = [];
+  for (const section of sections) {
+    const same = section.heading === null ? undefined : joined.find((one) => one.heading === section.heading);
+    if (same !== undefined) same.rows.push(...section.rows);
+    else joined.push(section);
+  }
+  return joined.flatMap((section) => section.rows);
+}
+
+/** A page's Light theme switch, on while the page is light. It stays on screen when pressed. */
+export function lightThemeRow(theme: 'dark' | 'light'): MenuRow {
+  return {
+    label: 'Light theme',
+    iconPath: 'modals/settings/sun.svg',
+    switch: theme === 'light',
+    keepOpen: true,
+    command: { local: 'pageTheme', theme: theme === 'light' ? 'dark' : 'light' },
+  };
+}
+
+/**
  * `rows` are the menu's; a row's core action goes to `dispatch`, and `onSnoozed` runs after a
- * Snooze (the page sheet closes), `onReferenced` after Reference in chat (`referenceRows`).
+ * Snooze (the page sheet closes).
  */
 export function CardMoreMenu({
   rows,
@@ -174,7 +200,6 @@ export function CardMoreMenu({
   color,
   onSnoozed,
   onShare,
-  onReferenced,
   onTheme,
   onAskForChanges,
   onDismissed,
@@ -185,8 +210,7 @@ export function CardMoreMenu({
   color: string;
   onSnoozed?: () => void;
   onShare?: () => void;
-  onReferenced?: () => void;
-  /** Dark or Light was picked (`themeRows`). */
+  /** Light theme was turned on or off (`lightThemeRow`). */
   onTheme?: (theme: 'dark' | 'light') => void;
   /** Ask for changes… was picked (opens the page's inline drawer). */
   onAskForChanges?: () => void;
@@ -240,7 +264,6 @@ export function CardMoreMenu({
           }
           if (command.local === 'appendToDraft') {
             if (typeof command.text === 'string') dispatch({ type: 'appendToDraft', text: command.text, inline: true });
-            onReferenced?.();
             return;
           }
           if (command.local === 'pageTheme') {

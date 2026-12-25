@@ -495,9 +495,19 @@ export default function App() {
                     options={{ title: '' }}
                   />
                   <Stack.Screen
+                    name="SpaceEditor"
+                    getComponent={() => require('./src/screens/SpaceEditorScreen').default}
+                    options={{ title: '' }}
+                  />
+                  <Stack.Screen
                     name="Automations"
                     component={AutomationsScreen}
                     options={{ title: AutomationsCopy.title }}
+                  />
+                  <Stack.Screen
+                    name="AutomationEditor"
+                    getComponent={() => require('./src/screens/AutomationEditorScreen').default}
+                    options={{ title: '' }}
                   />
                   <Stack.Screen
                     name="MediaGen"
@@ -530,6 +540,8 @@ export default function App() {
                   <Stack.Screen
                     name="SettingsPage"
                     component={SettingsPageScreen}
+                    // A page opened from another one is a screen of its own, so Back returns to the page it came from.
+                    getId={({ params }) => params.page}
                     options={({ route }) => ({ title: SETTINGS_PAGES[route.params.page].title })}
                   />
                   <Stack.Screen

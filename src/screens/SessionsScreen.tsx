@@ -6,7 +6,7 @@
  * for the user stand on the Inbox card above the bottom bar (`triage/`).
  */
 
-import { Children, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Children, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { CountBadge } from '../components/common/CountBadge';
 import { setNewChatOpener } from './sessions-screen/newChatOpener';
 import { setNewSessionOpener } from './sessions-screen/newSessionOpener';
@@ -209,6 +209,7 @@ import {
 } from '../spaces/spaceFilter';
 import { firstProjectIcons, followsFirstProject } from '../spaces/firstProjectIcon';
 import { OTHER_SIDEBAR_SPACE_ID } from '../spaces/otherSpace';
+import { spaceEditorTarget } from '../spaces/spaceEditorTarget';
 import { ACTIVE_SPACE_ID, activeProjectsOn, filterSummaryForActiveProjects } from '../spaces/activeProjects';
 import { removeActiveProjects } from '../spaces/removeActiveProjects';
 import { useSpacesStore } from '../spaces/store';
@@ -662,15 +663,34 @@ export default function SessionsScreen({ navigation }: Props) {
   /** The star's long-press menu: Remove Active projects, which turns the computer's switch off. */
   const [activeProjectsMenuOpen, setActiveProjectsMenuOpen] = useState(false);
   /**
-   * A Space tile's long-press menu (the tiles carry no names, so its header names the Space). The
-   * desktop's Edit Space, New Space and Sleep Inactive are computer-side, so the phone's menu shows
-   * the Space and says where those are.
+   * A Space tile's long-press menu (the tiles carry no names, so its header names the Space): Show, Edit and New
+   * Space. The desktop's Sleep Inactive is computer-side, so the menu says where that is.
    */
   const [spaceMenu, setSpaceMenu] = useState<SpaceRowItem | null>(null);
   const openSpaceMenu = useCallback((item: SpaceRowItem) => {
     if (item.spaceId === ACTIVE_SPACE_ID) setActiveProjectsMenuOpen(true);
     else setSpaceMenu(item);
   }, []);
+  /** The Space form for a Space, or for a new one; null where no computer can take it (spaces/spaceEditorTarget.ts). */
+  const spaceEditorFor = (spaceId: string | null) =>
+    machine === null
+      ? null
+      : spaceEditorTarget(
+          spaceId,
+          machine.id,
+          selectedWorkspaceId,
+          (id) => inventoriesByMachineId[id]?.summary ?? null,
+          machines.map((entry) => entry.id),
+        );
+  const spaceMenuRow = (key: string, label: string, icon: ReactElement, spaceId: string | null): ContextMenuItem[] => {
+    const params = spaceEditorFor(spaceId);
+    if (params === null) return [];
+    const onPress = () => {
+      setSpaceMenu(null);
+      navigation.navigate('SpaceEditor', params);
+    };
+    return [{ kind: 'item', key, label, icon, onPress }];
+  };
 
   const clockSessions = useMemo(
     () => Object.values(inventoriesByMachineId).flatMap((inventory) => inventory.summary?.sessions ?? []),
@@ -2115,6 +2135,10 @@ export default function SessionsScreen({ navigation }: Props) {
                 selectSpace(machine.id, spaceMenu.spaceId);
               },
             },
+            ...(spaceMenu.spaceId === OTHER_SIDEBAR_SPACE_ID || spaceMenu.spaceId === HOME_SPACE_ID
+              ? []
+              : spaceMenuRow('edit-space', 'Edit Space', <EditGlyph size={14} color={listInk.muted} />, spaceMenu.spaceId)),
+            ...spaceMenuRow('new-space', 'New Space', <PlusGlyph size={14} color={listInk.muted} />, null),
             ...(spaceMenu.joinedWorkspaceName === undefined
               ? []
               : [
@@ -2131,10 +2155,10 @@ export default function SessionsScreen({ navigation }: Props) {
                 spaceMenu.spaceId === HOME_SPACE_ID
                   ? LaneCopy.home
                   : spaceMenu.spaceId === OTHER_SIDEBAR_SPACE_ID
-                  ? 'Other shows the projects no Space claims. New Space and Sleep Inactive are on the computer.'
+                  ? 'Other shows the projects no Space claims. Sleep Inactive is on the computer.'
                   : spaceMenu.joinedWorkspaceName === undefined
-                    ? 'Edit Space, New Space and Sleep Inactive are on the computer.'
-                    : 'Edit Space, Hide Here and Sleep Inactive are on the computer.',
+                    ? 'Sleep Inactive is on the computer.'
+                    : 'Hide Here and Sleep Inactive are on the computer.',
             },
           ]}
           onClose={() => setSpaceMenu(null)}

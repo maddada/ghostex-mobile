@@ -44,6 +44,7 @@ import MediaDetails from '../mediaGen/MediaDetails';
 import MediaGallery, { type MediaInTheMaking } from '../mediaGen/MediaGallery';
 import MediaGenBox, { type VideoLook } from '../mediaGen/MediaGenBox';
 import type { RootStackParamList } from '../navigation/types';
+import { pickSettingsComputer, useSettingsComputer } from '../settings/settingsComputer';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'MediaGen'>;
@@ -70,7 +71,9 @@ export default function MediaGenScreen({ navigation, route }: Props) {
   const keyboardOpen = useKeyboardTop() !== null;
   const machines = useMachinesStore((s) => s.machines);
   const enabled = useMemo(() => machines.filter(isMachineEnabled), [machines]);
-  const [machineId, setMachineId] = useState<string | undefined>(route.params?.machineId);
+  // The computer Settings shows, unless it was opened from a chat (User, phone Settings page 3: "on the same one").
+  const { machine: settingsMachine } = useSettingsComputer();
+  const [machineId, setMachineId] = useState<string | undefined>(route.params?.machineId ?? settingsMachine?.id);
   const machine: MachineRecord | undefined = useMemo(
     () => enabled.find((m) => m.id === machineId) ?? enabled[0],
     [enabled, machineId],
@@ -97,7 +100,10 @@ export default function MediaGenScreen({ navigation, route }: Props) {
   const [selectedItem, setSelectedItem] = useState<MediaGenerationItem | null>(null);
   const [sheet, setSheet] = useState<'filter' | 'computer' | null>(null);
 
-  const openSettings = useCallback(() => navigation.navigate('SettingsPage', { page: 'mediaGen' }), [navigation]);
+  const openSettings = useCallback(() => {
+    if (machine) pickSettingsComputer(machine.id);
+    navigation.navigate('SettingsPage', { page: 'mediaGen' });
+  }, [machine, navigation]);
   const headerEntries = useMemo(
     () => [
       {

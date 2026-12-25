@@ -1,5 +1,5 @@
 /**
- * The dictations a computer keeps (gxserver's `/api/listDictations` family), for Settings › Voice › Past recordings.
+ * The dictations a computer keeps (gxserver's `/api/listDictations` family), for Settings › Dictation › Past recordings.
  * SEE-ALSO: server/src/voice_agent/recordings_http.rs in the Ghostex repo (the routes), and
  * apps/desktop/src/app/window/settings_modal/tabs/voice_agent_history.rs, the same list on the computer.
  */

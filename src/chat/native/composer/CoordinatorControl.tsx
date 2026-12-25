@@ -519,7 +519,7 @@ export function CoordinatorControl({
                 <Text style={[styles.value, { flexShrink: 1 }]} numberOfLines={1}>
                   {c.profile || 'Save or switch'}
                 </Text>
-                <Text style={styles.chevron}>{picker === 'profiles' ? '⌃' : '›'}</Text>
+                <Glyph name={picker === 'profiles' ? 'chevron-up' : 'chevron-down'} size={18} color={P.cardMuted} />
               </Pressable>
             </SettingsRowGroup>
             {picker === 'profiles' ? (

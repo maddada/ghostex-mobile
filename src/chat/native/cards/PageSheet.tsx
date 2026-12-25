@@ -50,6 +50,7 @@ import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes';
 
 import { GhostexNative } from '../../../../modules/ghostex-native/src';
+import { useKeyboardTop } from '../../../components/common/keyboard/keyboardFrame';
 import { foldUpperHalfInset } from '../../../components/common/verticalBar/layout';
 import { useLaptopFold } from '../../../components/common/verticalBar/laptopFold';
 import { WebPreviewCopy } from '../../../copy';
@@ -68,7 +69,7 @@ import type { RustChat } from '../../rust/useRustChat';
 import { chatIsLightNow, themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { Glyph } from './icons';
 import { ImageViewerModal, type ImageViewerList } from './ImageViewer';
-import { CardMoreMenu, pageMenuRows } from './CardMoreMenu';
+import { CardMoreMenu, joinMenus, pageMenuRows } from './CardMoreMenu';
 import type { MenuRow } from '../composer/MenuSheet';
 import { useMachineShares, useShareLinksSupported } from '../../../sharing/api';
 import { ShareLinkSheet } from '../../../sharing/ShareLinkSheet';
@@ -256,8 +257,6 @@ export type PageSheetProps = {
   onOpenLink: (url: string) => void;
   /** The pages starred in this chat (the document's `starredPages`), for the ⋯ menu's Star or Unstar. */
   starredPages?: readonly string[];
-  /** False for a page opened outside its chat, from the waiting card on the Sessions screen. */
-  inChat?: boolean;
   /** Draws the page in its parent's room instead of over the whole screen. */
   inside?: PagePlace;
   inline?: InlinePage;
@@ -287,7 +286,6 @@ export function PageSheet({
   page,
   sentFrom,
   starredPages,
-  inChat,
   inside,
   inline,
   onClose,
@@ -305,6 +303,7 @@ export function PageSheet({
   // Laptop pose: the page area's bottom edge in the window (the sheet covers the window from its top), so the page
   // ends above the fold.
   const fold = useLaptopFold();
+  const keyboardTop = useKeyboardTop();
   const [pageBottom, setPageBottom] = useState<number | null>(null);
   const [measuredSheetSize, setMeasuredSheetSize] = useState<SheetSize | null>(null);
   const [measuredPageOrigin, setMeasuredPageOrigin] = useState<PageOrigin | null>(null);
@@ -848,8 +847,17 @@ export function PageSheet({
 
   if (page === null) return null;
   const retry = () => setAttempt((current) => current + 1);
-  // What the page leaves free above the area's bottom in the laptop pose; 0 elsewhere.
-  const pageInset = pageBottom === null ? 0 : foldUpperHalfInset(fold, pageBottom);
+  // What the page leaves free above the area's bottom: the laptop pose's lower half, or the keyboard.
+  // CDXC:SessionChat 2026-12-24 WHY: Android does not resize this modal for its keyboard (keyboardFrame.ts), and a
+  // web view older than its own keyboard support tells the page nothing either, so the page's Submit bar would sit
+  // behind the keyboard: the page ends at the keyboard's top instead. iOS tells the page (`visualViewport`), which
+  // lifts its bar itself, and the chat box under the page keeps above the keyboard through its own container.
+  // SEE-ALSO: `liftBar` in the main repo's server/src/visual_pages/kit/send_bar.js.
+  const keyboardInset =
+    Platform.OS === 'android' && changeBox === null && pageBottom !== null && keyboardTop !== null
+      ? Math.max(0, pageBottom - keyboardTop)
+      : 0;
+  const pageInset = pageBottom === null ? 0 : Math.max(foldUpperHalfInset(fold, pageBottom), keyboardInset);
   const tools = (
     <>
       {changed || refreshing ? (
@@ -871,24 +879,21 @@ export function PageSheet({
         </Pressable>
       ) : null}
       {pageId !== null ? (
-        // This page: Snooze, Star, Copy reference and Reference in chat; Share: optional Share link,
-        // Export page and Import answers (`CardMoreMenu.tsx` `pageMenuRows`); a snoozed page's
-        // sheet closes, and so does one put in the chat box, which then shows its pill.
+        // The rows are `CardMoreMenu.tsx` `pageMenuRows`; a snoozed or dismissed page's sheet closes.
         <CardMoreMenu
-          rows={[
-            ...(inline?.rows ?? []),
-            ...pageMenuRows(pageId, {
-            // Inline the screen has its own Snooze.
-            snooze: canSnooze && inline === undefined,
-            starred: starredPages?.includes(pageId) ?? false,
-            shared: canShare ? sharedPages.has(pageId) : null,
-            title,
-            theme: pageTheme,
-            askForChanges: canAskForChanges,
-            dismiss: canWithdraw,
-            inChat,
-          }),
-          ]}
+          rows={joinMenus(
+            inline?.rows ?? [],
+            pageMenuRows(pageId, {
+              // Inline the screen has its own Snooze, and Dismiss is one of the item's rows.
+              snooze: canSnooze && inline === undefined,
+              dismiss: canWithdraw && inline === undefined,
+              starred: starredPages?.includes(pageId) ?? false,
+              shared: canShare ? sharedPages.has(pageId) : null,
+              title,
+              theme: pageTheme,
+              askForChanges: canAskForChanges,
+            }),
+          )}
           onTheme={(theme) => {
             webviewRef.current?.injectJavaScript(setThemeScript(theme));
             setPageTheme(theme);
@@ -904,7 +909,6 @@ export function PageSheet({
           }
           color={P.primary}
           onSnoozed={close}
-          onReferenced={close}
           onShare={canShare ? () => setShareOpen(true) : undefined}
         />
       ) : null}

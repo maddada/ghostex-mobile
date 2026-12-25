@@ -23,6 +23,7 @@ import { Masked } from '../broadcast/Masked';
 import { useWasmMaskedText } from '../broadcast/wasmMask';
 import { UsageRow } from '../chat/native/composer/AccountsPanel';
 import { useBroadcastMode } from '../settingsSync/broadcastMode';
+import Chevron from '../components/common/Chevron';
 import ActionSheet from '../components/common/ActionSheet';
 import { NoticeCard } from '../components/common/NoticeCard';
 import { AccountsCopy, UsageCopy } from '../copy';
@@ -735,7 +736,7 @@ export function AccountsBody({
                 </Text>
                 <Text style={styles.paragraph}>{AccountsCopy.computerDescription}</Text>
               </View>
-              {canPick ? <Text style={styles.chevron}>⌄</Text> : null}
+              {canPick ? <Chevron down /> : null}
             </Pressable>
           ) : null}
           {signInsDenied && !focus ? (
@@ -930,7 +931,7 @@ export function AccountsBody({
                 <Text style={styles.strong}>{AccountsCopy.cliProxyButton}</Text>
                 <Text style={styles.paragraph}>{AccountsCopy.cliProxyDescription}</Text>
               </View>
-              <Text style={styles.chevron}>›</Text>
+              <Chevron />
             </Pressable>
           ) : null}
         </>

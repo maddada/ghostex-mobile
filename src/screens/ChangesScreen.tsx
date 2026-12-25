@@ -1138,8 +1138,8 @@ export function ChangesView({ machineId, projectId, projectName, navigation, con
       return (
         <NoticeCard
           icon="git-branch"
-          title={ChangesCopy.notRepoTitle}
-          detail={ChangesCopy.notRepo}
+          title={answer.gitMissing ? ChangesCopy.gitMissingTitle : ChangesCopy.notRepoTitle}
+          detail={answer.gitMissing ? ChangesCopy.gitMissing : ChangesCopy.notRepo}
           style={styles.emptyCard}
         />
       );

@@ -333,11 +333,6 @@ export function QuestionFormCard({
           onPress={() => dispatch({ type: 'questionForLater', id, later: !later })}
         />
       ) : null}
-      {enabled ? (
-        // Skip all sends at once, every question skipped whatever is picked (the core's `skip_all`; the
-        // SessionChat 2026-10-16 DECISION on `SKIPPED` in packages/gx-visual/src/questions.rs).
-        <SoftButton tight label="Skip all" onPress={() => dispatch({ type: 'formSkipAll', form: id })} />
-      ) : null}
       {canceled ? null : (
         <PrimaryButton
           tight

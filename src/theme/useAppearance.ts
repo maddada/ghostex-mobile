@@ -100,28 +100,28 @@ export function resolveAppearance(settings: ThemeColourSettings, light: boolean)
   const customDanger = resolveRoleOverBase(activeRoles.danger, light, roleBase);
   const dangerBase = customDanger ?? GhostexPalette.DANGER;
   const dangerFills = destructiveButtonFills(dangerBase, light);
-  const surfaces = [
+  const filled = (...buttonFills: string[]) =>
+    [sidebar.background, card].flatMap((base) => buttonFills.map((fill) => colorOver(fill, base)));
+  /**
+   * What the secondary and coloured text stands on. A primary button carries `foreground` only and a pressed fill lasts
+   * for a tap: measured on those bright fills too, every grey and red came out as the same near-white (6bcada15).
+   */
+  const textSurfaces = [
     sidebar.background,
     card,
     cardActive,
-    ...[sidebar.background, card].flatMap((base) =>
-      [
-        fills.rest,
-        fills.pressed,
-        primaryFills.rest,
-        primaryFills.pressed,
-        dangerFills.rest,
-        dangerFills.pressed,
-      ].map((fill) => colorOver(fill, base)),
-    ),
+    ...filled(fills.rest, dangerFills.rest),
     colorOver(BLOCKED_CARD_WASH, sidebar.background),
     colorOver(ATTENTION_ROW_WASH, sidebar.background),
     colorOver(VOICE_MEMORY_WASH, sidebar.background),
   ];
   // Keep the desktop's surfaces and fill alphas; honour explicit themeRoles text/accent while preserving readability.
   const baseForeground = resolveRoleOverBase(activeRoles.text, light, roleBase) ?? sidebar.foreground;
-  const foreground = readableSecondaryText(baseForeground, light ? '#000000' : '#ffffff', surfaces);
-  const text = (designed: string) => readableSecondaryText(designed, foreground, surfaces);
+  const foreground = readableSecondaryText(baseForeground, light ? '#000000' : '#ffffff', [
+    ...textSurfaces,
+    ...filled(fills.pressed, primaryFills.rest, primaryFills.pressed, dangerFills.pressed),
+  ]);
+  const text = (designed: string) => readableSecondaryText(designed, foreground, textSurfaces);
   const baseMuted = resolveRoleOverBase(activeRoles.mutedText, light, roleBase) ?? sidebar.muted;
   const customAccent = resolveRoleOverBase(activeRoles.accent, light, roleBase);
   const accent = customAccent ?? text(light ? LIGHT_ACCENT : GhostexPalette.ACCENT);

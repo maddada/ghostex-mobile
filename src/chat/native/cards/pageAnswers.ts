@@ -1,5 +1,5 @@
 /**
- * A Live page's answers (Send answers, Send to agent, Skip all, Archive) and its "Ask for changes"
+ * A Live page's answers (Send answers, Send to agent, Archive) and its "Ask for changes"
  * that the page sheet took from the page so the sheet closes on the tap: kept in the phone's storage
  * until gxserver took them, posted to the page's `/visual/<id>/answers` or `/request-changes` right
  * away, tried again while the computer is unreachable or busy, and again whenever the link to that

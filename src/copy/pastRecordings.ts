@@ -1,5 +1,5 @@
 /**
- * Settings › Voice › Past recordings. Kept apart from src/copy.ts so that file stays under the size limit; the same
+ * Settings › Dictation › Past recordings. Kept apart from src/copy.ts so that file stays under the size limit; the same
  * rules apply (no em dashes).
  */
 
