@@ -1134,7 +1134,12 @@ class ChatMachineLink {
   /** Subscribes a followed conversation again, which makes gxserver send a fresh snapshot. */
   refresh(projectId: string, sessionId: string): void {
     const follower = this.followers.get(followerKey(projectId, sessionId));
-    if (follower === undefined || !this.socketOpen) return;
+    if (follower === undefined) return;
+    // Clear the stored stream cursor so `subscribeMessage` omits `resume` and gxserver sends a
+    // fresh authoritative snapshot + resets its per-socket `coordinatorThreadsPatch` base
+    // (matching desktop `native.rs` and `web.rs`).
+    follower.position = undefined;
+    if (!this.socketOpen) return;
     this.send(this.subscribeMessage(follower));
     this.oweSnapshot();
   }
