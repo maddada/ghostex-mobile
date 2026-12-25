@@ -1071,6 +1071,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
     handleRefresh,
     handleMenuAction,
     handleMenuDismissed,
+    requestKillSession,
     pickSkill,
     configureSkills,
     runAgentFork,
@@ -1112,10 +1113,12 @@ export default function TerminalScreen({ navigation, route }: Props) {
   const handleSessionMenuCommand = useCallback(
     (command: SidebarMenuCommand, target: SessionMenuTarget): void => {
       setMenuVisible(false);
-      if (Platform.OS === 'ios') pendingSessionMenuCommand.current = { target, command };
+      // Kill Session, the menu's own row, presents nothing over the closing card.
+      if (command.type === 'killSession') requestKillSession(target);
+      else if (Platform.OS === 'ios') pendingSessionMenuCommand.current = { target, command };
       else sessionMenu.run(target, command);
     },
-    [sessionMenu, setMenuVisible],
+    [requestKillSession, sessionMenu, setMenuVisible],
   );
   const handleTerminalMenuDismissed = useCallback((): void => {
     handleMenuDismissed();
@@ -1433,7 +1436,8 @@ export default function TerminalScreen({ navigation, route }: Props) {
   }, [handleSelectTab, tabs.length, twoPanes]);
 
   // What the chat's More actions rows and cards ask of the screen: the terminal menu's own actions, on the selected
-  // session (a touch in a chat pane selects its session before its rows are reached).
+  // session (a touch in a chat pane selects its session before its rows are reached). Kill Session and the rows shared
+  // with the long-press menu name the session they act on: the chat's own.
   const chatHostAction = (action: string, params: Record<string, unknown> = {}): void => {
     if (action === 'sessionMenu') {
       // A row the chat's ⋯ shares with the long-press menu, for the session it was built for (`sessionMenuRows`).
@@ -1442,6 +1446,10 @@ export default function TerminalScreen({ navigation, route }: Props) {
       if (command !== undefined && typeof machineId === 'string' && typeof sessionId === 'string') {
         sessionMenu.run({ machineId, sessionId }, command);
       }
+    } else if (action === 'killSession') {
+      // The session of the chat whose menu asked, which need not be the selected one.
+      const { machineId, sessionId } = params;
+      if (typeof machineId === 'string' && typeof sessionId === 'string') requestKillSession({ machineId, sessionId });
     } else if (action === 'closeAfterDone') void toggleCloseAfterDone();
     // A prompt's or a reply's Fork from here: the session's fork, ending at that message.
     else if (action === 'forkFromMessage') {

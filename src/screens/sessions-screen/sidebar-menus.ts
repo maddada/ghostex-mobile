@@ -144,6 +144,8 @@ export type SidebarMenuCommand =
       action: 'createCollection' | 'moveCollection';
       collectionId?: string;
     }
+  /** The terminal ⋯'s Kill Session. It names the session its row asked about, which need not be the selected one. */
+  | { type: 'killSession'; target: { machineId: string; sessionId: string } }
   /** A row the screen drawing the menu performs itself (the terminal ⋯'s own rows, components/terminal/TerminalMenu.tsx). */
   | { type: 'host'; action: string };
 

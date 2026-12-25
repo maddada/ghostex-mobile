@@ -25,7 +25,7 @@ import { Sheet } from './Sheet';
 import { sessionMenuIcon } from '../../../session-menu/glyphs';
 import { InfoHint } from '../transcript/InfoHint';
 import { runSnoozeChoice } from '../../../components/common/dialog/pickSnoozeEnd';
-import { useConfirmInPlace, type ConfirmInPlace } from '../../../components/common/confirmInPlace';
+import { CONFIRM_ARMED_LABEL, useConfirmInPlace, type ConfirmInPlace } from '../../../components/common/confirmInPlace';
 
 export type MenuRow = { [key: string]: unknown };
 
@@ -283,7 +283,7 @@ export function MenuSheet({ rows, title, onClose, onCommand, header, onDismissed
     page.rows.length === 1 &&
     (obj(page.rows[0])?.accounts !== undefined || obj(page.rows[0])?.context !== undefined);
 
-  // The `confirm` row waiting for its second tap; any other tap in the sheet, or the sheet closing, ends it.
+  // The `confirm` row or tile waiting for its second tap; any other tap in the sheet, or the sheet closing, ends it.
   const confirm = useConfirmInPlace(page !== null);
   const run = (command: MenuRow, keepOpen: boolean): void => {
     confirm.disarm();
@@ -339,7 +339,6 @@ export function MenuSheet({ rows, title, onClose, onCommand, header, onDismissed
                 setPath([...opened, { id: child.id ?? '', label: child.title ?? '' }]);
               }}
               confirm={confirm}
-              confirmKey={`${opened.map((step) => step.label).join('/')}:${index}`}
             />
           ))}
         </ScrollView>
@@ -348,31 +347,36 @@ export function MenuSheet({ rows, title, onClose, onCommand, header, onDismissed
   );
 }
 
+/**
+ * The key of a row or tile that asks "Are you sure?": what it runs, not where it stands. When the rows change, the
+ * question must not pass to the one in its place (sessions-screen/sidebar-menu-view.tsx `confirmKey`, the same rule).
+ */
+const confirmKey = (row: MenuRow): string => JSON.stringify(row.command);
+
 export function MenuRowView({
   row,
   onRun,
   onOpen,
   confirm,
-  confirmKey = '',
 }: {
   row: MenuRow;
   onRun: (command: MenuRow, keepOpen: boolean) => void;
   onOpen: (page: Page) => void;
-  /** The sheet's confirm state, for a row with `confirm` (only MenuSheet passes it). */
+  /** The sheet's confirm state, for a row or tile with `confirm` (only MenuSheet passes it). */
   confirm?: ConfirmInPlace;
-  confirmKey?: string;
 }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
   if (isTrue(row, 'separator')) return <View style={styles.separator} />;
-  if (Array.isArray(row.tiles)) return <MenuTilesView tiles={rowsOf(row.tiles)} onRun={onRun} onOpen={onOpen} />;
+  const tileProps = { onRun, onOpen, confirm };
+  if (Array.isArray(row.tiles)) return <MenuTilesView tiles={rowsOf(row.tiles)} {...tileProps} />;
   if (Array.isArray(row.grid)) {
     return (
       <View>
         <View style={styles.heading}>
           <Text style={styles.headingText}>{str(row, 'group')}</Text>
         </View>
-        <MenuTilesView tiles={rowsOf(row.grid)} onRun={onRun} onOpen={onOpen} columns={GRID_COLUMNS} />
+        <MenuTilesView tiles={rowsOf(row.grid)} {...tileProps} columns={GRID_COLUMNS} />
       </View>
     );
   }
@@ -382,7 +386,7 @@ export function MenuRowView({
   if (context !== null) return <ContextPanel context={context} onCommand={(command) => onRun(command, false)} />;
   const ownLabel = str(row, 'label');
   const asks = confirm !== undefined && isTrue(row, 'confirm');
-  const label = asks ? confirm.label(confirmKey, ownLabel) : ownLabel;
+  const label = asks ? confirm.label(confirmKey(row), ownLabel) : ownLabel;
   const destructive = isTrue(row, 'destructive');
   if (isTrue(row, 'heading')) {
     const description = str(row, 'description');
@@ -426,7 +430,8 @@ export function MenuRowView({
         // Snooze's Custom… asks for its end over this sheet, which stays up when that is cancelled.
         if (isTrue(row, 'custom')) runSnoozeChoice<MenuRow>(row, (picked) => onRun(picked, false));
         else if (children !== null) onOpen({ id: str(row, 'id'), title: label, rows: children });
-        else if (command !== null && asks) confirm.press(confirmKey, () => onRun(command, isTrue(row, 'keepOpen')));
+        else if (command !== null && asks)
+          confirm.press(confirmKey(row), () => onRun(command, isTrue(row, 'keepOpen')));
         else if (command !== null) onRun(command, isTrue(row, 'keepOpen'));
       }}
       style={({ pressed }) => [styles.row, pressed ? styles.rowPressed : null, disabled ? styles.rowDisabled : null]}
@@ -491,7 +496,8 @@ function menuRowSharedIcon(row: MenuRow, glyph: GlyphName | null, color: string,
 
 /**
  * From this font scale on, the tiles show their icons only, as the session card's quick row does
- * (components/sessions/ContextMenu.tsx `QUICK_ICONS_ONLY_FONT_SCALE`); VoiceOver and TalkBack still read each label.
+ * (components/sessions/ContextMenu.tsx `QUICK_ICONS_ONLY_FONT_SCALE`); VoiceOver and TalkBack still read each label. A
+ * tile that asks "Are you sure?" shows it all the same, or its second tap would run with no question seen.
  */
 const TILES_ICONS_ONLY_FONT_SCALE = 1.3;
 
@@ -507,23 +513,23 @@ const GRID_COLUMNS = 4;
  */
 function MenuTilesView({
   tiles,
-  onRun,
-  onOpen,
   columns,
+  ...tileProps
 }: {
   tiles: MenuRow[];
   onRun: (command: MenuRow, keepOpen: boolean) => void;
   onOpen: (page: Page) => void;
+  confirm?: ConfirmInPlace;
   columns?: number;
 }) {
   const styles = useStyles();
-  if (columns === undefined) return <MenuTilesRow tiles={tiles} onRun={onRun} onOpen={onOpen} />;
+  if (columns === undefined) return <MenuTilesRow tiles={tiles} {...tileProps} />;
   const lines: MenuRow[][] = [];
   for (let start = 0; start < tiles.length; start += columns) lines.push(tiles.slice(start, start + columns));
   return (
     <View style={styles.grid}>
       {lines.map((line, index) => (
-        <MenuTilesRow key={index} tiles={line} onRun={onRun} onOpen={onOpen} pad={columns - line.length} />
+        <MenuTilesRow key={index} tiles={line} {...tileProps} pad={columns - line.length} />
       ))}
     </View>
   );
@@ -533,11 +539,13 @@ function MenuTilesRow({
   tiles,
   onRun,
   onOpen,
+  confirm,
   pad = 0,
 }: {
   tiles: MenuRow[];
   onRun: (command: MenuRow, keepOpen: boolean) => void;
   onOpen: (page: Page) => void;
+  confirm?: ConfirmInPlace;
   /** Empty places after the tiles, so a grid's short last row keeps its tiles' width. */
   pad?: number;
 }) {
@@ -548,7 +556,10 @@ function MenuTilesRow({
   return (
     <View style={styles.tiles}>
       {tiles.map((tile, index) => {
-        const label = str(tile, 'label');
+        const ownLabel = str(tile, 'label');
+        const asks = confirm !== undefined && isTrue(tile, 'confirm');
+        const armed = asks && confirm.isArmed(confirmKey(tile));
+        const label = armed ? CONFIRM_ARMED_LABEL : ownLabel;
         const children = Array.isArray(tile.children) ? (tile.children as MenuRow[]) : null;
         const command = obj(tile.command);
         const disabled = isTrue(tile, 'disabled') || (children === null && command === null);
@@ -560,13 +571,15 @@ function MenuTilesRow({
           (glyph !== null ? <Glyph name={glyph} size={18} color={P.primary} /> : null);
         return (
           <Pressable
-            key={`${index}:${label}`}
+            key={`${index}:${ownLabel}`}
             accessibilityRole="menuitem"
             accessibilityState={{ disabled, checked }}
             accessibilityLabel={label}
             disabled={disabled}
             onPress={() => {
               if (children !== null) onOpen({ id: str(tile, 'id'), title: label, rows: children });
+              else if (command !== null && asks)
+                confirm.press(confirmKey(tile), () => onRun(command, isTrue(tile, 'keepOpen')));
               else if (command !== null) onRun(command, isTrue(tile, 'keepOpen'));
             }}
             style={({ pressed }) => [
@@ -578,7 +591,7 @@ function MenuTilesRow({
             ]}
           >
             {icon}
-            {iconsOnly ? null : (
+            {iconsOnly && !armed ? null : (
               <Text style={styles.tileLabel} numberOfLines={2}>
                 {label}
               </Text>

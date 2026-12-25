@@ -56,7 +56,6 @@ export type TerminalMenuActionId =
   | 'newTerminal'
   | 'settings'
   | 'disconnect'
-  | 'killSession'
   | 'skills';
 
 export type TerminalMenuProps = {
@@ -92,7 +91,7 @@ export type TerminalMenuProps = {
   skillsEnabled: boolean;
   onSelect: (id: TerminalMenuActionId) => void;
   /**
-   * A row shared with the long-press menu, with the computer and session it was built for
+   * A row shared with the long-press menu, or Kill Session, with the computer and session it was built for
    * (screens/terminal-screen/use-session-menu-runner.tsx).
    */
   onSessionCommand: (command: SidebarMenuCommand, target: { machineId: string; sessionId: string }) => void;
@@ -132,7 +131,6 @@ const OWN_ACTIONS: Readonly<Record<string, TerminalMenuActionId>> = {
   newTerminal: 'newTerminal',
   terminalSettings: 'settings',
   disconnect: 'disconnect',
-  killSession: 'killSession',
 };
 
 /** The places shared with the long-press menu, filled for the session (`sessionMenuPlaces`). */
@@ -172,15 +170,19 @@ function terminalMenu(props: TerminalMenuProps, layout: SessionMenuLayout): Side
     agentActionsEnabled && session !== null && machineId !== null
       ? sessionMenuPlaces(sessionMenuInputFromSummary(summary, session), layout)
       : null;
-  const own = (id: string, options: { alt?: boolean; disabled?: boolean } = {}): SidebarMenuItem[] => {
+  const own = (
+    id: string,
+    options: { alt?: boolean; disabled?: boolean; command?: SidebarMenuCommand } = {},
+  ): SidebarMenuItem[] => {
     const action = OWN_ACTIONS[id];
-    if (action === undefined) return [];
+    const command = options.command ?? (action === undefined ? undefined : { type: 'host' as const, action });
+    if (command === undefined) return [];
     const alt = options.alt === true;
     return [
       {
         label: entryLabel(layout, id, alt),
         icon: entryIcon(layout, id, alt),
-        command: { type: 'host', action },
+        command,
         checked: false,
         disabled: options.disabled === true,
         ...(entryDanger(layout, id) ? { danger: true as const } : {}),
@@ -227,7 +229,10 @@ function terminalMenu(props: TerminalMenuProps, layout: SessionMenuLayout): Side
       case 'disconnect':
         return own(id, { disabled: !disconnectEnabled });
       case 'killSession':
-        return killSessionEnabled ? own(id) : [];
+        // It names its session: the menu follows the selected one, and "Are you sure?" must not pass to the next.
+        return killSessionEnabled && session !== null && machineId !== null
+          ? own(id, { command: { type: 'killSession', target: { machineId, sessionId: session.sessionId } } })
+          : [];
       default:
         return [];
     }
@@ -251,6 +256,11 @@ export default function TerminalMenu(props: TerminalMenuProps) {
     {
       openPath: setMenuPath,
       run: (command) => {
+        // The session the row asked about, from the command itself.
+        if (command.type === 'killSession') {
+          onSessionCommand(command, command.target);
+          return;
+        }
         if (command.type === 'host') onSelect(command.action as TerminalMenuActionId);
         else if (props.session !== null && props.machineId !== null) {
           onSessionCommand(command, { machineId: props.machineId, sessionId: props.session.sessionId });
