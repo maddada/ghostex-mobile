@@ -1,6 +1,6 @@
 /**
  * The where pill in the pill strip (`PillsStrip.tsx`): one pill split by a hairline, the
- * computer's own icon and name with the project on the left, the branch on the right (a fork in a worktree).
+ * computer's own icon with the project on the left, the branch on the right (a fork in a worktree).
  * A tap or a long press opens its sheet: where the session runs, a tap on a value copies it, and
  * the Folder row has Copy path and Open folder (the project's Files browser, the phone's stand-in
  * for a folder window). gx-chat-core words all of it (`wherePill`,
@@ -23,12 +23,12 @@
  * CDXC:SessionChat 2026-12-24 DECISION:
  * User: "i want to actually bring back showing the machine the project is running on in the pills bar above the chat,
  * and we ned to show the name of the lane also and some details about the lane if possible (like we show about the
- * project basically)", and in Flow "no need to show the branch for example"; asked where the name comes back, "Back on
- * both", the computer and the phone. The pill names the computer again by its short name, before the project. In
- * Ghostex Flow's layout it names the computer and the lane, without the project and the branch, and the lane opens its
- * own details (`LaneSheet.tsx`). This supersedes the 2026-11-18 decision that left the name out ("no need to mention
- * the name of the machine here"); the icon that one asked for stays the computer's own (`machines/computerIcons.ts`),
- * with the plain one only while that is not known yet.
+ * project basically)", and in Flow "no need to show the branch for example"; on 2026-12-25: "computer name back in pill
+ * if flow mode is on since we stopped showing the branch ok? otherwise no computer name in the pill in classic mode".
+ * In Ghostex Flow's layout the pill is the computer's icon and short name, then the lane, without the project and the
+ * branch, and the lane opens its own details (`LaneSheet.tsx`). In Classic the 2026-11-18 decision stands ("no need to
+ * mention the name of the machine here"): the icon, the project and the branch. The icon is the computer's own
+ * (`machines/computerIcons.ts`), the plain one only while that is not known yet.
  *
  * CDXC:Git 2026-11-30 DECISION:
  * User (W58 Q285, of the desktop's branch picker on this pill, issue #876: "Add on phone"): the
@@ -69,7 +69,7 @@ import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 export type WhereTier = 'full' | 'short' | 'icon';
 export const WHERE_TIERS: readonly WhereTier[] = ['full', 'short', 'icon'];
 
-/** The widest the computer, the project and the branch may be at each tier; 0 hides one. */
+/** The widest the computer (Flow), the project and the branch or lane may be at each tier; 0 hides one. */
 const CAPS: Record<WhereTier, { computer: number; project: number; branch: number }> = {
   full: { computer: 110, project: 140, branch: 170 },
   short: { computer: 80, project: 110, branch: 120 },
@@ -153,6 +153,7 @@ export function WherePill({
   const { look, name } = useMachine(pill);
   const ink = useSidebarInk();
   const menu = pill.branchMenu ?? null;
+  const placeWidth = lane === undefined ? caps.project : caps.computer;
   const place = (
     <>
       {pill.mainHub === true ? (
@@ -163,18 +164,10 @@ export function WherePill({
       ) : (
         <Glyph name={machineGlyph(pill)} size={14} color={P.cardMuted} />
       )}
-      {caps.computer > 0 && name.length > 0 ? (
-        <Text style={[styles.text, { maxWidth: caps.computer }]} numberOfLines={1}>
-          {name}
+      {placeWidth > 0 ? (
+        <Text style={[styles.text, { maxWidth: placeWidth }]} numberOfLines={1}>
+          {lane === undefined ? pill.project : name}
         </Text>
-      ) : null}
-      {caps.project > 0 && lane === undefined && pill.project !== pill.machine.name ? (
-        <>
-          {name.length > 0 ? <Text style={[styles.text, { color: P.cardMuted }]}>·</Text> : null}
-          <Text style={[styles.text, { maxWidth: caps.project }]} numberOfLines={1}>
-            {pill.project}
-          </Text>
-        </>
       ) : null}
     </>
   );
