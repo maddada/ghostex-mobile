@@ -240,7 +240,7 @@ function itemOf(row: Fields): InboxItem {
     kind: text(row.kind),
     finished: row.finished === true,
     suggestion: text(suggestion.word).length > 0 ? { word: text(suggestion.word), icon: text(suggestion.icon) } : null,
-    title: row.kind === 'savedAnswer' ? coreText(text(row.title)) : text(row.title),
+    title: text(row.title),
     chat: text(row.chat),
     from: text(row.from),
     at: typeof row.at === 'number' ? row.at : null,

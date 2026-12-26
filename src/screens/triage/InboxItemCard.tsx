@@ -94,7 +94,8 @@ export default function InboxItemCard({
   const takes = (): boolean => stands.current.offer === offer && Date.now() - stands.current.since >= ANSWER_ARM_MS;
 
   const mark = inboxMark(item, ink.light);
-  const title = masked(item.title);
+  // An unsent answer stands whole below, so the row's words are not said twice.
+  const title = item.kind === 'savedAnswer' ? coreText('Answer not sent') : masked(item.title);
   const place = [masked(item.chat), masked(computer)].filter((part) => part.length > 0).join(' · ');
   const age = item.at === null ? '' : ageLabel(nowMs, item.at);
   const answer = ({ label, command, opensChat }: InboxAnswer): void => {

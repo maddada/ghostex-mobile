@@ -253,6 +253,7 @@ function HeldRow({
   style,
   onPress,
   onHold,
+  pressOpensMenu = false,
   pressedFill,
   children,
 }: {
@@ -262,6 +263,8 @@ function HeldRow({
   style: object;
   onPress: () => void;
   onHold: (frame: MenuAnchor) => void;
+  /** A tap does what holding does: the row has nothing else to open. */
+  pressOpensMenu?: boolean;
   pressedFill: string;
   children: ReactNode;
 }) {
@@ -273,7 +276,7 @@ function HeldRow({
       accessibilityLabel={label}
       accessibilityHint={hint}
       accessibilityState={expanded === undefined ? undefined : { expanded }}
-      onPress={onPress}
+      onPress={pressOpensMenu ? () => measureInWindow(ref, onHold) : onPress}
       onLongPress={() => measureInWindow(ref, onHold)}
       style={({ pressed }) => [style, pressed && { backgroundColor: pressedFill }]}
     >
@@ -439,6 +442,12 @@ export default function InboxScreen({ navigation }: Props) {
     }
     const { project, item } = menu;
     const items: ContextMenuItem[] = [];
+    if (item.kind === 'savedAnswer') {
+      // The whole answer, which its one line may cut.
+      items.push({ kind: 'note', key: 'answer', label: masked(item.copies) });
+      items.push({ kind: 'note', key: 'why', label: masked(item.detail) });
+      items.push({ kind: 'separator', key: 'answer-line' });
+    }
     if (item.allows !== null) {
       const { code, path, more, why } = item.allows;
       for (const [key, words] of Object.entries({ path, code, more, why })) {
@@ -529,6 +538,8 @@ export default function InboxScreen({ navigation }: Props) {
         items.push({ ...more, submenu: true } as ContextMenuItem);
       } else items.push(row(action, label, does(action)));
     }
+    // CDXC:Inbox 2026-12-26 DECISION: Q2982, an answer whose chat was deleted is one row like the others, with Copy and
+    // Remove in its menu and no buttons of its own (the computer's gxserver, inbox_list/read.rs).
     if (item.removable) items.push(row('remove', InboxCopy.removeAnswer, () => removeAnswers([{ project, item }])));
     return items;
   }, [flipped, machines, menu, more, inbox, masked, muted, navigation, severalComputers]);
@@ -540,7 +551,9 @@ export default function InboxScreen({ navigation }: Props) {
         ? InboxCopy.title
         : menu.kind === 'suggestions'
           ? InboxCopy.suggestions
-          : masked(menu.kind === 'project' ? menu.project.name : menu.item.title);
+          : menu.kind === 'item' && menu.item.kind === 'savedAnswer'
+            ? coreText('Answer not sent')
+            : masked(menu.kind === 'project' ? menu.project.name : menu.item.title);
   const menuSubtitle = menu?.kind === 'item' && menu.item.from.length > 0 ? masked(menu.item.from) : undefined;
 
   const age = (at: number | null): string => (at === null ? '' : ageLabel(now, at));
@@ -649,6 +662,7 @@ export default function InboxScreen({ navigation }: Props) {
               .join('. ')}
             style={styles.item}
             pressedFill={pressedFill}
+            pressOpensMenu={item.kind === 'savedAnswer'}
             onPress={() => {
               if (openInInboxRun({ item: entry.key })) navigation.navigate('InboxCatchUp');
             }}
@@ -670,41 +684,13 @@ export default function InboxScreen({ navigation }: Props) {
                   {item.review.pill}
                 </Text>
               ) : null}
-              {item.kind === 'savedAnswer' ? (
-                <Text numberOfLines={3} style={[styles.small, { color: muted }]}>
-                  {masked(item.detail)}{'\n'}{masked(item.copies)}
-                </Text>
-              ) : null}
               {item.refused.length > 0 ? (
                 <Text numberOfLines={2} style={[styles.small, { color: danger }]}>
                   {masked(item.refused)}
                 </Text>
               ) : null}
             </View>
-            {item.kind === 'savedAnswer' ? (
-              <View style={styles.savedButtons}>
-                <IconButton
-                  label={coreText('Copy answer')}
-                  appearance={appearance}
-                  testID="inbox-copy-answer"
-                  onPress={() => void Clipboard.setStringAsync(item.copies)}
-                >
-                  <Glyph name="copy" size={17} color={muted} />
-                </IconButton>
-                {item.removable ? (
-                  <IconButton
-                    label={InboxCopy.removeAnswer}
-                    appearance={appearance}
-                    testID="inbox-remove-answer"
-                    onPress={() => removeAnswers([{ project, item }])}
-                  >
-                    <Glyph name="trash" size={17} color={muted} />
-                  </IconButton>
-                ) : null}
-              </View>
-            ) : (
-              <Text style={[styles.age, { color: muted }]}>{item.busy ? InboxCopy.sending : age(item.at)}</Text>
-            )}
+            <Text style={[styles.age, { color: muted }]}>{item.busy ? InboxCopy.sending : age(item.at)}</Text>
           </HeldRow>
         );
       }
@@ -956,7 +942,6 @@ const styles = StyleSheet.create({
   /** What a heading does, at its right end. */
   atEnd: { marginLeft: 'auto', flexDirection: 'row', alignItems: 'center', gap: 2 },
   iconButton: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  savedButtons: { flexDirection: 'row', marginRight: -8 },
   onlyFinished: {
     flexDirection: 'row',
     alignItems: 'center',
