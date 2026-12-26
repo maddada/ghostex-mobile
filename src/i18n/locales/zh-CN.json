@@ -3771,7 +3771,7 @@
  "Ghostex couldn't restart the agent, so it didn't get your message.": "Ghostex 无法重启智能体，所以它没有收到你的消息。",
  "Waiting to send": "等待发送",
  "Waits for your approval in Ghostex on {name}": "等待你在 {name} 上的 Ghostex 中批准",
- "Waits for your approval in Ghostex on {name}. PIN: {pin}": "等待你在 {name} 上的 Ghostex 中批准。PIN：{pin}",
+ "Press Approve in Ghostex on {name} if it shows this PIN.": "如果 {name} 上的 Ghostex 显示此 PIN，请在那里点按批准。",
  "Sending": "正在发送",
  "This chat was closed before the agent got your message. Send it again if you still need it.": "此聊天在智能体收到你的消息之前就关闭了。如果仍然需要，请再发一次。",
  "Ghostex was busy and couldn't send this. Try again in a moment.": "Ghostex 正忙，无法发送。请稍后重试。",
@@ -4074,5 +4074,8 @@
  "{name} (update Ghostex)": "{name}（请更新 Ghostex）",
  "{name} (no answer yet)": "{name}（尚无响应）",
  "Its own SSH login stays.": "它自己的 SSH 登录仍会保留。",
- "{name} (remove it there too)": "{name}（在那里也要移除）"
+ "{name} (remove it there too)": "{name}（在那里也要移除）",
+ "One of the two has an older Ghostex, so both show words. Update it to get a PIN instead.": "其中一台的 Ghostex 版本较旧，所以两边都显示单词。更新后会改为显示 PIN。",
+ "{name} has an older Ghostex, so both show words. Update Ghostex there to get a PIN instead.": "{name} 的 Ghostex 版本较旧，所以两边都显示单词。更新那台上的 Ghostex 后会改为显示 PIN。",
+ "PIN hidden in Broadcast mode": "直播模式下 PIN 已隐藏"
 }

@@ -4,15 +4,12 @@
  */
 
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text } from 'react-native';
 
-import { maskCode } from '../../broadcast/mask';
 import { PhoneOnAllCopy as copy } from '../../copy/mesh';
 import { answerOffer, installGroupComputers, useGroupComputers } from '../../machines/groupComputers';
 import { machineName, useMachinesStore } from '../../machines/store';
-import { useBroadcastMode } from '../../settingsSync/broadcastMode';
-import { useAppearance } from '../../theme/useAppearance';
 import ConfirmDialog from '../common/ConfirmDialog';
+import PairingCode from './PairingCode';
 
 /** Right after a pairing whose card named the others, the computer answers by itself. */
 const SHOW_AFTER_MS = 6_000;
@@ -23,8 +20,6 @@ export default function GroupComputersAsk() {
   const offer = useGroupComputers((state) => state.offer);
   const ask = useGroupComputers((state) => state.ask);
   const machines = useMachinesStore((state) => state.machines);
-  const appearance = useAppearance();
-  const hidesCodes = useBroadcastMode();
   /** The ask whose PIN is shown, and the one the person put away. */
   const [due, setDue] = useState<number | null>(null);
   const [hidden, setHidden] = useState<number | null>(null);
@@ -51,9 +46,7 @@ export default function GroupComputersAsk() {
         onConfirm={hide}
         onCancel={hide}
       >
-        <Text style={[styles.pin, { color: appearance.foreground }]} testID="group-computers-pin">
-          {`PIN: ${hidesCodes ? maskCode(ask.pin) : ask.pin}`}
-        </Text>
+        <PairingCode pin={ask.pin} size="card" testID="group-computers-pin" />
       </ConfirmDialog>
     );
   }
@@ -69,7 +62,3 @@ export default function GroupComputersAsk() {
     />
   );
 }
-
-const styles = StyleSheet.create({
-  pin: { fontSize: 20, lineHeight: 26, fontWeight: '700', textAlign: 'center', marginVertical: 4 },
-});

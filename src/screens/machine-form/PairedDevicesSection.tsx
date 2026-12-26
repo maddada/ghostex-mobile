@@ -3,7 +3,7 @@
  * User (GitHub #495, Q1721): a new phone shows as Pending on the computer and on the phones already
  * paired, and revoking a device is one tap on any trusted device. Edit machine of an Easy Connect
  * computer lists what that computer has paired (`/api/pairedDevices` over the chat link, with this
- * phone's device token): phones waiting for approval with their three words and Deny, and paired
+ * phone's device token): phones waiting for approval with their PIN and Deny, and paired
  * devices with Remove, which takes away the device's SSH key, token and approver key at once.
  * Approve on a Pending row signs its approval request after Face ID / the fingerprint / the screen
  * lock (`security/approvals.ts`), so it is never a plain button an agent could press.
@@ -13,6 +13,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { SetupButton } from '../../components/onboarding/SetupPrimitives';
+import PairingCode from '../../components/security/PairingCode';
+import { PairingCodeCopy } from '../../copy';
 import { EditMachineCopy } from '../../copy/machines';
 import { chatMachineLink } from '../../chat/rust/machine-link';
 import type { ApprovalRequest } from '../../security/approvalPayload';
@@ -206,17 +208,11 @@ export default function PairedDevicesSection({ machine, reachable }: { machine: 
                 <Text style={formStyles.rowLabel}>
                   {copy.waiting(shownName, device.phone, machineDisplayLabel(machine))}
                 </Text>
-                <Text style={formStyles.rowLabel}>
-                  {device.pin !== undefined
-                    ? `PIN: ${broadcastMode ? MASK_SHORT_DOTS : device.pin}`
-                    : broadcastMode
-                      ? `${MASK_SHORT_DOTS} · ${MASK_SHORT_DOTS} · ${MASK_SHORT_DOTS}`
-                      : device.words.join(' · ')}
-                </Text>
+                <PairingCode pin={device.pin} words={device.words} size="small" />
                 <Text style={formStyles.rowDetail}>
                   {device.pin !== undefined
                     ? copy.waitingPinDetail(shownName, device.phone)
-                    : copy.waitingDetail(shownName, device.phone)}
+                    : `${copy.waitingDetail(shownName, device.phone)} ${PairingCodeCopy.older}`}
                 </Text>
               </View>
               <View style={{ gap: 6 }}>

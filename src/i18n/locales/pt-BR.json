@@ -3770,7 +3770,7 @@
  "Ghostex couldn't restart the agent, so it didn't get your message.": "O Ghostex não conseguiu reiniciar o agente, então ele não recebeu sua mensagem.",
  "Waiting to send": "Aguardando envio",
  "Waits for your approval in Ghostex on {name}": "Espera a sua aprovação no Ghostex em {name}",
- "Waits for your approval in Ghostex on {name}. PIN: {pin}": "Espera a sua aprovação no Ghostex em {name}. PIN: {pin}",
+ "Press Approve in Ghostex on {name} if it shows this PIN.": "Toque em Aprovar no Ghostex em {name} se ele mostrar este PIN.",
  "Sending": "Enviando",
  "This chat was closed before the agent got your message. Send it again if you still need it.": "Este chat foi fechado antes de o agente receber sua mensagem. Envie de novo se ainda precisar dela.",
  "Ghostex was busy and couldn't send this. Try again in a moment.": "O Ghostex estava ocupado e não conseguiu enviar. Tente de novo em instantes.",
@@ -4073,5 +4073,8 @@
  "{name} (update Ghostex)": "{name} (atualize o Ghostex)",
  "{name} (no answer yet)": "{name} (ainda sem resposta)",
  "Its own SSH login stays.": "O login SSH próprio dele continua.",
- "{name} (remove it there too)": "{name} (remova lá também)"
+ "{name} (remove it there too)": "{name} (remova lá também)",
+ "One of the two has an older Ghostex, so both show words. Update it to get a PIN instead.": "Um dos dois tem um Ghostex mais antigo, por isso ambos mostram palavras. Atualize-o para ter um PIN.",
+ "{name} has an older Ghostex, so both show words. Update Ghostex there to get a PIN instead.": "{name} tem um Ghostex mais antigo, por isso ambos mostram palavras. Atualize o Ghostex lá para ter um PIN.",
+ "PIN hidden in Broadcast mode": "PIN oculto no modo Broadcast"
 }

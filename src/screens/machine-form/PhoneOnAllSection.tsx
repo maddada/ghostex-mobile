@@ -6,13 +6,12 @@
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 
-import { maskCode } from '../../broadcast/mask';
 import { Masked } from '../../broadcast/Masked';
 import { SetupButton } from '../../components/onboarding/SetupPrimitives';
+import PairingCode from '../../components/security/PairingCode';
 import { PhoneOnAllCopy as copy, MeshCopy } from '../../copy/mesh';
 import { addToPhone, useGroupComputers, type GroupPlace } from '../../machines/groupComputers';
 import { machineName, type MachineRecord } from '../../machines/store';
-import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 import { useFormStyles } from './styles';
 
 /** The words for each, looked up when they are drawn (in the language picked then). */
@@ -45,17 +44,17 @@ export default function PhoneOnAllSection({
   const view = useGroupComputers((state) => state.views[machine.id]);
   const places = useGroupComputers((state) => state.places);
   const ask = useGroupComputers((state) => (state.ask?.machineId === machine.id ? state.ask : null));
-  const hidesCodes = useBroadcastMode();
   if (view === undefined || view.state === 'none' || view.state === 'off') return null;
 
   const name = machineName(machine);
-  const row = (key: string, first: boolean, label: string, detail: string, control: ReactNode): ReactNode => (
+  const row = (key: string, first: boolean, label: string, detail: string, control: ReactNode, code?: ReactNode): ReactNode => (
     <View key={key} style={[formStyles.row, first ? formStyles.rowFirst : null]}>
       <View style={formStyles.rowMain}>
         <Text style={formStyles.rowLabel}>
           <Masked text={label} />
         </Text>
         <Text style={formStyles.rowDetail}>{detail}</Text>
+        {code}
       </View>
       {control}
     </View>
@@ -63,13 +62,13 @@ export default function PhoneOnAllSection({
   const own = (): ReactNode => {
     if (view.state === 'in') return row('all', true, copy.all, copy.isIn, null);
     if (onCancel !== null) {
-      const pin = ask === null ? '' : hidesCodes ? maskCode(ask.pin) : ask.pin;
       return row(
         'all',
         true,
         copy.all,
-        pin === '' ? copy.waitsHere(name) : copy.waits(name, pin),
+        ask === null ? copy.waitsHere(name) : copy.waits(name),
         <SetupButton small label={MeshCopy.cancel} busy={busy} disabled={busy} onPress={onCancel} />,
+        ask === null ? null : <PairingCode pin={ask.pin} size="small" />,
       );
     }
     return row(

@@ -3771,7 +3771,7 @@
  "Ghostex couldn't restart the agent, so it didn't get your message.": "Ghostex не смог перезапустить агента, поэтому он не получил ваше сообщение.",
  "Waiting to send": "Ожидает отправки",
  "Waits for your approval in Ghostex on {name}": "Ждёт вашего подтверждения в Ghostex на {name}",
- "Waits for your approval in Ghostex on {name}. PIN: {pin}": "Ждёт вашего подтверждения в Ghostex на {name}. PIN: {pin}",
+ "Press Approve in Ghostex on {name} if it shows this PIN.": "Нажмите «Подтвердить» в Ghostex на {name}, если там показан этот PIN.",
  "Sending": "Отправка",
  "This chat was closed before the agent got your message. Send it again if you still need it.": "Этот чат закрыли до того, как агент получил ваше сообщение. Отправьте его снова, если оно ещё нужно.",
  "Ghostex was busy and couldn't send this. Try again in a moment.": "Ghostex был занят и не смог это отправить. Повторите попытку чуть позже.",
@@ -4074,5 +4074,8 @@
  "{name} (update Ghostex)": "{name} (обновите Ghostex)",
  "{name} (no answer yet)": "{name} (ответа пока нет)",
  "Its own SSH login stays.": "Собственный вход этого телефона по SSH останется.",
- "{name} (remove it there too)": "{name} (удалите и там)"
+ "{name} (remove it there too)": "{name} (удалите и там)",
+ "One of the two has an older Ghostex, so both show words. Update it to get a PIN instead.": "На одном из устройств старая версия Ghostex, поэтому оба показывают слова. Обновите её, и вместо слов будет PIN.",
+ "{name} has an older Ghostex, so both show words. Update Ghostex there to get a PIN instead.": "На {name} старая версия Ghostex, поэтому оба устройства показывают слова. Обновите там Ghostex, и вместо слов будет PIN.",
+ "PIN hidden in Broadcast mode": "PIN скрыт в режиме Broadcast"
 }

@@ -3771,7 +3771,7 @@
  "Ghostex couldn't restart the agent, so it didn't get your message.": "Ghostex ajanı yeniden başlatamadı, bu yüzden mesajınız ona ulaşmadı.",
  "Waiting to send": "Gönderilmeyi bekliyor",
  "Waits for your approval in Ghostex on {name}": "{name} üzerinde, Ghostex'te onayınızı bekliyor",
- "Waits for your approval in Ghostex on {name}. PIN: {pin}": "{name} üzerinde, Ghostex'te onayınızı bekliyor. PIN: {pin}",
+ "Press Approve in Ghostex on {name} if it shows this PIN.": "{name} üzerindeki Ghostex bu PIN’i gösteriyorsa orada Onayla’ya basın.",
  "Sending": "Gönderiliyor",
  "This chat was closed before the agent got your message. Send it again if you still need it.": "Bu sohbet, ajan mesajınızı almadan kapatıldı. Hâlâ ihtiyacınız varsa yeniden gönderin.",
  "Ghostex was busy and couldn't send this. Try again in a moment.": "Ghostex meşguldü ve bunu gönderemedi. Birazdan yeniden deneyin.",
@@ -4074,5 +4074,8 @@
  "{name} (update Ghostex)": "{name} (Ghostex'i güncelleyin)",
  "{name} (no answer yet)": "{name} (henüz yanıt yok)",
  "Its own SSH login stays.": "Kendi SSH girişi kalır.",
- "{name} (remove it there too)": "{name} (orada da kaldırın)"
+ "{name} (remove it there too)": "{name} (orada da kaldırın)",
+ "One of the two has an older Ghostex, so both show words. Update it to get a PIN instead.": "İkisinden birinde eski bir Ghostex var, bu yüzden ikisi de kelime gösteriyor. PIN görmek için onu güncelleyin.",
+ "{name} has an older Ghostex, so both show words. Update Ghostex there to get a PIN instead.": "{name} eski bir Ghostex kullanıyor, bu yüzden ikisi de kelime gösteriyor. PIN görmek için oradaki Ghostex’i güncelleyin.",
+ "PIN hidden in Broadcast mode": "PIN, Broadcast modunda gizli"
 }

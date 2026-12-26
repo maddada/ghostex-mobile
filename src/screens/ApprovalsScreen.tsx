@@ -8,12 +8,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useWasmMaskedTexts } from '../broadcast/wasmMask';
 import { NoticeCard } from '../components/common/NoticeCard';
 import { SetupButton } from '../components/onboarding/SetupPrimitives';
+import PairingCode from '../components/security/PairingCode';
 import { ApprovalsCopy } from '../copy';
 import { machineDisplayLabel, useMachinesStore } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
@@ -149,20 +150,8 @@ export default function ApprovalsScreen({ navigation, route }: Props) {
           // The question the computer's own card asks (`security/plainAsk.ts`); a request it
           // doesn't know keeps gxserver's sentence, who asked and its words.
           const ask = plainAsk(request, computer);
-          const pinChars =
-            ask?.pin !== undefined
-              ? ask.pin.split('')
-              : typeof request.pin === 'string' && request.pin.trim().length > 0
-                ? request.pin.trim().toUpperCase().split('')
-                : null;
-          const words =
-            pinChars !== null
-              ? null
-              : ask !== null
-                ? ask.words.length > 0
-                  ? ask.words
-                  : null
-                : pairingWords(request.detail);
+          const pin = ask?.pin ?? (typeof request.pin === 'string' ? request.pin : undefined);
+          const words = ask !== null ? ask.words : (pairingWords(request.detail) ?? []);
           return (
           <View key={request.id} style={styles.card}>
             <Text style={styles.summary}>{maskText(ask?.question ?? request.summary)}</Text>
@@ -173,23 +162,7 @@ export default function ApprovalsScreen({ navigation, route }: Props) {
             ) : ask.body !== null ? (
               <Text style={styles.meta}>{maskText(ask.body)}</Text>
             ) : null}
-            {pinChars !== null ? (
-              <View style={styles.pinRow}>
-                {pinChars.map((ch, idx) => (
-                  <View key={idx} style={styles.pinBox}>
-                    <Text style={styles.pinChar}>{ch}</Text>
-                  </View>
-                ))}
-              </View>
-            ) : words !== null ? (
-              <View style={styles.words}>
-                {words.map((word) => (
-                  <View key={word} style={styles.word}>
-                    <Text style={styles.wordText}>{word}</Text>
-                  </View>
-                ))}
-              </View>
-            ) : null}
+            <PairingCode pin={pin} words={words} size="card" />
             {ask === null && request.detail ? <Text style={styles.meta}>{maskText(request.detail)}</Text> : null}
             {ask?.check ? <Text style={styles.meta}>{maskText(ask.check)}</Text> : null}
             {/* Deny, then Approve, as on the computer (the approval cards page). */}
@@ -233,34 +206,6 @@ const createStyles = (appearance: Appearance) =>
     card: { borderRadius: 18, padding: 14, gap: 6, backgroundColor: appearance.panel },
     summary: { fontSize: 16, fontWeight: '600', color: appearance.foreground },
     meta: { fontSize: 13, color: appearance.muted },
-    pinRow: { flexDirection: 'row', justifyContent: 'center', gap: 10, marginVertical: 6 },
-    pinBox: {
-      width: 52,
-      height: 56,
-      alignItems: 'center',
-      justifyContent: 'center',
-      borderRadius: 10,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: appearance.muted,
-    },
-    pinChar: {
-      fontSize: 24,
-      fontWeight: '700',
-      color: appearance.foreground,
-      fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }),
-    },
-    words: { flexDirection: 'row', gap: 8, marginVertical: 6 },
-    word: {
-      flex: 1,
-      minWidth: 0,
-      height: 56,
-      alignItems: 'center',
-      justifyContent: 'center',
-      borderRadius: 10,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: appearance.muted,
-    },
-    wordText: { fontSize: 18, fontWeight: '600', color: appearance.foreground },
     buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 },
     notice: { fontSize: 14, color: appearance.foreground },
   });

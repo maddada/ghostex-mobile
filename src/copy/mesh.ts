@@ -83,8 +83,7 @@ export const PhoneOnAllCopy = localized({
   isIn: 'On, also for computers you add later',
   wasOut: 'This phone was taken out',
   ask: 'Use all',
-  waits: (name: string, pin: string) =>
-    named(t('Waits for your approval in Ghostex on {name}. PIN: {pin}').replace('{pin}', () => pin), name),
+  waits: (name: string) => named(t('Press Approve in Ghostex on {name} if it shows this PIN.'), name),
   waitsHere: (name: string) => named(t('Waits for your approval in Ghostex on {name}'), name),
   approved: 'This phone can use all your computers.',
   unchanged: "This phone can't use your other computers yet.",

@@ -3771,7 +3771,7 @@
  "Ghostex couldn't restart the agent, so it didn't get your message.": "Ghostex はエージェントを再起動できなかったため、メッセージは届いていません。",
  "Waiting to send": "送信待ち",
  "Waits for your approval in Ghostex on {name}": "{name}のGhostexでの承認を待っています",
- "Waits for your approval in Ghostex on {name}. PIN: {pin}": "{name}のGhostexでの承認を待っています。PIN：{pin}",
+ "Press Approve in Ghostex on {name} if it shows this PIN.": "{name} の Ghostex に同じ PIN が表示されていれば、そこで承認を押してください。",
  "Sending": "送信中",
  "This chat was closed before the agent got your message. Send it again if you still need it.": "エージェントがメッセージを受け取る前に、このチャットは閉じられました。まだ必要なら、もう一度送信してください。",
  "Ghostex was busy and couldn't send this. Try again in a moment.": "Ghostex が処理中のため送信できませんでした。少し待ってからもう一度お試しください。",
@@ -4074,5 +4074,8 @@
  "{name} (update Ghostex)": "{name}（Ghostex をアップデート）",
  "{name} (no answer yet)": "{name}（まだ応答なし）",
  "Its own SSH login stays.": "そのスマートフォン自身の SSH ログインは残ります。",
- "{name} (remove it there too)": "{name}（そちらでも削除してください）"
+ "{name} (remove it there too)": "{name}（そちらでも削除してください）",
+ "One of the two has an older Ghostex, so both show words. Update it to get a PIN instead.": "どちらかの Ghostex が古いため、両方に単語が表示されています。更新すると PIN が表示されます。",
+ "{name} has an older Ghostex, so both show words. Update Ghostex there to get a PIN instead.": "{name} の Ghostex が古いため、両方に単語が表示されています。そちらの Ghostex を更新すると PIN が表示されます。",
+ "PIN hidden in Broadcast mode": "ブロードキャストモード中は PIN を隠しています"
 }

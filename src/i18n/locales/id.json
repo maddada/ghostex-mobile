@@ -3771,7 +3771,7 @@
  "Ghostex couldn't restart the agent, so it didn't get your message.": "Ghostex tidak bisa memulai ulang agen, jadi agen tidak menerima pesan Anda.",
  "Waiting to send": "Menunggu dikirim",
  "Waits for your approval in Ghostex on {name}": "Menunggu persetujuan Anda di Ghostex di {name}",
- "Waits for your approval in Ghostex on {name}. PIN: {pin}": "Menunggu persetujuan Anda di Ghostex di {name}. PIN: {pin}",
+ "Press Approve in Ghostex on {name} if it shows this PIN.": "Tekan Setujui di Ghostex di {name} jika PIN ini muncul di sana.",
  "Sending": "Mengirim",
  "This chat was closed before the agent got your message. Send it again if you still need it.": "Chat ini ditutup sebelum agen menerima pesan Anda. Kirim lagi jika masih Anda perlukan.",
  "Ghostex was busy and couldn't send this. Try again in a moment.": "Ghostex sedang sibuk dan tidak bisa mengirim ini. Coba lagi sebentar lagi.",
@@ -4074,5 +4074,8 @@
  "{name} (update Ghostex)": "{name} (perbarui Ghostex)",
  "{name} (no answer yet)": "{name} (belum ada jawaban)",
  "Its own SSH login stays.": "Login SSH miliknya sendiri tetap ada.",
- "{name} (remove it there too)": "{name} (hapus juga di sana)"
+ "{name} (remove it there too)": "{name} (hapus juga di sana)",
+ "One of the two has an older Ghostex, so both show words. Update it to get a PIN instead.": "Salah satunya memakai Ghostex versi lama, jadi keduanya menampilkan kata. Perbarui untuk mendapat PIN.",
+ "{name} has an older Ghostex, so both show words. Update Ghostex there to get a PIN instead.": "{name} memakai Ghostex versi lama, jadi keduanya menampilkan kata. Perbarui Ghostex di sana untuk mendapat PIN.",
+ "PIN hidden in Broadcast mode": "PIN disembunyikan dalam mode Broadcast"
 }

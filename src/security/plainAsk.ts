@@ -4,12 +4,13 @@
  *
  * CDXC:Security 2026-11-17 DECISION:
  * User, on the approval cards page (Ghostex docs/2026-11-17/approval-ux/index.html): Q3720 a card,
- * Q3721 "Big boxes" for the words, Q3722 the "Let … ?" question. One plain question naming both
- * sides ("Let m7-arch connect to M7-Desktop?"), one line on what Approve lets it do, the words to
- * check big with "Approve only if m7-arch shows the same words.", then Deny and Approve. gxserver
+ * Q3721 "Big boxes" for the PIN, Q3722 the "Let … ?" question. One plain question naming both
+ * sides ("Let m7-arch connect to M7-Desktop?"), one line on what Approve lets it do, the PIN to
+ * check big with "Approve only if m7-arch shows the same PIN.", then Deny and Approve. gxserver
  * keeps writing its long sentences into `summary` and `detail` (older apps show them as they are);
  * this reads them. A request it doesn't know shows as gxserver wrote it.
  */
+import { PairingCodeCopy } from '../copy';
 import type { ApprovalRequest } from './approvalPayload';
 
 /** How gxserver ends a server link's summary (`SERVER_LINK_SUMMARY_TAIL` in plain_ask.rs). */
@@ -50,7 +51,7 @@ export function plainAsk(request: ApprovalRequest, computer: string): PlainAsk |
             pin !== undefined
               ? 'Approve only if your phone shows the same PIN.'
               : words.length > 0
-                ? 'Approve only if your phone shows the same words.'
+                ? `Approve only if your phone shows the same words. ${PairingCodeCopy.older}`
                 : null,
         };
       }
@@ -70,7 +71,7 @@ export function plainAsk(request: ApprovalRequest, computer: string): PlainAsk |
             pin !== undefined
               ? `Approve only if ${name} shows the same PIN.`
               : words.length > 0
-                ? `Approve only if ${name} shows the same words.`
+                ? `Approve only if ${name} shows the same words. ${PairingCodeCopy.older}`
                 : null,
         };
       }
@@ -83,7 +84,7 @@ export function plainAsk(request: ApprovalRequest, computer: string): PlainAsk |
           pin !== undefined
             ? `Approve only if ${name} shows the same PIN.`
             : words.length > 0
-              ? `Approve only if ${name} shows the same words.`
+              ? `Approve only if ${name} shows the same words. ${PairingCodeCopy.older}`
               : null,
       };
     }
@@ -121,7 +122,7 @@ export function plainAsk(request: ApprovalRequest, computer: string): PlainAsk |
         check:
           pin !== undefined
             ? `Approve only if ${asker} shows the same PIN.`
-            : `Approve only if ${asker} shows the same words.`,
+            : `Approve only if ${asker} shows the same words. ${PairingCodeCopy.older}`,
       };
     }
     default:

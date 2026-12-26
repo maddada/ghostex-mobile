@@ -4,6 +4,7 @@
  */
 
 /** Machines list (docs/2026-09-03/mobile-setup/mobile-07-machines.html). */
+import { PairingCodeCopy } from '../copy';
 import { localized, t } from '../i18n';
 export const MachinesCopy = localized({
   title: 'Devices',
@@ -413,8 +414,9 @@ export const EditMachineCopy = localized({
     title: 'Paired computers',
     footer: (computer: string) =>
       `Computers linked with ${computer} as servers: their agents and ${computer}'s reach each other with no app open.`,
-    waitingPin: (name: string, pin: string) => `Waiting for approval on ${name}. PIN: ${pin}`,
-    waiting: (name: string, words: string) => `Waiting for approval on ${name}. Words: ${words}`,
+    waitingPin: (name: string) => `Press Approve on ${name} if it shows this PIN.`,
+    waiting: (name: string) =>
+      `Press Approve on ${name} if it shows these words. ${PairingCodeCopy.olderThere(name)}`,
     ended: (why: string | null) => `Not linked: ${why ?? 'it ended.'}`,
     accessOff: 'Agents off',
     access: 'Agent access',

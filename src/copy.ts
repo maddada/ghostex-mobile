@@ -153,6 +153,17 @@ export const ScanCopy = localized({
   },
 } as const);
 
+/** Under a pairing PIN, and why words show instead while one of the two is older (`PairingCode.tsx`). */
+export const PairingCodeCopy = localized({
+  hidden: 'PIN hidden in Broadcast mode',
+  older: 'One of the two has an older Ghostex, so both show words. Update it to get a PIN instead.',
+  olderThere: (computer: string) =>
+    t('{name} has an older Ghostex, so both show words. Update Ghostex there to get a PIN instead.').replace(
+      '{name}',
+      () => computer,
+    ),
+});
+
 /**
  * After a code is scanned: the screen that waits for Approve on the computer, and the screen a failed pairing
  * stays on until the person acts. Each failure names what really happened, in the computer's own words for the
@@ -162,7 +173,8 @@ export const PairingCopy = localized({
   checkTitle: 'Check your computer',
   checkPinLede: (computer: string) =>
     `${computer} shows a 4-character PIN. If it matches this one, click Approve there.`,
-  checkLede: (computer: string) => `${computer} shows three words. If they are the same as these, click Approve there.`,
+  checkLede: (computer: string) =>
+    `${computer} shows words. If they are the same as these, click Approve there. ${PairingCodeCopy.olderThere(computer)}`,
   waiting: 'Waiting for Approve on the computer…',
   minutesLeft: (minutes: number) => (minutes <= 1 ? 'Less than a minute left' : `${minutes} minutes left`),
   showsNothing: 'The computer shows nothing',
@@ -2868,7 +2880,7 @@ export const LicencesCopy = localized({
  */
 /**
  * GitHub #495, 11.1.0: pairing this phone with a computer it signs in to over SSH (Tailscale, the
- * local network), with three matching words (`machines/sshPairing.ts`).
+ * local network), with a PIN both show (`machines/sshPairing.ts`).
  */
 /*
 CDXC:RemotePairing 2026-11-09 WHY:
