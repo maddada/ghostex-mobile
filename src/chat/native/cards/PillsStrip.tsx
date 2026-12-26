@@ -24,6 +24,9 @@
  * others, and make the whole row scroll horizontally with a finger swipe through every pill.
  * Supersedes the 2026-11-10 non-scrolling fit (`PillsFit` / "+N" overflow) and the 2026-11-17
  * pinned-left where pill on the phone.
+ *
+ * CDXC:SessionChat 2026-12-26 DECISION:
+ * User, of the Resources, Workers and Autopilot pills: "let's please keep all these pills always without the title of each one". A panel pill is its icon with its count and dots, its name for screen readers and in its sheet; the where pill, Boost and a hidden page's pill keep their words. The desktop's `pills_strip.rs` matches.
  */
 
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
@@ -463,7 +466,14 @@ export function PillsStrip({
               />
             ))}
             {pills.map((pill) => (
-              <Pill key={pill.id} pill={pill} open={pill.id === menu} onPress={() => pressPill(pill)} />
+              <Pill
+                key={pill.id}
+                pill={pill}
+                open={pill.id === menu}
+                onPress={() => pressPill(pill)}
+                // The Low effort warning (from a core without its fold) keeps its words.
+                collapsed={pill.id !== QUALITY_PILL}
+              />
             ))}
             {controlPanel}
             {boosts !== null ? <BoostPill boosts={boosts} open={boostOpen} onPress={openBoosts} /> : null}

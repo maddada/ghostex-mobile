@@ -576,7 +576,7 @@ function pillGlyph(id: string, running = false) {
 
 /**
  * One panel pill in the Worked row's chip look (`TranscriptItemRow.tsx` `chip`): icon, label, count. A tap opens its sheet.
- * `collapsed` drops the label when the row has no room for it (`PillsStrip.tsx`): the glyph and the count or dots stay.
+ * `collapsed` leaves the label out, as every panel pill of the strip does (`PillsStrip.tsx`): the glyph and the count or dots stay.
  */
 export function Pill({
   pill,

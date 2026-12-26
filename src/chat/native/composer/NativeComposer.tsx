@@ -1442,7 +1442,6 @@ export function NativeComposer({
       <CoordinatorControl
         key={sessionId + controlMachine.id}
         machine={controlMachine}
-        iconOnly={compact || !renderStrip}
         projectId={draftCoordinatorMode ? effectiveProjectId : projectId}
         sessionId={draftCoordinatorMode ? '' : sessionId}
         initial={draftCoordinatorMode ? control : undefined}

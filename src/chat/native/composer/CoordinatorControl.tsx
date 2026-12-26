@@ -226,7 +226,6 @@ export function CoordinatorControl({
   projectId,
   sessionId,
   initial,
-  iconOnly = false,
   onDraft,
   onAsk,
 }: {
@@ -234,7 +233,6 @@ export function CoordinatorControl({
   projectId: string;
   sessionId: string;
   initial?: CoordinatorDraft;
-  iconOnly?: boolean;
   onDraft: (d: CoordinatorDraft) => void;
   onAsk: (request: string) => void;
 }) {
@@ -1100,11 +1098,6 @@ export function CoordinatorControl({
         onPress={openControlPanel}
       >
         <Glyph name="coordinator-crown-points" size={14} color={P.cardMuted} />
-        {!iconOnly ? (
-          <Text style={{ color: P.cardMuted, fontSize: 13, lineHeight: 19 }} numberOfLines={1}>
-            {triggerLabel}
-          </Text>
-        ) : null}
       </Pressable>
       <Modal animationType="slide" presentationStyle="pageSheet" visible={open} onRequestClose={closePanel}>
         <SafeAreaProvider>
