@@ -5,11 +5,12 @@
 
 import * as Clipboard from 'expo-clipboard';
 import type { ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ApprovalCommandBox } from '../../chat/native/cards/ApprovalText';
 import { askColor } from '../../chat/native/cards/askCard';
 import { DeckCard } from '../../chat/native/cards';
+import { ReadOn } from '../../chat/native/cards/ReadOn';
 import { Glyph } from '../../chat/native/cards/icons';
 import { ageLabel } from '../../chat/native/cards/questionAge';
 import MarkdownBox from '../../components/common/MarkdownBox';
@@ -21,6 +22,8 @@ import { useAppearance } from '../../theme/useAppearance';
 
 /** The widest an item's words and answers run, on a tablet or a phone on its side. */
 export const RUN_COLUMN = 640;
+/** What a card has under its last line: its own edge, the cards behind it and the room under them. */
+const CARD_EDGE = 44;
 
 function kindOf(item: InboxItem): string {
   const { kinds } = InboxCopy;
@@ -65,11 +68,11 @@ function CardHead({ kind, urgent = false, tools }: { kind: string; urgent?: bool
 /** A card of the deck in the middle of the room, which scrolls when it is longer than that. */
 export function Card({ left, children }: { left: number; children: ReactNode }) {
   return (
-    <ScrollView style={styles.fill} contentContainerStyle={styles.room} alwaysBounceVertical={false}>
+    <ReadOn style={styles.fill} contentContainerStyle={styles.room} edge={CARD_EDGE} column={RUN_COLUMN - 28}>
       <View style={styles.column}>
         <DeckCard left={left}>{children}</DeckCard>
       </View>
-    </ScrollView>
+    </ReadOn>
   );
 }
 

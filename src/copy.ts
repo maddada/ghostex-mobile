@@ -2482,6 +2482,8 @@ export const InboxCopy = localized({
   /** Before a reviewed item's title while it can be taken back. */
   approved: 'Approved',
   recommended: 'Recommended',
+  /** At the end of a text that goes on below. */
+  more: 'More',
   bringBack: 'Bring back',
   sending: 'Sending…',
   undo: 'Undo',

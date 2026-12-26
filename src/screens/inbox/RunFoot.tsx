@@ -1,13 +1,14 @@
 /**
  * What stands under an item of Catch up, always in the same place: the last answer with its Undo, the item's answers
- * one under another, and the bar with Later, Snooze, Reply and the item's own next step. Reply turns the bar into a
+ * one under another (side by side in a low window), and the bar with Later, Snooze, Reply and the item's own next step. Reply turns the bar into a
  * box.
  */
 
 import { useState } from 'react';
-import { Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Keyboard, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 
 import { Glyph } from '../../chat/native/cards/icons';
+import { answerLines, answersPerLine, ReadOn, useLowWindow } from '../../chat/native/cards/ReadOn';
 import { MenuSheet } from '../../chat/native/composer/MenuSheet';
 import { InboxCopy } from '../../copy';
 import type { InboxAnswer, InboxItem } from '../../inbox/list';
@@ -52,6 +53,7 @@ export default function RunFoot({
 }) {
   const appearance = useAppearance();
   const { height } = useWindowDimensions();
+  const low = useLowWindow();
   const { foreground, muted, border } = appearance;
   /** The answers ticked where several go together. */
   const [ticks, setTicks] = useState<ReadonlySet<number>>(new Set());
@@ -136,6 +138,10 @@ export default function RunFoot({
       return next;
     });
   };
+  const perLine = low
+    ? answersPerLine(choices.map(({ label, description }) => ({ label, more: description ?? '' })))
+    : 1;
+  const beside = perLine > 1;
   const answerRow = (key: string, label: string, more: string, press: () => void, ticked?: boolean, best?: boolean) => (
     <Pressable
       key={key}
@@ -145,6 +151,7 @@ export default function RunFoot({
       onPress={press}
       style={({ pressed }) => [
         styles.answer,
+        beside && styles.beside,
         { backgroundColor: pressed ? appearance.neutralFillPressed : appearance.neutralFill },
       ]}
     >
@@ -154,8 +161,11 @@ export default function RunFoot({
       <View style={styles.answerWords}>
         <Text style={[styles.answerLabel, { color: foreground }]}>{label}</Text>
         {more.length > 0 && more !== label ? <Text style={[styles.hint, { color: muted }]}>{more}</Text> : null}
+        {best === true && beside ? (
+          <Text style={[styles.hint, { color: muted }]}>{InboxCopy.recommended}</Text>
+        ) : null}
       </View>
-      {best === true ? <Text style={[styles.hint, { color: muted }]}>{InboxCopy.recommended}</Text> : null}
+      {best === true && !beside ? <Text style={[styles.hint, { color: muted }]}>{InboxCopy.recommended}</Text> : null}
     </Pressable>
   );
   const answers = inChat
@@ -198,12 +208,13 @@ export default function RunFoot({
         </Text>
       ) : null}
       {answers.length > 0 && reply === null ? (
-        <ScrollView
-          style={{ flexGrow: 0, flexShrink: 0, maxHeight: Math.round(height * 0.42) }}
+        <ReadOn
+          style={{ flexGrow: 0, flexShrink: 0, maxHeight: Math.round(height * (low ? 0.3 : 0.42)) }}
           contentContainerStyle={styles.answers}
-          alwaysBounceVertical={false}
+          edge={12}
+          column={RUN_COLUMN - 32}
         >
-          {answers}
+          {answerLines(answers, perLine)}
           {several ? (
             <RunButton
               label={InboxCopy.send}
@@ -214,7 +225,7 @@ export default function RunFoot({
               onPress={() => send({ picks: [...ticks].sort((a, b) => a - b).map((at) => only.choices[at]?.label) })}
             />
           ) : null}
-        </ScrollView>
+        </ReadOn>
       ) : null}
       {undo}
       {reply !== null ? (
@@ -314,6 +325,7 @@ const column = { width: '100%', maxWidth: RUN_COLUMN, alignSelf: 'center' } as c
 const styles = StyleSheet.create({
   refused: { ...column, fontSize: 13, lineHeight: 18, paddingHorizontal: 20, paddingBottom: 8 },
   answers: { ...column, gap: 8, paddingHorizontal: 16, paddingTop: 4, paddingBottom: 12 },
+  beside: { flex: 1 },
   answer: {
     flexDirection: 'row',
     alignItems: 'center',

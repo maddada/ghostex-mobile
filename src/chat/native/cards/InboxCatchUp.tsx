@@ -29,7 +29,7 @@
  */
 import { Masked } from '../../../broadcast/Masked';
 import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, PanResponder, Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { Animated, PanResponder, Platform, Pressable, Text, useWindowDimensions, View } from 'react-native';
 
 import type { ChatDocument } from '../../rust/document';
 import type { RustChat } from '../../rust/useRustChat';
@@ -51,6 +51,7 @@ import {
   WhatToCheck,
 } from './InboxStatuses';
 import { CatchUpBackdrop, DeckCard, DeckPageCard } from './CatchUpDeck';
+import { answerLines, answersPerLine, ReadOn, useLowWindow } from './ReadOn';
 import type { SheetSize } from './pageArtBackdrop';
 import { openWorkReply, WorkDescription } from './workItemParts';
 import { ApprovalSpansText } from './ApprovalText';
@@ -63,6 +64,8 @@ import { SecretPing, secretOfRow } from './SecretRequestCard';
 type Dispatch = (action: never) => void;
 
 const SWIPE_AT = 90;
+/** What a card has under its last line: its own edge, the cards behind it and the room under them. */
+const CARD_EDGE = 40;
 /** The colour of what waits for the user, as in the Inbox. */
 const ASK_PINK = '#f472b6';
 
@@ -210,6 +213,8 @@ function CatchUpBody({
 }) {
   const styles = useStyles();
   const { height } = useWindowDimensions();
+  // The sheet's title takes more than the rest of a low window.
+  const share = useLowWindow() ? 0.68 : 0.82;
   const [bodyY, setBodyY] = useState(0);
   const [deckY, setDeckY] = useState(0);
   const phase = str(value, 'phase');
@@ -219,7 +224,7 @@ function CatchUpBody({
   const key = str(item, 'seq') || str(item, 'key') || phase;
   return (
     <View
-      style={[styles.body, { height: Math.round(height * 0.82) }]}
+      style={[styles.body, { height: Math.round(height * share) }]}
       onLayout={({ nativeEvent }) => setBodyY(nativeEvent.layout.y)}
     >
       <View style={styles.inner}>
@@ -250,7 +255,7 @@ function CatchUpBody({
               onOpenFull={() => dispatch(obj(item?.open) as never)}
             />
           ) : (
-            <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+            <ReadOn key={key} style={styles.scroll} contentContainerStyle={styles.scrollContent} edge={CARD_EDGE}>
               {phase === 'status' ? <StatusCard key={key} value={value} dispatch={dispatch} /> : null}
               {phase === 'ask' ? (
                 <DeckCard key={key} left={itemsLeft(value)}>
@@ -267,7 +272,7 @@ function CatchUpBody({
                   <End end={obj(value.end)} dispatch={dispatch} />
                 </DeckCard>
               ) : null}
-            </ScrollView>
+            </ReadOn>
           )}
         </View>
         {done !== null ? (
@@ -318,45 +323,60 @@ function CardTop({ row, from, age, more }: { row: JsonRecord; from: string; age:
   );
 }
 
-/** The answers of an ask, one under another right above the bar, each with what picking it means
+/** The answers of an ask, one under another right above the bar (side by side in a low window), each with what picking it means
  * (desktop inbox_catch_up/answers.rs, which numbers them for its keys). */
 function Answers({ ask, dispatch }: { ask: JsonRecord | null; dispatch: Dispatch }) {
   const P = useTranscriptTheme();
   const styles = useStyles();
+  const { height } = useWindowDimensions();
+  const low = useLowWindow();
   const answers = arr(ask?.answers)
     .map(obj)
     .filter((answer): answer is JsonRecord => answer !== null);
   if (answers.length === 0) return null;
+  const words = answers.map((answer) => {
+    const label = str(answer, 'label');
+    const tooltip = str(answer, 'tooltip');
+    return { label, more: str(answer, 'description') || (tooltip !== label ? tooltip : '') };
+  });
+  const perLine = low ? answersPerLine(words) : 1;
+  const beside = perLine > 1;
+  const rows = answers.map((answer, index) => {
+    const { label, more: description } = words[index]!;
+    const recommended = isTrue(answer, 'recommended');
+    const busy = isTrue(answer, 'busy');
+    const command = obj(answer.command);
+    return (
+      <Pressable
+        key={`${str(ask, 'seq')}:${index}`}
+        accessibilityRole="button"
+        accessibilityLabel={recommended ? `${label}, Recommended` : label}
+        disabled={busy}
+        onPress={() => command !== null && dispatch(command as never)}
+        style={({ pressed }) => [
+          styles.answer,
+          beside && styles.beside,
+          { backgroundColor: pressed ? P.neutralFillPressed : P.neutralFill, opacity: busy ? 0.5 : 1 },
+        ]}
+      >
+        <View style={styles.answerWords}>
+          <Text style={styles.answerLabel}>{label}</Text>
+          {description.length > 0 ? <Text style={styles.answerHint}>{description}</Text> : null}
+          {recommended && beside ? <Text style={styles.answerHint}>Recommended</Text> : null}
+        </View>
+        {recommended && !beside ? <Text style={styles.answerHint}>Recommended</Text> : null}
+      </Pressable>
+    );
+  });
   return (
-    <ScrollView style={styles.answers} contentContainerStyle={styles.answersContent}>
-      {answers.map((answer, index) => {
-        const label = str(answer, 'label');
-        const tooltip = str(answer, 'tooltip');
-        const description = str(answer, 'description') || (tooltip !== label ? tooltip : '');
-        const recommended = isTrue(answer, 'recommended');
-        const busy = isTrue(answer, 'busy');
-        const command = obj(answer.command);
-        return (
-          <Pressable
-            key={`${str(ask, 'seq')}:${index}`}
-            accessibilityRole="button"
-            accessibilityLabel={recommended ? `${label}, Recommended` : label}
-            disabled={busy}
-            onPress={() => command !== null && dispatch(command as never)}
-            style={({ pressed }) => [
-              styles.answer,
-              { backgroundColor: pressed ? P.neutralFillPressed : P.neutralFill, opacity: busy ? 0.5 : 1 },
-            ]}
-          >
-            <View style={styles.answerWords}>
-              <Text style={styles.answerLabel}>{label}</Text>
-              {description.length > 0 ? <Text style={styles.answerHint}>{description}</Text> : null}
-            </View>
-            {recommended ? <Text style={styles.answerHint}>Recommended</Text> : null}
-          </Pressable>
-        );
-      })}
-    </ScrollView>
+    <ReadOn
+      key={str(ask, 'seq')}
+      style={[styles.answers, low && { maxHeight: Math.round(height * 0.3) }]}
+      contentContainerStyle={styles.answersContent}
+      edge={12}
+    >
+      {answerLines(rows, perLine)}
+    </ReadOn>
   );
 }
 
@@ -900,6 +920,7 @@ const useStyles = themedStyles((P) => ({
   askCard: { gap: 10 },
   answers: { flexGrow: 0, flexShrink: 0, maxHeight: 280 },
   answersContent: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 12, gap: 8 },
+  beside: { flex: 1 },
   answer: {
     minHeight: 44,
     flexDirection: 'row',
