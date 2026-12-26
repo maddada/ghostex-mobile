@@ -226,12 +226,14 @@ export function PageChangeBox({
   }, [ready, composer, chat.state]);
 
   const picks = Object.keys(record(answers.pickedSoFar)).length;
-  const carries =
-    picks === 0
-      ? 'The new version takes this page’s place.'
-      : picks === 1
-        ? 'Your pick carries over when replaced.'
-        : `Your ${picks} picks carry over when replaced.`;
+  const note =
+    failure.length > 0
+      ? `Not sent: ${failure}`
+      : picks === 0
+        ? null
+        : picks === 1
+          ? 'Your pick is kept.'
+          : `Your ${picks} picks are kept.`;
   return (
     <View style={styles.box}>
       <View style={styles.header}>
@@ -245,13 +247,15 @@ export function PageChangeBox({
               </Text>
             ) : null}
           </Text>
-          <Text
-            numberOfLines={2}
-            style={[styles.note, failure.length > 0 && styles.failure]}
-            accessibilityRole={failure.length > 0 ? 'alert' : undefined}
-          >
-            {failure.length > 0 ? `Not sent: ${failure}` : carries}
-          </Text>
+          {note !== null ? (
+            <Text
+              numberOfLines={2}
+              style={[styles.note, failure.length > 0 && styles.failure]}
+              accessibilityRole={failure.length > 0 ? 'alert' : undefined}
+            >
+              {note}
+            </Text>
+          ) : null}
         </View>
         <Pressable
           accessibilityRole="button"
@@ -287,8 +291,8 @@ const useStyles = themedStyles((P) => ({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingLeft: 16,
-    paddingRight: 8,
+    // The chat box's own margin (`dock` in NativeComposer.tsx), so the words start and end at its edges.
+    paddingHorizontal: 12,
     paddingTop: 8,
     paddingBottom: 6,
   },
@@ -297,6 +301,6 @@ const useStyles = themedStyles((P) => ({
   hint: { color: P.muted, fontWeight: '400' },
   note: { color: P.muted, fontSize: 12, includeFontPadding: false },
   failure: { color: P.light ? '#b42318' : '#f0a3a3' },
-  cancel: { minHeight: 36, paddingHorizontal: 10, justifyContent: 'center' },
+  cancel: { minHeight: 36, paddingLeft: 10, justifyContent: 'center' },
   cancelText: { color: P.primary, fontSize: 13 },
 }));
