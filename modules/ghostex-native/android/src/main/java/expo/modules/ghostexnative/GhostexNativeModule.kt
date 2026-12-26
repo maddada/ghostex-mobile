@@ -1033,7 +1033,8 @@ class GhostexNativeModule : Module() {
         toneGenerator?.release()
         toneGenerator = null
       }
-      val toClose = connections.values.toList()
+      // Not `toList()`, which can throw when the only entry goes meanwhile (GhostexPortForward.close).
+      val toClose = ArrayList(connections.values)
       connections.clear()
       Thread({
         for (connection in toClose) connection.closeQuietly()

@@ -67,8 +67,14 @@ internal class GhostexPortForward(
      * right now still has to find it here, and `remove` returning false is what
      * tells that thread the close below already happened. Every entry removes
      * itself in [finish].
+     *
+     * CDXC:Mobile 2026-12-24 WHY: walked directly, never through `toList()`. For a
+     * collection of one, Kotlin's `toList()` calls `iterator().next()` without asking
+     * `hasNext()`, so a pump thread removing the last entry in between threw
+     * NoSuchElementException here and closed the app on its return from the background
+     * (maddada/Ghostex#2194). A concurrent set may lose entries while it is walked.
      */
-    for (connection in liveConnections.toList()) connection.close()
+    for (connection in liveConnections) connection.close()
     workers.shutdownNow()
   }
 
