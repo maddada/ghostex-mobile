@@ -1376,7 +1376,7 @@
  "Earthsong",
  "Easy Connect",
  "Easy Connect runs inside Ghostex. If Ghostex quit or updated, reopen it.",
- "Easy Connect uses Tailscale's official Tailcat package. We host our own relay because Tailscale's free relays were sometimes under load or not as fast. Ghostex uses ours unless you pick another one in Settings on your computer.",
+ "Easy Connect uses Tailscale's official Tailcat package. We host our own relay because Tailscale's free relays were sometimes under load or not as fast. Ghostex uses ours first unless you pick another one in Settings on your computer.",
  "Easy Connect · Private Relay",
  "Easy Connect · madda · paired Sep 3",
  "Edit",

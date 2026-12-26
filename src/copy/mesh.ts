@@ -26,7 +26,7 @@ export const MeshCopy = localized({
   easyInfo:
     "When Tailscale is off, your computers reach each other through Easy Connect: an encrypted link over the internet that only your own computers can use. If your computers can't reach each other directly, a relay passes it on. It can't read it.",
   easyInfoMore:
-    "Easy Connect uses Tailscale's official Tailcat package. We host our own relay because Tailscale's free relays were sometimes under load or not as fast. Ghostex uses ours unless you pick another one in Settings on your computer.",
+    "Easy Connect uses Tailscale's official Tailcat package. We host our own relay because Tailscale's free relays were sometimes under load or not as fast. Ghostex uses ours first unless you pick another one in Settings on your computer.",
   easyIsOff: 'Your computers need Tailscale to reach each other',
   easyWaitingOn: 'Turn on: waits for your approval in Ghostex on a computer',
   easyWaitingOff: 'Turn off: waits for your approval in Ghostex on a computer',

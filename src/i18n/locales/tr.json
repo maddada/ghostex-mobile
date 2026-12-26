@@ -1022,7 +1022,7 @@
  "Each session on one line: its agent icon, title and status. Off: cards also show the project and branch.": "Her oturum tek satırda: ajan simgesi, başlığı ve durumu. Kapalıyken kartlar projeyi ve dalı da gösterir.",
  "Easy Connect": "Kolay Bağlan",
  "Easy Connect runs inside Ghostex. If Ghostex quit or updated, reopen it.": "Kolay Bağlan Ghostex'in içinde çalışır. Ghostex kapandıysa veya güncellendiyse yeniden açın.",
- "Easy Connect uses Tailscale's official Tailcat package. We host our own relay because Tailscale's free relays were sometimes under load or not as fast. Ghostex uses ours unless you pick another one in Settings on your computer.": "Kolay Bağlan, Tailscale'in resmi Tailcat paketini kullanır. Tailscale'in ücretsiz aktarıcıları bazen yoğun veya daha yavaş olduğu için kendi aktarıcımızı işletiyoruz. Bilgisayarınızın ayarlarında başka birini seçmezseniz Ghostex bizimkini kullanır.",
+ "Easy Connect uses Tailscale's official Tailcat package. We host our own relay because Tailscale's free relays were sometimes under load or not as fast. Ghostex uses ours first unless you pick another one in Settings on your computer.": "Kolay Bağlan, Tailscale'in resmi Tailcat paketini kullanır. Tailscale'in ücretsiz aktarıcıları bazen yoğun veya daha yavaş olduğu için kendi aktarıcımızı işletiyoruz. Bilgisayarınızın ayarlarında başka birini seçmezseniz Ghostex önce bizimkini kullanır.",
  "Easy Connect · Private Relay": "Kolay Bağlan · Özel Aktarıcı",
  "Easy Connect · madda · paired Sep 3": "Kolay Bağlan · madda · 3 Eyl eşleşti",
  "Edit": "Düzenle",

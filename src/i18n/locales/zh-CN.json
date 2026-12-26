@@ -1022,7 +1022,7 @@
  "Each session on one line: its agent icon, title and status. Off: cards also show the project and branch.": "每个会话占一行：智能体图标、标题和状态。关闭：卡片还会显示项目和分支。",
  "Easy Connect": "Easy Connect",
  "Easy Connect runs inside Ghostex. If Ghostex quit or updated, reopen it.": "Easy Connect 在 Ghostex 内部运行。如果 Ghostex 已退出或更新，请重新打开它。",
- "Easy Connect uses Tailscale's official Tailcat package. We host our own relay because Tailscale's free relays were sometimes under load or not as fast. Ghostex uses ours unless you pick another one in Settings on your computer.": "Easy Connect 使用 Tailscale 官方的 Tailcat 软件包。Tailscale 的免费中继有时负载较高或不够快，所以我们运营自己的中继。除非你在电脑的设置中选择其他中继，否则 Ghostex 会使用我们的中继。",
+ "Easy Connect uses Tailscale's official Tailcat package. We host our own relay because Tailscale's free relays were sometimes under load or not as fast. Ghostex uses ours first unless you pick another one in Settings on your computer.": "Easy Connect 使用 Tailscale 官方的 Tailcat 软件包。Tailscale 的免费中继有时负载较高或不够快，所以我们运营自己的中继。除非你在电脑的设置中选择其他中继，否则 Ghostex 会先使用我们的中继。",
  "Easy Connect · Private Relay": "Easy Connect · 私有中继",
  "Easy Connect · madda · paired Sep 3": "Easy Connect · madda · 9月3日配对",
  "Edit": "编辑",

@@ -1022,7 +1022,7 @@
  "Each session on one line: its agent icon, title and status. Off: cards also show the project and branch.": "Каждая сессия в одну строку: значок агента, название и статус. Если выключено, карточки также показывают проект и ветку.",
  "Easy Connect": "Easy Connect",
  "Easy Connect runs inside Ghostex. If Ghostex quit or updated, reopen it.": "Easy Connect работает внутри Ghostex. Если Ghostex закрылся или обновился, откройте его снова.",
- "Easy Connect uses Tailscale's official Tailcat package. We host our own relay because Tailscale's free relays were sometimes under load or not as fast. Ghostex uses ours unless you pick another one in Settings on your computer.": "Easy Connect использует официальный пакет Tailcat от Tailscale. Мы держим собственный ретранслятор, потому что бесплатные ретрансляторы Tailscale иногда были перегружены или работали медленнее. Ghostex использует наш, если вы не выберете другой в настройках на компьютере.",
+ "Easy Connect uses Tailscale's official Tailcat package. We host our own relay because Tailscale's free relays were sometimes under load or not as fast. Ghostex uses ours first unless you pick another one in Settings on your computer.": "Easy Connect использует официальный пакет Tailcat от Tailscale. Мы держим собственный ретранслятор, потому что бесплатные ретрансляторы Tailscale иногда были перегружены или работали медленнее. Ghostex сначала использует наш, если вы не выберете другой в настройках на компьютере.",
  "Easy Connect · Private Relay": "Easy Connect · Private Relay",
  "Easy Connect · madda · paired Sep 3": "Easy Connect · madda · сопряжён 3 сен",
  "Edit": "Изменить",
