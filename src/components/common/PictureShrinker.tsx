@@ -23,18 +23,39 @@ export async function pickSquarePicture(): Promise<string | null> {
   return `data:${asset.mimeType ?? 'image/jpeg'};base64,${asset.base64}`;
 }
 
-/** The hidden page: draws the picture it is sent on a square canvas and answers its data URL. */
+/**
+ * The hidden page: draws the picture it is sent on a square canvas and answers its data URL. A see-through picture
+ * stays a PNG, drawn smaller until it fits, because a JPEG would turn its clear parts black.
+ */
 const page = (side: number, maxChars: number, keepsClear: boolean): string => `<!doctype html><html><body><script>
 function shrink(source) {
   var image = new Image();
   image.onload = function () {
     var side = Math.min(image.width, image.height);
     var canvas = document.createElement('canvas');
-    canvas.width = ${side};
-    canvas.height = ${side};
-    canvas.getContext('2d').drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, ${side}, ${side});
-    var clear = ${keepsClear} ? canvas.toDataURL('image/png') : '';
-    window.ReactNativeWebView.postMessage(clear && clear.length <= ${maxChars} ? clear : canvas.toDataURL('image/jpeg', 0.82));
+    var draw = function (size) {
+      canvas.width = size;
+      canvas.height = size;
+      canvas.getContext('2d').drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, size, size);
+    };
+    var seeThrough = function () {
+      var pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+      for (var at = 3; at < pixels.length; at += 4) if (pixels[at] < 255) return true;
+      return false;
+    };
+    draw(${side});
+    var answer = ${keepsClear} ? canvas.toDataURL('image/png') : '';
+    if (${keepsClear} && answer.length > ${maxChars} && seeThrough()) {
+      for (var size = ${side} * 0.75; answer.length > ${maxChars} && size >= 48; size *= 0.75) {
+        draw(Math.round(size));
+        answer = canvas.toDataURL('image/png');
+      }
+    }
+    if (!answer || answer.length > ${maxChars}) {
+      draw(${side});
+      answer = canvas.toDataURL('image/jpeg', 0.82);
+    }
+    window.ReactNativeWebView.postMessage(answer);
   };
   image.onerror = function () { window.ReactNativeWebView.postMessage('error'); };
   image.src = source;

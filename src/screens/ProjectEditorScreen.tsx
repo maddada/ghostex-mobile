@@ -38,8 +38,12 @@ const PROJECT_ICONS = SPACE_ICONS.filter(([id]) => id !== SPACE_COLOR_TILE_ICON)
 const GRAY = SPACE_COLORS[0][0];
 const PREVIEW = 36;
 const PICTURE_SIDE = 128;
-/** A command line of the computer's shell carries it. */
-const PICTURE_MAX_CHARS = 48_000;
+/**
+ * CDXC:Icons 2026-12-26 WHY: the picture travels as an argument of `ghostex project-icon`, and Windows starts no
+ * program whose whole command line is over 32,767 characters. This leaves room for the rest of it, also when the
+ * command goes through WSL.
+ */
+const PICTURE_MAX_CHARS = 24_000;
 
 const KINDS: readonly Kind[] = ['automatic', 'letter', 'icon', 'picture'];
 
