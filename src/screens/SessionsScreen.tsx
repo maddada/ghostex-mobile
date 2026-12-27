@@ -6,7 +6,17 @@
  * for the user stand on the Inbox card above the bottom bar (`triage/`).
  */
 
-import { Children, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import {
+  Children,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactElement,
+} from 'react';
 import { CountBadge } from '../components/common/CountBadge';
 import { setNewChatOpener } from './sessions-screen/newChatOpener';
 import { setNewSessionOpener } from './sessions-screen/newSessionOpener';
@@ -41,6 +51,7 @@ import { GhostexNative } from '../../modules/ghostex-native/src';
 import { reportMissingAgentError } from '../agents/missingAgent';
 import { logAppEvent } from '../app/appLog';
 import ConfirmDialog from '../components/common/ConfirmDialog';
+import { alertState, subscribeAlerts } from '../components/common/dialog/alert';
 import { ToastPlace } from '../components/common/appToast';
 import NoticeToast, { type Notice } from '../components/common/NoticeToast';
 import ProgressOverlay from '../components/common/ProgressOverlay';
@@ -91,6 +102,7 @@ import {
 } from '../components/sessions/icons';
 import { EditGlyph } from '../components/sessions/unified/glyphs';
 import { BellGlyph } from '../notifications/icons';
+import { setAskAfterPairingCanPresent } from '../notifications/askAfterPairing';
 import { bellLabel, BellWithCount, useNeedsYouCount } from '../notifications/NotificationsBell';
 import { VoiceButton } from '../voice/VoiceButton';
 import { useVoiceStore, voiceActive, VOICE_SUPPORTED } from '../voice/conversation';
@@ -180,6 +192,7 @@ import { usePairingLanding } from './sessions-screen/use-pairing-landing';
 import { MachineNoticeLine, useNoticeClock, useShownNotices } from './sessions-screen/MachineNotice';
 import { useConnectionEntries } from '../components/sessions/useConnectionEntries';
 import { useConnectionHealth } from '../machines/connectionHealth';
+import { useJustPairedStore } from '../machines/justPaired';
 import { inventoryConnectionState } from '../machines/linkStatus';
 import { machineNotice, machineShortName } from '../components/sessions/machineNotice';
 import { useInventoryStore } from '../inventory/store';
@@ -409,8 +422,20 @@ export default function SessionsScreen({ navigation }: Props) {
     { kind: 'all' } | { kind: 'projectHistory'; scope: ProjectHistoryScope } | null
   >(null);
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
-  // The level sheet after pairing goes first; the Native mode sheet waits for it to close.
+  // The level sheet after pairing goes first; the notifications ask and one-time sheets wait for it to settle and close.
   const [levelSheetOpen, setLevelSheetOpen] = useState(false);
+  const [levelSheetSettledId, setLevelSheetSettledId] = useState<string | null>(null);
+  const alertOpen = useSyncExternalStore(subscribeAlerts, () => alertState().queue.length > 0);
+  const justPairedId = useJustPairedStore((state) => state.machineId);
+  const justPairedMachine = useMemo(
+    () => (justPairedId === null ? null : machines.find((entry) => entry.id === justPairedId) ?? null),
+    [justPairedId, machines],
+  );
+  const levelSheetPending =
+    justPairedMachine !== null &&
+    !isDemoMachine(justPairedMachine) &&
+    levelSheetSettledId !== justPairedMachine.id;
+  const levelSheetBlocking = levelSheetOpen || levelSheetPending;
   const [progress, setProgress] = useState<string | null>(null);
   /*
    * Pull-to-refresh replaces the old header Refresh button, and owns its own
@@ -1128,9 +1153,15 @@ export default function SessionsScreen({ navigation }: Props) {
     gbotsSpace: { available: gbotsAvailable, shown: gbotsShown, show: setGbotsView },
   });
   const { resolvePrimaryAgent, launchAgent, createProjectTerminal, openNewSessionMenu, forgetAgentMenuWork } = menus;
+  // Wait for PairingLevelSheet to settle and close before asking for notifications, so they never stack.
+  useEffect(() => {
+    setAskAfterPairingCanPresent(isFocused && overlay.kind === 'none' && !levelSheetBlocking);
+  }, [isFocused, levelSheetBlocking, overlay.kind]);
+  useEffect(() => () => setAskAfterPairingCanPresent(false), []);
   // A newly paired computer: on to its newest chat, or an empty chat on it (./sessions-screen/use-pairing-landing.ts).
   usePairingLanding({
     focused: isFocused,
+    paused: levelSheetBlocking || alertOpen,
     inventoriesByMachineId,
     openSession: (target, session) => void attach(target, session),
     openNewChat: menus.openPairingChat,
@@ -2658,15 +2689,16 @@ export default function SessionsScreen({ navigation }: Props) {
       />
 
       <PairingLevelSheet
-        canPresent={overlay.kind === 'none'}
+        canPresent={overlay.kind === 'none' && !alertOpen}
         onOpenChange={setLevelSheetOpen}
+        onSettled={setLevelSheetSettledId}
         onSaved={(message) => setTransientStatus(message, { title: PermissionsCopy.savedTitle })}
         onError={(message) => setTransientStatus(message, { title: PermissionsCopy.failed, error: true })}
       />
       <NativeModeAnnounceSheet
         machine={selectedComputer}
         machineName={selectedComputer !== null ? machineDisplayLabel(selectedComputer) : ''}
-        canPresent={isFocused && overlay.kind === 'none' && !levelSheetOpen}
+        canPresent={isFocused && overlay.kind === 'none' && !levelSheetBlocking}
         onEnabled={(summary) => setTransientStatus(summary, { title: 'Native mode is on' })}
         onError={(message) =>
           setTransientStatus(message, { title: 'Could not turn on Native mode', error: true })
@@ -2674,7 +2706,7 @@ export default function SessionsScreen({ navigation }: Props) {
       />
       <CoordinatorsV2AnnounceSheet
         machine={selectedComputer}
-        canPresent={isFocused && overlay.kind === 'none' && !levelSheetOpen}
+        canPresent={isFocused && overlay.kind === 'none' && !levelSheetBlocking}
         onOpenNumbersPage={(targetMachine, page) => {
           navigation.navigate('WebPreview', {
             machineId: targetMachine.id,

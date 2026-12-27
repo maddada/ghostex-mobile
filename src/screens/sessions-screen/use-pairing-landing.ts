@@ -11,6 +11,7 @@
 
 import { useEffect, useRef } from 'react';
 
+import { alertState } from '../../components/common/dialog/alert';
 import { visibleSessions, type GhostexMobileSummary, type GhostexSession } from '../../contract/mobileSummary';
 import type { MachineInventory } from '../../inventory/store';
 import { useJustPairedStore } from '../../machines/justPaired';
@@ -47,11 +48,14 @@ export function newestChatSession(summary: GhostexMobileSummary): GhostexSession
 
 export function usePairingLanding({
   focused,
+  paused = false,
   inventoriesByMachineId,
   openSession,
   openNewChat,
 }: {
   focused: boolean;
+  /** Hold landing while a post-pairing sheet or alert is up, without cancelling it. */
+  paused?: boolean;
   inventoriesByMachineId: Readonly<Record<string, MachineInventory>>;
   openSession: (target: MachineRecord, session: GhostexSession) => void;
   openNewChat: (machineId: string) => boolean;
@@ -74,6 +78,9 @@ export function usePairingLanding({
     }
     seenFocused.current = landing.at;
     const expire = setTimeout(clear, left);
+    if (paused || alertState().queue.length > 0) {
+      return () => clearTimeout(expire);
+    }
     const inventory = inventoriesByMachineId[landing.machineId];
     const summary = inventory?.summary ?? null;
     if (!inventory?.hasLoaded || inventory.fromCache || summary === null || inventory.lastError !== null) {
@@ -87,5 +94,5 @@ export function usePairingLanding({
     if (session !== null) openSession(machine, session);
     else openNewChat(machine.id);
     return undefined;
-  }, [landing, focused, inventoriesByMachineId, openSession, openNewChat]);
+  }, [landing, focused, paused, inventoriesByMachineId, openSession, openNewChat]);
 }

@@ -41,6 +41,8 @@ const ANSWERED_AT = Platform.OS === 'android' && ANDROID_ALERTS_ON ? 'androidAle
 
 let showing = false;
 let installed = false;
+let canPresent = false;
+let checkAsk: (() => void) | null = null;
 
 function due(): boolean {
   const settings = useSettingsStore.getState();
@@ -64,7 +66,7 @@ function remember(): void {
 }
 
 function ask(askSystem: () => Promise<void>): void {
-  if (showing || !due()) return;
+  if (!canPresent || showing || !due()) return;
   showing = true;
   showAlert(PAIRING_ASK_TITLE, PAIRING_ASK_BODY, [
     {
@@ -92,11 +94,21 @@ function ask(askSystem: () => Promise<void>): void {
   ]);
 }
 
+/**
+ * Tells the notifications ask whether the screen is free to show it (focused Sessions, with no overlay and after
+ * `PairingLevelSheet` has settled or closed), so it never opens on top of the permission-level sheet after pairing.
+ */
+export function setAskAfterPairingCanPresent(allowed: boolean): void {
+  canPresent = allowed;
+  if (allowed) checkAsk?.();
+}
+
 /** Watches the saved computers and settings, and asks once when the first computer is there. */
 export function installAskAfterPairing(askSystem: () => Promise<void>): void {
   if (installed) return;
   installed = true;
   const check = () => ask(askSystem);
+  checkAsk = check;
   useMachinesStore.subscribe(check);
   useSettingsStore.subscribe(check);
   check();
