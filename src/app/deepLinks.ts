@@ -17,6 +17,7 @@ import { Linking, Platform } from 'react-native';
 import { closeSheetPage } from '../components/common/AppModal';
 import { useInventoryStore } from '../inventory/store';
 import type * as InboxOpenItemModule from '../inbox/openItem';
+import type * as ChatHostModule from '../chat/rust/host';
 import type * as ComputerLoadFixModule from '../machines/computerLoadFix';
 import { useMachinesStore } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
@@ -145,7 +146,14 @@ const appDeps: DeepLinkDeps = {
     return appDeps.session(machineId, sessionId);
   },
   revealWorkspace: revealSessionWorkspace,
-  openChatTab: (machine, session) => useTerminalStore.getState().openChatTab(machine, session),
+  openChatTab: (machine, session) => {
+    const { projectId, sessionId } = session;
+    if (projectId !== undefined) {
+      const { startChatAhead } = require('../chat/rust/host') as typeof ChatHostModule;
+      void startChatAhead({ machine, projectId, sessionId });
+    }
+    return useTerminalStore.getState().openChatTab(machine, session);
+  },
   // A question's chat view stands full screen, also where panes are open, and opens its ask
   // details sheet if an open question with details is waiting (CDXC:Coordinators 2026-11-24).
   showChatView: (sessionKey) => {

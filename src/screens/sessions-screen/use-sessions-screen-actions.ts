@@ -53,6 +53,7 @@ import {
   sessionNoteMutation,
 } from '../../sessions/sessionCommands';
 import { acknowledgeSessionAttention } from '../../terminal/attention';
+import { startChatAhead } from '../../chat/rust/host';
 import { markSessionOpen, markSessionOpenTap } from '../../terminal/openTiming';
 import { attachSessionKey, TerminalOpenTimedOut, useTerminalStore } from '../../terminal/sessions';
 import { holdTerminal } from '../../terminal/terminalHold';
@@ -156,6 +157,10 @@ export function useSessionsScreenActions({
          * CDXC:SessionChat 2026-10-08 DECISION:
          * User: "Clicking on a chat on the Android app to show takes a long time … Terminal is much less useful on phone", picking "Phone opens chat first", with the rule "pls dont break things for users who set default to terminal at all". A session that opens in Chat View navigates at once and paints its cached transcript. Since 2026-10-08 ("Chat-only, no terminal", `openChatTab` in terminal/sessions.ts) it attaches no terminal at all until the user switches to Terminal, where the Terminal view's own overlay shows the attach and its errors. A session that opens in Terminal View still waits for the attach before navigating, exactly as before.
          */
+        if (session.projectId.length > 0) {
+          await startChatAhead({ machine: target, projectId: session.projectId, sessionId: session.sessionId });
+          if (!opening.current()) return;
+        }
         useTerminalStore.getState().openChatTab(target, {
           sessionId: session.sessionId,
           projectId: session.projectId.length > 0 ? session.projectId : undefined,

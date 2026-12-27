@@ -84,6 +84,15 @@ function hashed(text: string): string {
 const fileOf = (machineId: string, chatKey: string): File =>
   new File(Paths.document, FOLDER, `${hashed(machineId)}-${hashed(chatKey)}.json`);
 
+/** Whether rows of the chat are kept (`readPaintedChat` says whether they can still be used). */
+export function hasPaintedChat(machineId: string, chatKey: string): boolean {
+  try {
+    return !isBroadcastModeOn() && fileOf(machineId, chatKey).exists;
+  } catch {
+    return false;
+  }
+}
+
 export function readPaintedChat(machineId: string, chatKey: string, nowMs = Date.now()): PaintedChat | null {
   if (isBroadcastModeOn()) return null;
   try {

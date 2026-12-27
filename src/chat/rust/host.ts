@@ -73,7 +73,7 @@ import { SHARED_DIRECTORY } from './wasm-core/bridgeEncoding';
 import { projectOrigin, subscribeProjectOrigin } from './projectOrigin';
 import { machineChatExtensions, subscribeChatExtensions } from './chatExtensions';
 import { chatsForgotten } from './forgetChats';
-import { writePaintedChat } from './paintedChat';
+import { hasPaintedChat, writePaintedChat } from './paintedChat';
 import { readRecord, readRetainedSnapshot, writeRecord, writeRetainedSnapshot } from './storage';
 import { recordOnboardingStep } from '../../analytics/onboarding';
 import { isDemoMachine } from '../../demo/identity';
@@ -2590,6 +2590,38 @@ export function acquireRustChatHost(target: RustChatTarget): { host: RustChatHos
       });
     },
   };
+}
+
+/** How long a chat started at its tap waits for its screen to take it over. */
+const AHEAD_MS = 5_000;
+/** How long the screen of a chat with nothing to show yet waits for its first messages. */
+const FIRST_ROWS_MS = 300;
+
+/**
+ * Starts the chat a tap opens before its screen is drawn (which takes it over; left alone, it ends), and resolves when
+ * the screen is worth drawing: at once for a chat whose last rows are kept, else with its first messages.
+ *
+ * CDXC:SessionChat 2026-12-27 WHY: drawing and mounting the chat's screen holds the script and Android's main thread,
+ * the way to the core's page, for some hundred milliseconds. Started by the screen's first effect, a chat asked the
+ * core four times across that and showed its messages after 1.4 s; with the way free all four take 0.1 to 0.3 s, and the
+ * screen is drawn once, with the messages in it.
+ */
+export async function startChatAhead(target: RustChatTarget): Promise<void> {
+  const { host, release } = acquireRustChatHost(target);
+  setTimeout(release, AHEAD_MS);
+  const drawable = () => host.getState().items.length > 0 || host.getState().status === 'failed';
+  if (drawable() || hasPaintedChat(target.machine.id, rustChatKey(target))) return;
+  await new Promise<void>((resolve) => {
+    const unsubscribe = host.subscribe(() => {
+      if (drawable()) done();
+    });
+    const timer = setTimeout(done, FIRST_ROWS_MS);
+    function done(): void {
+      clearTimeout(timer);
+      unsubscribe();
+      resolve();
+    }
+  });
 }
 
 /**
