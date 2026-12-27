@@ -19,7 +19,7 @@
  * codes with zxing-cpp instead of ML Kit, about 2.3 MB smaller (libbarhopper_v3.so and ML Kit's barcode
  * models out, libzxingcpp_android.so in). `expo.camera.barcode-scanner-enabled=false` makes expo-camera's
  * ML Kit, Play services code scanner and CameraX ML Kit libraries compile-only, and our expo-camera patch
- * (patches/expo-camera@58.0.10.patch, analyzers/ZxingQrAnalyzer.kt) then links zxing-cpp and reads
+ * (patches/expo-camera@58.0.15.patch, analyzers/ZxingQrAnalyzer.kt) then links zxing-cpp and reads
  * QR codes with it. zxing-cpp rather than ZXing's Java core (0.7 MB smaller still): the Java reader
  * missed small codes ML Kit reads (the emulator's camera; 40 of 73 camera-like test frames against
  * zxing-cpp's 53), and the user asked that it scan at least as well as before. Set here rather than with expo-camera's `barcodeScannerEnabled` option, which also
@@ -52,10 +52,8 @@ const RELEASE_GRADLE_PROPERTIES = {
  * is gone with ML Kit (Q5948). Firebase Cloud Messaging, the one Firebase user left, resolves
  * firebase-components 19.0.0, which ships that same rule as a consumer rule.
  *
- * CDXC:RemotePairing 2026-12-03 WHY: With the scanner property off, expo-camera's classes still name
- * ML Kit's (compiled against it, compile-only) and expo-camera ships no rule for that, so R8 stops on
- * the missing classes. Every such path first asks `CameraUtils.isMLKitBarcodeScannerAvailable()`, a
- * `Class.forName` that finds nothing in this APK, so they never run; R8 only has to not stop.
+ * CDXC:RemotePairing 2026-12-28 WHY: No rule here for the ML Kit classes expo-camera still names with the
+ * scanner property off: since 58.0.13 expo-camera ships `-dontwarn com.google.mlkit.vision.**` itself.
  */
 const RULES_BEGIN = '# BEGIN plugins/withAndroidReleaseSize.js';
 const RULES_END = '# END plugins/withAndroidReleaseSize.js';
@@ -64,10 +62,6 @@ const APP_RULES = `${RULES_BEGIN}
 # rules (same lines as node_modules/react-native-worklets/android/proguard-rules.pro).
 -keep class com.swmansion.worklets.** { *; }
 -keep class com.facebook.react.fabric.** { *; }
-# expo-camera without ML Kit (expo.camera.barcode-scanner-enabled=false): its unreachable ML Kit paths.
--dontwarn com.google.mlkit.vision.barcode.**
--dontwarn com.google.mlkit.vision.codescanner.**
--dontwarn com.google.mlkit.vision.common.**
 ${RULES_END}
 `;
 
