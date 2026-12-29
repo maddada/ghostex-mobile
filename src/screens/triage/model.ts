@@ -29,14 +29,15 @@ import { rowsInTree } from '../../contract/unified/tree';
 
 /**
  * Waits for the user: an approval, a question, or an attention that is not a finished turn. An attention
- * without a kind (a computer that does not send it) cannot be told from a finished turn and keeps counting.
+ * without a kind (a computer that does not send it) cannot be told from a finished turn and keeps counting, also
+ * while a coordinator's dot is held back (`finishedTurnHeld`).
  */
 export function waitsForUser(session: GhostexSession, capabilities: GhostexSummaryCapabilities): boolean {
   if (session.muted) return false;
   return (
     session.awaitingApproval ||
     hasQuestion(session.pendingQuestionCount, capabilities.awaitingAnswer && session.awaitingAnswer) ||
-    (session.activity === 'attention' && session.attentionKind !== 'finished')
+    ((session.activity === 'attention' || session.finishedTurnHeld === true) && session.attentionKind !== 'finished')
   );
 }
 

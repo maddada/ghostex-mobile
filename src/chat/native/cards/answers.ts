@@ -15,6 +15,19 @@ export const APPROVAL_ASK_FALLBACK = 'Allow this tool?';
 /** Shown while the card's answer waits for gxserver to come back (gx-chat-core `questions/unreachable_retry.rs`). */
 export const RECONNECTING_NOTE = "Reconnecting to Ghostex… your answer goes out as soon as it's back.";
 
+/** Ticked answers with what was written beside them, as an agent reads both (gx-protocol `answer_with_note`). */
+export function withNote(picks: readonly string[], note: string): string {
+  const picked = picks.join(', ');
+  return note.length > 0 ? `${picked}\nNote: ${note}` : picked;
+}
+
+/** Both as one text for a computer whose Ghostex keeps no notes (gx-protocol `answer_in_words`). */
+export const inWords = (picks: readonly string[], note: string): string => `Picked: ${withNote(picks, note)}`;
+
+/** `withNote` for a chat box the reader goes on writing in: with no note yet, its line is open for it (`answer_to_note`). */
+export const withOpenNote = (picks: readonly string[], note: string): string =>
+  note.length > 0 ? withNote(picks, note) : `${picks.join(', ')}\nNote: `;
+
 /** Allow (`true`) or Deny on an approval card (desktop `approval.rs`). */
 export function approvalAnswer(allow: boolean): UserAction {
   return { type: 'answer', answer: { kind: 'approval', approvalSend: allow ? '1' : '' } };

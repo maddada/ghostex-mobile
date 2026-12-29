@@ -11,7 +11,7 @@
  * (apps/desktop/src/app/native_chat/inbox_statuses.rs).
  */
 import { useRef, useState } from 'react';
-import { Platform, Pressable, Text, View, useWindowDimensions, type ViewInstance } from 'react-native';
+import { Platform, Pressable, Text, View, type ViewInstance } from 'react-native';
 
 import { coreText } from '../../../i18n/coreText';
 import { CountBadge } from '../../../components/common/CountBadge';
@@ -25,7 +25,7 @@ import { VISUAL as WORKING_VISUAL } from './WorkingStrip';
 import { arr, isTrue, obj, realStr, str, type JsonRecord } from './json';
 import { workActions } from './workActions';
 import { ClearButton, DOCK_HEADER_PAD_R, DockHeaderEnd, HeaderMenu, HeaderMore, HeaderSnooze, snoozeAllRow } from './InboxPings';
-import { InboxRowIcon, inboxRow } from './InboxRow';
+import { InboxRowIcon, InboxRowMarks, inboxRow } from './InboxRow';
 import { SESSION_REPLY_ROW, useReplyDraft, type ReplyDraftScope } from './replyDrafts';
 import type { MenuRow } from '../composer/MenuSheet';
 import { Sheet } from '../composer/Sheet';
@@ -442,7 +442,6 @@ function StatusRow({
   const styles = useStyles();
   const view = useRef<ViewInstance | null>(null);
   const height = useRef(0);
-  const { fontScale } = useWindowDimensions();
   const review = obj(row.review);
   const suggestion = obj(row.suggestion);
   const title = str(row, 'title');
@@ -482,10 +481,10 @@ function StatusRow({
           </Text>
           {/* Not `suggestion`: an older computer sends the rating and the count without the buttons. */}
           {str(row, 'noteKind') === 'suggestion' ? (
-            <View style={[styles.marks, { height: PROSE_LINE * fontScale }]}>
+            <InboxRowMarks>
               <RepeatMark count={str(row, 'count')} muted={P.muted} size={PROSE_SIZE} />
               <RatingMark rating={row.priority} light={P.light} muted={P.muted} size={PROSE_SIZE} />
-            </View>
+            </InboxRowMarks>
           ) : null}
           <RestMark words={asks} />
           {sent.length > 0 ? <Text style={[styles.rowSent, { minWidth: ageWidth(PROSE_SIZE) }]}>{sent}</Text> : null}
@@ -850,8 +849,6 @@ const useStyles = themedStyles((P) => ({
     paddingHorizontal: 8,
     borderRadius: 8,
   },
-  // Beside the title's first line, as its icon.
-  marks: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 10 },
   openRow: { marginVertical: 2, borderRadius: 8, backgroundColor: P.ink(0.05) },
   openText: { paddingLeft: OPEN_TEXT_LEFT, paddingRight: 18, paddingBottom: 10 },
   openWords: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.cardMuted },

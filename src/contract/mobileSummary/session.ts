@@ -309,6 +309,13 @@ export type GhostexSession = {
    */
   attentionKind: GhostexAttentionKind;
   /**
+   * Set by the phone's drawn list (`holdFinishedTurns` in contract/grouping.ts), never by the computer: a coordinator's
+   * finished turn the user has not seen, which no dot says while a worker under it works. What leaves sessions with news
+   * alone (Close Inactive, Sleep Inactive, folding finished threads) leaves this one alone too, and
+   * one that waits on the user keeps its place in Needs you.
+   */
+  finishedTurnHeld?: boolean;
+  /**
    * A finished turn whose handover ends with a Blocked or Needs you section (`attention.handoverNeedsYou`; false
    * outside attention and from a computer that does not send it).
    */

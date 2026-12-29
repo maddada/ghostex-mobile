@@ -263,6 +263,7 @@ export function isInactiveSession(session: GhostexSession): boolean {
     isRunningSession(session) &&
     status !== 'working' &&
     status !== 'attention' &&
+    session.finishedTurnHeld !== true &&
     !hasQuestion(session.pendingQuestionCount, session.awaitingAnswer) &&
     !session.awaitingApproval &&
     !hasBackgroundWork(session) &&
@@ -1050,6 +1051,7 @@ export function sessionMenuPlaces(
       case 'markUnread':
         return !caps.isBrowser &&
           session.isDraft !== true &&
+          session.finishedTurnHeld !== true &&
           displayStatus(session) !== 'working' &&
           displayStatus(session) !== 'attention'
           ? [layoutRow(layout, 'markUnread', command({ type: 'markSessionUnread', sessionId: id }))]

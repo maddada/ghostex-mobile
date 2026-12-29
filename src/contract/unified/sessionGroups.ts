@@ -59,9 +59,12 @@ export function sessionGroupStatus(
   const kind = session.attentionKind ?? '';
   const finishedTurn = kind === 'finished' || (kind === '' && !policy.unknownAttentionIsInputWait);
   const waitsOnUser =
-    session.activity === 'attention' &&
+    (session.activity === 'attention' || session.finishedTurnHeld === true) &&
     (!finishedTurn ||
       (kind === 'finished' && session.attentionHandoverNeedsYou === true && !policy.finishedHandoverStaysFinished));
+  // A coordinator whose dot is held back while its workers work (`finishedTurnHeld`) keeps its place in Needs you.
+  const heldWait =
+    waitsOnUser && session.finishedTurnHeld === true && !session.muted && session.quotaWaitState !== 'waiting';
   switch (status) {
     case 'Approval':
       return 'status-needs-you';
@@ -74,9 +77,9 @@ export function sessionGroupStatus(
     case 'Done':
       return waitsOnUser ? 'status-needs-you' : 'status-finished';
     case 'Waiting':
-      return 'status-working';
+      return heldWait ? 'status-needs-you' : 'status-working';
     case null:
-      return 'status-idle';
+      return heldWait ? 'status-needs-you' : 'status-idle';
   }
 }
 

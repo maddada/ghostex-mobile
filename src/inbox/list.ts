@@ -120,6 +120,8 @@ export type InboxItem = {
   why: { label: string; text: string } | null;
   /** What can be ticked where several answers go together, sent through `reply`. */
   choices: { label: string; description: string; recommended: boolean }[];
+  /** Whether its computer keeps words written beside those that are ticked; false from an older Ghostex. */
+  takesNote: boolean;
   /** Snooze's rows with their commands (`runSnoozeChoice`), a line among them as `{separator: true}`. */
   snooze: Record<string, unknown>[];
   /** Takes it out of the Inbox without an answer. */
@@ -147,8 +149,9 @@ export type InboxItem = {
   offer: string;
   /** Why the last answer did not go through. */
   refused: string;
-  /** The reply that did not go through, for its box. */
+  /** The reply that did not go through or was taken back, for its box, and the answers ticked with it. */
   unsent?: string;
+  unsentPicks?: string[];
 };
 
 /** A row of an item's menu, or with no action a heading over the ones after it (a plain line without a label). `rows` are those More opens. */
@@ -330,6 +333,7 @@ function itemOf(row: Fields): InboxItem {
     forAgents: text(row.forAgents),
     copies: text(row.command),
     why: text(why.text).length > 0 ? { label: text(why.label), text: text(why.text) } : null,
+    takesNote: row.takesNote === true,
     choices: list(row.choices).map((choice) => ({
       label: text(choice.label),
       description: text(choice.description),
@@ -523,7 +527,7 @@ export type Answered = {
   /** By `inboxItemKey`, `snoozedKey` or `pageKey`. */
   gone: Readonly<Record<string, Gone>>;
   /** By `inboxItemKey`. */
-  notSent: Readonly<Record<string, { line: string; unsent?: string }>>;
+  notSent: Readonly<Record<string, { line: string; unsent?: string; picks?: string[] }>>;
 };
 
 /** Joins every computer's list, each in its own project order. An offline computer's rows leave until it is back. */
@@ -571,7 +575,8 @@ function withoutAnswered(project: InboxProject, { gone, notSent }: Answered): In
       if (gone[key] !== undefined || (row.page !== null && gone[pageKey(row.page.id)] !== undefined)) return [];
       const failed = notSent[key];
       // Its computer's own words come first.
-      return [failed === undefined || row.refused.length > 0 ? row : { ...row, refused: failed.line, unsent: failed.unsent }];
+      if (failed === undefined || row.refused.length > 0) return [row];
+      return [{ ...row, refused: failed.line, unsent: failed.unsent, unsentPicks: failed.picks }];
     });
     return left.length === rows.length && left.every((row, index) => row === rows[index]) ? rows : left;
   };

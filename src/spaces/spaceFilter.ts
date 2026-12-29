@@ -14,7 +14,7 @@ import type {
   GhostexSidebarSpaces,
 } from '../contract/mobileSummary';
 import { isAutopilotProject, withoutGbots } from '../contract/gbotsFilter';
-import { countTileStatus, isAutopilotRowOf, type TileStatusCounts } from '../contract/grouping';
+import { countTileStatus, isAutopilotRowOf, workingCrews, type TileStatusCounts } from '../contract/grouping';
 import { homeChatsOf } from '../contract/homeChats';
 import { ACTIVE_SPACE_ID, filterSummaryForActiveProjects, type ActiveProjectsContext } from './activeProjects';
 import { isSidebarSpaceProject, isUnassignedSidebarSpaceProject, OTHER_SIDEBAR_SPACE_ID } from './otherSpace';
@@ -219,11 +219,12 @@ export function spaceSessionCounts(
   if (summary === null) return counts;
   // Autopilot's rows show in the Autopilot list, whose tile counts them (components/sessions/drawerModel.ts).
   const isAutopilotRow = isAutopilotRowOf(summary);
+  const crews = workingCrews(summary);
   for (const spaceId of [...spaceIds, OTHER_SIDEBAR_SPACE_ID]) {
     const sessions = filterSummaryForSpace(summary, spaceId, active).sessions.filter(
       (session) => !isAutopilotRow(session),
     );
-    counts[spaceId] = countTileStatus(sessions, summary.capabilities);
+    counts[spaceId] = countTileStatus(sessions, summary.capabilities, crews);
   }
   return counts;
 }

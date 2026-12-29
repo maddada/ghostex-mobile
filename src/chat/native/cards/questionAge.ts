@@ -30,11 +30,17 @@ export function shortAge(age: string): string {
   return count === undefined ? age : ageLabel(Number(count) * (unit === 'h' ? 3_600_000 : 86_400_000), 0);
 }
 
-/** The time of an Inbox row. A chat core from before 15.1 has a suggestion's count ("2 times") in the time's place. */
+/**
+ * The time of an Inbox row, always how long ago (the user: "never show the time here like you show 12:01 AM, always say
+ * 30m 1h etc"). A chat core from before 15.1 has a suggestion's count ("2 times") in the time's place, or only the clock
+ * time or date it was `sent`; both are worked out from `at`.
+ */
 export function noteAge(row: Readonly<Record<string, unknown>> | null | undefined, nowMs: number = Date.now()): string {
   const own = typeof row?.age === 'string' ? row.age : '';
-  if (own.length > 0 && own === row?.count && typeof row?.at === 'number') return ageLabel(nowMs, row.at);
-  return shortAge(own || (typeof row?.sent === 'string' ? row.sent : ''));
+  const sent = typeof row?.sent === 'string' ? row.sent : '';
+  // That core sends the clock time as the row's `age` too.
+  const noTime = own.length > 0 ? own === row?.count || own === sent : sent.length > 0;
+  return noTime && typeof row?.at === 'number' ? ageLabel(nowMs, row.at) : shortAge(own || sent);
 }
 
 /**

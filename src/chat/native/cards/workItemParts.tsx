@@ -20,6 +20,7 @@
 import { pageRow, usePageRows, type PageRowLocal } from './pageRowMenu';
 import { plural } from '../../../plural';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { create } from 'zustand';
 import * as Clipboard from 'expo-clipboard';
 import {
   Platform,
@@ -201,6 +202,17 @@ function replyLabel(replied: string): string {
   return replied.length > 32 ? `${replied.slice(0, 31).trimEnd()}…` : replied;
 }
 
+/**
+ * What is ticked in each pick-several ask's Choices and not sent yet, in the order the sheet shows it, by chat and
+ * ask (desktop `ask_picks`): its line, its opened card and every Reply to it read the same ticks.
+ */
+const useAskTicks = create<Record<string, readonly string[]>>(() => ({}));
+const NOTHING_TICKED: readonly string[] = [];
+/** What an Undo gave back (`row.ticked`) since the last Send, by the same key. */
+const ticksGivenBack = new Map<string, string>();
+const tickKey = (owner: ReplyOwner | null, key: string): string =>
+  JSON.stringify([owner?.machineId, owner?.projectId, owner?.sessionId, key]);
+
 /** Opens a work item's Reply sheet in `owner`'s chat, which keeps its draft for the chat (`replyDrafts.ts`). */
 export function openWorkReply(
   reply: JsonRecord,
@@ -209,6 +221,8 @@ export function openWorkReply(
   /** For a secret request: whether the words hold what is typed in its private field. */
   holdsTyped?: (words: string) => boolean,
 ): void {
+  // The answers ticked in its Choices and not sent yet go with the words, wherever its Reply is opened.
+  const picks = useAskTicks.getState()[tickKey(owner, str(reply, 'key'))] ?? NOTHING_TICKED;
   const name = str(reply, 'name');
   const realName = str(reply, 'realName') || name;
   // The whole question, where the core cut the name (gx-chat-core `reply_title`).
@@ -224,6 +238,7 @@ export function openWorkReply(
       ...(realName.length > 0 ? { realName } : {}),
       ...(realTitle.length > 0 ? { realTitle } : {}),
       ...(typeof reply.item === 'string' ? { item: reply.item, key: str(reply, 'key') } : {}),
+      ...(picks.length > 0 ? { picks } : {}),
       ...(typeof reply.questions === 'string' ? { questions: reply.questions, to } : {}),
       ...(typeof reply.page === 'string' && reply.page.length > 0 ? { page: reply.page } : {}),
       ...(obj(reply.send) !== null ? { send: obj(reply.send) ?? undefined, key: str(reply, 'key') } : {}),
@@ -583,7 +598,7 @@ function PickChoices({
 }: {
   answers: JsonRecord[];
   /** By their real words, which are what Send sends (`realStr`). */
-  ticked: string[];
+  ticked: readonly string[];
   disabled: boolean;
   onToggle: (realLabel: string) => void;
   onSend: () => void;
@@ -775,19 +790,26 @@ export function WorkAnswerLine({
   const words = answers.map((choice) => realStr(choice, 'label'));
   const guard = useAnswerGuard(card, words);
   const inView = useChatInView();
-  // A pick-several ask's boxes ticked so far (`PickChoices`), sent together by its Send. Another question or list
-  // starts with none, and so does this one when it comes back.
-  const [ticked, setTicked] = useState<string[]>([]);
-  const [tickedIn, setTickedIn] = useState(guard.asked);
-  if (tickedIn !== guard.asked) {
-    setTickedIn(guard.asked);
-    setTicked([]);
-  }
+  // A Reply opens in the chat this line is drawn in.
+  const owner = useQuestionReplyOwner();
+  // A pick-several ask's boxes ticked so far (`PickChoices`), sent together by its Send.
+  const several = answers.find((choice) => isTrue(choice, 'multiple') && obj(choice.command) !== null);
+  const ticksOf = tickKey(owner, several === undefined ? '' : str(obj(several.command), 'key'));
+  const ticked = useAskTicks((all) => all[ticksOf]) ?? NOTHING_TICKED;
+  const setTicked = useCallback((labels: readonly string[]) => useAskTicks.setState({ [ticksOf]: labels }), [ticksOf]);
+  // An answer its agent took off the question since is ticked no longer: the computer would refuse it each time, and
+  // it has no box to clear it.
+  const offered = several === undefined ? ticked : ticked.filter((label) => words.includes(label));
+  useEffect(() => {
+    if (offered.length < ticked.length) setTicked(offered);
+  }, [offered, setTicked, ticked]);
   const back = JSON.stringify(Array.isArray(givenBack) ? givenBack : []);
   useEffect(() => {
-    const labels = JSON.parse(back) as string[];
-    if (labels.length > 0) setTicked(labels);
-  }, [back]);
+    // Once for each Undo: what is ticked after it stays, also when the opened card draws this line anew.
+    if (back === '[]' || ticksGivenBack.get(ticksOf) === back) return;
+    ticksGivenBack.set(ticksOf, back);
+    setTicked(JSON.parse(back) as string[]);
+  }, [back, setTicked, ticksOf]);
   // The answer whose description shows under the line, by its label (`AnswerInfo`).
   const [info, setInfo] = useState<string | null>(null);
   // The line's own width and each button's whole width, measured (`measured`), so the fold holds at
@@ -807,8 +829,6 @@ export function WorkAnswerLine({
     setLineWidth((was) => (was === next ? was : next));
   }, []);
   const row = reply !== null ? replyDraftRow(reply as never) : null;
-  // A Reply opens in the chat this line is drawn in.
-  const owner = useQuestionReplyOwner();
   /*
    * A Reply picked in the Choices sheet opens once that sheet has gone on iOS, which cannot present the Reply sheet
    * over one still closing (the Details and Work sheets' way, `afterSheet`); Android opens it at once. A sheet this
@@ -1001,7 +1021,9 @@ export function WorkAnswerLine({
   const chooseLabel = multiple && pickCount > 0 ? `${CHOOSE_ANSWER}: ${pickCount}` : CHOOSE_ANSWER;
   const togglePick = (label: string, by: AnswerGuard) => {
     if (!by.armed()) return;
-    setTicked((was) => (was.includes(label) ? was.filter((one) => one !== label) : [...was, label]));
+    setTicked(
+      answers.map((choice) => realStr(choice, 'label')).filter((one) => ticked.includes(one) !== (one === label)),
+    );
   };
   const sendPicks = (by: AnswerGuard) => {
     const first = answers.find((choice) => isTrue(choice, 'multiple') && obj(choice.command) !== null);
@@ -1013,6 +1035,7 @@ export function WorkAnswerLine({
     before?.('answer');
     dispatch({ ...command, picks } as never);
     setTicked([]);
+    ticksGivenBack.delete(ticksOf);
   };
   const answerKey = (choice: JsonRecord) =>
     `answer:${str(choice, 'label')}:${isTrue(choice, 'picked')}:${isTrue(choice, 'recommended')}`;

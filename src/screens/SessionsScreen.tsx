@@ -177,6 +177,7 @@ import { isDemoMachine } from '../demo/identity';
 import { createSessionInGroupCommand } from '../commands/ghostexCli';
 import {
   countTileStatus,
+  workingCrews,
   isAutopilotRowOf,
   machineSessionCounts,
   sessionItemCoordinatorKey,
@@ -703,6 +704,9 @@ export default function SessionsScreen({ navigation }: Props) {
     );
     if (!activeProjects) return counts;
     // The star's dots count every connected computer's active projects, as its list does.
+    const crews = new Set(
+      Object.values(spaceInventories).flatMap(({ summary }) => (summary == null ? [] : [...workingCrews(summary)])),
+    );
     const sessions = Object.values(spaceInventories).flatMap((inventory) => {
       const summary = inventory.summary;
       if (summary == null) return [];
@@ -714,7 +718,7 @@ export default function SessionsScreen({ navigation }: Props) {
     });
     return {
       ...counts,
-      [ACTIVE_SPACE_ID]: countTileStatus(sessions, selectedSummary?.capabilities ?? NO_SUMMARY_CAPABILITIES),
+      [ACTIVE_SPACE_ID]: countTileStatus(sessions, selectedSummary?.capabilities ?? NO_SUMMARY_CAPABILITIES, crews),
     };
   }, [selectedSummary, listSummary, spaceItems, activeProjects, spaceInventories, spaceCountsNowMs]);
   /** The star's long-press menu: Remove Active projects, which turns the computer's switch off. */

@@ -85,6 +85,8 @@ export type UnifiedSessionInput = {
   threadState?: string;
   /** gxserver's `attention.kind === "needsInput"`: the attention waits on the user rather than being a finished turn. */
   attentionNeedsInput?: boolean;
+  /** A finished turn held back (`GhostexSession.finishedTurnHeld`). */
+  finishedTurnHeld?: boolean;
   /** A coordinator session (its crown). */
   isCoordinator?: boolean;
   /** Working with no output for long enough to count as stuck. */

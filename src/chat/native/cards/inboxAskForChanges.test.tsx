@@ -229,6 +229,7 @@ mockModule('./InboxPings', () => ({
 }));
 mockModule('./InboxRow', () => ({
   InboxRowIcon: () => null,
+  InboxRowMarks: () => null,
   inboxRow: { icon: { width: 14 }, line: { gap: 10 }, title: {} },
 }));
 mockModule('./replyDrafts', () => ({ SESSION_REPLY_ROW: 'session', useReplyDraft: () => '' }));

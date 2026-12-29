@@ -13,7 +13,11 @@ test("a row's time is short whatever chat core the app has", () => {
   expect(noteAge({ at: at(63 * 24), age: '63d' }, NOW)).toBe('9w');
   expect(noteAge({ at: at(400 * 24), age: '400d' }, NOW)).toBe('1y');
   expect(noteAge({ at: at(5), age: '2 times', count: '2 times' }, NOW)).toBe('5h');
-  expect(noteAge({ at: at(5), sent: '2:10 PM' }, NOW)).toBe('2:10 PM');
+  expect(noteAge({ at: at(5), sent: '2:10 PM' }, NOW)).toBe('5h');
+  expect(noteAge({ at: at(63 * 24), age: '', sent: '10/27' }, NOW)).toBe('9w');
+  // As the 14.3.0 core sends a suggestion that came up once.
+  expect(noteAge({ at: at(5), age: '12:53 AM', sent: '12:53 AM', count: '' }, NOW)).toBe('5h');
+  expect(noteAge({ at: at(5), age: 'back in 24h', sent: '12:53 AM', count: '' }, NOW)).toBe('back in 24h');
   expect(noteAge(null, NOW)).toBe('');
 });
 

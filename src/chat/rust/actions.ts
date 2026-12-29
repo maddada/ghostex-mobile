@@ -38,8 +38,8 @@ export type ActionFields = {
   /** A board card's reference put in the chat box at the caret, so the user can comment on it. */
   insertBoardReference: { reference: string; text: string; start?: number; end?: number };
   /** One of a board card's answers, sent to the coordinator ("B4: Yes"). A pick-several ask's Send
-   * names its ticked answers in `picks` instead ("W5 Q12: macOS, Windows"). */
-  coordinatorBoardAnswer: { key: string; label: string; text: string; picks?: string[] };
+   * names its ticked answers in `picks` instead ("W5 Q12: macOS, Windows"). `note` is what was written beside it. */
+  coordinatorBoardAnswer: { key: string; label: string; text: string; picks?: string[]; note?: string };
   /** Optimistic Live page submission lifecycle synced from `pageAnswers.ts` into `gx-chat-core`. */
   /** `undoMs` to the chat whose open Catch up it was sent from: how long its notice offers Undo (`undoPage`). */
   pageSubmitPending: { pageId: string; seenOnly?: boolean; atMs?: number; undoMs?: number };
