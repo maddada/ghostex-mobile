@@ -214,10 +214,8 @@ export function ModelMenuSheet({
     .filter((entry): entry is JsonRecord => entry !== null)
     .map((setting) => reasoningFor(setting, highlighted, highlighted === null ? null : effortFor(highlighted, effort)));
   const named = (id: string) => buttons.find((button) => str(button, 'id') === id);
-  const [effortSetting, contextSetting, fastSetting] = [named('effort'), named('context'), named('fastMode')];
-  const others = buttons.filter(
-    (button) => button !== effortSetting && button !== contextSetting && button !== fastSetting,
-  );
+  const [effortSetting, fastSetting] = [named('effort'), named('fastMode')];
+  const others = buttons.filter((button) => button !== effortSetting && button !== fastSetting);
   const open = buttons.find((button) => str(button, 'id') === openButton);
   // A button that went away with a new document takes its open list with it.
   useEffect(() => {
@@ -546,7 +544,6 @@ export function ModelMenuSheet({
         )}
         <ModelMenuLine
           effort={effortSetting}
-          context={contextSetting}
           fast={fastSetting}
           mode={mode ?? null}
           disabled={disabled}

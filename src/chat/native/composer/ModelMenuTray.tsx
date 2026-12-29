@@ -1,5 +1,5 @@
 /**
- * The settings that don't stand on the slider's line (Account, an agent's own) and the choice list a button opens: desktop's button tray
+ * The settings that don't stand on the slider's line (Context, Account, an agent's own) and the choice list a button opens: desktop's button tray
  * (`model_menu/render.rs`, `render_model_traits`) and its side list (`model_menu/flyout.rs`). The
  * side list opens as a page of the sheet, so it stays on screen on a narrow phone.
  */
@@ -13,14 +13,16 @@ import { footerLines } from './modelMenuState';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { showAlert } from '../../../components/common/dialog/alert';
 
-/** The glyph beside each value (`render.rs`: map, person). */
+/** The glyph beside each value (`render.rs`: chart bars, map, person). */
 const BUTTON_GLYPHS: Record<string, GlyphName> = {
+  context: 'chart-bar',
   plan: 'map',
   account: 'user',
 };
 
-/** Short label shown in the 2-control adaptive tray so neither cell truncates. */
+/** Short label shown in the 2-control adaptive tray so neither cell truncates ("Context Window" -> "Context"). */
 const SHORT_LABELS: Record<string, string> = {
+  context: 'Context',
   plan: 'Plan',
   account: 'Account',
 };

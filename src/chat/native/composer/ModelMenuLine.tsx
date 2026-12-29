@@ -1,7 +1,8 @@
 /**
- * The line under the models: the effort slider, then Mode, Context and Fast as small buttons and the
- * ⓘ that says what they and the levels do. Desktop: `model_menu/bottom_line.rs`, whose ⓘ also lists
- * the hotkeys, which a phone doesn't have.
+ * The line under the models: the effort slider, then Mode and Fast as small buttons and the ⓘ that
+ * says what they and the levels do. Desktop: `model_menu/bottom_line.rs`, whose ⓘ also lists the
+ * hotkeys, which a phone doesn't have, and which has Context here too: on a narrow phone that left
+ * the slider too short for a finger, so Context keeps its labeled button in `ModelMenuTray.tsx`.
  */
 
 import { Pressable, Text, View } from 'react-native';
@@ -16,7 +17,6 @@ import type { ModelSheetMode } from './ModelMenuSheet';
 
 export function ModelMenuLine({
   effort,
-  context,
   fast,
   mode,
   disabled,
@@ -28,12 +28,11 @@ export function ModelMenuLine({
 }: {
   /** The core's Reasoning setting, following the highlighted row. */
   effort: JsonRecord | undefined;
-  context: JsonRecord | undefined;
   fast: JsonRecord | undefined;
   mode: ModelSheetMode | null;
   /** The whole picker waits (`modelMenu.disabled`). */
   disabled: boolean;
-  /** A long press on Context or Fast is desktop's right-click, only where the agent tells the two scopes apart. */
+  /** A long press on Fast is desktop's right-click, only where the agent tells the two scopes apart. */
   sessionScope: boolean;
   canRefresh: boolean;
   onEffort: (value: string) => void;
@@ -44,22 +43,6 @@ export function ModelMenuLine({
   const P = useTranscriptTheme();
   const steps = stepsOf(effort?.choices);
   const current = arr(effort?.choices).findIndex((choice) => isTrue(obj(choice), 'selected'));
-  const button = (setting: JsonRecord, on: boolean, child: React.ReactNode) => {
-    const off = disabled || isTrue(setting, 'disabled');
-    return (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${str(setting, 'label')}: ${str(setting, 'valueLabel')}`}
-        accessibilityState={{ disabled: off, selected: on }}
-        disabled={off}
-        onPress={() => onActivate(setting, false)}
-        {...(sessionScope ? { onLongPress: () => onActivate(setting, true) } : {})}
-        style={({ pressed }) => [styles.button, pressed ? styles.lit : null, off ? styles.off : null]}
-      >
-        {child}
-      </Pressable>
-    );
-  };
   const help = () => {
     const icons = [
       mode ? 'Mode: what it may do without asking' : '',
@@ -76,6 +59,7 @@ export function ModelMenuLine({
         .join('\n\n'),
     );
   };
+  const fastOff = disabled || (fast !== undefined && isTrue(fast, 'disabled'));
   const fastOn = fast !== undefined && str(fast, 'valueLabel') === 'On';
   return (
     <View style={styles.area}>
@@ -104,16 +88,19 @@ export function ModelMenuLine({
             <ModeGlyph mode={mode.look.mode} color={mode.look.color} />
           </Pressable>
         ) : null}
-        {context
-          ? button(
-              context,
-              false,
-              <Text style={styles.value} numberOfLines={1}>
-                {str(context, 'valueLabel')}
-              </Text>,
-            )
-          : null}
-        {fast ? button(fast, fastOn, <Glyph name="bolt" size={18} color={fastOn ? P.primary : P.ink(0.64)} />) : null}
+        {fast ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${str(fast, 'label')}: ${str(fast, 'valueLabel')}`}
+            accessibilityState={{ disabled: fastOff, selected: fastOn }}
+            disabled={fastOff}
+            onPress={() => onActivate(fast, false)}
+            {...(sessionScope ? { onLongPress: () => onActivate(fast, true) } : {})}
+            style={({ pressed }) => [styles.button, pressed ? styles.lit : null, fastOff ? styles.off : null]}
+          >
+            <Glyph name="bolt" size={18} color={fastOn ? P.primary : P.ink(0.64)} />
+          </Pressable>
+        ) : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="About effort and the icons"
@@ -129,7 +116,8 @@ export function ModelMenuLine({
 }
 
 const useStyles = themedStyles((P) => ({
-  area: { borderTopWidth: 1, borderTopColor: P.ink(0.08), paddingLeft: 14, paddingRight: 6, paddingVertical: 4 },
+  // The slider keeps clear of the screen's edge, where Android takes a sideways drag as Back.
+  area: { borderTopWidth: 1, borderTopColor: P.ink(0.08), paddingLeft: 22, paddingRight: 6, paddingVertical: 4 },
   line: { flexDirection: 'row', alignItems: 'center', minHeight: 44 },
   button: {
     minWidth: 38,
@@ -141,6 +129,5 @@ const useStyles = themedStyles((P) => ({
   },
   lit: { backgroundColor: P.ink(0.11) },
   off: { opacity: 0.42 },
-  value: { color: P.menuForeground, fontSize: 14, fontWeight: '500' },
   note: { color: P.ink(0.64), fontSize: 12.5, paddingBottom: 6 },
 }));
