@@ -13,6 +13,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, type ReactNode } from 'react';
 import { Animated, View, type ViewInstance } from 'react-native';
 import { chatTextSheet } from './chatText';
+import { useTranscriptTheme } from './theme';
 
 /** `questionTone`, `pillGap`, `questionFlashMs` and `questionJumpMargin` in `scroll-bottom.json`. */
 export const QUESTION_PILL = {
@@ -156,6 +157,30 @@ export function QuestionFlashFrame({
   );
 }
 
+/** The mark on the message a jump from the Inbox lands on: the ring of a question, fading the same way. */
+export function LandedMark() {
+  const P = useTranscriptTheme();
+  const opacity = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    const fade = Animated.timing(opacity, {
+      toValue: 0,
+      duration: QUESTION_PILL.flashMs / 3,
+      delay: (QUESTION_PILL.flashMs * 2) / 3,
+      useNativeDriver: true,
+    });
+    fade.start();
+    return () => fade.stop();
+  }, [opacity]);
+  const ring = (P.light ? QUESTION_PILL.tone.light : QUESTION_PILL.tone.dark).ring;
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[styles.ring, styles.landed, { borderColor: ring, backgroundColor: `${ring}14`, opacity }]}
+    />
+  );
+}
+
 const styles = chatTextSheet({
+  landed: { left: 6, right: 6 },
   ring: { position: 'absolute', top: -4, left: -4, right: -4, bottom: -4, borderRadius: 18, borderWidth: 2 },
 });

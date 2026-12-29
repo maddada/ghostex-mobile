@@ -22,7 +22,7 @@ import { maskAccountSlot, maskEmail } from '../../../broadcast/mask';
 import { useWasmMaskedText, useWasmMaskedTexts } from '../../../broadcast/wasmMask';
 import { UsageCopy } from '../../../copy';
 import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
-import { currentProblem, usageColumns, usageLines, type UsageColumn } from './accountUsage';
+import { currentProblem, usageColumns, usageLines, USAGE_COLUMNS, type UsageColumn } from './accountUsage';
 import { Glyph } from './icons';
 import { arr, isTrue, num, obj, str, type JsonRecord } from './json';
 import { themedStyles, useTranscriptTheme, type TranscriptTheme } from '../transcript/theme';
@@ -391,13 +391,16 @@ export function UsageRow({
   columns,
   resets,
   appearance,
+  fills = false,
 }: {
   columns: readonly UsageColumn[];
   resets: boolean;
   appearance: Pick<TranscriptTheme, 'foreground' | 'muted' | 'meterTrack' | 'meterFill'>;
+  /** One or two limits take the whole width, where no other row's three stand above or below them. */
+  fills?: boolean;
 }) {
   const styles = usageRowStyles;
-  const lines = usageLines(columns);
+  const lines = fills && columns.length < USAGE_COLUMNS && columns.length > 0 ? [[...columns]] : usageLines(columns);
   if (lines.length === 0) return null;
   return (
     <View style={styles.usage}>

@@ -45,6 +45,7 @@ import { PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../tra
 import { Glyph, type GlyphName } from './icons';
 import { VISUAL as WORKING_VISUAL } from './WorkingStrip';
 import { arr, isTrue, obj, realStr, str, type JsonRecord } from './json';
+import { SenderLine } from './SenderLine';
 import { permissionMark } from './permissionMark';
 import { ApprovalCommand } from './ApprovalCommand';
 import {
@@ -62,10 +63,12 @@ import { answerLines, answersPerLine, ReadOn, shortAnswersPerLine, useLowWindow 
 import type { SheetSize } from './pageArtBackdrop';
 import { openWorkReply, WorkDescription } from './workItemParts';
 import { ApprovalSpansText } from './ApprovalText';
+import { RECOMMENDED_STAR_ROOM, RecommendedStar, spokenAnswer } from './askCard';
 import { AutopilotLine, hasAutopilotLine } from './AutopilotLine';
 import { RequestWords } from './RequestWords';
 import { RelayedAsk, RelayedAskEnd } from './RelayedApprovalCard';
-import { useQuestionReplyOwner } from '../transcript/QuestionReply';
+import { UndoNotice } from '../../../components/common/UndoNotice';
+import { reopenReply, useQuestionReplyOwner } from '../transcript/QuestionReply';
 import { SecretPing, secretOfRow } from './SecretRequestCard';
 
 type Dispatch = (action: never) => void;
@@ -154,16 +157,21 @@ export function useCatchUpRun(value: JsonRecord | null, dispatch: Dispatch) {
 /** The run's card in a sheet: a status, the pause, an ask, or the end. */
 export function CatchUpSheet({ value, chat }: { value: JsonRecord | null; chat: RustChat }) {
   const send = chat.dispatch as Dispatch;
+  const close = obj(value?.close);
   // An open page hands over what was typed and not saved yet before a button takes it away.
   const leaving = useRef<(() => Promise<void>) | null>(null);
   const dispatch: Dispatch = (action) => {
+    const go = () => {
+      // The sender's chat opens in place of Catch up, which takes an open page away: only after its words are kept.
+      if (str(action, 'type') === 'openCoordinatorThread' && close !== null) send(close as never);
+      send(action);
+    };
     const leave = leaving.current;
-    if (leave === null) send(action);
-    else void leave().finally(() => send(action));
+    if (leave === null) go();
+    else void leave().finally(go);
   };
   const phase = str(value, 'phase');
   const visible = value !== null && phase.length > 0;
-  const close = obj(value?.close);
   const owner = useQuestionReplyOwner();
   // An ask's Reply (desktop inbox_catch_up.rs `catch_up_reply_button`, #1553): the Reply sheet cannot
   // open over this one, so Catch up closes first and the Reply opens once it has gone (iOS reports
@@ -171,6 +179,15 @@ export function CatchUpSheet({ value, chat }: { value: JsonRecord | null; chat: 
   const replyAfter = useRef<(() => void) | null>(null);
   const reply = (target: JsonRecord) => {
     const open = () => openWorkReply(target, owner, null);
+    if (close !== null) dispatch(close as never);
+    if (Platform.OS === 'ios') replyAfter.current = open;
+    else open();
+  };
+  // Words of a Reply that still waited go back into its sheet, which opens the same way.
+  const undo = (command: JsonRecord) => {
+    dispatch(command as never);
+    if (typeof command.typed !== 'string') return;
+    const open = () => reopenReply(command);
     if (close !== null) dispatch(close as never);
     if (Platform.OS === 'ios') replyAfter.current = open;
     else open();
@@ -200,7 +217,17 @@ export function CatchUpSheet({ value, chat }: { value: JsonRecord | null; chat: 
       }
       maxHeight="100%"
     >
-      {value !== null ? <CatchUpBody value={value} chat={chat} dispatch={dispatch} onReply={reply} sheetSize={size} leaving={leaving} /> : null}
+      {value !== null ? (
+        <CatchUpBody
+          value={value}
+          chat={chat}
+          dispatch={dispatch}
+          onReply={reply}
+          onUndo={undo}
+          sheetSize={size}
+          leaving={leaving}
+        />
+      ) : null}
     </Sheet>
   );
 }
@@ -210,6 +237,7 @@ function CatchUpBody({
   chat,
   dispatch,
   onReply,
+  onUndo,
   sheetSize,
   leaving,
 }: {
@@ -217,6 +245,7 @@ function CatchUpBody({
   chat: RustChat;
   dispatch: Dispatch;
   onReply: (reply: JsonRecord) => void;
+  onUndo: (command: JsonRecord) => void;
   sheetSize: SheetSize | null;
   leaving: RefObject<(() => Promise<void>) | null>;
 }) {
@@ -270,6 +299,10 @@ function CatchUpBody({
                 .join(' · ')}
               above={
                 <View style={styles.abovePage}>
+                  <SenderLine
+                    row={phase === 'status' ? item : obj(item?.row)}
+                    onOpen={(command) => dispatch(command as never)}
+                  />
                   <GoneNotice gone={obj(item?.gone)} dispatch={dispatch} />
                   <Why why={obj(item?.why)} oneLine />
                 </View>
@@ -308,7 +341,7 @@ function CatchUpBody({
         </View>
         {done !== null ? (
           <View style={styles.sides}>
-            <LastDone done={done} dispatch={dispatch} />
+            <LastDone done={done} onUndo={onUndo} />
           </View>
         ) : null}
       </View>
@@ -398,7 +431,7 @@ function Answers({ of: ask, dispatch }: { of: JsonRecord | null; dispatch: Dispa
         key={index}
         {...ANSWER_TOUCH}
         accessibilityRole="button"
-        accessibilityLabel={recommended ? `${label}, Recommended` : label}
+        accessibilityLabel={spokenAnswer(label, recommended)}
         disabled={busy}
         onPress={press(() => command !== null && dispatch(command as never))}
         style={({ pressed }) => [
@@ -411,13 +444,12 @@ function Answers({ of: ask, dispatch }: { of: JsonRecord | null; dispatch: Dispa
         {queues ? (
           <Glyph name="playlist-add" size={20} color={P.foreground} />
         ) : (
-          <View style={styles.answerWords}>
+          <View style={[styles.answerWords, recommended && styles.starred]}>
             <Text style={styles.answerLabel}>{label}</Text>
             {description.length > 0 ? <Text style={styles.answerHint}>{description}</Text> : null}
-            {recommended && beside ? <Text style={styles.answerHint}>Recommended</Text> : null}
           </View>
         )}
-        {recommended && !beside ? <Text style={styles.answerHint}>Recommended</Text> : null}
+        {recommended ? <RecommendedStar corner color={P.foreground} /> : null}
       </Pressable>
     );
   });
@@ -560,7 +592,8 @@ function Bar({
           {answers.map((button, index) => (
             <FilledButton
               key={index}
-              label={isTrue(button, 'recommended') ? `${str(button, 'label')} ★` : str(button, 'label')}
+              label={str(button, 'label')}
+              recommended={isTrue(button, 'recommended')}
               onPress={guard.press(() => run(obj(button.command)))}
             />
           ))}
@@ -573,6 +606,7 @@ function Bar({
           maxWidth={SEATS_MAX}
           colors={{
             foreground: P.foreground,
+            bar: P.panel,
             fill: P.neutralFill,
             fillPressed: P.neutralFillPressed,
             mainFill: P.ink(0.19),
@@ -628,7 +662,7 @@ function AskCard({ ask, chat, dispatch }: { ask: JsonRecord; chat: RustChat; dis
     return (
       <View style={styles.askCard}>
         <GoneNotice gone={obj(ask.gone)} dispatch={dispatch} />
-        <SecretPing chat={chat} row={row} replyInBar />
+        <SecretPing chat={chat} row={row} replyInBar onOpenSender={(command) => dispatch(command as never)} />
       </View>
     );
   }
@@ -640,6 +674,7 @@ function AskCard({ ask, chat, dispatch }: { ask: JsonRecord; chat: RustChat; dis
       ) : (
         <Text style={styles.askTitle}>{title}</Text>
       )}
+      <SenderLine row={row} onOpen={(command) => dispatch(command as never)} />
       <GoneNotice gone={obj(ask.gone)} dispatch={dispatch} />
       <RowContent row={row} dispatch={dispatch} />
       {/* What this chat's own approval allows. A thread's says it in its own card below. */}
@@ -746,6 +781,7 @@ function StatusCard({ value, dispatch }: { value: JsonRecord; dispatch: Dispatch
             more={<ForAgentsMenu row={note} shown={agentsShown} onToggle={() => setAgentsShown((was) => !was)} />}
           />
           <Text style={styles.askTitle}>{str(card, 'title')}</Text>
+          <SenderLine row={note ?? card} onOpen={(command) => dispatch(command as never)} />
           <GoneNotice gone={obj(card.gone)} dispatch={dispatch} />
           {note !== null ? <RowContent row={note} dispatch={dispatch} forAgents={agentsShown} /> : null}
           <Why why={obj(card.why)} />
@@ -855,18 +891,14 @@ function Done({ title, chips }: { title: string; chips: unknown[] }) {
 
 /** What was done last, with Undo while it can be taken back: it stays as long as the run is open (CDXC:Coordinators
  * 2026-12-26 in gx-chat-core `inbox_catch_up/steps.rs`). */
-function LastDone({ done, dispatch }: { done: JsonRecord; dispatch: Dispatch }) {
-  const P = useTranscriptTheme();
-  const styles = useStyles();
+function LastDone({ done, onUndo }: { done: JsonRecord; onUndo: (command: JsonRecord) => void }) {
   const command = obj(done.undo);
   return (
-    <View style={styles.undo}>
-      <Glyph name="check" size={13} color={P.cardMuted} />
-      <Text style={styles.undoText} numberOfLines={1}>
-        {[str(done, 'what'), str(done, 'title')].filter((part) => part.length > 0).join(': ')}
-      </Text>
-      {command !== null ? <TextButton label="Undo" onPress={() => dispatch(command as never)} /> : null}
-    </View>
+    <UndoNotice
+      words={[str(done, 'what'), str(done, 'title')].filter((part) => part.length > 0).join(': ')}
+      undo={InboxCopy.undo}
+      onUndo={command === null ? null : () => onUndo(command)}
+    />
   );
 }
 
@@ -875,12 +907,14 @@ function FilledButton({
   onPress,
   icon,
   next = false,
+  recommended = false,
 }: {
   label: string;
   onPress: () => void;
   icon?: GlyphName;
   /** The card's next step, which stands out from the rest. */
   next?: boolean;
+  recommended?: boolean;
 }) {
   const P = useTranscriptTheme();
   const styles = useStyles();
@@ -888,6 +922,7 @@ function FilledButton({
     <Pressable
       {...ANSWER_TOUCH}
       accessibilityRole="button"
+      accessibilityLabel={spokenAnswer(label, recommended)}
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
@@ -896,6 +931,7 @@ function FilledButton({
     >
       {icon !== undefined ? <Glyph name={icon} size={13} color={P.cardMuted} /> : null}
       <Text style={styles.buttonText}>{label}</Text>
+      {recommended ? <RecommendedStar color={P.foreground} /> : null}
     </Pressable>
   );
 }
@@ -961,6 +997,7 @@ const useStyles = themedStyles((P) => ({
   },
   queueAnswer: { justifyContent: 'center' },
   answerWords: { flex: 1, minWidth: 0 },
+  starred: { paddingRight: RECOMMENDED_STAR_ROOM },
   answerLabel: { fontSize: PROSE_SIZE, fontWeight: '500', color: P.foreground },
   answerHint: { fontSize: 12, lineHeight: 17, color: P.cardMuted },
   why: {
@@ -1019,6 +1056,4 @@ const useStyles = themedStyles((P) => ({
   keptRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 8 },
   keptRule: { borderTopWidth: 1, borderTopColor: P.inputBorder },
   keptTitle: { flex: 1, minWidth: 0, fontSize: PROSE_SIZE, color: P.foreground },
-  undo: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8 },
-  undoText: { flex: 1, minWidth: 0, fontSize: PROSE_SIZE, color: P.muted },
 }));

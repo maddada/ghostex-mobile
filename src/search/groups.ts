@@ -4,7 +4,10 @@
  *
  * CDXC:Sessions 2026-12-25 DECISION:
  * User: "yo i like something about t3code which is that their cmd + k searches everything. can we please implement something like this? I hate how ours is split between different things ... it even searches in messages so u can jump to thread easily". They picked one list with a heading per kind, names first and messages in a group of their own. On the phone too: Chats, In messages, Projects, Inbox and Live pages, Settings, Files, GBots and automations, Saved prompts; four chats, five messages and three of the rest, each heading saying how many more there are. For a search this replaces the 2026-11-27 choice of one list, best match first.
- * SEE-ALSO: packages/gx-core/src/quick_access/search_rows.rs in the main repo (the desktop's groups; its commands and best match are not on the phone).
+ *
+ * CDXC:Sessions 2026-12-29 DECISION:
+ * User's picks on "Search for 15.1: find your Live pages": Live pages get a group of their own right under Chats, five rows with a small picture and a play sign for videos, and a chip "Pages" that lists them all; the search also finds snoozed and answered Inbox items, the coordinators' work items by number and title (a tap opens the chat that did the work) and Spaces by name. The other groups stay as they were.
+ * SEE-ALSO: packages/gx-core/src/quick_access/search_rows.rs in the main repo (the desktop's groups; of its commands only Send Bug / Feedback is on the phone, and its best match is not).
  */
 
 import { HOME_LABEL } from '../contract/chief';
@@ -12,21 +15,46 @@ import { gbotColorHex, gbotsOnIn } from '../contract/gbots';
 import { isHiddenProject } from '../contract/gbotsFilter';
 import type { GhostexMobileSummary, GhostexRecentProject } from '../contract/mobileSummary';
 import { sessionAgentName } from '../contract/mobileSummary/agentIcons';
+import { LivePagesCopy } from '../copy/livePages';
 import { SearchCopy } from '../copy/search';
 import { baseName } from '../docs/paths';
 import type { InboxItem, InboxList } from '../inbox/list';
 import type { SettingsSearchResult } from '../screens/settings/search/settingsSearchIndex';
 import type { ProjectFileHit } from '../sessions/projectFileSearch';
 import { chatFindQuery } from '../sessions/sessionSearch';
+import { spaceRowItems } from '../spaces/spaceFilter';
+import { resolveWorkspaceId } from '../workspaces/workspaceFilter';
+import { asksForFeedback, FEEDBACK_SEARCH_TEXT, feedbackTitle } from './feedbackCommand';
 import type { SearchKind } from './kinds';
 import { closedProjectsOf, type SavedPromptName } from './lists';
 import { fold, Matcher, NEARLY, type Name } from './match';
 import type { ComputerMessages, MessageHit } from './messages';
-import { chatId, openChats, type ClosedChat, type ComputerNames, type OpenChat } from './names';
-import { detailOf, type ChatFind, type SearchRow, type SearchTarget } from './rows';
+import type { ComputerPages } from './pages';
+import {
+  chatId,
+  closedSessionOf,
+  openChats,
+  type ChatRef,
+  type ClosedChat,
+  type ComputerNames,
+  type OpenChat,
+} from './names';
+import { detailOf, type ChatFind, type ChatTarget, type SearchRow, type SearchTarget } from './rows';
 import type { ComputerAnswer } from './useComputerSearch';
 
-export type GroupKey = 'chats' | 'messages' | 'projects' | 'inbox' | 'settings' | 'files' | 'bots' | 'prompts';
+export type GroupKey =
+  | 'commands'
+  | 'chats'
+  | 'pages'
+  | 'messages'
+  | 'projects'
+  | 'spaces'
+  | 'inbox'
+  | 'work'
+  | 'settings'
+  | 'files'
+  | 'bots'
+  | 'prompts';
 
 /** A group before its rows are cut to what it shows (order.ts). */
 export type SearchGroup = {
@@ -51,6 +79,8 @@ export type SearchComputer = {
   prompts: readonly SavedPromptName[];
   closedProjects: readonly GhostexRecentProject[] | undefined;
   messages: ComputerAnswer<ComputerMessages> | undefined;
+  /** Its Live pages; the answer inside is null from an older Ghostex, whose pages are found by title. */
+  pages: ComputerAnswer<ComputerPages> | undefined;
   files: ComputerAnswer<readonly ProjectFileHit[]> | undefined;
 };
 
@@ -74,20 +104,28 @@ const OPEN_FIRST = 0.05;
 type Found = { score: number; at: number; key: string; row: () => SearchRow };
 
 const CAPS: Record<GroupKey, number> = {
+  commands: 1,
   chats: 4,
+  pages: 5,
   messages: 5,
   projects: 3,
+  spaces: 3,
   inbox: 3,
+  work: 3,
   settings: 3,
   files: 3,
   bots: 3,
   prompts: 3,
 };
 const KIND_OF: Record<GroupKey, SearchKind | null> = {
+  commands: null,
   chats: 'chats',
+  pages: 'pages',
   messages: 'chats',
   projects: 'projects',
+  spaces: null,
   inbox: 'inbox',
+  work: 'inbox',
   settings: 'settings',
   files: 'files',
   bots: null,
@@ -285,23 +323,176 @@ function projectGroup(input: SearchInput, matcher: Matcher): SearchGroup {
   return group(input, 'projects', found);
 }
 
-function inboxGroup(input: SearchInput, matcher: Matcher): SearchGroup {
+/**
+ * The Live pages, each computer's in the order it ranked them. Until a computer's answer is there, and for an older
+ * one, they are found by title among the names the phone holds.
+ */
+function pageGroup(input: SearchInput, matcher: Matcher): SearchGroup {
   const found: Found[] = [];
-  const waitingPages = new Set<string>();
+  /** The pages that matched and were not sent. */
+  let unsent = 0;
+  let settled = false;
+  /** Titles stand in for a computer that has not answered yet: its answer orders them anew. */
+  let standIns = false;
+  for (const { machineId, label, names, pages } of input.computers) {
+    const answer = pages?.value?.answer ?? null;
+    const answered = pages?.query === input.query;
+    const current = answered && pages.value !== null;
+    settled ||= current;
+    // An answer without words lists every page, so it says nothing about the words typed since.
+    const before = found.length;
+    const useless = answer === null || (!current && (pages?.query === '' || matcher.empty));
+    // A computer that still reads its pages does not know all of them yet: the names do.
+    if (useless || (answer.partial && !matcher.empty)) {
+      const listed = new Set(useless ? [] : answer.pages.map((page) => page.id));
+      for (const page of names?.pages ?? []) {
+        if (listed.has(page.id)) continue;
+        const score = matcher.score(page.title.folded, 'live page') ?? (matcher.nearly(page.title.folded) ? NEARLY : null);
+        if (score === null) continue;
+        standIns ||= !answered;
+        const key = `page:${machineId}:${page.id}`;
+        const target = {
+          kind: 'page',
+          machineId,
+          url: `${names?.visualBase ?? ''}${page.id}`,
+          // A Ghostex from before the page search sends its pictures in full size.
+          pageId: null,
+          video: false,
+        } as const;
+        found.push({
+          score,
+          at: page.at,
+          key,
+          row: () => row(matcher, key, page.title.text, [label.length > 0 ? label : SearchCopy.livePage], target, page.at),
+        });
+      }
+    }
+    if (useless) continue;
+    if (current) unsent += Math.max(0, answer.total - answer.pages.length - (found.length - before));
+    const marker = Matcher.ofPages(answer.terms);
+    for (const page of answer.pages) {
+      // An older answer's pages stay only while they hold what is typed now.
+      if (!current && matcher.quality(fold(`${page.title}\n${page.snippet}`)) === null) continue;
+      const key = `page:${machineId}:${page.id}`;
+      const state = page.waiting ? LivePagesCopy.waiting : page.answered ? SearchCopy.answered : '';
+      const target = {
+        kind: 'page',
+        machineId,
+        url: `${answer.visualBase}${page.id}`,
+        pageId: page.id,
+        video: page.video,
+      } as const;
+      found.push({
+        // Every computer scores alike, so their pages mix by it.
+        score: page.score,
+        at: page.at,
+        key,
+        row: () => ({
+          // With nothing else to show why it was found, the word is inside one of the title's ("hub" in GitHub).
+          ...row(
+            page.snippet.length === 0 && marker.marks(page.title).length === 0 ? matcher : marker,
+            key,
+            page.title,
+            [page.project, label, state],
+            target,
+            page.at,
+          ),
+          line:
+            page.snippet.length === 0
+              ? null
+              : { who: page.fromAnswers ? SearchCopy.you : '', text: page.snippet, hits: marker.marks(page.snippet) },
+        }),
+      });
+    }
+  }
+  const made = group(input, 'pages', found, settled && !standIns);
+  return input.kind === 'all' ? { ...made, total: made.total + unsent } : made;
+}
+
+function spaceGroup(input: SearchInput, matcher: Matcher): SearchGroup {
+  const found: Found[] = [];
+  for (const { machineId, label, summary } of matcher.empty ? [] : input.computers) {
+    for (const space of spaceRowItems(summary.sidebarSpaces)) {
+      const { spaceId, name } = space;
+      const score = matcher.score(fold(name), 'space');
+      if (score === null) continue;
+      const key = `space:${machineId}:${spaceId}`;
+      const { workspaces } = summary;
+      const workspaceId =
+        workspaces === null ? null : resolveWorkspaceId(workspaces, summary.sidebarSpaces.spaces[spaceId]?.workspaceId);
+      found.push({
+        score,
+        at: 0,
+        key,
+        row: () =>
+          row(matcher, key, name, [SearchCopy.space, label], { kind: 'space', machineId, space, workspaceId }),
+      });
+    }
+  }
+  return group(input, 'spaces', found);
+}
+
+/** A chat something else led to: open, or closed and brought back by the tap. */
+function chatBehind(
+  { machineId, summary, names }: SearchComputer,
+  opens: ChatRef,
+  title: string,
+  found: 'work' | 'answered',
+): ChatTarget {
+  const open = summary.sessions.find(
+    (session) => session.projectId === opens.projectId && session.sessionId === opens.sessionId,
+  );
+  const closed = names?.byId.get(chatId(opens.projectId, opens.sessionId))?.closed ?? closedSessionOf(opens, title);
+  const chat = open !== undefined ? { open } : { closed };
+  return { kind: 'chat', machineId, chat, find: null, tags: summary.customSessionTags, found };
+}
+
+/** The coordinators' work items by number and title, open and finished. Only for a search. */
+function workGroup(input: SearchInput, matcher: Matcher): SearchGroup {
+  const found: Found[] = [];
+  for (const computer of matcher.empty ? [] : input.computers) {
+    for (const item of computer.names?.work ?? []) {
+      const score = matcher.score(item.title.folded, item.project.folded);
+      if (score === null) continue;
+      const key = `work:${computer.machineId}:${item.id}`;
+      const status = SearchCopy.work[item.status as keyof typeof SearchCopy.work] ?? SearchCopy.work.later;
+      found.push({
+        score: item.status === 'finished' ? score : score + OPEN_FIRST,
+        at: item.at,
+        key,
+        row: () =>
+          row(
+            matcher,
+            key,
+            item.title.text,
+            [item.project.text, computer.label, status],
+            chatBehind(computer, item.opens, item.title.text, 'work'),
+            item.at,
+          ),
+      });
+    }
+  }
+  return group(input, 'work', found);
+}
+
+/** What is in the Inbox, and for a search what is snoozed there and what the user answered. */
+function inboxGroup(input: SearchInput, matcher: Matcher, listed: SearchGroup | null): SearchGroup {
+  const found: Found[] = [];
+  /** The Live pages a group of their own shows already. */
+  const shownPages = new Set(listed?.found.slice(0, listed.cap).map((page) => page.key));
   const labels = new Map(input.computers.map((computer) => [computer.machineId, computer.label]));
   for (const project of input.inbox.shown) {
     const label = labels.get(project.machineId);
     if (label === undefined) continue;
     const add = (item: InboxItem): void => {
-      if (item.page !== null) waitingPages.add(item.page.id);
+      if (item.page !== null && shownPages.has(`page:${project.machineId}:${item.page.id}`)) return;
       const score = matcher.score(fold(item.title), fold(`${item.from} ${item.chat} ${project.name}`));
       if (score === null) return;
       const key = `inbox:${project.machineId}:${item.sessionId}:${item.id}`;
       const at = item.at ?? 0;
       const detail = [item.from.length > 0 ? item.from : item.chat, label, item.urgent ? SearchCopy.waiting : ''];
       found.push({
-        // Without words the Inbox comes before the pages.
-        score: score + (item.urgent ? 2 * OPEN_FIRST : OPEN_FIRST),
+        score: item.urgent ? score + OPEN_FIRST : score,
         at,
         key,
         row: () => row(matcher, key, item.title, detail, { kind: 'inbox', machineId: project.machineId, item }, at),
@@ -309,24 +500,64 @@ function inboxGroup(input: SearchInput, matcher: Matcher): SearchGroup {
     };
     [...project.pings, ...project.review, ...project.finished].forEach(add);
   }
-  for (const { machineId, label, names } of input.computers) {
-    for (const page of names?.pages ?? []) {
-      // A page that waits in the Inbox is listed as that.
-      if (waitingPages.has(page.id)) continue;
-      const score = matcher.score(page.title.folded, 'live page');
+  if (matcher.empty) return group(input, 'inbox', found);
+  const computers = new Map(input.computers.map((computer) => [computer.machineId, computer]));
+  for (const project of input.inbox.projects) {
+    const computer = computers.get(project.machineId);
+    if (computer === undefined) continue;
+    for (const item of project.snoozed) {
+      const score = matcher.score(fold(item.title), fold(project.name));
       if (score === null) continue;
-      const key = `page:${machineId}:${page.id}`;
-      const url = `${names?.visualBase ?? ''}${page.id}`;
+      const key = `snoozed:${project.machineId}:${item.sessionId}:${item.id}`;
+      const opens = { projectId: project.projectId, sessionId: item.sessionId };
       found.push({
         score,
-        at: page.at,
+        at: 0,
         key,
         row: () =>
-          row(matcher, key, page.title.text, [SearchCopy.livePage, label], { kind: 'page', machineId, url }, page.at),
+          row(
+            matcher,
+            key,
+            item.title,
+            [project.name, computer.label, SearchCopy.snoozed],
+            chatBehind(computer, opens, item.title, 'answered'),
+          ),
+      });
+    }
+  }
+  for (const computer of input.computers) {
+    for (const ask of computer.names?.answered ?? []) {
+      const score = matcher.score(ask.question.folded, ask.answer.folded);
+      if (score === null) continue;
+      const key = `answered:${computer.machineId}:${ask.id}`;
+      const detail = [ask.project, computer.label, SearchCopy.youAnswered(ask.answer.text)];
+      found.push({
+        score,
+        at: ask.at,
+        key,
+        row: () =>
+          row(
+            matcher,
+            key,
+            ask.question.text,
+            detail,
+            chatBehind(computer, ask.opens, ask.question.text, 'answered'),
+            ask.at,
+          ),
       });
     }
   }
   return group(input, 'inbox', found);
+}
+
+/** Send Bug / Feedback, the one command of the desktop's the phone has a screen for. */
+function commandGroup(input: SearchInput, matcher: Matcher): SearchGroup {
+  const title = feedbackTitle(input.query);
+  const asked = asksForFeedback(input.query);
+  const score = asked ? 2 : matcher.score(fold(title), FEEDBACK_SEARCH_TEXT);
+  const key = 'command:feedback';
+  const made = (): SearchRow => row(matcher, key, title, [], { kind: 'feedback' });
+  return group(input, 'commands', score === null ? [] : [{ score, at: 0, key, row: made }]);
 }
 
 /** Settings are matched and ordered as in the Settings screen's own search. */
@@ -453,23 +684,34 @@ export function searchGroups(input: SearchInput): SearchGroup[] {
   const matcher = new Matcher(input.query);
   const makers: Partial<Record<SearchKind, () => SearchGroup[]>> = {
     chats: () => chatGroups(input, matcher),
-    projects: () => [projectGroup(input, matcher)],
-    inbox: () => [inboxGroup(input, matcher)],
+    pages: () => [pageGroup(input, matcher)],
+    projects: () => [projectGroup(input, matcher), spaceGroup(input, matcher)],
+    inbox: () => [inboxGroup(input, matcher, null), workGroup(input, matcher)],
     settings: () => [settingsGroup(input, matcher)],
     files: () => [fileGroup(input, matcher)],
     prompts: () => [promptGroup(input, matcher)],
   };
-  const groups =
-    input.kind === 'all'
-      ? [
-          ...chatGroups(input, matcher),
+  const commands = input.kind === 'all' ? [commandGroup(input, matcher)] : [];
+  const asked = asksForFeedback(input.query);
+  const allGroups = (): SearchGroup[] => {
+    const [chats, messages] = chatGroups(input, matcher);
+    const pages = pageGroup(input, matcher);
+    return [
+          ...(asked ? commands : []),
+          chats!,
+          pages,
+          messages!,
           projectGroup(input, matcher),
-          inboxGroup(input, matcher),
+          spaceGroup(input, matcher),
+          inboxGroup(input, matcher, pages),
+          workGroup(input, matcher),
+          ...(asked ? [] : commands),
           settingsGroup(input, matcher),
           fileGroup(input, matcher),
           botGroup(input, matcher),
           promptGroup(input, matcher),
-        ]
-      : (makers[input.kind]?.() ?? []);
+    ];
+  };
+  const groups = input.kind === 'all' ? allGroups() : (makers[input.kind]?.() ?? []);
   return groups.filter((made) => made.found.length > 0);
 }

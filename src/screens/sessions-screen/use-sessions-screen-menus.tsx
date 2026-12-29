@@ -7,6 +7,8 @@
  * launchAgent) run in their original relative order.
  */
 
+import { muteProject } from '../../inbox/store';
+import { muteSpace } from '../../spaces/spacesClient';
 import { staysUnderCoordinator } from '../../contract/coordinatorTree';
 import { filteredNewSessionTarget, unifiedNewSessionTarget, type ActiveProject } from '../../contract/unified/choices';
 import { pickSnoozeEnd } from '../../components/common/dialog/pickSnoozeEnd';
@@ -109,6 +111,7 @@ import { GbotGhost } from '../../components/sessions/GbotFace';
 import { noProjectIdIn } from '../../contract/chief';
 import { projectHeaderOf, type ProjectHeaderItem } from '../../contract/grouping';
 import {
+  type GhostexMobileSummary,
   agentIconColor,
   agentIconTint,
   displayStatus,
@@ -130,6 +133,7 @@ import {
   StripCopy,
   WebPreviewCopy,
 } from '../../copy';
+import { LivePagesCopy } from '../../copy/livePages';
 import { isDemoMachine } from '../../demo/identity';
 import { Glyph } from '../../chat/native/cards/icons';
 import { currentInbox } from '../../inbox/store';
@@ -145,6 +149,8 @@ import {
 } from '../../machines/store';
 import { AchievementsCopy } from '../../copy/achievements';
 import { GxAirCopy } from '../../copy/gxAir';
+import { CopyPathCopy } from '../../copy/copyPath';
+import { SessionsMenuCopy } from '../../copy/sessionsMenu';
 import { useGxAirShown } from '../../gxAir/store';
 import { useSettingsStore } from '../../settings/store';
 import { openNoProjectFolder } from '../../settings/openOnComputer';
@@ -251,6 +257,19 @@ function projectFoldersOf(header: ProjectHeaderItem): ProjectFoldersInput | null
  * (server/src/ghostex_cli/coordinator/command.rs): the coordinator exists, so the phone opens it rather than making
  * another. Null for any other refusal.
  */
+/** The muted Space a project is in, itself or through its Project Group. */
+function mutedSpaceOf(summary: GhostexMobileSummary | null | undefined, projectId: string) {
+  const collection = collectionIdForProject(summary?.projectCollectionsState ?? null, projectId);
+  return (
+    Object.values(summary?.sidebarSpaces.spaces ?? {}).find(
+      (space) =>
+        space.muted === true &&
+        (space.memberProjectIds.includes(projectId) ||
+          (collection !== null && space.memberCollectionIds.includes(collection))),
+    ) ?? null
+  );
+}
+
 export function createdButNotStartedSessionId(reason: string): string | null {
   const reference = /Created coordinator ([^\s,]+), but its agent did not start/.exec(reason)?.[1];
   const sessionId = reference?.split(':').pop();
@@ -794,7 +813,7 @@ export function useSessionsScreenMenus({
         return;
       case 'copyWorkspaceProjectPathForGroup': {
         const { header } = requireProject();
-        copyToClipboard(header.projectPath, COPY_NOTICES.path);
+        copyToClipboard(header.projectPath, CopyPathCopy.copied(machineName(machine)));
         return;
       }
       case 'copySessionDetails':
@@ -804,7 +823,7 @@ export function useSessionsScreenMenus({
         copyToClipboard(message.text, COPY_NOTICES.text);
         return;
       case 'copyProjectFolderPath':
-        copyToClipboard(message.path, COPY_NOTICES.path);
+        copyToClipboard(message.path, CopyPathCopy.copied(machineName(machine)));
         return;
       case 'setSessionWorkLinks': {
         const { session } = requireSession().item;
@@ -1155,7 +1174,7 @@ export function useSessionsScreenMenus({
       view.openedLabel === null && notes.length > 0
         ? [...notes, { kind: 'separator' as const, key: 'program-status-sep' }, ...view.items]
         : view.items;
-    // What a chat's one-line row has no room for (components/sessions/ChatRow.tsx): where it lives.
+    // What a chat's one-line row has no room for (components/sessions/ChatRow.tsx): its project, beside its computer above.
     const { session, projectTitle, threadProject, worktree } = ctx.item;
     const place = [threadProject || projectTitle, worktree, session.cloudBox?.boxName ?? session.agentbox?.boxName];
     return { subtitle: view.openedLabel ?? place.filter(Boolean).join(' · '), items };
@@ -1222,6 +1241,29 @@ export function useSessionsScreenMenus({
           autopilotByMachineId[ctx.machine.id]?.[header.projectId] !== true,
         );
         return;
+      case 'mute': {
+        setOverlay(NONE);
+        const own = summaryFor(ctx.machine.id);
+        const project = own?.projects.find((entry) => entry.projectId === header.projectId);
+        const space = project?.mutedBySpace === true ? mutedSpaceOf(own, header.projectId) : null;
+        if (space === null) {
+          // Each computer keeps its own mute, and the list shows its copies as one project.
+          const here = [header.projectId, ...(header.copies ?? []).map((copy) => copy.projectId)];
+          const copies = header.everyCopy ?? [];
+          const targets = [...here.map((projectId) => ({ machineId: ctx.machine.id, projectId })), ...copies].filter(
+            (copy, index, all) =>
+              all.findIndex((other) => other.machineId === copy.machineId && other.projectId === copy.projectId) ===
+              index,
+          );
+          for (const copy of targets) muteProject(copy.machineId, copy.projectId, header.muted !== true);
+          for (const machine of useMachinesStore.getState().machines) {
+            if (targets.some((copy) => copy.machineId === machine.id)) void refreshMachine(machine);
+          }
+        } else {
+          void muteSpace(ctx.machine, space.spaceId, false).then(() => refreshMachine(ctx.machine));
+        }
+        return;
+      }
       case 'projectDetails':
         setOverlay({ kind: 'projectDetails', ctx });
         return;
@@ -1253,11 +1295,9 @@ export function useSessionsScreenMenus({
   ): { subtitle?: string; items: ContextMenuItem[] } => {
     const { header } = ctx;
     /*
-     * CDXC:Projects 2026-11-27 DECISION:
-     * User (Q5282 A): No project's menu is New Chat and Hide only (gx-core sidebar_menu/project.rs). The phone hides
-     * no project, so it keeps New Chat alone.
-     * CDXC:Projects 2026-12-15 DECISION: User (Q1605 notes): No project's menu also has Configure, which opens the
-     * folder its chats start in. That field is on the computer only, so Configure opens it there (screens/settings/search/computerOnlySettings.ts).
+     * CDXC:Projects 2026-12-28 DECISION: User (Q3448 B): the menu of Chats (No project) is New Chat and Configure,
+     * without Hide, since the group shows whenever it holds a chat. Supersedes New Chat and Hide (Q5282 A, 2026-11-27)
+     * and Hide beside Configure (Q1605 notes, 2026-12-15). Configure opens the folder its chats start in. That field is on the computer only, so Configure opens it there (screens/settings/search/computerOnlySettings.ts).
      */
     if (header.isNoProject === true) {
       return {
@@ -1305,6 +1345,7 @@ export function useSessionsScreenMenus({
     if (!home && bot !== true && header.projectId.length > 0) own.push('renameProject');
     const menu = buildProjectMenu(
       {
+        computer: machineName(ctx.machine),
         groupId: header.projectKey,
         projectId: header.projectId,
         isWorktree: header.icon.isWorktree,
@@ -1317,6 +1358,15 @@ export function useSessionsScreenMenus({
         ownDisabled,
         autopilot: home || bot === true ? null : (autopilotByMachineId[ctx.machine.id]?.[header.projectId] ?? null),
         folders: home || bot === true ? null : projectFoldersOf(header),
+        mute:
+          home || bot === true || header.projectId.length === 0 || summary?.capabilities.mutes !== true
+            ? null
+            : {
+                muted: header.muted === true,
+                spaceName: summary?.projects.some((p) => p.projectId === header.projectId && p.mutedBySpace)
+                  ? (mutedSpaceOf(summary, header.projectId)?.name ?? null)
+                  : null,
+              },
       },
       sessionMenuLayout,
     );
@@ -1344,7 +1394,7 @@ export function useSessionsScreenMenus({
     const folders = projectFoldersOf(ctx.header);
     if (folders === null) return [];
     const view = sidebarMenuView(
-      projectFolderMenu(ctx.header.projectKey, folders, folder),
+      projectFolderMenu(ctx.header.projectKey, folders, folder, machineName(ctx.machine)),
       [],
       {
         openPath: () => undefined,
@@ -1610,7 +1660,7 @@ export function useSessionsScreenMenus({
       {
         kind: 'item',
         key: 'recent',
-        label: 'Recent Projects',
+        label: SessionsMenuCopy.recentProjects,
         icon: <RefreshGlyph size={14} color={menuIconColor} />,
         onPress: () => setOverlay({ kind: 'recentProjects', machine: target }),
       },
@@ -1818,7 +1868,7 @@ export function useSessionsScreenMenus({
     const settings: ContextMenuItem = {
       kind: 'item',
       key: 'settings',
-      label: 'Settings',
+      label: SessionsMenuCopy.settings,
       icon: <SettingsGlyph size={14} color={menuIconColor} />,
       onPress: () => {
         setOverlay(NONE);
@@ -1851,7 +1901,7 @@ export function useSessionsScreenMenus({
         {
           kind: 'item',
           key: 'devices',
-          label: 'Devices',
+          label: SessionsMenuCopy.devices,
           icon: <MachinesGlyph size={14} color={menuIconColor} />,
           onPress: () => {
             setOverlay(NONE);
@@ -1866,7 +1916,7 @@ export function useSessionsScreenMenus({
       items.push({
         kind: 'item',
         key: 'sessions-list',
-        label: 'Sessions',
+        label: SessionsMenuCopy.sessions,
         icon: <ListGlyph size={14} color={menuIconColor} />,
         onPress: () => {
           setOverlay(NONE);
@@ -1900,8 +1950,18 @@ export function useSessionsScreenMenus({
     }
     items.push({
       kind: 'item',
+      key: 'live-pages',
+      label: LivePagesCopy.title,
+      icon: <Glyph name="file-type-html" size={14} color={menuIconColor} />,
+      onPress: () => {
+        setOverlay(NONE);
+        navigation.navigate('LivePages');
+      },
+    });
+    items.push({
+      kind: 'item',
       key: 'search-prompts',
-      label: 'Search Prompts',
+      label: SessionsMenuCopy.searchPrompts,
       icon: <SearchGlyph size={14} color={menuIconColor} />,
       disabled: target === null,
       onPress: () => {
@@ -1928,7 +1988,7 @@ export function useSessionsScreenMenus({
       items.push({
         kind: 'item',
         key: 'recent-projects',
-        label: 'Recent Projects',
+        label: SessionsMenuCopy.recentProjects,
         icon: <ClockGlyph size={14} color={menuIconColor} />,
         onPress: () => setOverlay({ kind: 'recentProjects', machine: target }),
       });
@@ -1938,7 +1998,7 @@ export function useSessionsScreenMenus({
     items.push({
       kind: 'item',
       key: 'more',
-      label: 'More',
+      label: SessionsMenuCopy.more,
       icon: <DotsGlyph size={14} color={menuIconColor} />,
       submenu: true,
       onPress: () => setOverlay({ kind: 'appMenuMore', anchor }),
@@ -1969,7 +2029,7 @@ export function useSessionsScreenMenus({
             {
               kind: 'item' as const,
               key: 'new-space',
-              label: 'New Space',
+              label: SessionsMenuCopy.newSpace,
               icon: <PlusGlyph size={14} color={menuIconColor} />,
               onPress: () => {
                 setOverlay(NONE);

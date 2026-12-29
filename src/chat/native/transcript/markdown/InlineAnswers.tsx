@@ -18,6 +18,7 @@ import { useQuestionFormState } from '../QuestionForm';
 import { openQuestionReply, useQuestionReplyOwner } from '../QuestionReply';
 import { cutReplyName } from '../ReplySheet';
 import { ANSWER_TOUCH, useAnswerGuard } from '../../cards/AnswerGuard';
+import { spokenAnswer } from '../../cards/askCard';
 import { realStr } from '../../cards/json';
 import { replyDraftScopeOf, SESSION_REPLY_ROW, useReplyDraft } from '../../cards/replyDrafts';
 import { chatTextSheet } from '../chatText';
@@ -178,7 +179,7 @@ export function InlineAnswers({ mark }: { mark: JsonRecord }) {
                   disabled={!active}
                   accessibilityRole="radio"
                   accessibilityState={{ selected: chosen, disabled: !active }}
-                  accessibilityLabel={recommended ? `${label}, recommended` : label}
+                  accessibilityLabel={spokenAnswer(label, recommended)}
                   onPress={guard.press(() => dispatch({ type: 'inlineAnswer', form: formId, choice: index }))}
                   style={({ pressed }) => [
                     styles.segment,

@@ -238,8 +238,10 @@ const createStyles = (appearance: Appearance) =>
       marginTop: 8,
       lineHeight: 17,
     },
+    // To the card's edges, where the row of tabs slides under.
     tabs: {
       marginTop: 14,
+      marginHorizontal: -16,
     },
     field: {
       marginTop: 14,

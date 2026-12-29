@@ -6,6 +6,7 @@ import type { InboxItem } from '../inbox/list';
 import type { SettingsSearchResult } from '../screens/settings/search/settingsSearchIndex';
 import type { ProjectFileHit } from '../sessions/projectFileSearch';
 import { chatFindQuery, type ClosedSession, type SessionSearchRow } from '../sessions/sessionSearch';
+import type { SpaceRowItem } from '../spaces/spaceFilter';
 import type { Ranges } from './match';
 
 /** Where a found message is: the words to mark in its chat and, when its computer names it, the message. */
@@ -19,22 +20,34 @@ export type ChatTarget = {
   /** Null for a chat found by its name. */
   find: ChatFind | null;
   tags: GhostexCustomSessionTags | undefined;
+  /** What was found when it is not the chat itself: a work item it did, or a question it asked and the user answered. */
+  found?: 'work' | 'answered';
 };
 
 /** Everything a tap opens that is no chat (screens/sessions-screen/use-search-targets.ts). */
 export type OtherTarget =
   | { kind: 'project'; machineId: string; projectId: string; title: string; closed: boolean }
   | { kind: 'inbox'; machineId: string; item: InboxItem }
-  | { kind: 'page'; machineId: string; url: string }
+  | {
+      kind: 'page';
+      machineId: string;
+      url: string;
+      /** The page its small picture is of; null shows the page icon. */
+      pageId: string | null;
+      video: boolean;
+    }
+  | { kind: 'space'; machineId: string; space: SpaceRowItem; workspaceId: string | null }
   | { kind: 'setting'; result: SettingsSearchResult }
   | { kind: 'file'; file: ProjectFileHit }
   | { kind: 'bot'; machineId: string; botId: string; name: string; face: string; picture: string; color: string }
   | { kind: 'automation'; machineId: string; projectId: string; projectName: string }
-  | { kind: 'prompt'; content: string };
+  | { kind: 'prompt'; content: string }
+  /** Send Bug / Feedback. */
+  | { kind: 'feedback' };
 
 export type SearchTarget = ChatTarget | OtherTarget;
 
-/** The words of a message, whose they are, and where the typed words are in them. */
+/** The words of a message, whose they are ('' for a page's own), and where the typed words are in them. */
 export type MessageLine = { who: string; text: string; hits: Ranges };
 
 export type SearchRow = {

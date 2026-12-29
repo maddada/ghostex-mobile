@@ -1,15 +1,19 @@
 /**
  * Built-in Theme looks for Settings > Themes, in exact desktop order (`packages/settings-catalog/src/data/theme_gallery.rs`
  * at 67eb86437):
- *   Default, Orchid Dusk, Moonwater, Polar, Glasshouse, Red Earth, Deep Current, Night Garden, Nocturne Canyon,
+ *   Default, Orchid Dusk, Moss Garden, Moonwater, Polar, Glasshouse, Red Earth, Deep Current, Night Garden, Nocturne Canyon,
  *   Firefly Forest, Ember Forge, Synthwave '84, Inkstone.
  *
  * CDXC:Theming 2026-12-14 DECISION: the user's look on their Windows computer, Orchid Dusk over its artwork, is the
  * second theme right after Default ("make this the 2nd theme after the default one ... literally everything"). The
  * desktop also draws its artwork in Dither (`windowArtStyle`); the phone draws artworks as pictures only.
  *
+ * CDXC:Theming 2026-12-28 DECISION: the user's look on their MacBook 16, Moss Garden, is the third theme ("take my
+ * theme from mac 16 and set it as 3rd default theme"). It paints Night Garden's artwork, on the desktop in black and
+ * white Dither dots; here as the picture, darkened as much.
+ *
  * Every built-in look after Default defaults to its still artwork (`windowArt`, downloaded on demand from
- * `ghostex-components` via `artworks.ts` so the OTA stays small). Polar sits third with crisp ice-blue
+ * `ghostex-components` via `artworks.ts` so the OTA stays small). Polar has crisp ice-blue
  * accents (`#7cb8f7` and `#7cb8f724` selection).
  */
 
@@ -114,6 +118,12 @@ function artLook(config: {
   warning?: string;
   danger?: string;
   terminalPalette: string;
+  /** What a look that is not painted like the other art themes changes (Moss Garden): another look's artwork, how far
+   * it is darkened, and its own window depth and Colourfulness. */
+  artwork?: string;
+  artDim?: number;
+  darkness?: number;
+  contrast?: number;
 }): ThemeLook {
   const darkRoles: ThemeRoleMap = {
     ...ART_SHARED_ROLES,
@@ -131,7 +141,7 @@ function artLook(config: {
     label: config.label,
     kind: 'art',
     badge: `${config.name} · Art`,
-    artId: config.id,
+    artId: config.artwork ?? config.id,
     preview: {
       sidebar: config.tint,
       work: config.work,
@@ -143,13 +153,13 @@ function artLook(config: {
       sidebarTheme: 'dark-2',
       darkThemePreset: 'custom',
       customSidebarTitlebarBackgroundTintColor: config.tint,
-      customSidebarTitlebarBackgroundDarknessPercent: 85,
-      themeSidebarContrast: THEME_CONTRAST_FULL_POINTS,
-      themeWorkAreaContrast: THEME_CONTRAST_FULL_POINTS,
+      customSidebarTitlebarBackgroundDarknessPercent: config.darkness ?? 85,
+      themeSidebarContrast: config.contrast ?? THEME_CONTRAST_FULL_POINTS,
+      themeWorkAreaContrast: config.contrast ?? THEME_CONTRAST_FULL_POINTS,
       terminalGhosttyTheme: config.terminalPalette,
       terminalBackgroundMode: 'theme',
-      windowArt: config.id,
-      windowArtDim: 45,
+      windowArt: config.artwork ?? config.id,
+      windowArtDim: config.artDim ?? 45,
       windowLiveStyle: 'none',
       themeRoles: { dark: darkRoles },
     },
@@ -262,7 +272,7 @@ export const DEFAULT_THEME_LOOK: ThemeLook = {
 
 /**
  * Primary Art themes in desktop order (`theme_gallery.rs`):
- * Orchid Dusk, Moonwater, Polar (with crisp ice-blue accents), Glasshouse, Red Earth, Deep Current, Night Garden, Nocturne Canyon.
+ * Orchid Dusk, Moss Garden, Moonwater, Polar (with crisp ice-blue accents), Glasshouse, Red Earth, Deep Current, Night Garden, Nocturne Canyon.
  */
 export const ART_THEME_LOOKS: readonly ThemeLook[] = [
   stillArtLook({
@@ -280,6 +290,21 @@ export const ART_THEME_LOOKS: readonly ThemeLook[] = [
     warning: '#e0bd84',
     danger: '#e2727a',
     terminalPalette: 'Rose Pine',
+  }),
+  artLook({
+    id: 'moss-garden',
+    name: 'Moss Garden',
+    label: 'Moss',
+    tint: '#072a0b',
+    work: '#0d1a0e',
+    accent: '#d8a8ce',
+    text: '#eee4ec',
+    mutedText: '#b2a2b1',
+    terminalPalette: 'Rose Pine',
+    artwork: 'night-garden',
+    artDim: 75,
+    darkness: 96.5,
+    contrast: 0.5,
   }),
   artLook({
     id: 'moonwater',
@@ -439,7 +464,7 @@ export const AGENT_THEME_LOOKS: readonly ThemeLook[] = [
   }),
 ];
 
-/** Every built-in look in desktop gallery order: Default, Orchid Dusk, Moonwater, Polar, the remaining Art themes and looks. */
+/** Every built-in look in desktop gallery order: Default, Orchid Dusk, Moss Garden, Moonwater, Polar, the remaining Art themes and looks. */
 export const ALL_THEME_LOOKS: readonly ThemeLook[] = [
   DEFAULT_THEME_LOOK,
   ...ART_THEME_LOOKS,

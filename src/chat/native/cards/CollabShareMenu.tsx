@@ -298,10 +298,28 @@ export function CollabShareMenu({
     return () => clearInterval(timer);
   }, [read, installing]);
 
+  const showCopied = (what: string, ms: number) => {
+    setCopied(what);
+    setTimeout(() => setCopied((current) => (current === what ? null : current)), ms);
+  };
   const copy = (what: string, text: string) => {
     void Clipboard.setStringAsync(text);
-    setCopied(what);
-    setTimeout(() => setCopied((current) => (current === what ? null : current)), 1600);
+    showCopied(what, 1600);
+  };
+  /** Makes the link and copies it, as the desktop's popover and the Share link sheet do; the code is only shown. */
+  const createLink = async () => {
+    setJustStopped(false);
+    const result = await change({ op: 'share', projectId, sessionId }, 'create');
+    const share = result?.share as { shareId?: string; link?: string } | undefined;
+    if (share?.link) {
+      void Clipboard.setStringAsync(share.link).then(
+        (done) => {
+          if (done && alive.current) showCopied('link', 4000);
+        },
+        () => {},
+      );
+    }
+    return share?.shareId;
   };
 
   const stage = stageOf(view, projectId, sessionId, { confirmStop, justStopped, waiting: waitingKind });
@@ -512,9 +530,7 @@ export function CollabShareMenu({
               full
               disabled={busy || projectId.length === 0}
               onPress={() => {
-                setJustStopped(false);
-                void change({ op: 'share', projectId, sessionId }, 'create').then((result) => {
-                  const shareId = (result?.share as { shareId?: string } | undefined)?.shareId;
+                void createLink().then((shareId) => {
                   // Send was picked before the link existed: turned on now, with its own approval.
                   if (shareId && newMode === 'send') void change({ op: 'setMode', shareId, mode: 'send' }, 'other');
                 });
@@ -538,10 +554,7 @@ export function CollabShareMenu({
             kind="normal"
             full
             disabled={busy}
-            onPress={() => {
-              setJustStopped(false);
-              void change({ op: 'share', projectId, sessionId }, 'create');
-            }}
+            onPress={() => void createLink()}
           />
           {notes}
         </View>
@@ -610,11 +623,12 @@ export function CollabShareMenu({
             <View style={[styles.card, card, styles.invite]}>
               <View style={styles.inviteLine}>
                 <Text style={styles.inviteLabel}>Link</Text>
-                <Text selectable numberOfLines={1} style={[styles.flex, styles.link]}>
+                {/* Not selectable: Android doesn't shorten such a text, and half of a second line showed. */}
+                <Text numberOfLines={1} style={[styles.flex, styles.link]}>
                   {shownLink}
                 </Text>
                 <Button
-                  label={copied === 'link' ? 'Copied' : 'Copy'}
+                  label={copied === 'link' ? 'Link copied' : 'Copy'}
                   icon={copied === 'link' ? 'check' : 'copy'}
                   kind="normal"
                   onPress={() => copy('link', revealed.link)}
@@ -642,7 +656,7 @@ export function CollabShareMenu({
               {shownLink}
             </Text>
             <Button
-              label={copied === 'link' ? 'Copied' : 'Link'}
+              label={copied === 'link' ? 'Link copied' : 'Link'}
               icon={copied === 'link' ? 'check' : 'copy'}
               kind="normal"
               onPress={() => copy('link', revealed.link)}

@@ -201,8 +201,13 @@ export function DeliveryIndicator({
   const flags = useTranscriptFlags();
   const delivery = message.startupDelivery;
   // An unconfirmed send is no longer waiting on anything: its line says so, with no spinner (desktop: startup_delivery.rs).
+  // Neither is one whose agent did not start, until the user acts.
   const waiting =
-    delivery !== undefined && delivery !== null && delivery.state !== 'failed' && delivery.state !== 'unconfirmed';
+    delivery !== undefined &&
+    delivery !== null &&
+    delivery.state !== 'failed' &&
+    delivery.state !== 'unconfirmed' &&
+    obj(flags.deliveryCards[delivery.promptId] ?? null)?.agentStopped !== true;
   const queued = message.queued === true && (delivery === undefined || delivery === null);
   // CDXC:Clipboard 2026-11-09 DECISION: a message sent while its picture is still uploading gets
   // the same spinner and Unsend arrow, once the wait has lasted a moment (core

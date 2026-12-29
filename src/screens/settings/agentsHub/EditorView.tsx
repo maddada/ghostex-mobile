@@ -7,8 +7,8 @@
 
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View, type ViewInstance } from 'react-native';
 import { create } from 'zustand';
 
 import { Glyph } from '../../../chat/native/cards/icons';
@@ -21,7 +21,8 @@ import { readAgentsHubFile, saveAgentsHubFile } from '../../../settings/agentsHu
 import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
 import { GhostexRadii, GhostexStrokeWidth } from '../../../theme/palette';
 import { useAppearance } from '../../../theme/useAppearance';
-import { Caption, NoticeCard } from '../SettingsControls';
+import { measureY } from '../search/SettingsSearchAnchor';
+import { Caption, NoticeCard, SettingsPageScroll } from '../SettingsControls';
 import { HubButton, MONOSPACE, TextBox, useHub, ViewTitle } from './parts';
 
 type HeaderSave = { disabled: boolean; busy: boolean; onPress: () => void } | null;
@@ -74,7 +75,21 @@ type EditorState =
       conflict: { content: string; revision: string } | null;
     };
 
-export function EditorView({ path, title, strip }: { path: string; title: string; strip: string | null }) {
+/** Room left above the line the editor opens at. */
+const LINE_TOP = 24;
+
+export function EditorView({
+  path,
+  title,
+  strip,
+  line,
+}: {
+  path: string;
+  title: string;
+  strip: string | null;
+  /** The line (from 1) the page scrolls to once the file is read. */
+  line?: number;
+}) {
   const { machine, projectPath, reload, setDirty } = useHub();
   const appearance = useAppearance();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -94,6 +109,17 @@ export function EditorView({ path, title, strip }: { path: string; title: string
     setShownBroadcastMode(broadcastMode);
     setShownInBroadcast(false);
   }
+  const pageScroll = useContext(SettingsPageScroll);
+  const field = useRef<ViewInstance | null>(null);
+  const [atLine, setAtLine] = useState(line === undefined || line <= 1);
+  /** The text above the line, laid out once like the field's own, is as tall as the line is far down in it. */
+  const above = state.kind === 'ready' && !atLine ? state.base.split('\n', (line ?? 1) - 1).join('\n') : null;
+  const showLine = async (height: number) => {
+    setAtLine(true);
+    const scroll = pageScroll?.current ?? null;
+    const top = scroll === null ? null : await measureY(scroll, field.current);
+    if (top !== null) scroll?.scrollTo({ y: Math.max(0, top + height - LINE_TOP), animated: false });
+  };
   const covered = broadcastMode && (!shownInBroadcast || shownBroadcastMode !== broadcastMode);
 
   const read = useCallback(async () => {
@@ -224,21 +250,32 @@ export function EditorView({ path, title, strip }: { path: string; title: string
               <BroadcastCover kind="doc" onAllow={() => setShownInBroadcast(true)} />
             </View>
           ) : (
-            <TextInput
-              value={draft}
-              onChangeText={setDraft}
-              multiline
-              scrollEnabled={false}
-              autoCapitalize="none"
-              autoCorrect={false}
-              spellCheck={false}
-              textAlignVertical="top"
-              accessibilityLabel={title}
-              style={[
-                styles.editor,
-                { color: appearance.foreground, backgroundColor: appearance.field, borderColor: appearance.border },
-              ]}
-            />
+            <View ref={field} collapsable={false}>
+              <TextInput
+                value={draft}
+                onChangeText={setDraft}
+                multiline
+                scrollEnabled={false}
+                autoCapitalize="none"
+                autoCorrect={false}
+                spellCheck={false}
+                textAlignVertical="top"
+                accessibilityLabel={title}
+                style={[
+                  styles.editor,
+                  { color: appearance.foreground, backgroundColor: appearance.field, borderColor: appearance.border },
+                ]}
+              />
+              {above !== null ? (
+                <Text
+                  aria-hidden
+                  style={styles.above}
+                  onLayout={(event) => void showLine(event.nativeEvent.layout.height)}
+                >
+                  {above}
+                </Text>
+              ) : null}
+            </View>
           )}
         </>
       ) : null}
@@ -269,6 +306,20 @@ const styles = StyleSheet.create({
   buttons: { gap: 8, marginTop: 4 },
   /** Room for the cover's card, which fills it. */
   cover: { minHeight: 320 },
+  /** Never seen: it only measures. Its sides are the field's own. */
+  above: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    opacity: 0,
+    pointerEvents: 'none',
+    paddingHorizontal: 10 + GhostexStrokeWidth,
+    paddingTop: 10,
+    fontFamily: MONOSPACE,
+    fontSize: 13,
+    lineHeight: 19,
+  },
   editor: {
     minHeight: 320,
     padding: 10,

@@ -1,25 +1,32 @@
 /**
  * The Sessions page's project list: projects, their headings and chats as flat rows (`projectListRows`), drawn the same
- * in both looks of the page. Every action goes back to SessionsScreen through `ProjectListActions`.
+ * under both tops of the page. Every action goes back to SessionsScreen through `ProjectListActions`.
  *
  * On the session wall (`tileColumns`) each run of chats is a row of tiles (`screens/wall/`); the other rows stay.
  *
- * CDXC:Sessions 2026-12-27 DECISION: The user chose this calmer list ("I like option B. It's very good, actually", and
- * the cleaned-up page beside it) over the one drawn like the desktop's sidebar (2026-10-27): one left edge, no tree
- * lines or boxes, project names over their chats, and one text size for names.
+ * CDXC:Sessions 2026-12-28 DECISION: The user, of the calmer list of 2026-12-27: "There is no way to separate pinned
+ * from sessions from parked, for example, so all of them are expanded all the time", and "I cannot tell that these
+ * sessions are under that project". Of four looks they picked "Arrows": an arrow in front of a project, a group and a
+ * coordinator, always a heading over each part of a project, and a project's rows moved in under its name. The rows look
+ * like the ones before the calmer list (ChatRow.tsx) and "the title row of each project" stays as the calmer list had it.
+ * This supersedes the one left edge and the one text size of 2026-12-27, headings that left while they were open, and a
+ * project without a header because the page's title named it.
+ *
+ * CDXC:Sessions 2026-12-29 DECISION: The headings lost their arrow: "for the words 'pinned sessions parked' (like these
+ * labels), remove the chevron for them. We don't need the chevron there." A tap on the word still folds what is under it.
  *
  * CDXC:Sessions 2026-12-27 DECISION: An open project's header has two buttons, ⋯ and a + with everything that can be
  * started in it. The user picked "Terminal button in the + menu", which supersedes the header's own terminal button
  * (2026-10-20) and the agent button beside its menu (2026-10-08) for the phone's project list.
  */
 
+import { BellOffGlyph } from '../../notifications/icons';
 import { useCallback, useMemo, useRef, type ReactElement, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useWasmMaskedText } from '../../broadcast/wasmMask';
 import type { GlyphName } from '../../chat/native/cards/icons';
-import { sessionLinksDisplay } from '../../chat/native/sessionLinks';
-import { HOME_LABEL } from '../../contract/chief';
+import { CHATS_LABEL, CHATS_SPOKEN_LABEL } from '../../contract/chief';
 import type {
   CollectionHeaderItem,
   GroupHeaderItem,
@@ -31,20 +38,28 @@ import type {
 } from '../../contract/grouping';
 import type { GhostexAgentLauncher, GhostexMobileSummary } from '../../contract/mobileSummary';
 import { SessionsPageCopy } from '../../copy/sessionsPage';
-import { machineDisplayLabel, useMachinesStore } from '../../machines/store';
+import { t } from '../../i18n';
 import SessionTile from '../../screens/wall/SessionTile';
 import WallTileRow from '../../screens/wall/WallTileRow';
-import { useSettingsStore } from '../../settings/store';
+import { useSettingsStore, useWordsInUse } from '../../settings/store';
 import { colorWithOpacity } from '../../theme/palette';
 import type { SidebarAppearance } from '../../theme/sidebarAppearance';
 import { NoticeCard } from '../common/NoticeCard';
-import ChatRow, { CHAT_ROW_HEIGHT, LIST_GAP, LIST_ICON, LIST_MARGIN, type ChatRowActions } from './ChatRow';
+import { useAllAway, useAwayOpacity, useAwayValue } from './AwayMark';
+import ChatRow, {
+  CHAT_ROW_HEIGHT,
+  FoldArrow,
+  LIST_EDGE,
+  LIST_GAP,
+  LIST_ICON,
+  LIST_MARGIN,
+  LIST_STEP,
+  type ChatRowActions,
+} from './ChatRow';
 import { ChiefPlaceholderRow } from './ChiefRow';
 import type { MenuAnchor } from './ContextMenu';
 import type { DrawerBlock } from './drawerModel';
 import {
-  ChevronRightGlyph,
-  FlowerGlyph,
   FolderGlyph,
   LaptopOffGlyph,
   MessageGlyph,
@@ -54,7 +69,7 @@ import {
 import { ListLoading } from './ListLoading';
 import { noteLongPress } from './longPressHint';
 import { ProjectFolderRows, ProjectFoldersChip } from './ProjectFolders';
-import { chatsShown, projectListRows, titleProject, usualComputer, type ProjectListRow } from './projectListRows';
+import { projectListRows, type ProjectListRow } from './projectListRows';
 import { collectionHeaderTint, inkStyleSheets, inkWash, ProjectIcon, projectRailColor, useSidebarInk } from './rows';
 import { SectionActiveRing } from './SectionKindLabelRow';
 import StatusDotStack from './StatusDotStack';
@@ -65,6 +80,7 @@ export type ProjectListActions = {
   toggleCollection: (machineId: string, header: CollectionHeaderItem) => void;
   toggleGroup: (machineId: string, item: GroupHeaderItem) => void;
   toggleSessionKind: (machineId: string, item: SessionKindLabelItem) => void;
+  /** `machineId`: the computer whose list this is, not the one the coordinator runs on. */
   toggleCoordinator: (machineId: string, item: SessionItem) => void;
   toggleCoordinatorOlder: (machineId: string, coordinatorKey: string) => void;
   openSession: (machineId: string, item: SessionItem) => void;
@@ -82,12 +98,10 @@ export type ProjectListActions = {
   folderMark: (machineId: string, header: ProjectHeaderItem) => void;
   /** A press on one of a project's folder rows (ProjectFolders.tsx): its menu; null is the main folder. */
   folderMenu: (machineId: string, header: ProjectHeaderItem, folder: string | null) => void;
-  /** Main Hub's "Ask anything" row: starts the computer's Chief of Staff on its default agent. */
-  openHomeChief: (machineId: string, header: ProjectHeaderItem) => void;
-  /** Main Hub's "Ask anything" row long press: opens Earlier Chats even while no chat is open. */
-  openHomeChiefMenu: (machineId: string, header: ProjectHeaderItem) => void;
-  /** Main Hub's long press: what it is, Start Chief of Staff before its first open, the project's options. */
-  homeMenu: (machineId: string, header: ProjectHeaderItem) => void;
+  /** Ghostex AI's "Ask anything" row: starts the computer's Ghostex AI on its default agent. */
+  openHomeChief: (machineId: string) => void;
+  /** Its long press: opens Earlier Chats even while no chat is open. */
+  openHomeChiefMenu: (machineId: string) => void;
   /** A state card's main button (its label is the item's `actionHint`). */
   stateCard: (machineId: string, item: StateCardItem) => void;
   /** An empty list's Try again: reads the computer again. */
@@ -97,10 +111,6 @@ export type ProjectListActions = {
 
 export type ProjectListInput = {
   blocks: readonly DrawerBlock[];
-  /** The computer picked on the page. */
-  openMachineId: string | null;
-  /** The page's title names the open Space (`sessionsPageTop` "title"), so the list needs fewer headings. */
-  oneTitle: boolean;
   /** The open session's attachSessionKey (`<machineId>:<sessionId>`). */
   selectedSessionKey: string | null;
   appearance: SidebarAppearance;
@@ -109,7 +119,7 @@ export type ProjectListInput = {
   /** The session a voice call on the phone is about right now, if any. */
   voiceCallSessionKey: string | null;
   primaryAgent: (header: ProjectHeaderItem) => GhostexAgentLauncher | null;
-  /** A failure card the machine notice already says is drawn as nothing. */
+  /** A failure card the page's line about computers already says is drawn as nothing. */
   hideStateCard: (machineId: string, item: StateCardItem) => boolean;
   actions: ProjectListActions;
   /** The session wall: sessions as tiles, this many side by side; null for rows. */
@@ -137,18 +147,9 @@ export function useProjectList(input: ProjectListInput): {
   keyExtractor: (row: ProjectListRow) => string;
   renderItem: (info: { item: ProjectListRow }) => ReactElement | null;
 } {
-  const { blocks, openMachineId, oneTitle, tileColumns, selectedSessionKey, appearance, voiceCallSessionKey } = input;
-  const data = useMemo(
-    () =>
-      projectListRows(blocks, {
-        quietHeadings: oneTitle,
-        hideHeader: oneTitle && titleProject(blocks) !== null,
-        tileColumns,
-        // The title's line names the computer most of the chats run on; without it, the open computer needs no name.
-        usual: oneTitle ? usualComputer(chatsShown(blocks)) : openMachineId,
-      }),
-    [blocks, oneTitle, tileColumns, openMachineId],
-  );
+  const { blocks, tileColumns, selectedSessionKey, appearance, voiceCallSessionKey } = input;
+  const words = useWordsInUse();
+  const data = useMemo(() => projectListRows(blocks, tileColumns), [blocks, tileColumns]);
   // The rows keep one set of callbacks, which read what the page last drew with.
   const latest = useRef(input);
   latest.current = input;
@@ -159,7 +160,7 @@ export function useProjectList(input: ProjectListInput): {
         noteLongPress();
         latest.current.actions.sessionMenu(item.machineId, item, anchor);
       },
-      toggleThreads: (item) => latest.current.actions.toggleCoordinator(item.machineId, item),
+      toggleThreads: (item, listMachineId) => latest.current.actions.toggleCoordinator(listMachineId, item),
       work: (item) => latest.current.actions.workChipActions(item.machineId, item),
     }),
     [],
@@ -167,23 +168,34 @@ export function useProjectList(input: ProjectListInput): {
   const renderItem = useCallback(
     ({ item: row }: { item: ProjectListRow }): ReactElement | null => {
       const { actions, summaryOf, groupsOpacityPercent } = latest.current;
+      // A group's own rows stand one step further in.
+      const edge = LIST_EDGE + (row.inGroup === true ? LIST_STEP : 0);
       const drawn = ((): ReactElement | null => {
         switch (row.kind) {
+          case 'chief':
           case 'chat': {
             const { item } = row;
+            if (item === null) {
+              return (
+                <ChiefPlaceholderRow
+                  onPress={() => actions.openHomeChief(row.machineId)}
+                  onLongPress={() => actions.openHomeChiefMenu(row.machineId)}
+                />
+              );
+            }
             const key = `${item.machineId}:${item.session.sessionId}`;
             const summary = summaryOf(item.machineId);
             return (
               <ChatRow
                 item={item}
                 active={selectedSessionKey === key || item.nesting?.containsActive === true}
-                usual={row.usual}
+                listMachineId={row.machineId}
+                // Ghostex AI stands where a project's name does, so its flower is under the projects' icons.
+                edge={row.kind === 'chief' ? LIST_EDGE - LIST_GAP : edge}
                 surface={appearance.background}
                 customSessionTags={summary?.customSessionTags}
-                linksDisplay={sessionLinksDisplay(summary?.sidebarSessionLinks)}
                 dimSleeping={summary?.dimSleepingSessions === true}
                 voiceCall={voiceCallSessionKey === key}
-                showPin={oneTitle}
                 answersOffers={
                   item.session.work?.offerCleanup === true &&
                   actions.workChipActions(item.machineId, item) !== undefined
@@ -204,18 +216,17 @@ export function useProjectList(input: ProjectListInput): {
             return (
               <Heading
                 row={row}
+                edge={edge}
                 surface={appearance.background}
                 active={row.item.status.sessionIds.some((id) => `${row.machineId}:${id}` === selectedSessionKey)}
                 actions={actions}
               />
             );
-          case 'line':
-            return <View style={[styles.hairline, { backgroundColor: appearance.border }]} />;
           case 'older':
             return (
               <QuietRow
                 text={row.item.label}
-                indent={LIST_MARGIN + (row.item.depth + 1) * 28 + LIST_ICON + LIST_GAP}
+                indent={edge + (row.item.depth + 2) * LIST_STEP}
                 onPress={() => actions.toggleCoordinatorOlder(row.machineId, row.item.coordinatorKey)}
               />
             );
@@ -228,7 +239,7 @@ export function useProjectList(input: ProjectListInput): {
             return (
               <QuietRow
                 text={row.text}
-                indent={LIST_MARGIN}
+                indent={edge}
                 lead={<PlusGlyph size={18} color={appearance.muted} />}
                 onPress={() =>
                   agent !== null
@@ -277,8 +288,8 @@ export function useProjectList(input: ProjectListInput): {
         </View>
       );
     },
-    // `data` too: a header's own words come from it, and the list draws a row again only when this changes.
-    [appearance, chat, oneTitle, selectedSessionKey, voiceCallSessionKey],
+    // The list draws a row again only when its data or this changes: `words` is the language the rows speak.
+    [appearance, chat, selectedSessionKey, voiceCallSessionKey, words],
   );
   return { data, keyExtractor, renderItem };
 }
@@ -309,9 +320,10 @@ function HeaderButton({ label, onPress, children }: { label: string; onPress: ()
   );
 }
 
-/** What a project, a session group and a project group share: an icon, the name, what stands at its right. */
+/** What a project, a session group and a project group share: an arrow, an icon, the name, what stands at its right. */
 function HeaderRow({
   title,
+  spoken,
   lead,
   collapsed,
   containsActive,
@@ -320,12 +332,17 @@ function HeaderRow({
   surface,
   first = false,
   small = false,
+  muted = false,
+  away = false,
+  value,
   onToggle,
   onMenu,
   beside,
   buttons,
 }: {
   title: string;
+  /** What a screen reader says in place of the title. */
+  spoken?: string;
   lead: ReactNode;
   collapsed: boolean;
   /** Closed with the open session inside. */
@@ -335,7 +352,12 @@ function HeaderRow({
   count: number | null;
   surface: string;
   first?: boolean;
+  /** A group inside a project. */
   small?: boolean;
+  muted?: boolean;
+  /** None of its chats' computers can be reached, so what a closed one says of them is dim like they are. */
+  away?: boolean;
+  value?: { text: string };
   onToggle: () => void;
   onMenu: () => void;
   beside?: ReactNode;
@@ -344,10 +366,12 @@ function HeaderRow({
   const ink = useSidebarInk();
   const inkStyle = inkStyles(ink);
   const shownTitle = useWasmMaskedText(title);
+  const endOpacity = useAwayOpacity(away);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={shownTitle}
+      accessibilityLabel={spoken ?? shownTitle}
+      accessibilityValue={value}
       accessibilityState={{ expanded: !collapsed }}
       onPress={onToggle}
       onLongPress={() => {
@@ -356,21 +380,33 @@ function HeaderRow({
       }}
       style={({ pressed }) => [
         styles.header,
+        small ? styles.group : null,
         first ? null : styles.headerApart,
         containsActive ? inkStyle.active : pressed ? inkStyle.pressed : null,
       ]}
     >
-      {lead === null ? null : <View style={styles.lead}>{lead}</View>}
-      <Text style={[styles.headerName, small ? styles.groupName : null, { color: ink.selectedText }]} numberOfLines={2}>
+      <View style={small ? styles.lead : null}>
+        <FoldArrow collapsed={collapsed} />
+      </View>
+      {lead === null ? null : <View style={[styles.lead, muted ? styles.muted : null]}>{lead}</View>}
+      <Text
+        style={[
+          styles.headerName,
+          small ? styles.groupName : null,
+          { color: ink.selectedText },
+          muted ? styles.muted : null,
+        ]}
+        numberOfLines={2}
+      >
         {shownTitle}
       </Text>
+      {muted ? <BellOffGlyph size={16} color={ink.muted} /> : null}
       {beside}
       {collapsed ? (
-        <View style={styles.end}>
+        <Animated.View style={[styles.end, styles.headerEnd, { opacity: endOpacity }]}>
           {anyOf(counts) ? <StatusDotStack {...countsOf(counts)} ringColor={surface} /> : null}
-          {count === null ? null : <Text style={[styles.small, { color: ink.muted }]}>{count}</Text>}
-          <ChevronRightGlyph size={16} color={ink.muted} />
-        </View>
+          {count === null ? null : <Text style={[styles.count, { color: ink.muted }]}>{count}</Text>}
+        </Animated.View>
       ) : (
         <View style={styles.buttons}>{buttons}</View>
       )}
@@ -389,15 +425,16 @@ function ProjectHeader({
   const { actions, hideProjectIcons, appearance, blocks } = input.current;
   const ink = useSidebarInk();
   const showIcons = useSettingsStore((state) => state.settings.sessionsShowProjectIcons);
-  const home = header.isHome === true;
-  const title = home ? HOME_LABEL : header.title;
+  const chats = header.isNoProject === true;
+  const title = chats ? t(CHATS_LABEL) : header.title;
   const shownTitle = useWasmMaskedText(title);
-  const menu = (): void =>
-    home ? actions.homeMenu(machineId, header) : actions.projectMenu(...acting(machineId, header));
-  const problem = home ? undefined : header.folderProblem;
-  const lead = hideProjectIcons ? null : home ? (
-    <FlowerGlyph size={LIST_ICON} color={ink.muted} />
-  ) : header.isNoProject === true ? (
+  const menu = (): void => actions.projectMenu(...acting(machineId, header));
+  const problem = header.folderProblem;
+  // An open project's chats say it themselves.
+  const computers = header.chatsOn ?? header.machineIds ?? [acting(machineId, header)[0]];
+  const away = useAllAway(computers) && (header.collapsed || header.sessionCount === 0);
+  const awayValue = useAwayValue(computers[0], away);
+  const lead = hideProjectIcons ? null : chats ? (
     <MessageGlyph size={LIST_ICON} color={ink.muted} />
   ) : showIcons ? (
     <ProjectIcon icon={header.icon} title={shownTitle} size={LIST_ICON} />
@@ -406,7 +443,11 @@ function ProjectHeader({
   return (
     <HeaderRow
       title={title}
+      spoken={chats ? t(CHATS_SPOKEN_LABEL) : undefined}
       lead={lead}
+      muted={header.muted}
+      away={away}
+      value={awayValue}
       collapsed={header.collapsed}
       containsActive={header.containsActive}
       counts={header}
@@ -417,15 +458,17 @@ function ProjectHeader({
       onMenu={menu}
       beside={
         <>
-          {home || header.isNoProject === true ? null : <ProjectFoldersChip machineId={machineId} header={header} />}
+          {chats ? null : <ProjectFoldersChip machineId={machineId} header={header} />}
           {problem === undefined ? null : (
-            <HeaderButton
-              label={problem.quiet ? `${shownTitle}: drive not connected` : `${shownTitle}: folder missing, fix it`}
-              onPress={() => actions.folderMark(machineId, header)}
-            >
-              {/* Amber, apart from the soft red of an offline computer (desktop folder_mark.rs); grey while its drive is away. */}
-              <LaptopOffGlyph size={18} color={problem.quiet ? ink.muted : ink.light ? '#b8650a' : '#e8a33d'} />
-            </HeaderButton>
+            <View style={styles.besideButton}>
+              <HeaderButton
+                label={problem.quiet ? `${shownTitle}: drive not connected` : `${shownTitle}: folder missing, fix it`}
+                onPress={() => actions.folderMark(machineId, header)}
+              >
+                {/* Amber, apart from the soft red of an offline computer (desktop folder_mark.rs); grey while its drive is away. */}
+                <LaptopOffGlyph size={18} color={problem.quiet ? ink.muted : ink.light ? '#b8650a' : '#e8a33d'} />
+              </HeaderButton>
+            </View>
           )}
         </>
       }
@@ -434,18 +477,12 @@ function ProjectHeader({
           <HeaderButton label={SessionsPageCopy.options(shownTitle)} onPress={menu}>
             <MoreGlyph size={18} color={ink.muted} />
           </HeaderButton>
-          {/*
-            CDXC:Chief 2026-11-27 DECISION: User (Q5299): the Ghostex AI header keeps only what belongs to Ghostex AI:
-            nothing to start a terminal or an agent with, and its ⋯ opens the same menu as the long press.
-          */}
-          {home ? null : (
-            <HeaderButton
-              label={SessionsPageCopy.startIn(shownTitle)}
-              onPress={() => actions.agentMenu(...acting(machineId, header))}
-            >
-              <PlusGlyph size={20} color={ink.text} />
-            </HeaderButton>
-          )}
+          <HeaderButton
+            label={SessionsPageCopy.startIn(shownTitle)}
+            onPress={() => actions.agentMenu(...acting(machineId, header))}
+          >
+            <PlusGlyph size={20} color={ink.text} />
+          </HeaderButton>
         </>
       }
     />
@@ -520,7 +557,7 @@ function CollectionHeader({
   );
 }
 
-/** Ghostex AI's row before its first open, and a project's folders while their chip is open. */
+/** A project's folders while their chip is open. */
 function UnderHeader({
   row,
   actions,
@@ -529,17 +566,6 @@ function UnderHeader({
   actions: ProjectListActions;
 }) {
   const { header, machineId } = row;
-  const record = useMachinesStore((state) => state.machines.find((machine) => machine.id === machineId));
-  if (header.isHome === true && header.chief === null) {
-    return (
-      <ChiefPlaceholderRow
-        onPress={() => actions.openHomeChief(machineId, header)}
-        onLongPress={() => actions.openHomeChiefMenu(machineId, header)}
-        machineId={machineId}
-        machineLabel={record === undefined ? undefined : machineDisplayLabel(record)}
-      />
-    );
-  }
   // The folders are this list's own copy's, so their menu acts there, not on `actionTarget`.
   return (
     <ProjectFolderRows
@@ -553,23 +579,26 @@ function UnderHeader({
 /** Pinned, Sessions, Drafts, Parked, Snoozed, Working or Browser: a tap folds it, a hold on Parked opens its menu. */
 function Heading({
   row,
+  edge,
   surface,
   active,
   actions,
 }: {
   row: Extract<ProjectListRow, { kind: 'heading' }>;
+  edge: number;
   surface: string;
   active: boolean;
   actions: ProjectListActions;
 }) {
   const { item, machineId } = row;
   const ink = useSidebarInk();
-  const { collapsed, status, label } = item;
+  const { collapsed, status } = item;
+  const label = t(item.label);
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ expanded: !collapsed }}
-      accessibilityLabel={collapsed ? `${label} section, ${status.count}` : `${label} section`}
+      accessibilityLabel={collapsed ? `${label}, ${status.count}` : label}
       onPress={() => actions.toggleSessionKind(machineId, item)}
       onLongPress={
         item.section !== 'parked'
@@ -579,15 +608,14 @@ function Heading({
               actions.parkedMenu(machineId, item);
             }
       }
-      style={({ pressed }) => [styles.heading, pressed ? inkStyles(ink).pressed : null]}
+      style={({ pressed }) => [styles.heading, { paddingLeft: edge }, pressed ? inkStyles(ink).pressed : null]}
     >
       <Text style={[styles.headingText, { color: ink.muted }]}>{label}</Text>
       {collapsed && active ? <SectionActiveRing /> : null}
       {collapsed ? (
         <View style={[styles.end, styles.headingEnd]}>
           {anyOf(status) ? <StatusDotStack {...countsOf(status)} ringColor={surface} /> : null}
-          <Text style={[styles.small, { color: ink.muted }]}>{status.count}</Text>
-          <ChevronRightGlyph size={14} color={ink.muted} />
+          <Text style={[styles.count, { color: ink.muted }]}>{status.count}</Text>
         </View>
       ) : null}
     </Pressable>
@@ -654,41 +682,58 @@ function StateCard({ row, actions }: { row: Extract<ProjectListRow, { kind: 'sta
   );
 }
 
+const HEADER_HEIGHT = 46;
+const HEADER_PADDING = 6;
+const HEADER_BUTTON = 44;
+/** How far the last button reaches over the list's margin. */
+const BUTTON_OVER = 12;
+
 const styles = StyleSheet.create({
   header: {
-    minHeight: 46,
+    minHeight: HEADER_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
     gap: LIST_GAP,
+    // For a name of two lines.
+    paddingVertical: HEADER_PADDING,
     paddingHorizontal: LIST_MARGIN,
   },
   headerApart: { marginTop: 14 },
+  /** On its project's rows, its arrow in their icons' place. */
+  group: { paddingLeft: LIST_EDGE },
   headerName: { flex: 1, minWidth: 0, fontSize: 17, lineHeight: 22, fontWeight: '600' },
   groupName: { fontSize: 15, lineHeight: 20 },
   lead: { width: LIST_ICON, alignItems: 'center' },
   end: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  /**
+   * A header is as high open as closed, so a tap never moves the row under the finger: its buttons reach over its
+   * padding, and what a closed one says at the right is as wide as the buttons, so a long name breaks at the same place.
+   */
+  headerEnd: { minWidth: 2 * HEADER_BUTTON - BUTTON_OVER, justifyContent: 'flex-end' },
   /** The last button's icon stands on the list's margin. */
-  buttons: { flexDirection: 'row', marginRight: -12 },
-  button: { width: 44, height: 46, alignItems: 'center', justifyContent: 'center' },
+  buttons: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    width: 2 * HEADER_BUTTON,
+    marginRight: -BUTTON_OVER,
+    marginVertical: -HEADER_PADDING,
+  },
+  besideButton: { marginVertical: -HEADER_PADDING },
+  button: { width: HEADER_BUTTON, height: HEADER_HEIGHT, alignItems: 'center', justifyContent: 'center' },
   buttonPressed: { opacity: 0.5 },
-  small: { fontSize: 13, lineHeight: 18, fontVariant: ['tabular-nums'] },
+  muted: { opacity: 0.5 },
+  count: { fontSize: 15, lineHeight: 20, fontWeight: '300', fontVariant: ['tabular-nums'] },
   heading: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
-    minHeight: 34,
-    paddingTop: 10,
-    paddingBottom: 4,
-    paddingHorizontal: LIST_MARGIN,
+    gap: LIST_GAP,
+    minHeight: 40,
+    paddingTop: 11,
+    paddingBottom: 7,
+    paddingRight: LIST_MARGIN,
   },
-  headingText: { fontSize: 13, lineHeight: 18, fontWeight: '600' },
+  headingText: { fontSize: 15, lineHeight: 20, fontWeight: '300' },
   headingEnd: { marginLeft: 'auto' },
-  hairline: {
-    height: StyleSheet.hairlineWidth,
-    marginLeft: LIST_MARGIN + LIST_ICON + LIST_GAP,
-    marginRight: LIST_MARGIN,
-    marginVertical: 8,
-  },
   quiet: {
     minHeight: CHAT_ROW_HEIGHT,
     flexDirection: 'row',

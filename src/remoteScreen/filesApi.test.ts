@@ -11,15 +11,27 @@ type Matchers = {
   toContain(expected: unknown): void;
   toHaveLength(expected: number): void;
 };
-declare const describe: (name: string, body: () => void) => void;
-declare const test: (name: string, body: () => void) => void;
-declare const expect: (value: unknown) => Matchers;
-declare const jest: { mock(specifier: string, factory: () => unknown): void };
+declare const require: (path: string) => unknown;
 
-jest.mock('react-native', () => ({
+import { reactNative } from '../../test/setup';
+
+const { afterAll, describe, expect, mock, test } = require('bun:test') as {
+  afterAll: (body: () => void) => void;
+  describe: (name: string, body: () => void) => void;
+  expect: (value: unknown) => Matchers;
+  mock: { module: (specifier: string, factory: () => unknown) => void };
+  test: (name: string, body: () => void | Promise<void>) => void;
+};
+const mockModule = mock.module;
+const realCopy = { ...(await import('../copy')) };
+const realHandToPhone = { ...(await import('../files/handToPhone')) };
+const realRequest = { ...(await import('../files/request')) };
+const realGhostexNative = { ...(await import('../../modules/ghostex-native/src')) };
+mockModule('react-native', () => ({
+  ...reactNative,
   Platform: { OS: 'ios', select: (options: { ios?: unknown }) => options.ios },
 }));
-jest.mock('expo-file-system', () => ({
+mockModule('expo-file-system', () => ({
   Directory: class MockDirectory {},
   File: class MockFile {
     uri: string;
@@ -32,27 +44,38 @@ jest.mock('expo-file-system', () => ({
   Paths: { cache: 'file:///cache' },
   UploadType: { BINARY_CONTENT: 0, MULTIPART: 1 },
 }));
-jest.mock('expo-intent-launcher', () => ({
+mockModule('expo-intent-launcher', () => ({
   startActivityAsync: async () => undefined,
 }));
-jest.mock('../files/handToPhone', () => ({
+mockModule('../files/handToPhone', () => ({
+  ...realHandToPhone,
   openInPhoneApp: async () => undefined,
 }));
-jest.mock('../files/request', () => ({
+mockModule('../files/request', () => ({
+  ...realRequest,
   projectScopeAction: async () => ({}),
 }));
-jest.mock('../copy', () => ({
+mockModule('../copy', () => ({
+  ...realCopy,
   DocsCopy: {},
   RemoteScreenCopy: {},
 }));
-jest.mock('../../modules/ghostex-native/src', () => ({
+mockModule('../../modules/ghostex-native/src', () => ({
+  ...realGhostexNative,
   GhostexNative: {
+    addListener: () => ({ remove: () => undefined }),
     previewFile: async () => undefined,
     shareFile: async () => undefined,
     shareContentUri: async () => undefined,
     saveImageToPhotos: async () => undefined,
   },
 }));
+afterAll(() => {
+  mockModule('../files/handToPhone', () => realHandToPhone);
+  mockModule('../files/request', () => realRequest);
+  mockModule('../copy', () => realCopy);
+  mockModule('../../modules/ghostex-native/src', () => realGhostexNative);
+});
 
 const {
   listRemoteFiles,

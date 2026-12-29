@@ -1,5 +1,5 @@
 /**
- * What Ghostex reads, in Accounts › Privacy: Allow or Don't allow for the Claude and Codex sign-ins, and the Read
+ * Accounts › What Ghostex reads: Allow or Don't allow for the Claude and Codex sign-ins, and the Read
  * chats from outside Ghostex switch, the same as the desktop's Settings › Accounts
  * (apps/desktop/src/app/window/settings_modal/tabs/accounts/agent_reads.rs). Both are settings (`agentSignIns`,
  * `readChatsOutsideGhostex`) that sync to every computer, so the phone reads them from the computer the screen shows

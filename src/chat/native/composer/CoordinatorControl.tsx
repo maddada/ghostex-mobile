@@ -34,7 +34,9 @@ import {
   getCachedControlPanel,
   getDetailsMutationGen,
   recordControlPanelSnapshot,
+  STANDING_TRIGGERS,
   type StandingRule,
+  type StandingRuleTrigger,
 } from '../../../coordinators/coordinatorCache';
 import { useTranscriptTheme } from '../transcript/theme';
 import { useHoldAutoReload } from '../../../updates/reloadRestore';
@@ -66,6 +68,8 @@ export type CoordinatorDraft = {
   memory: string[];
   firstRequest: string;
   standingRules?: StandingRule[];
+  sharedMemory?: string[];
+  sharedStandingRules?: StandingRule[];
 };
 type Option = { value: string; label: string };
 /** A switch the coordinator or the user changed without a review (`panel set`), newest first. */
@@ -954,7 +958,146 @@ export function CoordinatorControl({
             ) : null}
             {tab === 2 ? (
               <>
+                {Array.isArray(d.sharedStandingRules) || Array.isArray(d.sharedMemory) ? (
+                  <>
+                    {label('Shared across this project')}
+                    {label('Applies to every coordinator in this project automatically.', true)}
+                    {Array.isArray(d.sharedStandingRules) ? (
+                      <>
+                        {d.sharedStandingRules.map((r, i) => {
+                          const nextWhen = (): StandingRuleTrigger => {
+                            const idx = STANDING_TRIGGERS.findIndex((t) => t.key === r.when);
+                            return STANDING_TRIGGERS[(idx + 1) % STANDING_TRIGGERS.length]!.key;
+                          };
+                          const whenLabel =
+                            STANDING_TRIGGERS.find((t) => t.key === r.when)?.label ?? 'Always';
+                          return (
+                            <View key={`psr:${i}:${r.id}`} style={styles.card}>
+                              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                                {action(`When: ${whenLabel}`, () =>
+                                  setDraft({
+                                    ...d,
+                                    sharedStandingRules: (d.sharedStandingRules ?? []).map((item, j) =>
+                                      i === j ? { ...item, when: nextWhen() } : item,
+                                    ),
+                                  }),
+                                )}
+                                {!r.confirmed ? <Caption>Pending confirm</Caption> : null}
+                                {action('Remove', () =>
+                                  setDraft({
+                                    ...d,
+                                    sharedStandingRules: (d.sharedStandingRules ?? []).filter((_, j) => i !== j),
+                                  }),
+                                )}
+                              </View>
+                              {field(
+                                r.text,
+                                (v) =>
+                                  setDraft({
+                                    ...d,
+                                    sharedStandingRules: (d.sharedStandingRules ?? []).map((item, j) =>
+                                      i === j ? { ...item, text: v } : item,
+                                    ),
+                                  }),
+                                'Rule every coordinator in this project should follow',
+                              )}
+                            </View>
+                          );
+                        })}
+                        {button('+ Add shared rule', () =>
+                          setDraft({
+                            ...d,
+                            sharedStandingRules: [
+                              ...(d.sharedStandingRules ?? []),
+                              { id: '', when: 'always', text: '', confirmed: true },
+                            ],
+                          }),
+                        )}
+                      </>
+                    ) : null}
+                    {Array.isArray(d.sharedMemory) ? (
+                      <>
+                        {d.sharedMemory.map((m, i) => (
+                          <View key={`pm:${i}`}>
+                            {field(
+                              m,
+                              (v) =>
+                                setDraft({
+                                  ...d,
+                                  sharedMemory: (d.sharedMemory ?? []).map((n, j) => (i === j ? v : n)),
+                                }),
+                              'Shared project note',
+                            )}
+                            {button('Remove', () =>
+                              setDraft({
+                                ...d,
+                                sharedMemory: (d.sharedMemory ?? []).filter((_, j) => i !== j),
+                              }),
+                            )}
+                          </View>
+                        ))}
+                        {button('+ Add shared note', () =>
+                          setDraft({ ...d, sharedMemory: [...(d.sharedMemory ?? []), ''] }),
+                        )}
+                      </>
+                    ) : null}
+                    {label('This coordinator')}
+                  </>
+                ) : null}
                 {label('Private to this coordinator', true)}
+                {Array.isArray(d.standingRules) ? (
+                  <>
+                    {d.standingRules.map((r, i) => {
+                      const nextWhen = (): StandingRuleTrigger => {
+                        const idx = STANDING_TRIGGERS.findIndex((t) => t.key === r.when);
+                        return STANDING_TRIGGERS[(idx + 1) % STANDING_TRIGGERS.length]!.key;
+                      };
+                      const whenLabel =
+                        STANDING_TRIGGERS.find((t) => t.key === r.when)?.label ?? 'Always';
+                      return (
+                        <View key={`sr:${i}:${r.id}`} style={styles.card}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                            {action(`When: ${whenLabel}`, () =>
+                              setDraft({
+                                ...d,
+                                standingRules: (d.standingRules ?? []).map((item, j) =>
+                                  i === j ? { ...item, when: nextWhen() } : item,
+                                ),
+                              }),
+                            )}
+                            {!r.confirmed ? <Caption>Pending confirm</Caption> : null}
+                            {action('Remove', () =>
+                              setDraft({
+                                ...d,
+                                standingRules: (d.standingRules ?? []).filter((_, j) => i !== j),
+                              }),
+                            )}
+                          </View>
+                          {field(
+                            r.text,
+                            (v) =>
+                              setDraft({
+                                ...d,
+                                standingRules: (d.standingRules ?? []).map((item, j) =>
+                                  i === j ? { ...item, text: v } : item,
+                                ),
+                              }),
+                            'What this coordinator should always do',
+                          )}
+                        </View>
+                      );
+                    })}
+                    {button('+ Add standing rule', () =>
+                      setDraft({
+                        ...d,
+                        standingRules: [
+                          ...(d.standingRules ?? []),
+                          { id: '', when: 'always', text: '', confirmed: true },
+                        ],
+                      }),
+                    )}
+                  </>
+                ) : null}
                 {d.memory.map((m, i) => (
                   <View key={i}>
                     {field(m, (v) => setDraft({ ...d, memory: d.memory.map((n, j) => (i === j ? v : n)) }))}

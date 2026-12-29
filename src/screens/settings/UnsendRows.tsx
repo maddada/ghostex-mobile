@@ -21,7 +21,10 @@ export function UnsendRows() {
   const styles = useSettingsStyles();
   const appearance = useAppearance();
   const row = useRowStyle();
-  const { button, sheet } = useRowHelp('Unsend for', 'How many seconds a message waits before the agent gets it, from 1 to 60.');
+  const { button, sheet } = useRowHelp(
+    'Unsend for',
+    'How many seconds a message or an answer waits before the agent gets it, from 1 to 60.',
+  );
   const [draft, setDraft] = useState(String(seconds));
   useEffect(() => setDraft(String(seconds)), [seconds]);
   const save = () => {
@@ -36,7 +39,7 @@ export function UnsendRows() {
         label="Unsend"
         help={[
           'Every message you send waits a few seconds before the agent gets it. Tap the arrow beside the message to get it back in the chat box.',
-          "Answers to an agent's question go right away. Syncs with your computers.",
+          'Answers from your Inbox, Catch up and Live pages wait too, with an Undo button. A question you answer in its own chat goes right away. Syncs with your computers.',
         ]}
         value={on}
         onValueChange={setUnsendOn}

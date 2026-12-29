@@ -122,7 +122,6 @@ function viewModesRow(document: ChatDocument, summaryAvailable: boolean): MenuRo
       iconPath: 'titlebar/eye-off.svg',
       checked: on,
       command: { type: 'setQuietView', on: !on },
-      ...(level === 'summary' ? { description: 'Summary view folds more, so it wins while it is on' } : {}),
     });
   }
   // Auto-read, under the view settings since layout A (2026-11-12, Q2723), which the one session menu keeps.

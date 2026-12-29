@@ -43,6 +43,7 @@ import type { GhostexSessionLinks } from '../../../contract/mobileSummary';
 import { showAlert } from '../../../components/common/dialog/alert';
 import { FlowerGlyph } from '../../../components/sessions/icons';
 import { Glyph as ComposerGlyph } from '../composer/icons';
+import { Glyph as BackGlyph } from './icons';
 import { sessionLinksChatPill } from '../sessionLinks';
 import { SessionDetailsPill, sessionDetailsRingOf } from './SessionDetailsSheet';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
@@ -175,6 +176,7 @@ export function PillsStrip({
   draftToggles = null,
   controlPanel = null,
   air = null,
+  wayBack,
 }: {
   chat: RustChat;
   /** Pills left out of the strip (`PILLS_IN_DOCK_BAR` while the dock's bar shows). */
@@ -183,6 +185,8 @@ export function PillsStrip({
   /** The new-chat "No project" and "Coordinator" toggle pills, placed at the strip's left end (Q4833 A, Q4834 C). */
   draftToggles?: DraftStripToggles | null;
   controlPanel?: ReactNode;
+  /** This chat was opened from an Inbox item (`SenderLine.tsx`): a tap goes back to it, a long press removes the pill. */
+  wayBack?: { title: string; onPress: () => void; onClose: () => void };
   /** Gx Air: no strip, its pills are the rows of the chat's details instead. */
   air?: (AirDetailsProps & { box: AirBoxActions }) | null;
   /** Where the chat is, for the where pill's lists that move it. */
@@ -447,6 +451,22 @@ export function PillsStrip({
                 </Text>
               </Pressable>
             ))}
+            {wayBack !== undefined ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Back to the Inbox item: ${wayBack.title}`}
+                accessibilityHint="Hold to remove this button"
+                hitSlop={6}
+                onPress={wayBack.onPress}
+                onLongPress={wayBack.onClose}
+                style={({ pressed }) => [styles.armed, pressed ? styles.armedPressed : null]}
+              >
+                <BackGlyph name="arrow-back-up" size={VISUAL.sparkSize} color={P.cardMuted} />
+                <Text style={styles.armedLabel} numberOfLines={1}>
+                  Back to Inbox item
+                </Text>
+              </Pressable>
+            ) : null}
             {questions !== undefined && questions !== null && questionWaiting(document) ? (
               <QuestionPill
                 count={questions.pillCount ?? 0}

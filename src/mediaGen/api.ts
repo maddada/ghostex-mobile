@@ -8,6 +8,7 @@ import { uploadSessionChatLocalFile } from '../chat/session-chat-helpers';
 import { pictureFile } from '../files/handToPhone';
 import { pairingEpoch } from '../machines/pairingEpoch';
 import type { MachineRecord } from '../machines/store';
+import type { SoundFacts, SoundType } from './sound';
 
 const SHORT_TIMEOUT_MS = 18_000;
 const KEY_TIMEOUT_MS = 90_000;
@@ -15,7 +16,7 @@ const GENERATE_TIMEOUT_MS = 14 * 60 * 1000;
 /** A picture at its full size is several megabytes. */
 const FULL_PICTURE_TIMEOUT_MS = 90_000;
 
-export type MediaKind = 'image' | 'edit' | 'video';
+export type MediaKind = 'image' | 'edit' | 'video' | 'audio';
 
 export type MediaProviderStatus = {
   id: string;
@@ -48,6 +49,8 @@ export type MediaConfig = {
   image: MediaKindChoice;
   edit: MediaKindChoice;
   video: MediaKindChoice;
+  /** Missing on a computer from before sound, which takes `audio` for a picture. */
+  audio?: MediaKindChoice;
   videoAskBeforePick: boolean;
   antigravityEnabled: boolean;
   codexEnabled: boolean;
@@ -67,6 +70,8 @@ export type MediaCatalogModel = {
   includedInPlan: boolean;
   estCostUsd?: number | null;
   estCostPerSecUsd?: number | null;
+  /** What a model that makes sound offers. */
+  sound?: SoundFacts | null;
   notes: string;
   recommended?: boolean;
 };
@@ -97,6 +102,10 @@ export type MediaGenSnapshot = {
   providers: MediaProviderStatus[];
   models: MediaCatalogModel[];
   todaySpendUsd: number;
+  /** What each service cost today, by its id. A computer on an older Ghostex leaves it out, like `madeCount`. */
+  todayByProvider?: Record<string, number>;
+  /** How many pictures, videos and sounds there are. */
+  madeCount?: number;
   totalCount: number;
   effectiveOutputDir?: string;
   computerName?: string;
@@ -120,6 +129,8 @@ export type MediaGenerationItem = {
   height?: number | null;
   durationSecs?: number | null;
   resolution?: string | null;
+  soundType?: SoundType | null;
+  voice?: string | null;
   estCostUsd: number;
   actualCostUsd?: number | null;
   includedInPlan: boolean;
@@ -129,7 +140,7 @@ export type MediaGenerationItem = {
 
 export type MediaRpcOutcome<T> =
   | { ok: true; data: T }
-  | { ok: false; unsupported?: boolean; error: string };
+  | { ok: false; unsupported?: boolean; code?: string; error: string };
 
 function classifyError(machine: MachineRecord, err: unknown): { unsupported?: boolean; error: string } {
   const msg =
@@ -157,7 +168,12 @@ async function callMediaRpc<T>(
   try {
     const answer = await chatMachineLink(machine).rpc(endpoint, params, timeoutMs);
     if (answer.error) {
-      return { ok: false, ...classifyError(machine, answer.error) };
+      const code = (answer.error as { code?: unknown }).code;
+      return {
+        ok: false,
+        ...classifyError(machine, answer.error),
+        ...(typeof code === 'string' ? { code } : {}),
+      };
     }
     return { ok: true, data: answer.result as T };
   } catch (err) {
@@ -222,6 +238,9 @@ export async function generateMedia(
     model: string;
     durationSecs?: number;
     resolution?: string;
+    soundType?: SoundType;
+    voice?: string;
+    language?: string;
     /** Pictures as files on that computer (`uploadMediaPicture`): Edit changes the first, Video starts from it. */
     inputImages?: string[];
     spendApproved?: boolean;
@@ -251,6 +270,24 @@ export async function readMediaFileDataUri(
   if (!res.ok || !res.data?.dataBase64) return null;
   const mime = res.data.mimeType || 'image/png';
   return `data:${mime};base64,${res.data.dataBase64}`;
+}
+
+/** The item's whole sound as the address the player takes; throws when the computer didn't send it. */
+export async function readMediaSound(machine: MachineRecord, id: string): Promise<string> {
+  const uri = await readMediaFileDataUri(machine, id, false);
+  if (uri === null) throw new Error('The computer did not send the sound.');
+  return uri;
+}
+
+export async function readMediaVoiceSample(machine: MachineRecord, sample: string): Promise<string> {
+  const res = await callMediaRpc<{ mimeType?: string; dataBase64?: string }>(
+    machine,
+    'readMediaVoiceSample',
+    { sample },
+    30_000,
+  );
+  if (!res.ok || !res.data?.dataBase64) throw new Error('The computer did not send the sample.');
+  return `data:${res.data.mimeType || 'audio/mpeg'};base64,${res.data.dataBase64}`;
 }
 
 /** The picture Edit changes or Video starts from: a file of the phone, or a gallery picture's `data:` address. */

@@ -55,6 +55,7 @@ import { TranscriptItemView } from './TranscriptItemRow';
 import { QuestionFormsProvider } from './QuestionForm';
 import { RowFindContext, type RowFind } from './searchHighlight';
 import {
+  LandedMark,
   QUESTION_PILL,
   QuestionAnchorsProvider,
   QuestionFlashProvider,
@@ -69,8 +70,9 @@ import { REPLY_FADE_MS, useReplyArrival } from './replyArrival';
 import { chatLookOf } from './context';
 import { rowGapOf, useRowGap } from './messageSpacing';
 import { StatusTail, statusTailShown } from '../cards/WorkingCard';
-import { quietLinesOf } from './quietLines';
+import { foldsKeyOf, quietLinesOf } from './quietLines';
 import { QuietItem, QuietLinesContext, QuietRow, useQuietRow } from './quietView';
+import { ReplyFoldsProvider, SmallPageCardsProvider, useAboveNewestReply } from './replyFolds';
 import {
   clearActiveTranscriptOffset,
   noteActiveTranscriptAnchor,
@@ -205,6 +207,8 @@ export function TranscriptScope({ chat, main, children }: { chat: RustChat; main
           document.rewindEnabled,
           obj(document.composerActions)?.stash,
           obj(document.queue)?.capabilities,
+          document.deliveryCards,
+          document.sendFailureCardPromptId,
           document.queueTakeBackIds,
           document.queueTakeBackBusy,
           document.attachingMessages,
@@ -215,6 +219,7 @@ export function TranscriptScope({ chat, main, children }: { chat: RustChat; main
           document.readAloud?.available,
           document.readAloud?.speakingId,
           obj(document.coordinatorBoard)?.itemTitles,
+          document.replyCards,
           document.chatLook,
         ]);
   const flags = useMemo(() => transcriptFlags(document), [flagsSignature]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -228,7 +233,9 @@ export function TranscriptScope({ chat, main, children }: { chat: RustChat; main
         <ChatLookProvider value={chatLook}>
           <RowDetailsProvider value={state?.rowDetails ?? EMPTY_DETAILS}>
             <ChatImagesProvider value={state?.images ?? EMPTY_IMAGES}>
-              <QuestionFormsProvider value={forms}>{children}</QuestionFormsProvider>
+              <QuestionFormsProvider value={forms}>
+                <ReplyFoldsProvider folds={main ? document?.replyFolds : undefined}>{children}</ReplyFoldsProvider>
+              </QuestionFormsProvider>
             </ChatImagesProvider>
           </RowDetailsProvider>
         </ChatLookProvider>
@@ -356,6 +363,8 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
   const sentJumpItem = sentJump?.item ?? null;
   const sentJumpRevision = sentJump?.revision ?? null;
   const sentJumped = useRef<number | null>(null);
+  // The message an Inbox item was sent with is marked for a moment (desktop `landed_row_mark`).
+  const [landed, setLanded] = useState<{ item: number; revision: number } | null>(null);
   useEffect(() => {
     if (sentJumpRevision === null || sentJumpItem === null) {
       sentJumped.current = null;
@@ -363,11 +372,12 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
     }
     if (sentJumpRevision === sentJumped.current) return;
     sentJumped.current = sentJumpRevision;
+    setLanded(sentJump?.mark === true ? { item: sentJumpItem, revision: sentJumpRevision } : null);
     const position = rows.length - 1 - sentJumpItem;
     if (position >= 0 && position < rows.length) {
       listRef.current?.scrollToIndex({ index: position, viewPosition: 0.5, animated: true });
     }
-  }, [sentJumpItem, sentJumpRevision, rows.length]);
+  }, [sentJump?.mark, sentJumpItem, sentJumpRevision, rows.length]);
 
   // The Previous question pill and Q-tag links: scroll to the reply holding the question once per
   // jump with its end at the bottom of the screen, then, when that leaves the question's top above
@@ -474,6 +484,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
   const place = useReaderPlace({
     enabled: main,
     rowKeys,
+    foldsKey: main ? foldsKeyOf(document) : '',
     listRef,
     listOffset,
     rootRef,
@@ -603,7 +614,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
       applyPendingRestoreScroll();
       return;
     }
-    place.onContentSizeChange();
+    place.onSizeChange();
   }, [applyPendingRestoreScroll, place]);
   const jumpToBottom = useCallback(() => {
     restoreTargetRef.current = null;
@@ -634,6 +645,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
 
   const renderItem = useCallback(
     ({ item: row }: ListRenderItemInfo<Row>) => (
+      <>
       <TranscriptRowFrame
         item={row.item}
         index={row.index}
@@ -651,6 +663,8 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
         inert={inert}
         placeRef={place.rowRef(transcriptItemKey(row.item))}
       />
+      {landed?.item === row.index ? <LandedMark key={landed.revision} /> : null}
+      </>
     ),
     [
       activeInRow,
@@ -659,6 +673,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
       activeLabelOccurrence,
       fadeKey,
       inert,
+      landed,
       main,
       newestKey,
       newestRowRef,
@@ -747,9 +762,10 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
         onEndReachedThreshold={0.6}
         onScrollToIndexFailed={onScrollToIndexFailed}
         // Near the bottom new rows scroll into view; after an answer sent from a row they do not,
-        // so the tapped row stays put until the reader moves the list (`answerHold.ts`).
+        // so the tapped row stays put until the reader moves the list (`answerHold.ts`). Nor while rows
+        // fold under a reader who scrolled up (`readerPlace.ts`).
         maintainVisibleContentPosition={
-          answerHeld
+          answerHeld || place.foldHeld
             ? { minIndexForVisible: 0 }
             : { minIndexForVisible: 0, autoscrollToTopThreshold: SCROLL_BOTTOM.edgeThreshold }
         }
@@ -758,6 +774,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
         onMomentumScrollBegin={place.onCoastStart}
         onMomentumScrollEnd={place.onCoastEnd}
         onContentSizeChange={onContentSizeChange}
+        onLayout={place.onSizeChange}
         onViewableItemsChanged={place.onViewableItemsChanged}
         viewabilityConfig={VIEWABILITY}
         keyboardDismissMode="interactive"
@@ -910,6 +927,7 @@ const TranscriptRowFrame = memo(function TranscriptRowFrame({
   const theme = useTranscriptTheme();
   // Quiet View: a shut line draws nothing for the rows under it, not even their gap.
   const quiet = useQuietRow(index);
+  const smallPageCards = useAboveNewestReply(index);
   // A fresh counter each time the row renders: its text numbers the occurrences in reading order
   // (`searchHighlight.tsx`).
   const find: RowFind | null =
@@ -940,11 +958,13 @@ const TranscriptRowFrame = memo(function TranscriptRowFrame({
         style={[styles.rowInner, bottom !== ROW_GAP && { paddingBottom: bottom }, columnPercentStyle(widthPercent)]}
       >
         <RowFindContext.Provider value={find}>
-          {quiet !== null ? (
-            <QuietRow item={item} index={index} state={quiet} rowGap={rowGap} />
-          ) : (
-            <QuietItem item={item} />
-          )}
+          <SmallPageCardsProvider value={smallPageCards}>
+            {quiet !== null ? (
+              <QuietRow item={item} index={index} state={quiet} rowGap={rowGap} />
+            ) : (
+              <QuietItem item={item} />
+            )}
+          </SmallPageCardsProvider>
         </RowFindContext.Provider>
       </View>
     </FadeInView>

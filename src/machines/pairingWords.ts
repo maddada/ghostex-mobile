@@ -18,6 +18,7 @@ export const SHORT_PAIRING_PIN_LENGTH = 4;
 /** 31 unambiguous uppercase alphanumeric characters (skips 0/O/1/I/L). Matches packages/gx-protocol/src/pairing.rs. */
 export const PAIRING_PIN_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 export const PAIRING_STATUS_DOMAIN = 'ghostex-pairing-status-v1';
+export const PAIRING_CANCEL_DOMAIN = 'ghostex-pairing-cancel-v1';
 export const DEVICE_TOKEN_RENEW_DOMAIN = 'ghostex-device-token-v1';
 
 /** 256 words, one per byte value. Never reorder or edit: the computer's copy must match. */
@@ -98,6 +99,11 @@ export function samePin(ours: string, theirs: string): boolean {
 /** What a pending phone signs to ask for its status. */
 export function pairingStatusPayload(pendingId: string, timestampMs: number): string {
   return `${PAIRING_STATUS_DOMAIN}\n${pendingId}\n${Math.trunc(timestampMs)}`;
+}
+
+/** What a pending phone signs to take its request back. */
+export function pairingCancelPayload(pendingId: string, timestampMs: number): string {
+  return `${PAIRING_CANCEL_DOMAIN}\n${pendingId}\n${Math.trunc(timestampMs)}`;
 }
 
 /** What a paired phone signs to renew its device token. */

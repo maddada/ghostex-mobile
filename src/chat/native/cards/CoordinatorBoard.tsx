@@ -44,7 +44,7 @@ import { PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/them
 import { TranscriptEnvProvider, type TranscriptEnv } from '../transcript/context';
 import { useQuestionReplyOwner } from '../transcript/QuestionReply';
 import { LinkWords } from '../transcript/LinkWords';
-import { askColor, tint } from './askCard';
+import { RecommendedStar, spokenAnswer } from './askCard';
 import {
   boardActionRows,
   CHOOSE_ANSWER,
@@ -473,7 +473,7 @@ function ClosedAnswers({
       // A picked answer is its check alone (workItemParts.tsx `answerButton`).
       (isTrue(answer, 'picked')
         ? 34
-        : segmentWidth(str(answer, 'label'), isTrue(answer, 'recommended') ? 13 : 0, fontScale)),
+        : segmentWidth(str(answer, 'label'), isTrue(answer, 'recommended') ? 14 : 0, fontScale)),
   );
   // The pill's own border, around its segments.
   const frame = 2;
@@ -525,7 +525,7 @@ function ClosedAnswers({
       accessibilityLabel={
         isTrue(answer, 'picked')
           ? `Answered: ${str(answer, 'label')}`
-          : `Answer ${str(answer, 'label')}${isTrue(answer, 'recommended') ? ', Recommended' : ''}`
+          : `Answer ${spokenAnswer(str(answer, 'label'), isTrue(answer, 'recommended'))}`
       }
       disabled={isTrue(answer, 'locked')}
       hitSlop={{ top: 10, bottom: 10 }}
@@ -548,9 +548,7 @@ function ClosedAnswers({
           {str(answer, 'label')}
         </Text>
       )}
-      {isTrue(answer, 'recommended') && !isTrue(answer, 'picked') ? (
-        <Glyph name="star" size={9} color={tint(askColor(P.light), 0.75)} />
-      ) : null}
+      {isTrue(answer, 'recommended') && !isTrue(answer, 'picked') ? <RecommendedStar color={P.foreground} /> : null}
     </Pressable>
   );
   const replySegment = (target: Record<string, unknown>) => (
@@ -1344,7 +1342,6 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
                                     setMenuFor(null);
                                     chat.dispatch(asJson(toggle) as unknown as UserAction);
                                   }}
-                                  context={obj(actions?.context)}
                                   afterSheet={afterSheet}
                                   before={(kind) => (kind === 'reply' ? onDone() : undefined)}
                                 />
@@ -1473,7 +1470,6 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
                             dispatch={dispatchFromLine as never}
                             afterSheet={afterSheet}
                             before={(kind) => (kind === 'reply' ? onDone() : undefined)}
-                            context={obj(actions?.context)}
                           />
                           <View style={styles.cardButtons}>
                             <View style={styles.flex} />

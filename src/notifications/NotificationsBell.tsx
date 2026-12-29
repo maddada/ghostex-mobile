@@ -28,11 +28,20 @@ export function bellLabel({ count, lastKnown }: BellCount): string {
   return lastKnown ? NotificationsCopy.bellLastKnown(count) : NotificationsCopy.feed.unreadBell(count);
 }
 
+/**
+ * Room for one character of the bubble. Android measures the bold figures a little too narrow and then shows "…" for
+ * two of them, so the text asks for its width itself.
+ */
+const BADGE_CHARACTER_WIDTH = GhostexUiScale.textBellCount * 0.75;
+
 /** The count bubble over a header icon's top right: the bell's, and a sidebar extension's mode button's. */
 export function HeaderCountBubble({ label, fill, ink }: { label: string; fill: string; ink: string }) {
   return (
     <View style={[styles.badge, { backgroundColor: fill }]}>
-      <Text style={[styles.badgeText, { color: ink }]} numberOfLines={1}>
+      <Text
+        style={[styles.badgeText, { color: ink, minWidth: label.length * BADGE_CHARACTER_WIDTH }]}
+        numberOfLines={1}
+      >
         {label}
       </Text>
     </View>
@@ -72,5 +81,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  badgeText: { fontSize: GhostexUiScale.textBellCount, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  badgeText: { fontSize: GhostexUiScale.textBellCount, fontWeight: '700', fontVariant: ['tabular-nums'], textAlign: 'center' },
 });

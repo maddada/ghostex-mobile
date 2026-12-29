@@ -82,7 +82,7 @@ export async function searchClosedSessions(
  */
 export async function restoreClosedSession(
   machine: MachineRecord,
-  session: ClosedSession,
+  session: Pick<ClosedSession, 'projectId' | 'sessionId'>,
 ): Promise<{ projectId: string; sessionId: string }> {
   const result = await runGhostexCli(machine, restorePreviousSessionCommand(session.projectId, session.sessionId), {
     timeoutMs: RESTORE_TIMEOUT_MS,

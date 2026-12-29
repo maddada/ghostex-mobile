@@ -8,6 +8,7 @@ import { ActivityIndicator, FlatList, Image, Pressable, RefreshControl, StyleShe
 
 import { Masked } from '../broadcast/Masked';
 import { Glyph } from '../chat/native/cards/icons';
+import { soundClock } from '../components/sound/SoundPlayer';
 import { MediaGenCopy } from '../copy/mediaGen';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
 import type { MediaGenerationItem, MediaKind } from './api';
@@ -28,12 +29,22 @@ export function mediaKindName(kind: MediaKind): string {
       return MediaGenCopy.kindEdited;
     case 'video':
       return MediaGenCopy.kindVideo;
+    case 'audio':
+      return MediaGenCopy.kindSound;
   }
 }
 
-/** Only pictures have a small one to show; a video's tile is its icon. */
+/** A sound's length says more than its kind alone. */
+function itemKindName(item: MediaGenerationItem): string {
+  const name = mediaKindName(item.kind);
+  return item.kind === 'audio' && typeof item.durationSecs === 'number'
+    ? `${name} · ${soundClock(item.durationSecs)}`
+    : name;
+}
+
+/** Only pictures have a small one to show; a video's or sound's tile is its icon. */
 export function mediaHasPicture(item: MediaGenerationItem): boolean {
-  return item.status === 'completed' && item.kind !== 'video';
+  return item.status === 'completed' && (item.kind === 'image' || item.kind === 'edit');
 }
 
 export default function MediaGallery({
@@ -153,7 +164,7 @@ function MediaTile({
           <Image source={{ uri }} style={styles.picture} resizeMode="cover" />
         ) : (
           <Glyph
-            name={failed ? 'photo-off' : item.kind === 'video' ? 'player-play' : 'photo'}
+            name={failed ? 'photo-off' : item.kind === 'audio' ? 'volume' : item.kind === 'video' ? 'player-play' : 'photo'}
             size={26}
             color={appearance.muted}
           />
@@ -164,7 +175,7 @@ function MediaTile({
           <Masked text={item.prompt} />
         </Text>
         <Text style={styles.meta} numberOfLines={1}>
-          {MediaGenCopy.tileMeta(failed ? MediaGenCopy.didNotWork : mediaKindName(item.kind), item.originComputer)}
+          {MediaGenCopy.tileMeta(failed ? MediaGenCopy.didNotWork : itemKindName(item), item.originComputer)}
         </Text>
       </View>
     </Pressable>

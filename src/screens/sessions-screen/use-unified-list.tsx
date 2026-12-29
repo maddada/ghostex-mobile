@@ -1043,6 +1043,7 @@ export function useUnifiedList(deps: UnifiedListDeps) {
             : swipeActions
         }
         inGroup={item.inGroup === true}
+        linksDisplay={sessionLinksDisplay(inventoriesByMachineId[row.machine]?.summary?.sidebarSessionLinks)}
         onToggleCrew={toggleCoordinator}
       />
     );

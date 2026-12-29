@@ -11,6 +11,7 @@
 import { coreText } from '../i18n/coreText';
 import type { ApprovalRequest } from '../security/approvalPayload';
 import type { Gone } from './gone';
+import { bySuggestionRating } from './rating';
 
 export type InboxAnswer = {
   label: string;
@@ -48,6 +49,18 @@ export type InboxSecret = {
   refuseKeys: string;
 };
 
+/**
+ * The chat an item came from: the worker whose question a coordinator's chat lists (`thread`), else the chat that
+ * lists it. The main repo's gx-chat-core `extras/inbox_sender.rs` has the user's words.
+ */
+export type InboxSender = {
+  title: string;
+  agent: string;
+  /** When it was sent (epoch ms): where its chat opens. */
+  at: number | null;
+  thread: { serverId: string; projectId: string; sessionId: string } | null;
+};
+
 export type InboxItem = {
   id: string;
   sessionId: string;
@@ -61,13 +74,21 @@ export type InboxItem = {
   suggestion: { word: string; icon: string } | null;
   /** "3 times +1": how often a suggestion came up and how many belong with it, empty for one of its own. */
   count: string;
+  /** A suggestion's rating (`p0` to `p3`), empty for one without and for everything else. */
+  rating: string;
+  /** The rows of its Rating menu; none from a computer that takes no rating. */
+  ratings: { id: string; label: string; checked: boolean }[];
   title: string;
   /** What a notice asks in a few words ("Run: git push"), for its row; empty for everything else. */
   notice: string;
   /** The name of the chat it is in. */
   chat: string;
+  /** "Sam": who answered its page's share link, unseen; empty when nobody did. */
+  answeredBy: string;
   /** "To-do from Checkout": what it is and who asks. */
   from: string;
+  /** Who sent it and what opens their chat where it was sent; null for an item of Ghostex's own. */
+  sender: InboxSender | null;
   at: number | null;
   detail: string;
   /** What an approval would allow; null for everything else. */
@@ -83,6 +104,8 @@ export type InboxItem = {
   urgent: boolean;
   /** Its agent went on without it (a step Autopilot held). */
   nobodyWaits: boolean;
+  /** It waits for a yes to merge the work (gx-chat-core `row_asks`). */
+  asksMerge: boolean;
   /** A ping not marked read. */
   unread: boolean;
   /** An answer to a deleted chat that can be taken out of the list (`clearAll.ts`). */
@@ -119,7 +142,7 @@ export type InboxItem = {
   /** The command that marks a finished item seen. */
   read: unknown;
   /** For something the reader should look at (gx-chat-core `inbox_review`); null for the rest. */
-  review: { pill: string; icon: string; what: string; opened: boolean; approve: unknown } | null;
+  review: { icon: string; what: string; opened: boolean; approve: unknown } | null;
   /** The computer's print of what it offers, sent back with an answer so it never lands on something else. */
   offer: string;
   /** Why the last answer did not go through. */
@@ -221,6 +244,25 @@ function menuRows(rows: unknown, inEnglish: boolean): InboxMenuEntry[] | null {
   });
 }
 
+function senderOf(row: Fields): InboxSender | null {
+  const thread = fields(row.openThread);
+  const sender = fields(row.sender);
+  const title = text(sender.title) || text(row.chat);
+  const worker = text(thread.sessionId).length > 0;
+  // A worker that was deleted can't be opened, and the chat that lists its item isn't it.
+  if (!worker && sender.own === false) return null;
+  // An approval of Ghostex's own, or an answer whose chat was deleted, has no chat to open.
+  if (title.length === 0 || (!worker && (row.kind === 'savedAnswer' || row.approvalRequest !== undefined))) return null;
+  return {
+    title,
+    agent: text(sender.agent) || text(row.agent),
+    at: typeof row.sentAt === 'number' ? row.sentAt : null,
+    thread: worker
+      ? { serverId: text(thread.serverId), projectId: text(thread.projectId), sessionId: text(thread.sessionId) }
+      : null,
+  };
+}
+
 function itemOf(row: Fields): InboxItem {
   const allows = fields(row.allows);
   const review = fields(row.review);
@@ -256,10 +298,18 @@ function itemOf(row: Fields): InboxItem {
     finished: row.finished === true,
     suggestion: text(suggestion.word).length > 0 ? { word: text(suggestion.word), icon: text(suggestion.icon) } : null,
     count: text(row.count),
+    rating: text(row.priority),
+    ratings: list(row.rate).map((choice) => ({
+      id: text(choice.id),
+      label: coreText(text(choice.label)),
+      checked: choice.checked === true,
+    })),
     title: text(row.title),
     notice: text(row.notice),
     chat: text(row.chat),
+    answeredBy: text(row.peopleAnswered),
     from: text(row.from),
+    sender: senderOf(row),
     at: typeof row.at === 'number' ? row.at : null,
     detail: row.kind === 'savedAnswer' ? coreText(text(row.detail)) : text(row.detail),
     allows:
@@ -273,6 +323,7 @@ function itemOf(row: Fields): InboxItem {
     approval: text(approval.id).length > 0 ? (approval as ApprovalRequest) : null,
     urgent: row.urgent === true,
     nobodyWaits: row.nobodyWaits === true,
+    asksMerge: row.asksMerge === true,
     unread: row.unread === true,
     removable: row.removable === true,
     body: text(row.body),
@@ -326,9 +377,6 @@ function itemOf(row: Fields): InboxItem {
     review:
       typeof row.review === 'object' && row.review !== null
         ? {
-            // The computer that holds the chat names the row, and one from before 2026-12-25 still names
-            // every row (Pictures, Page, To check; gx-chat-core `extras/inbox_review.rs`).
-            pill: text(review.icon) === 'git-pull-request' ? text(review.pill) : '',
             icon: text(review.icon),
             what: text(review.what),
             opened: review.opened === true,
@@ -428,9 +476,11 @@ export function urgentIn(inbox: InboxList): InboxEntry[] {
     .sort((left, right) => secretsFirst(left.item, right.item));
 }
 
-/** What the agents of the projects shown suggest, for the group under the projects. */
+/** What the agents of the projects shown suggest, for the group under the projects: by their rating over all of them. */
 export const suggestionsIn = (inbox: InboxList): InboxEntry[] =>
-  inbox.shown.flatMap((project) => project.suggestions.map((item) => ({ project, item })));
+  inbox.shown
+    .flatMap((project) => project.suggestions.map((item) => ({ project, item })))
+    .sort((left, right) => bySuggestionRating(left.item, right.item));
 
 /**
  * What the line above the Sessions screen's bottom bar counts, in the main Catch up's order (`run.ts`): what an agent has stopped for, then project by project its pings before what waits for a review, each chat's own together,

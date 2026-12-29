@@ -30,9 +30,11 @@ export type BottomSheetProps = {
   children: ReactNode;
   /** The sheet's scroll view, for a sheet that opens scrolled to a row (the voice list). */
   scrollRef?: Ref<ScrollViewInstance>;
+  /** Off while a row of the sheet is being dragged, whose touch the scroll would take over. */
+  scrollEnabled?: boolean;
 };
 
-export default function BottomSheet({ visible, onClose, children, scrollRef }: BottomSheetProps) {
+export default function BottomSheet({ visible, onClose, children, scrollRef, scrollEnabled = true }: BottomSheetProps) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const insets = useSafeAreaInsets();
@@ -72,7 +74,12 @@ export default function BottomSheet({ visible, onClose, children, scrollRef }: B
           <View testID="sheet-grabber" style={styles.grabberArea} {...drag.grabber}>
             <View style={styles.grabber} />
           </View>
-          <KeyboardAwareScrollView ref={scrollRef} bounces={false} contentContainerStyle={styles.content}>
+          <KeyboardAwareScrollView
+            ref={scrollRef}
+            bounces={false}
+            scrollEnabled={scrollEnabled}
+            contentContainerStyle={styles.content}
+          >
             {lastChildren.current}
           </KeyboardAwareScrollView>
         </Animated.View>

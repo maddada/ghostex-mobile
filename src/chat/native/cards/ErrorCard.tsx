@@ -1,24 +1,17 @@
 /**
- * An error or wait the chat shows on its own (a refused send, "Couldn't reach …", an approval wait),
- * as a one-line card in the Message to / Message from family (desktop `error_card.rs`): a tinted
- * warning tile, the title, a status chip, and on a tap the whole message and the actions the old
- * error line carried. Collapsed by default. What it says is the core's `operationErrorCard`
- * (gx-chat-core `session/error_card.rs`, where the user's decision is recorded); this only lays it out.
+ * An error or wait the chat shows on its own (a refused send, "Couldn't reach …", an approval wait): the icon in its
+ * tone, a short title, the reason or what to do under it, and the buttons the old error line carried. Anything longer
+ * waits behind Details. What it says is the core's `operationErrorCard` (gx-chat-core `session/error_card.rs`, where the
+ * user's decisions are recorded); this only lays it out.
  */
 
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { errorWords } from '../../../components/common/errorWords';
+import { GhostexUiScale } from '../../../theme/palette';
+import { DetailsToggle } from './DetailsToggle';
 import { Glyph } from './icons';
-import {
-  SINGLE_LINE_CARD,
-  SINGLE_LINE_HEADER_HEIGHT,
-  SINGLE_LINE_TITLE,
-  SingleLinePill,
-  singleLinePressed,
-  singleLineShell,
-  singleLineOpenBody,
-} from '../transcript/singleLineCard';
 import { useTranscriptTheme, type TranscriptTheme } from '../transcript/theme';
 
 export type ErrorCardValue = { tone: string; title: string; chip: string; detail: string };
@@ -29,68 +22,68 @@ function tint(tone: string, theme: TranscriptTheme): string {
   return theme.light ? '#dc2626' : '#ef4444';
 }
 
-export function ErrorCard({ card, actions }: { card: ErrorCardValue; actions?: ReactNode }) {
+export function ErrorCard({
+  card,
+  actions,
+  onDismiss,
+}: {
+  card: Omit<ErrorCardValue, 'chip'>;
+  actions?: ReactNode;
+  /** An X at the title's end, for an error that goes away once it is read. */
+  onDismiss?: () => void;
+}) {
   const theme = useTranscriptTheme();
-  const [open, setOpen] = useState(false);
-  const color = tint(card.tone, theme);
-  const wait = card.tone === 'wait';
-  const expandable = card.detail.length > 0 || actions !== undefined;
-  const shown = expandable && open;
+  const { shown, more } = errorWords(card.title, card.detail);
   return (
-    <View accessibilityRole="alert" style={[styles.card, singleLineShell(theme)]}>
-      <Pressable
-        disabled={!expandable}
-        onPress={() => setOpen((value) => !value)}
-        accessibilityRole={expandable ? 'button' : undefined}
-        accessibilityLabel={card.title}
-        accessibilityState={expandable ? { expanded: shown } : undefined}
-        style={({ pressed }) => [styles.row, pressed && expandable && singleLinePressed(theme)]}
-      >
-        {/* Only the icon carries the colour (`ToneCard.tsx`, CDXC:SessionChat 2026-11-13): no tinted tile, a muted chip. */}
-        <View style={styles.tile}>
-          <Glyph name={wait ? 'alert-triangle' : 'alert-circle'} size={SINGLE_LINE_CARD.tile.glyphSize} color={color} />
-        </View>
-        <View style={styles.words}>
-          <Text style={[SINGLE_LINE_TITLE, { color: theme.foreground }]}>{card.title}</Text>
-          {card.chip.length > 0 ? (
-            <SingleLinePill icon={wait ? 'clock' : 'alert-triangle'} label={card.chip} color={theme.muted} />
-          ) : null}
-        </View>
-      </Pressable>
-      {shown ? (
-        <View style={[styles.opened, singleLineOpenBody(theme)]}>
-          {card.detail.length > 0 ? (
-            <Text selectable style={[styles.detail, { color: theme.cardMuted }]}>
-              {card.detail}
-            </Text>
-          ) : null}
-          {actions !== undefined ? <View style={styles.actions}>{actions}</View> : null}
-        </View>
+    <View accessibilityRole="alert" style={[styles.card, { backgroundColor: theme.panel }]}>
+      {/* Only the icon carries the colour (`ToneCard.tsx`, CDXC:SessionChat 2026-11-13). */}
+      <View style={styles.icon}>
+        <Glyph name={card.tone === 'wait' ? 'clock' : 'alert-circle'} size={18} color={tint(card.tone, theme)} />
+      </View>
+      <View style={styles.words}>
+        <Text style={[styles.title, { color: theme.foreground }]}>{card.title}</Text>
+        {shown.length > 0 ? (
+          <Text selectable style={[styles.detail, { color: theme.cardMuted }]}>
+            {shown}
+          </Text>
+        ) : null}
+        {actions !== undefined ? <View style={styles.actions}>{actions}</View> : null}
+        {more.length > 0 ? (
+          <View style={styles.more}>
+            <DetailsToggle lines={[more]} button />
+          </View>
+        ) : null}
+      </View>
+      {onDismiss !== undefined ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Dismiss"
+          hitSlop={10}
+          onPress={onDismiss}
+          style={({ pressed }) => [styles.dismiss, pressed && { backgroundColor: theme.neutralFill }]}
+        >
+          <Glyph name="x" size={16} color={theme.muted} />
+        </Pressable>
       ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { width: '100%', minWidth: 0 },
-  // The one-line cards' height while the message fits on a line; a longer one is never cut, its chip under it.
-  row: {
-    minHeight: SINGLE_LINE_HEADER_HEIGHT,
-    paddingHorizontal: SINGLE_LINE_CARD.paddingX,
-    paddingVertical: (SINGLE_LINE_HEADER_HEIGHT - SINGLE_LINE_CARD.tile.size) / 2,
+  card: {
+    width: '100%',
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 10,
+    padding: 12,
+    borderRadius: GhostexUiScale.chat,
   },
-  tile: {
-    width: SINGLE_LINE_CARD.tile.size,
-    height: SINGLE_LINE_CARD.tile.size,
-    borderRadius: SINGLE_LINE_CARD.tile.radius,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  words: { flex: 1, minWidth: 0, gap: 6, alignItems: 'flex-start', paddingTop: 1 },
-  opened: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 10, gap: 8 },
-  detail: { fontSize: 13, lineHeight: 19.6 },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  icon: { marginTop: 1 },
+  words: { flex: 1, minWidth: 0 },
+  title: { fontSize: 14, lineHeight: 19, fontWeight: '600' },
+  detail: { fontSize: 13, lineHeight: 18, marginTop: 2 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
+  more: { marginTop: 8 },
+  dismiss: { width: 24, height: 24, marginTop: -2, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
 });

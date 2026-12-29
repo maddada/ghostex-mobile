@@ -1,6 +1,6 @@
 /**
  * Ghostex's own prompt queue above the input (`queue.rs`, React's `session-chat-queue-rows.tsx`):
- * a row per prompt, or per entry of queued suggestions, with its grip, preview, and Retry / Edit / Pause /
+ * a row per prompt, a queued suggestion being one too, with its grip, preview, and Retry / Edit / Pause /
  * Send now / Delete. Why a message was not sent stands whole under it. A phone has no
  * hover, so the controls stay on screen (React's `@media (hover: none)` rule). Dragging the grip
  * moves a row (`moveQueue`, the drop desktop sends).
@@ -196,7 +196,8 @@ function QueuedMessageSheet({
         <ScrollView style={styles.sheetScroll} contentContainerStyle={styles.sheetContent}>
           {(prompt.suggestions ?? []).length > 0 ? (
             <QueuedSuggestions suggestions={prompt.suggestions ?? []} going={prompt.busy} dispatch={dispatch} />
-          ) : marked.length > 0 ? (
+          ) : null}
+          {marked.length > 0 ? (
             <Markdown
               text={marked}
               realText={typeof prompt.realDetailMarkdown === 'string' ? prompt.realDetailMarkdown : undefined}
@@ -205,7 +206,7 @@ function QueuedMessageSheet({
               breaks
               strips={false}
             />
-          ) : words.trim().length > 0 ? (
+          ) : (prompt.suggestions ?? []).length === 0 && words.trim().length > 0 ? (
             <Text style={styles.sheetText} selectable>
               {words}
             </Text>
@@ -312,15 +313,15 @@ function QueueRow({
   const busy = prompt.busy;
   const failed = prompt.state === 'failed';
   const paused = prompt.paused === true;
-  const locked = blocked || busy;
   const reason = waitReason(prompt);
   const label = coreText((prompt.waitLabel ?? '').trim());
   const moreLines = prompt.moreLines ?? '';
   const fullText = prompt.fullText ?? '';
   const pictures = prompt.images?.length ?? 0;
   const removeLabel = coreText(prompt.removeLabel ?? '');
-  // A row gxserver has not answered for yet (core `QUEUEING_PROMPT_ID_PREFIX`) has no id to show it by.
-  const opens = !prompt.id.startsWith('queueing:');
+  // A row gxserver has not answered for yet (core `QUEUEING_PROMPT_ID_PREFIX`) has no id to show it by; a suggestion's
+  // is known by the suggestion.
+  const opens = !prompt.id.startsWith('queueing:') || (prompt.suggestions ?? []).length > 0;
   const offset = useRef(new Animated.Value(0)).current;
   const movable = canDrag && !busy;
   const latest = useRef({ index, dropAt, onMove, onDragging });
@@ -354,20 +355,19 @@ function QueueRow({
     }),
   ).current;
 
-  const actions: { glyph: GlyphName; label: string; action: UserAction; show: boolean; disabled: boolean }[] = [
+  // A row on its way to the agent can't be changed any more, so it has no buttons (desktop native_chat/queue.rs).
+  const actions: { glyph: GlyphName; label: string; action: UserAction; show: boolean }[] = [
     {
       glyph: 'refresh',
       label: 'Retry',
       action: { type: 'retryQueue', promptId: prompt.id },
-      show: capabilities.canRetry && failed && !onCard,
-      disabled: blocked,
+      show: capabilities.canRetry && failed && !onCard && !blocked,
     },
     {
       glyph: 'pencil',
       label: 'Edit',
       action: { type: 'removeQueue', promptId: prompt.id, edit: true },
       show: capabilities.canEdit,
-      disabled: locked,
     },
     // CDXC:SessionChat 2026-12-12 DECISION: User: "let me please pause sending a queued item so it stays bottom of
     // queue". Pause / Resume sits beside Send now as on the desktop (native_chat/queue.rs); gxserver keeps a paused row
@@ -377,14 +377,12 @@ function QueueRow({
       label: paused ? 'Resume' : 'Pause',
       action: { type: 'pauseQueue', promptId: prompt.id, paused: !paused },
       show: prompt.canPause === true,
-      disabled: busy,
     },
     {
       glyph: 'arrow-up',
       label: 'Send now',
       action: { type: 'sendQueue', promptId: prompt.id },
-      show: capabilities.canSendNow,
-      disabled: locked,
+      show: capabilities.canSendNow && !blocked,
     },
     {
       // Taking queued suggestions out puts them back in the Inbox.
@@ -392,7 +390,6 @@ function QueueRow({
       label: removeLabel.length > 0 ? removeLabel : 'Delete',
       action: { type: 'removeQueue', promptId: prompt.id },
       show: capabilities.canRemove,
-      disabled: locked,
     },
   ];
 
@@ -479,20 +476,15 @@ function QueueRow({
           </Pressable>
         ) : null}
         {actions
-          .filter((entry) => entry.show)
+          .filter((entry) => entry.show && !busy)
           .map((entry) => (
             <Pressable
               key={entry.label}
               accessibilityRole="button"
               accessibilityLabel={entry.label}
-              disabled={entry.disabled}
               hitSlop={4}
               onPress={() => dispatch(entry.action)}
-              style={({ pressed }) => [
-                styles.action,
-                pressed ? styles.actionPressed : null,
-                entry.disabled ? styles.disabled : null,
-              ]}
+              style={({ pressed }) => [styles.action, pressed ? styles.actionPressed : null]}
             >
               <Glyph name={entry.glyph} size={15} color={P.muted} />
             </Pressable>
@@ -610,5 +602,4 @@ const useStyles = themedStyles((P) => ({
     justifyContent: 'center',
   },
   actionPressed: { backgroundColor: P.controlPressed },
-  disabled: { opacity: 0.4 },
 }));

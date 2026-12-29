@@ -33,7 +33,7 @@ function newestReply(rows: readonly TranscriptItem[]): string | null {
   const last = rows[rows.length - 1];
   if (last === undefined) return null;
   if (last.kind === 'message') return replyId(last.message);
-  if (last.kind === 'completed-work' || last.kind === 'summary') return replyId((last as { final?: unknown }).final);
+  if (last.kind === 'completed-work') return replyId((last as { final?: unknown }).final);
   return null;
 }
 

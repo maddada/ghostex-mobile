@@ -134,17 +134,15 @@ export type GhostexSession = {
    */
   delayedSendDeadlineAt: string;
   /**
-   * How many prompts are held in this session's Ghostex prompt queue
-   * (plan 016), `failed` rows included: a queue stalled behind a failed row is
-   * exactly the state that needs the user, so hiding it would make a dead queue
-   * look like no queue. 0 on a daemon that predates the queue, which is also
-   * what hides the row's badge.
+   * How many of the user's prompts are held in this session's Ghostex prompt
+   * queue (plan 016), `failed` rows included: they are not with the agent
+   * either. The dot on the row's icon. 0 on a daemon that predates the queue.
    */
   queuedPromptCount: number;
   /**
-   * How many of those rows failed to deliver and are held for the user to retry
-   * or delete. Non-zero paints the badge red instead of yellow. 0 on a daemon
-   * that predates the queue.
+   * How many prompts in the queue failed to deliver, those agents sent
+   * included, so it says nothing about the user's own. The row's red dot is
+   * `sendFailed`. 0 on a daemon that predates the queue.
    */
   queuedPromptFailedCount: number;
   /**
@@ -159,6 +157,8 @@ export type GhostexSession = {
   isMainCoordinator: boolean;
   /** The computer's Chief: drawn as the Chief row under the Spaces tabs (contract/chief.ts). */
   isChief: boolean;
+  /** One of Ghostex AI's earlier chats, which Earlier Chats lists (contract/homeChats.ts). */
+  chiefEarlier?: true;
   /** gxserver is switching it between Native and Terminal-based (`switchingHostMode`): its chat keeps its view and says so above the chat box. */
   switchingHostMode?: boolean;
   /**
@@ -244,6 +244,8 @@ export type GhostexSession = {
    * Stuck on a permission prompt or approval card only the user can grant: the red approval dot
    * (false when not, or from a computer that predates the field).
    */
+  /** Its project is muted: the row draws no dot and nothing counts it. */
+  muted?: boolean;
   awaitingApproval: boolean;
   /**
    * Set while a background shell or monitor the agent started is still running
@@ -265,6 +267,8 @@ export type GhostexSession = {
   workingStartedAt: string;
   /** The last model change failed, a message could not be sent, or the session is blocked (the Unified list's Failed status); false from an older computer. */
   modelSelectionFailed?: boolean;
+  /** A message could not be sent and its card is still open: the row's red dot. Absent or false from an older computer. */
+  sendFailed?: boolean;
   /**
    * CDXC:Notifications 2026-11-08 SEE-ALSO: packages/gx-core/src/sidebar_view/rows.rs. When the session got blocked
    * (out of usage on every account, or an API or sign-in error Ghostex could not get past), and why. Absent while it
@@ -343,6 +347,8 @@ export type GhostexSummaryCapabilities = {
    * its Session order choice for that computer and keeps recent activity.
    */
   projectSessionOrder: boolean;
+  /** The computer hides a muted project's dots and can mute a Space (server/src/inbox_list/mutes.rs). */
+  mutes: boolean;
 };
 
 /** The capabilities of a computer whose summary the phone does not hold (yet): it announces nothing. */
@@ -350,6 +356,7 @@ export const NO_SUMMARY_CAPABILITIES: GhostexSummaryCapabilities = {
   awaitingAnswer: false,
   attentionNotificationId: false,
   projectSessionOrder: false,
+  mutes: false,
 };
 
 /** An open question card or a counted question; callers gate the card field by the computer's capability. */
@@ -361,6 +368,11 @@ export type GhostexMobileSummary = {
   /** Only zmx-backed sessions with a non-empty sessionId, wire order preserved. */
   sessions: GhostexSession[];
   projects: GhostexProject[];
+  /**
+   * The projects whose chats stand in Chats (contract/homeChats.ts), kept by a filter that can leave out the home
+   * project they are read from. Absent on a computer's own summary.
+   */
+  homeChatProjectIds?: readonly string[];
   recentProjects: GhostexRecentProject[];
   moreRecentProjects?: boolean;
   agents: GhostexAgentLauncher[];
@@ -430,7 +442,8 @@ export type GhostexMobileSummary = {
   sessionLinkOpenTarget?: 'embedded' | 'external';
   /**
    * The computer's Settings > Session Cards > Session links in the sidebar
-   * (`always`, `selected`, `badge`, `open` or `off`; `badge` when absent).
+   * (`always`, `selected`, `badge`, `open`, `openBadge` or `off`). Absent from a computer older
+   * than 2026-12-28 that shows Badge.
    */
   sidebarSessionLinks?: string;
   /** The computer's Advanced > Dim sleeping sessions: a sleeping row fades to half strength. Off when absent. */

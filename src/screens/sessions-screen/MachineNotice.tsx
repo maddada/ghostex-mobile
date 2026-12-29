@@ -1,45 +1,49 @@
 /**
- * The Sessions screen's line about a computer that can't connect, is slow, or is still connecting after 5 s
- * (`machineNotice` and `noticeLine` in src/components/sessions/machineNotice.ts hold the rule). It is the only thing
- * above the tabs about computers, and only while one has a problem. It sits in the screen's flow, so the list moves
- * down for it and nothing ever covers its rows; its tap opens the Connections sheet
- * (src/components/sessions/ConnectionsSheet.tsx), which has the full reason, the fix, Retry and Logs.
+ * The Sessions page's line about computers: the one that needs the user (sign in again, set it up), that is slow, or
+ * that is still connecting after 5 s, and a phone with no internet of its own (`machineNotice` and `noticeLine` in
+ * src/components/sessions/machineNotice.ts hold the rule). It is the grey line under the page's title, or stands in the
+ * screen's flow where there is none, so nothing ever covers the rows. Its tap opens the Connections sheet
+ * (src/components/sessions/ConnectionsSheet.tsx), which has the full reason, the fix, Retry and Logs. Of a computer that
+ * just can't be reached it says nothing on any list: its chats are dim (src/machines/awayComputers.ts).
  *
  * CDXC:RemoteMachines 2026-12-06 DECISION:
  * User: "I dont like seeing the machine icons on the top right here", then (Q717) "Show only on a problem": "Hide the
  * row completely while all computers are connected. If one goes offline, turns slow, or stalls while connecting, show
  * a single quiet alert line above the tabs that opens Connections on tap." Supersedes the 2026-11-12 row of computer
- * icons (Q2739) and the 2026-11-15 rule that left this line out while those icons showed.
+ * icons (Q2739) and the 2026-11-15 rule that left this line out while those icons showed. 2026-12-28: not for one that
+ * goes offline any more ("no saying can't connect in red at the top").
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text } from 'react-native';
 
-import { noticeLine, type NoticeEntry } from '../../components/sessions/machineNotice';
+import { isSaid, noticeLine, type NoticeEntry } from '../../components/sessions/machineNotice';
+import { useAwayCardStore } from '../../components/sessions/AwayMark';
+import { ChevronRightGlyph } from '../../components/sessions/icons';
 import { SpinningLoader } from '../../components/sessions/MachineTabs';
-import { WarningTriangleIcon } from '../../components/terminal/icons';
 import { MachineNoticeCopy } from '../../copy';
+import { useAwayComputersStore } from '../../machines/awayComputers';
 import type { SidebarAppearance } from '../../theme/sidebarAppearance';
-import { GhostexPalette, SetupPalette } from '../../theme/palette';
 import { useWasmMaskedText } from '../../broadcast/wasmMask';
 
 /** A computer connecting this long is said on the line; a quicker connect says nothing. */
 const CONNECTING_SHOWN_AFTER_MS = 5_000;
 
-const LINE_HEIGHT = 17;
-
 /**
- * `entries` with each connecting computer left out until it has been connecting for 5 s.
+ * What the line speaks for: `entries` without the computers that just can't be reached, and with each connecting one
+ * left out until it has been connecting for 5 s.
  *
  * CDXC:RemoteMachines 2026-11-12 DECISION:
  * User (Q2739): the Sessions screen says nothing while everything works, and "Connecting to …" only if it takes more
- * than 5 s. Failures always show at once.
+ * than 5 s. A failure that needs the user shows at once.
  */
 export function useShownNotices(entries: readonly NoticeEntry[]): NoticeEntry[] {
   const since = useRef(new Map<string, number>());
   const [, setTick] = useState(0);
   const now = Date.now();
-  const connecting = new Set(entries.filter(({ notice }) => notice.kind === 'connecting').map(({ machineId }) => machineId));
+  const connecting = new Set(
+    entries.filter(({ notice }) => notice.kind === 'connecting').map(({ machineId }) => machineId),
+  );
   for (const machineId of [...since.current.keys()]) if (!connecting.has(machineId)) since.current.delete(machineId);
   for (const machineId of connecting) if (!since.current.has(machineId)) since.current.set(machineId, now);
   const waiting = [...since.current.values()].filter((at) => now - at < CONNECTING_SHOWN_AFTER_MS);
@@ -51,11 +55,12 @@ export function useShownNotices(entries: readonly NoticeEntry[]): NoticeEntry[] 
   }, [nextDue]);
   return entries.filter(
     ({ machineId, notice }) =>
-      notice.kind !== 'connecting' || now - (since.current.get(machineId) ?? now) >= CONNECTING_SHOWN_AFTER_MS,
+      isSaid(notice) &&
+      (notice.kind !== 'connecting' || now - (since.current.get(machineId) ?? now) >= CONNECTING_SHOWN_AFTER_MS),
   );
 }
 
-/** The clock the "list from 2 min ago" part reads; ticks only while it is shown. */
+/** The clock the card's "Last seen 2 min ago" reads (AwayCard.tsx); ticks only while it is open. */
 export function useNoticeClock(ticking: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -67,61 +72,53 @@ export function useNoticeClock(ticking: boolean): number {
   return now;
 }
 
-/** The status row's line while a computer is failing, slow or connecting; null when there is nothing to say. */
+/** The line; null when there is nothing to say (`useShownNotices` leaves none, and the phone is online). */
 export function MachineNoticeLine({
   entries,
-  now,
+  phoneOffline,
   appearance,
   onPress,
 }: {
   entries: readonly NoticeEntry[];
-  now: number;
+  phoneOffline: boolean;
   appearance: SidebarAppearance;
   onPress: () => void;
 }) {
-  const line = noticeLine(entries, now);
-  // A failure line carries the computer's title, which is `user@host` for an unnamed computer (machineDisplayLabel).
+  // No computer can be reached without internet, so that is the one thing to say.
+  const line = phoneOffline
+    ? { kind: 'failure' as const, text: MachineNoticeCopy.phoneOffline }
+    : noticeLine(entries);
+  const away = useAwayComputersStore((state) => state.away);
+  // The line carries the computer's title, which is `user@host` for an unnamed computer (machineDisplayLabel).
   const shownText = useWasmMaskedText(line?.text ?? '');
   if (line === null) return null;
-  const failure = line.kind === 'failure';
+  // Brighter when waiting will not help.
+  const color = line.kind === 'failure' ? appearance.foreground : appearance.muted;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={shownText}
-      accessibilityHint={MachineNoticeCopy.detailsHint}
+      accessibilityHint={phoneOffline ? undefined : MachineNoticeCopy.detailsHint}
       accessibilityLiveRegion="polite"
-      hitSlop={8}
-      onPress={onPress}
+      hitSlop={{ top: 6, bottom: 12, left: 8, right: 8 }}
+      onPress={
+        // Every computer waits for the same thing then, so any of them opens the card that says so (AwayCard.tsx).
+        phoneOffline ? () => useAwayCardStore.setState({ machineId: Object.keys(away)[0] ?? null }) : onPress
+      }
       style={({ pressed }) => [styles.line, pressed ? styles.pressed : null]}
     >
-      {/* The mark sits in a box as tall as the first text line, centred in it, so it shares the text's centre line. */}
-      <View style={styles.mark}>
-        {line.kind === 'connecting' ? (
-          <SpinningLoader color={appearance.mutedGlyph} size={12} />
-        ) : (
-          <WarningTriangleIcon size={13} color={failure ? SetupPalette.ERROR : GhostexPalette.STATUS_WORKING} />
-        )}
-      </View>
-      {/* Two lines at most: in the flow it may wrap, so a long computer name never cuts the message. */}
-      <Text
-        numberOfLines={2}
-        style={[
-          styles.lineText,
-          failure ? styles.failureText : null,
-          { color: failure ? appearance.foreground : appearance.muted },
-        ]}
-      >
+      {line.kind === 'connecting' ? <SpinningLoader color={appearance.mutedGlyph} size={12} /> : null}
+      {/* One line: it stands in for the title's own line, and the computer's name is the only part that can be long. */}
+      <Text numberOfLines={1} style={[styles.text, { color }]}>
         {shownText}
       </Text>
+      <ChevronRightGlyph size={12} color={color} />
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  line: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, minHeight: 20, minWidth: 0, paddingVertical: 2 },
-  // `includeFontPadding: false` (Android) stops the font's built-in padding pushing the text below its line's centre.
-  lineText: { fontSize: 13, lineHeight: LINE_HEIGHT, flexShrink: 1, includeFontPadding: false },
-  mark: { height: LINE_HEIGHT, justifyContent: 'center' },
-  failureText: { fontWeight: '600' },
+  line: { flexDirection: 'row', alignItems: 'center', gap: 5, minWidth: 0, maxWidth: '100%' },
+  text: { fontSize: 13, lineHeight: 18, flexShrink: 1 },
   pressed: { opacity: 0.6 },
 });

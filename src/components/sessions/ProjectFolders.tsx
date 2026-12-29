@@ -18,8 +18,8 @@ import { projectFolderLabels } from '../../screens/sessions-screen/sidebar-menus
 import { FoldersGlyph } from '../../session-menu/glyphs';
 import { useCollapseStore } from './collapseStore';
 import { FolderGlyph, StarGlyph } from './icons';
-import { CHAT_ROW_HEIGHT, LIST_GAP, LIST_ICON, LIST_MARGIN } from './ChatRow';
-import { inkStyleSheets, inkWash, useSidebarInk } from './rows';
+import { CHAT_ROW_HEIGHT, LIST_EDGE, LIST_GAP, LIST_ICON, LIST_MARGIN } from './ChatRow';
+import { ds, inkStyleSheets, inkWash, useSidebarInk } from './rows';
 
 /** The extra folders the header's chip and rows list; empty for a one-folder project. */
 function extraFoldersOf(header: ProjectHeaderItem): readonly string[] {
@@ -137,9 +137,8 @@ const chipInkStyles = inkStyleSheets((ink) =>
       flexShrink: 0,
       gap: 4,
       height: 22,
-      paddingHorizontal: 8,
+      paddingHorizontal: 4,
       borderRadius: 11,
-      backgroundColor: ink.chipCard,
     },
     chipOpen: {
       backgroundColor: ink.chipSelected,
@@ -156,19 +155,20 @@ const chipInkStyles = inkStyleSheets((ink) =>
   }),
 );
 
-/** A chat's geometry in the project list (ChatRow.tsx): the icon on the list's margin, the name beside it. */
+/** A chat's geometry in the project list (ChatRow.tsx): in from the project's icon, the name beside it. */
 const rowInkStyles = inkStyleSheets((ink) =>
   StyleSheet.create({
     row: {
       minHeight: CHAT_ROW_HEIGHT,
       flexDirection: 'row',
       alignItems: 'center',
-      paddingHorizontal: LIST_MARGIN,
+      paddingLeft: LIST_EDGE,
+      paddingRight: LIST_MARGIN,
       gap: LIST_GAP,
     },
     rowPressed: { backgroundColor: inkWash(ink, 0.06) },
     icon: { width: LIST_ICON, alignItems: 'center' },
-    name: { flexShrink: 1, color: ink.text, fontSize: 17, lineHeight: 22 },
+    name: { flexShrink: 1, color: ink.text, fontSize: ds(15.5), lineHeight: ds(20), fontWeight: '300' },
     mainLabel: { flexShrink: 0, color: ink.muted, fontSize: 13, lineHeight: 18 },
   }),
 );

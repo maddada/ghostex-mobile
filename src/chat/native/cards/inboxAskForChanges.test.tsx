@@ -174,7 +174,7 @@ mockModule('react-native', () => ({
   Platform,
   Modal,
   useWindowDimensions: () => ({ width: 402, height: 874 }),
-  Easing: { in: noop, out: noop },
+  Easing: { bezier: () => noop, in: noop, out: noop },
   Animated: {
     View: host('Animated.View'),
     Value,
@@ -186,7 +186,11 @@ mockModule('react-native', () => ({
     }),
   },
 }));
-mockModule('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
+mockModule('react-native-safe-area-context', () => ({
+  SafeAreaProvider: host('SafeAreaProvider'),
+  SafeAreaView: host('SafeAreaView'),
+  useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0, top: 0 }),
+}));
 
 // ---- what the section and its Sheet only draw or measure with --------------------------------------
 
@@ -206,7 +210,11 @@ mockModule(`${common}/keyboard/keyboardFrame`, () => ({ useKeyboardTop: () => nu
 mockModule(`${common}/keyboard/KeyboardAvoidingContainer`, () => ({ default: host('KeyboardAvoidingContainer') }));
 mockModule(`${common}/dialog/AlertHost`, () => ({ AlertOutlet: () => null, closeOrCancelAlert: () => noop }));
 mockModule(`${common}/useGrabberDrag`, () => ({ useGrabberDrag: () => ({ offset: 0, grabber: {} }) }));
-mockModule('../../../updates/reloadRestore', () => ({ useHoldAutoReload: noop }));
+mockModule('../../../updates/reloadRestore', () => ({
+  autoReloadBlockReason: () => null,
+  isSafeToAutoReload: () => true,
+  useHoldAutoReload: noop,
+}));
 mockModule('../composer/icons', () => ({ Glyph: () => null }));
 mockModule('./icons', () => ({ Glyph: () => null }));
 mockModule('./WorkingStrip', () => ({ VISUAL: {} }));
@@ -219,7 +227,10 @@ mockModule('./InboxPings', () => ({
   HeaderSnooze: () => null,
   snoozeAllRow: () => [],
 }));
-mockModule('./InboxRow', () => ({ InboxRowIcon: () => null, inboxRow: {} }));
+mockModule('./InboxRow', () => ({
+  InboxRowIcon: () => null,
+  inboxRow: { icon: { width: 14 }, line: { gap: 10 }, title: {} },
+}));
 mockModule('./replyDrafts', () => ({ SESSION_REPLY_ROW: 'session', useReplyDraft: () => '' }));
 mockModule('../transcript/QuestionReply', () => ({ useDropWaitingReply: noop, useQuestionReplyOwner: () => null }));
 

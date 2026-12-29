@@ -313,7 +313,7 @@ export function useScanController(
     setSheet('paste');
   }, [movePhase]);
 
-  /** Stop waiting as Pending; the computer's request lapses by itself. */
+  /** Stop waiting as Pending; the computer's request is taken back (`takeRequestBack` in machines/pairing.ts). */
   const cancelPairing = useCallback((): void => {
     pairingAbort.current?.abort();
   }, []);

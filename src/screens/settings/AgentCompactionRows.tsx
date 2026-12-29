@@ -63,7 +63,7 @@ export function EveryAgentRows({ machine, values, saveError }: RowsProps) {
           label="Compact chats above"
           help={[
             'The size at which a chat counts as long, for every agent.',
-            "An idle chat this long is compacted, and so is a session before Ghostex carries it on after a restart or a usage-limit reset. An agent can have its own size on its page.",
+            "An idle chat this long is compacted, and so is a session before Ghostex carries it on after a restart or a usage-limit reset. An agent can have its own size on its page. A coordinator this big is compacted at its next quiet moment, without a long idle wait.",
           ]}
           options={ONLY_ABOVE_OPTIONS}
           value={values.claudeIdleCompactAbove}

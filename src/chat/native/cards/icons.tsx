@@ -551,6 +551,14 @@ const GLYPHS = {
     ],
   },
   'player-play': { paths: ['M7 4v16l13 -8z'] },
+  /** Sound in Media Gen (desktop `titlebar/volume.svg`). */
+  volume: {
+    paths: [
+      'M15 8a5 5 0 0 1 0 8',
+      'M17.7 5a9 9 0 0 1 0 14',
+      'M6 15h-2a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h2l3.5 -4.5a.8 .8 0 0 1 1.5 .5v14a.8 .8 0 0 1 -1.5 .5l-3.5 -4.5',
+    ],
+  },
   'player-stop': { paths: ['M5 7a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2l0 -10'] },
   user: { paths: ['M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0', 'M6 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2'] },
   send: { paths: ['M10 14l11 -11', 'M21 3l-6.5 18a.55 .55 0 0 1 -1 0l-3.5 -7l-7 -3.5a.55 .55 0 0 1 0 -1l18 -6.5'] },
@@ -591,6 +599,7 @@ const GLYPHS = {
   tool: { paths: ['M7 10h3v-3l-3.5 -3.5a6 6 0 0 1 8 8l6 6a2 2 0 0 1 -3 3l-6 -6a6 6 0 0 1 -8 -8l3.5 3.5'] },
   flask: { paths: ['M9 3l6 0', 'M10 9l4 0', 'M10 3v6l-4 11a.7 .7 0 0 0 .5 1h11a.7 .7 0 0 0 .5 -1l-4 -11v-6'] },
   'loader-2': { paths: ['M12 3a9 9 0 1 0 9 9'] },
+  'arrows-sort': { paths: ['M3 9l4 -4l4 4m-4 -4v14', 'M21 15l-4 4l-4 -4m4 4v-14'] },
   /** Compact-before-sending card and button (desktop `titlebar/arrows-diagonal-minimize.svg`). */
   'arrows-diagonal-minimize': {
     paths: [
@@ -604,6 +613,9 @@ const GLYPHS = {
       'M10 20v-6h-6',
     ],
   },
+  /** Collapse All and Expand Previous (desktop `titlebar/<name>.svg`). */
+  'arrows-diagonal-minimize-2': { paths: ['M18 10h-4v-4', 'M20 4l-6 6', 'M6 14h4v4', 'M10 14l-6 6'] },
+  'arrows-diagonal': { paths: ['M16 4h4v4', 'M14 10l6 -6', 'M8 20h-4v-4', 'M4 20l6 -6'] },
   /** Inbox icons (Q4755-Q4764 and Keep desktop parity, desktop `titlebar/<name>.svg`). */
   'message-question': {
     paths: [

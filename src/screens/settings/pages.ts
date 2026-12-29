@@ -113,7 +113,7 @@ export const SETTINGS_PAGES: Readonly<Record<SettingsPageId, { title: string; de
     sync: { title: 'Sync', description: 'Carrying Spaces and settings between your computers.' },
     mediaGen: {
       title: 'Media Gen',
-      description: 'The gallery, and how much pictures and videos may cost.',
+      description: 'The gallery, and how much pictures, videos and sounds may cost.',
     },
     coordinators: {
       title: 'Coordinators',

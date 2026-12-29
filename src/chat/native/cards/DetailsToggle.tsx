@@ -13,7 +13,14 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { MONO_FONT, themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { FoldChevron } from '../transcript/foldChevron';
 
-export function DetailsToggle({ lines }: { lines: ReadonlyArray<unknown> }) {
+export function DetailsToggle({
+  lines,
+  button = false,
+}: {
+  lines: ReadonlyArray<unknown>;
+  /** A small filled button in place of the quiet words: on an error card, where it is the only thing to press. */
+  button?: boolean;
+}) {
   const P = useTranscriptTheme();
   const styles = useStyles();
   const [open, setOpen] = useState(false);
@@ -25,9 +32,13 @@ export function DetailsToggle({ lines }: { lines: ReadonlyArray<unknown> }) {
         accessibilityLabel={open ? 'Hide details' : 'Show details'}
         hitSlop={8}
         onPress={() => setOpen((value) => !value)}
-        style={styles.toggle}
+        style={({ pressed }) => [
+          styles.toggle,
+          button && styles.button,
+          button && { backgroundColor: pressed ? P.neutralFillPressed : P.neutralFill },
+        ]}
       >
-        <Text style={styles.toggleText}>Details</Text>
+        <Text style={[styles.toggleText, button && styles.buttonText]}>Details</Text>
         <FoldChevron open={open} size={12} color={P.muted} />
       </Pressable>
       {open ? (
@@ -57,6 +68,8 @@ const useStyles = themedStyles((P) => ({
   column: { gap: 8 },
   toggle: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 4, minHeight: 22 },
   toggleText: { color: P.muted, fontSize: 13 },
+  button: { minHeight: 30, paddingHorizontal: 10, borderRadius: 6 },
+  buttonText: { color: P.foreground, fontWeight: '600' },
   box: {
     maxHeight: 240,
     borderRadius: 8,

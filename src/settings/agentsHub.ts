@@ -24,6 +24,24 @@ const FETCH_TIMEOUT_MS = 60_000;
 
 export type HubAgent = { id: string; syncId: string; name: string; icon: string; canTurnOff: boolean };
 
+/** An agent that stops before the end of a rules file (server/src/agents_hub/rules_file_cut.rs holds the limits). */
+export type HubRulesReader = {
+  agentId: string;
+  name: string;
+  limitBytes: number;
+  limitKb: number;
+  /** How much of the file it reads, rounded down. */
+  percent: number;
+  /** The first heading it never sees, when there is one. */
+  heading: string | null;
+  /** That heading's line, or the line where it stops, counted from 1. */
+  line: number;
+  /** The other files that fill the same limit. */
+  with: string[];
+};
+
+export type HubRulesFile = { path: string; name: string; sizeBytes: number; readers: HubRulesReader[] };
+
 export type HubAttention = {
   id: string;
   kind: string;
@@ -32,6 +50,8 @@ export type HubAttention = {
   agentId: string | null;
   action: string | null;
   actionLabel: string | null;
+  /** For `rulesFileCut`: the file and who doesn't read all of it. */
+  rulesFile: HubRulesFile | null;
 };
 
 export type HubFile = { path: string; name: string; folder: string; readers: string[]; modifiedMs: number | null };
@@ -211,6 +231,24 @@ function parseSkill(value: JsonRecord): HubSkill {
   };
 }
 
+function parseRulesFile(value: JsonRecord | null): HubRulesFile | null {
+  if (value === null || !text(value.path)) return null;
+  const readers = list(value.readers)
+    .map((reader) => ({
+      agentId: text(reader.agentId),
+      name: text(reader.name),
+      limitBytes: count(reader.limitBytes) ?? 0,
+      limitKb: count(reader.limitKb) ?? 0,
+      percent: count(reader.percent) ?? 0,
+      heading: text(reader.heading) || null,
+      line: count(reader.line) ?? 1,
+      with: strings(reader.with),
+    }))
+    .filter((reader) => reader.name.length > 0);
+  if (readers.length === 0) return null;
+  return { path: text(value.path), name: text(value.name), sizeBytes: count(value.sizeBytes) ?? 0, readers };
+}
+
 function parseHub(value: JsonRecord): AgentsHub {
   const project = record(value.project);
   const instructions = record(value.instructions) ?? {};
@@ -236,6 +274,7 @@ function parseHub(value: JsonRecord): AgentsHub {
         agentId: text(item.agentId) || null,
         action: text(item.action) || null,
         actionLabel: text(item.actionLabel) || null,
+        rulesFile: parseRulesFile(record(item.rulesFile)),
       }))
       .filter((item) => item.id.length > 0 && item.title.length > 0),
     instructions: {
@@ -490,7 +529,8 @@ export async function addAgentsHubSkill(
   return then(answer, (value) => ({ name: text(value.name), skillFile: text(value.skillFile) }));
 }
 
-/** One of Needs attention's fixes (`addClaudeImport`, `keepSeparate`, `fixBrokenLinks`, `createEveryProjectRules`). */
+/** One of Needs attention's fixes (`addClaudeImport`, `keepSeparate`, `fixBrokenLinks`, `createEveryProjectRules`,
+ * `hideRulesFileCut`). */
 export async function fixAgentsHubProblem(
   machine: MachineConnectionTarget,
   action: string,

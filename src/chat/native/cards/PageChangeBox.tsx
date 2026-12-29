@@ -31,6 +31,7 @@ import { NativeComposer } from '../composer/NativeComposer';
 import { themedStyles } from '../transcript/theme';
 import {
   cancelledChange,
+  changeWasUndone,
   forgetCancelledChange,
   notePageChange,
   queuePageChange,
@@ -100,7 +101,11 @@ export async function pageChangePlace(
     target: { ...chat, pageBox: pageId },
     hint: text(record(status.target).hint),
     unsent: cancelled
-      ? { note: cancelled, reason: PageAnswersCopy.youCancelled, cancelled: true }
+      ? {
+          note: cancelled,
+          reason: changeWasUndone(machine.id, pageId) ? '' : PageAnswersCopy.youCancelled,
+          cancelled: true,
+        }
       : text(unsent.note)
         ? { note: text(unsent.note), reason: text(unsent.reason), cancelled: false }
         : null,

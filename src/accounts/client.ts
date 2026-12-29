@@ -256,7 +256,9 @@ export async function readManagedAccounts(
     ok: true,
     value: {
       accounts: [
-        ...managed.filter((a) => !a.disabled),
+        // As the computer lists them: in use, not used on that computer, then paused.
+        ...managed.filter((a) => !a.disabled && !a.signInIgnored),
+        ...managed.filter((a) => !a.disabled && a.signInIgnored),
         ...managed.filter((a) => a.disabled),
         ...usageOnlyAccounts.filter((a) => !a.disabled),
         ...usageOnlyAccounts.filter((a) => a.disabled),

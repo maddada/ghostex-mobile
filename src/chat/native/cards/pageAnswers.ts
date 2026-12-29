@@ -24,8 +24,11 @@
  * and in the Inbox (`PageAnswersWaiting.tsx`). After 24 hours the phone sends nothing by itself any more: the card
  * stays with Send again and Cancel. Cancel gives the page back with what was typed. Supersedes the 2026-12-07 rule
  * that the phone shows no pending row, and the 30 days it went on trying at every app start.
+ *
+ * CDXC:PendingActions 2026-12-28 DECISION:
+ * User: "If I have 5 seconds' undo, I should see a toast for 5 seconds so I can undo what I just did on a live page or on something like this. Undo is very important to me." Everything a page hands over waits here as long as Unsend is set to before its first try, under a toast with Undo, which opens the page again with everything on it. The sheet still closes on the tap. The page's computer keeps a copy and sends it a few seconds later when this app went away; it takes a page's answers and a request's id once, so nothing arrives twice.
  * SEE-ALSO: apps/desktop/src/app/pending_actions.rs (the desktop's queue),
- * server/src/visual_pages/theme.rs (`handOff` in the page API's submit).
+ * server/src/visual_pages/theme.rs (`handOff` in the page API's submit), server/src/visual_pages/held.rs (the copy).
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -33,17 +36,25 @@ import * as Clipboard from 'expo-clipboard';
 import { create } from 'zustand';
 
 import { GhostexNative } from '../../../../modules/ghostex-native/src';
-import { showToast } from '../../../components/common/appToast';
+import { clearToast, showToast } from '../../../components/common/appToast';
 import { showAlert } from '../../../components/common/dialog/alert';
 import { InboxCopy, PageAnswersCopy } from '../../../copy';
-import { pageSent, type PageSend } from '../../../inbox/pageSent';
+import { pageInRun, pageSent, type PageSend } from '../../../inbox/pageSent';
 import { notePage } from '../../../inbox/store';
 import type { MachineConnectionTarget } from '../../../machines/credentials';
 import { machineNameById } from '../../../machines/store';
+import { answerUndoMs } from '../../../settingsSync/unsend';
 import { openComputerForward, type ComputerAddress } from '../../../webPreview/machineLinks';
 import { localPreviewUrl } from '../../../webPreview/urls';
-import { onRustChatHostStarted, openRustChatHostsForMachine } from '../../rust/host';
+import {
+  onRustChatHostStarted,
+  openRustChatHost,
+  openRustChatHostsForMachine,
+  type RustChatHost,
+} from '../../rust/host';
+import { randomUuid } from '../../rust/host-records';
 import { keepUnsavedDraft, sendUnsavedDraft } from './pageDrafts';
+import { reopenPage } from './pageReopen';
 
 /** What the page had typed but not saved on its computer when it was sent, and the time of its last edit. */
 export type PageTyped = { draft: Record<string, unknown>; editedAt: number | null };
@@ -64,6 +75,8 @@ type PendingAnswers = {
   /** Given back to the page on Cancel. Like `from`, missing in what an app from before 2026-12-24 kept. */
   typed?: PageTyped;
   from?: PageSentFrom;
+  /** Until when Undo takes it back, and the name of its computer's copy. Nothing is posted before. */
+  waits?: { untilMs: number; holdId: string };
 };
 
 const STORAGE_PREFIX = 'ghostex.pageAnswers.pending.';
@@ -80,6 +93,12 @@ const SHOW_AFTER_MS = 10_000;
 /** A link that died quietly leaves a request open for good; a large one gets longer. */
 const POST_TIMEOUT_MS = 30_000;
 const POST_CHARS_PER_MS = 50;
+/** How much longer than the wait its computer keeps the copy, for a slow link. */
+const COPY_GRACE_MS = 4_000;
+/** What tells no agent anything (Archive) can be undone at least this long, also while Unsend is off. */
+const QUIET_UNDO_MS = 5_000;
+/** Undo is said again this often until the computer answers. */
+const UNDO_TOLD_AGAIN_MS = 1_000;
 
 const pending = new Map<string, PendingAnswers>();
 /** Pages whose answers are being posted now, so a reconnect does not post them twice at once. */
@@ -117,7 +136,7 @@ function showWaiting(): void {
   let next = Infinity;
   const pages: WaitingPage[] = [];
   for (const entry of [...pending.values()].sort((a, b) => a.queuedAt - b.queuedAt)) {
-    const due = entry.queuedAt + SHOW_AFTER_MS - now;
+    const due = Math.max(entry.queuedAt, entry.waits?.untilMs ?? 0) + SHOW_AFTER_MS - now;
     if (due > 0) {
       next = Math.min(next, due);
       continue;
@@ -179,12 +198,30 @@ function noteInbox(
   line: string | null = null,
 ): void {
   pageSent({ machineId, pageId, state });
-  notePage(machineId, pageId, state, !change, line);
+  notePage(machineId, pageId, state === 'waits' ? 'onItsWay' : state, !change, line);
 }
 
+/** Whether Undo can still take `entry` back. */
+const undoable = ({ waits }: PendingAnswers): boolean => waits !== undefined && waits.untilMs > Date.now();
+
 function notifyPending(entry: PendingAnswers): void {
-  noteInbox(entry.machine.id, entry.pageId, 'onItsWay', entry.change !== undefined);
-  notifyPageSubmit(entry.machine.id, pendingAction(entry));
+  const { machine, pageId, change, waits } = entry;
+  noteInbox(machine.id, pageId, undoable(entry) ? 'waits' : 'onItsWay', change !== undefined);
+  // Only the chat whose Catch up it was sent from shows its Undo.
+  const own = undoable(entry) ? catchUpOf(entry) : null;
+  const action = pendingAction(entry);
+  for (const host of openRustChatHostsForMachine(machine.id)) {
+    host.dispatch(host === own ? { ...action, undoMs: (waits?.untilMs ?? 0) - Date.now() } : action);
+  }
+}
+
+/** The chat `entry` was sent from, while Catch up is open in it: its own notice has the Undo, or its toast after that. */
+function catchUpOf({ machine, from }: PendingAnswers): RustChatHost | null {
+  if (from === undefined) return null;
+  const host = openRustChatHost(machine.id, from.projectId, from.sessionId);
+  const dock: unknown = host?.getState().document?.workDock;
+  const run = isRecord(dock) ? dock.catchUp : null;
+  return isRecord(run) && typeof run.phase === 'string' ? host : null;
 }
 
 /** What the open chats hear while `entry` is on its way. */
@@ -254,7 +291,7 @@ function answersFromValue(value: unknown): PendingAnswers | null {
   if ((page.scheme !== 'http' && page.scheme !== 'https') || typeof page.host !== 'string') return null;
   if (typeof page.path !== 'string' || typeof value.pageId !== 'string' || typeof value.body !== 'string') return null;
   if (typeof value.queuedAt !== 'number') return null;
-  const { change, typed, from } = value;
+  const { change, typed, from, waits } = value;
   if (change !== undefined && (!isRecord(change) || typeof change.id !== 'string' || typeof change.note !== 'string'))
     return null;
   return {
@@ -270,6 +307,9 @@ function answersFromValue(value: unknown): PendingAnswers | null {
       : {}),
     ...(isRecord(from) && typeof from.projectId === 'string' && typeof from.sessionId === 'string'
       ? { from: { projectId: from.projectId, sessionId: from.sessionId } }
+      : {}),
+    ...(isRecord(waits) && typeof waits.untilMs === 'number' && typeof waits.holdId === 'string'
+      ? { waits: { untilMs: waits.untilMs, holdId: waits.holdId } }
       : {}),
   };
 }
@@ -356,6 +396,12 @@ async function deliver(id: string): Promise<void> {
         notifyFailed(entry);
         showWaiting();
         return;
+      }
+      if (undoable(entry)) {
+        // A link that comes back wakes it, which is no reason to send before the time is over.
+        await waitOrWake(id, (entry.waits?.untilMs ?? 0) - Date.now());
+        tries = 0;
+        continue;
       }
       if (tries === 1) notifyPending(entry);
       let status: number | null = null;
@@ -464,7 +510,7 @@ export function queuePageAnswers(
   title: string,
   kept: { typed?: PageTyped; from?: PageSentFrom },
 ): void {
-  queue({ machine, page, pageId, body, title, queuedAt: Date.now(), ...kept });
+  queueWithUndo({ machine, page, pageId, body, title, queuedAt: Date.now(), ...kept });
 }
 
 /**
@@ -492,13 +538,13 @@ export function queuePageChange(
   kept: { typed?: PageTyped; from?: PageSentFrom },
 ): void {
   forgetCancelledChange(machine.id, pageId);
-  queue({ machine, page, pageId, body, title, queuedAt: Date.now(), change, ...kept });
+  queueWithUndo({ machine, page, pageId, body, title, queuedAt: Date.now(), change, ...kept });
 }
 
 /** The card's Send again: another 24 hours, from now. */
 export function sendPageAnswersAgain(id: string): void {
   const entry = pending.get(id);
-  if (entry !== undefined) queue({ ...entry, queuedAt: Date.now() });
+  if (entry !== undefined) queue({ ...entry, waits: undefined, queuedAt: Date.now() });
 }
 
 /** The card's Cancel: nothing is sent, and the page is back as it was before Send. */
@@ -510,6 +556,112 @@ export function cancelPageAnswers(id: string): void {
   giveBack(entry, false);
   notifyFailed(entry);
   showToast(PageAnswersCopy.cancelled, { title: PageAnswersCopy.cancelledTitle, kind: 'info' });
+}
+
+function queueWithUndo(entry: PendingAnswers): void {
+  const setting = answerUndoMs();
+  const quiet = entry.change === undefined && isSeenOnlyBody(entry.body);
+  const wait = quiet ? Math.max(setting, QUIET_UNDO_MS) : setting;
+  if (wait === 0) {
+    queue(entry);
+    return;
+  }
+  const waits = { untilMs: Date.now() + wait, holdId: randomUuid() };
+  const waiting = { ...entry, waits };
+  queue(waiting);
+  if (pending.get(entryKey(waiting)) !== waiting) return;
+  // A computer that can't keep a copy (an older Ghostex) leaves it to this app, which keeps it in its storage.
+  void tellHold(waiting, {
+    op: 'hold',
+    holdId: waits.holdId,
+    forMs: wait + COPY_GRACE_MS,
+    route: entry.change ? 'request-changes' : 'answers',
+    body: entry.body,
+  });
+  showUndo();
+}
+
+/** What the page's computer answers about its copy of `entry`; null when it did not. */
+async function tellHold({ machine, page, pageId }: PendingAnswers, asked: Record<string, unknown>): Promise<unknown> {
+  try {
+    const { localPort } = await openComputerForward(machine, page);
+    const response = await post(
+      localPreviewUrl(page.scheme, localPort, `/visual/${pageId}/hold`),
+      JSON.stringify(asked),
+    );
+    return (await response.json().catch(() => null)) ?? {};
+  } catch {
+    return null;
+  }
+}
+
+/** The toast with Undo, and the entry it is for. */
+let undoToast: { id: string; toast: number } | null = null;
+
+/** Raises the toast with Undo for what was sent last and still waits, unless an open Catch up shows it itself. */
+export function showUndo(): void {
+  if (undoToast !== null) clearToast(undoToast.toast);
+  undoToast = null;
+  const last = [...pending.values()]
+    .filter((entry) => undoable(entry) && !pageInRun(entry.machine.id, entry.pageId) && catchUpOf(entry) === null)
+    .sort((a, b) => (a.waits?.untilMs ?? 0) - (b.waits?.untilMs ?? 0))
+    .at(-1);
+  if (last === undefined) return;
+  const id = entryKey(last);
+  const quiet = last.change === undefined && isSeenOnlyBody(last.body);
+  const toast = showToast(last.title.trim() || PageAnswersCopy.untitled, {
+    title: last.change ? PageAnswersCopy.askedForChanges : quiet ? PageAnswersCopy.archived : PageAnswersCopy.sent,
+    durationMs: (last.waits?.untilMs ?? 0) - Date.now(),
+    action: { label: InboxCopy.undo, onPress: () => undoPageAnswers(id, true) },
+  });
+  undoToast = { id, toast };
+}
+
+const sayTooLate = (): void => {
+  showToast(PageAnswersCopy.tooLate, { title: InboxCopy.tooLate, kind: 'warning' });
+};
+
+/** Undo on what `pageId` sent, from Catch up's own notice; `reopen` once that Catch up is closed. */
+export function undoPage(machineId: string, pageId: string, reopen: boolean): void {
+  const entry = [...pending.values()].find(
+    (one) => one.machine.id === machineId && one.pageId.toLowerCase() === pageId.toLowerCase() && undoable(one),
+  );
+  if (entry === undefined) sayTooLate();
+  else undoPageAnswers(entryKey(entry), reopen);
+}
+
+/** Nothing goes out, and the page is as it was before Send: open again when `reopen`. */
+function undoPageAnswers(id: string, reopen: boolean): void {
+  const entry = pending.get(id);
+  if (entry === undefined || !undoable(entry)) {
+    sayTooLate();
+    return;
+  }
+  remove(entry);
+  wakers.get(id)?.();
+  giveBack(entry, false);
+  if (entry.change) undoneChanges.add(cancelledChangeKey(entry.machine.id, entry.pageId));
+  notifyFailed(entry);
+  void dropCopy(entry);
+  if (reopen) reopenPage({ machineId: entry.machine.id, page: entry.page, pageId: entry.pageId, from: entry.from });
+  showUndo();
+}
+
+/** Tells the computer to drop its copy until it answers or the copy's time is over. */
+async function dropCopy(entry: PendingAnswers): Promise<void> {
+  const { waits } = entry;
+  if (waits === undefined) return;
+  while (Date.now() < waits.untilMs + COPY_GRACE_MS) {
+    const answer = await tellHold(entry, { op: 'cancel', holdId: waits.holdId });
+    if (isRecord(answer)) {
+      if (answer.sent !== true) return;
+      if (entry.change) forgetCancelledChange(entry.machine.id, entry.pageId);
+      notifySettled(entry);
+      sayTooLate();
+      return;
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, UNDO_TOLD_AGAIN_MS));
+  }
 }
 
 /** The page opens again with what was typed on it and asked for; `kept` when gxserver has the request's words. */
@@ -531,8 +683,15 @@ function keepCancelledChange(machineId: string, pageId: string, note: string): v
   queueStorage(key, () => AsyncStorage.setItem(key, note));
 }
 
+/** The ones of these that Undo took back: their box says nothing went wrong. */
+const undoneChanges = new Set<string>();
+
+export const changeWasUndone = (machineId: string, pageId: string): boolean =>
+  undoneChanges.has(cancelledChangeKey(machineId, pageId));
+
 export function forgetCancelledChange(machineId: string, pageId: string): void {
   const key = cancelledChangeKey(machineId, pageId);
+  undoneChanges.delete(key);
   queueStorage(key, () => AsyncStorage.removeItem(key));
 }
 

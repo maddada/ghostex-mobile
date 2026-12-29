@@ -22,6 +22,7 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
+import SegmentedStrip, { type SegmentedStripItem } from '../../components/common/SegmentedStrip';
 import GbotFace from '../../components/sessions/GbotFace';
 import {
   changedGbotFields,
@@ -36,7 +37,6 @@ import {
 import type { GbotAgentChoice } from '../../contract/chief';
 import type { GbotMemory } from '../../contract/gbotMemory';
 import type { GbotVoiceState } from '../../contract/gbotVoice';
-import { SegmentedRow } from '../settings/SettingsControls';
 import GbotDepartmentView, { type GbotDepartmentAction, type GbotDepartmentState } from './GbotDepartmentView';
 import GbotMemoryView from './GbotMemoryView';
 import GbotRoutinesView, { type GbotRoutineVerb } from './GbotRoutinesView';
@@ -70,15 +70,15 @@ function approvalFromComputer(name: string): string {
 function isApprovalRefusal(message: string): boolean {
   return message.includes('do more than ask first');
 }
-const TABS: readonly { value: Tab; label: string }[] = [
-  { value: 'profile', label: 'Profile' },
-  { value: 'instructions', label: 'Instructions' },
-  { value: 'department', label: 'Department' },
-  { value: 'memory', label: 'Memory' },
-  { value: 'routines', label: 'Routines' },
-  { value: 'computer', label: 'Computer' },
-  // "Bot API" on the desktop; seven tabs leave the phone's row room for three letters each.
-  { value: 'api', label: 'API' },
+const TABS: readonly SegmentedStripItem<Tab>[] = [
+  { key: 'profile', label: 'Profile' },
+  { key: 'instructions', label: 'Instructions' },
+  { key: 'department', label: 'Department' },
+  { key: 'memory', label: 'Memory' },
+  { key: 'routines', label: 'Routines' },
+  { key: 'computer', label: 'Computer' },
+  // "Bot API" on the desktop.
+  { key: 'api', label: 'API' },
 ];
 
 export type GbotSettingsSheetProps = {
@@ -268,7 +268,15 @@ export default function GbotSettingsSheet(props: GbotSettingsSheetProps): ReactE
         </Text>
       </View>
       <View style={styles.tabs}>
-        <SegmentedRow label="GBot Settings" options={TABS} value={tab} onChange={setTab} />
+        <SegmentedStrip
+          accessibilityLabel="GBot Settings"
+          items={TABS}
+          dense
+          selected={tab}
+          onSelect={setTab}
+          side={16}
+          fadeInto={appearance.background}
+        />
       </View>
       {draft === null && error === null ? <ActivityIndicator style={styles.loading} color={appearance.muted} /> : null}
       {draft !== null && saved !== null && tab === 'profile' ? (

@@ -10,7 +10,19 @@ import { PermissionsCopy } from '../../copy/permissions';
 import { PERMISSION_LEVELS, type PermissionLevel } from '../../settings/permissionLevel';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import BottomSheet from '../common/BottomSheet';
+import { CheckGlyph, HelpCircleGlyph, ShieldGlyph } from '../onboarding/SetupIcons';
 import { GhostexUiScale } from '../../theme/palette';
+
+type LevelWords = { label: string; runs?: string; checked?: string; asks: string };
+
+/** What a level does, one line each: a check for what runs, a shield for what is checked first, a question mark for what asks. */
+function levelPoints(words: LevelWords) {
+  return [
+    { Glyph: CheckGlyph, text: words.runs },
+    { Glyph: ShieldGlyph, text: words.checked },
+    { Glyph: HelpCircleGlyph, text: words.asks },
+  ].flatMap(({ Glyph, text }) => (text === undefined ? [] : [{ Glyph, text }]));
+}
 
 export function LevelChoices({
   level,
@@ -32,6 +44,7 @@ export function LevelChoices({
       {PERMISSION_LEVELS.map((choice) => {
         const selected = choice === level;
         const words = PermissionsCopy.levels[choice];
+        const points = levelPoints(words);
         return (
           <Pressable
             key={choice}
@@ -39,7 +52,7 @@ export function LevelChoices({
             accessibilityRole="radio"
             accessibilityState={{ selected, disabled: disabled === true }}
             accessibilityLabel={words.label}
-            accessibilityHint={words.detail}
+            accessibilityHint={points.map(({ text }) => text).join('. ')}
             disabled={disabled}
             onPress={() => onPick(choice)}
             style={({ pressed }) => [
@@ -61,7 +74,14 @@ export function LevelChoices({
                   </View>
                 ) : null}
               </View>
-              <Text style={styles.detail}>{words.detail}</Text>
+              {points.map(({ Glyph, text }) => (
+                <View key={text} style={styles.point}>
+                  <View style={styles.pointIcon}>
+                    <Glyph size={15} color={appearance.muted} />
+                  </View>
+                  <Text style={[styles.detail, styles.pointText]}>{text}</Text>
+                </View>
+              ))}
               {notice?.level === choice ? <View style={styles.notice}>{notice.node}</View> : null}
             </View>
           </Pressable>
@@ -177,6 +197,9 @@ const createStyles = (appearance: Appearance) =>
     },
     pillText: { fontSize: 11.5, color: appearance.muted },
     detail: { fontSize: 13, lineHeight: 18.5, color: appearance.muted },
+    point: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+    pointIcon: { height: 18.5, justifyContent: 'center' },
+    pointText: { flex: 1 },
     /** With the text's own gap, the card stands the card's padding below the words. */
     notice: { marginTop: 8 },
     body: { fontSize: 13.5, lineHeight: 19.5, color: appearance.foreground },

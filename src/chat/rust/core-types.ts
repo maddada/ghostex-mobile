@@ -189,6 +189,8 @@ export type ChatCoreContext = {
   randomIds?: [string, string];
   /** The device's date order and 24-hour clock for chat times; omit for the old day/month, 12-hour look. */
   clockFormat?: ChatCoreClockFormat;
+  /** How long an answer from the Inbox, Catch up or a notice waits behind its Undo; 0 while Unsend is off. */
+  undoMs?: number;
   /** Stamps already rendered in the user's locale; omit for the core's own en-US rendering. */
   formattedTimes?: {
     style: 'contextStartedAt' | 'accountDateTime';

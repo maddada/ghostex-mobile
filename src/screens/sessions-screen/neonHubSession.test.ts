@@ -13,21 +13,16 @@ declare const test: (name: string, body: () => void) => void;
 declare const expect: (value: unknown) => Matchers;
 declare const jest: { mock(specifier: string, factory: () => unknown): void };
 
+import { reactNative } from '../../../test/setup';
+
 const noop = () => null;
-jest.mock('react-native', () => ({
+const mockModule = jest.mock;
+mockModule('react-native', () => ({
+  ...reactNative,
   Platform: { OS: 'ios', select: (options: { ios?: unknown }) => options.ios },
   StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
   AppState: { addEventListener: () => ({ remove: noop }), currentState: 'active' },
   NativeModules: {},
-}));
-jest.mock('react-native-svg', () => ({
-  default: noop,
-  Svg: noop,
-  Path: noop,
-  Circle: noop,
-  Rect: noop,
-  G: noop,
-  Line: noop,
 }));
 jest.mock('@react-native-async-storage/async-storage', () => ({
   default: { getItem: async () => null, setItem: async () => undefined, removeItem: async () => undefined },
@@ -42,7 +37,9 @@ jest.mock('expo-secure-store', () => ({
   setItemAsync: () => Promise.resolve(),
   deleteItemAsync: () => Promise.resolve(),
 }));
-jest.mock('../../../modules/ghostex-native/src', () => ({ GhostexNative: {} }));
+jest.mock('../../../modules/ghostex-native/src', () => ({
+  GhostexNative: { addListener: () => ({ remove: () => undefined }) },
+}));
 jest.mock('../../../modules/ghostex-native/src/GhostexCrashReports', () => ({ default: null }));
 jest.mock('../../app/deepLinks', () => ({
   deepLinkStoresReady: noop,

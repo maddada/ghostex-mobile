@@ -14,6 +14,7 @@ import { InboxCopy } from '../../copy';
 import { coreText } from '../../i18n/coreText';
 import { inboxMark } from '../../inbox/mark';
 import { plainTitle } from '../../inbox/list';
+import { ratingMark } from '../../inbox/rating';
 import { sameStep, type InboxRun, type InboxRunEntry, type InboxRunSection, type InboxStepId } from '../../inbox/run';
 import { changeInboxRun, restoreInInboxRun, whyNotRestored } from '../../inbox/runStore';
 import { GhostexRadii } from '../../theme/palette';
@@ -64,6 +65,7 @@ function List({
     const mark = inboxMark(entry.item, light);
     const title = masked(plainTitle(entry.item));
     const looks = run.isDone(id);
+    const rating = ratingMark(entry.item.rating);
     const restores = looks && whyNotRestored(run, entry) === null;
     return (
       <Pressable
@@ -86,6 +88,9 @@ function List({
           ) : null}
           {title}
         </Text>
+        {rating.word.length > 0 && !done ? (
+          <Text style={[styles.small, { color: rating.first ? foreground : muted }]}>{rating.word}</Text>
+        ) : null}
         <Text style={[styles.small, { color: muted }]}>
           {entry.fresh && !done ? InboxCopy.newMark : entry.item.at === null ? '' : ageLabel(now, entry.item.at)}
         </Text>

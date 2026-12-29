@@ -1,6 +1,6 @@
 /**
- * The names the search looks through that the phone's list of chats does not hold: closed chats, Live pages and
- * automations, one set per computer (`/api/readSearchNames`). They are kept between openings and filtered here on each
+ * The names the search looks through that the phone's list of chats does not hold: closed chats, Live pages,
+ * automations, work items and answered questions, one set per computer (`/api/readSearchNames`). They are kept between openings and filtered here on each
  * key press; a computer sends a list again only when it changed (`known`). A computer from before the search answers
  * with an error, and has no names here: its closed chats come from `previous-sessions` as before (messages.ts).
  *
@@ -32,6 +32,19 @@ export type ClosedChat = {
   unlisted: boolean;
 };
 export type PageName = { id: string; title: Name; at: number };
+/** A coordinator's work item; `opens` is the chat that worked on it last. */
+export type WorkName = {
+  id: string;
+  /** Its number and title: "W12 Fix the login". */
+  title: Name;
+  status: string;
+  at: number;
+  project: Name;
+  opens: ChatRef;
+};
+/** A question the user answered; `opens` is the chat that asked. */
+export type AnsweredName = { id: string; question: Name; answer: Name; at: number; project: string; opens: ChatRef };
+export type ChatRef = { projectId: string; sessionId: string };
 export type AutomationName = { projectId: string; automationId: string; name: Name; enabled: boolean };
 
 export type ComputerNames = {
@@ -41,6 +54,8 @@ export type ComputerNames = {
   byId: ReadonlyMap<string, ClosedChat>;
   pages: readonly PageName[];
   automations: readonly AutomationName[];
+  work: readonly WorkName[];
+  answered: readonly AnsweredName[];
   /** Where the computer serves its Live pages (`http://127.0.0.1:<port>/visual/`). */
   visualBase: string;
 };
@@ -51,6 +66,8 @@ const NO_NAMES: ComputerNames = {
   byId: new Map(),
   pages: [],
   automations: [],
+  work: [],
+  answered: [],
   visualBase: '',
 };
 
@@ -82,6 +99,11 @@ export function closedChats(sessions: readonly ClosedSession[]): ClosedChat[] {
   });
 }
 
+/** A closed chat nothing more is known of than where it is. */
+export function closedSessionOf({ projectId, sessionId }: ChatRef, title: string): ClosedSession {
+  return closedSession([projectId, sessionId, title]);
+}
+
 function closedSession(row: unknown[]): ClosedSession {
   const outside = typeof row[6] === 'number' ? row[6] : 0;
   const title = text(row, 2).trim();
@@ -107,6 +129,30 @@ function closedSession(row: unknown[]): ClosedSession {
   };
 }
 
+function workName(row: unknown[]): WorkName {
+  const number = typeof row[2] === 'number' ? row[2] : 0;
+  return {
+    id: `${text(row, 0)}:${text(row, 1)}:${number}`,
+    title: nameOf(`W${number} ${text(row, 3)}`),
+    status: text(row, 4),
+    at: timeOf(row[5]),
+    project: nameOf(text(row, 6)),
+    opens: { projectId: text(row, 7), sessionId: text(row, 8) },
+  };
+}
+
+function answeredName(row: unknown[]): AnsweredName {
+  const opens = { projectId: text(row, 0), sessionId: text(row, 1) };
+  return {
+    id: `${opens.projectId}:${opens.sessionId}:${text(row, 2)}`,
+    question: nameOf(text(row, 3)),
+    answer: nameOf(text(row, 4)),
+    at: timeOf(row[5]),
+    project: text(row, 6),
+    opens,
+  };
+}
+
 /** Takes an answer; a list without rows is the one held. */
 function received(held: ComputerNames, answer: Record<string, unknown>): ComputerNames {
   const revisions = { ...held.revisions };
@@ -119,6 +165,8 @@ function received(held: ComputerNames, answer: Record<string, unknown>): Compute
   const chatRows = rowsOf('chats');
   const pageRows = rowsOf('pages');
   const automationRows = rowsOf('automations');
+  const workRows = rowsOf('work');
+  const answeredRows = rowsOf('answered');
   const chats = chatRows === null ? held.chats : closedChats(chatRows.map(closedSession));
   return {
     chats,
@@ -135,6 +183,8 @@ function received(held: ComputerNames, answer: Record<string, unknown>): Compute
         name: nameOf(text(row, 2)),
         enabled: row[3] === 1,
       })) ?? held.automations,
+    work: workRows?.map(workName) ?? held.work,
+    answered: answeredRows?.map(answeredName) ?? held.answered,
     visualBase: typeof answer.visualBase === 'string' ? answer.visualBase : held.visualBase,
     revisions,
   };
@@ -150,7 +200,7 @@ const older = new Set<string>();
 
 async function read(machine: MachineRecord): Promise<void> {
   const held = useSearchNames.getState().byMachine[machine.id] ?? NO_NAMES;
-  const answer = await sessionChatRpc(machine, 'readSearchNames', { known: held.revisions }, READ_TIMEOUT_MS);
+  const answer = await sessionChatRpc(machine, 'readSearchNames', { known: held.revisions, work: true }, READ_TIMEOUT_MS);
   if (answer.error !== null || typeof answer.result !== 'object' || answer.result === null) {
     if (answer.error?.code !== 'unreachable') older.add(machine.id);
     return;

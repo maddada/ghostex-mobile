@@ -19,6 +19,8 @@ const AS_IS = /[\u2000-\u2bff\u3000-\u30ff\u3400-\u9fff\uac00-\ud7af]/u;
 const ACCENTS =
   /[\u0300-\u036f\u0483-\u0487\u0591-\u05c7\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/gu;
 const LETTER = /[\p{L}\p{N}]/u;
+/** Ends in a letter or digit of a script that puts spaces between words. */
+const INSIDE_WORD = /[\p{L}\p{N}](?<![\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af])$/u;
 /** Longer queries are cut to this. */
 const QUERY_MAX_CHARS = 200;
 
@@ -80,10 +82,23 @@ export class Matcher {
   private readonly phrase: string | null;
   private readonly letters: string[][];
 
-  constructor(query: string) {
-    this.terms = searchTerms(query);
+  /** `terms`: the folded words to look for in place of the ones typed; `startsOnly` marks no word inside another. */
+  constructor(
+    query: string,
+    terms = searchTerms(query),
+    private readonly startsOnly = false,
+  ) {
+    this.terms = terms;
     this.phrase = this.terms.length > 1 ? this.terms.join(' ') : null;
     this.letters = this.terms.map((term) => Array.from(term));
+  }
+
+  /**
+   * Marks these words, folded: a computer finds pages by more than what was typed, and by how their words begin, so
+   * "on" is not marked in "icon".
+   */
+  static ofPages(terms: readonly string[]): Matcher {
+    return new Matcher('', [...terms], true);
   }
 
   get empty(): boolean {
@@ -169,6 +184,7 @@ export class Matcher {
       if (last !== undefined && range[0] <= last[1]) last[1] = Math.max(last[1], range[1]);
       else merged.push(range);
     }
-    return merged;
+    if (!this.startsOnly) return merged;
+    return merged.filter(([start]) => !INSIDE_WORD.test(text.slice(Math.max(0, start - 2), start)));
   }
 }

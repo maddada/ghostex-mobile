@@ -26,6 +26,7 @@ import { HeldNotesLine } from './HeldNotesLine';
 import { AttachingLine, DeliveryIndicator, UserActions } from './MessageActions';
 import { MessageLongPressContext } from './markdown/blockLongPress';
 import { MessageSelection } from './messageSelection';
+import { Sounds } from './Sounds';
 import { StartupDelivery } from './SystemRows';
 import { strengthenedText } from './textStrength';
 import { useChatGlassFills } from './glassFills';
@@ -104,6 +105,7 @@ export function LeftUserMessage({
           <DeliveryIndicator message={message} start />
         </View>
       )}
+      <Sounds sounds={message.sounds} />
       {/* The not-sent note under the message, on its own side, as the desktop draws it. */}
       <AttachingLine message={message} end={false} />
       <HeldNotesLine message={message} end={false} />

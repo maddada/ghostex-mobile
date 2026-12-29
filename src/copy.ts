@@ -10,6 +10,7 @@
  */
 
 import { localized, t } from './i18n';
+import { fill } from './i18n/fill';
 import { gitHostTerms, type GitHostProvider } from './contract/gitProvider';
 import { plural } from './plural';
 import {
@@ -300,6 +301,9 @@ export const SessionCopy = localized({
   /** A worktree session's branch, as its badge reads to a screen reader (the Project list's row, a Session Wall tile). */
   inWorktree: (branch: string) => `In worktree ${branch}`,
   inProject: (project: string) => `In project ${project}`,
+  /** The small blue dot on a row's icon, for a screen reader: a text typed and not sent, or the user's messages the agent does not have yet. */
+  unsentDraft: 'Unsent draft',
+  messagesNotDelivered: (count: number) => `${plural(count, 'message', 'messages')} not delivered yet`,
   /** A Unified card's third line for a session whose folder is not under git. */
   noSourceControl: 'Untracked',
   /** A Unified card's third line while its branch is not known and none was seen before. */
@@ -564,7 +568,7 @@ export const StateCardCopy = localized({
   /** Active projects with nothing in it (src/spaces/activeProjects.ts). */
   activeProjectsEmpty: {
     title: 'Nothing active right now',
-    body: 'A project shows here while an agent works or waits in it, and for 8 hours after you last used it.',
+    body: 'A project shows here while an agent works in it, for 24 hours after one starts waiting for you, and for 8 hours after you last used it.',
     actionHint: 'New session',
   },
 } as const);
@@ -1123,25 +1127,34 @@ export const StripCopy = localized({
  * (packages/gx-core/src/sidebar_view/machine_connection.rs), with the computer named.
  */
 export const MachineNoticeCopy = localized({
-  connecting: (name: string) => `Connecting to ${name}…`,
-  cannotReach: (name: string) => `Can't reach ${name}`,
-  cannotSignIn: (name: string) => `Can't sign in to ${name}`,
-  setupNeeded: (name: string) => `${name} needs remote setup`,
+  connecting: (name: string) => fill('Connecting to {computer}…', { computer: name }),
+  cannotReach: (name: string) => fill("Can't reach {computer}", { computer: name }),
+  signInAgain: (name: string) => fill('Sign in to {computer} again', { computer: name }),
+  setupNeeded: (name: string) => fill('{computer} needs remote setup', { computer: name }),
   /** Connected, but its connection is slow or keeps dropping. */
-  slow: (name: string) => `${name} is slow to answer`,
-  reconnecting: (name: string) => `Waiting for Ghostex on ${name}`,
-  busy: (name: string) => `Ghostex is busy on ${name}`,
-  /** Unified, more than one computer not connected. */
-  several: (count: number) => (count === 1 ? "1 computer isn't connected" : `${count} computers aren't connected`),
-  severalSlow: (count: number) => `${count} computers are slow to answer`,
-  /** After the title while the list is the copy read before the failure. */
-  staleShort: (ago: string) => `list from ${ago}`,
+  slow: (name: string) => fill('{computer} is slow to answer', { computer: name }),
+  reconnecting: (name: string) => fill('Waiting for Ghostex on {computer}', { computer: name }),
+  busy: (name: string) => fill('Ghostex is busy on {computer}', { computer: name }),
+  /** More than one computer the line speaks for. */
+  severalSlow: (count: number) => fill('{count} computers are slow to answer', { count }),
+  /** After a computer's name while its list is the copy read before the failure (the composer's computer picker). */
+  staleShort: (ago: string) => fill('list from {ago}', { ago }),
   justNow: 'a moment ago',
-  minutesAgo: (minutes: number) => `${minutes} min ago`,
-  hoursAgo: (hours: number) => `${hours} h ago`,
-  daysAgo: (days: number) => `${days} d ago`,
+  minutesAgo: (count: number) => fill('{count} min ago', { count }),
+  hoursAgo: (count: number) => fill('{count} h ago', { count }),
+  daysAgo: (count: number) => fill('{count} d ago', { count }),
   /** The line's hint: a tap opens the Connections sheet. */
   detailsHint: "Shows every computer's connection",
+  /** The card about a computer that can't be reached (screens/sessions-screen/AwayCard.tsx). */
+  lastSeenMaybeAsleep: (ago: string) =>
+    fill('Last seen {ago}. It may be asleep, or the connection is off.', { ago }),
+  lastSeen: (ago: string) => fill('Last seen {ago}.', { ago }),
+  safeUntilBack: "Your chats are safe and update when it's back.",
+  whatToCheck: 'What to check',
+  tryAgain: 'Try again',
+  trying: 'Trying…',
+  phoneOffline: 'No internet on this phone',
+  safeUntilOnline: "Your chats are safe and update when you're online again.",
 } as const);
 
 /**
@@ -1158,6 +1171,7 @@ export const ComputerLoadCopy = localized({
   fix: 'Fix it',
   inspectMemory: 'Inspect memory',
   snoozed: 'Memory alerts snoozed for 2 hours.',
+  chatNotOpened: "Couldn't open that chat. Try again.",
   actionFailed: 'Action failed. Try again.',
   fixFailed: (name: string) => `Couldn't start the fix on ${name}. Try again.`,
   fixUnavailable: (name: string) => `${name} needs a newer Ghostex to start the fix from here.`,
@@ -1603,6 +1617,8 @@ export const LinksCopy = localized({
 export const FeedbackCopy = localized({
   title: 'Send Bug / Feedback',
   menuLabel: 'Send Bug / Feedback with AI',
+  /** Its other name in the search (src/search/feedbackCommand.ts). */
+  reportLabel: 'Report a Bug with AI',
   intro:
     'Tell us what is broken, confusing or missing. You review the issue before it is posted publicly on the Ghostex GitHub.',
   introAgent:
@@ -2123,6 +2139,14 @@ export const AccountsCopy = localized({
   chooseAgentTitle: 'Choose your agent',
   provider: { claude: 'Claude', codex: 'Codex' },
   usageOnlyHeading: 'One account per computer',
+  /** Every account that waits for a sign-in, above the lists. */
+  needsYou: 'Needs you',
+  pause: 'Pause',
+  resume: 'Resume',
+  /** The row at the end of the page, and the page behind it. */
+  readsTitle: 'What Ghostex reads',
+  readsDescription: 'Your sign-ins, and chats from outside Ghostex',
+  accountsOff: 'Saved accounts are off. You can change that in What Ghostex reads.',
   reconnectOnComputer: (computer: string) => `Sign in again in Ghostex on ${computer}.`,
   /** The foot of the list (AddAccountFoot): one Add account button, as Settings › Accounts on the computer. */
   addAccountButton: '+ Add account',
@@ -2401,10 +2425,37 @@ export const PageAnswersCopy = localized({
     t('Nothing was sent. “{page}” has the same answers as before.').replace('{page}', () => page),
   /** Why the words of a change request are back in the page’s box. */
   youCancelled: 'You cancelled it.',
+  sent: 'Sent',
+  askedForChanges: 'Asked for changes',
+  archived: 'Archived',
+  tooLate: 'Your answer was already sent.',
+} as const);
+
+/** Send to Claude in a Live page's menu (`sharing/sendToClaude.ts`). */
+export const SendToClaudeCopy = localized({
+  row: 'Send to Claude',
+  starting: 'Sending the page to Claude',
+  startingWords: 'A chat with Claude opens in a moment.',
+  ready: 'Claude has the page',
+  readyWords: 'Its chat is in your chats. The link comes there.',
+  failed: 'The page was not sent to Claude',
+  noChat: 'Claude started, but Ghostex did not say in which chat. Look for it in your chats.',
+  chatTitle: (page: string) => t('Send to Claude: {page}').replace('{page}', () => page),
 } as const);
 
 /** The Inbox of every project: its row on the Sessions screen and the page it opens (`inbox/`). */
+/** Someone answered a shared Live page (`notifications/pageAnswers.ts`). */
+export const PageAnswerNoticeCopy = localized({
+  answered: (who: string, page: string) => (page === '' ? `${who} answered your page` : `${who} answered: ${page}`),
+  more: (count: number) => (count === 1 ? '1 more page has new answers' : `${count} more pages have new answers`),
+  open: 'On your shared page',
+  openAction: 'Open',
+});
+
 export const InboxCopy = localized({
+  answeredBy: (who: string) => `${who} answered`,
+  /** Under a command an approval would run: the folder it runs in. */
+  inFolder: 'In {path}',
   title: 'Inbox',
   /** In a finished item's ⋯, and over the links and numbers it shows on the card. */
   forAgents: 'For agents',
@@ -2432,6 +2483,8 @@ export const InboxCopy = localized({
   suggestions: 'Suggestions',
   /** The ⋯ of the whole Inbox and of a project. */
   allActions: 'More for the whole Inbox',
+  collapseAll: 'Collapse All',
+  expandPrevious: 'Expand Previous',
   projectActions: (name: string) => `More for ${name}`,
   suggestionActions: 'More for Suggestions',
   /** What the two check marks of Finished say to a screen reader, and the rows of a section's ⋯ (`inbox/clearAll.ts`). */
@@ -2510,7 +2563,7 @@ export const InboxCopy = localized({
     quick: 'Quick answers',
     page: 'Pages that ask you',
     suggestion: 'Suggestions',
-    review: 'To review',
+    review: 'Review',
     finished: 'Finished',
   },
   /** What an item is, over its title in Catch up. */
@@ -2526,7 +2579,7 @@ export const InboxCopy = localized({
     question: 'Question',
     page: 'Live page',
     suggestion: 'Suggestion',
-    review: 'To review',
+    review: 'Review',
     finished: 'Finished',
   },
   stop: 'Stop Catch Up',
@@ -2571,6 +2624,7 @@ export const InboxCopy = localized({
   caughtUp: "You're all caught up",
   openChat: 'Open Chat',
   showInChat: 'Show in chat',
+  goTo: (chat: string) => `Go to ${chat}`,
   /** Also before a finished item's title while it can be taken back, like the two after it. */
   read: 'Seen',
   dismiss: 'Dismiss',
@@ -2579,6 +2633,15 @@ export const InboxCopy = localized({
   dismissed: 'Dismissed',
   markedAnswered: 'Marked answered',
   approve: 'Approve',
+  /** Approve on work whose pull request is ready: that is what it does. */
+  merge: 'Merge',
+  /** The marks of the rows that wait for a yes (`inbox/restMark.ts`). */
+  asksMerge: 'Merge?',
+  asksAllow: 'Allow?',
+  asksSecret: 'Secret',
+  /** A suggestion's rating, in its menu (`inbox/rating.ts`). */
+  rating: 'Rating',
+  ratingNotSaved: 'Rating not saved',
   whatToCheck: 'What to check',
   /** Before a reviewed item's title while it can be taken back. */
   approved: 'Approved',
@@ -2698,6 +2761,8 @@ export const NotificationsCopy = localized({
       security: 'Check this was you',
       computerLoad: 'Low on space',
     },
+    /** The heading of a row about an account's limit. */
+    limit: 'Limit',
     unread: 'Unread',
     read: 'Read',
     markAllRead: 'Mark all read',
@@ -3228,7 +3293,7 @@ export const AutomationsCopy = localized({
   archive: 'Archive',
   copyValue: (label: string) => `Copy ${label}`,
   updateFailed: 'Could not update automation.',
-  runNowFailed: 'Could not run automation.',
+  cantRunYet: "This automation can't run yet",
   markReadFailed: 'Could not mark run read.',
   archiveFailed: 'Could not archive run.',
   settingsSearchBreadcrumb: 'Menu › More › Automations',

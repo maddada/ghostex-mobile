@@ -229,15 +229,24 @@ export function sessionLinkSummary(link: GhostexSessionLink): string {
  * `SessionLinksDisplay` and `SessionLinks::row` (packages/gx-core/src/sidebar_view/links.rs); the
  * two must agree. The phone has no hover, so its long-press menu's Links row opens the full list.
  */
-export type SessionLinksDisplay = 'always' | 'selected' | 'badge' | 'open' | 'off';
+export type SessionLinksDisplay = 'always' | 'selected' | 'badge' | 'open' | 'openBadge' | 'off';
 
 /**
- * CDXC:SessionLinks 2026-10-27 DECISION:
- * User: "and also please make the sidebar show as badge by default". Badge is the default (the
- * computer's summary leaves the key out then); a computer set to another option sends it.
+ * CDXC:SessionLinks 2026-12-28 WHY:
+ * Off is the computer's default since 2026-12-28 (the user's decision, in gx-core's
+ * `SessionLinksDisplay`), and such a computer always sends its value. Only an older one leaves the
+ * key out, and there that means Badge, its default.
  */
 export function sessionLinksDisplay(value: unknown): SessionLinksDisplay {
-  return value === 'always' || value === 'selected' || value === 'open' || value === 'off' ? value : 'badge';
+  return value === 'always' || value === 'selected' || value === 'open' || value === 'openBadge' || value === 'off'
+    ? value
+    : 'badge';
+}
+
+/** Whether a Unified card names its pull request (gx-core `shows_card_pull_request`). */
+export function showsCardPullRequest(display: SessionLinksDisplay, state: string | null | undefined): boolean {
+  if (display === 'off') return false;
+  return display === 'open' || display === 'openBadge' ? state !== 'merged' && state !== 'closed' : true;
 }
 
 export type SessionLinksRow = {
@@ -487,7 +496,9 @@ export function sessionLinksRow(
       return { line: selected ? [...links] : pinned, badge: null };
     case 'open':
       return { line: links.filter((link) => link.pinned || !link.finished), badge: null };
+    case 'openBadge':
     case 'badge': {
+      if (display === 'openBadge' && !links.some((link) => !link.finished)) return { line: [], badge: null };
       const text = sessionLinksBadgeLabel(links);
       return {
         line: [],

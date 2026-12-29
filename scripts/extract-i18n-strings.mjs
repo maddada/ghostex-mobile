@@ -20,8 +20,8 @@ const SOURCES = [
   'src/screens/SettingsScreen.tsx',
   'src/screens/settings',
 ];
-/** Drawn words that look like an identifier: the unit after a number box. */
-const LOWER_CASE_WORDS = ['seconds'];
+/** Drawn words that start in lower case: the unit after a number box, and what stands in the middle of a line. */
+const LOWER_CASE_WORDS = ['seconds', 'a moment ago', 'list from {ago}'];
 const NATIVE_NAMES = new Set([
   'English',
   'Bahasa Indonesia',

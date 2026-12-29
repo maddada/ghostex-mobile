@@ -107,6 +107,7 @@ import {
   feedRowUrgent,
   type PanelRow,
 } from './feedPanel';
+import { blocksWork } from './feedContract';
 import {
   changeEveryFeed,
   changeFeedRow,
@@ -255,7 +256,7 @@ function RowContent({
   /** The card's ⋯ and check, at the end of the footer's line. */
   trailing?: ReactNode;
 }) {
-  const unread = !row.read;
+  const unread = row.waits;
   const accent = accentOf(row);
   const time = feedRelativeTime(row.createdAt, now);
   // CDXC:Notifications 2026-12-17 DECISION:
@@ -263,7 +264,7 @@ function RowContent({
   // card's full text on hover instead. Supersedes the 2026-12-13 chevron disclosure (Q1582's bounded title and
   // description stay). A phone has no hover, so its stand-in is the long press: the copy of the card lifted above
   // the menu (long press or ⋯) shows every field in full. The footer keeps the subtitle as plain text.
-  const kind = feedKindLabel(row.kind);
+  const kind = feedKindLabel(row);
   const deviceId = row.kind === 'security' && /^[0-9a-f]{32}$/i.test(row.subtitle);
   const subtitle = deviceId
     ? `${NotificationsCopy.feed.deviceId} ${row.subtitle}`
@@ -350,7 +351,7 @@ function notificationBody(row: PanelRow): string {
 }
 
 function rowLabel(row: PanelRow, now: number, maskText: (value: string) => string = (value) => value): string {
-  const parts = [row.read ? null : NotificationsCopy.rowUnread, `${maskText(feedRowTitle(row))}.`];
+  const parts = [row.waits ? NotificationsCopy.rowUnread : null, `${maskText(feedRowTitle(row))}.`];
   if (row.machineLabel !== null) parts.push(`${row.machineLabel}.`);
   const body = notificationBody(row);
   if (body.length > 0) parts.push(sentence(maskText(body)));
@@ -425,7 +426,7 @@ const Row = memo(function Row({
   onRemove: (row: PanelRow) => void;
 }) {
   const ref = useRef<ViewInstance | null>(null);
-  const unread = !row.read;
+  const unread = row.waits;
   const accent = accentOf(row);
   const check = feedRowCanBeDone(row);
   const labelInputs = useMemo(
@@ -806,7 +807,7 @@ export default function AttentionList({
   );
 
   /** The card's check: an unread card is marked read, a read card is cleared from the list. */
-  const check = useCallback((row: PanelRow) => change(row, row.read ? 'dismiss' : 'markRead'), [change]);
+  const check = useCallback((row: PanelRow) => change(row, row.waits ? 'markRead' : 'dismiss'), [change]);
 
   const remove = useCallback(
     (row: PanelRow) => {
@@ -856,11 +857,11 @@ export default function AttentionList({
   // marked seen so they do not bump the badge.
   const seenAttemptedKeysRef = useRef<Set<string>>(new Set());
   const initialSeenSentRef = useRef(false);
-  const unreadRef = useRef(panel.unread);
-  unreadRef.current = panel.unread;
+  const unreadRef = useRef(panel.allUnread);
+  unreadRef.current = panel.allUnread;
   useEffect(() => {
     const unseenMachines = new Set<string>();
-    for (const row of panel.unread) {
+    for (const row of panel.allUnread) {
       if (
         row.seen !== true &&
         !keptUnreadKeysRef.current.has(row.key) &&
@@ -877,7 +878,7 @@ export default function AttentionList({
     if (unseenMachines.size > 0) {
       void markEveryFeedSeen([...unseenMachines]);
     }
-  }, [panel.unread, onlineMachines]);
+  }, [panel.allUnread, onlineMachines]);
   useEffect(
     () => () => {
       const byMachine = new Map<string, string[]>();
@@ -929,9 +930,14 @@ export default function AttentionList({
     }
     if (feedRowCanBeDone(row)) {
       items.push(
-        row.read
-          ? item('unread', NotificationsCopy.markUnread, () => change(row, 'markUnread'))
-          : item('read', NotificationsCopy.markRead, () => change(row, 'markRead')),
+        // A row that never counts looks the same read or unread, so there is nothing to switch.
+        ...(!blocksWork(row)
+          ? []
+          : [
+              row.read
+                ? item('unread', NotificationsCopy.markUnread, () => change(row, 'markUnread'))
+                : item('read', NotificationsCopy.markRead, () => change(row, 'markRead')),
+            ]),
         item('clear', NotificationsCopy.clear, () => change(row, 'dismiss'), true),
       );
     }
@@ -966,7 +972,7 @@ export default function AttentionList({
         row={item}
         now={now}
         appearance={appearance}
-        ink={item.read ? inks.plain : inks.emphasis}
+        ink={item.waits ? inks.emphasis : inks.plain}
         held={heldKey === item.key}
         place={
           item.removeDevice !== undefined && inSight

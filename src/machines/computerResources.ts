@@ -37,6 +37,11 @@ export type ResourceChild = {
   memoryMb: number;
   swapMb?: number | null;
   safeToClean?: boolean | null;
+  /** An agent row's connector, counted in the snapshot's `connectors` as well. */
+  connector?: boolean;
+  /** The chat a connector's copies belong to. */
+  ownerProjectId?: string | null;
+  ownerSessionId?: string | null;
 };
 
 export type ResourceRowKind = 'tmp' | 'build' | 'app' | 'agent' | 'orphan';
@@ -55,6 +60,8 @@ export type ResourceRow = {
   ownerTitle?: string | null;
   cpu?: number | null;
   memoryMb: number;
+  /** An agent row's connectors, part of `memoryMb`; they have rows of their own. */
+  connectorsMb?: number;
   swapMb: number;
   members?: ResourceMember[];
   children: ResourceChild[];
@@ -94,7 +101,14 @@ export type MachineResourcesSummary = {
 export type ResourcesSnapshot = {
   machine: MachineResourcesSummary;
   rows: ResourceRow[];
+  /** One row per connector, its children the chats that use it. Absent on an older computer. */
+  connectors?: ResourceRow[];
 };
+
+/** The row's memory without its connectors, so no process is counted twice. */
+export function shownMemoryMb(row: ResourceRow): number {
+  return Math.max(0, row.memoryMb - (row.connectorsMb ?? 0));
+}
 
 export const useComputerResourcesSheetStore = create<{
   machineId: string | null;

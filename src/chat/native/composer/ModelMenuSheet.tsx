@@ -485,6 +485,7 @@ export function ModelMenuSheet({
           {rows.map((row, index) => {
             const key = str(row, 'key');
             const label = str(row, 'label');
+            const { name, provider } = modelNameParts(label);
             const icon = str(row, 'icon');
             const Icon = isTrue(row, 'showAgent') && icon.length > 0 ? AGENT_ICONS[icon] : undefined;
             const description = str(row, 'description').trim();
@@ -510,9 +511,10 @@ export function ModelMenuSheet({
                 <View style={styles.rowLine}>
                   <View style={styles.rowBody}>
                     {Icon !== undefined ? <Icon size={16} color={agentAccent(icon, P.light)} /> : null}
-                    <Text style={styles.rowLabel} numberOfLines={1}>
-                      {label}
-                    </Text>
+                    <View style={styles.rowNames}>
+                      <Text style={styles.rowLabel}>{name}</Text>
+                      {provider.length > 0 ? <Text style={styles.rowProvider}>{provider}</Text> : null}
+                    </View>
                   </View>
                   {/* The description is not written beside the model (the user's decision in render.rs); the highlighted row's info button shows it. */}
                   {active && description.length > 0 ? (
@@ -569,6 +571,12 @@ export function ModelMenuSheet({
       </View>
     </Sheet>
   );
+}
+
+/** The core tells two models of the same name apart as "Name · provider" (gx-chat-core `menus/picker/model_menu.rs`). */
+function modelNameParts(label: string): { name: string; provider: string } {
+  const at = label.indexOf(' · ');
+  return at < 0 ? { name: label, provider: '' } : { name: label.slice(0, at), provider: label.slice(at + 3) };
 }
 
 /** The Mode page: the core's mode rows, the current one checked; a mode the session can't use is greyed with why. */
@@ -688,9 +696,7 @@ function ApplyBar({
         disabled ? styles.applyOff : null,
       ]}
     >
-      <Text style={[styles.applyText, primary ? styles.applyTextPrimary : null]} numberOfLines={1}>
-        {label}
-      </Text>
+      <Text style={[styles.applyText, primary ? styles.applyTextPrimary : null]}>{label}</Text>
     </Pressable>
   );
   return (
@@ -826,7 +832,9 @@ const useStyles = themedStyles((P) => ({
   rowActive: { backgroundColor: P.ink(0.05) },
   rowLine: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36 },
   rowBody: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  rowLabel: { flexShrink: 1, color: P.menuForeground, fontSize: 15, fontWeight: '500' },
+  rowNames: { flex: 1, minWidth: 0 },
+  rowLabel: { color: P.menuForeground, fontSize: 15, lineHeight: 20, fontWeight: '500' },
+  rowProvider: { color: P.ink(0.64), fontSize: 12, lineHeight: 16, marginTop: -1 },
   rowButton: { width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   rowButtonPressed: { backgroundColor: P.ink(0.08) },
   description: { color: P.ink(0.64), fontSize: 13, lineHeight: 18, paddingBottom: 6, paddingRight: 8 },
@@ -843,19 +851,22 @@ const useStyles = themedStyles((P) => ({
   hint: { color: P.ink(0.64), fontSize: 12, lineHeight: 16, paddingHorizontal: 4 },
   degraded: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 4 },
   applyRow: { flexDirection: 'row', gap: 8 },
+  // Each as wide as its words need and an equal part of what is left, so neither is cut.
   apply: {
-    flex: 1,
-    height: 44,
+    flexGrow: 1,
+    flexShrink: 1,
+    minHeight: 44,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 12,
+    paddingVertical: 6,
   },
   applyPrimary: { backgroundColor: P.send.fill },
   applySecondary: { backgroundColor: P.neutralFill },
   applySecondaryPressed: { backgroundColor: P.neutralFillPressed },
   applyPressed: { opacity: 0.8 },
   applyOff: { opacity: 0.42 },
-  applyText: { color: P.menuForeground, fontSize: 15, fontWeight: '600' },
+  applyText: { color: P.menuForeground, fontSize: 15, lineHeight: 20, fontWeight: '600', textAlign: 'center' },
   applyTextPrimary: { color: P.send.ink },
 }));

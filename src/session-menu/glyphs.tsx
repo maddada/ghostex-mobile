@@ -5,6 +5,7 @@
  * chat's ⋯ sheet (chat/native/composer/MenuSheet.tsx, for the ids its own glyphs lack).
  */
 
+import { BellGlyph, BellOffGlyph } from '../notifications/icons';
 import type { ReactElement } from 'react';
 import Svg, { Path } from 'react-native-svg';
 
@@ -169,6 +170,8 @@ const SESSION_MENU_GLYPHS: Readonly<Record<string, (props: GlyphProps) => ReactE
   'coordinator-captain-hat': CoordinatorGlyph,
   'coordinator-captain-hat-small': CoordinatorGlyph,
   'coordinator-crown-points': CoordinatorGlyph,
+  bell: BellGlyph,
+  'bell-off': BellOffGlyph,
   copy: CopyGlyph,
   dots: DotsGlyph,
   edit: EditGlyph,

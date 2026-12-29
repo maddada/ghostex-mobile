@@ -27,7 +27,6 @@ import { WORDS_BLEED } from './wordsArrow';
 import {
   quietStyle,
   useChatLook,
-  useInSummaryTurn,
   useNativeChatUi,
   useTranscriptEnv,
   useTranscriptFlags,
@@ -54,6 +53,7 @@ import {
 } from './MessageActions';
 import { PageAnswersCard } from './PageAnswersCard';
 import { ReplyChip, useReplyChipLabel } from './ReplyChip';
+import { FoldedReply } from './replyFolds';
 import { openTranscriptMenu, type MessageMenuAction } from './transcriptMenuStore';
 import { highlightLabel, useRowFind } from './searchHighlight';
 import { useDisclosure } from './state';
@@ -61,6 +61,7 @@ import { InterAgentCard, SentAgentMessageCards } from './AgentMessageCards';
 import { WorkflowCards } from './WorkflowCard';
 import { PlanCards } from './PlanCard';
 import { GbotCards, shownGbotCards } from './GbotCard';
+import { Sounds } from './Sounds';
 import { estimatedLines, StartupDelivery, SuppressedRow, SystemCard } from './SystemRows';
 import { useChatGlassFills } from './glassFills';
 import { MESSAGE_PART_GAP, MONO_FONT, PROSE_LINE, PROSE_SIZE, type TranscriptTheme } from './theme';
@@ -127,18 +128,21 @@ export const MessageRow = memo(function MessageRow({ message }: { message: Proje
   if (obj(message.systemCard) !== null) return <SystemCard message={message} />;
   // A reply always starts from the standard prose colour: Text strength alone raises it, and Grey thinking
   // only greys the thinking (CDXC:SessionChat 2026-11-09, desktop `ChatTextColors::reply_base`).
-  return <AgentMessageWithWork message={message} proseColor={theme.prose} />;
+  return (
+    <FoldedReply message={message}>
+      <AgentMessageWithWork message={message} proseColor={theme.prose} />
+    </FoldedReply>
+  );
 });
 
 /**
  * An agent's message, with the coordinator's work item cards that sit under it (`workCards`,
- * `cards/WorkCards.tsx`); a summary-mode turn draws them under the whole turn instead.
+ * `cards/WorkCards.tsx`).
  */
 function AgentMessageWithWork({ message, proseColor }: { message: ProjectedMessage; proseColor: string }) {
   const { dispatch } = useTranscriptEnv();
   const { workCards } = useTranscriptFlags();
-  const inSummary = useInSummaryTurn();
-  const cards = message.role === 'assistant' && !inSummary ? (workCards.byAnchor[message.id] ?? []) : [];
+  const cards = message.role === 'assistant' ? (workCards.byAnchor[message.id] ?? []) : [];
   if (cards.length === 0) return <AgentMessage message={message} proseColor={proseColor} />;
   return (
     <View>
@@ -314,6 +318,7 @@ function UserMessage({ message }: { message: ProjectedMessage }) {
             )
           ) : null}
         </View>
+        <Sounds sounds={message.sounds} />
         {/* What became of a message that has not reached the agent sits under its bubble, as on the desktop (it drew above it). */}
         <AttachingLine message={message} />
         {/* "2 held notes went in with this message", which opens onto them (`HeldNotesLine.tsx`). */}
@@ -346,7 +351,7 @@ function AgentMessage({ message, proseColor }: { message: ProjectedMessage; pros
   const toolCard = obj(message.toolCard) !== null;
   const hasTools = message.toolsFlat !== true && !toolCard && arr(message.tools).length > 0;
   const toolsKey = reasoning ? `reasoning:${id}` : `tools:${id}`;
-  // A running summary turn's newest row opens its tools (gx-chat-core `summary_mode_turns`).
+  // A call waiting on an approval opens its tools (gx-chat-core `approval_wait.rs`).
   const [toolsOpen, toggleTools] = useDisclosure(disclosures, toolsKey, workOpen || message.toolsOpen === true);
   const openMenu = useMessageMenu(message, useReplyMenuActions(message));
   // Agent work Quiet: the reply that carries its turn's work button (`hiddenWork.tsx`).
@@ -527,6 +532,7 @@ function AgentMessage({ message, proseColor }: { message: ProjectedMessage; pros
           )}
         </>
       )}
+      <Sounds sounds={message.sounds} />
       {/* Inside a turn's work fold the answered cards are hoisted onto the turn instead. Two one-line
           cards in a row (the tool card, a message to another agent…) are a row gap apart (`cardSpacing.ts`). */}
       {!inWorkFold ? (

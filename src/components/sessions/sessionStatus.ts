@@ -11,12 +11,14 @@
 
 import type { FoldedStatus } from '../../contract/coordinatorTree';
 import { hasQuestion, type GhostexSession, type GhostexSummaryCapabilities } from '../../contract/mobileSummary';
+import { SessionCopy } from '../../copy';
 import { SidebarPalette } from '../../theme/palette';
 import { formatTimerCountdown, isDelayedSendWaitingLabel } from './timerCountdown';
 
 type RowSession = Pick<
   GhostexSession,
   | 'sessionId'
+  | 'muted'
   | 'activity'
   | 'pendingQuestionCount'
   | 'awaitingAnswer'
@@ -127,6 +129,7 @@ export function hasBackgroundWork(session: RowSession): boolean {
  * replaces its status dot with the calm amber clock + countdown badge (desktop sessions.rs).
  */
 export function rowActivityIndicator(session: RowSession): RowActivityIndicator {
+  if (session.muted) return null;
   if (isAwaitingApproval(session)) return 'approval';
   if (session.quotaWaitState === 'waiting') return null;
   // CDXC:SessionStatus 2026-10-15 DECISION: User (Q118): the phone shows the same red dot as the desktop when a session's program reports an error (OSC 7501, while its reports drive the status); it wins over the other dots and lasts until the user has seen it (the session leaves attention).
@@ -139,16 +142,49 @@ export function rowActivityIndicator(session: RowSession): RowActivityIndicator 
 }
 
 /**
+ * The user's own messages that wait for the agent, for the small blue dot on the row's icon.
+ *
+ * CDXC:Sessions 2026-12-28 DECISION: User, of the circle with the number of waiting messages: "Why can't we just show a
+ * blue dot", and of the other numbers with a circle behind them on the list's rows: "let's get rid of those". The row's
+ * icon wears the small blue dot of a typed and unsent text: both are words of the user the agent does not have yet.
+ * SEE-ALSO: apps/desktop/src/app/native_sidebar/decorations.rs `unsent_messages_line`.
+ */
+export function hasUnsentMessages(session: Pick<GhostexSession, 'queuedPromptCount'>): boolean {
+  return session.queuedPromptCount > 0;
+}
+
+/** The small blue dot on the row's icon, as a screen reader says it; null without a dot. */
+export function unsentDotLabel(session: Pick<GhostexSession, 'queuedPromptCount' | 'hasComposerDraft'>): string | null {
+  if (hasUnsentMessages(session)) return SessionCopy.messagesNotDelivered(session.queuedPromptCount);
+  return session.hasComposerDraft === true ? SessionCopy.unsentDraft : null;
+}
+
+type SendingSession = RowSession & Pick<GhostexSession, 'sendFailed'>;
+
+/**
+ * The dot of a row in the sessions list: `rowActivityIndicator`, and red while gxserver says a message could not be sent
+ * (`sendFailure`, which Dismiss on the chat's card takes away), as on the desktop's row (gx-core rows.rs `failure`).
+ */
+export function sessionRowIndicator(session: SendingSession): RowActivityIndicator {
+  const dot = rowActivityIndicator(session);
+  const failed = session.sendFailed === true && session.quotaWaitState !== 'waiting';
+  return failed && dot !== 'approval' ? 'failed' : dot;
+}
+
+/**
  * The folded coordinator's stack (coordinatorTree.ts `foldedStatus`) the row draws in its status slot, in place of its
- * own dot, question and time: unless the coordinator itself waits for approval or shows a program error, whose red dot
- * wins.
+ * own dot, question and time: unless the coordinator itself waits for approval, shows a program error or has a
+ * message that could not be sent, whose red dot wins.
  */
 export function shownFoldedStatus(
-  session: RowSession,
+  session: SendingSession,
   foldedStatus: FoldedStatus | undefined,
 ): FoldedStatus | undefined {
   const ownRedDot =
-    isAwaitingApproval(session) || (session.programStatusFailed && session.activity === 'attention') || isBlocked(session);
+    isAwaitingApproval(session) ||
+    (session.programStatusFailed && session.activity === 'attention') ||
+    isBlocked(session) ||
+    session.sendFailed === true;
   return ownRedDot ? undefined : foldedStatus;
 }
 
@@ -252,6 +288,8 @@ export function rowTimeLabel(
   capabilities: GhostexSummaryCapabilities,
   nowMs: number,
 ): string | null {
+  // A muted project's row draws no dot, so its time stands there whatever waits.
+  if (session.muted) return timerTrailingLabel(session, nowMs) ?? lastInteractionLabel(session, nowMs);
   if (
     isAwaitingApproval(session) ||
     hasQuestion(session.pendingQuestionCount, capabilities.awaitingAnswer && session.awaitingAnswer)

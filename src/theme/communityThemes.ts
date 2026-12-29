@@ -1,7 +1,7 @@
 /**
  * Community themes on the phone: the themes people submitted to Ghostex extensions, read from a
- * connected computer's catalog (`/api/theme` `communityList` with `inline: true`, so the pictures come
- * with it, and `communityPreview` for a card that came without one), turned into a patch of the phone's own theme settings, and matched against them for Applied.
+ * connected computer's catalog (`/api/theme` `communityList`, and `communityThumbnail` for the artwork of a
+ * card on screen), turned into a patch of the phone's own theme settings, and matched against them for Applied.
  *
  * CDXC:Theming 2026-11-29 DECISION: the phone's Themes page has the desktop's library (Built-in themes and
  * Community themes as two tabs, a grid of cards with search and All / Dark / Light). The phone keeps its
@@ -28,14 +28,13 @@ const LIST_TIMEOUT_MS = 30_000;
 
 export type CommunityTheme = {
   readonly id: string;
+  readonly version: string;
   readonly name: string;
   readonly author: string;
   readonly description: string;
   readonly credits: string | null;
   readonly dark: boolean;
-  /** The picture as a data URI, when the computer had it. */
-  readonly picture: string | null;
-  /** The tint it paints the window with, for a card without a picture. */
+  /** The tint it paints the window with. */
   readonly tint: string | null;
   readonly hasArtwork: boolean;
   /** The theme's settings as the computer's `set` takes them (`dark.<colour>` for theme colours). */
@@ -65,23 +64,22 @@ function parseTheme(raw: unknown): CommunityTheme | null {
   const changes = isRecord(raw.changes) ? raw.changes : {};
   const tintKey = dark ? 'customSidebarTitlebarBackgroundTintColor' : 'customSidebarTitlebarLightBackgroundTintColor';
   const tint = typeof changes[tintKey] === 'string' ? (changes[tintKey] as string) : null;
-  const encoded = text(raw, 'previewBase64');
   const credits = text(raw, 'credits');
   return {
     id,
+    version: text(raw, 'version'),
     name,
     author: text(raw, 'author'),
     description: text(raw, 'description'),
     credits: credits === '' ? null : credits,
     dark,
-    picture: encoded === '' ? null : `data:${pictureType(encoded)};base64,${encoded}`,
     tint,
     hasArtwork: isRecord(raw.artwork),
     changes,
   };
 }
 
-/** The picture's type from its base64 start (WebP from the catalog; PNG and JPEG accepted). */
+/** The picture's type from its base64 start. */
 function pictureType(encoded: string): string {
   if (encoded.startsWith('iVBOR')) return 'image/png';
   if (encoded.startsWith('/9j/')) return 'image/jpeg';
@@ -91,7 +89,7 @@ function pictureType(encoded: string): string {
 /** Reads the community catalog from `machine`. `refresh` asks the computer to fetch it fresh. */
 export async function fetchCommunityThemes(machine: MachineConnectionTarget, refresh: boolean): Promise<CommunityList> {
   const link = chatMachineLink(machine);
-  const answer = await link.rpc('theme', { op: 'communityList', refresh, inline: true }, LIST_TIMEOUT_MS);
+  const answer = await link.rpc('theme', { op: 'communityList', refresh, pictures: false }, LIST_TIMEOUT_MS);
   if (answer.error !== null) {
     const message = answer.error.message ?? '';
     if (/unknown theme op/iu.test(message)) return { kind: 'tooOld' };
@@ -106,16 +104,24 @@ export async function fetchCommunityThemes(machine: MachineConnectionTarget, ref
 }
 
 /**
- * One theme's picture as a data URI, for a card the list sent without one: a first visit to a large
- * catalog answers before every picture is downloaded (`previewPath` null), and one list call carries
- * at most 8 MB of pictures. `null` when the computer has none for it.
+ * A small copy of one theme's artwork as a data URI, for its card. `picture: null` when the computer's Ghostex is too
+ * old to make one (the card is drawn without artwork then); `failed` may work another time.
  */
-export async function fetchCommunityPreview(machine: MachineConnectionTarget, id: string): Promise<string | null> {
+export async function fetchCommunityThumbnail(
+  machine: MachineConnectionTarget,
+  id: string,
+): Promise<{ readonly kind: 'answer'; readonly picture: string | null } | { readonly kind: 'failed' }> {
   const link = chatMachineLink(machine);
-  const answer = await link.rpc('theme', { op: 'communityPreview', theme: id, inline: true }, LIST_TIMEOUT_MS);
-  if (answer.error !== null || !isRecord(answer.result)) return null;
-  const encoded = text(answer.result, 'bytesBase64');
-  return encoded === '' ? null : `data:${pictureType(encoded)};base64,${encoded}`;
+  const answer = await link.rpc('theme', { op: 'communityThumbnail', theme: id }, LIST_TIMEOUT_MS);
+  if (answer.error !== null) {
+    return /unknown theme op/iu.test(answer.error.message ?? '')
+      ? { kind: 'answer', picture: null }
+      : { kind: 'failed' };
+  }
+  const encoded = isRecord(answer.result) ? text(answer.result, 'bytesBase64') : '';
+  return encoded === ''
+    ? { kind: 'failed' }
+    : { kind: 'answer', picture: `data:${pictureType(encoded)};base64,${encoded}` };
 }
 
 function firstSentence(message: string): string {

@@ -40,6 +40,8 @@ import {
   type WorkMenuRow,
 } from './workItemParts';
 import { useDropWaitingReply, useQuestionReplyOwner } from '../transcript/QuestionReply';
+import { ratingMark } from '../../../inbox/rating';
+import { restMark } from '../../../inbox/restMark';
 
 /** The dock's Statuses section, or null when no status is unread. */
 /**
@@ -305,6 +307,7 @@ export function StatusesSection({
             // A suggestion's row has its word and title; its card names the thread.
             const suggestion = note && str(row, 'noteKind') === 'suggestion';
             const word = suggestionWord(row);
+            const rating = ratingMark(row.priority);
             const thread = suggestion ? '' : str(row, 'thread');
             const key = str(row, 'key');
             const sent = str(row, 'age') || str(row, 'sent');
@@ -317,7 +320,7 @@ export function StatusesSection({
               ) : null;
             const belowTitle = finished && (thread.length > 0 || seenCommand !== null);
             const seenLabel = str(row, 'seenLabel') || 'Seen';
-            const rowLabel = [word, str(row, 'title'), thread, sent].filter((part) => part.length > 0).join(', ');
+            const rowLabel = [word, str(row, 'title'), rating.word, thread, sent].filter((part) => part.length > 0).join(', ');
             const hasLongPressMenu = arr(row.menu).length > 0;
             // Queue it beside the check, so many can be queued one after the other (SuggestionQueue.tsx).
             const queueIt = obj(obj(row.suggestion)?.doIt);
@@ -356,6 +359,9 @@ export function StatusesSection({
                         </View>
                       ) : null}
                     </View>
+                    {rating.word.length > 0 ? (
+                      <Text style={[styles.rowSent, rating.first && { color: P.foreground }]}>{rating.word}</Text>
+                    ) : null}
                     {finished || threadName === null ? sentTime : null}
                   </View>
                   {belowTitle ? (
@@ -456,8 +462,9 @@ export function StatusesSection({
 }
 
 /**
- * One item to review (desktop inbox_statuses.rs `dock_review_row`): its blue mark, its title and when it came, and
- * under them "Not merged" on work that isn't and its one button, Open and then Approve once opened. A tap on the row
+ * One item to review (desktop inbox_statuses.rs `dock_review_row`): its blue mark, its title and when it came, with
+ * Merge? before the time on work that waits for a yes, and
+ * under them its one button, Open and then Approve once opened. A tap on the row
  * opens it: a page as a page, the rest as its card in the dock's sheet, which says what to check. A long press has
  * its actions (`workMenuRows`). An opened one stays, dimmed, until its button is pressed.
  *
@@ -483,7 +490,7 @@ function ReviewRow({
   const review = obj(row.review) ?? {};
   const button = obj(review.button);
   const title = str(row, 'title');
-  const pill = str(review, 'pill');
+  const asks = restMark(row);
   const sent = str(row, 'age') || str(row, 'sent');
   const opened = isTrue(review, 'opened');
   const openWith = (command: JsonRecord | null) => {
@@ -500,7 +507,7 @@ function ReviewRow({
     <View>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={[title, pill, sent].filter((part) => part.length > 0).join(', ')}
+        accessibilityLabel={[title, asks, sent].filter((part) => part.length > 0).join(', ')}
         {...workActions(onMenu)}
         style={({ pressed }) => [styles.row, styles.withFooter, pressed && { backgroundColor: P.ink(0.04) }]}
         onPress={() => openWith(isTrue(row, 'note') ? null : obj(row.open))}
@@ -512,17 +519,10 @@ function ReviewRow({
           <View style={inboxRow.title}>
             <Text style={[styles.rowTitle, opened && { color: P.cardMuted }]}>{title}</Text>
           </View>
+          <RestMark words={asks} />
           {sent.length > 0 ? <Text style={styles.rowSent}>{sent}</Text> : null}
         </View>
-        <View style={[styles.rowMeta, styles.footer, styles.reviewFooter]}>
-          {pill.length > 0 ? (
-            <View style={styles.reviewPill}>
-              <Text style={styles.reviewPillText} numberOfLines={1}>
-                {pill}
-              </Text>
-            </View>
-          ) : null}
-        </View>
+        <View style={[styles.rowMeta, styles.footer, styles.reviewFooter]} />
       </Pressable>
       {button !== null ? (
         <View style={styles.reviewButton}>
@@ -540,6 +540,17 @@ function ReviewRow({
         </View>
       ) : null}
     </View>
+  );
+}
+
+/** What a row that waits for a yes says before its time (`inbox/restMark.ts`); nothing for the rest. */
+export function RestMark({ words }: { words: string }) {
+  const styles = useStyles();
+  if (words.length === 0) return null;
+  return (
+    <Text style={styles.restMark} numberOfLines={1}>
+      {words}
+    </Text>
   );
 }
 
@@ -805,14 +816,7 @@ const useStyles = themedStyles((P) => ({
   footer: { paddingLeft: inboxRow.icon.width + inboxRow.line.gap },
   withSeen: { minHeight: 44, paddingRight: 44 },
   reviewFooter: { minHeight: 44, paddingRight: 96 },
-  reviewPill: {
-    flexShrink: 1,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 999,
-    backgroundColor: P.ink(0.07),
-  },
-  reviewPillText: { fontSize: 12, lineHeight: 16, color: P.cardMuted },
+  restMark: { flexShrink: 0, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.foreground },
   reviewButton: { position: 'absolute', bottom: 10, right: 8 },
   whatToCheck: { marginTop: 10, gap: 2 },
   whatLabel: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, fontWeight: '500', color: P.foreground },

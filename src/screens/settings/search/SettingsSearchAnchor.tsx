@@ -86,9 +86,9 @@ const FALLBACK_AFTER_MS = 900;
 const GIVE_UP_AFTER_MS = 4000;
 const POLL_MS = 200;
 
-function measureY(scroll: ScrollViewInstance, anchor: Anchor): Promise<number | null> {
+/** How far down the scroll view's content `view` starts, or null when either is gone. */
+export function measureY(scroll: ScrollViewInstance, view: ViewInstance | null): Promise<number | null> {
   return new Promise((resolve) => {
-    const view = anchor.view.current;
     const getNative = (scroll as { getNativeScrollRef?: () => unknown }).getNativeScrollRef;
     const native = typeof getNative === 'function' ? getNative.call(scroll) : scroll;
     if (view == null || native == null) {
@@ -105,7 +105,7 @@ function measureY(scroll: ScrollViewInstance, anchor: Anchor): Promise<number | 
 
 async function reveal(scroll: ScrollViewInstance | null, anchor: Anchor): Promise<void> {
   if (scroll !== null) {
-    const y = await measureY(scroll, anchor);
+    const y = await measureY(scroll, anchor.view.current);
     if (y !== null) scroll.scrollTo({ y: Math.max(0, y - REVEAL_TOP), animated: true });
   }
   anchor.flash();
@@ -115,7 +115,7 @@ async function reveal(scroll: ScrollViewInstance | null, anchor: Anchor): Promis
 async function sectionTop(scroll: ScrollViewInstance | null, anchors: readonly Anchor[]): Promise<Anchor | null> {
   if (anchors.length === 0) return null;
   if (scroll === null) return anchors[0] ?? null;
-  const measured = await Promise.all(anchors.map(async (anchor) => ({ anchor, y: await measureY(scroll, anchor) })));
+  const measured = await Promise.all(anchors.map(async (anchor) => ({ anchor, y: await measureY(scroll, anchor.view.current) })));
   let best: { anchor: Anchor; y: number } | null = null;
   for (const entry of measured) {
     if (entry.y !== null && (best === null || entry.y < best.y)) best = { anchor: entry.anchor, y: entry.y };

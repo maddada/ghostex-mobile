@@ -1,19 +1,25 @@
 /** Run with `bun test src/machines/sameServer.test.ts`: a computer that is saved twice shows its chats once. */
 
 declare const require: (name: string) => any;
-const { beforeEach, expect, mock, test } = require('bun:test');
+const { afterAll, beforeEach, expect, mock, test } = require('bun:test');
 
+const realAsyncStorage = { ...(await import('@react-native-async-storage/async-storage')) };
 const stored = new Map<string, string>();
 mock.module('@react-native-async-storage/async-storage', () => ({
   default: {
     getItem: async (key: string) => stored.get(key) ?? null,
     setItem: async (key: string, value: string) => void stored.set(key, value),
+    removeItem: async (key: string) => void stored.delete(key),
     getAllKeys: async () => [...stored.keys()],
     multiGet: async (keys: string[]) => keys.map((key) => [key, stored.get(key) ?? null]),
     multiSet: async (pairs: [string, string][]) => pairs.forEach(([key, value]) => stored.set(key, value)),
     multiRemove: async (keys: string[]) => keys.forEach((key) => stored.delete(key)),
   },
 }));
+afterAll(() => {
+  stored.clear();
+  mock.module('@react-native-async-storage/async-storage', () => realAsyncStorage);
+});
 
 const { mergeComputers } = await import('../contract/mergedComputers');
 const { normalizeMobileSummary } = await import('../contract/mobileSummary');

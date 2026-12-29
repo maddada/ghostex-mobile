@@ -774,6 +774,8 @@ export function StartupDelivery({
   // A plain message's delivery is the chat core's card under it (`DeliveryCard.tsx`); the note below stays for the cards that
   // draw their own (from another agent, page answers) and for an older core.
   const card = obj(deliveryCards[delivery.promptId] ?? null);
+  // The card of the agent that did not start speaks for it.
+  if (card?.onNotice === true) return null;
   if (card !== null) return <DeliveryCard card={card} end={end} />;
   // A message held on another computer while the session's computer is offline (gx-chat-core
   // `session/computer.rs`; desktop: startup_delivery.rs): "Will send when Windows PC is back" and

@@ -4,29 +4,20 @@ declare const expect: (value: unknown) => { toEqual(expected: unknown): void };
 /** Run with `bun test src/spaces/firstProjectIcon.test.ts`. */
 declare const jest: { mock(specifier: string, factory: () => unknown): void };
 
+import { reactNative } from '../../test/setup';
+
 // The contract modules reach React Native, whose Flow sources Bun cannot load (nothing under test draws).
 const noop = () => null;
-jest.mock('react-native', () => ({
+const mockModule = jest.mock;
+mockModule('react-native', () => ({
+  ...reactNative,
   Platform: { OS: 'ios', select: (options: { ios?: unknown }) => options.ios },
   StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
-  View: noop,
-  Text: noop,
-  Pressable: noop,
   AppState: { addEventListener: () => ({ remove: noop }), currentState: 'active' },
-  AccessibilityInfo: {},
   NativeModules: {},
 }));
 jest.mock('expo-constants', () => ({ default: {} }));
 jest.mock('expo-file-system', () => ({ Directory: noop, File: noop, Paths: {} }));
-jest.mock('react-native-svg', () => ({
-  default: noop,
-  Svg: noop,
-  Path: noop,
-  Circle: noop,
-  Rect: noop,
-  G: noop,
-  Line: noop,
-}));
 jest.mock('@react-native-async-storage/async-storage', () => ({
   default: { getItem: async () => null, setItem: async () => undefined, removeItem: async () => undefined },
 }));

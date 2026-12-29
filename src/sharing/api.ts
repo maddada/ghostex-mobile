@@ -15,6 +15,8 @@ import { chatMachineLink, onChatLinkHandshake, unreachableMessage } from '../cha
 export const SHARE_LINKS_CAPABILITY = 'shareLinks';
 
 const CALL_TIMEOUT_MS = 25_000;
+/** The first link's tunnel and the first copy online each take half a minute. */
+const CREATE_TIMEOUT_MS = 120_000;
 
 export type ShareExpiry = '1h' | '24h' | '7d' | 'untilStopped';
 
@@ -34,7 +36,24 @@ export type ShareItem = {
   /** Nobody can open the link right now, and why (older computers never say so). */
   offline?: boolean;
   offlineReason?: string;
+  /** The page's copy on the user's GitHub Pages; `url` is the copy's own address then. */
+  online?: OnlineCopy;
 };
+
+export type OnlineCopy = {
+  state: 'goingOnline' | 'live';
+  /** Why it is not online yet. */
+  problem?: string | null;
+  /** The computer can't be reached, so answers wait in the visitor's browser. */
+  answersWait?: boolean;
+  /** Answers wait on our relay while the computer is off (older computers never say so). */
+  answersViaRelay?: boolean;
+};
+
+/** Where a copy online would go (`onlineAccount`), or why there can be none. */
+export type OnlineAccount =
+  | { available: true; repository: string; first: boolean; answersViaRelay?: boolean }
+  | { available: false; reason?: string };
 
 export type SharingConfig = {
   enabled: boolean;
@@ -47,6 +66,8 @@ export type SharingConfig = {
 export type SharingState = {
   config: SharingConfig;
   shares: ShareItem[];
+  /** Copies of links that ended which are still being taken off GitHub. */
+  copiesLeaving?: { count: number; problem?: string | null };
   provider?: {
     id: string;
     displayName: string;
@@ -152,7 +173,11 @@ export async function sharingRpc<T = SharingState>(
   params: Record<string, unknown>,
 ): Promise<SharingAnswer<T>> {
   try {
-    const answer = await chatMachineLink(machine).rpc('sharing', params, CALL_TIMEOUT_MS);
+    const answer = await chatMachineLink(machine).rpc(
+      'sharing',
+      params,
+      String(params.op).startsWith('create') ? CREATE_TIMEOUT_MS : CALL_TIMEOUT_MS,
+    );
     if (answer.error === null) {
       const result = (answer.result ?? {}) as Record<string, unknown>;
       if (Array.isArray(result.shares)) {

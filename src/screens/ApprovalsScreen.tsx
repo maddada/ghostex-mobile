@@ -20,7 +20,7 @@ import PairingCode from '../components/security/PairingCode';
 import { ApprovalsCopy } from '../copy';
 import { machineDisplayLabel, useMachinesStore } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
-import { askerNames, shownPin, type ApprovalRequest } from '../security/approvalPayload';
+import { askerNames, isExecutorSetup, shownPin, type ApprovalRequest } from '../security/approvalPayload';
 import { approveRequest, denyRequest, listApprovals } from '../security/approvals';
 import { hasApproverKey } from '../security/approverKey';
 import { plainAsk } from '../security/plainAsk';
@@ -154,6 +154,11 @@ export default function ApprovalsScreen({ navigation, route }: Props) {
           const ask = plainAsk(request, computer);
           const pin = ask?.pin ?? shownPin(request);
           const words = ask !== null ? ask.words : (pairingWords(request.detail) ?? []);
+          // Executor setup signs the verbatim card text: never allow Approve while Broadcast mode masks or blanks it.
+          const maskedOut =
+            isExecutorSetup(request.action) &&
+            (maskText(request.summary) !== request.summary ||
+              (request.detail !== undefined && maskText(request.detail) !== request.detail));
           return (
           <View key={request.id} style={styles.card}>
             <Text style={styles.summary}>{maskText(ask?.question ?? request.summary)}</Text>
@@ -167,10 +172,14 @@ export default function ApprovalsScreen({ navigation, route }: Props) {
             <PairingCode pin={pin} words={words} size="card" />
             {ask === null && request.detail ? <Text style={styles.meta}>{maskText(request.detail)}</Text> : null}
             {ask?.check ? <Text style={styles.meta}>{maskText(ask.check)}</Text> : null}
+            {maskedOut ? (
+              <Text style={styles.meta}>Turn off Broadcast mode to read and approve this Executor request.</Text>
+            ) : null}
             <View style={styles.buttons}>
               <RequestAnswers
                 request={request}
                 busy={busy}
+                approveDisabled={maskedOut}
                 onDecide={(approve, choice) => void decide(request, approve, choice)}
               />
             </View>
@@ -189,10 +198,12 @@ export default function ApprovalsScreen({ navigation, route }: Props) {
 function RequestAnswers({
   request,
   busy,
+  approveDisabled = false,
   onDecide,
 }: {
   request: ApprovalRequest;
   busy: string | null;
+  approveDisabled?: boolean;
   onDecide: (approve: boolean, choice?: string) => void;
 }) {
   const choices = request.choices ?? [];
@@ -215,7 +226,7 @@ function RequestAnswers({
           key={choice.id}
           small
           label={choice.label}
-          disabled={busy !== null || !hasApproverKey()}
+          disabled={busy !== null || !hasApproverKey() || approveDisabled}
           onPress={guard.press(() => onDecide(true, choice.id))}
         />
       ))}
@@ -224,7 +235,7 @@ function RequestAnswers({
         variant="primary"
         label={approveLabel}
         busy={busy === request.id}
-        disabled={busy !== null || !hasApproverKey()}
+        disabled={busy !== null || !hasApproverKey() || approveDisabled}
         onPress={guard.press(() => onDecide(true))}
       />
     </>

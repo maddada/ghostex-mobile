@@ -29,6 +29,7 @@ import { ErrorLine } from './ErrorLine';
 import { arr, isTrue, str, type JsonRecord, obj } from './json';
 import { CARD_TEXT_SIZE } from './primitives';
 import { SINGLE_LINE_CARD } from '../transcript/singleLineCard';
+import { SenderLine } from './SenderLine';
 import { ToneButton, ToneCard, ToneDismiss } from './ToneCard';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { TranscriptEnvProvider, useOptionalNativeChatUi, type TranscriptEnv } from '../transcript/context';
@@ -128,10 +129,13 @@ export function SecretPing({
   chat,
   row,
   replyInBar = false,
+  onOpenSender,
 }: {
   chat: RustChat;
   row: JsonRecord;
   replyInBar?: boolean;
+  /** Opens the chat that asked, named on a line of the card's own (SenderLine.tsx). */
+  onOpenSender?: (command: JsonRecord) => void;
 }) {
   const context = useContext(PasteContext);
   const paste = context?.paste;
@@ -140,10 +144,12 @@ export function SecretPing({
     .map(obj)
     .find((entry) => str(entry, 'id') === id);
   if (id.length === 0 || card === undefined || card === null) return null;
+  const named = onOpenSender !== undefined && obj(row.sender)?.own === false;
   return (
     <SecretRequestCard
       chat={chat}
-      card={card}
+      card={named ? { ...card, title: 'Secret requested' } : card}
+      sender={named ? <SenderLine key='sender' row={row} onOpen={onOpenSender} /> : null}
       age={str(row, 'age')}
       replyInBar={replyInBar}
       paste={paste && paste.id === id ? paste : null}
@@ -175,6 +181,7 @@ export function SecretRequestCards({ chat, document }: { chat: RustChat; documen
 function SecretRequestCard({
   chat,
   card,
+  sender = null,
   age = '',
   replyInBar = false,
   paste,
@@ -182,6 +189,7 @@ function SecretRequestCard({
 }: {
   chat: RustChat;
   card: JsonRecord;
+  sender?: ReactNode;
   age?: string;
   replyInBar?: boolean;
   paste: PrivatePaste | null;
@@ -296,6 +304,7 @@ function SecretRequestCard({
         ) : undefined
       }
       body={[
+        sender,
         <SecretReason
           key='reason'
           dispatch={chat.dispatch}

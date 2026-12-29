@@ -3,7 +3,13 @@
  * computer's Agents Hub (apps/desktop/src/app/window/agents_hub/ in the Ghostex repo, design A "One library").
  */
 
-import { localized } from '../i18n';
+import { localized, t } from '../i18n';
+import type { HubRulesFile, HubRulesReader } from '../settings/agentsHub';
+
+/** Puts names and numbers into a translated sentence, each `{name}` once or more. */
+function fill(sentence: string, values: Readonly<Record<string, string | number>>): string {
+  return sentence.replace(/\{(\w+)\}/gu, (whole, name: string) => String(values[name] ?? whole));
+}
 
 export const AgentsHubCopy = localized({
   back: 'Agents Hub',
@@ -57,7 +63,8 @@ export const AgentsHubCopy = localized({
   pathCopied: 'Path copied.',
   remove: 'Remove',
   removeSkill: 'Remove skill',
-  removeAsk: (name: string) => `Remove ${name}?`,
+  removeAsk: (name: string, computer: string | null) =>
+    computer === null ? `Remove ${name}?` : `Remove ${name} from ${computer}?`,
   removeDetail: 'It moves to a backup folder.',
   removed: (name: string) => `${name} moved to a backup folder.`,
   // A skill's page.
@@ -175,3 +182,74 @@ export const AgentsHubCopy = localized({
   linksRemoved: (count: number) => (count === 1 ? 'Removed 1 broken link.' : `Removed ${count} broken links.`),
   createFailed: (names: string) => `Couldn't point ${names} at it.`,
 });
+
+/**
+ * The card for a rules file an agent doesn't read to the end.
+ * SEE-ALSO: the desktop's apps/desktop/src/app/window/agents_hub/library_rules_file.rs (the same words).
+ */
+export const RulesFileCopy = localized({
+  ask: 'Ask an agent to shorten it',
+  open: 'Open it there',
+  hide: 'Hide for this project',
+  notFound: "This project isn't in your project list on that computer.",
+  failed: "Couldn't start the new chat. Try again.",
+});
+
+/** Who misses part of which file. */
+export function rulesFileTitle(file: HubRulesFile): string {
+  const [first] = file.readers;
+  const last = file.readers[file.readers.length - 1];
+  if (first === undefined || last === undefined) return file.name;
+  return file.readers.length === 1
+    ? fill(t('{agent} misses part of {file}'), { agent: first.name, file: file.name })
+    : fill(t('{first} and {second} miss part of {file}'), { first: first.name, second: last.name, file: file.name });
+}
+
+/** How far one agent reads, and what it never sees. */
+export function rulesReaderLine(reader: HubRulesReader): string {
+  const numbers = { agent: reader.name, limit: reader.limitKb, percent: reader.percent };
+  const shared = reader.with.length > 0;
+  if (shared && reader.percent === 0)
+    return fill(
+      t('{agent} reads {limit} KB of rules in all, and other files fill that. It never sees this one.'),
+      numbers,
+    );
+  const read = shared
+    ? t('{agent} reads {limit} KB of rules in all, so only the first {percent}% of this file.')
+    : t('{agent} reads the first {limit} KB, {percent}% of this file.');
+  const lost =
+    reader.heading === null
+      ? t('It never sees the end.')
+      : fill(t('It never sees “{heading}” and what comes after.'), { heading: reader.heading });
+  return `${fill(read, numbers)} ${lost}`;
+}
+
+/** The words the new chat starts with, not sent. */
+export function rulesShortenPrompt(file: HubRulesFile): string {
+  const [reader] = file.readers;
+  if (reader === undefined) return '';
+  const words = {
+    file: file.name,
+    agent: reader.name,
+    limit: reader.limitBytes,
+    size: file.sizeBytes,
+    others: reader.with.join(', '),
+    heading: reader.heading ?? '',
+  };
+  const why =
+    reader.with.length > 0
+      ? t(
+          'Please shorten {file}. {agent} reads only {limit} bytes of rules files in all, and {others} count too, so part of {file} never reaches it. Bring them under {limit} bytes together.',
+        )
+      : reader.heading !== null
+        ? t(
+            'Please shorten {file}. {agent} reads only the first {limit} of its {size} bytes, so the rules from “{heading}” on never reach it. Bring it under {limit} bytes.',
+          )
+        : t(
+            'Please shorten {file}. {agent} reads only the first {limit} of its {size} bytes, so the end never reaches it. Bring it under {limit} bytes.',
+          );
+  const how = t(
+    "Keep what every task needs, with the most important rules first. Move rules for one area into files of their own, and say in {file} when to read each one. Don't drop a rule or change what it means without asking me: show me first what you want to cut.",
+  );
+  return `${fill(why, words)}\n\n${fill(how, words)}`;
+}

@@ -22,6 +22,7 @@ import { Glyph } from './icons';
 import { arr, isTrue, obj, realOf, realStr, str } from './json';
 import { MONO_FONT, themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { AskCard, AskHead, AskOption, PrimaryButton, ProgressDots } from './askCard';
+import { useAnswerSlide } from './askPiece';
 import { SINGLE_LINE_CARD, SingleLineTile, SingleLineTileBox } from '../transcript/singleLineCard';
 import { CardButton, CardHeader, StatusCard, useCardText } from './primitives';
 import { ApprovalCard } from './ApprovalCard';
@@ -99,6 +100,9 @@ function QuestionPromptCard({ chat, document }: { chat: RustChat; document: Chat
     options.map((option) => realStr(option, 'label')),
   );
   const next = guard.press(() => dispatch({ type: 'questionNext' }));
+  // A multi-select note is sent beside the picks, so they stay visible while it is typed.
+  const showsPicks = multi || draft.other.trim().length === 0;
+  const slide = useAnswerSlide(`${promptKey}:${index}`, multi || !showsPicks ? null : (draft.indices[0] ?? null));
 
   const reportText = useCallback((text: string) => dispatch({ type: 'questionText', text }), [dispatch]);
   const [other, setOther] = useEchoedText(`${promptKey}:${index}`, draft.other ?? '', reportText);
@@ -232,11 +236,14 @@ function QuestionPromptCard({ chat, document }: { chat: RustChat; document: Chat
             nestedScrollEnabled
           >
             {options.map((option, optionIndex) => {
-              // A multi-select note is sent beside the picks, so they stay visible while it is typed.
-              const selected = (multi || draft.other.trim().length === 0) && draft.indices.includes(optionIndex);
+              const selected = showsPicks && draft.indices.includes(optionIndex);
               const preview = str(option, 'preview');
               return (
-                <View key={optionIndex} style={styles.optionWithPreview}>
+                <View
+                  key={optionIndex}
+                  style={[styles.optionWithPreview, selected && styles.optionOnTop]}
+                  onLayout={slide.onBox(optionIndex)}
+                >
                   <AskOption
                     label={str(option, 'label')}
                     detail={str(option, 'description')}
@@ -244,6 +251,8 @@ function QuestionPromptCard({ chat, document }: { chat: RustChat; document: Chat
                     multiple={multi}
                     enabled={!busy}
                     permission={permission}
+                    slide={multi ? undefined : slide}
+                    onLayout={slide.onAnswer(optionIndex)}
                     onPress={guard.press(() => dispatch(questionOptionAnswer(optionIndex)))}
                   />
                   {/* The mockup Claude shows beside the option, under the row that picks it (desktop question.rs):
@@ -335,6 +344,10 @@ const useStyles = themedStyles((P) => ({
   },
   optionWithPreview: {
     gap: 6,
+  },
+  // The picked answer's piece passes over the others on its way (`askPiece.tsx`).
+  optionOnTop: {
+    zIndex: 1,
   },
   optionPreview: {
     // Ten 20px lines and the padding.

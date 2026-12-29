@@ -5,14 +5,11 @@
  * CDXC:RemoteMachines 2026-11-12 DECISION:
  * User, on a "madda@100.77.81.4: Cannot reach mac…" pill floating over the first project rows under a
  * "Session refresh failed: …" status line: "error blocks the top rows please fix this best way", then
- * "Also no need to show floating connecting there". Nothing floats over the list any more. A computer's
- * connection state has one place, the status line above the search row, in the screen's flow: one
- * short line naming the computer ("Can't reach MacBook · list from 2 min ago", "Connecting to
- * MacBook…"). It goes away by itself when the computer answers. 2026-11-12 (Q2738 to Q2742): its tap opens the
- * Connections sheet (the full reason, the fix, Retry and Logs) instead of details under the line, it speaks for every
- * computer ("2 computers aren't connected"), and a connecting computer shows only after 5 s. Supersedes the 2026-10-25 floating
- * card and pill (which matched the desktop sidebar's overlay); the 2026-09-16 rule stays: a failure
- * keeps showing through retries (its Retry busy) until a refresh succeeds.
+ * "Also no need to show floating connecting there". Nothing floats over the list any more. What the page does say of a
+ * computer (`isSaid`) has one place, the line under the page's title, in the screen's flow: one short line naming the
+ * computer ("Connecting to MacBook…", "Sign in to MacBook again"). It goes away by itself when the computer answers.
+ * 2026-11-12 (Q2738 to Q2742): its tap opens the Connections sheet (the full reason, the fix, Retry and Logs), it speaks
+ * for every computer, and a connecting computer shows only after 5 s.
  *
  * SEE-ALSO: src/screens/sessions-screen/MachineNotice.tsx (the drawing),
  * src/components/sessions/drawerStatusLine.ts (the line when nothing is wrong).
@@ -55,10 +52,12 @@ export function machineShortName(
   return machine.host;
 }
 
-function failureTitle(code: FailureReasonCode, name: string): string {
+export function failureTitle(code: FailureReasonCode, name: string): string {
   switch (code) {
     case 'authFailed':
-      return MachineNoticeCopy.cannotSignIn(name);
+      return MachineNoticeCopy.signInAgain(name);
+    // The computer is there, but its key has to be trusted again.
+    case 'hostKeyChanged':
     case 'ghostexMissing':
       return MachineNoticeCopy.setupNeeded(name);
     // SSH worked but the computer's Ghostex did not answer yet; the store retries on its own.
@@ -107,21 +106,24 @@ export function agoText(since: number, now: number): string {
 
 export type NoticeEntry = { machineId: string; notice: MachineNotice };
 
-/** The one line for the shown notices: failures first, then a slow computer, then a connecting one. */
-export function noticeLine(entries: readonly NoticeEntry[], now: number): {
-  kind: 'connecting' | 'slow' | 'failure';
-  text: string;
-} | null {
-  const failures = entries.flatMap(({ notice }) => (notice.kind === 'failure' ? [notice] : []));
-  if (failures.length > 1) return { kind: 'failure', text: MachineNoticeCopy.several(failures.length) };
-  const failure = failures[0];
-  if (failure !== undefined) {
-    const stale = failure.staleSince === null ? '' : ` · ${MachineNoticeCopy.staleShort(agoText(failure.staleSince, now))}`;
-    return { kind: 'failure', text: `${failure.title}${stale}` };
-  }
-  const slow = entries.flatMap(({ notice }) => (notice.kind === 'slow' ? [notice] : []));
+/** These wait for the user: trying again does not help. */
+const NEEDS_YOU: readonly FailureReasonCode[] = ['authFailed', 'hostKeyChanged', 'ghostexMissing'];
+
+/**
+ * Whether the page has a line for it: not for a computer that just can't be reached, on no list and also when the phone
+ * never read its chats (CDXC:RemoteMachines 2026-12-28 in machines/awayComputers.ts).
+ */
+export const isSaid = (notice: MachineNotice): boolean =>
+  notice.kind !== 'failure' || NEEDS_YOU.includes(notice.failureKey);
+
+/** The one line for the shown notices: what needs the user first, then a slow computer, then a connecting one. */
+export function noticeLine(
+  entries: readonly NoticeEntry[],
+): { kind: MachineNotice['kind']; text: string } | null {
+  const failure = entries.find(({ notice }) => notice.kind === 'failure');
+  if (failure !== undefined) return { kind: 'failure', text: failure.notice.title };
+  const slow = entries.filter(({ notice }) => notice.kind === 'slow');
   if (slow.length > 1) return { kind: 'slow', text: MachineNoticeCopy.severalSlow(slow.length) };
-  if (slow[0] !== undefined) return { kind: 'slow', text: slow[0].title };
-  const connecting = entries.find(({ notice }) => notice.kind === 'connecting');
-  return connecting === undefined ? null : { kind: 'connecting', text: connecting.notice.title };
+  const other = slow[0] ?? entries.find(({ notice }) => notice.kind === 'connecting');
+  return other === undefined ? null : { kind: other.notice.kind, text: other.notice.title };
 }

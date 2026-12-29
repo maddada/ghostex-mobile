@@ -1,5 +1,6 @@
 /**
- * Settings › Media Gen: the gallery, and how much pictures and videos may cost, for the computer picked at the top.
+ * Settings › Media Gen: the gallery, and how much pictures, videos and sounds may cost, for the computer picked at the top. The
+ * order and the words are the computer's (apps/desktop/src/app/window/settings_modal/tabs/media_gen.rs).
  *
  * CDXC:MediaGen 2026-12-24 DECISION: User (phone Settings page 2): the API keys, the Antigravity and Codex workers, the
  * main and second models, Ask which video model each time and Main computer for Media Gen leave the phone; "Open gallery,
@@ -39,7 +40,7 @@ export default function MediaGenPage() {
   return (
     <SettingsScreenLayout>
       {machine === null ? (
-        <NoComputerCard detail="Your computer makes the pictures and videos. Add one to see them." />
+        <NoComputerCard detail="Your computer makes the pictures, videos and sounds. Add one to see them." />
       ) : (
         <MediaGenBody key={machine.id} machine={machine} />
       )}
@@ -77,19 +78,37 @@ function MediaGenBody({ machine }: { machine: MachineRecord }) {
     );
   }
   const { snapshot } = loaded;
+  if (snapshot.paused === true) {
+    return (
+      <NoticeCard
+        tone="error"
+        title={`Can't reach ${snapshot.mediaMain?.name ?? 'the other computer'}`}
+        detail={`Your keys, models and pictures are on it. Turn it on, or keep them on another computer in Settings › Media Gen on ${machineDisplayLabel(machine)}.`}
+        action={{
+          label: 'Try again',
+          onPress: () => {
+            setLoaded({ kind: 'loading' });
+            void load();
+          },
+        }}
+      />
+    );
+  }
+  // An older Ghostex counts the tries that failed too.
+  const made = snapshot.madeCount ?? snapshot.totalCount;
   return (
     <>
       <SettingsSection name="settings:mediaGen:gallery">
         <SettingsGroup>
           <LinkRow
-            title="Open gallery"
-            value={snapshot.totalCount === 1 ? '1 item' : `${snapshot.totalCount} items`}
+            title="Your pictures, videos and sounds"
+            value={made === 0 ? 'None yet' : String(made)}
             onPress={() => navigation.navigate('MediaGen', { machineId: machine.id })}
           />
         </SettingsGroup>
       </SettingsSection>
       <SettingsSection name="settings:mediaGen:spending">
-        <SectionHeader title="Spending limits" />
+        <SectionHeader title="What it costs" />
         <SpendingLimits machine={machine} snapshot={snapshot} onSaved={load} />
       </SettingsSection>
     </>
@@ -115,6 +134,11 @@ function SpendingLimits({
   const nextCap = dollars(cap);
   const nextConfirm = dollars(confirm);
   const changed = nextCap !== dailyCapUsd || nextConfirm !== confirmAboveUsd;
+  const limitReached = snapshot.todaySpendUsd > 0 && snapshot.todaySpendUsd + 0.005 >= dailyCapUsd;
+  const spentBy = Object.entries(snapshot.todayByProvider ?? {})
+    .filter(([, usd]) => usd > 0)
+    .map(([id, usd]) => `${snapshot.providers.find((service) => service.id === id)?.label ?? id} $${usd.toFixed(2)}`)
+    .join(' · ');
 
   const save = async () => {
     if (nextCap === null || nextConfirm === null) {
@@ -157,9 +181,14 @@ function SpendingLimits({
 
   return (
     <View style={styles.card}>
-      {field('Daily spending cap', cap, setCap)}
-      {field('Confirm single paid call above', confirm, setConfirm)}
-      <Text style={styles.note}>Spent today: ${snapshot.todaySpendUsd.toFixed(2)}</Text>
+      {field('Limit for a day', cap, setCap)}
+      <Text style={styles.note}>
+        ${snapshot.todaySpendUsd.toFixed(2)} spent today{spentBy === '' ? '' : ` (${spentBy})`}.{' '}
+        {limitReached
+          ? "Today's limit is reached: until midnight your agents ask you before each paid one."
+          : 'At the limit your agents ask you before each paid one.'}
+      </Text>
+      {field('Ask me before a picture, video or sound costs more than', confirm, setConfirm)}
       {changed ? (
         <Pressable
           accessibilityRole="button"

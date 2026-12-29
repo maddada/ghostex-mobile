@@ -5,6 +5,8 @@
  * Sessions, else the first.
  *
  * CDXC:Settings 2026-12-24 DECISION: User (phone Settings pages, Q2452), of "One small button beside the page title. Pick once and every other page follows. Pages that only change the phone don't show it.": picked "At the top of the pages that need it". It supersedes a computer picker of its own on 11 pages and three on Chat, and the 2026-11-05 card at the top of Settings › Voice (Q1275). With one computer nothing shows.
+ *
+ * CDXC:Settings 2026-12-28 WHY: the desktop's Settings names its computer in every page's title (Q3284), and this button stays the phone's way. As there, a question that removes something names the computer while there are several, and a picked computer that can't be reached stays picked, so a tap never lands on another one.
  */
 
 import { useMemo } from 'react';

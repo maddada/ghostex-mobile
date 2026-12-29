@@ -90,6 +90,10 @@ export type QuestionReplyTarget = {
    */
   arrow?: boolean;
   /**
+   * The Inbox row it was opened on: its words wait behind the row's Undo (gx-chat-core `extras/inbox_undo.rs`).
+   */
+  undoable?: string;
+  /**
    * What the sheet calls it: a page's or form's title, a question's words (gx-chat-core
    * `reply_name`). Never its tags: the user, of a sheet titled "Answer Q3310 Q3311 …": "Please
    * stop showing Q1, Q2, Q3, Q4 like this. Just say the main title of what you want me to answer
@@ -160,6 +164,24 @@ export function openQuestionReply(target: QuestionReplyTarget, owner: ReplyOwner
   const row = target.sendLabel !== undefined ? null : (replyDraftRow(target) ?? SESSION_REPLY_ROW);
   const initial = row === null ? (reasons.get(reasonKey(owner, target)) ?? '') : replyDraft(scope, row);
   useQuestionReply.setState({ opened: { target, owner, row, initial } });
+}
+
+/** The last Reply that went out from an Inbox row, while its Undo can bring it back. */
+let lastSent: { target: QuestionReplyTarget; owner: ReplyOwner } | null = null;
+
+/**
+ * After `command`, an Undo of gx-chat-core's: the words of a Reply that still waited (`typed`) are the draft again, and
+ * the Reply they were written in opens with them (desktop `reopen_undone_reply`).
+ */
+export function reopenReply({ typed, row }: Record<string, unknown>): void {
+  const sent = lastSent;
+  if (typeof typed !== 'string' || sent === null || sent.target.undoable !== row) return;
+  lastSent = null;
+  const { target, owner } = sent;
+  const scope = target.scope ?? null;
+  const draftRow = target.sendLabel !== undefined ? null : (replyDraftRow(target) ?? SESSION_REPLY_ROW);
+  if (scope !== null && draftRow !== null) keepReplyDraft(scope, draftRow, typed);
+  useQuestionReply.setState({ opened: { target, owner, row: draftRow, initial: typed } });
 }
 
 /**
@@ -315,9 +337,12 @@ export function QuestionReplyHost({ chat }: { chat: RustChat }) {
         // Sent: the draft has done its job.
         if (self !== null) reasons.delete(reasonKey(self, target));
         if (scope !== null && row !== null) dropReplyDrafts(scope, [row]);
+        // On an Inbox row the words wait behind its Undo.
+        const undo = target.undoable !== undefined ? { undoable: target.undoable } : {};
+        if (target.undoable !== undefined && self !== null) lastSent = { target, owner: self };
         // Its own command (a suggestion's Reply): the words as its `text`.
         if (target.send !== undefined) {
-          dispatch({ ...target.send, text } as never);
+          dispatch({ ...target.send, ...undo, text } as never);
           return;
         }
         // A whole form or page: the words go after its open tags, as one message.
@@ -328,6 +353,7 @@ export function QuestionReplyHost({ chat }: { chat: RustChat }) {
             id: target.questions,
             text: to.length > 0 ? `${to}: ${text}` : text,
             reply: text,
+            ...undo,
           } as never);
           return;
         }
@@ -343,6 +369,7 @@ export function QuestionReplyHost({ chat }: { chat: RustChat }) {
             ask,
             label: text,
             text: ask.length > 0 ? `${target.item} ${ask}: ${text}` : `${target.item}: ${text}`,
+            ...undo,
           } as never);
           return;
         }
@@ -351,7 +378,8 @@ export function QuestionReplyHost({ chat }: { chat: RustChat }) {
           ...(target.form !== null ? { form: target.form } : {}),
           tag: target.tag,
           text,
-        });
+          ...undo,
+        } as never);
       }}
     />
   );

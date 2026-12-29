@@ -63,6 +63,8 @@ type ContextMenuAction = {
   /** Optional right-aligned informational glyph. */
   trailingIcon?: ReactElement;
   trailingIconLabel?: string;
+  /** Draws `trailingIcon` in its own colour, not dimmed. */
+  trailingIconBright?: boolean;
   /** What a press does, for VoiceOver, where the label alone does not say it (a checked row that still acts). */
   hint?: string;
   /**
@@ -143,6 +145,8 @@ export type ContextMenuProps = {
   subtitle?: string;
   /** Drawn on the second header line when there is no subtitle (the project menu's computer icons). */
   headerAccessory?: ReactNode;
+  /** Shows the title whole, however long, with this under it: a chat's list shows its name cut and not where it runs. */
+  underTitle?: ReactNode;
   items: ContextMenuItem[];
   onClose: () => void;
   /**
@@ -245,6 +249,7 @@ export default function ContextMenu({
   title,
   subtitle,
   headerAccessory,
+  underTitle,
   items,
   onClose,
   onDismissed,
@@ -413,9 +418,10 @@ export default function ContextMenu({
         onLayout={onCardLayout === null ? foldPlacement.onCardLayout : (event) => onCardLayout(event.nativeEvent.layout.height)}
       >
         <View style={styles.header}>
-          <Text style={styles.headerTitle} numberOfLines={2}>
+          <Text style={styles.headerTitle} numberOfLines={underTitle === undefined ? 2 : undefined}>
             {maskText(title)}
           </Text>
+          {underTitle}
           {subtitle !== undefined && subtitle.length > 0 ? (
             <Text style={styles.headerSubtitle} numberOfLines={1}>
               {maskText(subtitle)}
@@ -545,7 +551,7 @@ export default function ContextMenu({
                   </Text>
                 ) : null}
                 {item.trailingIcon !== undefined ? (
-                  <View style={styles.itemTrailingIcon}>{item.trailingIcon}</View>
+                  <View style={[styles.itemTrailingIcon, item.trailingIconBright === true && styles.itemTrailingIconBright]}>{item.trailingIcon}</View>
                 ) : null}
                 {item.secondary !== undefined ? (
                   <Pressable
@@ -768,6 +774,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
     justifyContent: 'center',
     opacity: 0.58,
   },
+  itemTrailingIconBright: { opacity: 1 },
   /** The (i): 44 pt wide over the row's full height (HIG target), its glyph where it stood inside the row. */
   itemInfo: {
     width: 44,

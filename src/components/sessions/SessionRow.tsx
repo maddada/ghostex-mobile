@@ -81,6 +81,7 @@ import {
   HeadsetGlyph,
   ServerGlyph,
 } from './icons';
+import { useAway, useAwayOpacity } from './AwayMark';
 import { ComputerIconGlyph } from './ComputerIconGlyph';
 import WorkChips, {
   ChipGlyph,
@@ -106,7 +107,8 @@ import {
   isAwaitingApproval,
   nextLabelDeadline,
   quotaCountdownBadge,
-  rowActivityIndicator,
+  unsentDotLabel,
+  sessionRowIndicator,
   rowClockKind,
   rowTimeLabel,
   timerTrailingLabel,
@@ -542,6 +544,8 @@ export default function SessionRow({
   const rowRef = useRef<ViewInstance | null>(null);
   const ink = useSidebarInk();
   const computerIcon = useSessionComputerIcon(machineId);
+  const away = useAway(machineId);
+  const awayOpacity = useAwayOpacity(away);
   // A computer's own row (Ghostex AI's) draws its computer even with one computer connected.
   const ownComputerIcon = useComputerTabIcon(machineId ?? '');
   // A computer's Ghostex AI or Autopilot row: its computer's name and icon, at the row's own depth.
@@ -559,13 +563,15 @@ export default function SessionRow({
       ? session.displayTitle
       : SessionCopy.fallbackTitle;
   const nowMs = useRowLabelClock(session);
+  const unsentLabel = unsentDotLabel(session);
   const flashOpacity = useCompletionFlash(session);
+  const rowOpacity = useMemo(() => Animated.multiply(flashOpacity, awayOpacity), [flashOpacity, awayOpacity]);
   const renameShake = useRenameShake(session);
   // A worker's row draws no status dot but the yellow working one while its thread works: its coordinator's row shows
   // what needs the user (coordinatorTree.ts `isWorker` and `showsWorkerWorkingDot`, CDXC:Coordinators 2026-12-07 in
   // gx-core view.rs `SessionRow::is_worker`).
-  const hidesStatus = isWorker(session);
-  const workerWorkingDot = showsWorkerWorkingDot(session);
+  const hidesStatus = isWorker(session) || session.muted === true;
+  const workerWorkingDot = !session.muted && showsWorkerWorkingDot(session);
   // The red approval dot wins over every other status (sessionStatus.ts `isAwaitingApproval`).
   const approval = !hidesStatus && isAwaitingApproval(session);
   // What a row with threads draws in place of its own dot (coordinatorTree.ts `teamStatus`).
@@ -581,7 +587,7 @@ export default function SessionRow({
     ? 'working'
     : hidesStatus || question || foldedStatus !== undefined
       ? null
-      : rowActivityIndicator(session);
+      : sessionRowIndicator(session);
   // Settings › Sessions' Last active times off: a row keeps only
   // its countdowns (Delayed Send, Close After Done); without agent icons the leading slot keeps only its marks.
   const showLastActive = useSettingsStore((state) => state.settings.sessionsShowLastActive);
@@ -723,7 +729,7 @@ export default function SessionRow({
 
   return (
     <Animated.View
-      style={[styles.rowGap, { opacity: flashOpacity }, dimSleeping && looksAsleep(session) ? styles.dimmed : null]}
+      style={[styles.rowGap, { opacity: rowOpacity }, dimSleeping && looksAsleep(session) ? styles.dimmed : null]}
     >
       <Pressable
         ref={rowRef}
@@ -807,13 +813,16 @@ export default function SessionRow({
             <View pointerEvents="none" style={[styles.noteDot, inkStyle.noteDot, { left: iconLeft - ds(5) }]} />
           ) : null}
           {/*
-            The unsent-draft dot: 6dp #b9d8fa at the icon's top right.
+            The unsent dot: 6dp at the icon's top right, for a draft or a message that still waits.
           */}
-          {session.hasComposerDraft === true ? (
+          {unsentLabel !== null ? (
             <View
+              accessible
+              accessibilityLabel={unsentLabel}
               pointerEvents="none"
               style={[
                 styles.composerDraftDot,
+                inkStyle.composerDraftDot,
                 { left: iconLeft + ds(10), top: ds(8.5) + LINE_SHIFT },
               ]}
             />
@@ -832,19 +841,6 @@ export default function SessionRow({
           >
             {shownTitle}
           </Animated.Text>
-          {session.queuedPromptCount > 0 || session.queuedPromptFailedCount > 0 ? (
-            <View
-              pointerEvents="none"
-              style={[
-                styles.queueBadge,
-                session.queuedPromptFailedCount > 0 ? styles.queueBadgeFailed : null,
-              ]}
-            >
-              <Text style={styles.queueBadgeCount} numberOfLines={1}>
-                {session.queuedPromptCount === 0 ? '!' : session.queuedPromptCount > 99 ? '99+' : String(session.queuedPromptCount)}
-              </Text>
-            </View>
-          ) : null}
           {/* sessions.rs: the status dot, then the time, each 6dp after the one before; or the question indicator alone. */}
           {question ||
           foldedStatus !== undefined ||
@@ -872,13 +868,9 @@ export default function SessionRow({
                             : `Link: ${shownLinksBadgeLabel}`
                         }${linksBadge.watched === true ? ', watched' : ''}`
                   }
-                  style={
-                    linksBadge.suggested
-                      ? [styles.linksBadgeSuggested, { borderColor: linksBadge.color }]
-                      : styles.linksBadge
-                  }
+                  style={linksBadge.suggested ? styles.linksBadgeSuggested : styles.linksBadge}
                 >
-                  {/* CDXC:SessionLinks 2026-10-29: a linked badge is bare text like the crew count beside it; suggestions keep the icon and dashed pill (desktop link_chips.rs has the user's words). */}
+                  {/* CDXC:SessionLinks 2026-10-29: a linked badge is bare text like the crew count beside it; suggestions keep the icon (desktop link_chips.rs has the user's words). */}
                   {linksBadge.suggested ? <ChipGlyph glyph="link" color={linksBadge.color} size={ds(10)} /> : null}
                   {/* A watched link here: the links sheet's small eye before the number so it stays put (#1736; desktop link_chips.rs). */}
                   {linksBadge.watched === true ? <TranscriptGlyph name="eye" size={ds(10)} color={linksBadge.color} /> : null}
@@ -913,7 +905,8 @@ export default function SessionRow({
                     style={({ pressed }) => [styles.mergeBadge, pressed ? styles.mergeBadgePressed : null]}
                   >
                     <ChipGlyph glyph="merged" color={mergeBadgeColor} size={ds(12)} />
-                    {prNumber !== null ? (
+                    {/* With links off the offer keeps its mark, without the number (desktop work_chips.rs). */}
+                    {prNumber !== null && sessionLinksDisplay !== 'off' ? (
                       <Text style={[styles.linksBadgeText, { color: mergeBadgeColor }]}>
                         {`${prTerms.numberPrefix}${prNumber}`}
                       </Text>
@@ -1030,11 +1023,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: ds(3),
-    height: ds(16),
-    paddingHorizontal: ds(5),
-    borderRadius: ds(8),
-    borderWidth: 1,
-    borderStyle: 'dashed',
   },
   linksBadgeSuggestedText: {
     fontSize: ds(10.5),
@@ -1152,39 +1140,11 @@ const styles = StyleSheet.create({
     height: ds(4),
     borderRadius: ds(2),
   },
-  /* The desktop's composer-draft color (decorations.rs), #B9D8FA in both themes by the user's 2026-09-21 decision there. */
   composerDraftDot: {
     position: 'absolute',
     width: ds(6),
     height: ds(6),
     borderRadius: 999,
-    backgroundColor: '#B9D8FA',
-  },
-  queueBadge: {
-    flexShrink: 0,
-    marginStart: ds(6),
-    minWidth: ds(14),
-    height: ds(14),
-    paddingHorizontal: ds(3),
-    borderRadius: 999,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: SidebarPalette.DELAYED_SEND_CLOCK,
-  },
-  /*
-    A `failed` row holds the queue until the user retries or deletes it, so the
-    badge switches to the sidebar's error red — desktop paints the same badge
-    #ff6b6b for the same reason. Colour only: the box above is untouched, so a
-    red badge can never move the row.
-  */
-  queueBadgeFailed: {
-    backgroundColor: SidebarPalette.ERROR_DOT,
-  },
-  queueBadgeCount: {
-    color: '#1D1704',
-    fontSize: ds(11),
-    fontWeight: '700',
-    lineHeight: ds(14),
   },
   title: {
     flex: 1,
@@ -1272,6 +1232,7 @@ const inkStyles = inkStyleSheets((ink) =>
     threadLineAcross: { backgroundColor: ink.threadLine },
     containsActiveRing: { borderColor: ink.activeRing },
     noteDot: { backgroundColor: ink.noteDot },
+    composerDraftDot: { backgroundColor: ink.unsentDot },
     title: { color: ink.text },
     titleActive: { color: ink.selectedText },
     titleCoordinator: { color: ink.selectedText },

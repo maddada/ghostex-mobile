@@ -73,8 +73,10 @@ import { animateNextFold } from '../transcript/foldMotion';
 import { Glyph } from './icons';
 import { ImageViewerModal, type ImageViewerList } from './ImageViewer';
 import { CardMoreMenu, joinMenus, pageMenuRows } from './CardMoreMenu';
+import { PageFindBar, usePageFind } from './PageFindBar';
 import type { MenuRow } from '../composer/MenuSheet';
 import { useMachineShares, useShareLinksSupported } from '../../../sharing/api';
+import { canSendToClaude, sendPageToClaude } from '../../../sharing/sendToClaude';
 import { ShareLinkSheet } from '../../../sharing/ShareLinkSheet';
 import { useHeldLinkMenu } from '../../../webPreview/HeldLinkMenu';
 import { LINK_LONG_PRESS_SCRIPT } from '../../../webPreview/linkLongPress';
@@ -359,6 +361,8 @@ export function PageSheet({
     [inside?.pageOrigin, measuredPageOrigin, safe.page.paddingLeft, safe.page.paddingTop],
   );
   const webviewRef = useRef<WebView<object>>(null);
+  const find = usePageFind(webviewRef);
+  const { open: finding, close: closeFind, loaded: findAgain, found: foundInPage } = find;
   // The machine record is rebuilt on every connection the inventory records; only its id matters.
   const machineRef = useRef(machine);
   machineRef.current = machine;
@@ -404,7 +408,8 @@ export function PageSheet({
   useEffect(() => {
     openingBox.current = false;
     setChangeBox(null);
-  }, [page, pageId]);
+    closeFind();
+  }, [page, pageId, closeFind]);
   const [refreshing, setRefreshing] = useState(false);
   const refreshingRef = useRef(false);
   const [appActive, setAppActive] = useState(() => AppState.currentState === 'active');
@@ -445,10 +450,11 @@ export function PageSheet({
       setChangeBox(null);
       setPictures(null);
       setShareOpen(false);
+      closeFind();
     }
     if (uri === null || !pageLoaded) return;
     webviewRef.current?.injectJavaScript(setWaitingScript(waiting));
-  }, [uri, pageLoaded, waiting]);
+  }, [uri, pageLoaded, waiting, closeFind]);
   // Waiting pages check full layout without relying on `requestAnimationFrame` (which is paused while hidden).
   useEffect(() => {
     if (!waiting || !pageLoaded || !artReady || laidOut) return undefined;
@@ -818,15 +824,16 @@ export function PageSheet({
   const changeBoxOpen = changeBox !== null;
   const onChangeBox = inline?.onChangeBox;
   useEffect(() => onChangeBox?.(changeBoxOpen), [changeBoxOpen, onChangeBox]);
-  // A sheet's own `onRequestClose` does this; inline, Android's back closes the box before it leaves the screen.
+  // A sheet's own `onRequestClose` does this; inline, Android's back closes the find bar and the box before it leaves the screen.
   useEffect(() => {
-    if (inline === undefined || !changeBoxOpen) return undefined;
+    if (inline === undefined || !(changeBoxOpen || finding)) return undefined;
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
-      closeChangeBox();
+      if (finding) closeFind();
+      else closeChangeBox();
       return true;
     });
     return () => back.remove();
-  }, [inline === undefined, changeBoxOpen, closeChangeBox]);
+  }, [inline === undefined, changeBoxOpen, closeChangeBox, finding, closeFind]);
 
   /** The page's "Ask for changes" button or menu row, and its newer answers while the box is open. */
   const changeBoxAsked = useCallback(
@@ -873,10 +880,11 @@ export function PageSheet({
 
   /** Android's back: the first one arms, a second within `CLOSE_ARMED_FOR_MS` closes. */
   const backPressed = useCallback(() => {
-    if (changeBox !== null) closeChangeBox();
+    if (finding) closeFind();
+    else if (changeBox !== null) closeChangeBox();
     else if (armed) close();
     else setArmed(true);
-  }, [armed, changeBox, close, closeChangeBox]);
+  }, [armed, changeBox, close, closeChangeBox, closeFind, finding]);
 
   /** Publishes the file again under the same address, then reloads where the reader was. */
   const refresh = useCallback(async () => {
@@ -1024,11 +1032,12 @@ export function PageSheet({
       else if (message.type === 'dictate') askDictation(message.action);
       else if (message.type === 'blurredArt') receiveBlurredArt(message);
       else if (message.type === 'theme') setPageTheme(message.switchable ? message.theme : null);
+      else if (message.type === 'found') foundInPage(message);
       else {
         close();
       }
     },
-    [askDictation, changeBoxAsked, close, handOff, heldLinkMenu, receiveBlurredArt, reportWaiting],
+    [askDictation, changeBoxAsked, close, foundInPage, handOff, heldLinkMenu, receiveBlurredArt, reportWaiting],
   );
 
   const leaving = inside?.leaving;
@@ -1096,6 +1105,7 @@ export function PageSheet({
               askForChanges: canAskForChanges && !askInPage,
               answer,
               reload: true,
+              claude: canSendToClaude(machine),
             }),
           )}
           onTheme={(theme) => {
@@ -1107,6 +1117,7 @@ export function PageSheet({
               'window.__ghostexKit&&window.__ghostexKit.openChangeBox&&window.__ghostexKit.openChangeBox();true;',
             );
           }}
+          onFind={find.start}
           onReload={() => webviewRef.current?.injectJavaScript(RELOAD_SCRIPT)}
           onDismissed={close}
           // Its computer says where the answer is a moment later.
@@ -1120,6 +1131,10 @@ export function PageSheet({
           color={P.primary}
           onSnoozed={close}
           onShare={canShare ? () => setShareOpen(true) : undefined}
+          onSendToClaude={() => {
+            close();
+            void sendPageToClaude(machine, pageId, title);
+          }}
         />
       ) : null}
     </>
@@ -1131,7 +1146,7 @@ export function PageSheet({
         const { x, y, height } = event.nativeEvent.layout;
         setPageBottom(y + height);
         setMeasuredPageOrigin((prev) => (prev?.x === x && prev.y === y ? prev : { x, y }));
-        if (changeBox === null) setPageHeight(height);
+        if (changeBox === null && !finding) setPageHeight(height);
       }}
     >
       <View testID="page-area" style={[styles.page, pageInset > 0 && { marginBottom: pageInset }]}>
@@ -1161,6 +1176,7 @@ export function PageSheet({
               setLoadEnds((count) => count + 1);
               // Re-apply waiting/waking state in case `waiting` flipped while the document was loading.
               webviewRef.current?.injectJavaScript(setWaitingScript(waitingRef.current));
+              findAgain();
               // A Send still on its way when the page reloaded goes again, so the sheet closes
               // once the computer has the answers.
               const sending = sendingRef.current;
@@ -1252,6 +1268,11 @@ export function PageSheet({
       </View>
     </View>
   );
+  const findBar = finding ? <PageFindBar find={find} /> : null;
+  // On Android the page ends above the keyboard, so no match is behind it. On iOS it keeps its height: the web view
+  // tells the page about the keyboard, the page lifts its bar itself and `pageFindScript.ts` keeps to what shows. Room
+  // made here as well would count the keyboard twice, and the page's bar would stand in the middle of the page.
+  const avoidsKeyboard = Platform.OS === 'android' && (finding || changeBox !== null);
   const changeBoxUnder = changeBox !== null ? (
       <PageChangeBox
         key={changeBox.pageId}
@@ -1281,8 +1302,9 @@ export function PageSheet({
     ) : null;
   if (inside !== undefined) {
     return (
-      <KeyboardAvoidingContainer enabled={changeBox !== null && Platform.OS === 'android'} style={styles.page}>
+      <KeyboardAvoidingContainer enabled={avoidsKeyboard} style={styles.page}>
         {inline?.head(tools)}
+        {findBar}
         {inline === undefined ? pageArea : <Animated.View style={[styles.page, inline.shown]}>{pageArea}</Animated.View>}
         {changeBoxUnder}
         <ImageViewerModal chat={chat} viewer={pictures} onChange={setPictures} />
@@ -1294,8 +1316,12 @@ export function PageSheet({
   const sheet = (
     <KeyboardAvoidingContainer
       // The chat box under the page keeps the bottom inset, and on iPhone the keyboard's lift, itself.
-      enabled={changeBox !== null && Platform.OS === 'android'}
-      style={[styles.sheet, safe.page, changeBox !== null && { paddingBottom: 0 }]}
+      enabled={avoidsKeyboard}
+      style={[
+        styles.sheet,
+        safe.page,
+        (changeBox !== null || (avoidsKeyboard && keyboardTop !== null)) && { paddingBottom: 0 },
+      ]}
       onLayout={(event) => {
         const { width, height } = event.nativeEvent.layout;
         setMeasuredSheetSize((prev) => (prev?.width === width && prev.height === height ? prev : { width, height }));
@@ -1339,6 +1365,7 @@ export function PageSheet({
           <Glyph name="x" size={CLOSE_GLYPH_SIZE} color={P.primary} />
         </Pressable>
       </View>
+      {findBar}
       {pageArea}
       {changeBoxUnder}
     </KeyboardAvoidingContainer>

@@ -68,6 +68,8 @@ export type MobileSummaryWireSession = {
   coordinatorRole?: string;
   /** This computer's Chief (server/src/chief/): drawn as its own row, never in its project. */
   isChief?: boolean;
+  /** One of Ghostex AI's earlier chats (server/src/chief/presentation.rs); absent on every other. */
+  chiefEarlier?: boolean;
   /** gxserver is switching the session between Native and Terminal-based right now (server/src/acp/host_mode_switching.rs); absent otherwise and from an older gxserver. */
   switchingHostMode?: boolean;
   nonCliMode?: boolean;

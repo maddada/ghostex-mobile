@@ -53,6 +53,11 @@ export function currentLanguage(): LanguageCode {
   return current;
 }
 
+/** The words in use, null for English: another object when a language is picked or its file arrives. */
+export function wordsInUse(): object | null {
+  return table;
+}
+
 /** Runs `listener` when the picked language's file arrives after the switch (the settings store redraws then). */
 export function onLanguageFileLoaded(listener: () => void): () => void {
   loadedListeners.add(listener);

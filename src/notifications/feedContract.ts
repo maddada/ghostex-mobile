@@ -86,8 +86,17 @@ export type FeedRow = {
   /** ISO time the row was written. */
   createdAt: string;
   read: boolean;
+  /** Of a muted project: sent read, so it is no news after unmuting, and left out of the list. */
+  muted?: boolean;
   /** Whether the bell panel has already shown this row (badge cleared), even while still unread. */
   seen?: boolean;
+  /**
+   * Whether it stops the user's work, so it counts in the bell's number (`server/src/notification_feed/blocks.rs`).
+   * A computer that predates it never sends it (`blocksWork`).
+   */
+  blocks?: boolean;
+  /** An account runs low or is at its limit: the card is headed "Limit", not "Failed". */
+  limit?: boolean;
   /** Present on account rows only. */
   accountId?: string;
   /**
@@ -120,8 +129,22 @@ export type FeedRow = {
   screenTarget?: ScreenTarget;
 };
 
+/** A shared Live page with new answers (`pageAnswers.ts`). */
+export type PageAnswerNotice = {
+  pageId: string;
+  title: string;
+  /** "Sam", "Sam and Kim" or "Sam and 2 others". */
+  who: string;
+  url: string;
+  at: number;
+  projectId: string;
+  sessionId: string;
+};
+
 export type FeedSnapshot = {
   readonly rows: readonly FeedRow[];
+  /** Shared pages with new answers (`pageAnswers.ts`); older computers never send them. */
+  readonly pageAnswers: readonly PageAnswerNotice[];
 };
 
 function text(raw: Record<string, unknown>, key: string): string | undefined {
@@ -164,13 +187,40 @@ export function parseFeedRow(value: unknown): FeedRow | null {
     read: raw.read === true,
     ...(typeof raw.seen === 'boolean' ? { seen: raw.seen } : {}),
     ...(accountId !== undefined && accountId.length > 0 ? { accountId } : {}),
+    ...(raw.muted === true ? { muted: true } : {}),
     ...(raw.awaitingApproval === true ? { awaitingApproval: true } : {}),
+    ...(typeof raw.blocks === 'boolean' ? { blocks: raw.blocks } : {}),
+    ...(raw.limit === true ? { limit: true } : {}),
     ...(raw.coordinatorAsk === true ? { coordinatorAsk: true } : {}),
     ...(inboxItem.length > 0 ? { inboxItem } : {}),
     ...(openSessionId !== undefined && openSessionId.length > 0 ? { openSessionId } : {}),
     ...(screenTarget !== undefined ? { screenTarget } : {}),
     ...(removeDevice !== null && removeDevice.id.length > 0 ? { removeDevice } : {}),
   };
+}
+
+/** The notices nobody opened or closed yet; those that were stay in the computer's Inbox only. */
+export function parsePageAnswers(value: unknown): PageAnswerNotice[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry: unknown) => {
+    if (typeof entry !== 'object' || entry === null) return [];
+    // The cast holds: `entry` is a non-null object; every field taken from it is checked below.
+    const raw = entry as Record<string, unknown>;
+    const text = (key: string): string => (typeof raw[key] === 'string' ? raw[key] : '');
+    const pageId = text('pageId');
+    if (!/^[0-9a-f]{32}$/u.test(pageId) || text('who') === '' || typeof raw.at !== 'number' || raw.closed === true) return [];
+    return [
+      {
+        pageId,
+        title: text('title'),
+        who: text('who'),
+        url: text('url'),
+        at: raw.at,
+        projectId: text('projectId'),
+        sessionId: text('sessionId'),
+      },
+    ];
+  });
 }
 
 /** The feed state's rows (newest first, as the host sends them), or null when `value` is no feed state. */
@@ -186,7 +236,15 @@ export function parseFeedState(value: unknown): FeedSnapshot | null {
   }
   // The cast holds: `value` is a non-null object that is no array (checked above).
   const state = value as Record<string, unknown>;
-  return { rows };
+  return { rows, pageAnswers: parsePageAnswers(state.pageAnswers) };
+}
+
+/** The desktop's rule (`blocks_work`, packages/gx-core/src/notification_feed.rs): an older computer doesn't say, so there only the kinds that never stop anything are left out. */
+export function blocksWork(row: FeedRow): boolean {
+  return (
+    row.blocks ??
+    (row.awaitingApproval === true || !(row.kind === 'finished' || row.kind === 'bell' || row.kind === 'resetRedeemed'))
+  );
 }
 
 /** An account row: no session behind it, never an OS notification (pool-limit rows open Accounts on tap). */

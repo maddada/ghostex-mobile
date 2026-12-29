@@ -1,7 +1,7 @@
 /**
- * Earlier Chats sheet for Ask Ghostex AI: lists the earlier Ask Ghostex AI chats still open
- * (asleep, from `ghostex chief status --json` `earlierChats`), newest first, with title and date;
- * a tap opens one. The last row, History, opens Main Hub's closed sessions.
+ * Earlier Chats of Ghostex AI: every computer's past chats in one list, newest first, with title and date; a tap opens
+ * one, restoring it when it was closed. They come from the lists the phone holds, then from each computer's
+ * `ghostex chief status --json` (`pastChats`). The last row, History, opens the row's computer's closed chats.
  *
  * Mirrors the desktop's Earlier Chats menu (apps/desktop/src/app/native_sidebar/chief.rs
  * `show_native_sidebar_chief_earlier`, commit f76c9a478).
@@ -11,7 +11,14 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
-import { formatChiefEarlierChatDate, HOME_LABEL, type ChiefEarlierChat } from '../../contract/chief';
+import {
+  earlierChiefRows,
+  formatChiefEarlierChatDate,
+  HOME_LABEL,
+  type ChiefEarlierChat,
+  type ChiefEarlierRow,
+} from '../../contract/chief';
+import type { GhostexMobileSummary } from '../../contract/mobileSummary';
 import { sessionMenuIcon } from '../../session-menu/glyphs';
 import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
@@ -22,12 +29,16 @@ export type ChiefEarlierChatsSheetProps = {
   visible: boolean;
   /** Optional subtitle (for example, the computer name when viewing another computer's Ask Ghostex AI). */
   subtitle?: string;
-  /** Preloaded list from the status call that opened the menu, or `null` to fetch on open. */
+  /** The computer whose row opened the sheet; its chats carry no computer's name. */
+  machineId: string;
+  /** What that computer already answered when its menu opened, or `null` to ask it here. */
   initialChats?: readonly ChiefEarlierChat[] | null;
-  /** Loads earlier chats from `ghostex chief status --json` when not already preloaded. */
-  load: () => Promise<ChiefEarlierChat[]>;
-  /** Opens one of the earlier chats (waking it if asleep). */
-  onOpenChat: (chat: ChiefEarlierChat) => void;
+  /** That computer and every other connected one. */
+  computers: readonly { id: string; label: string; summary: GhostexMobileSummary | null }[];
+  /** Asks one of `computers` for its earlier chats. */
+  load: (machineId: string) => Promise<ChiefEarlierChat[]>;
+  /** Opens one of the chats (waking it if asleep). */
+  onOpenChat: (row: ChiefEarlierRow) => void;
   /** Opens Main Hub's History (closed chats); omitted when the computer has no home project. */
   onOpenHistory?: () => void;
   onClose: () => void;
@@ -36,7 +47,9 @@ export type ChiefEarlierChatsSheetProps = {
 export default function ChiefEarlierChatsSheet({
   visible,
   subtitle,
+  machineId,
   initialChats = null,
+  computers,
   load,
   onOpenChat,
   onOpenHistory,
@@ -44,36 +57,41 @@ export default function ChiefEarlierChatsSheet({
 }: ChiefEarlierChatsSheetProps) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
-  const [chats, setChats] = useState<readonly ChiefEarlierChat[] | null>(initialChats);
-  const [error, setError] = useState<string | null>(null);
+  const [answered, setAnswered] = useState<Record<string, readonly ChiefEarlierChat[]>>(() =>
+    initialChats === null ? {} : { [machineId]: initialChats },
+  );
+  const [failed, setFailed] = useState<readonly string[]>([]);
 
   useEffect(() => {
-    if (!visible) return;
-    setError(null);
-    if (initialChats !== null) {
-      setChats(initialChats);
-      return;
-    }
     let cancelled = false;
-    setChats(null);
-    load().then(
-      (loaded) => {
-        if (!cancelled) setChats(loaded);
-      },
-      (loadError: unknown) => {
-        if (!cancelled) setError(loadError instanceof Error ? loadError.message : String(loadError));
-      },
-    );
+    for (const { id } of computers) {
+      if (answered[id] !== undefined) continue;
+      load(id).then(
+        (chats) => {
+          if (!cancelled) setAnswered((known) => ({ ...known, [id]: chats }));
+        },
+        () => {
+          if (!cancelled) setFailed((known) => [...known, id]);
+        },
+      );
+    }
     return () => {
       cancelled = true;
     };
-    // Read once per opening when not preloaded.
+    // Each computer is asked once per opening (the sheet mounts when it opens).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, initialChats]);
+  }, []);
 
+  const rows = earlierChiefRows(machineId, computers, answered);
+  const loading = computers.some(({ id }) => answered[id] === undefined && !failed.includes(id));
+  const failedNames = computers.filter(({ id }) => failed.includes(id)).map(({ label }) => label);
   const nowMs = Date.now();
-  // Chat titles and load errors are masked like the session list in Broadcast mode.
-  const masked = useWasmMaskedTexts([subtitle ?? '', error ?? '', ...(chats ?? []).map((chat) => chat.title)]);
+  // Chat titles and computer names are masked like the session list in Broadcast mode.
+  const masked = useWasmMaskedTexts([
+    subtitle ?? '',
+    ...failedNames,
+    ...rows.flatMap((row) => [row.chat.title, row.machineLabel ?? '']),
+  ]);
 
   return (
     <BottomSheet visible={visible} onClose={onClose}>
@@ -87,48 +105,52 @@ export default function ChiefEarlierChatsSheet({
       ) : null}
 
       <View style={styles.list}>
-        {chats === null && error === null ? (
+        {!loading && rows.length === 0 && failed.length === 0 ? (
+          <Text style={styles.empty}>No earlier chats yet.</Text>
+        ) : null}
+
+        {rows.map((row) => {
+          const { chat } = row;
+          const computer = row.machineLabel === null ? '' : masked(row.machineLabel);
+          const detail = [computer, formatChiefEarlierChatDate(chat.lastActiveAt, nowMs)]
+            .filter((part) => part.length > 0)
+            .join(' · ');
+          return (
+            <Pressable
+              key={`${row.machineId}:${chat.sessionId}`}
+              accessibilityRole="button"
+              accessibilityLabel={detail.length > 0 ? `${masked(chat.title)}, ${detail}` : masked(chat.title)}
+              style={({ pressed }) => [styles.row, pressed ? styles.rowPressed : null]}
+              onPress={() => onOpenChat(row)}
+            >
+              <View style={styles.iconSlot}>
+                <MessageCircleGlyph size={16} color={appearance.muted} />
+              </View>
+              <View style={styles.rowText}>
+                <Text style={styles.rowTitle} numberOfLines={2}>
+                  {masked(chat.title)}
+                </Text>
+                {detail.length > 0 ? (
+                  <Text style={styles.rowDate} numberOfLines={1}>
+                    {detail}
+                  </Text>
+                ) : null}
+              </View>
+            </Pressable>
+          );
+        })}
+
+        {loading ? (
           <View style={styles.stateBox}>
             <ActivityIndicator size="small" color={appearance.muted} />
           </View>
         ) : null}
 
-        {error !== null ? (
-          <Text style={styles.error}>Earlier chats didn&apos;t load. {masked(error)}</Text>
-        ) : null}
-
-        {chats !== null && chats.length === 0 ? (
-          <Text style={styles.empty}>No earlier chats yet.</Text>
-        ) : null}
-
-        {chats !== null
-          ? chats.map((chat) => {
-              const date = formatChiefEarlierChatDate(chat.lastActiveAt, nowMs);
-              return (
-                <Pressable
-                  key={`${chat.projectId}:${chat.sessionId}`}
-                  accessibilityRole="button"
-                  accessibilityLabel={date.length > 0 ? `${masked(chat.title)}, ${date}` : masked(chat.title)}
-                  style={({ pressed }) => [styles.row, pressed ? styles.rowPressed : null]}
-                  onPress={() => onOpenChat(chat)}
-                >
-                  <View style={styles.iconSlot}>
-                    <MessageCircleGlyph size={16} color={appearance.muted} />
-                  </View>
-                  <View style={styles.rowText}>
-                    <Text style={styles.rowTitle} numberOfLines={2}>
-                      {masked(chat.title)}
-                    </Text>
-                    {date.length > 0 ? (
-                      <Text style={styles.rowDate} numberOfLines={1}>
-                        {date}
-                      </Text>
-                    ) : null}
-                  </View>
-                </Pressable>
-              );
-            })
-          : null}
+        {failedNames.map((name) => (
+          <Text key={name} style={styles.error}>
+            {masked(name)} didn&apos;t answer, so some of its earlier chats may be missing.
+          </Text>
+        ))}
 
         {onOpenHistory !== undefined ? (
           <>

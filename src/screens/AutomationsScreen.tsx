@@ -65,6 +65,7 @@ import {
   type AutomationsScope,
 } from '../automations/model';
 import { onAutomationSaved } from '../automations/saved';
+import { ErrorCard } from '../chat/native/cards/ErrorCard';
 import { Glyph } from '../chat/native/transcript/icons';
 import ActionSheet from '../components/common/ActionSheet';
 import { ComputerIcon } from '../components/common/computerSearch';
@@ -103,6 +104,13 @@ type LoadPhase =
   | { readonly kind: 'ready' }
   | { readonly kind: 'unreachable'; readonly message: string }
   | { readonly kind: 'failed'; readonly message: string };
+
+/** Something that didn't work, as its card says it: what, and the computer's own words for why. */
+type Problem = { readonly title: string; readonly message: string };
+
+function problem(title: string, error: unknown): Problem {
+  return { title: title.replace(/[.。]$/u, ''), message: error instanceof Error ? error.message : '' };
+}
 
 function initialMachineId(paramMachineId: string | undefined): string {
   const store = useMachinesStore.getState();
@@ -146,7 +154,7 @@ export default function AutomationsScreen({ navigation, route }: Props) {
   const [state, setState] = useState<AutomationState | null>(null);
   const [phase, setPhase] = useState<LoadPhase>({ kind: 'loading' });
   const [refreshing, setRefreshing] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Problem | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [detailSheet, setDetailSheet] = useState<
     | { readonly kind: 'automation'; readonly id: string }
@@ -233,7 +241,7 @@ export default function AutomationsScreen({ navigation, route }: Props) {
         const message = error instanceof Error ? error.message : String(error);
         const unreachable = error instanceof AutomationsClientError && error.unreachable;
         if (stateRef.current !== null) {
-          setNotice(message);
+          setNotice({ title: AutomationsCopy.loadFailedTitle, message });
           setPhase({ kind: 'ready' });
         } else {
           setPhase(unreachable ? { kind: 'unreachable', message } : { kind: 'failed', message });
@@ -311,7 +319,7 @@ export default function AutomationsScreen({ navigation, route }: Props) {
         );
         applyMutationResult(next);
       } catch (error) {
-        setNotice(error instanceof Error ? error.message : AutomationsCopy.updateFailed);
+        setNotice(problem(AutomationsCopy.updateFailed, error));
       } finally {
         setBusyId((current) => (current === automation.id ? null : current));
       }
@@ -392,7 +400,7 @@ export default function AutomationsScreen({ navigation, route }: Props) {
           applyMutationResult(next);
         } catch (error) {
           setDetailSheet(null);
-          setNotice(error instanceof Error ? error.message : AutomationEditorCopy.deleteFailed);
+          setNotice(problem(AutomationEditorCopy.deleteFailed, error));
         } finally {
           setBusyId((current) => (current === automation.id ? null : current));
         }
@@ -417,7 +425,7 @@ export default function AutomationsScreen({ navigation, route }: Props) {
         setDetailSheet(null);
         setTab('runs');
       } catch (error) {
-        setNotice(error instanceof Error ? error.message : AutomationsCopy.runNowFailed);
+        setNotice(problem(AutomationsCopy.cantRunYet, error));
       } finally {
         setBusyId((current) => (current === automation.id ? null : current));
       }
@@ -435,7 +443,7 @@ export default function AutomationsScreen({ navigation, route }: Props) {
         const next = await markAutomationRunRead(target, projectRefFor(run.projectId), run.id);
         applyMutationResult(next);
       } catch (error) {
-        setNotice(error instanceof Error ? error.message : AutomationsCopy.markReadFailed);
+        setNotice(problem(AutomationsCopy.markReadFailed, error));
       } finally {
         setBusyId((current) => (current === run.id ? null : current));
       }
@@ -460,7 +468,7 @@ export default function AutomationsScreen({ navigation, route }: Props) {
           applyMutationResult(next);
         }
       } catch (error) {
-        setNotice(error instanceof Error ? error.message : AutomationsCopy.markReadFailed);
+        setNotice(problem(AutomationsCopy.markReadFailed, error));
       } finally {
         setBusyId((currentBusy) => (currentBusy === automationId ? null : currentBusy));
       }
@@ -478,7 +486,7 @@ export default function AutomationsScreen({ navigation, route }: Props) {
         const next = await cancelAgentReminder(target, projectRefFor(reminder.projectId), reminder.id);
         applyMutationResult(next);
       } catch (error) {
-        setNotice(error instanceof Error ? error.message : AutomationsCopy.reminderCancelFailed);
+        setNotice(problem(AutomationsCopy.reminderCancelFailed, error));
       } finally {
         setBusyId((current) => (current === reminder.id ? null : current));
       }
@@ -507,7 +515,7 @@ export default function AutomationsScreen({ navigation, route }: Props) {
         applyMutationResult(next);
         setDetailSheet((current) => (current?.kind === 'run' && current.id === run.id ? null : current));
       } catch (error) {
-        setNotice(error instanceof Error ? error.message : AutomationsCopy.archiveFailed);
+        setNotice(problem(AutomationsCopy.archiveFailed, error));
       } finally {
         setBusyId((current) => (current === run.id ? null : current));
       }
@@ -638,7 +646,7 @@ export default function AutomationsScreen({ navigation, route }: Props) {
     ...currentState.runs.map(runSummary),
     ...currentState.reminders.flatMap((reminder) => [reminder.message, reminderSetBy(reminder)]),
     realScopeLabel,
-    notice ?? '',
+    notice?.message ?? '',
   ]);
   const scopeLabel = masked(realScopeLabel);
 
@@ -887,11 +895,12 @@ export default function AutomationsScreen({ navigation, route }: Props) {
       />
 
       {notice !== null ? (
-        <View style={styles.noticeCard} accessibilityRole="alert">
-          <Text style={styles.noticeText}>{masked(notice)}</Text>
-          <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setNotice(null)}>
-            <Glyph name="x" size={15} color={appearance.danger} />
-          </Pressable>
+        <View style={styles.notice}>
+          <ErrorCard
+            key={`${notice.title}\n${notice.message}`}
+            card={{ tone: 'error', title: notice.title, detail: masked(notice.message) }}
+            onDismiss={() => setNotice(null)}
+          />
         </View>
       ) : null}
     </View>
@@ -1204,24 +1213,7 @@ const createStyles = (appearance: Appearance) =>
       fontSize: 13.5,
       fontWeight: '600',
     },
-    noticeCard: {
-      flexDirection: 'row',
-      alignItems: 'flex-start',
-      gap: 8,
-      marginHorizontal: 12,
-      paddingHorizontal: 12,
-      paddingVertical: 9,
-      borderRadius: GhostexRadii.control,
-      backgroundColor: colorWithOpacity(appearance.danger, 12),
-      borderWidth: GhostexStrokeWidth,
-      borderColor: colorWithOpacity(appearance.danger, 35),
-    },
-    noticeText: {
-      flex: 1,
-      color: appearance.danger,
-      fontSize: 12.5,
-      lineHeight: 17,
-    },
+    notice: { marginHorizontal: 12 },
     body: {
       flex: 1,
       minHeight: 0,

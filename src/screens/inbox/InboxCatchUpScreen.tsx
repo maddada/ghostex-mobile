@@ -43,7 +43,7 @@ import {
   takeInboxWrite,
   useInboxRunStore,
 } from '../../inbox/runStore';
-import { useInbox } from '../../inbox/store';
+import { rateSuggestion, useInbox } from '../../inbox/store';
 import { useMachinesStore } from '../../machines/store';
 import type { RootStackParamList } from '../../navigation/types';
 import { attachSessionKey } from '../../terminal/sessions';
@@ -122,7 +122,7 @@ function Run({
   const keyboardUp = useKeyboardTop() !== null;
   const [listOpen, setListOpen] = useState(false);
   const [changeBox, setChangeBox] = useState(false);
-  const [reply, setReply] = useState<string | null>(null);
+  const [box, setBox] = useState<{ on: string; words: string } | null>(null);
   const [asks, setAsks] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   /** Item key picked directly from `RunListSheet`, so its Live page stands at full size at once. */
@@ -140,6 +140,9 @@ function Run({
 
   const step = run.step();
   const on = JSON.stringify(run.current);
+  // Only of the item it was opened on: drawn once under the next one, it calls the keyboard back up over the Undo.
+  const reply = box?.on === on ? box.words : null;
+  const setReply = (words: string | null): void => setBox(words === null ? null : { on, words });
   const backToList = run.fromList && run.phase === 'end';
   useEffect(() => {
     if (!backToList) return;
@@ -152,9 +155,12 @@ function Run({
   const since = useRef({ on: '', at: 0 });
   if (since.current.on !== on) since.current = { on, at: Date.now() };
   useEffect(() => {
-    const write = takeInboxWrite(inboxRun()?.current ?? null);
-    setReply(write === 'reply' ? '' : null);
-    setAsks(write === 'askForChanges');
+    const now = inboxRun();
+    const write = takeInboxWrite(now?.current ?? null);
+    setBox(
+      write?.with === 'reply' ? { on, words: write.words ?? now?.step()?.entries[0]?.item.unsent ?? '' } : null,
+    );
+    setAsks(write?.with === 'askForChanges');
     setChangeBox(false);
   }, [on]);
   // Clear `pickedKey` once the run moves on from that item.
@@ -389,7 +395,20 @@ function useItemMenu({
         ? { heading: true, label }
         : { label, iconPath: ICONS[action] ?? 'titlebar/check.svg', command: commandOf(action) },
     ),
-    // Not in the item's own `menu`, where a phone from before it would draw a row that does nothing.
+    // Neither is in the item's own `menu`, where a phone from before them would draw a row that does nothing.
+    ...(single && item !== undefined && item.ratings.length > 0 && !entry.gone && !run.looking()
+      ? [
+          {
+            label: InboxCopy.rating,
+            iconPath: 'titlebar/arrows-sort.svg',
+            children: item.ratings.map(({ id, label, checked }) => ({
+              label,
+              checked,
+              command: { ...commandOf('rate'), priority: id },
+            })),
+          },
+        ]
+      : []),
     ...(single && item !== undefined && item.forAgents.length > 0
       ? [{ ...forAgentsRow(agentsShown), command: commandOf('forAgents') }]
       : []),
@@ -412,7 +431,10 @@ function useItemMenu({
     else if (op === 'openChat' || op === 'showInChat') openChat(run, entry, !item.finished);
     else if (op === 'copyReference') void Clipboard.setStringAsync(item.reference);
     else if (op === 'copyCommand') void Clipboard.setStringAsync(item.copies);
-    else if (op === 'forAgents') setAgentsOf(agentsShown ? null : entry.key);
+    else if (op === 'rate') {
+      const project = run.project(entry.project);
+      if (project !== undefined) void rateSuggestion(project, item, String(command.priority));
+    } else if (op === 'forAgents') setAgentsOf(agentsShown ? null : entry.key);
     else if (op === 'skip' && skippable !== null) onSkip(skippable.key);
   };
   return { rows, runRow, agentsShown: single && agentsShown };
@@ -441,6 +463,7 @@ function NonPageItem({
   return (
     <RunItem
       step={step}
+      project={run.project(step.entries[0]?.project ?? '')}
       left={run.toCome()}
       tools={<CardMoreMenu rows={rows} dispatch={(command) => runRow(command)} color={appearance.foreground} />}
       nowMs={nowMs}

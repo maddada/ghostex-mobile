@@ -23,7 +23,7 @@ import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import { cutAtWord } from './cutAtWord';
 import { ToastSurface } from './ToastSurface';
 import { TOAST_DOT_SIZE, toastCardColors, toastDotColor } from './toastLook';
-import { clearToast, NOTICE_WITH_BUTTON_MS, noticeShownMs, toastGone, type ShownNotice } from './toastStore';
+import { clearToast, dismissToast, NOTICE_WITH_BUTTON_MS, noticeShownMs, toastGone, type ShownNotice } from './toastStore';
 
 const TITLE_SIZE = 14;
 const DETAIL_SIZE = 13;
@@ -123,7 +123,7 @@ export function ToastCard({ shown, width }: { shown: ShownNotice; width: number 
           // A screen reader cannot swipe the card away.
           accessibilityActions={DISMISS}
           onAccessibilityAction={(event) => {
-            if (event.nativeEvent.actionName === 'dismiss') clearToast(id);
+            if (event.nativeEvent.actionName === 'dismiss') dismissToast(id);
           }}
           onPress={
             isCut || expanded

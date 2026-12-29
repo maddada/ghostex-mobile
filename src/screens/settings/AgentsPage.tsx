@@ -6,7 +6,10 @@
  * ("Which agent a new chat starts with, on the Agents page"), Default model ("On each agent's page"), Accounts ("A row
  * that opens the Accounts page, which is only behind Usage today") and Read aloud ("Turn it on for a computer from the
  * phone"). No project chats start in left the phone.
- * SEE-ALSO: packages/settings-catalog/src/default_agent.rs (what an unpicked Default agent does).
+ * CDXC:Settings 2026-12-28 DECISION: User picked layout A for the computer's Agents page, whose words this page follows:
+ * New chats start with (it was Default agent), Your agents, For every agent, and Model on an agent's page.
+ * SEE-ALSO: packages/settings-catalog/src/default_agent.rs (what an unpicked Default agent does), apps/desktop/src/app/
+ * window/settings_modal/tabs/agents/roster.rs (the computer's page).
  */
 
 import { useNavigation } from '@react-navigation/native';
@@ -189,8 +192,8 @@ export default function AgentsPage() {
         <SettingsGroup>
           {values.agents.length > 0 && values.defaultAgentId !== null ? (
             <PickerRow
-              label="Default agent"
-              help="New chats start with this agent, in every project where you haven't picked another one."
+              label="New chats start with"
+              help="In every project where you haven't picked another agent."
               options={values.agents.map((agent) => ({ value: agent.agentId, label: agent.name }))}
               value={values.defaultAgentId}
               unset="Last one you picked"
@@ -218,7 +221,7 @@ export default function AgentsPage() {
         />
       ) : null}
       <SettingsSection name="settings:agents:list">
-        <SectionHeader title="Each agent" />
+        <SectionHeader title="Your agents" />
         <SettingsGroup>
           {NATIVE_MODE_AGENTS.map(({ family, label }) => {
             const agent = agentOption(values, family);

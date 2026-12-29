@@ -29,6 +29,8 @@ import { Platform } from 'react-native';
 import type { ChatDocument } from '../../rust/document';
 import type { RustChat } from '../../rust/useRustChat';
 import { DocsCopy } from '../../../copy';
+import { CopyPathCopy } from '../../../copy/copyPath';
+import { machineNameById } from '../../../machines/store';
 import { MenuSheet, type MenuRow } from '../composer/MenuSheet';
 import { arr, obj, str } from './json';
 import { MentionCard } from './MentionCard';
@@ -41,6 +43,9 @@ import { closeTranscriptMenu, replySelection, useTranscriptMenuStore } from './t
  * Expand text (`expandSentQuote`), CDXC:SessionChat 2026-11-28 in gx-chat-core `composer/quote_pills.rs`.
  */
 const CORE_ROW_TYPES: ReadonlySet<string> = new Set(['openMarkdownLink', 'expandSentQuote']);
+
+/** The core's Copy Path row (gx-chat-core `composer/reference_menu.rs`). */
+const CORE_COPY_PATH = 'Copy Path';
 
 /** What the screen answers for the menu's rows. */
 export type TranscriptMenuHost = {
@@ -73,6 +78,7 @@ export function TranscriptMenuSheet({
   const document = chat.state?.document ?? null;
   const active = questionActive(document);
   const { query, queryAsync } = chat;
+  const computer = chat.machine != null ? machineNameById(chat.machine.id) : null;
   const rows = useMemo<MenuRow[] | null>(() => {
     if (request === null || !enabled) return null;
     // A prompt or reply with words selected (the selection bar's More): the selection rows alone,
@@ -106,6 +112,12 @@ export function TranscriptMenuSheet({
       // The core's Open in Embedded Browser is the phone's one browser row (`openComputerFileInBrowser`).
       .map((row) =>
         str(obj(row.command), 'action') === 'openInBrowser' ? { ...row, label: DocsCopy.openInBrowser } : row,
+      )
+      // Copy Path names the computer, and so does the notice (`filePath`, NativeChatScreen's host).
+      .map((row) =>
+        computer !== null && row.label === CORE_COPY_PATH && str(obj(row.command), 'type') === 'copyText'
+          ? { ...row, label: CopyPathCopy.row(computer), command: { ...obj(row.command), filePath: true } }
+          : row,
       );
     if (selectedOnly) return served.length > 0 ? served : null;
     // The message's own actions: the phone shows none of them until the message is held (desktop
@@ -124,7 +136,7 @@ export function TranscriptMenuSheet({
     }
     const all = own.length > 0 ? [...served, ...(served.length > 0 ? [{ separator: true }] : []), ...own] : served;
     return all.length > 0 || request.mention !== null ? all : null;
-  }, [active, enabled, host, query, request]);
+  }, [active, computer, enabled, host, query, request]);
   const homeMachineId = chat.machine?.id ?? null;
   const mention = request?.mention ?? null;
   // The menu belongs to the chat on screen; leaving it drops a request still pending.

@@ -8,17 +8,27 @@
  */
 import { Masked } from '../../../broadcast/Masked';
 import { workActions } from './workActions';
-import { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import type { RustChat } from '../../rust/useRustChat';
 import { Sheet } from '../composer/Sheet';
 import { MONO_FONT, CODE_SIZE, PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { Glyph, type GlyphName } from './icons';
-import { ForAgentsBox, ForAgentsMenu, StatusActionButton, StatusAvailabilityPill } from './InboxStatuses';
+import { ForAgentsBox, StatusActionButton, StatusAvailabilityPill } from './InboxStatuses';
 import { InboxRowIcon, inboxRow } from './InboxRow';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
+import { SenderLine } from './SenderLine';
+import { useQuestionReplyOwner } from '../transcript/QuestionReply';
+import { replyDraftScopeOf } from './replyDrafts';
 import { closeReplyCard, useReplyCardStore } from '../transcript/replyCardStore';
-import { STATUS_COLOR, WorkDescription, WorkMenuList, workMenuRows } from './workItemParts';
+import {
+  STATUS_COLOR,
+  WorkDescription,
+  WorkMenuList,
+  openWorkReply,
+  workMenuRows,
+  type WorkMenuRow,
+} from './workItemParts';
 
 /** The Done green of the Recent drawer's marks. */
 const DONE_GREEN = '#2fa865';
@@ -82,8 +92,8 @@ function dayLabel(at: number): string {
 }
 
 /**
- * One Recent row, in the drawer and in the history list. A long press opens its menu (Mark as
- * unread, Show in chat, and a Live page's own rows), as the desktop's ⋯ and right-click do (`row_menu`).
+ * One Recent row, in the drawer and in the history list: always one line. Its ⋯ and a long press
+ * open its menu, as the desktop's ⋯ and right-click do (`row_menu`).
  */
 export function RecentRow({ row, chat, onPress }: { row: JsonRecord; chat: RustChat; onPress: () => void }) {
   const styles = useStyles();
@@ -113,7 +123,7 @@ export function RecentRow({ row, chat, onPress }: { row: JsonRecord; chat: RustC
         <InboxRowIcon>
           <Glyph name={glyph.name} size={13} color={P.cardMuted} />
         </InboxRowIcon>
-        <Text style={styles.rowTitle} numberOfLines={2}>
+        <Text style={styles.rowTitle} numberOfLines={1}>
           {str(row, 'title')}
         </Text>
         {showOutcome ? (
@@ -136,20 +146,75 @@ export function RecentRow({ row, chat, onPress }: { row: JsonRecord; chat: RustC
           </Pressable>
         ) : null}
         {age.length > 0 ? <Text style={styles.rowAge}>{age}</Text> : null}
-      </Pressable>
-      {held ? (
-        <Sheet visible={menu} onClose={() => setMenu(false)} title={str(row, 'title')}>
-          <WorkMenuList
-            rows={menuRows}
-            onCopied={() => setMenu(false)}
-            onPick={(command) => {
-              setMenu(false);
-              chat.dispatch(command as never);
+        {held ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`More actions: ${str(row, 'title')}`}
+            hitSlop={{ top: 10, bottom: 10, left: 6, right: 10 }}
+            style={{ alignSelf: 'center' }}
+            onPress={(event) => {
+              event.stopPropagation?.();
+              setMenu(true);
             }}
-          />
-        </Sheet>
-      ) : null}
+          >
+            <Glyph name="dots" size={16} color={P.muted} />
+          </Pressable>
+        ) : null}
+      </Pressable>
+      {held ? <RecentMenu row={row} rows={menuRows} chat={chat} visible={menu} onClose={() => setMenu(false)} /> : null}
     </>
+  );
+}
+
+/** A Recent row's menu, opened from the row or from its card (`leave` closes the card first). */
+function RecentMenu({
+  row,
+  rows,
+  chat,
+  visible,
+  onClose,
+  leave,
+}: {
+  row: JsonRecord;
+  rows: WorkMenuRow[];
+  chat: RustChat;
+  visible: boolean;
+  onClose: () => void;
+  leave?: (then: () => void) => void;
+}) {
+  const owner = useQuestionReplyOwner();
+  const scope = replyDraftScopeOf(chat.dispatch);
+  // iOS opens the reply only once the menu has gone (WorkCards.tsx `afterMenuDismiss`).
+  const afterDismiss = useRef<(() => void) | null>(null);
+  return (
+    <Sheet
+      visible={visible}
+      onClose={onClose}
+      onDismissed={() => {
+        const run = afterDismiss.current;
+        afterDismiss.current = null;
+        run?.();
+      }}
+      title={str(row, 'title')}
+    >
+      <WorkMenuList
+        rows={rows}
+        onCopied={onClose}
+        onReplyTarget={(target) => {
+          onClose();
+          const open = () => openWorkReply(target, owner, scope);
+          if (leave !== undefined) leave(open);
+          else if (Platform.OS === 'ios') afterDismiss.current = open;
+          else open();
+        }}
+        onPick={(command) => {
+          onClose();
+          const go = () => void chat.dispatch(command as never);
+          if (leave !== undefined) leave(go);
+          else go();
+        }}
+      />
+    </Sheet>
   );
 }
 
@@ -185,6 +250,7 @@ export function RecentSheet({
   chat: RustChat;
   show: (view: RecentView) => void;
 }) {
+  const P = useTranscriptTheme();
   const answer = view?.mode === 'answer' ? (recent.find((row) => str(row, 'key') === view.key) ?? null) : null;
   const age = answer !== null ? str(answer, 'age') : '';
   const [forAgents, setForAgents] = useState<string | null>(null);
@@ -192,10 +258,29 @@ export function RecentSheet({
   useEffect(() => {
     if (view === null) setForAgents(null);
   }, [view]);
+  const [menu, setMenu] = useState(false);
+  const owner = useQuestionReplyOwner();
+  const scope = replyDraftScopeOf(chat.dispatch);
+  // What the card's Reply and Open chat open waits until the card has gone.
+  const afterCard = useRef<(() => void) | null>(null);
+  const leave = (then: () => void) => {
+    if (Platform.OS === 'ios') afterCard.current = then;
+    show(null);
+    if (Platform.OS !== 'ios') then();
+  };
+  const cardRows = workMenuRows(answer, {
+    shown: agentsShown,
+    toggle: () => setForAgents(agentsShown || answer === null ? null : str(answer, 'key')),
+  });
   return (
     <Sheet
       visible={view !== null && (view.mode === 'history' || answer !== null)}
       onClose={() => show(null)}
+      onDismissed={() => {
+        const run = afterCard.current;
+        afterCard.current = null;
+        run?.();
+      }}
       title={
         view?.mode === 'history'
           ? 'Answered in the last 24 hours'
@@ -217,12 +302,25 @@ export function RecentSheet({
             : undefined
       }
       accessory={
-        answer !== null && str(answer, 'detailsBody').length > 0 ? (
-          <ForAgentsMenu
-            row={answer}
-            shown={agentsShown}
-            onToggle={() => setForAgents(agentsShown ? null : str(answer, 'key'))}
-          />
+        answer !== null && cardRows.length > 0 ? (
+          <>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="More actions"
+              hitSlop={12}
+              onPress={() => setMenu(true)}
+            >
+              <Glyph name="dots" size={18} color={P.cardMuted} />
+            </Pressable>
+            <RecentMenu
+              row={answer}
+              rows={cardRows}
+              chat={chat}
+              visible={menu}
+              onClose={() => setMenu(false)}
+              leave={leave}
+            />
+          </>
         ) : undefined
       }
       onBack={view?.mode === 'answer' && view.back ? () => show({ mode: 'history' }) : undefined}
@@ -231,7 +329,14 @@ export function RecentSheet({
       {view?.mode === 'history' ? (
         <RecentHistory recent={recent} chat={chat} show={show} />
       ) : answer !== null ? (
-        <RecentAnswer row={answer} chat={chat} show={show} forAgents={agentsShown} />
+        <RecentAnswer
+          row={answer}
+          chat={chat}
+          show={show}
+          forAgents={agentsShown}
+          onReply={(target) => leave(() => openWorkReply(target, owner, scope))}
+          onOpenThread={(command) => leave(() => void chat.dispatch(command as never))}
+        />
       ) : null}
     </Sheet>
   );
@@ -317,10 +422,14 @@ function RecentAnswer({
   chat,
   show,
   forAgents,
+  onReply,
+  onOpenThread,
 }: {
   row: JsonRecord;
   chat: RustChat;
   show: (view: RecentView) => void;
+  onReply: (target: JsonRecord) => void;
+  onOpenThread: (command: JsonRecord) => void;
   /** Its links and numbers show, picked in the sheet's ⋯. */
   forAgents: boolean;
 }) {
@@ -345,12 +454,14 @@ function RecentAnswer({
   const statusAction = obj(row.statusAction);
   const command = str(readOnly, 'command');
   const showInChat = obj(row.showInChat);
+  const replyTo = obj(row.replyTo);
   return (
     <ScrollView style={styles.answer} contentContainerStyle={styles.answerContent}>
       <View style={styles.answerHead}>
         <Glyph name={glyph.name} size={15} color={glyph.color} />
         <Text style={styles.answerTitle}>{str(row, 'title')}</Text>
       </View>
+      <SenderLine row={row} onOpen={onOpenThread} />
       {asked.length > 0 ? <Text style={styles.answerText}>{asked}</Text> : null}
       {body.length > 0 ? (
         <WorkDescription
@@ -392,18 +503,28 @@ function RecentAnswer({
         </View>
       ) : null}
       {statusAction !== null ? <StatusActionButton action={statusAction} dispatch={chat.dispatch as never} /> : null}
-      {showInChat !== null ? (
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => {
-            show(null);
-            chat.dispatch(showInChat as never);
-          }}
-          style={styles.showButton}
-        >
-          <Glyph name="message-share" size={13} color={styles.showText.color as string} />
-          <Text style={styles.showText}>Show in chat</Text>
-        </Pressable>
+      {showInChat !== null || replyTo !== null ? (
+        <View style={styles.foot}>
+          {showInChat !== null ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                show(null);
+                chat.dispatch(showInChat as never);
+              }}
+              style={styles.showButton}
+            >
+              <Glyph name="message-share" size={13} color={styles.showText.color as string} />
+              <Text style={styles.showText}>Show in chat</Text>
+            </Pressable>
+          ) : null}
+          {replyTo !== null ? (
+            <Pressable accessibilityRole="button" onPress={() => onReply(replyTo)} style={styles.showButton}>
+              <Glyph name="arrow-back-up" size={13} color={styles.showText.color as string} />
+              <Text style={styles.showText}>Reply</Text>
+            </Pressable>
+          ) : null}
+        </View>
       ) : null}
     </ScrollView>
   );
@@ -456,6 +577,7 @@ const useStyles = themedStyles((P) => ({
   answerContent: { paddingHorizontal: 12, paddingBottom: 12, gap: 12 },
   answerHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   answerTitle: { flex: 1, minWidth: 0, fontSize: PROSE_SIZE + 1, fontWeight: '600', color: P.foreground },
+  foot: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
   answerText: { fontSize: PROSE_SIZE, color: P.cardMuted },
   command: {
     fontFamily: MONO_FONT,
@@ -484,7 +606,6 @@ const useStyles = themedStyles((P) => ({
   saidLabel: { fontSize: PROSE_SIZE - 2, color: P.muted },
   saidWords: { fontSize: PROSE_SIZE, color: P.foreground },
   showButton: {
-    alignSelf: 'flex-end',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,

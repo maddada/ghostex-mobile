@@ -3,7 +3,7 @@
  * come from the current appearance (Settings > Interface), never the static palette.
  */
 
-import { createContext, useContext, useEffect, useState, type ReactElement, type ReactNode, type Ref } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactElement, type ReactNode, type Ref, type RefObject } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -450,6 +450,9 @@ export const SettingsPageIntro = createContext<string | undefined>(undefined);
 /** The open Settings page's product-state label (`SETTINGS_PAGES[page].badge`), drawn above its intro. */
 export const SettingsPageBadge = createContext<string | undefined>(undefined);
 
+/** The open page's scroll view, for a view that opens somewhere below its top (the Agents Hub's editor at a line). */
+export const SettingsPageScroll = createContext<RefObject<ScrollViewInstance | null> | null>(null);
+
 /** A small outlined label beside a title ("Beta"), like the desktop Settings row's badge. */
 export function TitleBadge({ label }: { label: string }) {
   const styles = useSettingsStyles();
@@ -483,7 +486,7 @@ export function SettingsScreenLayout({ intro, children }: { intro?: string; chil
             </View>
           ) : null}
           {shownIntro !== undefined ? <Text style={styles.intro}>{t(shownIntro)}</Text> : null}
-          {children}
+          <SettingsPageScroll.Provider value={landing.scrollRef}>{children}</SettingsPageScroll.Provider>
         </SettingsSearchAnchorsProvider>
       </SettingsPageScrollView>
     </View>

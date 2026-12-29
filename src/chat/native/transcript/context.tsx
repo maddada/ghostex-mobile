@@ -336,7 +336,7 @@ export type TranscriptEnv = {
    */
   simple: boolean;
   /**
-   * Live page cards start folded to a single compact row: on in Summary view
+   * Live page cards above the newest reply start folded to a single compact row: on in Summary view
    * (`collapsePageCards`, desktop `ChatAppearance::collapse_page_cards`).
    */
   collapsePageCards?: boolean;
@@ -622,15 +622,6 @@ const EMPTY_FLAGS: TranscriptFlags = {
 
 const FlagsContext = createContext<TranscriptFlags>(EMPTY_FLAGS);
 
-/**
- * True inside a summary-mode turn: its work item cards are drawn under the whole turn
- * (`TranscriptItemRow.tsx`), not under the reply inside its fold (desktop `in_summary_turn`).
- */
-const SummaryTurnContext = createContext(false);
-export const SummaryTurnProvider = SummaryTurnContext.Provider;
-export function useInSummaryTurn(): boolean {
-  return useContext(SummaryTurnContext);
-}
 export const TranscriptFlagsProvider = FlagsContext.Provider;
 export function useTranscriptFlags(): TranscriptFlags {
   return useContext(FlagsContext);

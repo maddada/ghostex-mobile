@@ -36,10 +36,11 @@ import {
 import { SidebarPalette } from '../../../theme/palette';
 import { runSnoozeChoice } from '../../../components/common/dialog/pickSnoozeEnd';
 import { ANSWER_TOUCH, useAnswerGuard, type AnswerGuard } from './AnswerGuard';
+import { AgentMark } from './agentMark';
 import { Glyph, type GlyphName } from './icons';
 import { arr, isTrue, obj, realStr, str, type JsonRecord } from './json';
 import { Sheet } from '../composer/Sheet';
-import { askColor, tint } from './askCard';
+import { RecommendedStar, spokenAnswer } from './askCard';
 import { PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { useChatInView } from '../transcript/context';
 import {
@@ -187,8 +188,6 @@ const ICON_BUTTON = 30;
 const DETAILS_GLYPH: GlyphName = 'message-question';
 /** The glyph of a Needs you row's Open button for a Live page (desktop `PAGE_OPEN_ICON`). */
 const PAGE_OPEN_GLYPH: GlyphName = 'external-link';
-/** A Needs you row's Jump to context (desktop `CONTEXT_ICON`). */
-const CONTEXT_GLYPH: GlyphName = 'message-share';
 
 /** A Reply button's width as `WorkAnswerLine` measures it. */
 function replyWidthOf(replied: string, fontScale: number): number {
@@ -231,6 +230,7 @@ export function openWorkReply(
       ...(isTrue(reply, 'sendOnly') ? { sendOnly: true } : {}),
       ...(str(reply, 'sendLabel').length > 0 ? { sendLabel: str(reply, 'sendLabel'), hint: str(reply, 'hint') } : {}),
       ...(str(reply, 'refuseKeys').length > 0 ? { refuseKeys: str(reply, 'refuseKeys'), holdsTyped } : {}),
+      ...(str(reply, 'undoable').length > 0 ? { undoable: str(reply, 'undoable') } : {}),
       scope,
       arrow: true,
     },
@@ -388,12 +388,6 @@ function AnswerInfo({ label, open, onPress }: { label: string; open: boolean; on
   );
 }
 
-/** The recommended answer's star, the question forms' (`askCard.tsx`). */
-function Star() {
-  const P = useTranscriptTheme();
-  return <Glyph name="star" size={10} color={tint(askColor(P.light), 0.75)} />;
-}
-
 /**
  * A work item's button: the tone card's neutral filled button (`ToneButton`, never the dark primary
  * fill on glass), but it grows to a second line instead of having a fixed height, so a long label
@@ -477,7 +471,7 @@ function ChoiceWords({ answer }: { answer: JsonRecord }) {
     <View style={styles.choiceWords}>
       <View style={styles.choiceName}>
         <Text style={styles.choiceText}>{str(answer, 'label')}</Text>
-        {isTrue(answer, 'recommended') ? <Star /> : null}
+        {isTrue(answer, 'recommended') ? <RecommendedStar color={P.foreground} /> : null}
       </View>
       {description.length > 0 ? (
         <Text style={[styles.choiceDescription, { color: P.cardMuted }]}>{description}</Text>
@@ -516,7 +510,7 @@ function AnswerChoices({
             {...ANSWER_TOUCH}
             key={`choice:${index}`}
             accessibilityRole="button"
-            accessibilityLabel={`${str(answer, 'label')}${recommended ? ', Recommended' : ''}`}
+            accessibilityLabel={spokenAnswer(str(answer, 'label'), recommended)}
             accessibilityState={{ disabled: off && !picked, selected: picked }}
             disabled={off}
             onPress={() => (command !== null ? onPick(command) : undefined)}
@@ -608,7 +602,7 @@ function PickChoices({
             {...ANSWER_TOUCH}
             key={`pick:${index}`}
             accessibilityRole="checkbox"
-            accessibilityLabel={`${label}${recommended ? ', Recommended' : ''}`}
+            accessibilityLabel={spokenAnswer(label, recommended)}
             accessibilityState={{ checked: on, disabled }}
             disabled={disabled}
             onPress={() => onToggle(realStr(answer, 'label'))}
@@ -711,8 +705,8 @@ export function WorkAnswerLine({
   details = null,
   iconOnly = false,
   replyIconOnly = false,
-  context = null,
   fit = false,
+  givenBack,
 }: {
   /** The question these answers belong to (`askIdentity`). */
   card: string;
@@ -765,16 +759,13 @@ export function WorkAnswerLine({
   /** Reply alone as an icon button (the opened card; desktop dock_ask_modal.rs, user: "let's make
    * the reply button an icon button with tooltip instead of the word Reply to save space"). */
   replyIconOnly?: boolean;
-  /** Jump to context, just before Reply so Reply is always the rightmost button: what opens the
-   * chat that asked when that is another chat, today a thread's to-do (gx-chat-core
-   * `work_cards::context_of`; desktop `dock_context_icon`). A computer that sends none draws no
-   * button. */
-  context?: JsonRecord | null;
   /**
    * As wide as its buttons instead of its whole line, folding against `room` alone: the line shares its row with
    * other content (Autopilot's words, `AutopilotLine`), so its own width says nothing about the room it has.
    */
   fit?: boolean;
+  /** The answers an Undo took back from a pick-several ask, by their labels: ticked again (gx-chat-core `row.ticked`). */
+  givenBack?: unknown;
 }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
@@ -791,6 +782,11 @@ export function WorkAnswerLine({
     setTickedIn(guard.asked);
     setTicked([]);
   }
+  const back = JSON.stringify(Array.isArray(givenBack) ? givenBack : []);
+  useEffect(() => {
+    const labels = JSON.parse(back) as string[];
+    if (labels.length > 0) setTicked(labels);
+  }, [back]);
   // The answer whose description shows under the line, by its label (`AnswerInfo`).
   const [info, setInfo] = useState<string | null>(null);
   // The line's own width and each button's whole width, measured (`measured`), so the fold holds at
@@ -857,21 +853,6 @@ export function WorkAnswerLine({
         }}
       />
     ) : null;
-  const contextButton =
-    context != null ? (
-      <WorkButton
-        key="context"
-        keep
-        iconOnly
-        label="Jump to context"
-        icon={CONTEXT_GLYPH}
-        onPress={() => {
-          // Into the chat: the Work sheet closes as it does for a Reply.
-          before?.('reply');
-          dispatch(context as never);
-        }}
-      />
-    ) : null;
   // Keep answer buttons visible on the folded row and put Details beside them in the same filled
   // style and size as Reply (icon button when `iconOnly` is set).
   const detailsButton =
@@ -882,7 +863,6 @@ export function WorkAnswerLine({
     detailsButton !== null
       ? (measured.details ?? (replyIcon ? ICON_BUTTON : buttonWidth('Details', true, false, fontScale))) + 6
       : 0;
-  const contextWidth = detailsWidth + (contextButton !== null ? ICON_BUTTON + 6 : 0);
   const hasLead = pills.length > 0 || logos != null;
   const leadingWidth = leading != null ? (measured.leading ?? 30) + 6 : 0;
   const leadingNode =
@@ -907,7 +887,7 @@ export function WorkAnswerLine({
           (replyButton !== null ? 6 + (replyIcon ? ICON_BUTTON : replyWidthOf(replied, fontScale)) : 0)
         : replyIcon
           ? ICON_BUTTON
-          : replyWidthOf(replied, fontScale)) + contextWidth;
+          : replyWidthOf(replied, fontScale)) + detailsWidth;
     const lead = (
       <>
         {leadingStart}
@@ -940,20 +920,17 @@ export function WorkAnswerLine({
           ) : (
             <WorkButton keep label={openLabel} icon={openGlyph} onPress={() => dispatch(open as never)} />
           )}
-          {contextButton}
           {replyButton}
         </View>
       );
     }
     return detailsButton !== null ||
       replyButton !== null ||
-      contextButton !== null ||
       hasLead ||
       leadingNode !== null ? (
       <View style={styles.line}>
         {lead}
         {detailsButton}
-        {contextButton}
         {replyButton}
       </View>
     ) : null;
@@ -993,7 +970,7 @@ export function WorkAnswerLine({
     const trailing =
       recommended || description.length > 0 ? (
         <>
-          {recommended ? <Star /> : null}
+          {recommended ? <RecommendedStar color={P.foreground} /> : null}
           {description.length > 0 ? (
             <AnswerInfo
               label={label}
@@ -1009,7 +986,7 @@ export function WorkAnswerLine({
         keep={keep}
         label={label}
         trailing={trailing}
-        accessibilityLabel={recommended ? `${str(choice, 'label')}, Recommended` : undefined}
+        accessibilityLabel={recommended ? spokenAnswer(str(choice, 'label'), true) : undefined}
         disabled={(busy || locked) && !picked}
         onPress={() => (command !== null ? answer(command) : undefined)}
       />
@@ -1049,7 +1026,7 @@ export function WorkAnswerLine({
   );
   const replyAlone =
     reply !== null ? (measured[replyKey] ?? (replyIcon ? ICON_BUTTON : replyWidthOf(replied, fontScale))) : 0;
-  const replyWidth = (reply !== null ? replyAlone + 6 + (divider ? 13 : 0) : 0) + contextWidth;
+  const replyWidth = (reply !== null ? replyAlone + 6 + (divider ? 13 : 0) : 0) + detailsWidth;
   const chooseWidth = measured.choose ?? buttonWidth(chooseLabel, true, false, fontScale);
   const answersWidth = widths.reduce((sum, value) => sum + value, 0) + 6 * Math.max(0, widths.length - 1);
   // The item pills lead: the answers fold first, then the pills drop their ids, then they are one "+N".
@@ -1156,7 +1133,6 @@ export function WorkAnswerLine({
           shown.map((choice) => answerButton(choice, answers.indexOf(choice), fits))
         )}
         {detailsButton}
-        {contextButton}
         {replyButton !== null && divider && !replyInList ? <View style={styles.divider} /> : null}
         {replyInList ? null : replyButton}
       </View>
@@ -1195,6 +1171,8 @@ export type WorkMenuRow = {
   /** Target for the chat's ReplySheet (Reply… and Ask for changes…). */
   replyTarget?: JsonRecord;
   snooze?: JsonRecord[];
+  /** An agent's logo in place of `icon` (Open chat). */
+  agent?: string;
   /** A line between the rows. */
   separator?: true;
   /** The rows this one opens in place (More of a page's menu). */
@@ -1225,6 +1203,36 @@ function menuAction(action: string, label: string, row: JsonRecord): WorkMenuRow
       const replyTarget = obj(row[action]);
       return replyTarget === null ? [] : [{ label, icon: action === 'reply' ? 'arrow-back-up' : 'edit', replyTarget }];
     }
+    // Under Recent (the main repo's gx-chat-core extras/recent_menu.rs).
+    case 'replyTo': {
+      const replyTarget = obj(row.replyTo);
+      return replyTarget === null ? [] : [{ label, icon: 'arrow-back-up', replyTarget }];
+    }
+    case 'changeAnswer': {
+      const rows = arr(row.changeAnswer)
+        .map(obj)
+        .flatMap((choice): WorkMenuRow[] => {
+          const command = choice === null ? null : obj(choice.command);
+          return command === null ? [] : [{ label: str(choice, 'label'), command }];
+        });
+      return rows.length > 0 ? [{ label, icon: 'edit', rows }] : [];
+    }
+    // A suggestion's P0 to P3 (gx-chat-core extras/suggestion_rating.rs).
+    case 'rate': {
+      const rows = arr(row.rate)
+        .map(obj)
+        .flatMap((choice): WorkMenuRow[] => {
+          const command = choice === null ? null : obj(choice.command);
+          return command === null
+            ? []
+            : [{ label: str(choice, 'label'), command, checked: isTrue(choice ?? {}, 'checked') }];
+        });
+      return rows.length > 0 ? [{ label, icon: 'arrows-sort', rows }] : [];
+    }
+    case 'openThread':
+      return run('message-share', row.openThread).map((item) => ({ ...item, agent: str(obj(row.sender), 'agent') }));
+    case 'copyText':
+      return [{ label, icon: 'copy', copy: str(row, 'copyText') }];
     // The usual Reply sheet, whose words are why the suggestion is dismissed.
     case 'dismissWhy': {
       const replyTarget = obj(row.dismissWhy);
@@ -1234,8 +1242,9 @@ function menuAction(action: string, label: string, row: JsonRecord): WorkMenuRow
       return run('circle-check', row.markAnswered);
     case 'unsnooze':
       return run('alarm-off', row.unsnooze);
+    case 'askLater':
     case 'snooze': {
-      const snooze = arr(row.snooze)
+      const snooze = arr(row[action])
         .map(obj)
         .filter((choice): choice is JsonRecord => choice !== null);
       return snooze.length > 0 ? [{ label, icon: 'moon', snooze }] : [];
@@ -1354,10 +1363,14 @@ export function WorkMenuList({
   const styles = useStyles();
   const P = useTranscriptTheme();
   const [snoozing, setSnoozing] = useState<JsonRecord[] | null>(null);
+  const [snoozeTitle, setSnoozeTitle] = useState('Snooze for');
   const pageRows = usePageRows();
   /** The row whose own rows show in place of the menu's (More). */
   const [inside, setInside] = useState<WorkMenuRow | null>(null);
-  const shown = (inside?.rows ?? rows).filter((row) => row.local?.run !== 'shareLink' || pageRows.shares);
+  const shown = (inside?.rows ?? rows).filter(
+    ({ local }) =>
+      (local?.run !== 'shareLink' || pageRows.shares) && (local?.run !== 'sendToClaude' || pageRows.claude),
+  );
   // Review's Approve waits from when the rows show, the menu open meanwhile; the other rows answer nothing.
   const guard = useAnswerGuard(JSON.stringify([snoozing !== null, inside?.label ?? '']), []);
   if (snoozing !== null) {
@@ -1365,7 +1378,7 @@ export function WorkMenuList({
       <View>
         <Pressable {...ANSWER_TOUCH} accessibilityRole="button" onPress={() => setSnoozing(null)} style={styles.menuRow}>
           <Glyph name="chevron-left" size={15} color={P.cardMuted} />
-          <Text style={[styles.menuText, { color: P.cardMuted }]}>Snooze for</Text>
+          <Text style={[styles.menuText, { color: P.cardMuted }]}>{snoozeTitle}</Text>
         </Pressable>
         {snoozing.map((choice, index) =>
           choice.separator === true ? (
@@ -1414,7 +1427,10 @@ export function WorkMenuList({
           key={row.label}
           accessibilityRole="button"
           onPress={() => {
-            if (row.snooze !== undefined) setSnoozing(row.snooze);
+            if (row.snooze !== undefined) {
+              setSnoozeTitle(row.label === 'Snooze' ? 'Snooze for' : row.label);
+              setSnoozing(row.snooze);
+            }
             else if (row.rows !== undefined) setInside(row);
             else if (row.local !== undefined) {
               pageRows.run(row.local);
@@ -1431,14 +1447,20 @@ export function WorkMenuList({
           }}
           style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}
         >
-          {row.icon !== undefined ? <Glyph name={row.icon} size={15} color={P.cardMuted} /> : null}
+          {row.agent !== undefined && row.agent.length > 0 ? (
+            <AgentMark icon={row.agent} size={15} />
+          ) : row.icon !== undefined ? (
+            <Glyph name={row.icon} size={15} color={P.cardMuted} />
+          ) : null}
           {row.hint !== undefined && row.hint.length > 0 ? (
             <View style={[styles.flex, styles.menuWords]}>
               <Text style={styles.menuText}>{row.label}</Text>
               <Text style={styles.menuHint}>{row.hint}</Text>
             </View>
           ) : (
-            <Text style={[styles.menuText, styles.flex]}>{row.label}</Text>
+            <Text numberOfLines={1} style={[styles.menuText, styles.flex]}>
+              {row.label}
+            </Text>
           )}
           {row.snooze !== undefined || row.rows !== undefined ? <Glyph name="chevron-right" size={14} color={P.cardMuted} /> : null}
           {row.checked === true ? <Glyph name="check" size={14} color={P.cardMuted} /> : null}

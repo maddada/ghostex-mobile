@@ -1,7 +1,7 @@
-# Expo SDK point releases are often <10 days old; the global minimum-release-age
-# gate blocks them. Keep a short window here instead of disabling entirely.
+# A new package version waits 10 days, Expo's too, as in the Ghostex repository. Versions already in the
+# lockfile still install. One that is needed sooner gets a dated exception for that version only.
 [install]
-minimumReleaseAge = 3600
+minimumReleaseAge = 864000
 
 [test]
 # Stand-ins for React Native, Expo and the native packages, for every test file.

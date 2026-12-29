@@ -23,6 +23,7 @@ import type {
   GhostexWorkspace,
   GhostexWorkspaces,
 } from '../contract/mobileSummary';
+import { homeChatsOf } from '../contract/homeChats';
 import { isSidebarSpaceProject } from '../spaces/otherSpace';
 
 /** `id` when it names a workspace, else the default workspace's (`SidebarWorkspacesState::resolve`). */
@@ -144,9 +145,12 @@ export function filterSummaryForWorkspace(summary: GhostexMobileSummary, workspa
       joinedProjectIds.has(project.projectId),
   );
   const keptProjectIds = new Set(projects.map((project) => project.projectId));
-  const sessions = summary.sessions.filter(
-    (session) => !byId.has(session.projectId) || keptProjectIds.has(session.projectId),
-  );
+  // A chat is in the workspace of the project it is listed in (contract/homeChats.ts).
+  const homeChats = homeChatsOf(summary);
+  const sessions = summary.sessions.filter((session) => {
+    const place = homeChats.placeOf(session);
+    return !byId.has(place) || keptProjectIds.has(place);
+  });
   // Own Spaces first, then each joined workspace's in workspace order, as gx-core `window_spaces` sorts the row.
   const spaceIdsOf = (ownerId: string): string[] =>
     summary.sidebarSpaces.order.filter((spaceId) => {
@@ -172,7 +176,13 @@ export function filterSummaryForWorkspace(summary: GhostexMobileSummary, workspa
       spaceIds.push(spaceId);
     }
   }
-  return { ...summary, projects, sessions, sidebarSpaces: { order: spaceIds, spaces } };
+  return {
+    ...summary,
+    homeChatProjectIds: [...homeChats.projectIds],
+    projects,
+    sessions,
+    sidebarSpaces: { order: spaceIds, spaces },
+  };
 }
 
 /** `workspaceId`'s list shows `sessionId`: its own, an every-workspace one, or one of a joined Space's projects. */
@@ -203,7 +213,7 @@ export function sessionWorkspaceId(summary: GhostexMobileSummary, sessionId: str
   const session = summary.sessions.find((entry) => entry.sessionId === sessionId);
   if (session === undefined) return null;
   const byId = projectsById(summary);
-  const project = byId.get(session.projectId);
+  const project = byId.get(homeChatsOf(summary).placeOf(session));
   if (project === undefined || project.everyWorkspace === true) return null;
   return projectWorkspaceId(workspaces, byId, project);
 }

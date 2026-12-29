@@ -18,8 +18,9 @@
  * User (decision page "Worktrees: hard to find", picked "List worktrees under each project in the picker"): with
  * `onPickWorktree` (the composer's Choose a project) each project's worktrees are listed under it, indented, and the
  * search finds them by name or branch (gx-core `project_picker_rows`, the desktop tray's `draft_project_picker.rs`).
- * On the phone the branch stands under the name since 2026-12-27, when the user picked "Choose a project: worktrees"
- * from pictures of cut off text; it was at the right, where neither fit. The desktop keeps it at the right.
+ * On the phone, since 2026-12-27, the branch is shown only when its last part isn't the worktree's own name, at the
+ * right, or on a line of its own when both don't fit (user, of the drawn "Worktrees under a project": "Do all of
+ * these"; names were cut off beside a branch that said the same again). The desktop always shows it, at the right.
  */
 
 import { useMemo, useState, type ReactNode } from 'react';
@@ -27,6 +28,7 @@ import { FlatList, Keyboard, Pressable, Text, TextInput, View } from 'react-nati
 
 import { useWasmMaskedTexts } from '../../../broadcast/wasmMask';
 import { type Computer, ProjectComputer, useProjectComputers } from './ProjectComputer';
+import { nameWithBreaks } from '../../../components/common/nameBreaks';
 import { MessageGlyph } from '../../../components/sessions/icons';
 import { type UnifiedChoiceWorktree, type UnifiedProjectChoice } from '../../../contract/unified/choices';
 import { projectPickerRows } from '../../../contract/unified/projectList';
@@ -274,6 +276,7 @@ export function ProjectPickerSheet({
               const shownWorktree = maskText(worktree.label);
               const shownChoice = maskText(item.choice.label);
               const shownBranch = worktree.branch !== null ? maskText(worktree.branch) : null;
+              const branchSaysMore = worktree.branch !== null && worktree.branch.split('/').pop() !== worktree.label;
               return (
                 <Pressable
                   accessibilityRole="button"
@@ -292,8 +295,10 @@ export function ProjectPickerSheet({
                     away ? styles.away : null,
                   ]}
                 >
-                  <Text style={styles.worktreeName}>{shownWorktree}</Text>
-                  {shownBranch !== null ? <Text style={styles.detail}>{shownBranch}</Text> : null}
+                  <Text style={styles.worktreeName}>{nameWithBreaks(shownWorktree)}</Text>
+                  {shownBranch !== null && branchSaysMore ? (
+                    <Text style={styles.detail}>{nameWithBreaks(shownBranch)}</Text>
+                  ) : null}
                 </Pressable>
               );
             }
@@ -374,11 +379,11 @@ const useStyles = themedStyles((P) => ({
   worktreeRow: {
     minHeight: 40,
     paddingLeft: 12 + 32,
-    paddingVertical: 7,
-    flexDirection: 'column',
-    alignItems: 'stretch',
-    justifyContent: 'center',
-    gap: 1,
+    paddingVertical: 8,
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    columnGap: 14,
+    rowGap: 1,
   },
   worktreeName: { color: P.primary, fontSize: 14 },
   detail: { color: P.muted, fontSize: 12 },

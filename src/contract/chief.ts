@@ -2,10 +2,12 @@
  * Chief on the phone: each computer's Ghostex-wide coordinator (server/src/chief/), the session
  * its summary flags `isChief`.
  *
- * CDXC:Chief 2026-11-08 DECISION:
- * User (Q1745, Q1747): the phone shows "same row" as the desktop, under the Spaces tabs: the
- * selected computer's Chief, with "+N" that unfolds the other paired computers' Chiefs the way a
- * coordinator's threads fold.
+ * CDXC:Chief 2026-12-28 DECISION:
+ * User (Q84 "Ghostex AI is always exactly one row" and Q83, 2026-12-24; Q3448 B, 2026-12-28): the list has one Ghostex
+ * AI row, with no chevron, no rows under it and none per computer. In the one list of every computer it is the main
+ * computer's (settingsSync/primary.ts) while that one is connected with its list read; the other computers' chats are
+ * opened from the pill above the chat box (Q3465, `../chat/native/ghostexAiComputers.ts`). Supersedes the "+N" fold of
+ * the other computers' rows (Q1745, Q1747, 2026-11-08) and one row per computer (Q5286, Q5287 B, 2026-11-27).
  * CDXC:Chief 2026-11-24 DECISION: Main Hub is always on and can no longer be turned off, so
  * `builtInFeaturesOff` no longer gates Chief of Staff.
  * SEE-ALSO: packages/gx-core/src/sidebar_view/chief.rs (the desktop's rows), components/sessions/ChiefRow.tsx.
@@ -55,14 +57,19 @@ export const CHIEF_CHANGE_AGENT_BODY = `A new chat starts on that agent. This ch
  * The home project's name on its header and menu: "Ghostex AI".
  *
  * CDXC:Chief 2026-11-27 DECISION:
- * User (Q5286): rename Main Hub to Ghostex AI everywhere the user sees it, with each computer's agent as its own row
- * named by the computer (Q5287 B). Chats without a project moved to No project (Q5260 C).
- *
- * CDXC:Chief 2026-11-08 SEE-ALSO: the DECISION on `native_sidebar_home_menu` in apps/desktop/src/app/native_sidebar/
- * chief.rs. Main Hub is only the home project's header (a tap folds it); Chief of Staff is a session row pinned first
- * under it, whose long press has New Chat and Change Agent.
+ * User (Q5286): rename Main Hub to Ghostex AI everywhere the user sees it. Chats without a project moved to No project
+ * (Q5260 C).
  */
 export const HOME_LABEL = 'Ghostex AI';
+
+/**
+ * The No project group's heading in the lists.
+ *
+ * CDXC:Projects 2026-12-28 DECISION:
+ * User (Q3449 "Chats", with the note 'remove "without a project" show it when hovering on General'): the group reads "Chats" with no hint beside it. A phone has no hover, so a screen reader alone hears `CHATS_SPOKEN_LABEL`. The switch in a new chat and the setting "No project chats start in" still say No project.
+ */
+export const CHATS_LABEL = 'Chats';
+export const CHATS_SPOKEN_LABEL = 'Chats without a project';
 
 /**
  * What Main Hub is, said where the desktop shows its hover card (apps/desktop/src/app/native_sidebar/chief_row_view.rs
@@ -71,8 +78,8 @@ export const HOME_LABEL = 'Ghostex AI';
  * CDXC:Chief 2026-11-08 SEE-ALSO: the Q1931 DECISION on `main_hub_tooltip_content` in that file.
  */
 export const MAIN_HUB_EXPLANATION = [
-  'The agent that sees and steers every Ghostex agent on this computer, and talks to Ghostex AI on your other computers. Each computer has its own row.',
-  'GBots live here too; Autopilot has its own tile next to your Spaces. Chats, terminals and coordinators started without a project are under No project.',
+  'The agent that sees and steers every Ghostex agent on this computer, and talks to Ghostex AI on your other computers. Their chats are under Earlier Chats.',
+  'Autopilot has its own tile next to your Spaces. Chats, terminals and coordinators started without a project are under Chats.',
 ] as const;
 
 /** The one dot a Chief's row draws, in the session card's order. */
@@ -96,12 +103,8 @@ export function chiefHasDot(counts: ReturnType<typeof chiefCounts>): boolean {
 }
 
 /**
- * Whether the computer has a home project (server/src/chief/home.rs): then its Chief is that project's header in the
- * list, not the row under the Spaces tabs.
- *
- * CDXC:Chief 2026-11-08 SEE-ALSO: the DECISIONs in packages/gx-core/src/sidebar_view/chief.rs (Chief is the home's
- * header) and apps/desktop/src/app/native_sidebar/chief.rs. The phone shows one computer per tab, like the desktop's
- * Separate by machine, so each tab's home carries that computer's Chief.
+ * Whether the computer has a home project (server/src/chief/home.rs): then its Ghostex AI row leads the project list,
+ * instead of standing under the Spaces tabs.
  */
 export function hasHomeProject(summary: Pick<GhostexMobileSummary, 'projects'> | null | undefined): boolean {
   return homeProjectIdIn(summary) !== null;
@@ -137,26 +140,30 @@ export type ChiefRowModel = {
 };
 
 /**
- * The rows to draw: the selected computer's first (also before its first open), then every other
- * computer whose Chief has been opened.
+ * The computer the one Ghostex AI row stands for: the main computer while it can be used, else the one the list is drawn
+ * for, else (while that one has no Ghostex AI chat) the first other one that has.
  */
-export function chiefRows(
-  machines: readonly { id: string; label: string }[],
-  summaries: Readonly<Record<string, Pick<GhostexMobileSummary, 'sessions'> | null | undefined>>,
-  selectedMachineId: string,
-): ChiefRowModel[] {
-  const selected = machines.find((machine) => machine.id === selectedMachineId);
-  if (selected === undefined) return [];
-  const summary = summaries[selected.id];
-  if (summary === null || summary === undefined) return [];
-  const others = machines
-    .filter((machine) => machine.id !== selected.id)
-    .flatMap((machine) => {
-      const other = summaries[machine.id];
-      const session = chiefSessionIn(other);
-      return session === null ? [] : [{ machineId: machine.id, machineLabel: machine.label, session }];
-    });
-  return [{ machineId: selected.id, machineLabel: selected.label, session: chiefSessionIn(summary) }, ...others];
+export function chiefComputer(pick: {
+  main: string | null;
+  lead: string;
+  /** The computers with a Ghostex AI chat, in list order. */
+  withChat: readonly string[];
+}): string {
+  if (pick.main !== null) return pick.main;
+  return pick.withChat.includes(pick.lead) ? pick.lead : (pick.withChat[0] ?? pick.lead);
+}
+
+/** The one row outside the project list: a computer without a home project, and Gx Air. `null` before the list is read. */
+export function chiefRowOf(
+  machines: readonly { id: string; label: string; summary: GhostexMobileSummary | null; connected: boolean }[],
+  leadId: string,
+  mainId: string | null,
+): ChiefRowModel | null {
+  const lead = machines.find((machine) => machine.id === leadId);
+  if (lead === undefined || lead.summary === null) return null;
+  const main = lead.summary.separateByMachine === true ? undefined : machines.find((machine) => machine.id === mainId);
+  const row = main !== undefined && main.connected && main.summary !== null ? main : lead;
+  return { machineId: row.id, machineLabel: row.label, session: chiefSessionIn(row.summary) };
 }
 
 /**
@@ -217,22 +224,22 @@ export function parseGbotAgents(json: unknown): GbotAgentChoice[] {
   });
 }
 
-/**
- * One earlier Ask Ghostex AI chat (asleep, still open) from `ghostex chief status --json`
- * (`earlierChats`, server/src/chief/session.rs `earlier_chats`).
- */
+/** One past Ghostex AI chat from `ghostex chief status --json` (`pastChats`, server/src/chief/session.rs `past_chats`). */
 export type ChiefEarlierChat = {
   projectId: string;
   sessionId: string;
   title: string;
   /** ISO timestamp from `lastActiveAt` (or `createdAt` on the server); `null` when absent. */
   lastActiveAt: string | null;
+  /** It is restored to open it. */
+  closed: boolean;
 };
 
-/** `ghostex chief status --json`: Ghostex AI's earlier open chats, newest first. */
+/** `ghostex chief status --json`: Ghostex AI's past chats, newest first; an older computer names only the open ones. */
 export function parseChiefEarlierChats(json: unknown): ChiefEarlierChat[] {
   const root = typeof json === 'object' && json !== null ? (json as Record<string, unknown>) : {};
-  const chats = Array.isArray(root.earlierChats) ? root.earlierChats : [];
+  const past = root.pastChats ?? root.earlierChats;
+  const chats = Array.isArray(past) ? past : [];
   const parsed = chats.flatMap((entry): ChiefEarlierChat[] => {
     if (typeof entry !== 'object' || entry === null) return [];
     const row = entry as Record<string, unknown>;
@@ -242,9 +249,55 @@ export function parseChiefEarlierChats(json: unknown): ChiefEarlierChat[] {
     const title = typeof row.title === 'string' && row.title.trim().length > 0 ? row.title.trim() : CHIEF_LABEL;
     const lastActiveAt =
       typeof row.lastActiveAt === 'string' && row.lastActiveAt.trim().length > 0 ? row.lastActiveAt.trim() : null;
-    return [{ projectId, sessionId, title, lastActiveAt }];
+    return [{ projectId, sessionId, title, lastActiveAt, closed: row.closed === true }];
   });
   return parsed.sort((left, right) => (right.lastActiveAt ?? '').localeCompare(left.lastActiveAt ?? ''));
+}
+
+/** A row of Earlier Chats. */
+export type ChiefEarlierRow = {
+  machineId: string;
+  /** Another computer's name; `null` on the computer whose row opened the list. */
+  machineLabel: string | null;
+  chat: ChiefEarlierChat;
+};
+
+/**
+ * Earlier Chats: every computer's past Ghostex AI chats in one list, newest first (Q3465: "in history we show all past ones from all sessinos"). Each
+ * computer's list as the phone holds it already names them; what the computer answers (`answered`) comes on top, so one
+ * that can't answer leaves the rest standing.
+ */
+export function earlierChiefRows(
+  rowMachineId: string,
+  computers: readonly { id: string; label: string; summary: Pick<GhostexMobileSummary, 'sessions'> | null }[],
+  answered: Readonly<Record<string, readonly ChiefEarlierChat[]>>,
+): ChiefEarlierRow[] {
+  const earlier: ChiefEarlierRow[] = [];
+  const newestFirst = (left: ChiefEarlierRow, right: ChiefEarlierRow): number =>
+    (right.chat.lastActiveAt ?? '').localeCompare(left.chat.lastActiveAt ?? '');
+  for (const { id, label, summary } of computers) {
+    const machineLabel = id === rowMachineId ? null : label;
+    const now = chiefSessionIn(summary);
+    const chats = new Map<string, ChiefEarlierChat>();
+    for (const session of summary?.sessions ?? []) {
+      if (session.chiefEarlier === true) chats.set(session.sessionId, chatOf(session));
+    }
+    for (const chat of answered[id] ?? []) chats.set(chat.sessionId, chat);
+    if (now !== null) chats.delete(now.sessionId);
+    for (const chat of chats.values()) earlier.push({ machineId: id, machineLabel, chat });
+  }
+  return earlier.sort(newestFirst);
+}
+
+function chatOf(session: GhostexSession): ChiefEarlierChat {
+  const at = session.lastActiveAt || session.lastInteractionAt || session.createdAt;
+  return {
+    projectId: session.projectId,
+    sessionId: session.sessionId,
+    title: session.displayTitle.length > 0 ? session.displayTitle : CHIEF_LABEL,
+    lastActiveAt: at.length > 0 ? at : null,
+    closed: false,
+  };
 }
 
 /** An earlier chat's timestamp in the phone's local time ("22 Nov, 10:58", or with the year when older). */

@@ -74,7 +74,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "antigravityIdleCompactAbove": {
     "title": "Compact Antigravity chats above",
-    "subtitle": "The size at and above which Ghostex compacts an idle Antigravity chat. Inherit follows Compact chats above under Defaults. In Antigravity's row, shown while its Compact idle chats is on.",
+    "subtitle": "The size at and above which Ghostex compacts an idle Antigravity chat. Inherit follows Compact chats above under For every agent. On Antigravity's page, shown while its Compact idle chats is on.",
     "options": [
       "Inherit",
       "inherit",
@@ -139,10 +139,13 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "keywords": []
   },
   "autopilotHardLimits": {
-    "title": "Hard limits",
+    "title": "Steps you allow",
     "subtitle": "Each off until you turn it on: push a branch, finish a release you asked for, push main, merge pull requests, delete outside the project, change files outside the project, post publicly. They count while Autopilot answers permission cards. Sign-ins, 2FA, identity checks and payments are never done.",
     "options": [],
-    "keywords": []
+    "keywords": [
+      "hard limits",
+      "guardrails"
+    ]
   },
   "autopilotLog": {
     "title": "Summary and log",
@@ -261,7 +264,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "chatUnsend": {
     "title": "Unsend",
-    "subtitle": "Every message you send waits a few seconds before the agent gets it, so you can unsend it. Press Esc or Ctrl+Z (Cmd+Z on a Mac), or the arrow beside the message, to get it back in the chat box. Answers to an agent's question go right away. Your phone follows this switch.",
+    "subtitle": "Every message you send waits a few seconds before the agent gets it, so you can unsend it. Press Esc or Ctrl+Z (Cmd+Z on a Mac), or the arrow beside the message, to get it back in the chat box. Answers from your Inbox, Catch up and Live pages wait too, with an Undo button, and 5 seconds also when this is off. A question you answer in its own chat goes right away. Your phone follows this switch.",
     "options": [],
     "keywords": [
       "undo",
@@ -275,7 +278,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "chatUnsendSeconds": {
     "title": "Unsend for",
-    "subtitle": "How many seconds a message waits before the agent gets it, from 1 to 60.",
+    "subtitle": "How many seconds a message or an answer waits before the agent gets it, from 1 to 60.",
     "options": [],
     "keywords": [
       "undo",
@@ -295,7 +298,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "claudeCodeIdleCompactAbove": {
     "title": "Compact Claude Code chats above",
-    "subtitle": "The size at and above which Claude Code compacts an idle chat. Inherit follows Compact chats above under Defaults. In Claude Code's row, shown while its Compact idle chats is on. Applies to Claude sessions started or resumed after you change it.",
+    "subtitle": "The size at and above which Claude Code compacts an idle chat. Inherit follows Compact chats above under For every agent. On Claude Code's page, shown while its Compact idle chats is on. Applies to Claude sessions started or resumed after you change it.",
     "options": [
       "Inherit",
       "inherit",
@@ -314,7 +317,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "claudeIdleCompactAbove": {
     "title": "Compact chats above",
-    "subtitle": "The size at and above which a chat counts as long, for every agent: an idle chat is compacted, and Ghostex compacts before carrying a session on after a restart or a usage-limit reset. An agent's row can set its own size for its idle compaction; Inherit there follows this one.",
+    "subtitle": "The size at and above which a chat counts as long, for every agent: an idle chat is compacted, and Ghostex compacts before carrying a session on after a restart or a usage-limit reset. An agent's row can set its own size for its idle compaction; Inherit there follows this one. A coordinator this big is compacted at its next quiet moment, without a long idle wait.",
     "options": [
       "100K",
       "100000",
@@ -408,7 +411,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "compactWorkersBeforeReturn": {
     "title": "Compact workers before giving them more work",
-    "subtitle": "When a worker thread has been idle for a while, Ghostex compacts it before its coordinator sends it something new. This saves usage. Your own messages never wait.\n\nOnly workers as big as Compact chats above, under Defaults, are compacted.",
+    "subtitle": "When a worker thread has been idle for a while, Ghostex compacts it before its coordinator sends it something new. This saves usage. Your own messages never wait.\n\nOnly workers as big as Compact chats above, under For every agent, are compacted.",
     "options": [],
     "keywords": []
   },
@@ -487,6 +490,28 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     ],
     "keywords": []
   },
+  "connectorsStartWhenUsed": {
+    "title": "Start connectors only when used",
+    "subtitle": "Many connectors are programs that start with every chat and stay in memory until it closes. With this on, each one starts the first time an agent uses it and stops after 10 minutes without use, so many open chats take much less memory. Agents see all their tools from the start.\n\nFor Claude and Codex chats on this computer, from the next time each one starts. Connectors on the web don't take memory here and stay as they are.",
+    "options": [],
+    "keywords": [
+      "mcp",
+      "mcp server",
+      "slack",
+      "gmail",
+      "google",
+      "google calendar",
+      "linear",
+      "github",
+      "notion",
+      "discord",
+      "integrations",
+      "connected apps",
+      "oauth",
+      "composio",
+      "executor"
+    ]
+  },
   "coordinatorComputers": {
     "title": "When agents may start work on each computer",
     "subtitle": "Always, Only when I'm away or Never, for this computer and every connected one whose agents are shared. While you use a computer set to Only when I'm away, only reading and writing may start there, and work already running slows down.",
@@ -533,7 +558,9 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "title": "Custom dark mode tint",
     "subtitle": "The custom dark mode colour, chosen in the colour picker the + square opens.",
     "options": [],
-    "keywords": []
+    "keywords": [
+      "interface"
+    ]
   },
   "darkThemePreset": {
     "title": "Dark mode colour",
@@ -574,13 +601,16 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
       "Custom",
       "custom"
     ],
-    "keywords": []
+    "keywords": [
+      "interface"
+    ]
   },
   "defaultAgentId": {
-    "title": "Default agent",
-    "subtitle": "New chats start with this agent, in every project where you haven't picked another one.",
+    "title": "New chats start with",
+    "subtitle": "The default agent: new chats start with it, in every project where you haven't picked another one.",
     "options": [],
     "keywords": [
+      "default agent",
       "default",
       "new chat agent",
       "new session agent",
@@ -617,7 +647,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "grokIdleCompactAbove": {
     "title": "Compact Grok Build chats above",
-    "subtitle": "The size at and above which Ghostex compacts an idle Grok Build chat. Inherit follows Compact chats above under Defaults. In Grok Build's row, shown while its Compact idle chats is on.",
+    "subtitle": "The size at and above which Ghostex compacts an idle Grok Build chat. Inherit follows Compact chats above under For every agent. On Grok Build's page, shown while its Compact idle chats is on.",
     "options": [
       "Inherit",
       "inherit",
@@ -758,7 +788,9 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
       "Custom",
       "custom"
     ],
-    "keywords": []
+    "keywords": [
+      "interface"
+    ]
   },
   "macPermissionComputerUse": {
     "title": "Computer Use",
@@ -909,16 +941,26 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "keywords": []
   },
   "mediaGenConfirmAbove": {
-    "title": "Confirm paid calls above ($)",
-    "subtitle": "Show a confirmation card in chat before running a paid generation estimated above this amount (default $0.25). Plan-included workers never trip this limit.",
+    "title": "Ask me before a picture or video costs more than",
+    "subtitle": "Your agents ask you in the chat before they make one that costs more than this, $0.25 at first.",
     "options": [],
-    "keywords": []
+    "keywords": [
+      "confirm paid calls",
+      "spending limit",
+      "budget",
+      "money"
+    ]
   },
   "mediaGenDailyCap": {
-    "title": "Daily spending cap ($)",
-    "subtitle": "Maximum daily paid Media Gen spend before asking for explicit approval (default $5.00).",
+    "title": "Today",
+    "subtitle": "What your agents may spend on pictures and videos in a day, $5 at first. At the limit they ask you before each paid one, until midnight. What your plans make doesn't count.",
     "options": [],
-    "keywords": []
+    "keywords": [
+      "daily spending cap",
+      "spending limit",
+      "budget",
+      "money"
+    ]
   },
   "memoryGuardEnabled": {
     "title": "Stop sessions that run the computer out of memory",
@@ -934,7 +976,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "opencodeIdleCompactAbove": {
     "title": "Compact OpenCode chats above",
-    "subtitle": "The size at and above which Ghostex compacts an idle OpenCode chat. Inherit follows Compact chats above under Defaults. In OpenCode's row, shown while its Compact idle chats is on.",
+    "subtitle": "The size at and above which Ghostex compacts an idle OpenCode chat. Inherit follows Compact chats above under For every agent. On OpenCode's page, shown while its Compact idle chats is on.",
     "options": [
       "Inherit",
       "inherit",
@@ -969,15 +1011,18 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "keywords": []
   },
   "preferredAgentInterface": {
-    "title": "Default view for compatible agents",
-    "subtitle": "Automatically switch to chat as soon as Ghostex detects that an agent session supports it.",
+    "title": "Open their chats in",
+    "subtitle": "The default view for compatible agents: Chat switches on automatically as soon as Ghostex detects that an agent session supports it. The terminal stays live in the background.",
     "options": [
       "Terminal",
       "terminal",
       "Chat",
       "chat"
     ],
-    "keywords": []
+    "keywords": [
+      "default view for compatible agents",
+      "default agent view"
+    ]
   },
   "projectSessionOrder": {
     "title": "Session order (Project sidebar)",
@@ -1083,7 +1128,10 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "title": "Show thinking in grey",
     "subtitle": "Show the agent's thinking in grey, so it reads apart from the agent's replies.",
     "options": [],
-    "keywords": []
+    "keywords": [
+      "text & fonts",
+      "text and fonts"
+    ]
   },
   "sessionChatTheme": {
     "title": "Chat theme",
@@ -1098,7 +1146,9 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
       "Dark",
       "dark"
     ],
-    "keywords": []
+    "keywords": [
+      "interface"
+    ]
   },
   "sessionChatTranscriptWidthPercent": {
     "title": "Transcript width",
@@ -1126,7 +1176,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "sidebarActiveProjects": {
     "title": "Show the Active projects star in the Spaces bar",
-    "subtitle": "Add a star tab at the start of the Spaces bar that pulls together every project you are currently working on across all Spaces (any project with a busy or waiting session, or used in the last 8 hours), so you can switch between them without changing Spaces. Right-click the star to hide it.",
+    "subtitle": "Add a star tab at the start of the Spaces bar that pulls together every project you are currently working on across all Spaces (any project with a busy session, one that started waiting for you in the last 24 hours, or used in the last 8 hours), so you can switch between them without changing Spaces. Right-click the star to hide it.",
     "options": [],
     "keywords": []
   },
@@ -1240,7 +1290,9 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
       "Auto",
       "system"
     ],
-    "keywords": []
+    "keywords": [
+      "interface"
+    ]
   },
   "sidebarView": {
     "title": "Sidebar",
@@ -1325,7 +1377,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "terminalFontSize": {
     "title": "Terminal font size",
-    "subtitle": "The terminal text size in points. It follows Interface > Size & Zoom > Scale until you change it here, which turns on Scale areas separately and leaves the sidebar, chat and Files at the size they have. Cmd+= and Cmd+- in a terminal change it for that terminal only until it restarts. Default: 13.",
+    "subtitle": "The terminal text size in points. It follows General > Scale until you change it here, which turns on Scale areas separately and leaves the sidebar, chat and Files at the size they have. Cmd+= and Cmd+- in a terminal change it for that terminal only until it restarts. Default: 13.",
     "options": [],
     "keywords": []
   },
@@ -2379,13 +2431,17 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "title": "Sidebar colourfulness",
     "subtitle": "How much of the theme colour shows in the sidebar, from Subtle (deeper, nearly neutral) through Vivid (lighter, more colourful) to Full, which shows the colour you picked itself. Colourfulness sets the sidebar and work area together, and how deep a custom colour is.",
     "options": [],
-    "keywords": []
+    "keywords": [
+      "interface"
+    ]
   },
   "themeWorkAreaContrast": {
     "title": "Work area colourfulness",
     "subtitle": "How much of the theme colour shows in the work area (chat, terminals and views), from Subtle to Full. Colourfulness sets the sidebar and work area together.",
     "options": [],
-    "keywords": []
+    "keywords": [
+      "interface"
+    ]
   },
   "unifiedGroupByProject": {
     "title": "Group by project",
@@ -2519,7 +2575,9 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "title": "Art dimming",
     "subtitle": "How much the artwork is darkened, in percent, so text over it stays easy to read.",
     "options": [],
-    "keywords": []
+    "keywords": [
+      "interface"
+    ]
   },
   "workspaceBackgroundColor": {
     "title": "Terminal background color",

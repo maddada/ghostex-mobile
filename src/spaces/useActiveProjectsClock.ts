@@ -1,5 +1,5 @@
 /**
- * The clock Active projects is read at (./activeProjects.ts): it moves when a session's 8 hours run out, so a
+ * The clock Active projects is read at (./activeProjects.ts): it moves when a session's hours run out, so a
  * project leaves the list then, with no new summary needed (gx-core `active_projects_until_ms` on the desktop).
  */
 

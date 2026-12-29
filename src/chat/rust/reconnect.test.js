@@ -1,5 +1,6 @@
 // Run with bun test src/chat/rust/reconnect.test.js. Keep the real chat, command budget and stall timers.
-import { afterEach, expect, jest, mock, test } from 'bun:test';
+import { afterAll, afterEach, expect, jest, mock, test } from 'bun:test';
+import { reactNative } from '../../../test/setup';
 
 const events = [];
 const app = { currentState: 'active', addEventListener: (_, listener) => events.push(listener) };
@@ -9,10 +10,15 @@ const native = {
   startPortForward: async () => ({ localPort: 1234 }),
 };
 let handshake;
-mock.module('react-native', () => ({ AppState: app, Platform: { OS: 'ios' } }));
+const realMachinesStore = { ...(await import('../../machines/store')) };
+mock.module('react-native', () => ({ ...reactNative, AppState: app, Platform: { ...reactNative.Platform, OS: 'ios' } }));
 mock.module('../../../modules/ghostex-native/src', () => ({ GhostexNative: native }));
 mock.module('../../inventory/client', () => ({ ensureConnected: async () => {} }));
-mock.module('../../machines/store', () => ({ machineNameById: String }));
+mock.module('../../machines/store', () => ({ ...realMachinesStore, machineNameById: String }));
+afterAll(() => {
+  mock.module('react-native', () => reactNative);
+  mock.module('../../machines/store', () => realMachinesStore);
+});
 mock.module('../../app/appLog', () => ({ logAppEvent: () => {} }));
 mock.module('../../remote/connectionTrace', () => ({
   noteGxserverVersion() {},

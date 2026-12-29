@@ -32,7 +32,10 @@ import {
   type ConnectorsMapWorkspace,
   type ConnectorsReading,
 } from '../../settings/connectors';
+import type { MachineRecord } from '../../machines/store';
 import { useAppearance } from '../../theme/useAppearance';
+import { ClaudeSlackSection } from './ClaudeSlackSection';
+import { ConnectorsStartSection } from './ConnectorsStartSection';
 import { openAddComputer } from './openAddComputer';
 import { SettingsSection } from './SectionBoundary';
 import {
@@ -54,7 +57,11 @@ const RECHECK_AFTER_RETURN_MS = 4_000;
 const NAMES_SHOWN = 4;
 
 type ConnectorsView =
-  { kind: 'home' } | { kind: 'app'; service: string } | { kind: 'agent'; agentId: string } | { kind: 'connect' } | { kind: 'rules' };
+  | { kind: 'home' }
+  | { kind: 'app'; service: string }
+  | { kind: 'agent'; agentId: string }
+  | { kind: 'connect' }
+  | { kind: 'rules' };
 
 export default function ConnectorsPage() {
   const { machine, machines } = useConnectorsComputer();
@@ -82,13 +89,22 @@ export default function ConnectorsPage() {
     [machine],
   );
 
+  const reread = useCallback(() => void read(false), [read]);
+
+  const readPrograms = useCallback(async () => {
+    if (machine === null) return;
+    const map = await readConnectorsMap(machine, true);
+    if (shown.current === machine.id && map.kind === 'values') setReading(map);
+  }, [machine]);
+
   useEffect(() => {
     setReading(null);
     setHub(null);
     setConnectError(null);
     setWorkspaceId(null);
     setView({ kind: 'home' });
-  }, [machine]);
+    // Another computer, not every store update of the same one, which would empty the page under the finger.
+  }, [machine?.id]);
 
   useFocusEffect(
     useCallback(() => {
@@ -196,6 +212,9 @@ export default function ConnectorsPage() {
       {workspace !== null && map !== null ? (
         <WorkspaceConnectors
           key={JSON.stringify([machine.id, workspace.workspaceId])}
+          machine={machine}
+          onChanged={reread}
+          severalWorkspaces={map.workspaces.length > 1}
           workspace={workspace}
           signInsReadable={map.signInsReadable}
           hub={hub}
@@ -204,6 +223,14 @@ export default function ConnectorsPage() {
           opening={opening}
           connectError={connectError}
           onConnect={(app) => void connect(app)}
+        />
+      ) : null}
+      {view.kind === 'home' && map !== null && map.programs !== null ? (
+        <ConnectorsStartSection
+          key={machine.id}
+          machine={machine}
+          programs={map.programs}
+          onReadPrograms={readPrograms}
         />
       ) : null}
     </SettingsScreenLayout>
@@ -247,6 +274,7 @@ function route(row: ConnectorsMapRow, agent: ConnectorsMapAgent) {
   if (ways.includes('hub')) parts.push(nativeOnly(agent, row) ? ConnectorsCopy.wayNative : ConnectorsCopy.wayShared);
   if (ways.includes('claudeAi')) parts.push(ConnectorsCopy.wayClaude(row.name));
   if (ways.includes('own')) parts.push(ConnectorsCopy.wayOwn);
+  if (ways.includes('signedIn')) parts.push(ConnectorsCopy.waySignedIn);
   return parts.length ? parts.join(' · ') : ConnectorsCopy.noAccess;
 }
 
@@ -262,9 +290,11 @@ function joinedNames(names: string[]) {
   return ConnectorsCopy.andMore(names.slice(0, NAMES_SHOWN).join(', '), names.length - NAMES_SHOWN);
 }
 
-/** What `agent` brings itself: its login's claude.ai connectors and the servers in its own settings. */
+/** What `agent` brings itself: its login's claude.ai connectors, its Slack sign-in and the servers in its own settings. */
 function builtIn(workspace: ConnectorsMapWorkspace, agent: ConnectorsMapAgent) {
-  const claudeAi = workspace.rows.filter((row) => row.cells[agent.id]?.ways.includes('claudeAi'));
+  const claudeAi = workspace.rows.filter((row) =>
+    row.cells[agent.id]?.ways.some((way) => way === 'claudeAi' || way === 'signedIn'),
+  );
   const own = workspace.found.filter((found) => found.agentId === agent.id);
   const names = [
     ...new Set([...claudeAi.map((row) => row.name), ...own.map((found) => found.server || found.serviceName)]),
@@ -307,6 +337,9 @@ function BackRow({ onPress }: { onPress: () => void }) {
 }
 
 function WorkspaceConnectors({
+  machine,
+  onChanged,
+  severalWorkspaces,
   workspace,
   signInsReadable,
   hub,
@@ -316,6 +349,9 @@ function WorkspaceConnectors({
   connectError,
   onConnect,
 }: {
+  machine: MachineRecord;
+  onChanged: () => void;
+  severalWorkspaces: boolean;
   workspace: ConnectorsMapWorkspace;
   signInsReadable: boolean;
   hub: ConnectorsHub | null;
@@ -368,7 +404,24 @@ function WorkspaceConnectors({
 
   if (view.kind === 'app') {
     const row = workspace.rows.find((entry) => entry.service === view.service);
-    if (row === undefined) return <BackRow onPress={home} />;
+    const slackAccounts = view.service === 'slack' ? hub?.claudeSlack[id] : undefined;
+    const slack = slackAccounts ? (
+      <ClaudeSlackSection
+        machine={machine}
+        workspaceId={id}
+        workspaceName={severalWorkspaces ? workspace.name : ''}
+        accounts={slackAccounts}
+        onChanged={onChanged}
+      />
+    ) : null;
+    // Slack opens from Connect app before any agent has it.
+    if (row === undefined)
+      return (
+        <>
+          <BackRow onPress={home} />
+          {slack}
+        </>
+      );
     const found = workspace.found.filter((entry) => entry.service === row.service);
     const moveApp = found.find((entry) => entry.moveToHub)?.moveToHub?.app;
     const guide = options.guides.get(row.service) ?? (moveApp ? options.guides.get(moveApp) : undefined);
@@ -381,6 +434,7 @@ function WorkspaceConnectors({
           <SectionHeader title={row.name} />
           <Caption>{row.inHub ? `${reach(row, agents)} · ${throughAll(row)}` : reach(row, agents)}</Caption>
         </SettingsSection>
+        {slack}
         {!row.inHub && guide ? (
           <SettingsSection name="settings:connectors:share">
             <SectionHeader title={ConnectorsCopy.shareTitle(row.name)} help={ConnectorsCopy.shareDetail(row.name)} />
@@ -500,7 +554,13 @@ function WorkspaceConnectors({
                 <LinkRow
                   key={row.service}
                   title={row.name}
-                  description={row.inHub ? ConnectorsCopy.onClaudeAiShared : ConnectorsCopy.onClaudeAi}
+                  description={
+                    !row.cells[agent.id]?.ways.includes('claudeAi')
+                      ? ConnectorsCopy.waySignedIn
+                      : row.inHub
+                        ? ConnectorsCopy.onClaudeAiShared
+                        : ConnectorsCopy.onClaudeAi
+                  }
                   onPress={() => onView({ kind: 'app', service: row.service })}
                 />
               ))}
@@ -544,6 +604,15 @@ function WorkspaceConnectors({
           <SectionHeader title={ConnectorsCopy.connectTitle} help={ConnectorsCopy.connectDetail} />
           <SettingsGroup>
             {guides.map((guide) => {
+              if (guide.id === 'slack' && hub?.claudeSlack[id])
+                return (
+                  <LinkRow
+                    key={guide.id}
+                    title={guide.name}
+                    description={guide.why || undefined}
+                    onPress={() => onView({ kind: 'app', service: 'slack' })}
+                  />
+                );
               if (isShared(guide))
                 return (
                   <InfoRow
@@ -584,11 +653,7 @@ function WorkspaceConnectors({
   }
 
   const ruleWord = (rule: ConnectorRule | undefined) =>
-    rule === 'allow'
-      ? ConnectorsCopy.ruleAllow
-      : rule === 'never'
-        ? ConnectorsCopy.ruleNever
-        : ConnectorsCopy.ruleAsk;
+    rule === 'allow' ? ConnectorsCopy.ruleAllow : rule === 'never' ? ConnectorsCopy.ruleNever : ConnectorsCopy.ruleAsk;
 
   if (view.kind === 'rules') {
     return (

@@ -48,7 +48,10 @@ function parseProjects(value: unknown): GhostexProject[] {
       name: trimmedValue(entry, 'name'),
       path,
       isHome: entry.isHome === true,
+      isHelpHome: entry.isHelpHome === true ? true : undefined,
       isNoProject: entry.isNoProject === true ? true : undefined,
+      muted: entry.muted === true ? true : undefined,
+      mutedBySpace: entry.mutedBySpace === true ? true : undefined,
       gbotsProject: entry.gbotsProject === true || isObject(entry.gbotsBot) ? true : undefined,
       gbotsBot: parseGbotsBot(entry.gbotsBot),
       autopilotSupervisorProject: entry.autopilotSupervisorProject === true ? true : undefined,
@@ -401,6 +404,7 @@ export function parseSidebarSpaces(value: unknown): GhostexSidebarSpaces {
       memberProjectIds: stringArray(entry, 'memberProjectIds'),
       workspaceId: trimmedValue(entry, 'workspaceId') || undefined,
       ...(entry.hidden === true ? { hidden: true } : {}),
+      ...(entry.muted === true ? { muted: true } : {}),
       ...spaceLogo(entry),
       ...(trimmedValue(entry, 'iconSource') === 'firstProject' ? { iconSource: 'firstProject' as const } : {}),
     };
@@ -607,9 +611,14 @@ function normalizeRoot(root: JsonObject): GhostexMobileSummary {
   }
   const workspaceGroups = parseWorkspaceGroups(root.workspaceGroups);
   const globalQuickActionsSupported = isObject(root.capabilities) && root.capabilities.globalQuickActions === true;
+  const projects = parseProjects(root.projects);
+  const muted = new Set(projects.filter((project) => project.muted || project.mutedBySpace).map((p) => p.projectId));
   return {
-    sessions,
-    projects: parseProjects(root.projects),
+    sessions:
+      muted.size === 0
+        ? sessions
+        : sessions.map((session) => (muted.has(session.projectId) ? { ...session, muted: true } : session)),
+    projects,
     recentProjects: parseRecentProjects(root.recentProjects),
     ...(root.moreRecentProjects === true ? { moreRecentProjects: true } : {}),
     agents: parseAgents(root.agents),
@@ -685,6 +694,7 @@ function parseCapabilities(value: unknown): GhostexSummaryCapabilities {
     awaitingAnswer: boolValue(flags, 'awaitingAnswer', false),
     attentionNotificationId: boolValue(flags, 'attentionNotificationId', false),
     projectSessionOrder: boolValue(flags, 'projectSessionOrder', false),
+    mutes: boolValue(flags, 'mutes', false),
   };
 }
 

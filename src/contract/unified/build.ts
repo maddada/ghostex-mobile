@@ -44,6 +44,8 @@ export type UnifiedSessionInput = {
   title?: string;
   branch?: string;
   activity: string;
+  /** Its project is muted: no status, and nothing counts it (gx-core `SessionRow::muted`). */
+  muted?: boolean;
   awaitingApproval: boolean;
   /**
    * The session has a question. The phone decides it by its one rule (`hasQuestion` in ../mobileSummary/session.ts: an open
@@ -102,6 +104,8 @@ export type UnifiedSessionInput = {
   remoteThreads?: Array<{ globalRef: string; threadState: string; isSubworker?: true; startedByCoordinator?: true }>;
   createdMs: number | null;
   lastInteractionMs: number | null;
+  /** What a wait is counted from in Active projects, beside its last activity (src/spaces/activeProjects.ts). */
+  waitingSinceMs?: number | null;
   workingStartedMs: number | null;
   snoozedUntilMs: number | null;
   /** gxserver's `sidebarOrder`: where a pinned session was dragged to; absent when it has none. */
@@ -126,6 +130,8 @@ export type UnifiedSessionWork = {
 export type UnifiedProjectInput = {
   projectId: string;
   title: string;
+  /** What the list calls it in place of its repository's or folder's name (No project's "Chats"). */
+  listLabel?: string;
   path: string;
   gitRemoteOriginUrl: string | null;
   /**
@@ -269,6 +275,7 @@ export type UnifiedView<S = unknown> = {
  * `isWorker`).
  */
 export function unifiedRowStatus(session: UnifiedSessionInput): UnifiedStatus | null {
+  if (session.muted === true) return null;
   if (!isWorker(session) || session.isBrowser) return unifiedStatus(session);
   if (session.needsUserOnly !== true) return null;
   return session.awaitingApproval ? 'Approval' : 'Failed';
@@ -276,6 +283,7 @@ export function unifiedRowStatus(session: UnifiedSessionInput): UnifiedStatus | 
 
 /** The status a session shows, most urgent first, in the order the desktop row's dots use. */
 export function unifiedStatus(session: UnifiedSessionInput): UnifiedStatus | null {
+  if (session.muted === true) return null;
   if (session.awaitingApproval) return 'Approval';
   if (session.hasQuestion) return 'Question';
   if (
@@ -475,6 +483,7 @@ export function buildUnifiedList<S>(
     for (const [projectIndex, project] of machine.projects.entries()) {
       const repo = identities[machineIndex]![projectIndex]!;
       const entry = repoMachines.get(repo.key) ?? { label: repo.label, machines: new Set<string>() };
+      if (project.listLabel !== undefined) entry.label = project.listLabel;
       entry.machines.add(machine.label);
       repoMachines.set(repo.key, entry);
       const spaceKey =

@@ -40,6 +40,7 @@ import {
 } from '../../broadcast/wasmMask';
 import { useSettingsStore } from '../../settings/store';
 import { queueWhileWorking, useSyncedEntriesStore } from '../../settingsSync/syncedEntries';
+import { answerUndoMs } from '../../settingsSync/unsend';
 import { readComposerBoot, type ComposerBootRead } from './boot';
 import { ComposerModel, type ComposerModelState, type LeftPicture, type SubmitMode, type SubmitOptions } from './composer';
 import { createChatCoreBackend, retryChatCoreBackend, type ChatCoreBackend } from './core-backend';
@@ -1684,6 +1685,7 @@ export class RustChatHost {
       nowMs,
       utcOffsetMinutes: -new Date().getTimezoneOffset(),
       clockFormat: deviceClockFormat(nowMs),
+      undoMs: answerUndoMs(),
     };
   }
 

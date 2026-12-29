@@ -66,23 +66,68 @@ export function sessionTitle(machineId: string, sessionId: string): string {
   return title.length > 0 ? title : SessionCopy.fallbackTitle;
 }
 
-/** Opens (or re-selects) a session's tab, which puts that session's chat on screen. */
+/**
+ * Opens (or re-selects) a session's tab, which puts that session's chat on screen. `wanted` false by the time the tab
+ * is there: it opens without coming to the front.
+ */
 export async function openSessionTab(
   machine: MachineConnectionTarget,
   sessionId: string,
   projectId: string,
   terminal = false,
+  wanted: () => boolean = () => true,
 ): Promise<void> {
   const record = machineRecordFor(machine.id);
   if (record !== null) await useInventoryStore.getState().refreshMachine(record);
   const title = sessionRecord(machine.id, sessionId)?.displayTitle;
-  const sessionKey = await useTerminalStore.getState().attachSession(machine, {
-    sessionId,
-    projectId,
-    ...(title !== undefined && title.length > 0 ? { title } : {}),
-  });
+  const inFront = wanted();
+  const sessionKey = await useTerminalStore.getState().attachSession(
+    machine,
+    {
+      sessionId,
+      projectId,
+      ...(title !== undefined && title.length > 0 ? { title } : {}),
+    },
+    { select: inFront },
+  );
   if (terminal) saveTerminalView(sessionKey);
-  useTerminalStore.getState().selectTab(sessionKey);
+  const { selectedSessionKey, selectTab } = useTerminalStore.getState();
+  if (selectedSessionKey === sessionKey || wanted()) selectTab(sessionKey);
+}
+
+/**
+ * What an opened chat does once it is shown: where an Inbox item was sent in it, and the way back to
+ * the item; or, back in the chat that lists the item, the item's card (`card`, its row's key).
+ */
+export type ChatVisit = {
+  at: number | null;
+  back: { sessionId: string; projectId: string; key: string; title: string } | null;
+  card?: string;
+};
+const visits = new Map<string, ChatVisit>();
+const visitKey = (machineId: string, projectId: string, sessionId: string): string =>
+  JSON.stringify([machineId, projectId, sessionId]);
+
+/** Opens at `at` once it is shown (an item of the Inbox of every project). */
+export function setChatMoment(machineId: string, projectId: string, sessionId: string, at: number | null): void {
+  if (at !== null) visits.set(visitKey(machineId, projectId, sessionId), { at, back: null });
+}
+
+/** The way back: the chat that lists the item, with the item's card open again. */
+export async function returnToInboxItem(
+  machine: MachineConnectionTarget,
+  back: NonNullable<ChatVisit['back']>,
+): Promise<void> {
+  visits.set(visitKey(machine.id, back.projectId, back.sessionId), { at: null, back: null, card: back.key });
+  await openSessionTab(machine, back.sessionId, back.projectId);
+}
+
+/** The chat's visit, once. */
+export function takeChatVisit(machineId: string, projectId: string, sessionId: string): ChatVisit | null {
+  const key = visitKey(machineId, projectId, sessionId);
+  const visit = visits.get(key);
+  visits.delete(key);
+  return visit ?? null;
 }
 
 /**
@@ -90,16 +135,31 @@ export async function openSessionTab(
  * stopped row has no live session to open, then its tab is opened. Throws when either step fails.
  * SEE-ALSO: apps/desktop/src/app/session_chat_fork_branches.rs (the same two steps on desktop).
  */
-export async function openForkBranch(machine: MachineConnectionTarget, params: unknown): Promise<void> {
+export async function openForkBranch(
+  machine: MachineConnectionTarget,
+  params: unknown,
+  wanted?: () => boolean,
+  from?: { projectId: string; sessionId: string },
+): Promise<void> {
   const fields = (typeof params === 'object' && params !== null ? params : {}) as Record<string, unknown>;
   const text = (key: string): string => (typeof fields[key] === 'string' ? (fields[key] as string).trim() : '');
   const projectId = text('projectId');
   const sessionId = text('sessionId');
   if (projectId.length === 0 || sessionId.length === 0) throw new Error('The branch has no session.');
   if (text('lifecycleState') === 'stopped') await runGhostexCli(machine, wakeSessionCommand(sessionId, projectId));
+  const back = (typeof fields.back === 'object' && fields.back !== null ? fields.back : {}) as Record<string, unknown>;
+  const key = typeof back.key === 'string' ? back.key : '';
+  const visit: ChatVisit = {
+    at: typeof fields.at === 'number' ? fields.at : null,
+    back:
+      from !== undefined && key.length > 0
+        ? { ...from, key, title: typeof back.title === 'string' ? back.title : '' }
+        : null,
+  };
+  if (visit.at !== null || visit.back !== null) visits.set(visitKey(machine.id, projectId, sessionId), visit);
   // A relayed card's Open terminal (`view: 'terminal'`, gx-chat-core extras/relayed_approvals.rs) opens the thread on
   // its terminal, where its approval is typed.
-  await openSessionTab(machine, sessionId, projectId, text('view') === 'terminal');
+  await openSessionTab(machine, sessionId, projectId, text('view') === 'terminal', wanted);
 }
 
 /**
@@ -138,6 +198,11 @@ the phone has its chat link to the computer it takes the CLI's same steps itself
 with its own device token (a paired phone types without asking; one still on the token file gets
 the pairing card where it waits, `machines/sshPairing.ts`). A computer the link can't reach keeps
 the CLI. Keep the steps in step with server/src/ghostex_cli/run_in_terminal.rs.
+CDXC:Terminal 2026-12-28 DECISION:
+User (Q3251, "Commands panel and half-typed text"): the command gets a clean line, here as on the
+desktop: half-typed text stays on the screen above it to read, and the command runs alone. The
+computer decides whether a terminal waits at its prompt (`atPrompt`, `atPromptOnly`); one that is
+too old to say so gets the Ctrl-U it always got.
 */
 const RUN_IN_TERMINAL_TIMEOUT_MS = 20_000;
 
@@ -156,6 +221,28 @@ function field(record: unknown, key: string): string {
   if (typeof record !== 'object' || record === null) return '';
   const value = (record as Record<string, unknown>)[key];
   return typeof value === 'string' ? value : '';
+}
+
+/** Types `text` at a terminal's empty prompt. False when something runs in it, and nothing was typed. */
+async function typeAtFreePrompt(
+  machine: MachineConnectionTarget,
+  ids: { projectId: string; sessionId: string },
+  command: string,
+  paste: boolean,
+): Promise<boolean> {
+  const read = await linkCall(machine, 'readSessionText', { ...ids, withPrompt: true }).catch(() => null);
+  if (read === null || read.atPrompt === false) return false;
+  if (read.atPrompt !== true) {
+    await linkCall(machine, 'sendSessionText', { ...ids, text: `\u0015${command}` });
+    if (!paste) await linkCall(machine, 'sendSessionEnter', ids);
+    return true;
+  }
+  // In one step with a last look on the computer, which also drops what stands at the prompt.
+  const typed = { ...ids, text: paste ? command : `${command}\r`, atPromptOnly: true };
+  const answer = await sessionChatRpc(machine, 'sendSessionText', typed, RUN_IN_TERMINAL_TIMEOUT_MS);
+  if (answer.error === null) return true;
+  if (answer.error.code === 'terminalBusy') return false;
+  throw new Error(answer.error.message);
 }
 
 /** A terminal's title: the command's first line, cut to what a sidebar row shows. */
@@ -177,8 +264,8 @@ async function runInTerminalOverLink(
   if (paste && /[\u0000-\u001f\u007f]/u.test(command)) {
     throw new Error('Paste types one line; this command holds a line break or another control character.');
   }
-  // The project's Commands panel terminal that is running, a plain one (not an Action's) and not
-  // busy, the most recently used first. Only this project's rows, without the bulky texts this never
+  // The project's Commands panel terminals that are running, plain ones (not an Action's) and not
+  // known to be busy, the most recently used first. Only this project's rows, without the bulky texts this never
   // reads (`slim`, gxserver's route_http/slim_payloads.rs); an older gxserver ignores `slim` and
   // sends full rows, which read the same.
   const listed = await linkCall(machine, 'listSessions', { includeStopped: false, projectId, slim: true });
@@ -196,13 +283,11 @@ async function runInTerminalOverLink(
           'activity',
         ) !== 'working',
     )
-    .sort((a, b) => field(b, 'updatedAt').localeCompare(field(a, 'updatedAt')))[0];
-  const idleId = field(idle, 'sessionId');
-  if (idleId.length > 0) {
-    // Ctrl-U first: the prompt may hold half-typed text the command would be appended to.
-    await linkCall(machine, 'sendSessionText', { projectId, sessionId: idleId, text: `\u0015${command}` });
-    if (!paste) await linkCall(machine, 'sendSessionEnter', { projectId, sessionId: idleId });
-    return idleId;
+    .sort((a, b) => field(b, 'updatedAt').localeCompare(field(a, 'updatedAt')));
+  for (const session of idle) {
+    const idleId = field(session, 'sessionId');
+    if (idleId.length === 0) continue;
+    if (await typeAtFreePrompt(machine, { projectId, sessionId: idleId }, command, paste)) return idleId;
   }
   // No idle panel terminal: a new plain terminal in the chat session's own folder. Only this chat's
   // row is asked for (`onlySessions`, `slim`); an older gxserver sends the whole snapshot, searched

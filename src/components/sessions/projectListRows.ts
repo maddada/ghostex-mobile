@@ -25,30 +25,18 @@ export type ProjectListRow = Place &
   (
     | { kind: 'collection'; header: CollectionHeaderItem }
     | { kind: 'project'; header: ProjectHeaderItem }
-    /** Ghostex AI before its first open, and a project's unfolded folders: what stands right under a header. */
+    /** Ghostex AI's one row, on the computer it stands for; without a chat before its first open. */
+    | { kind: 'chief'; item: SessionItem | null }
+    /** A project's unfolded folders: what stands right under a header. */
     | { kind: 'underHeader'; header: ProjectHeaderItem }
     | { kind: 'group'; header: ProjectHeaderItem; item: GroupHeaderItem }
     | { kind: 'heading'; item: SessionKindLabelItem }
-    /** The hairline between the pinned chats and the rest, where their headings are left out. */
-    | { kind: 'line' }
-    /** `usual`: the computer whose chats go without its name (`ProjectListOptions.usual`). */
-    | { kind: 'chat'; item: SessionItem; usual: string | null }
+    | { kind: 'chat'; item: SessionItem }
     | { kind: 'tiles'; items: SessionItem[]; columns: number }
     | { kind: 'older'; item: Extract<DrawerItem, { type: 'COORDINATOR_OLDER' }> }
     | { kind: 'empty'; header: ProjectHeaderItem | null; text: string }
     | { kind: 'state'; item: StateCardItem }
   );
-
-export type ProjectListOptions = {
-  /** Pinned and Sessions carry no heading while they are open: a pin on the row and a line below the last say it. */
-  quietHeadings: boolean;
-  /** The one project the page's title names already (`titleProject`), so it draws no header of its own. */
-  hideHeader: boolean;
-  /** The session wall: sessions as tiles, this many side by side. */
-  tileColumns: number | null;
-  /** The computer a chat need not name: a chat on any other one says where it runs. */
-  usual: string | null;
-};
 
 const sessionsOf = (card: ProjectCardBlock): SessionItem[] =>
   card.children.filter((child): child is SessionItem => child.type === 'SESSION');
@@ -71,59 +59,36 @@ export const cardsShown = (blocks: readonly DrawerBlock[]): ProjectCardBlock[] =
 /** The chats of every open project, on whichever computer. */
 export const chatsShown = (blocks: readonly DrawerBlock[]): SessionItem[] => cardsShown(blocks).flatMap(sessionsOf);
 
-/**
- * The project the page's title stands for: the only one shown, with nothing to say in a header of its own (a missing
- * folder, more folders, Ghostex AI, chats without a project).
- */
-export function titleProject(blocks: readonly DrawerBlock[]): { machineId: string; header: ProjectHeaderItem } | null {
-  const only = blocks.length === 1 ? blocks[0] : undefined;
-  if (only === undefined || only.kind !== 'project') return null;
-  const { header } = only.card;
-  const plain =
-    // Closed, only its header opens it again.
-    !header.collapsed &&
-    header.folderProblem === undefined &&
-    (header.extraFolders ?? []).length === 0 &&
-    header.isHome !== true &&
-    header.isNoProject !== true;
-  return plain ? { machineId: only.machineId, header } : null;
-}
-
 function projectRows(
   machineId: string,
   card: ProjectCardBlock,
-  options: ProjectListOptions,
+  tileColumns: number | null,
   rail: string | undefined,
 ): ProjectListRow[] {
   const { header } = card;
   const place = (key: string, inGroup = false): Place => ({ key, machineId, rail, ...(inGroup ? { inGroup } : {}) });
-  const out: ProjectListRow[] = options.hideHeader ? [] : [{ ...place(`p:${header.key}`), kind: 'project', header }];
+  const chief = header.isHome === true ? (header.chiefRow ?? { machineId, item: null }) : null;
+  const out: ProjectListRow[] =
+    chief !== null
+      ? [{ key: `chief:${header.key}`, machineId: chief.machineId, rail, kind: 'chief', item: chief.item }]
+      : [{ ...place(`p:${header.key}`), kind: 'project', header }];
   if (header.collapsed) return out;
-  if ((header.isHome === true && header.chief === null) || (header.extraFolders ?? []).length > 0) {
+  if (chief === null && (header.extraFolders ?? []).length > 0) {
     out.push({ ...place(`u:${header.key}`), kind: 'underHeader', header });
   }
-  let lineBefore = false;
   const add = (items: readonly DrawerItem[], inGroup: boolean): void => {
     const runs =
-      options.tileColumns === null
-        ? items.map((item) => ({ kind: 'row' as const, item }))
-        : tileRuns(items, options.tileColumns);
+      tileColumns === null ? items.map((item) => ({ kind: 'row' as const, item })) : tileRuns(items, tileColumns);
     for (const run of runs) {
       if (run.kind === 'tiles') {
-        out.push({ ...place(run.key, inGroup), kind: 'tiles', items: run.items, columns: options.tileColumns! });
+        out.push({ ...place(run.key, inGroup), kind: 'tiles', items: run.items, columns: tileColumns! });
         continue;
       }
       const { item } = run;
-      if (item.type === 'SESSION') out.push({ ...place(item.key, inGroup), kind: 'chat', item, usual: options.usual });
+      if (item.type === 'SESSION') out.push({ ...place(item.key, inGroup), kind: 'chat', item });
       else if (item.type === 'COORDINATOR_OLDER') out.push({ ...place(item.key, inGroup), kind: 'older', item });
       else if (item.type === 'PROJECT_EMPTY') out.push({ ...place(item.key), kind: 'empty', header, text: item.text });
-      else if (item.type === 'SESSION_KIND_LABEL') {
-        const quiet = options.quietHeadings && !item.collapsed;
-        if (quiet && item.section === 'pinned') lineBefore = true;
-        else if (quiet && item.section === 'sessions') {
-          if (lineBefore) out.push({ ...place(`line:${item.key}`), kind: 'line' });
-        } else out.push({ ...place(item.key), kind: 'heading', item });
-      }
+      else if (item.type === 'SESSION_KIND_LABEL') out.push({ ...place(item.key, inGroup), kind: 'heading', item });
     }
   };
   const sections = projectFoldSections(card.children);
@@ -135,17 +100,18 @@ function projectRows(
   return out;
 }
 
-export function projectListRows(blocks: readonly DrawerBlock[], options: ProjectListOptions): ProjectListRow[] {
+/** `tileColumns`: the session wall, its sessions as tiles, this many side by side; null for rows. */
+export function projectListRows(blocks: readonly DrawerBlock[], tileColumns: number | null): ProjectListRow[] {
   return blocks.flatMap((block): ProjectListRow[] => {
     const { machineId, listKey: key } = block;
-    if (block.kind === 'project') return projectRows(machineId, block.card, options, undefined);
+    if (block.kind === 'project') return projectRows(machineId, block.card, tileColumns, undefined);
     if (block.kind === 'collection') {
       const rail = block.header.color;
       return [
         { key, machineId, rail, kind: 'collection', header: block.header },
         ...(block.header.collapsed
           ? []
-          : block.projects.flatMap((card) => projectRows(machineId, card, options, rail))),
+          : block.projects.flatMap((card) => projectRows(machineId, card, tileColumns, rail))),
       ];
     }
     const { item } = block;
@@ -155,9 +121,9 @@ export function projectListRows(blocks: readonly DrawerBlock[], options: Project
       case 'PROJECT_EMPTY':
         return [{ key, machineId, kind: 'empty', header: null, text: item.text }];
       case 'SESSION':
-        return options.tileColumns === null
-          ? [{ key, machineId, kind: 'chat', item, usual: null }]
-          : [{ key, machineId, kind: 'tiles', items: [item], columns: options.tileColumns }];
+        return tileColumns === null
+          ? [{ key, machineId, kind: 'chat', item }]
+          : [{ key, machineId, kind: 'tiles', items: [item], columns: tileColumns }];
       case 'COORDINATOR_OLDER':
         return [{ key, machineId, kind: 'older', item }];
       default:

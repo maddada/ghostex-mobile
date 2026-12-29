@@ -20,19 +20,30 @@ import { useMachinesStore } from './store';
 export type PairingLanding = { machineId: string; at: number };
 
 type JustPairedState = {
+  /** The computer the "Connected to" line names; the line clears it after a few seconds. */
   machineId: string | null;
+  /**
+   * The computer whose permission level still has to be asked, or found to be there already (PairingLevelSheet.tsx).
+   *
+   * CDXC:RemotePairing 2026-12-29 WHY: the sheet read `machineId`, so another question left open for more than the
+   * line's 12 seconds (settings sync, notifications) cleared the computer and the level was never asked.
+   */
+  levelMachineId: string | null;
   landing: PairingLanding | null;
   mark: (machineId: string) => void;
   clear: () => void;
+  clearLevel: (machineId: string) => void;
   requestLanding: (machineId: string) => void;
   clearLanding: () => void;
 };
 
 export const useJustPairedStore = create<JustPairedState>((set) => ({
   machineId: null,
+  levelMachineId: null,
   landing: null,
-  mark: (machineId) => set({ machineId }),
+  mark: (machineId) => set({ machineId, levelMachineId: machineId }),
   clear: () => set({ machineId: null }),
+  clearLevel: (machineId) => set((state) => (state.levelMachineId === machineId ? { levelMachineId: null } : state)),
   requestLanding: (machineId) => set({ landing: { machineId, at: Date.now() } }),
   clearLanding: () => set({ landing: null }),
 }));

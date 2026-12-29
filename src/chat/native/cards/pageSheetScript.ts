@@ -283,7 +283,9 @@ export type PageMessage =
   /** A softened JPEG of the active theme artwork generated once in the WebView (`pageArtBackdrop.ts`). */
   | ({ type: 'blurredArt' } & BlurredArtwork)
   /** The page's theme and whether the reader may switch it (the ⋯ menu's theme row). */
-  | { type: 'theme'; theme: 'dark' | 'light'; switchable: boolean };
+  | { type: 'theme'; theme: 'dark' | 'light'; switchable: boolean }
+  /** Find in page looked for `query`: how many places have it, and which one is shown (`pageFindScript.ts`). */
+  | { type: 'found'; query: string; count: number; at: number };
 
 /**
  * Asks the page for its draft that has not reached gxserver yet (`ghostex.__pending()`,
@@ -402,6 +404,11 @@ export function readPageMessage(payload: string): PageMessage | null {
       images.push({ transport, url: src, fileName: typeof image?.name === 'string' ? image.name : 'image' });
     });
     return index === null ? null : { type: 'images', images, index };
+  }
+  if (message.type === 'found') {
+    const { query, count, at } = message;
+    if (typeof query !== 'string' || !Number.isSafeInteger(count) || !Number.isSafeInteger(at)) return null;
+    return { type: 'found', query, count: Number(count), at: Number(at) };
   }
   if (message.type === 'draft') {
     const editedAt =

@@ -12,6 +12,8 @@ import { searchGroups, type GroupKey, type SearchComputer } from '../../../searc
 import type { SearchKind } from '../../../search/kinds';
 import { refreshSearchLists, useSearchLists } from '../../../search/lists';
 import { searchMessages } from '../../../search/messages';
+import { searchPages } from '../../../search/pages';
+import type { NoPageSearch } from '../../../livePages/search';
 import { knownOlderComputer, refreshSearchNames, useSearchNames } from '../../../search/names';
 import { SearchOrder, type ShownGroup } from '../../../search/order';
 import { useComputerSearch } from '../../../search/useComputerSearch';
@@ -32,6 +34,16 @@ function searchFiles(machine: MachineRecord, query: string): Promise<ProjectFile
   return searchFilesOfProjects(machine, summary?.projects ?? [], query);
 }
 
+type Progress = { checked: number; total: number } | null;
+
+function sumOf(counts: readonly (Progress | undefined)[]): Progress {
+  return counts.reduce<Progress>(
+    (sum, count) =>
+      count == null ? sum : { checked: (sum?.checked ?? 0) + count.checked, total: (sum?.total ?? 0) + count.total },
+    null,
+  );
+}
+
 export type SearchGroups = {
   groups: ShownGroup[];
   /** Whether a computer is still looking for the words typed now. */
@@ -39,7 +51,13 @@ export type SearchGroups = {
   /** The computers whose messages were not searched. */
   unanswered: readonly string[];
   /** Chats read so far, while a computer still builds what it finds messages with. */
-  building: { checked: number; total: number } | null;
+  building: Progress;
+  /** The computers whose Live pages are found by title only, and the pages read so far; for the Pages kind. */
+  pagesOlder: readonly string[];
+  pagesOverSsh: readonly string[];
+  pagesBuilding: Progress;
+  /** How many Live pages matched and are not in the list; for the Pages kind. */
+  pagesMore: number;
   retry: () => void;
   /** The list was touched: nothing on screen moves from here on. */
   touch: () => void;
@@ -88,6 +106,14 @@ export function useSearchGroups({
     search: searchMessages,
     pauseMs,
   });
+  const livePages = useComputerSearch({
+    machines,
+    query: words,
+    open,
+    active: kind === 'all' || kind === 'pages',
+    askEmpty: kind === 'pages',
+    search: searchPages,
+  });
   const files = useComputerSearch({
     machines,
     query: words,
@@ -111,11 +137,12 @@ export function useSearchGroups({
             prompts: prompts[machine.id] ?? [],
             closedProjects: closedProjects[machine.id],
             messages: messages.byMachine[machine.id],
+            pages: livePages.byMachine[machine.id],
             files: files.byMachine[machine.id],
           },
         ];
       }),
-    [machines, inventories, names, prompts, closedProjects, messages.byMachine, files.byMachine],
+    [machines, inventories, names, prompts, closedProjects, messages.byMachine, livePages.byMachine, files.byMachine],
   );
   // Without words the Settings kind lists its pages.
   const settings = useMemo(
@@ -141,14 +168,21 @@ export function useSearchGroups({
   }, [open, words, kind, computers, inbox, settings, opened, order, scope]);
 
   const asked = words !== '' && (kind === 'all' || kind === 'chats');
-  const building = machines.reduce<SearchGroups['building']>((sum, machine) => {
-    const count = asked ? messages.byMachine[machine.id]?.value?.building : null;
-    if (count == null) return sum;
-    return { checked: (sum?.checked ?? 0) + count.checked, total: (sum?.total ?? 0) + count.total };
-  }, null);
+  const titlesOnly = (why: NoPageSearch): string[] =>
+    machines
+      .filter((machine) => kind === 'pages' && livePages.byMachine[machine.id]?.value?.why === why)
+      .map((machine) => machineDisplayLabel(machine));
+  const building = asked ? sumOf(machines.map((machine) => messages.byMachine[machine.id]?.value?.building)) : null;
   return {
     groups,
-    loading: messages.loading || files.loading,
+    loading: messages.loading || files.loading || livePages.loading,
+    pagesOlder: titlesOnly('old'),
+    pagesOverSsh: titlesOnly('ssh'),
+    pagesMore: machines.reduce((sum, machine) => {
+      const answer = kind === 'pages' ? livePages.byMachine[machine.id]?.value?.answer : null;
+      return answer == null ? sum : sum + Math.max(0, answer.total - answer.pages.length);
+    }, 0),
+    pagesBuilding: kind === 'pages' ? sumOf(machines.map((machine) => livePages.byMachine[machine.id]?.value?.answer?.building)) : null,
     unanswered: machines
       .filter((machine) => asked && messages.byMachine[machine.id]?.value === null)
       .map((machine) => machineDisplayLabel(machine)),

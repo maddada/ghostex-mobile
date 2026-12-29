@@ -22,9 +22,10 @@ import { ComputerIconGlyph } from '../components/sessions/ComputerIconGlyph';
 import { useComputerLook } from '../machines/computerIcons';
 import { inboxAnswerSignsIn } from '../accounts/relayedSignIn';
 import { useWasmMaskedTexts } from '../broadcast/wasmMask';
+import { AgentMark } from '../chat/native/cards/agentMark';
 import { useAnswerGuard } from '../chat/native/cards/AnswerGuard';
 import { useScreenGlassFills } from '../chat/native/transcript/glassFills';
-import { answeredColor } from '../chat/native/cards/askCard';
+import { answeredColor, RecommendedStar } from '../chat/native/cards/askCard';
 import { Glyph, type GlyphName } from '../chat/native/cards/icons';
 import { PageAnswersWaitingNotices } from '../chat/native/cards/PageAnswersWaiting';
 import { useWaitingPages } from '../chat/native/cards/pageAnswers';
@@ -39,11 +40,15 @@ import { ChevronDownGlyph, ChevronRightGlyph, DotsGlyph, FilterGlyph } from '../
 import { InboxCopy } from '../copy';
 import { BellOffGlyph } from '../notifications/icons';
 import { suggestionIcon } from '../chat/native/cards/InboxStatuses';
+import { foldAll, foldAllLook, type FoldSection } from '../inbox/foldAll';
 import { inboxMark } from '../inbox/mark';
 import { inboxMenu, menuAnswer, onThisPhone } from '../inbox/menu';
 import { runPageAction } from '../inbox/pageActions';
 import { supportsShareLinks } from '../sharing/api';
-import { openInboxChat, openInboxItem } from '../inbox/open';
+import { canSendToClaude } from '../sharing/sendToClaude';
+import { openInboxChat, openInboxItem, openInboxSender } from '../inbox/open';
+import { ratingMark } from '../inbox/rating';
+import { restMark } from '../inbox/restMark';
 import {
   canClearFinished,
   clearFinished,
@@ -75,6 +80,7 @@ import {
   answerInboxItem,
   leaveOutInboxProject,
   muteInboxProject,
+  rateSuggestion,
   refreshEveryInbox,
   useInbox,
 } from '../inbox/store';
@@ -94,6 +100,7 @@ import { ScreenArtBackdrop, useHasScreenArtBackdrop } from '../theme/ScreenArtBa
 import { readableSecondaryText } from '../theme/sidebarAppearance';
 import { useAppearance, useAppearanceIsLight, type Appearance } from '../theme/useAppearance';
 import { InboxCounts, InboxProjectIcon, SuggestionsTile, UrgentTile } from './inbox/parts';
+import { approvalMenuItems } from './inbox/approvalMenuItems';
 import StartSheet from './inbox/StartSheet';
 import { useAppearanceHeader } from './settings/useAppearanceHeader';
 
@@ -118,8 +125,12 @@ const PAGE_ICONS: Partial<Record<string, GlyphName>> = {
   shareLink: 'link',
   star: 'star-outline',
   exportPage: 'file-down',
+  sendToClaude: 'send',
   importAnswers: 'file-up',
 };
+
+/** What `more` holds while an item's menu shows its ratings. */
+const RATING = 'rating';
 
 type Menu =
   | { kind: 'projects'; frame: MenuAnchor }
@@ -196,6 +207,17 @@ function entriesOf(inbox: InboxList, flipped: ReadonlySet<string>): Entry[] {
     if (open) for (const project of muted) entries.push({ type: 'muted', key: `muted:${project.key}`, project });
   }
   return entries;
+}
+
+/** The sections as the list shows them now; what finished in a project folds on its own. */
+function foldSections(entries: readonly Entry[]): FoldSection[] {
+  return entries.flatMap((entry): FoldSection[] => {
+    if (entry.type === 'fold') return entry.finished === null ? [{ key: entry.key, open: entry.open }] : [];
+    if (entry.type === 'urgent' || entry.type === 'suggestions' || entry.type === 'project') {
+      return [{ key: entry.key, open: !entry.folded }];
+    }
+    return [];
+  });
 }
 
 function SmallButton({
@@ -424,6 +446,14 @@ export default function InboxScreen({ navigation }: Props) {
   }, []);
 
   const entries = useMemo(() => entriesOf(inbox, flipped), [inbox, flipped]);
+  const sections = useMemo(() => foldSections(entries), [entries]);
+  /** The sections that were open when all were folded. */
+  const openBefore = useRef<readonly string[]>([]);
+  const flipAll = useCallback(() => {
+    const { flip: keys, previous } = foldAll(sections, openBefore.current);
+    openBefore.current = previous;
+    keys.forEach(flip);
+  }, [flip, sections]);
   const masked = useWasmMaskedTexts(
     useMemo(
       () =>
@@ -431,6 +461,7 @@ export default function InboxScreen({ navigation }: Props) {
           project.name,
           ...itemsOf(project).flatMap((item) => [
             item.title,
+            item.answeredBy,
             item.chat,
             item.notice,
             item.from,
@@ -467,7 +498,7 @@ export default function InboxScreen({ navigation }: Props) {
       label: string,
       run: () => void,
       icon: GlyphName | null = null,
-      more: { suffix?: string } = {},
+      more: Pick<Extract<ContextMenuItem, { kind: 'item' }>, 'trailingIcon' | 'trailingIconBright' | 'trailingIconLabel'> = {},
     ): ContextMenuItem => {
       const onPress = (): void => {
         setMenu(null);
@@ -476,12 +507,18 @@ export default function InboxScreen({ navigation }: Props) {
       const item = { kind: 'item', key, label, ...more, onPress } as const;
       return icon === null ? item : { ...item, icon: <Glyph name={icon} size={14} color={muted} /> };
     };
+    /** A row that turns the open menu to its page `to`, or back to its first with null. */
+    const turn = (key: string, label: string, to: string | null, icon: GlyphName): ContextMenuItem =>
+      ({ ...row(key, label, () => {}, icon), onPress: () => setMore(to), submenu: to !== null }) as ContextMenuItem;
     const doing = (actions: readonly SectionAction[]): ContextMenuItem[] =>
       actions.flatMap(({ key, label, icon, note, run }) => [
         row(key, label, run, icon),
         ...(note === undefined ? [] : [{ kind: 'note', key: `${key}-note`, label: note } as const]),
       ]);
-    if (menu.kind === 'all') return doing(sectionActions(inbox.shown));
+    if (menu.kind === 'all') {
+      const { label, icon } = foldAllLook(sections);
+      return [...(sections.length > 0 ? [row('fold-all', label, flipAll, icon)] : []), ...doing(sectionActions(inbox.shown))];
+    }
     if (menu.kind === 'suggestions') return doing(suggestionActions(inbox.shown));
     if (menu.kind === 'projects') {
       return inbox.projects.map((project): ContextMenuItem => ({
@@ -526,11 +563,7 @@ export default function InboxScreen({ navigation }: Props) {
       items.push({ kind: 'separator', key: 'answer-line' });
     }
     if (item.allows !== null) {
-      const { code, path, more, why } = item.allows;
-      for (const [key, words] of Object.entries({ path, code, more, why })) {
-        if (words.length > 0) items.push({ kind: 'note', key, label: masked(words) });
-      }
-      items.push({ kind: 'separator', key: 'allows-line' });
+      items.push(...approvalMenuItems(item.allows, masked));
     }
     if (!item.finished && !item.busy && item.answers !== null) {
       item.answers.forEach((answer, index) => {
@@ -548,7 +581,13 @@ export default function InboxScreen({ navigation }: Props) {
               if (answer.opensChat === true) openInboxChat(project, item);
             },
             null,
-            answer.recommended === true ? { suffix: InboxCopy.recommended } : {},
+            answer.recommended === true
+              ? {
+                  trailingIcon: <RecommendedStar color={appearance.foreground} />,
+                  trailingIconBright: true,
+                  trailingIconLabel: InboxCopy.recommended,
+                }
+              : {},
           ),
         );
         // What an approval's answer covers, so it is never picked by its name alone.
@@ -582,6 +621,7 @@ export default function InboxScreen({ navigation }: Props) {
     const { pageMenu } = item;
     const machine = machines.find((one) => one.id === project.machineId);
     const shares = supportsShareLinks(machine);
+    const claude = canSendToClaude(machine);
     /** A row of the page's own menu; its sheet or picker waits for this one to be gone. */
     const pageRow = (action: string, label: string): ContextMenuItem | null => {
       const icon = PAGE_ICONS[action];
@@ -599,17 +639,51 @@ export default function InboxScreen({ navigation }: Props) {
         starred ? 'star' : icon,
       );
     };
+    if (more === null && item.sender !== null) {
+      // First in the menu, by name. Made here and not in the item's own menu, where a phone from before it would draw a
+      // row that does nothing.
+      const { title, agent } = item.sender;
+      const sender = row('openSender', InboxCopy.goTo(masked(title)), () => {
+        void openInboxSender(project, item).then((opened) => {
+          if (!opened) openInboxChat(project, item);
+        });
+      });
+      items.unshift({ ...sender, icon: <AgentMark icon={agent} size={14} /> } as ContextMenuItem);
+    }
+    if (item.ratings.length > 0 && !item.busy) {
+      // Made here too, for the same reason.
+      if (more === RATING) {
+        return [
+          turn('back', InboxCopy.rating, null, 'chevron-left'),
+          ...item.ratings.map(
+            ({ id, label, checked }): ContextMenuItem => ({
+              kind: 'item',
+              key: `rating-${id}`,
+              label,
+              selected: checked,
+              onPress: () => {
+                setMenu(null);
+                setMore(null);
+                void rateSuggestion(project, item, id);
+              },
+            }),
+          ),
+        ];
+      }
+      const rating = turn('rating', InboxCopy.rating, RATING, 'arrows-sort');
+      items.splice(items.findIndex(({ key }) => key === 'openSender') + 1, 0, rating);
+    }
     const under = more === null ? null : inboxMenu(item, { onScreen: false }).find(({ rows }) => rows !== undefined);
     if (under !== null && under !== undefined) {
-      const back = row('back', under.label, () => setMore(null), 'chevron-left');
-      const own = onThisPhone(under.rows ?? [], shares).map(({ action, label }) => pageRow(action ?? '', label));
+      const back = turn('back', under.label, null, 'chevron-left');
+      const own = onThisPhone(under.rows ?? [], shares, claude).map(({ action, label }) => pageRow(action ?? '', label));
       return [back, ...own.filter((one) => one !== null)];
     }
-    for (const { action, label, rows } of onThisPhone(inboxMenu(item, { onScreen: false }), shares)) {
+    for (const { action, label, rows } of onThisPhone(inboxMenu(item, { onScreen: false }), shares, claude)) {
       if (action === null && label.length === 0) items.push({ kind: 'separator', key: 'page-line' });
       else if (action === null) items.push({ kind: 'heading', key: `heading-${label}`, label });
       else if (rows !== undefined) {
-        items.push({ ...row(action, label, () => setMore(item.id), 'dots'), submenu: true } as ContextMenuItem);
+        items.push(turn(action, label, item.id, 'dots'));
       } else if (action !== 'copyReference' && pageRow(action, label) !== null) {
         items.push(pageRow(action, label) as ContextMenuItem);
       }
@@ -626,7 +700,7 @@ export default function InboxScreen({ navigation }: Props) {
     // Remove in its menu and no buttons of its own (the computer's gxserver, inbox_list/read.rs).
     if (item.removable) items.push(row('remove', InboxCopy.removeAnswer, () => removeAnswers([{ project, item }])));
     return items;
-  }, [flipped, machines, menu, more, inbox, masked, muted, navigation, severalComputers]);
+  }, [flipAll, flipped, sections, machines, menu, more, inbox, masked, muted, navigation, severalComputers]);
   // Approve and a ping's answers wait from when they show in the open menu, also again; its other rows answer nothing.
   const answers = (entry: ContextMenuItem) => menu?.kind === 'item' && /^(approve$|answer-)/u.test(entry.key);
   const guard = useAnswerGuard(JSON.stringify(menuItems.filter(answers).map((one) => one.key)), [], menu !== null);
@@ -755,8 +829,12 @@ export default function InboxScreen({ navigation }: Props) {
         const { project, item, named } = entry;
         const mark = inboxMark(item, appearance.light);
         const title = masked(item.notice || plainTitle(item));
-        // CDXC:Inbox 2026-12-26 DECISION: User: "i want every item in the inbox to just be 1 line item pls". So its project and what is to review stand beside the title, never under it (desktop native_inbox/rows.rs).
-        const beside = [item.review?.pill ?? '', named ? masked(project.name) : ''].filter((part) => part.length > 0).join(' · ');
+        // CDXC:Inbox 2026-12-29 WHY: A suggestion's icon alone says what it is about here: with the word, its rating, its project and two buttons, a phone's row had room for one word of the title. The word is in its menu, in Catch up and in what a screen reader says.
+        // CDXC:Inbox 2026-12-26 DECISION: User: "i want every item in the inbox to just be 1 line item pls". So who answered and its project stand beside the title, never under it (desktop native_inbox/rows.rs).
+        const answered = item.answeredBy === '' ? '' : InboxCopy.answeredBy(masked(item.answeredBy));
+        const beside = [answered, named ? masked(project.name) : ''].filter((part) => part.length > 0).join(' · ');
+        const asks = item.busy ? '' : restMark(item);
+        const rating = ratingMark(item.rating);
         // What is to review reads like a ping until it was opened.
         const quiet =
           item.kind === 'suggestion' || item.kind === 'savedAnswer'
@@ -766,7 +844,7 @@ export default function InboxScreen({ navigation }: Props) {
               : !item.unread;
         return (
           <HeldRow
-            label={[title, masked(item.refused), item.review?.pill ?? '', masked(item.from), named ? masked(project.name) : '', age(item.at)]
+            label={[title, answered, masked(item.refused), asks, masked(item.from), named ? masked(project.name) : '', age(item.at)]
               .filter((part) => part.length > 0)
               .join('. ')}
             style={styles.item}
@@ -783,16 +861,29 @@ export default function InboxScreen({ navigation }: Props) {
                 numberOfLines={1}
                 style={[styles.itemTitle, styles.itemWords, { color: quiet ? muted : appearance.foreground }]}
               >
-                {item.suggestion !== null ? <Text style={{ color: muted }}>{`${coreText(item.suggestion.word)}  `}</Text> : null}
                 {title}
                 {item.refused.length > 0 ? <Text style={{ color: danger }}>{`  ${masked(item.refused)}`}</Text> : null}
               </Text>
               {beside.length > 0 ? (
-                <Text numberOfLines={1} style={[styles.small, styles.beside, { color: muted }]}>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.small, styles.beside, item.suggestion !== null && styles.besideShort, { color: muted }]}
+                >
                   {beside}
                 </Text>
               ) : null}
             </View>
+            {asks.length > 0 ? (
+              <Text
+                numberOfLines={1}
+                style={[styles.asks, { color: appearance.foreground }]}
+              >
+                {asks}
+              </Text>
+            ) : null}
+            {rating.word.length > 0 && !item.busy ? (
+              <Text style={[styles.asks, { color: rating.first ? appearance.foreground : muted }]}>{rating.word}</Text>
+            ) : null}
             <Text style={[styles.age, { color: muted }]}>
               {item.busy ? InboxCopy.sending : item.count || age(item.at)}
             </Text>
@@ -902,7 +993,7 @@ export default function InboxScreen({ navigation }: Props) {
         <Text accessibilityRole="header" numberOfLines={1} style={[styles.title, { color: appearance.foreground }]}>
           {InboxCopy.title}
         </Text>
-        {sectionActions(inbox.shown).length > 0 ? (
+        {sections.length > 0 || sectionActions(inbox.shown).length > 0 ? (
           <IconButton
             label={InboxCopy.allActions}
             appearance={appearance}
@@ -1087,9 +1178,11 @@ const styles = StyleSheet.create({
   itemLine: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10 },
   itemWords: { flex: 1, minWidth: 0 },
   beside: { flexShrink: 0, maxWidth: '38%' },
+  besideShort: { maxWidth: '27%' },
   itemText: { flex: 1, minWidth: 0, gap: 2 },
   itemTitle: { fontSize: 15.5 },
   small: { fontSize: 13, lineHeight: 18 },
+  asks: { flexShrink: 0, fontSize: 13 },
   age: { fontSize: 13, fontVariant: ['tabular-nums'] },
   rowButtons: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   rowButton: { width: 34, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },

@@ -3,6 +3,8 @@
  * Its answers stand under the card (`RunFoot.tsx`), so they stay in reach while the words scroll.
  */
 
+import { SenderLine } from '../../chat/native/cards/SenderLine';
+import { openInboxChat, openInboxSender } from '../../inbox/open';
 import * as Clipboard from 'expo-clipboard';
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -15,8 +17,10 @@ import { Glyph } from '../../chat/native/cards/icons';
 import { ageLabel } from '../../chat/native/cards/questionAge';
 import MarkdownBox from '../../components/common/MarkdownBox';
 import { InboxCopy } from '../../copy';
+import { coreText } from '../../i18n/coreText';
 import { plainTitle, type InboxItem } from '../../inbox/list';
-import type { InboxRunStep } from '../../inbox/run';
+import { ratingMark } from '../../inbox/rating';
+import type { InboxRunProject, InboxRunStep } from '../../inbox/run';
 import { GhostexRadii, GhostexStrokeWidth, SidebarPalette } from '../../theme/palette';
 import { useAppearance } from '../../theme/useAppearance';
 
@@ -43,9 +47,16 @@ function kindOf(item: InboxItem): string {
   }
 }
 
-/** What an item is and how old: the line at the top of its card. */
+/** What an item is and how old: the line at the top of its card ("Suggestion · P0 · Bug · 4h"). */
 export function runItemKind(item: InboxItem, nowMs: number): string {
-  return [kindOf(item), item.at === null ? '' : ageLabel(nowMs, item.at)].filter((part) => part.length > 0).join(' · ');
+  return [
+    kindOf(item),
+    ratingMark(item.rating).word,
+    item.suggestion === null ? '' : coreText(item.suggestion.word),
+    item.at === null ? '' : ageLabel(nowMs, item.at),
+  ]
+    .filter((part) => part.length > 0)
+    .join(' · ');
 }
 
 function CardHead({
@@ -92,6 +103,7 @@ export function Card({ left, children }: { left: number; children: ReactNode }) 
 
 export default function RunItem({
   step,
+  project,
   left,
   tools,
   nowMs,
@@ -99,6 +111,8 @@ export default function RunItem({
   forAgents,
 }: {
   step: InboxRunStep;
+  /** Where its chat is; without it the sender opens nothing. */
+  project: InboxRunProject | undefined;
   /** How many cards are still to come. */
   left: number;
   /** The ⋯ at the end of the card's first line. */
@@ -126,8 +140,19 @@ export default function RunItem({
       <Text accessibilityRole="header" style={[styles.title, { color: foreground }]}>
         {masked(plainTitle(item))}
       </Text>
-      {item.from.length > 0 && item.from !== kindOf(item) ? (
+      {item.sender === null && item.from.length > 0 && item.from !== kindOf(item) ? (
         <Text style={[styles.small, { color: muted }]}>{masked(item.from)}</Text>
+      ) : null}
+      {item.sender !== null ? (
+        <SenderLine
+          row={{ sender: { title: masked(item.sender.title), agent: item.sender.agent }, openThread: project === undefined ? null : {} }}
+          onOpen={() =>
+            project !== undefined &&
+            void openInboxSender(project, item).then((opened) => {
+              if (!opened) openInboxChat(project, item);
+            })
+          }
+        />
       ) : null}
       {allows !== null ? (
         <>

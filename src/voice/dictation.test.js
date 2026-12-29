@@ -1,4 +1,4 @@
-import { beforeEach, expect, mock, test } from 'bun:test';
+import { afterAll, beforeEach, expect, mock, test } from 'bun:test';
 
 /** The recording's file on the phone, which grows while it records, and what the computer was sent. */
 let file = Buffer.alloc(0);
@@ -32,7 +32,9 @@ mock.module('../../modules/ghostex-native/src', () => ({
     },
   },
 }));
+const realMachineLink = { ...(await import('../chat/rust/machine-link')) };
 mock.module('../chat/rust/machine-link', () => ({
+  ...realMachineLink,
   chatMachineLink: () => ({
     capabilities: () => ['voiceAgent'],
     rpc: async (method, params) => {
@@ -41,6 +43,9 @@ mock.module('../chat/rust/machine-link', () => ({
     },
   }),
 }));
+afterAll(() => {
+  mock.module('../chat/rust/machine-link', () => realMachineLink);
+});
 mock.module('./conversation', () => ({ VOICE_SUPPORTED: true }));
 mock.module('./dictationLevel', () => ({ recordingPath: (id) => `/${id}.wav` }));
 mock.module('./microphone', () => ({ microphoneAllowed: async () => true, microphoneDeniedMessage: () => '' }));

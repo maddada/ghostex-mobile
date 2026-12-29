@@ -110,6 +110,7 @@ function pendingKey(place: PanelPlace, blockId: string, itemId: string): string 
 
 /** A session's dot as its row in the list draws it (sessionStatus.ts), for a `session` item. */
 function sessionDot(session: GhostexSession): string | null {
+  if (session.muted) return null;
   switch (rowActivityIndicator(session)) {
     case 'approval':
       return SidebarPalette.ROW_APPROVAL;
@@ -125,7 +126,8 @@ function sessionDot(session: GhostexSession): string | null {
 }
 
 /** A project's dot: its most urgent session's (approval, question, attention, working), as the desktop item draws it. */
-function projectDot(sessions: readonly GhostexSession[]): string | null {
+function projectDot(all: readonly GhostexSession[]): string | null {
+  const sessions = all.filter((session) => !session.muted);
   if (sessions.some((session) => session.awaitingApproval)) return SidebarPalette.ROW_APPROVAL;
   if (sessions.some((session) => hasQuestion(session.pendingQuestionCount, session.awaitingAnswer))) {
     return SidebarPalette.ROW_QUESTION;

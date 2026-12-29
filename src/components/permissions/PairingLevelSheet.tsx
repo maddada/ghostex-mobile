@@ -26,7 +26,7 @@ import { LevelChoices, SkipNoticeSheet } from './LevelChoices';
 import { usePermissionLabels } from './usePermissionLabels';
 
 const ASKED_STORAGE_KEY = 'ghostex.permissionLevelAsked.v1';
-/** How long other post-pairing prompts wait for a newly paired computer's first handshake before moving on. */
+/** How long other post-pairing prompts wait for a newly paired computer's first handshake. The sheet itself waits on. */
 const PRE_HANDSHAKE_WAIT_MS = 4_000;
 
 async function readAsked(): Promise<Record<string, boolean>> {
@@ -58,20 +58,19 @@ export function PairingLevelSheet({
   onSaved,
   onError,
 }: {
-  /** No other sheet or overlay is open. */
+  /** Sessions is in front, with no other sheet, overlay or question open. */
   canPresent: boolean;
   /** The sheet opened or closed, so another one-time sheet waits its turn. */
   onOpenChange: (open: boolean) => void;
-  /** The just-paired computer has either finished this sheet or does not need it (so later prompts may show). */
+  /** Later prompts may show: the just-paired computer finished this sheet, does not need it, or does not answer yet. */
   onSettled?: (machineId: string) => void;
   onSaved: (message: string) => void;
   onError: (message: string) => void;
 }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
-  const pairedId = useJustPairedStore((state) => state.machineId);
+  const pairedId = useJustPairedStore((state) => state.levelMachineId);
   const [shown, setShown] = useState<string | null>(null);
-  // Keep looking up the shown computer even after `JustPairedLine`'s 12 s timer clears `justPaired`.
   const targetId = shown ?? pairedId;
   const machine = useMachinesStore((state) => state.machines.find((entry) => entry.id === targetId) ?? null);
   const label = usePermissionLabels();
@@ -82,6 +81,14 @@ export function PairingLevelSheet({
   const [busy, setBusy] = useState(false);
   const [handshakes, setHandshakes] = useState(0);
   const checked = useRef<Set<string>>(new Set());
+  /** The computer has its level, was asked, or can have none: nothing is left to ask it. */
+  const finish = useCallback(
+    (machineId: string) => {
+      useJustPairedStore.getState().clearLevel(machineId);
+      onSettled?.(machineId);
+    },
+    [onSettled],
+  );
 
   // If the computer currently shown was removed from saved computers, close cleanly and release `levelSheetOpen`.
   useEffect(() => {
@@ -90,28 +97,30 @@ export function PairingLevelSheet({
     setShown(null);
     setNoticeOpen(false);
     onOpenChange(false);
-    onSettled?.(removedId);
-  }, [machine, onOpenChange, onSettled, shown]);
+    finish(removedId);
+  }, [finish, machine, onOpenChange, shown]);
 
-  // Bound how long other post-pairing prompts wait for an unreachable or slow computer's first handshake.
+  // Bound how long other post-pairing prompts wait for an unreachable or slow computer's first handshake. The time
+  // counts only while the sheet could open, so a question answered slowly does not use it up.
   useEffect(() => {
-    if (pairedId === null || shown === pairedId || machine === null || machine.id !== pairedId) return undefined;
+    if (!canPresent || pairedId === null || shown === pairedId) return undefined;
+    if (machine === null || machine.id !== pairedId) return undefined;
     if (isDemoMachine(machine)) {
-      onSettled?.(pairedId);
+      finish(pairedId);
       return undefined;
     }
     const timer = setTimeout(() => onSettled?.(pairedId), PRE_HANDSHAKE_WAIT_MS);
     return () => clearTimeout(timer);
-  }, [machine, onSettled, pairedId, shown]);
+  }, [canPresent, finish, machine, onSettled, pairedId, shown]);
 
   useEffect(
     () =>
       onChatLinkHandshake((connected, capabilities) => {
         if (connected.id !== pairedId) return;
         if (capabilities.includes(PERMISSION_LEVELS_CAPABILITY)) setHandshakes((n) => n + 1);
-        else onSettled?.(pairedId);
+        else finish(pairedId);
       }),
-    [onSettled, pairedId],
+    [finish, pairedId],
   );
 
   useEffect(() => {
@@ -119,36 +128,33 @@ export function PairingLevelSheet({
     const caps = chatMachineLink(machine).capabilities();
     if (caps === null) return undefined;
     if (!caps.includes(PERMISSION_LEVELS_CAPABILITY)) {
-      onSettled?.(machine.id);
+      finish(machine.id);
       return undefined;
     }
     let live = true;
+    let settled = false;
     const machineId = machine.id;
     checked.current.add(machineId);
     void (async () => {
       const asked = await readAsked();
-      if (!live) {
-        checked.current.delete(machineId);
-        return;
-      }
+      if (!live) return;
       if (asked[machineId] === true) {
-        onSettled?.(machineId);
+        settled = true;
+        finish(machineId);
         return;
       }
       const reading = await readPermissionLevel(machine);
-      if (!live) {
-        checked.current.delete(machineId);
-        return;
-      }
+      if (!live) return;
       if (reading.kind !== 'values') {
         // Unreachable for now: try again on the next handshake, and unblock other prompts meanwhile.
         checked.current.delete(machineId);
         onSettled?.(machineId);
         return;
       }
+      settled = true;
       if (!reading.noLevel) {
         await markAsked(machineId);
-        onSettled?.(machineId);
+        finish(machineId);
         return;
       }
       setCheckedId(reading.serverId);
@@ -159,8 +165,10 @@ export function PairingLevelSheet({
     })();
     return () => {
       live = false;
+      // Cut off half-way, such as by a question that opened: the next run checks again.
+      if (!settled) checked.current.delete(machineId);
     };
-  }, [canPresent, handshakes, machine, onOpenChange, onSettled]);
+  }, [canPresent, finish, handshakes, machine, onOpenChange, onSettled]);
 
   const close = useCallback(() => {
     if (shown === null || busy) return;
@@ -169,8 +177,8 @@ export function PairingLevelSheet({
     setShown(null);
     setNoticeOpen(false);
     onOpenChange(false);
-    onSettled?.(closingId);
-  }, [busy, onOpenChange, onSettled, shown]);
+    finish(closingId);
+  }, [busy, finish, onOpenChange, shown]);
 
   const save = useCallback(
     async (picked: PermissionLevel) => {
@@ -192,7 +200,7 @@ export function PairingLevelSheet({
         setShown(null);
         setNoticeOpen(false);
         onOpenChange(false);
-        onSettled?.(savingId);
+        finish(savingId);
         onSaved(`${PermissionsCopy.levels[picked].label} on ${computer}.`);
       } catch (thrown) {
         // Face ID or the fingerprint was cancelled: the sheet stays so another level can be picked.
@@ -201,7 +209,7 @@ export function PairingLevelSheet({
         setBusy(false);
       }
     },
-    [checkedId, computer, machine, onError, onOpenChange, onSaved, onSettled, shown],
+    [checkedId, computer, finish, machine, onError, onOpenChange, onSaved, shown],
   );
 
   const proceed = () => {

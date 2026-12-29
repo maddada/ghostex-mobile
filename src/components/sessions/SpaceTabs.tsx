@@ -13,15 +13,16 @@
  * color (the Gray Space in the list's muted ink, like the desktop's header grey). With no names on the tiles, a long
  * press opens the Space's menu, titled with its name, and each tile's accessibility label carries the name.
  *
- * CDXC:Spaces 2026-12-27 DECISION: The user asked to keep this row as a choice of the Sessions page (Settings ›
- * Sessions, "Icon row"; the other is SpacesTitle.tsx) in "the cleaned-up version, the one you showed me cleaned up":
- * no outline round every tile, a fill only behind the open Space's, tiles of one width that scroll when they do not
- * fit. This supersedes the outlined tiles that shared the row's whole width.
+ * CDXC:Spaces 2026-12-28 DECISION: User, asked whether this row should get the desktop's new tabs: "Same as the
+ * computer". So no tile has a fill or an outline, the open Space has a short line under it, a thin line runs under the
+ * whole row, only the open Space's icon is at full strength (the dots keep their full colour), and the tabs spread over
+ * the row, or scroll when they do not fit (desktop native_sidebar/space_tabs.rs). This supersedes the fill behind the
+ * open Space of 2026-12-27; what the user said then stays: the row is a choice of the Sessions page (Settings ›
+ * Sessions, "Icon row"; the other is SpacesTitle.tsx), with tiles of one width.
  *
  * Each tile shows the status of the sessions it holds with the desktop Space's one dot, the most
  * urgent state's colour (TileCornerDot; selectors.rs, CDXC:Spaces 2026-11-20 in grouping.ts), a
- * small dot inside the tile's top-right corner as on the desktop since 2026-11-21, the icon dimmed
- * to 80% while it shows.
+ * small dot inside the tile's top-right corner as on the desktop since 2026-11-21.
  * The long-press menu lists the counts under the Space's name.
  *
  * CDXC:Workspaces 2026-11-26 SEE-ALSO: the DECISION at `SidebarWorkspace::show_spaces_from` in
@@ -61,6 +62,7 @@ import {
   useSidebarInk,
   type SidebarInk,
 } from './rows';
+import { BellOffGlyph } from '../../notifications/icons';
 import { StarGlyph } from './icons';
 import { TileCornerDot, tileStatusColor } from './StatusDotStack';
 
@@ -86,12 +88,18 @@ function isSpaceGray(color: string): boolean {
 }
 
 /** The color a Space's icon draws in (selectors.rs): its own, the Gray Space in the list's muted ink. */
-export function spaceIconColor(color: string, ink: SidebarInk): string {
+export function spaceIconColor(color: string, ink: Pick<SidebarInk, 'muted'>): string {
   return isSpaceGray(color) ? ink.muted : color;
 }
 
+/** The line under the open Space: its own colour, the Gray Space in the list's full ink. */
+function spaceLineColor(item: SpaceRowItem, ink: SidebarInk): string {
+  if (item.spaceId === ACTIVE_SPACE_ID) return ACTIVE_SPACE_COLOR;
+  return isSpaceGray(item.color) ? ink.selectedText : item.color;
+}
+
 /** A Space's icon at a menu row's 14 (the Space menu's Show Space row). */
-export function spaceMenuIcon(item: SpaceRowItem, ink: SidebarInk): ReactElement {
+export function spaceMenuIcon(item: SpaceRowItem, ink: Pick<SidebarInk, 'muted'>): ReactElement {
   if (item.spaceId === ACTIVE_SPACE_ID) return <StarGlyph size={14} color={ACTIVE_SPACE_COLOR} filled />;
   if (item.icon === SPACE_COLOR_TILE_ICON) return <SpaceColorTile size={14} color={spaceIconColor(item.color, ink)} />;
   const Icon = COMMAND_ICONS[item.icon] ?? COMMAND_ICONS.stack;
@@ -176,81 +184,88 @@ export default function SpaceTabs({
   };
   useEffect(() => showSelected(true), [selectedSpaceId]);
   return (
-    <ScrollView
-      ref={scrollRef}
-      onLayout={(event) => {
-        rowWidth.current = event.nativeEvent.layout.width;
-        showSelected(false);
-      }}
-      onScroll={(event) => {
-        scrollX.current = event.nativeEvent.contentOffset.x;
-      }}
-      scrollEventThrottle={64}
-      contentContainerStyle={styles.row}
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      style={[styles.scroll, style]}
-    >
-      {leading}
-      {leading !== undefined && (autopilot !== undefined || items.length > 0) ? <View style={styles.divider} /> : null}
-      {autopilot !== undefined ? <AutopilotTile autopilot={autopilot} styles={styles} ink={ink} /> : null}
-      {autopilot !== undefined && items.length > 0 ? <View style={styles.divider} /> : null}
-      {items.map((item, index) => {
-        const selected = item.spaceId === selectedSpaceId;
-        // The hairline before the first of another workspace's Spaces (the desktop's 1x16 between the groups).
-        const joinedStart =
-          item.joinedWorkspaceName !== undefined && items[index - 1]?.joinedWorkspaceName === undefined;
-        const star = item.spaceId === ACTIVE_SPACE_ID;
-        const sessionCounts = countsBySpaceId[item.spaceId];
-        // The Space being shown has its sessions on screen, so only the other tiles carry a status dot (desktop `assemble.rs`).
-        const counts = sessionCounts === undefined || selected ? undefined : sessionCounts;
-        const hasStatus = counts !== undefined && tileStatusColor(counts) !== null;
-        const name = star
-          ? maskName(item.name)
-          : item.joinedWorkspaceName === undefined
-            ? `Space ${maskName(item.name)}`
-            : `Space ${maskName(item.name)}, ${maskName(item.joinedWorkspaceName)} workspace`;
-        const tile = (
-          <Pressable
-            accessibilityRole="tab"
-            accessibilityLabel={hasStatus ? [name, ...tileStatusLines(counts)].join(', ') : name}
-            accessibilityHint="Long press for the Space's menu"
-            accessibilityState={{ selected }}
-            key={item.spaceId}
-            onPress={() => onSelect(item.spaceId)}
-            onLongPress={onSpaceMenu === undefined ? undefined : () => onSpaceMenu(item)}
-            onLayout={(event) => {
-              const { x, width } = event.nativeEvent.layout;
-              tileFrames.current.set(item.spaceId, { x, width });
-              // The row's first draw has no frames yet when the effect above runs.
-              if (selected) showSelected(false);
-            }}
-            style={({ pressed }) => [
-              styles.tile,
-              selected ? styles.tileSelected : null,
-              pressed && !selected ? styles.tilePressed : null,
-            ]}
-          >
-            <View style={styles.iconBox}>
-              <View style={hasStatus ? styles.iconWithStatus : null}>
-                <SpaceIcon item={item} size={SPACE_ICON_SIZE} />
+    <View style={[styles.bar, style]}>
+      <View style={styles.barLine} />
+      <ScrollView
+        ref={scrollRef}
+        onLayout={(event) => {
+          rowWidth.current = event.nativeEvent.layout.width;
+          showSelected(false);
+        }}
+        onScroll={(event) => {
+          scrollX.current = event.nativeEvent.contentOffset.x;
+        }}
+        scrollEventThrottle={64}
+        contentContainerStyle={styles.row}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.scroll}
+      >
+        {leading}
+        {leading !== undefined && (autopilot !== undefined || items.length > 0) ? (
+          <View style={styles.divider} />
+        ) : null}
+        {autopilot !== undefined ? <AutopilotTile autopilot={autopilot} styles={styles} ink={ink} /> : null}
+        {autopilot !== undefined && items.length > 0 ? <View style={styles.divider} /> : null}
+        {items.map((item, index) => {
+          const selected = item.spaceId === selectedSpaceId;
+          // The hairline before the first of another workspace's Spaces (the desktop's 1x16 between the groups).
+          const joinedStart =
+            item.joinedWorkspaceName !== undefined && items[index - 1]?.joinedWorkspaceName === undefined;
+          const star = item.spaceId === ACTIVE_SPACE_ID;
+          const sessionCounts = countsBySpaceId[item.spaceId];
+          // The Space being shown has its sessions on screen, so only the other tiles carry a status dot (desktop `assemble.rs`).
+          const counts = sessionCounts === undefined || selected ? undefined : sessionCounts;
+          const hasStatus = counts !== undefined && tileStatusColor(counts) !== null;
+          const name = star
+            ? maskName(item.name)
+            : item.joinedWorkspaceName === undefined
+              ? `Space ${maskName(item.name)}`
+              : `Space ${maskName(item.name)}, ${maskName(item.joinedWorkspaceName)} workspace`;
+          const tile = (
+            <Pressable
+              accessibilityRole="tab"
+              accessibilityLabel={hasStatus ? [name, ...tileStatusLines(counts)].join(', ') : name}
+              accessibilityHint="Long press for the Space's menu"
+              accessibilityState={{ selected }}
+              key={item.spaceId}
+              onPress={() => onSelect(item.spaceId)}
+              onLongPress={onSpaceMenu === undefined ? undefined : () => onSpaceMenu(item)}
+              onLayout={(event) => {
+                const { x, width } = event.nativeEvent.layout;
+                tileFrames.current.set(item.spaceId, { x, width });
+                // The row's first draw has no frames yet when the effect above runs.
+                if (selected) showSelected(false);
+              }}
+              style={({ pressed }) => [styles.tile, pressed && !selected ? styles.tilePressed : null]}
+            >
+              <View style={styles.iconBox}>
+                <View style={item.muted ? styles.iconMuted : selected ? null : styles.iconQuiet}>
+                  <SpaceIcon item={item} size={SPACE_ICON_SIZE} grey={ink.selectedText} />
+                </View>
+                {item.muted ? (
+                  <View style={styles.mutedBell}>
+                    <BellOffGlyph size={12} color={ink.muted} />
+                  </View>
+                ) : null}
+                {hasStatus ? (
+                  <TileCornerDot counts={counts} ringColor={ink.light ? '#FFFFFF' : SIDEBAR_BACKGROUND} border={0} />
+                ) : null}
               </View>
-              {hasStatus ? (
-                <TileCornerDot counts={counts} ringColor={ink.light ? '#FFFFFF' : SIDEBAR_BACKGROUND} border={0} />
-              ) : null}
-            </View>
-          </Pressable>
-        );
-        return joinedStart ? (
-          <Fragment key={item.spaceId}>
-            <View style={styles.divider} />
-            {tile}
-          </Fragment>
-        ) : (
-          tile
-        );
-      })}
-    </ScrollView>
+              {selected ? <View style={[styles.openLine, { backgroundColor: spaceLineColor(item, ink) }]} /> : null}
+            </Pressable>
+          );
+          return joinedStart ? (
+            <Fragment key={item.spaceId}>
+              <View style={styles.divider} />
+              {tile}
+            </Fragment>
+          ) : (
+            tile
+          );
+        })}
+      </ScrollView>
+    </View>
   );
 }
 
@@ -261,11 +276,20 @@ export function AutopilotGlyph({ size, color }: { size: number; color: string })
 }
 
 /** A Space as its tile and its row in the sheet draw it: the star, its project's icon or logo, else its own icon. */
-export function SpaceIcon({ item, size }: { item: SpaceRowItem; size: number }): ReactElement {
+export function SpaceIcon({
+  item,
+  size,
+  grey,
+}: {
+  item: SpaceRowItem;
+  size: number;
+  /** What the Gray Space draws in instead of the list's muted ink: full ink in the row, where the tabs that are not open are quieter as a whole. */
+  grey?: string;
+}): ReactElement {
   const ink = useSidebarInk();
   if (item.spaceId === ACTIVE_SPACE_ID) return <StarGlyph size={size} color={ACTIVE_SPACE_COLOR} filled />;
   const Icon = COMMAND_ICONS[item.icon] ?? COMMAND_ICONS.stack;
-  const color = spaceIconColor(item.color, ink);
+  const color = grey !== undefined && isSpaceGray(item.color) ? grey : spaceIconColor(item.color, ink);
   return (
     <SpaceGlyph
       item={item}
@@ -280,7 +304,7 @@ export function SpaceIcon({ item, size }: { item: SpaceRowItem; size: number }):
   );
 }
 
-/** The Autopilot tile: a Space tile with the plane (the desktop rail's Autopilot icon), selected while it is shown. */
+/** The Autopilot tile: a Space's tab with the plane (the desktop rail's Autopilot icon), selected while it is shown. */
 function AutopilotTile({
   autopilot,
   styles,
@@ -300,29 +324,26 @@ function AutopilotTile({
       accessibilityHint={SessionCopy.autopilotTileHint}
       accessibilityState={{ selected: autopilot.shown }}
       onPress={autopilot.onPress}
-      style={({ pressed }) => [
-        styles.tile,
-        autopilot.shown ? styles.tileSelected : null,
-        pressed && !autopilot.shown ? styles.tilePressed : null,
-      ]}
+      style={({ pressed }) => [styles.tile, pressed && !autopilot.shown ? styles.tilePressed : null]}
     >
       <View style={styles.iconBox}>
-        <View style={hasStatus ? styles.iconWithStatus : null}>
-          <AutopilotGlyph size={SPACE_ICON_SIZE} color={ink.muted} />
+        <View style={autopilot.shown ? null : styles.iconQuiet}>
+          <AutopilotGlyph size={SPACE_ICON_SIZE} color={ink.selectedText} />
         </View>
         {hasStatus ? (
           <TileCornerDot counts={autopilot.counts} ringColor={ink.light ? '#FFFFFF' : SIDEBAR_BACKGROUND} border={0} />
         ) : null}
       </View>
+      {autopilot.shown ? <View style={[styles.openLine, { backgroundColor: ink.selectedText }]} /> : null}
     </Pressable>
   );
 }
 
 /**
- * Tile height, and with it the row's: fixed so content cannot resize it. The desktop's 28pt tile
+ * Tile height, and with it the row's: fixed so content cannot resize it. The desktop's 36pt tab
  * and 16pt icon, grown for a finger.
  */
-export const SPACE_CHIP_HEIGHT = 40;
+export const SPACE_CHIP_HEIGHT = 44;
 const SPACE_ICON_SIZE = 20;
 /** The logo's side, a little larger than the desktop tile's 20pt logo (native_sidebar/space_drag.rs). */
 const SPACE_LOGO_SIZE = 22;
@@ -359,13 +380,28 @@ const spaceStyles = inkStyleSheets((ink) =>
      * filling list it is the first thing Yoga squeezes. The row is one tile tall
      * by definition, so it says so and opts out of shrinking.
      */
-    scroll: {
+    bar: {
       marginTop: 2,
       height: SPACE_CHIP_HEIGHT,
       flexGrow: 0,
       flexShrink: 0,
     },
+    /** The thin line under the whole row, which stays while the tabs scroll. */
+    barLine: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      bottom: 0,
+      height: 1,
+      backgroundColor: ink.light ? 'rgba(0,0,0,0.14)' : 'rgba(255,255,255,0.14)',
+    },
+    scroll: {
+      height: SPACE_CHIP_HEIGHT,
+    },
     row: {
+      // As wide as the row at least, so the tabs spread over it while they fit.
+      flexGrow: 1,
+      justifyContent: 'space-between',
       flexDirection: 'row',
       alignItems: 'center',
       gap: 2,
@@ -377,14 +413,15 @@ const spaceStyles = inkStyleSheets((ink) =>
       justifyContent: 'center',
       borderRadius: 12,
     },
-    /** selectors.rs `space_tile_selected_colors`. */
-    tileSelected: ink.light
-      ? {
-          backgroundColor: 'rgba(0,0,0,0.08)',
-        }
-      : {
-          backgroundColor: 'rgba(255,255,255,0.12)',
-        },
+    /** The short line under the open tab. */
+    openLine: {
+      position: 'absolute',
+      left: 10,
+      right: 10,
+      bottom: 0,
+      height: 2,
+      borderRadius: 1,
+    },
     tilePressed: {
       backgroundColor: ink.light ? 'rgba(38,38,38,0.08)' : 'rgba(200,205,213,0.08)',
     },
@@ -402,8 +439,11 @@ const spaceStyles = inkStyleSheets((ink) =>
       alignItems: 'center',
       justifyContent: 'center',
     },
-    iconWithStatus: {
-      opacity: 0.8,
+    iconMuted: { opacity: 0.5 },
+    mutedBell: { position: 'absolute', top: 0, right: 0 },
+    /** Every tab but the open one (desktop `QUIET_TAB`). */
+    iconQuiet: {
+      opacity: 0.6,
     },
   }),
 );

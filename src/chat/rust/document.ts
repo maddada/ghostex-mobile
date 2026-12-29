@@ -220,48 +220,10 @@ export type RowDetails = { [rowKey: string]: Json };
  * One row group in the transcript (`TranscriptItem` in `document/transcript.rs`), tagged by
  * `kind`. Desktop dispatches on `kind` alone in `transcript.rs`.
  */
-export type TranscriptItem = MessageItem | SummaryItem | CompletedWorkItem | GroupedWorkItem | UnknownItem;
+export type TranscriptItem = MessageItem | CompletedWorkItem | GroupedWorkItem | UnknownItem;
 
 /** A single message card. Desktop: `transcript.rs` then the per-kind row files. */
 export type MessageItem = { kind: 'message'; message: ProjectedMessage };
-
-/** One user turn in summary mode (the composer's Summary toggle): prompt, reply, and the work
- * between them folded. Desktop: `transcript.rs` (`item["kind"] == "summary"`). */
-export type SummaryItem = {
-  kind: 'summary';
-  id: string;
-  user: ProjectedMessage;
-  /** The turn's reply, or `null` while the turn is still running. */
-  final: ProjectedMessage | null;
-  /** The replies before `final` in the same turn, oldest first (one per stretch a background task
-   * finishing broke the turn into). Drawn above `final`. */
-  earlierReplies?: ProjectedMessage[];
-  /** The turn is the live one. */
-  active: boolean;
-  /** The running turn's rows behind its "Active work" fold. */
-  work: ProjectedMessage[];
-  /** The running turn's "Active work" fold starts open (gx-chat-core `summary_mode_turns`). */
-  workOpen?: boolean;
-  /** What ended a turn the agent wrote no reply to: a slash command's output ("Set effort level to
-   * High") or the "Agent was interrupted" marker. Drawn under the prompt without a fold. */
-  outcome?: ProjectedMessage[];
-  /** The newest turn that has a reply: its "Agent reply" fold starts open. */
-  latestReply?: boolean;
-  /** The agent's messages in the turn that hold a page card or a chart, or a question still waiting
-   * on the reader, drawn in full under the prompt; the folds leave them out (gx-chat-core
-   * `summary_cards`). */
-  cards?: ProjectedMessage[];
-  /** The pictures the running turn's work opened from disk (image sources, like a message's
-   * `images`), drawn under the closed "Active work" fold (gx-chat-core `read_images.rs`); omitted
-   * when there are none. */
-  readImages?: Json[];
-  /** The closed line above the newest reply, or above a running turn's "Active work", that holds
-   * `earlierReplies`: "2 earlier replies · 1 report" (gx-chat-core `turns::earlier_label`). */
-  earlierLabel?: string;
-  /** The quiet lines the open "Active work" draws over `work`, by row index (gx-chat-core
-   * `quiet_view::summary_work_lines`): a row inside a line shows only while it is open. */
-  workLines?: QuietStretch[];
-};
 
 /** One count beside a finished turn's "Worked for 2m 5s" (gx-chat-core `work_summary.rs`). */
 export type WorkStat = {
@@ -413,8 +375,10 @@ export type QuietStretch = {
   openText?: string;
   /** "1:08 to 1:09 AM" on a line reports came in on. */
   time?: string;
-  /** The turn still runs: the line counts up. */
+  /** The turn still runs: the line says the agent's newest thought. */
   running?: boolean;
+  /** "8 calls": the running line's tool calls so far, small and muted at its right end. */
+  calls?: string;
   /** Calm Quiet View's running line: when the turn began (ms); drawn "Working · 1m 12s", counting up. */
   startedAt?: number;
   /** Starts open (Expand the last turn). */
@@ -577,6 +541,9 @@ export type ProjectedMessage = {
   /** Image sources on the row (machine paths). Load bytes with `{type: 'loadImage', path}`.
    * Desktop: `images.rs`. */
   images?: Json[];
+  /** The sounds its tools made and the sound files it links: `{path, name, lengthMs, state, failure}`.
+   * Desktop: `native_chat/sounds.rs`. */
+  sounds?: Json[];
   /** The pictures this row's tool calls opened from disk, in row order (each tool row also carries
    * its own `images`); gx-chat-core `read_images.rs`. */
   readImages?: Json[];
@@ -616,7 +583,7 @@ export type ProjectedMessage = {
   /** A message between agents or an answers card folded into its finished turn's row
    * (`cardsInFold`), drawn at the top of the opened row instead of after it. */
   foldedIntoWork?: boolean;
-  /** A running summary turn's newest row: its tool calls start open (gx-chat-core `summary_mode_turns` in `transcript/turns.rs`). */
+  /** Its tool calls start open: one of them waits on an approval (gx-chat-core `transcript/approval_wait.rs`). */
   toolsOpen?: boolean;
   /** Settings > Chat > Tool call cards: the message's calls and edits as one card (gx-chat-core
    * `transcript/tool_card.rs`): `{entries, icons, moreIcons, count, running, stopped, title, failed,
@@ -1071,12 +1038,14 @@ export type ChatDocument = {
 
   // ---- modes and loading ------------------------------------------------------------------
 
-  /** One row per turn. Desktop: `toolbar.rs`. */
+  /** Summary view (`replyFolds`). Desktop: `toolbar.rs`. */
   summaryMode: boolean;
   /** The chat's one view level (gx-chat-core `transcript/view_level.rs`); draw from this, not the records. */
   viewLevel?: 'summary' | 'normal' | 'detailed';
-  /** Live page cards start folded to a single compact row in Summary view (gx-chat-core `view_level::collapse_page_cards`). */
+  /** Live page cards above the newest reply (`replyFolds.until`) start folded to a single compact row in Summary view (gx-chat-core `view_level::collapse_page_cards`). */
   collapsePageCards?: boolean;
+  /** The Summary view's shut replies, absent in every other view (gx-chat-core `transcript/reply_folds.rs`): the message ids of the older replies, and the row of the newest one, from which on everything draws as in Normal. */
+  replyFolds?: { until: number; replies?: string[] } | null;
   /** The user's verbose override, or null to follow the setting. Desktop: `appearance.rs`. */
   verboseOverride: boolean | null;
   /** Headline and detail of an empty transcript. Desktop: `new_session_welcome.rs`. */
@@ -1527,7 +1496,8 @@ export type SentHistoryState = {
   /** The search field's hint, naming a message number the list holds (absent from older cores). */
   searchPlaceholder?: string;
   /** Where the transcript scrolls, once per `revision`. */
-  jump: { item: number; revision: number } | null;
+  /** `mark`: the message is marked for a moment (a jump from the Inbox). */
+  jump: { item: number; revision: number; mark?: boolean } | null;
 };
 
 export type FilesLinksState = {

@@ -11,7 +11,7 @@ import type { FindPromptMeta } from './promptSearch';
 const SECONDS_PER_DAY = 86_400;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 
-function dayKeyOf(ts: number): number {
+export function dayKeyOf(ts: number): number {
   return Math.floor(ts / SECONDS_PER_DAY);
 }
 

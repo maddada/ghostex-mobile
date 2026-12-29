@@ -5,11 +5,12 @@
 
 import { SearchCopy } from '../copy/search';
 
-export type SearchKind = 'all' | 'chats' | 'projects' | 'files' | 'inbox' | 'settings' | 'prompts';
+export type SearchKind = 'all' | 'chats' | 'pages' | 'projects' | 'files' | 'inbox' | 'settings' | 'prompts';
 
 export const SEARCH_KINDS: readonly SearchKind[] = [
   'all',
   'chats',
+  'pages',
   'projects',
   'files',
   'inbox',

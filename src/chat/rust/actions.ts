@@ -41,11 +41,12 @@ export type ActionFields = {
    * names its ticked answers in `picks` instead ("W5 Q12: macOS, Windows"). */
   coordinatorBoardAnswer: { key: string; label: string; text: string; picks?: string[] };
   /** Optimistic Live page submission lifecycle synced from `pageAnswers.ts` into `gx-chat-core`. */
-  pageSubmitPending: { pageId: string; seenOnly?: boolean; atMs?: number };
+  /** `undoMs` to the chat whose open Catch up it was sent from: how long its notice offers Undo (`undoPage`). */
+  pageSubmitPending: { pageId: string; seenOnly?: boolean; atMs?: number; undoMs?: number };
   pageSubmitSettled: { pageId: string; seenOnly?: boolean };
   pageSubmitFailed: { pageId: string; error?: string };
   /** The same for a change asked for on the open page ("Ask for changes"). */
-  pageChangePending: { pageId: string; title: string; note: string; atMs?: number };
+  pageChangePending: { pageId: string; title: string; note: string; atMs?: number; undoMs?: number };
   pageChangeSettled: { pageId: string };
   pageChangeFailed: { pageId: string; error?: string };
   /** Run an allowlisted Ghostex command attached to an open Needs you card on the connected computer. */
@@ -90,7 +91,10 @@ export type ActionFields = {
   /** Stop all running background work for this session (Background pill sheet). Desktop: `background_tasks.rs`. */
   stopBackgroundWork: {};
   /** Open one of the coordinator's threads: gxserver resumes it if closed, then the host opens its tab. */
-  openCoordinatorThread: { projectId: string; sessionId: string };
+  /** `at` (epoch ms) scrolls the opened chat to that moment (core `extras/recent_menu.rs`). */
+  openCoordinatorThread: { projectId: string; sessionId: string; at?: number | null };
+  /** Reply (`op: "reply"`) or Change my answer (`op: "change"`) on the Recent row `key`. */
+  recentReply: { op: 'reply' | 'change'; key: string; text: string; undoLabel?: string };
   openSideChat: { projectId: string; sessionId: string };
   /** `sessionId` names one of this chat's side chats; without it, this chat itself. */
   bringBackSideChat: { sessionId?: string };
@@ -445,7 +449,7 @@ export type ActionFields = {
   sentHistoryFilter: { text: string };
   sentHistoryKind: { filter: string };
   sentHistoryMore: {};
-  sentHistoryJump: { messageId: string; timestamp?: number | null };
+  sentHistoryJump: { messageId: string; timestamp?: number | null; mark?: boolean };
   markdownSaveOpen: { markdown: string };
   markdownSaveFolder: { [field: string]: unknown };
   markdownSaveName: { [field: string]: unknown };

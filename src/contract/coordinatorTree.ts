@@ -703,3 +703,39 @@ export function nestCoordinatorThreads<S>(
   }
   return result;
 }
+
+/**
+ * What Ghostex AI's one row says of the agents it started, which stand in their own projects: its dots while one works
+ * or waits on the user alone, and its crew badge, as a coordinator over its folded threads. `sessions` are all of its
+ * computer's, whatever Space the list shows, since a worker's own row leaves what needs the user to this one (`isWorker`).
+ */
+export function chiefCrew(
+  chief: GhostexSession,
+  sessions: readonly GhostexSession[],
+  capabilities: GhostexSummaryCapabilities,
+  nowMs: number,
+): { nesting?: RowNesting; badge?: CoordinatorBadge } {
+  const key = coordinatorRowKey(chief);
+  const all = [chief, ...sessions.filter((session) => coordinatorRowKey(session) !== key)];
+  const own = nestCoordinatorThreads(all, capabilities, new Set(), () => null, new Set(), nowMs).nesting.get(key);
+  return {
+    badge: crewBadgeOf(chief, coordinatorBadges(all, capabilities, nowMs)),
+    // No threads are drawn under the row, so it folds none and its banner answers for none.
+    nesting:
+      own === undefined
+        ? undefined
+        : {
+            ...own,
+            threadCount: 0,
+            collapsed: false,
+            olderThreads: 0,
+            finishedThreads: 0,
+            cleanupOffers: 0,
+            autoCleaned: 0,
+            autoCleanedUndo: 0,
+            autoKept: 0,
+            autoKeptReasons: [],
+            foldedStatus: undefined,
+          },
+  };
+}

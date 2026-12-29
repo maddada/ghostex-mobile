@@ -147,8 +147,8 @@ export function DialogButtons({ children, style }: { children: ReactNode; style?
 
 /**
  * One choice of three or more: a row with an optional muted detail, a red destructive label, or a radio mark.
- * `recommended` adds the quiet muted "Recommended" after the label: plain text, no pill, fill or border, like the
- * chat's question cards (`RecommendedMark` in chat/native/cards/askCard.tsx, CDXC:SessionChat 2026-11-02).
+ * `recommended` adds the quiet muted "Recommended" after the label: plain text, no pill, fill or border
+ * (CDXC:SessionChat 2026-11-02 in chat/native/cards/askCard.tsx). An agent's answers have a star instead.
  */
 export function DialogRow({
   label,

@@ -12,9 +12,11 @@ import {
   type GhostexSession,
   type GhostexSummaryCapabilities,
 } from '../mobileSummary';
+import { CHATS_LABEL } from '../chief';
 import { needsUserOnly } from '../coordinatorTree';
 import { withoutGbots } from '../gbotsFilter';
 import { effectiveSessionTag } from '../sessionTags';
+import { waitingSinceMs } from '../../spaces/activeProjects';
 import { collectionIdByProjectId, orderedSpaces } from '../../spaces/spaceFilter';
 import { filterSummaryForWorkspace } from '../../workspaces/workspaceFilter';
 import {
@@ -52,7 +54,7 @@ export function isBrowserSession(session: GhostexSession): boolean {
 }
 
 /** What a main session's hidden side chats wait on (gx-core sidebar_view/rows.rs `SideChatNeeds`). */
-export type SideChatNeeds = { questions: number; awaitingAnswer: boolean; approval: boolean };
+export type SideChatNeeds = { questions: number; awaitingAnswer: boolean; approval: boolean; sinceMs: number };
 
 /**
  * The questions and approvals each main session's side chats wait on, by `<projectId>\n<sessionId>` of the main
@@ -69,10 +71,11 @@ export function sideChatNeedsOf(
     const question = hasQuestion(session.pendingQuestionCount, capabilities.awaitingAnswer && session.awaitingAnswer);
     if (!question && session.awaitingApproval !== true) continue;
     const key = `${session.projectId ?? ''}\n${session.sideChatParentSessionId}`;
-    const entry = needs.get(key) ?? { questions: 0, awaitingAnswer: false, approval: false };
+    const entry = needs.get(key) ?? { questions: 0, awaitingAnswer: false, approval: false, sinceMs: 0 };
     entry.questions += session.pendingQuestionCount;
     entry.awaitingAnswer ||= session.awaitingAnswer;
     entry.approval ||= session.awaitingApproval === true;
+    entry.sinceMs = Math.max(entry.sinceMs, waitingSinceMs(session) ?? 0, millis(session.lastInteractionAt) ?? 0);
     needs.set(key, entry);
   }
   return needs;
@@ -115,6 +118,7 @@ function readSession(
         ? session.gitBranch
         : (session.work?.branch ?? ''),
     activity: session.activity,
+    muted: session.muted,
     awaitingApproval: session.awaitingApproval === true || sideChats?.approval === true,
     hasQuestion: hasQuestion(
       session.pendingQuestionCount + (sideChats?.questions ?? 0),
@@ -148,6 +152,7 @@ function readSession(
     remoteThreads: session.coordinatorRemoteThreads,
     createdMs: millis(session.createdAt),
     lastInteractionMs: millis(session.lastInteractionAt),
+    waitingSinceMs: Math.max(waitingSinceMs(session) ?? 0, sideChats?.sinceMs ?? 0) || null,
     workingStartedMs: millis(session.workingStartedAt),
     snoozedUntilMs: millis(session.snoozedUntil),
     sidebarOrder: session.sidebarOrder,
@@ -204,6 +209,7 @@ function readMachine(computer: UnifiedComputer, alone: boolean): UnifiedMachineI
       return {
         projectId: project.projectId,
         title: project.name ?? '',
+        ...(project.isNoProject === true ? { listLabel: CHATS_LABEL } : {}),
         path: project.path ?? '',
         gitRemoteOriginUrl: project.gitRemoteOriginUrl ?? null,
         gitWorkTree: project.gitWorkTree,

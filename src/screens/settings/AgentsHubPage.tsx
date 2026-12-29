@@ -117,7 +117,7 @@ function ViewBody({ view }: { view: HubView }) {
     case 'compare':
       return <CompareView name={view.name} agentId={view.agentId} />;
     case 'editor':
-      return <EditorView key={view.path} path={view.path} title={view.title} strip={view.strip} />;
+      return <EditorView key={view.path} path={view.path} title={view.title} strip={view.strip} line={view.line} />;
     case 'add':
       return <AddSkillView />;
     case 'preview':

@@ -24,7 +24,7 @@ import { useRef, useState } from 'react';
 import * as Clipboard from 'expo-clipboard';
 import { Platform, Pressable, StyleSheet } from 'react-native';
 
-import { InboxCopy } from '../../../copy';
+import { InboxCopy, SendToClaudeCopy } from '../../../copy';
 import { CUSTOM_SNOOZE_LABEL, SNOOZE_CHOICES, withSnoozeLength } from '../../../contract/unified/snooze';
 import type { UserAction } from '../../rust/actions';
 import { MenuSheet, type MenuRow } from '../composer/MenuSheet';
@@ -78,10 +78,13 @@ export function answerRow(pageId: string, answer: 'sent' | 'takenBack'): MenuRow
     : { label: InboxCopy.putBack, iconPath: 'titlebar/circle-check.svg', command: { type: 'putAnswerBack', id: pageId } };
 }
 
-/** A page's Export page and Import answers rows. */
-export function pageRows(pageId: string): MenuRow[] {
+/** A page's Export page, Send to Claude (`claude`: its computer can) and Import answers rows. */
+export function pageRows(pageId: string, claude: boolean): MenuRow[] {
   return [
     { label: 'Export page', iconPath: 'titlebar/file-down.svg', command: { type: 'exportPage', pageId } },
+    ...(claude
+      ? [{ label: SendToClaudeCopy.row, iconPath: 'titlebar/send.svg', command: { local: 'sendToClaude' } }]
+      : []),
     { label: 'Import answers', iconPath: 'titlebar/file-up.svg', command: { local: 'importAnswers' } },
   ];
 }
@@ -102,7 +105,7 @@ export function referenceRows(copied: string, pill: string): MenuRow[] {
  * A page's ⋯ rows, in the order of the desktop's page window menu (`more_menu_panel.rs`
  * `menu_lines` and `more_lines`): "Your answer" (Take back answer, once it is answered), "Off my list" (Snooze while the page waits, Dismiss), "Tell the agent"
  * (Ask for changes), "Use elsewhere" (Copy reference, Share link when the computer offers links),
- * then More with Star, Export page, Import answers and Light theme (Dark theme on a light page). `shared` is whether the page
+ * then More with Find in page, Star, Export page, Import answers and Light theme (Dark theme on a light page). `shared` is whether the page
  * already has a link, `null` when Share link is not offered. The reference
  * (`[<label of its title>](page:<id>)`) names the page by the 32-hex id of its address
  * (`/visual/<id>`): `pageId` when it is one, else the one in `url`; the row is left out without one.
@@ -122,6 +125,7 @@ export function pageMenuRows(
     referenceInChat = false,
     answer = null,
     reload = false,
+    claude = false,
   }: {
     snooze: boolean;
     starred: boolean;
@@ -140,8 +144,10 @@ export function pageMenuRows(
     referenceInChat?: boolean;
     /** Where the reader's answer is, once given: "Take back answer" or "Put answer back" leads. */
     answer?: 'sent' | 'takenBack' | null;
-    /** Show Reload last under More: the page is open. */
+    /** Show Find in page first and Reload last under More: the page is open. */
     reload?: boolean;
+    /** Show Send to Claude under More: the page's computer can (`sharing/sendToClaude.ts`). */
+    claude?: boolean;
   },
 ): MenuRow[] {
   const id = /^[0-9a-f]{32}$/iu.test(pageId) ? pageId : pageIdOfUrl(url);
@@ -181,8 +187,11 @@ export function pageMenuRows(
       label: 'More',
       iconPath: 'titlebar/dots.svg',
       children: [
+        ...(reload
+          ? [{ label: 'Find in page', iconPath: 'titlebar/search.svg', command: { local: 'findInPage' } }]
+          : []),
         starRow(pageId, starred),
-        ...pageRows(pageId),
+        ...pageRows(pageId, claude),
         // The page's theme is switched here, not on the page (CDXC:SessionChat 2026-12-06 DECISION in
         // server/src/visual_pages/kit.rs; the desktop's page window menu has the same row).
         ...(theme !== null ? [pageThemeRow(theme)] : []),
@@ -239,11 +248,13 @@ export function CardMoreMenu({
   color,
   onSnoozed,
   onShare,
+  onSendToClaude,
   onTheme,
   onAskForChanges,
   onDismissed,
   onAnswerMoved,
   onReload,
+  onFind,
   size = 18,
   held,
   onHeldClose,
@@ -254,6 +265,7 @@ export function CardMoreMenu({
   color: string;
   onSnoozed?: () => void;
   onShare?: () => void;
+  onSendToClaude?: () => void;
   /** The page's theme was switched (`pageThemeRow`). */
   onTheme?: (theme: 'dark' | 'light') => void;
   /** Ask for changes… was picked (opens the page's inline drawer). */
@@ -264,6 +276,8 @@ export function CardMoreMenu({
   onAnswerMoved?: () => void;
   /** Reload was picked. */
   onReload?: () => void;
+  /** Find in page was picked. */
+  onFind?: () => void;
   size?: number;
   /** Opens the menu from outside its ⋯: the card was held. */
   held?: boolean;
@@ -334,11 +348,23 @@ export function CardMoreMenu({
             onReload?.();
             return;
           }
+          if (command.local === 'findInPage') {
+            if (onFind) {
+              if (Platform.OS === 'ios') pending.current = onFind;
+              else onFind();
+            }
+            return;
+          }
           if (command.local === 'askForChanges') {
             if (onAskForChanges) {
               if (Platform.OS === 'ios') pending.current = onAskForChanges;
               else onAskForChanges();
             }
+            return;
+          }
+          if (command.local === 'sendToClaude') {
+            if (Platform.OS === 'ios') pending.current = onSendToClaude ?? null;
+            else onSendToClaude?.();
             return;
           }
           if (command.local === 'importAnswers') {

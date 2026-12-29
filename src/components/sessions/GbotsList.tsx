@@ -2,7 +2,7 @@
  * The GBots list (contract/gbots.ts `gbotsSpace`), drawn in the Sessions screen's place while its GBots view is on:
  * "Pinned" then "All bots" labels (only while something is pinned), then each department under a small heading. Each
  * bot is one friendly row like a chat app's: its face, its name (a crown for a department's lead), one line of the last
- * thing it said (else its role, or "Paused"), the time on the right, a blue unread count, a waiting dot and a working
+ * thing it said (else its role, or "Paused"), the time on the right, a blue unread dot, a waiting dot and a working
  * dot. A tap opens its main chat; its other chats fold under the row from the small count and chevron on its right
  * (each the ordinary session row, indented); a long press opens the bot's menu.
  *
@@ -32,7 +32,6 @@ import { ChevronRightGlyph, CrownGlyph } from './icons';
 import { inkStyleSheets, inkWash, useSidebarInk } from './rows';
 
 const FACE = 36;
-const UNREAD_BLUE = '#3b82f6';
 
 export type GbotsListProps = {
   /** Null: no GBot yet (the empty list offers New GBot). */
@@ -203,11 +202,8 @@ function GbotRow({
         <View style={styles.marks}>
           {working ? <View style={[styles.dot, { backgroundColor: SidebarPalette.ROW_WORKING }]} /> : null}
           {waiting ? <View style={[styles.dot, { backgroundColor: SidebarPalette.ROW_QUESTION }]} /> : null}
-          {unread > 0 ? (
-            <View style={styles.unread}>
-              <Text style={styles.unreadText}>{unread}</Text>
-            </View>
-          ) : null}
+          {/* The blue dot of every other row (CDXC:Sessions 2026-12-28 in sessionStatus.ts). */}
+          {unread > 0 ? <View style={[styles.dot, { backgroundColor: SidebarPalette.ROW_ATTENTION }]} /> : null}
           {others > 0 ? (
             <Pressable
               accessibilityRole="button"
@@ -248,16 +244,6 @@ const listInkStyles = inkStyleSheets((ink) =>
     time: { color: ink.muted, fontSize: 12, lineHeight: 16 },
     marks: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 18 },
     dot: { width: 8, height: 8, borderRadius: 4 },
-    unread: {
-      minWidth: 18,
-      height: 18,
-      paddingHorizontal: 5,
-      borderRadius: 9,
-      backgroundColor: UNREAD_BLUE,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    unreadText: { color: '#ffffff', fontSize: 11, fontWeight: '600', lineHeight: 14 },
     othersPill: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 4, borderRadius: 5 },
     othersText: { color: ink.muted, fontSize: 12, lineHeight: 16 },
     /* A bot's other chats sit under its name, past its face. */

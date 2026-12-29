@@ -175,6 +175,20 @@ export default function CoordinatorDetailsSheet({
   const [hasStandingRules, setHasStandingRules] = useState(initialSeed?.hasStandingRules ?? false);
   const [ruleWhen, setRuleWhen] = useState<StandingRuleTrigger>('always');
   const [ruleText, setRuleText] = useState('');
+  const [sharedNotes, setSharedNotes] = useState<string[]>(initialSeed?.sharedNotes ?? []);
+  const [sharedNoteIds, setSharedNoteIds] = useState<Record<string, string>>(() => {
+    const map: Record<string, string> = {};
+    for (const entry of initialSeed?.sharedMemoryEntries ?? []) {
+      if (entry.id.trim().length > 0) map[entry.text.toLowerCase()] = entry.id.trim();
+    }
+    return map;
+  });
+  const [hasSharedMemory, setHasSharedMemory] = useState(initialSeed?.hasSharedMemory ?? false);
+  const [sharedNote, setSharedNote] = useState('');
+  const [sharedRules, setSharedRules] = useState<StandingRule[]>(initialSeed?.sharedStandingRules ?? []);
+  const [hasSharedStandingRules, setHasSharedStandingRules] = useState(initialSeed?.hasSharedStandingRules ?? false);
+  const [sharedRuleWhen, setSharedRuleWhen] = useState<StandingRuleTrigger>('always');
+  const [sharedRuleText, setSharedRuleText] = useState('');
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -196,15 +210,25 @@ export default function CoordinatorDetailsSheet({
   notesRef.current = notes;
   const rulesRef = useRef(rules);
   rulesRef.current = rules;
+  const sharedNotesRef = useRef(sharedNotes);
+  sharedNotesRef.current = sharedNotes;
+  const sharedRulesRef = useRef(sharedRules);
+  sharedRulesRef.current = sharedRules;
+  const sharedMemoryRevisionRef = useRef<string | undefined>(initialSeed?.sharedMemoryRevision);
+  const sharedStandingRulesRevisionRef = useRef<string | undefined>(initialSeed?.sharedStandingRulesRevision);
 
   const lastSyncedGoalRef = useRef(initialSeed?.goal ?? '');
   const lastSyncedInstructionsRef = useRef(initialSeed?.instructions ?? '');
   const baselineNotesRef = useRef<string[]>(initialSeed?.notes ?? []);
   const baselineRulesRef = useRef<StandingRule[]>(initialSeed?.standingRules ?? []);
+  const baselineSharedNotesRef = useRef<string[]>(initialSeed?.sharedNotes ?? []);
+  const baselineSharedRulesRef = useRef<StandingRule[]>(initialSeed?.sharedStandingRules ?? []);
   const goalDirtyRef = useRef(false);
   const instructionsDirtyRef = useRef(false);
   const notesDirtyRef = useRef(false);
   const rulesDirtyRef = useRef(false);
+  const sharedNotesDirtyRef = useRef(false);
+  const sharedRulesDirtyRef = useRef(false);
   const loadingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loadRef = useRef(load);
   loadRef.current = load;
@@ -277,6 +301,45 @@ export default function CoordinatorDetailsSheet({
             }
             baselineRulesRef.current = fresh.standingRules;
           }
+          if (fresh.hasSharedMemory) {
+            setHasSharedMemory(true);
+            if (fresh.sharedMemoryEntries !== undefined) {
+              const nextIds: Record<string, string> = {};
+              for (const entry of fresh.sharedMemoryEntries) {
+                if (entry.id.trim().length > 0) nextIds[entry.text.toLowerCase()] = entry.id.trim();
+              }
+              setSharedNoteIds(nextIds);
+            }
+            if (fresh.sharedMemoryRevision !== undefined) {
+              sharedMemoryRevisionRef.current = fresh.sharedMemoryRevision;
+            }
+            if (sharedNotesDirtyRef.current) {
+              setSharedNotes(
+                mergeNotes(baselineSharedNotesRef.current, sharedNotesRef.current, fresh.sharedNotes),
+              );
+            } else {
+              setSharedNotes(fresh.sharedNotes);
+            }
+            baselineSharedNotesRef.current = fresh.sharedNotes;
+          }
+          if (standingRulesKnown && fresh.hasSharedStandingRules) {
+            setHasSharedStandingRules(true);
+            if (fresh.sharedStandingRulesRevision !== undefined) {
+              sharedStandingRulesRevisionRef.current = fresh.sharedStandingRulesRevision;
+            }
+            if (sharedRulesDirtyRef.current) {
+              setSharedRules(
+                mergeStandingRules(
+                  baselineSharedRulesRef.current,
+                  sharedRulesRef.current,
+                  fresh.sharedStandingRules,
+                ),
+              );
+            } else {
+              setSharedRules(fresh.sharedStandingRules);
+            }
+            baselineSharedRulesRef.current = fresh.sharedStandingRules;
+          }
         }
       },
       (error: unknown) => {
@@ -343,6 +406,39 @@ export default function CoordinatorDetailsSheet({
     setRules(rules.filter((_, pos) => pos !== index));
   };
 
+  const addSharedNote = (): void => {
+    const next = withNote(sharedNotes, sharedNote);
+    if (next.length !== sharedNotes.length) {
+      sharedNotesDirtyRef.current = true;
+      setSharedNotes(next);
+    }
+    setSharedNote('');
+  };
+
+  const removeSharedNote = (index: number): void => {
+    sharedNotesDirtyRef.current = true;
+    setSharedNotes(sharedNotes.filter((_, pos) => pos !== index));
+  };
+
+  const addSharedRule = (): void => {
+    const next = withRule(sharedRules, sharedRuleWhen, sharedRuleText);
+    if (next.length !== sharedRules.length) {
+      sharedRulesDirtyRef.current = true;
+      setSharedRules(next);
+    }
+    setSharedRuleText('');
+  };
+
+  const cycleSharedRuleTrigger = (index: number): void => {
+    sharedRulesDirtyRef.current = true;
+    setSharedRules(sharedRules.map((r, pos) => (pos === index ? { ...r, when: nextTrigger(r.when) } : r)));
+  };
+
+  const removeSharedRule = (index: number): void => {
+    sharedRulesDirtyRef.current = true;
+    setSharedRules(sharedRules.filter((_, pos) => pos !== index));
+  };
+
   const save = (): void => {
     if (!loaded || !freshSynced || busy) return;
     let edit: CoordinatorDetailsEdit;
@@ -359,8 +455,12 @@ export default function CoordinatorDetailsSheet({
       // A note or rule typed but not added yet is saved too, rather than dropped silently.
       const finalNotes = withNote(notes, note);
       const finalRules = withRule(rules, ruleWhen, ruleText);
+      const finalSharedNotes = withNote(sharedNotes, sharedNote);
+      const finalSharedRules = withRule(sharedRules, sharedRuleWhen, sharedRuleText);
       const notesAdded = finalNotes.length !== notes.length;
       const rulesAdded = finalRules.length !== rules.length;
+      const sharedNotesAdded = finalSharedNotes.length !== sharedNotes.length;
+      const sharedRulesAdded = finalSharedRules.length !== sharedRules.length;
       if (notesAdded) {
         notesDirtyRef.current = true;
         setNotes(finalNotes);
@@ -371,15 +471,39 @@ export default function CoordinatorDetailsSheet({
         setRules(finalRules);
         setRuleText('');
       }
+      if (sharedNotesAdded) {
+        sharedNotesDirtyRef.current = true;
+        setSharedNotes(finalSharedNotes);
+        setSharedNote('');
+      }
+      if (sharedRulesAdded) {
+        sharedRulesDirtyRef.current = true;
+        setSharedRules(finalSharedRules);
+        setSharedRuleText('');
+      }
       const notesChanged = notesDirtyRef.current;
       const rulesChanged = hasStandingRules && rulesDirtyRef.current;
-      if (!notesChanged && !rulesChanged) {
+      const sharedNotesChanged = hasSharedMemory && sharedNotesDirtyRef.current;
+      const sharedRulesChanged = hasSharedStandingRules && sharedRulesDirtyRef.current;
+      if (!notesChanged && !rulesChanged && !sharedNotesChanged && !sharedRulesChanged) {
         onCancel();
         return;
       }
       edit = {
         ...(notesChanged ? { notes: finalNotes } : {}),
         ...(rulesChanged ? { standingRules: finalRules } : {}),
+        ...(sharedNotesChanged
+          ? {
+              sharedNotes: finalSharedNotes,
+              expectedSharedMemoryRevision: sharedMemoryRevisionRef.current,
+            }
+          : {}),
+        ...(sharedRulesChanged
+          ? {
+              sharedStandingRules: finalSharedRules,
+              expectedSharedStandingRulesRevision: sharedStandingRulesRevisionRef.current,
+            }
+          : {}),
       };
     }
     setBusy(true);
@@ -457,6 +581,135 @@ export default function CoordinatorDetailsSheet({
               ) : null}
               {loaded && mode === 'memory' ? (
                 <>
+                  {hasSharedMemory || hasSharedStandingRules ? (
+                    <>
+                      <Text style={styles.sectionTitle}>Shared across this project</Text>
+                      <Text style={styles.hint}>
+                        Applies to every coordinator in this project automatically.
+                      </Text>
+                      {hasSharedStandingRules ? (
+                        <>
+                          {sharedRules.length === 0 ? (
+                            <Text style={styles.empty}>
+                              No shared project rules yet. Add one below or ask a coordinator to save a shared rule.
+                            </Text>
+                          ) : null}
+                          {sharedRules.map((entry, index) => (
+                            <View key={`psr:${index}:${entry.id}:${entry.when}`} style={styles.ruleCard}>
+                              <View style={styles.ruleHeader}>
+                                <Pressable
+                                  accessibilityRole="button"
+                                  style={styles.triggerPill}
+                                  onPress={() => cycleSharedRuleTrigger(index)}
+                                >
+                                  <Text style={styles.triggerLabel}>{`When: ${triggerLabel(entry.when)}`}</Text>
+                                </Pressable>
+                                {!entry.confirmed ? <Text style={styles.pendingPill}>Pending confirm</Text> : null}
+                                <Pressable
+                                  accessibilityRole="button"
+                                  accessibilityLabel={`Remove shared standing rule ${index + 1}`}
+                                  hitSlop={8}
+                                  style={styles.noteRemove}
+                                  onPress={() => removeSharedRule(index)}
+                                >
+                                  <XGlyph size={14} color={appearance.muted} />
+                                </Pressable>
+                              </View>
+                              <Text style={styles.noteText}>
+                                <Masked text={entry.text} />
+                              </Text>
+                            </View>
+                          ))}
+                          <Pressable
+                            accessibilityRole="button"
+                            style={[styles.triggerPill, styles.newTriggerPill]}
+                            onPress={() => setSharedRuleWhen(nextTrigger(sharedRuleWhen))}
+                          >
+                            <Text style={styles.triggerLabel}>
+                              {`New shared rule trigger: ${triggerLabel(sharedRuleWhen)}`}
+                            </Text>
+                          </Pressable>
+                          <View style={styles.addRow}>
+                            <TextInput
+                              keyboardAppearance={appearance.light ? 'light' : 'dark'}
+                              accessibilityLabel="New shared standing rule"
+                              style={[styles.input, styles.addInput]}
+                              value={sharedRuleText}
+                              onChangeText={setSharedRuleText}
+                              onSubmitEditing={addSharedRule}
+                              returnKeyType="done"
+                              placeholder="Rule every coordinator in this project should follow"
+                              placeholderTextColor={appearance.muted}
+                            />
+                            <Pressable
+                              accessibilityRole="button"
+                              disabled={sharedRuleText.trim().length === 0}
+                              style={({ pressed }) => [
+                                styles.addButton,
+                                pressed && styles.addButtonPressed,
+                                sharedRuleText.trim().length === 0 ? styles.addButtonDisabled : null,
+                              ]}
+                              onPress={addSharedRule}
+                            >
+                              <Text style={styles.addLabel}>Add</Text>
+                            </Pressable>
+                          </View>
+                        </>
+                      ) : null}
+                      {hasSharedMemory ? (
+                        <>
+                          {sharedNotes.length === 0 ? (
+                            <Text style={styles.empty}>No shared project notes yet.</Text>
+                          ) : null}
+                          {sharedNotes.map((entry, index) => {
+                            const noteId = sharedNoteIds[entry.toLowerCase()];
+                            const label = noteId !== undefined && noteId.length > 0 ? `${noteId}.` : '•';
+                            return (
+                              <View key={`pm:${noteId ?? index}:${entry}`} style={styles.noteRow}>
+                                <Text style={styles.noteNumber}>{label}</Text>
+                                <Text style={styles.noteText}>{entry}</Text>
+                                <Pressable
+                                  accessibilityRole="button"
+                                  accessibilityLabel={`Remove shared note ${noteId || index + 1}`}
+                                  hitSlop={8}
+                                  style={styles.noteRemove}
+                                  onPress={() => removeSharedNote(index)}
+                                >
+                                  <XGlyph size={14} color={appearance.muted} />
+                                </Pressable>
+                              </View>
+                            );
+                          })}
+                          <View style={styles.addRow}>
+                            <TextInput
+                              keyboardAppearance={appearance.light ? 'light' : 'dark'}
+                              accessibilityLabel="New shared project note"
+                              style={[styles.input, styles.addInput]}
+                              value={sharedNote}
+                              onChangeText={setSharedNote}
+                              onSubmitEditing={addSharedNote}
+                              returnKeyType="done"
+                              placeholder="Fact every coordinator in this project should remember"
+                              placeholderTextColor={appearance.muted}
+                            />
+                            <Pressable
+                              accessibilityRole="button"
+                              disabled={sharedNote.trim().length === 0}
+                              style={({ pressed }) => [
+                                styles.addButton,
+                                pressed && styles.addButtonPressed,
+                                sharedNote.trim().length === 0 ? styles.addButtonDisabled : null,
+                              ]}
+                              onPress={addSharedNote}
+                            >
+                              <Text style={styles.addLabel}>Add</Text>
+                            </Pressable>
+                          </View>
+                        </>
+                      ) : null}
+                      <Text style={styles.sectionTitle}>This coordinator</Text>
+                    </>
+                  ) : null}
                   {hasStandingRules ? (
                     <>
                       <Text style={styles.sectionTitle}>Standing rules</Text>
@@ -588,6 +841,15 @@ export default function CoordinatorDetailsSheet({
                 <DialogButton label="Cancel" kind="neutral" onPress={onCancel} />
                 {showRetry ? (
                   <DialogButton label="Try again" kind="primary" onPress={startLoad} />
+                ) : saveError !== null && saveError.toLowerCase().includes('changed while you were editing') ? (
+                  <DialogButton
+                    label="Reload"
+                    kind="primary"
+                    onPress={() => {
+                      setSaveError(null);
+                      startLoad();
+                    }}
+                  />
                 ) : (
                   <DialogButton label="Save" kind="primary" busy={busy} disabled={!canSave} onPress={save} />
                 )}
@@ -732,7 +994,8 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   noteNumber: {
     color: appearance.muted,
     fontSize: 13,
-    width: 20,
+    minWidth: 20,
+    flexShrink: 0,
   },
   noteText: {
     flex: 1,

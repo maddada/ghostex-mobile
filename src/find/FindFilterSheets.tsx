@@ -17,7 +17,7 @@ import { useBroadcastMode } from '../settingsSync/broadcastMode';
 import { useFindStyles } from './findStyles';
 import { FIND_PROMPT_AGENTS, type FindPromptAgent, type FindPromptProjectFacet } from './promptSearch';
 
-function SheetRow({
+export function SheetRow({
   checked,
   label,
   detail,

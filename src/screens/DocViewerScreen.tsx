@@ -56,6 +56,7 @@ import { useStackScreenRail } from '../components/common/verticalBar/stackRail';
 import { useScrollToBarEdges, type RailEntry } from '../components/common/verticalBar/VerticalBarArea';
 import { CopyGlyph, FileExportGlyph, PencilGlyph, ShareGlyph } from '../components/sessions/icons';
 import { DocsCopy } from '../copy';
+import { CopyPathCopy } from '../copy/copyPath';
 import { agentationInjectionScript, parseDocPageMessage } from '../docs/agentation';
 import { assetLoaderAnswerScript, assetLoaderInjectionScript, parseDocAssetsMessage } from '../docs/assetLoader';
 import { parseDrawingMessage, setDrawingEditingScript } from '../docs/drawingPage';
@@ -81,7 +82,7 @@ import { phoneAppKindFor } from '../files/handToPhone';
 import { canShareFiles } from '../files/shareSheet';
 import { useShareFile } from '../files/useShareFile';
 import { useAddToSessionContext } from '../files/useSessionContext';
-import { useMachinesStore } from '../machines/store';
+import { machineNameById, useMachinesStore } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
 
 import {
@@ -277,11 +278,11 @@ export default function DocViewerScreen({ navigation, route }: Props) {
   }, [knownSize, phoneAppKind, projectId, remotePath, showNotice]);
   const copyPath = useCallback(() => {
     Clipboard.setStringAsync(remotePath).then(
-      () => showNotice(remotePath, false, DocsCopy.pathCopied),
+      () => showNotice(remotePath, false, CopyPathCopy.copied(machineNameById(machineId))),
       (failure: unknown) =>
         showNotice(failure instanceof Error ? failure.message : String(failure), true, DocsCopy.copyFailed),
     );
-  }, [remotePath, showNotice]);
+  }, [machineId, remotePath, showNotice]);
 
   // An HTML page's annotation switch, then the file's buttons: from Files the design's preview header, else
   // Copy path and Reload (outside Files there is neither Reference in Session nor Share…).
@@ -308,7 +309,11 @@ export default function DocViewerScreen({ navigation, route }: Props) {
               (action) => action !== 'copyPath' || !isDrawing(remotePath),
             ),
         { copyPath, addToSessionContext: addFileToContext, share: shareFile, reload },
-        { copyPathLabel: fromFiles !== null ? DocsCopy.copyFullPath : DocsCopy.copyPath, sharing },
+        {
+          copyPathLabel:
+            fromFiles !== null ? DocsCopy.copyFullPath : CopyPathCopy.button(machineNameById(machineId)),
+          sharing,
+        },
       ),
       ...(drawingTools === null
         ? []
@@ -333,6 +338,7 @@ export default function DocViewerScreen({ navigation, route }: Props) {
       info,
       isHtml,
       isMedia,
+      machineId,
       reload,
       remotePath,
       shareFile,

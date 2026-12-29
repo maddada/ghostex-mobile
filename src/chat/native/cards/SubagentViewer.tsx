@@ -135,7 +135,7 @@ function PlainRow({ item }: { item: TranscriptItem }) {
   const messages: ProjectedMessage[] =
     item.kind === 'message'
       ? [(item as { message: ProjectedMessage }).message]
-      : item.kind === 'summary' || item.kind === 'completed-work'
+      : item.kind === 'completed-work'
         ? finals([item as { final?: ProjectedMessage | null }])
         : item.kind === 'grouped-work'
           ? // Agent work Reduced or Quiet: the line, then each merged turn's reply after it.

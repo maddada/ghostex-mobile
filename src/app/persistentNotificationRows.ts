@@ -30,7 +30,7 @@ export function notificationRowsFromSummary(machineId: string, summary: GhostexM
   }
   // Side chats are reached from their main chat's Side chats pill, never listed (visibleSessions).
   return visibleSessions(summary.sessions)
-    .filter((session) => (session.isLive || session.isSleeping) && !isCoordinatorThread(session))
+    .filter((session) => (session.isLive || session.isSleeping) && !session.muted && !isCoordinatorThread(session))
     .map((session) => ({
       title: session.displayTitle.length > 0 ? session.displayTitle : session.sessionId,
       status: displayStatus(session),

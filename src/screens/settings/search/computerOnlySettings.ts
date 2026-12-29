@@ -26,7 +26,6 @@ export const COMPUTER_ONLY_PAGES = [
   'system',
   'browser',
   'browserUse',
-  'browserProfiles',
   'computerUse',
   'tools',
   'sharing',
@@ -54,6 +53,10 @@ export const ON_THE_PHONE_TOO = [
 
 /** Rows of pages the phone has as well, which only the computer shows. */
 export const COMPUTER_ONLY_ROWS = [
+  // General
+  'startServerAtLogin',
+  'openAppAtLogin',
+  'resumeSessionsAfterRestart',
   // Chat, Chat Box
   'workItemTopics',
   'chatSendOnPick',

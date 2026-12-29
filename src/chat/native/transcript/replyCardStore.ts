@@ -22,6 +22,11 @@ export function openReplyCard(card: JsonRecord): void {
   );
 }
 
+/** Opens the card of an Inbox row that still waits. */
+export function openWaitingCard(key: string): void {
+  useReplyCardStore.setState({ card: null, waiting: key });
+}
+
 export function closeReplyCard(): void {
   useReplyCardStore.setState({ card: null, waiting: null });
 }

@@ -1,10 +1,10 @@
 /**
- * One transcript item (desktop `transcript.rs` `transcript_item_row`): a message, a summary-mode
- * turn, or a finished turn folded behind its "Worked for 2m 5s" summary (`completed_work_row.rs`,
+ * One transcript item (desktop `transcript.rs` `transcript_item_row`): a message
+ * or a finished turn folded behind its "Worked for 2m 5s" summary (`completed_work_row.rs`,
  * `deferred_work.rs`). A kind this build does not know draws nothing.
  */
 
-import { memo, type ReactNode } from 'react';
+import { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type {
@@ -12,14 +12,12 @@ import type {
   GroupedWorkItem,
   ProjectedMessage,
   QuietTurnLook,
-  SummaryItem,
   TranscriptItem,
   WorkStat,
 } from '../../rust/document';
 import { QuestionExchangeCards } from '../cards';
 import {
   hiddenWork,
-  SummaryTurnProvider,
   useChatLook,
   useNativeChatUi,
   useTranscriptEnv,
@@ -50,7 +48,6 @@ import {
   singleLineOpenBody,
 } from './singleLineCard';
 import { GroupedWorkRow } from './quietWorkRows';
-import { SummaryQuietRun } from './quietView';
 import { QuietTurnMark, useQuietTurn } from './quietTurn';
 import { StatPills, statGlyph } from './statPills';
 import { HiddenGroupedWorkRow } from './hiddenWork';
@@ -58,8 +55,6 @@ import { chatTextSheet } from './chatText';
 
 /** The space between the parts of a finished turn at Message spacing Default (desktop `PART_GAP` in completed_work_row.rs); Compact shrinks it (`innerGapOf`). */
 const COMPLETED_PART_GAP = 10;
-/** The space between a summary turn's parts at Message spacing Default (desktop `transcript.rs`). */
-const SUMMARY_PART_GAP = 8;
 const IN_WORK_FOLD = { inWorkFold: true, hideFileChanges: true };
 const HIDE_FILES = { inWorkFold: false, hideFileChanges: true };
 
@@ -68,8 +63,6 @@ export const TranscriptItemView = memo(function TranscriptItemView({ item }: { i
   switch (item.kind) {
     case 'message':
       return <MessageRow message={(item as { message: ProjectedMessage }).message} />;
-    case 'summary':
-      return <SummaryRow item={item as SummaryItem} />;
     case 'completed-work':
       return <CompletedWorkRow item={item as CompletedWorkItem} />;
     case 'grouped-work':
@@ -83,101 +76,6 @@ export const TranscriptItemView = memo(function TranscriptItemView({ item }: { i
       return null;
   }
 });
-
-function SummaryRow({ item }: { item: SummaryItem }) {
-  const { disclosures } = useNativeChatUi();
-  const hasFinal = obj(item.final) !== null;
-  // A running turn's "Active work" fold starts open and has a key of its own, so closing it holds
-  // for that turn without closing the reply fold that replaces it (gx-chat-core `summary_mode_turns`).
-  const [open, toggle] = useDisclosure(
-    disclosures,
-    hasFinal ? `summary:${item.id}` : `active-work:${item.id}`,
-    item.latestReply === true || item.workOpen === true,
-  );
-  const [earlierOpen, toggleEarlier] = useDisclosure(disclosures, `summary-earlier:${item.id}`, false);
-  // The turn's pages and charts, and the questions still waiting on the reader, drawn in full and
-  // never folded; the folds below leave them out (gx-chat-core `summary_cards`, where the user's
-  // decision lives; desktop `transcript.rs`).
-  const cards = item.cards ?? [];
-  const content = new Set(cards.map((card) => card.id));
-  const earlier = (item.earlierReplies ?? []).filter((message) => !content.has(message.id));
-  // The newest reply, or a running turn's work, keeps the earlier replies and the reports between
-  // them behind one closed line ("2 earlier replies · 1 report", gx-chat-core `turns::earlier_label`).
-  const label = item.earlierLabel ?? '';
-  const earlierLine =
-    label.length > 0 && earlier.length > 0 ? (
-      <>
-        <DisclosureHeading label={label} open={earlierOpen} onToggle={toggleEarlier} />
-        {earlierOpen ? (
-          <View style={styles.column}>
-            {earlier.map((message) => (
-              <MessageRow key={message.id} message={message} />
-            ))}
-          </View>
-        ) : null}
-      </>
-    ) : null;
-  const final = hasFinal && !content.has(item.final!.id) ? [item.final!] : [];
-  const foldRows = hasFinal
-    ? earlierLine !== null
-      ? final
-      : [...earlier, ...final]
-    : item.work.filter((message) => !content.has(message.id));
-  const lines = item.workLines ?? [];
-  // The partGap between the turn's parts shrinks at Message spacing Compact (`messageSpacing.ts`).
-  const partGap = useInnerGap(SUMMARY_PART_GAP);
-  const column = [styles.column, partGap !== SUMMARY_PART_GAP && { gap: partGap }];
-  // The running work as Quiet View draws it (gx-chat-core `quiet_view::summary_work_lines`): what
-  // the reader reads in full, each run of the rest as one counted line.
-  const workParts = (): ReactNode[] => {
-    const parts: ReactNode[] = [];
-    let at = 0;
-    while (at < item.work.length) {
-      const line = lines.find((candidate) => candidate.start === at);
-      if (line !== undefined) {
-        const end = Math.min(Math.max(line.end, at + 1), item.work.length);
-        const rows = item.work.slice(at, end).filter((message) => !content.has(message.id));
-        parts.push(<SummaryQuietRun key={line.key} line={line} rows={rows} />);
-        at = end;
-      } else {
-        const message = item.work[at];
-        if (!content.has(message.id)) parts.push(<MessageRow key={message.id} message={message} />);
-        at += 1;
-      }
-    }
-    return parts;
-  };
-  return (
-    <View style={column}>
-      <SummaryTurnProvider value={true}>
-        <MessageRow message={item.user} />
-      {(item.outcome ?? []).map((message) => (
-        <MessageRow key={message.id} message={message} />
-      ))}
-      {cards.map((card) => (
-        <MessageRow key={card.id} message={card} />
-      ))}
-      {!hasFinal ? earlierLine : null}
-      {(hasFinal || item.active) && (foldRows.length > 0 || (hasFinal && earlierLine !== null)) ? (
-        <>
-          <DisclosureHeading label={hasFinal ? 'Agent reply' : 'Active work'} open={open} onToggle={toggle} />
-          {/* The closed fold keeps the pictures its rows read in view (gx-chat-core `read_images.rs`). */}
-          {!open ? <ReadImageStrip images={item.readImages} inset={0} /> : null}
-          {open ? (
-            <View style={column}>
-              {hasFinal ? earlierLine : null}
-              {hasFinal || lines.length === 0
-                ? foldRows.map((message) => <MessageRow key={message.id} message={message} />)
-                : workParts()}
-            </View>
-          ) : null}
-        </>
-      ) : null}
-      </SummaryTurnProvider>
-      {/* Work item cards stay out of the Summary view (gx-chat-core `summary_cards`). */}
-    </View>
-  );
-}
 
 function CompletedWorkRow({ item }: { item: CompletedWorkItem }) {
   const { workOpen, simple, dispatch } = useTranscriptEnv();
@@ -344,7 +242,6 @@ function WorkSummary({
 }
 
 const styles = chatTextSheet({
-  column: { gap: SUMMARY_PART_GAP, minWidth: 0 },
   completedColumn: { gap: COMPLETED_PART_GAP, minWidth: 0 },
   // A "Then · 22s" mark sits 4pt over the turn's first row (desktop `FLAT_MARK_GAP`).
   flatMark: { marginBottom: 4 - COMPLETED_PART_GAP },

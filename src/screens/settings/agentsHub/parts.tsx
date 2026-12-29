@@ -31,7 +31,8 @@ export type HubView =
   | { kind: 'more' }
   | { kind: 'skill'; name: string }
   | { kind: 'compare'; name: string; agentId: string }
-  | { kind: 'editor'; path: string; title: string; strip: string | null }
+  /** `line` (from 1) is where the editor opens; its top otherwise. */
+  | { kind: 'editor'; path: string; title: string; strip: string | null; line?: number }
   | { kind: 'add' }
   | { kind: 'preview'; source: HubSkillSource }
   | { kind: 'write' };

@@ -60,10 +60,12 @@ export const reactNative: Record<string, any> = stubModule(
     'BackHandler',
     'Easing',
     'LayoutAnimation',
+    'NativeModules',
     'PanResponder',
     'PermissionsAndroid',
     'Share',
     'StatusBar',
+    'codegenNativeCommands',
     'findNodeHandle',
   ],
   {
@@ -153,6 +155,7 @@ mock.module('expo-camera', stubModule(['CameraView', 'useCameraPermissions']));
 mock.module('expo-status-bar', () => ({ StatusBar: host('StatusBar') }));
 mock.module('expo-blur', () => ({ BlurView: host('BlurView') }));
 mock.module('expo-updates', stubModule(['useUpdates']));
+mock.module('expo-task-manager', stubModule(['defineTask', 'isTaskRegisteredAsync', 'unregisterTaskAsync']));
 for (const name of [
   'expo-clipboard',
   'expo-secure-store',
@@ -161,7 +164,6 @@ for (const name of [
   'expo-image-picker',
   'expo-haptics',
   'expo-intent-launcher',
-  'expo-task-manager',
 ]) {
   mock.module(name, stubModule([]));
 }

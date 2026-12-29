@@ -35,6 +35,7 @@ import Modal from '../components/common/AppModal';
 import { WIDE_MAX_WIDTH } from '../components/common/dialog/DialogSheet';
 import SheetBackdrop from '../components/common/SheetBackdrop';
 import { RemoteScreenCopy } from '../copy';
+import { nameWithBreaks } from '../components/common/nameBreaks';
 import { FileKindIcon } from '../files/FileRows';
 import { pictureFile, savePicture, sharePicture, type PictureFile } from '../files/handToPhone';
 import { GhostexRadii, GhostexStrokeWidth } from '../theme/palette';
@@ -559,21 +560,23 @@ export default function FilesSheet({
                       delayLongPress={420}
                       style={({ pressed }) => [
                         styles.entryRow,
+                        entry.dir && styles.folderRow,
                         layout.isLandscape && styles.entryRowLandscape,
                         pressed && styles.rowPressed,
                       ]}
                     >
                       {entry.dir ? (
-                        <RemoteScreenIcon name="folder" size={21} color={appearance.foreground} strokeWidth={1.7} />
+                        <RemoteScreenIcon name="folder" size={20} color={appearance.foreground} strokeWidth={1.7} />
                       ) : (
-                        <FileKindIcon name={entry.name} size={21} color={fg74} />
+                        <FileKindIcon name={entry.name} size={20} color={fg74} />
                       )}
-                      <Text style={styles.entryName}>{entry.name}</Text>
+                      <View style={styles.entryText}>
+                        <Text style={styles.entryName}>{nameWithBreaks(entry.name)}</Text>
+                        {entry.dir ? null : <Text style={styles.entrySize}>{formatSharedFileSize(entry.size)}</Text>}
+                      </View>
                       {entry.dir ? (
                         <RemoteScreenIcon name="chevron-right" size={16} color={fg55} strokeWidth={2.2} />
-                      ) : (
-                        <Text style={styles.entrySize}>{formatSharedFileSize(entry.size)}</Text>
-                      )}
+                      ) : null}
                     </Pressable>
                   </Fragment>
                 ))}
@@ -1107,26 +1110,26 @@ const createStyles = (appearance: Appearance) => {
       backgroundColor: appearance.border,
       marginLeft: 46,
     },
-    // A long name takes more lines; the icon and the size stay on its first.
+    // The name has the row's width, its size stands under it; a file's icon stays on the name's first line.
     entryRow: {
       flexDirection: 'row',
       alignItems: 'flex-start',
-      gap: 12,
-      minHeight: 50,
-      paddingVertical: 14,
-      paddingHorizontal: 14,
+      gap: 11,
+      minHeight: 52,
+      paddingVertical: 9,
+      paddingLeft: 16,
+      paddingRight: 14,
     },
+    folderRow: { alignItems: 'center' },
     entryRowLandscape: {
-      minHeight: 42,
-      paddingVertical: 10,
-      paddingHorizontal: 12,
+      minHeight: 44,
+      paddingVertical: 6,
     },
     rowPressed: {
       backgroundColor: appearance.neutralFill,
     },
+    entryText: { flex: 1, minWidth: 0 },
     entryName: {
-      flex: 1,
-      minWidth: 0,
       color: appearance.foreground,
       fontSize: 15,
       lineHeight: 20,
@@ -1135,8 +1138,8 @@ const createStyles = (appearance: Appearance) => {
     entrySize: {
       marginTop: 1,
       color: fg74,
-      fontSize: 13,
-      lineHeight: 18,
+      fontSize: 12,
+      lineHeight: 16,
       fontVariant: ['tabular-nums'],
     },
     centerState: {

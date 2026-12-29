@@ -43,6 +43,7 @@ import { CardMoreMenu, referenceRows, snoozeRow } from '../cards/CardMoreMenu';
 import { MenuSheet, type MenuRow } from '../composer/MenuSheet';
 import { questionLink } from '../referenceLabel';
 import { AskCard, AskHead, AskOption, PrimaryButton, SoftButton, answeredColor, askColor } from '../cards/askCard';
+import { useAnswerSlide } from '../cards/askPiece';
 import { arr, obj, str, type JsonRecord } from './json';
 import { SingleLinePill, SingleLineTile } from './singleLineCard';
 import { MONO_FONT, useTranscriptTheme } from './theme';
@@ -233,7 +234,6 @@ export function QuestionFormCard({
         core={core}
         rev={revOf(index)}
         enabled={enabled}
-        answered={phase === 'answered'}
       />
     </View>
   ));
@@ -728,7 +728,6 @@ function FormQuestion({
   core,
   rev,
   enabled,
-  answered,
 }: {
   formId: string;
   index: number;
@@ -738,7 +737,6 @@ function FormQuestion({
   core: string;
   rev: number;
   enabled: boolean;
-  answered: boolean;
 }) {
   const { theme, dispatch, main } = useTranscriptEnv();
   const tag = str(question, 'tag');
@@ -747,6 +745,9 @@ function FormQuestion({
   const isText = question?.text === true;
   const picked = new Set(arr(draft?.indices).filter((value): value is number => typeof value === 'number'));
   const choices = arr(question?.choices);
+  const starredList = choices.some((choice) => obj(choice)?.recommended === true);
+  const [onlyPick] = picked;
+  const slide = useAnswerSlide(`${formId}:${index}`, multiple ? null : (onlyPick ?? null));
   const written = str(draft, 'other');
   const pick = (choice: number) => dispatch({ type: 'formChoice', form: formId, question: index, choice });
   const edit = useRef<BoxEdit>({ core, rev, caret: written.length });
@@ -824,10 +825,12 @@ function FormQuestion({
                   }
                 : {})}
               recommended={obj(choice)?.recommended === true}
+              starredList={starredList}
               picked={picked.has(choiceIndex)}
               multiple={multiple}
               enabled={enabled}
-              answered={answered}
+              slide={multiple ? undefined : slide}
+              onLayout={slide.onRow(choiceIndex)}
               onPress={() => pick(choiceIndex)}
             />
           ))

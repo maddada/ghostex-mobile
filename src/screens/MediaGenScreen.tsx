@@ -33,6 +33,8 @@ import {
   listMediaHistory,
   readMediaFileDataUri,
   readMediaGen,
+  readMediaSound,
+  readMediaVoiceSample,
   setMediaGenConfig,
   uploadMediaPicture,
   type MediaCatalogModel,
@@ -44,6 +46,14 @@ import {
 import MediaDetails from '../mediaGen/MediaDetails';
 import MediaGallery, { type MediaInTheMaking } from '../mediaGen/MediaGallery';
 import MediaGenBox, { type VideoLook } from '../mediaGen/MediaGenBox';
+import {
+  estimateSoundUsd,
+  usdWords,
+  wishedLanguage,
+  wishedSeconds,
+  wishedVoice,
+  type SoundWish,
+} from '../mediaGen/sound';
 import type { RootStackParamList } from '../navigation/types';
 import { pickSettingsComputer, useSettingsComputer } from '../settings/settingsComputer';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
@@ -62,6 +72,8 @@ function filterLabel(filter: FilterKind): string {
       return MediaGenCopy.showEdits;
     case 'video':
       return MediaGenCopy.showVideos;
+    case 'audio':
+      return MediaGenCopy.showSounds;
   }
 }
 
@@ -92,9 +104,12 @@ export default function MediaGenScreen({ navigation, route }: Props) {
   const [pickedModel, setPickedModel] = useState('');
   const [everyTime, setEveryTime] = useState(false);
   const [video, setVideo] = useState<VideoLook>({ seconds: 5, resolution: '720p' });
+  const [soundWish, setSoundWish] = useState<SoundWish>({ sound: 'voice', voice: null, language: null, seconds: null });
   /** The picture Edit changes or Video starts from; kept while switching between the two. */
   const [picture, setPicture] = useState<MediaPicture | null>(null);
   const [making, setMaking] = useState<MediaInTheMaking | null>(null);
+  /** What the computer says about a price above the limits, until the alert asks. */
+  const [askedPrice, setAskedPrice] = useState<string | null>(null);
   const [problem, setProblem] = useState<{ title: string; detail?: string } | null>(null);
 
   const [filter, setFilter] = useState<FilterKind>('all');
@@ -170,15 +185,32 @@ export default function MediaGenScreen({ navigation, route }: Props) {
 
   const modelChoices: MediaCatalogModel[] = useMemo(() => {
     const ready = new Set((snapshot?.providers ?? []).filter((p) => p.ready).map((p) => p.id));
-    const all = (snapshot?.models ?? []).filter((m) => m.kinds.includes(kind));
+    const all = (snapshot?.models ?? []).filter(
+      (m) => m.kinds.includes(kind) && (kind !== 'audio' || m.sound?.makes.includes(soundWish.sound) === true),
+    );
     const usable = all.filter((m) => ready.has(m.provider));
     return usable.length > 0 ? usable : all;
-  }, [snapshot, kind]);
+  }, [snapshot, kind, soundWish.sound]);
   const modelLabel = (spec: string): string =>
     snapshot?.models.find((m) => m.spec === spec)?.label ?? spec.slice(spec.indexOf(':') + 1);
 
   const usualModel = snapshot === null ? '' : formatModelSpec(snapshot.config?.[kind]?.primary);
-  const modelSpec = pickedModel || usualModel;
+  const secondModel = snapshot === null ? '' : formatModelSpec(snapshot.config?.[kind]?.secondary);
+  /** The usual sound model may not make this kind of sound, and then its second may. */
+  const makes = (spec: string): boolean =>
+    kind !== 'audio' || modelChoices.some((model) => model.spec === spec);
+  const modelSpec = pickedModel || [usualModel, secondModel].slice(0, kind === 'audio' ? 2 : 1).find(makes) || '';
+  const soundFacts = kind === 'audio' ? (snapshot?.models.find((m) => m.spec === modelSpec)?.sound ?? null) : null;
+  const hasSound = snapshot?.config?.audio !== undefined;
+  const sampleOf = useCallback(
+    (sample: string) => (machine ? readMediaVoiceSample(machine, sample) : Promise.reject(new Error('No computer'))),
+    [machine],
+  );
+  const readSound = useCallback(
+    (item: MediaGenerationItem) =>
+      machine ? readMediaSound(machine, item.id) : Promise.reject(new Error('No computer')),
+    [machine],
+  );
   const pickKind = (next: MediaKind) => {
     if (next === kind) return;
     setKind(next);
@@ -187,14 +219,19 @@ export default function MediaGenScreen({ navigation, route }: Props) {
     setProblem(null);
   };
 
-  const send = async () => {
+  const send = async (priceApproved = kind !== 'audio') => {
     const words = prompt.trim();
     if (!machine || making !== null || words.length === 0 || modelSpec.length === 0) return;
     if (kind === 'edit' && picture === null) {
       setProblem({ title: MediaGenCopy.editNeedsPicture });
       return;
     }
-    const sent = { kind, prompt, picture: kind === 'image' ? null : picture };
+    const most = soundFacts?.maxCharacters ?? null;
+    if (most !== null && [...words].length > most) {
+      setProblem({ title: MediaGenCopy.tooLong(most.toLocaleString()) });
+      return;
+    }
+    const sent = { kind, prompt, picture: kind === 'image' || kind === 'audio' ? null : picture };
     setProblem(null);
     setMaking({ kind, prompt: words });
     setPrompt('');
@@ -224,14 +261,50 @@ export default function MediaGenScreen({ navigation, route }: Props) {
       durationSecs: kind === 'video' ? video.seconds : undefined,
       resolution: kind === 'video' ? video.resolution : undefined,
       inputImages,
-      spendApproved: true,
+      ...(kind === 'audio' ? soundParams() : {}),
+      spendApproved: priceApproved,
     });
+    if (!res.ok && res.code === 'spendApprovalRequired') {
+      setMaking(null);
+      setPrompt((current) => (current.length > 0 ? current : sent.prompt));
+      setAskedPrice(res.error);
+      return;
+    }
     if (!res.ok) {
       failed(MediaGenCopy.failedTitle, res.error);
       return;
     }
     await loadAll();
     setMaking(null);
+  };
+
+  function soundParams() {
+    if (soundFacts === null) return { soundType: soundWish.sound };
+    const voice = soundWish.sound === 'voice' ? wishedVoice(soundFacts, soundWish)?.id : undefined;
+    const language = soundWish.sound === 'voice' ? wishedLanguage(soundFacts, soundWish) : null;
+    const seconds = wishedSeconds(soundFacts, soundWish);
+    return {
+      soundType: soundWish.sound,
+      ...(voice === undefined ? {} : { voice }),
+      ...(language === null ? {} : { language }),
+      ...(seconds === null ? {} : { durationSecs: seconds }),
+    };
+  }
+
+  // Asked once the box has its words back, so the yes sends what it shows.
+  useEffect(() => {
+    if (askedPrice === null) return;
+    setAskedPrice(null);
+    showAlert(MediaGenCopy.askPriceTitle, askedPrice, [
+      { text: MediaGenCopy.cancel, style: 'cancel' },
+      { text: MediaGenCopy.askPriceYes, onPress: () => void send(true) },
+    ]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askedPrice]);
+
+  const soundPrice = (model: MediaCatalogModel): string => {
+    const usd = model.sound ? estimateSoundUsd(model.sound, soundWish, prompt) : null;
+    return usd === null || usd <= 0 ? model.priceLabel : MediaGenCopy.about(usdWords(usd));
   };
 
   const pickPicture = async () => {
@@ -371,7 +444,9 @@ export default function MediaGenScreen({ navigation, route }: Props) {
                 ? MediaGenCopy.included
                 : kind === 'video'
                   ? MediaGenCopy.about(`$${estimateVideoCost(model, video.seconds, video.resolution).toFixed(2)}`)
-                  : model.priceLabel,
+                  : kind === 'audio'
+                    ? soundPrice(model)
+                    : model.priceLabel,
             onPick: setPickedModel,
             ...(usualModel.length === 0 && kind !== 'video'
               ? { everyTime: { on: everyTime, onChange: setEveryTime } }
@@ -379,6 +454,20 @@ export default function MediaGenScreen({ navigation, route }: Props) {
           }}
           video={video}
           onVideo={setVideo}
+          {...(hasSound
+            ? {
+                audio: {
+                  wish: soundWish,
+                  onWish: (next: SoundWish) => {
+                    // Another kind of sound may need another model.
+                    if (next.sound !== soundWish.sound) setPickedModel('');
+                    setSoundWish(next);
+                  },
+                  facts: soundFacts,
+                  sampleOf,
+                },
+              }
+            : {})}
           busy={making !== null}
           paused={paused}
           onSend={() => void send()}
@@ -392,6 +481,7 @@ export default function MediaGenScreen({ navigation, route }: Props) {
         computer={snapshot?.mediaMain?.name ?? machineName(machine)}
         onNeedThumb={needThumb}
         readFull={readFull}
+        readSound={readSound}
         onEdit={(full) => {
           pickKind('edit');
           setPicture(full);
@@ -399,6 +489,10 @@ export default function MediaGenScreen({ navigation, route }: Props) {
           setSelectedItem(null);
         }}
         onReuse={(item) => {
+          if (item.kind === 'audio' && hasSound) {
+            pickKind('audio');
+            if (item.soundType) setSoundWish((wish) => ({ ...wish, sound: item.soundType ?? wish.sound, seconds: null }));
+          }
           setPrompt(item.prompt);
           setSelectedItem(null);
         }}
@@ -412,7 +506,7 @@ export default function MediaGenScreen({ navigation, route }: Props) {
         visible={sheet === 'filter'}
         title={MediaGenCopy.show}
         onClose={() => setSheet(null)}
-        items={(['all', 'image', 'edit', 'video'] as const).map((value) => ({
+        items={(['all', 'image', 'edit', 'video', ...(hasSound ? (['audio'] as const) : [])] as const).map((value) => ({
           key: value,
           label: filterLabel(value),
           selected: value === filter,

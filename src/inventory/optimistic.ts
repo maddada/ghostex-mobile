@@ -19,6 +19,12 @@ export type OptimisticSessionPatch = Partial<
     | 'attentionAcknowledged'
     | 'nativePaneState'
     | 'snoozedUntil'
+    | 'closeAfterDone'
+    | 'closeAfterDoneDeadlineAt'
+    | 'delayedSendDeadlineAt'
+    | 'delayedSendRemainingLabel'
+    | 'sendWhenAgentStopsActive'
+    | 'sendWhenAllProjectSessionsStopActive'
   >
 >;
 
@@ -158,9 +164,7 @@ function changeIsConfirmed(summary: GhostexMobileSummary, change: OptimisticInve
     case 'sessionClose':
       return !summary.sessions.some((session) => session.sessionId === change.sessionId);
     case 'projectRename':
-      return summary.projects.some(
-        (project) => project.projectId === change.projectId && project.name === change.name,
-      );
+      return summary.projects.some((project) => project.projectId === change.projectId && project.name === change.name);
     case 'projectHide':
       return !summary.projects.some((project) => project.projectId === change.projectId);
     case 'projectCollections':

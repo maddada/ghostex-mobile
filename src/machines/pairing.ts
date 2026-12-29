@@ -41,7 +41,7 @@ import { decodeSavedAddresses, encodeSavedAddresses, readEasyConnectAddresses } 
 import { saveEasyConnectAddresses } from './easyConnectDial';
 import { saveEasyConnectRoute, setFallbackChoice } from './easyConnectRoute';
 import type { EasyConnectCode } from './pairingCodes';
-import { matchPin, matchWords, pairingStatusPayload, samePin, sameWords } from './pairingWords';
+import { matchPin, matchWords, pairingCancelPayload, pairingStatusPayload, samePin, sameWords } from './pairingWords';
 import { notePhonePaired } from './phonePaired';
 import { loadProvenServerKeys } from './provenComputer';
 import { tailcatSyntheticHost, useMachinesStore, type MachineRecord } from './store';
@@ -51,6 +51,9 @@ import { forgetEasyConnectLinkKey } from './easyConnectLinkKeyState';
 const GXSERVER_PROTOCOL_VERSION = 1;
 const PAIR_DEVICE_PATH = '/api/pairDevice';
 const PAIRING_STATUS_PATH = '/api/pairingStatus';
+const CANCEL_PAIRING_PATH = '/api/cancelPairing';
+/** The scanner comes back only after the cancel was sent, so an unreachable computer holds it no longer than this. */
+const CANCEL_PAIRING_ASK_MS = 3_000;
 /** How often a Pending phone asks whether the owner has decided. */
 const PAIRING_POLL_MS = 1500;
 /** The longest a phone waits as Pending; the computer's request lapses after 10 minutes. */
@@ -288,6 +291,10 @@ export function readApprovedPairing(result: Record<string, unknown>): PairDevice
 
 const sleep = (ms: number, signal?: AbortSignal): Promise<void> =>
   new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve();
+      return;
+    }
     const timer = setTimeout(resolve, ms);
     signal?.addEventListener('abort', () => {
       clearTimeout(timer);
@@ -300,6 +307,36 @@ function pairingGiveUpAt(expiresAtMs: number): number {
   return Math.min(expiresAtMs, Date.now() + PAIRING_WAIT_MAX_MS);
 }
 
+/**
+ * Takes this phone's waiting request back: its card on the computer goes and nothing pairs. False only when the computer
+ * says the pairing is being written or done: then the phone goes on to its answer, so both sides say the same. A computer
+ * whose Ghostex is older than 14.4.0 doesn't know the ask, and one that can't be reached doesn't hear it: there the
+ * request lapses by itself.
+ */
+async function takeRequestBack(
+  localPort: number,
+  pendingId: string,
+  timestampMs: number,
+  lastAskUnanswered: boolean,
+): Promise<boolean> {
+  try {
+    const signature = await deviceKeySign(pairingCancelPayload(pendingId, timestampMs));
+    const result = await postPairingRpc(
+      localPort,
+      CANCEL_PAIRING_PATH,
+      { pendingId, timestampMs, signature },
+      CANCEL_PAIRING_ASK_MS,
+    );
+    return result.cancelled !== false;
+  } catch (error) {
+    // The unanswered ask may have finished the pairing there, so "cancelled" would be a guess.
+    if (lastAskUnanswered && error instanceof PairDeviceError && error.reason === 'unreachable') {
+      throw new PairDeviceError('notFinished', error.message);
+    }
+    return true;
+  }
+}
+
 /** Asks, signed with the device key, until the owner approves or denies, or the request lapses. */
 async function waitForApproval(
   localPort: number,
@@ -310,11 +347,19 @@ async function waitForApproval(
   const startedAt = Date.now();
   let lastTimestamp = 0;
   let unansweredSince: number | null = null;
+  let stop = signal;
   for (;;) {
-    if (signal?.aborted) throw new PairDeviceError('cancelled', 'Pairing was cancelled on this phone.');
     // The computer only takes ever-newer timestamps.
     const timestampMs = Math.max(Date.now(), lastTimestamp + 1);
     lastTimestamp = timestampMs;
+    if (stop?.aborted) {
+      if (await takeRequestBack(localPort, pendingId, timestampMs, unansweredSince !== null)) {
+        throw new PairDeviceError('cancelled', 'Pairing was cancelled on this phone.');
+      }
+      // Too late to cancel: from here on only the computer's answer ends the wait.
+      stop = undefined;
+      continue;
+    }
     const signature = await deviceKeySign(pairingStatusPayload(pendingId, timestampMs));
     let result: Record<string, unknown>;
     try {
@@ -330,7 +375,7 @@ async function waitForApproval(
       if (Date.now() - unansweredSince >= PAIRING_UNANSWERED_LIMIT_MS) {
         throw new PairDeviceError('notFinished', error.message);
       }
-      await sleep(PAIRING_POLL_MS, signal);
+      await sleep(PAIRING_POLL_MS, stop);
       continue;
     }
     unansweredSince = null;
@@ -349,7 +394,7 @@ async function waitForApproval(
         now - startedAt,
       );
     }
-    await sleep(PAIRING_POLL_MS, signal);
+    await sleep(PAIRING_POLL_MS, stop);
   }
 }
 

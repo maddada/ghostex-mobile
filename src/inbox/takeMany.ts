@@ -10,7 +10,17 @@
 import { clearToast, showToast } from '../components/common/appToast';
 import { InboxCopy } from '../copy';
 import { inboxItemKey, itemsOf, type InboxEntry, type InboxItem, type InboxProject } from './list';
-import { ALREADY_ANSWERED, comesBack, keepChanging, leaves, refreshInbox, restoreInboxItem, UNDO_MS, useInboxStore, wasTaken } from './store';
+import {
+  ALREADY_ANSWERED,
+  comesBack,
+  keepChanging,
+  leaves,
+  refreshInbox,
+  quietUndoMs,
+  restoreInboxItem,
+  useInboxStore,
+  wasTaken,
+} from './store';
 
 export type TakeMany = {
   /** What an item's computer is told for it; null for one that stays. */
@@ -59,10 +69,12 @@ export function takeMany(going: readonly InboxEntry[], many: TakeMany): void {
       else void sendEach(machineId, going.filter(here), copies.filter(here), many, press);
     }
   };
-  const timer = many.now === true ? null : setTimeout(send, UNDO_MS);
+  // One press for many rows never waits shorter than its notice needs to be read, also while Unsend is off.
+  const wait = quietUndoMs();
+  const timer = many.now === true ? null : setTimeout(send, wait);
   if (many.now === true) send();
   const toast = showToast(many.words, {
-    durationMs: UNDO_MS,
+    durationMs: wait,
     action: {
       label: InboxCopy.undo,
       onPress: () => {

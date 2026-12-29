@@ -130,6 +130,13 @@ export function withEditedSpace(document: SpacesDocument, spaceId: string, edit:
   return withMembers({ order: document.order, spaces: { ...document.spaces, [spaceId]: next } }, spaceId, edit);
 }
 
+/** The Space muted or unmuted, `false` said out loud: the computer keeps what a client leaves out. */
+export function withMutedSpace(document: SpacesDocument, spaceId: string, muted: boolean): SpacesDocument | null {
+  const space = document.spaces[spaceId];
+  if (space === undefined) return null;
+  return { order: document.order, spaces: { ...document.spaces, [spaceId]: { ...space, muted } } };
+}
+
 export function withoutSpace(document: SpacesDocument, spaceId: string): SpacesDocument {
   const spaces = { ...document.spaces };
   delete spaces[spaceId];

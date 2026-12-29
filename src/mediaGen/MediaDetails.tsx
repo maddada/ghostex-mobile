@@ -18,10 +18,14 @@ import { ImageViewerModal, type ImageViewerList } from '../chat/native/cards/Ima
 import BottomSheet from '../components/common/BottomSheet';
 import { showAlert } from '../components/common/dialog/alert';
 import { dialogDangerLabel } from '../components/common/dialog/DialogParts';
+import { SoundPlayer } from '../components/sound/SoundPlayer';
+import type { SoundSource } from '../components/sound/soundStage';
 import { MediaGenCopy } from '../copy/mediaGen';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
 import type { MediaGenerationItem, MediaPicture } from './api';
 import { mediaHasPicture } from './MediaGallery';
+import { mediaSoundLook } from './soundLook';
+import { soundTypeName } from './SoundSheet';
 
 export default function MediaDetails({
   item,
@@ -30,6 +34,7 @@ export default function MediaDetails({
   computer,
   onNeedThumb,
   readFull,
+  readSound,
   onEdit,
   onReuse,
   onDelete,
@@ -43,6 +48,8 @@ export default function MediaDetails({
   onNeedThumb: (item: MediaGenerationItem) => void;
   /** The picture at its full size, or null after telling the person it couldn't be read. */
   readFull: (item: MediaGenerationItem) => Promise<MediaPicture | null>;
+  /** The item's sound as an address the player takes. */
+  readSound: (item: MediaGenerationItem) => Promise<string>;
   onEdit: (picture: MediaPicture) => void;
   onReuse: (item: MediaGenerationItem) => void;
   onDelete: (item: MediaGenerationItem) => void;
@@ -84,6 +91,21 @@ export default function MediaDetails({
   };
 
   const hasPicture = item !== null && mediaHasPicture(item);
+  const sound = useMemo<SoundSource | null>(
+    () =>
+      item === null || item.kind !== 'audio' || item.status !== 'completed'
+        ? null
+        : {
+            key: `media-gen\n${item.id}`,
+            name: [
+              item.soundType ? soundTypeName(item.soundType) : MediaGenCopy.kindSound,
+              ...(item.voice ? [item.voice] : []),
+            ].join(' · '),
+            ...(typeof item.durationSecs === 'number' ? { lengthMs: item.durationSecs * 1000 } : {}),
+            address: () => readSound(item),
+          },
+    [item, readSound],
+  );
   const failed = item?.status === 'failed';
   const path = item?.filePath ?? null;
   return (
@@ -110,9 +132,11 @@ export default function MediaDetails({
                 )}
               </View>
             </Pressable>
+          ) : sound !== null ? (
+            <SoundPlayer source={sound} look={mediaSoundLook(appearance)} />
           ) : (
             <View style={[styles.picture, styles.noPicture]}>
-              <Glyph name={failed ? 'photo-off' : 'player-play'} size={36} color={appearance.muted} />
+              <Glyph name={item.kind === 'audio' ? 'volume' : failed ? 'photo-off' : 'player-play'} size={36} color={appearance.muted} />
             </View>
           )}
           <Text style={styles.prompt} numberOfLines={6} selectable>

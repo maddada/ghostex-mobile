@@ -3,16 +3,21 @@
  * (`QuestionCard.tsx`) and its answered record (`QuestionExchangeCards.tsx`), a ```questions form
  * (`transcript/QuestionForm.tsx`) and the answers sent from a form or an HTML page
  * (`transcript/PageAnswersCard.tsx`). A tinted tile and a two-line title lead it, the options are
- * radio or checkbox rows that light up in the asking colour, and the answers come back as plain text under their question.
+ * radio or checkbox rows with one flat piece under the picked one (`askPiece.tsx`), and the answers come back as plain
+ * text under their question.
+ *
+ * CDXC:SessionChat 2026-12-28 DECISION:
+ * User picked "A box for every answer" (Q3368) for the question cards of Live pages, the chat and the Inbox alike: the picked answer has a flat neutral fill with a thin line that slides over from the last pick, marks fill with a check, a star at the row's end says what is recommended, and once sent the other answers fade. Supersedes the picked option in the questions pink (2026-11-11) and in green once sent. A card that asks for permission keeps the approvals' red for its pick.
  *
  * CDXC:SessionChat 2026-10-11 SEE-ALSO:
  * The desktop's copy is apps/desktop/src/app/native_chat/ask_card.rs; the HTML question pages draw it in server/src/visual_pages/kit.rs. Change them together.
  */
 
 import type { ReactNode } from 'react';
-import { Pressable, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { Pressable, Text, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 
 import { ANSWER_TOUCH } from './AnswerGuard';
+import { AnswerPiece, type AnswerSlide } from './askPiece';
 import { Glyph } from './icons';
 import {
   SINGLE_LINE_CARD,
@@ -25,13 +30,14 @@ import {
   singleLineShell,
 } from '../transcript/singleLineCard';
 import { MONO_FONT, themedStyles, useTranscriptTheme } from '../transcript/theme';
+import { InboxCopy } from '../../../copy';
 import { GhostexUiScale, SidebarPalette } from '../../../theme/palette';
 
 /** Whether an answered exchange got an answer. */
 export type AskTone = 'answered' | 'quiet';
 
 /**
- * The colour a waiting question and the option the reader picked share: the questions pink
+ * The colour of a question that waits for the reader: the questions pink
  * (desktop `ask_color`; user, 2026-11-11: "let's change these to the same #F472B6 color that we use to
  * represent questions everywhere", then "All four").
  */
@@ -207,7 +213,7 @@ export function Keycap({ label, lit }: { label: string; lit: boolean }) {
   return <Text style={[styles.keycap, { color: lit ? P.foreground : P.muted }]}>{label}</Text>;
 }
 
-/** One option the reader can pick: radio or checkbox, label over its detail, an optional keycap. */
+/** One option the reader can pick: radio or checkbox, label over its detail, an optional keycap and star. */
 export function AskOption({
   label,
   detail,
@@ -215,9 +221,11 @@ export function AskOption({
   multiple,
   keyLabel,
   recommended,
+  starredList,
   enabled,
-  answered,
   permission,
+  slide,
+  onLayout,
   onPress,
   renderDetail,
 }: {
@@ -229,83 +237,104 @@ export function AskOption({
   multiple: boolean;
   keyLabel?: string;
   recommended?: boolean;
+  /** One of the question's options is recommended, so each keeps room for the star. */
+  starredList?: boolean;
   enabled: boolean;
-  /** The question was answered and sent: a pick reads green, like the answers card. */
-  answered?: boolean;
+  /** Where one pick replaces the last: the question's slide, and the matching `onLayout` of it. */
+  slide?: AnswerSlide;
+  onLayout?: (event: LayoutChangeEvent) => void;
   /** It answers a card that asks for permission: a pick takes the approvals' red. */
   permission?: boolean;
   onPress: () => void;
 }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
-  // A pick waiting to be sent is a light pink tint; once sent it reads green at full strength (desktop ask_card.rs).
-  const sent = answered === true;
-  const hue = sent ? answeredColor(P.light) : permission === true ? SidebarPalette.ROW_APPROVAL : askColor(P.light);
-  const [edge, wash] = sent ? [0.55, 0.08] : [0.32, 0.04];
-  const markHue = sent ? hue : tint(hue, 0.85);
+  const red = SidebarPalette.ROW_APPROVAL;
+  const markFill = permission === true ? red : P.controlPrimary;
   const showDetail = detail !== undefined && detail.length > 0 && detail !== label;
   return (
     <Pressable
       {...ANSWER_TOUCH}
       accessibilityRole={multiple ? 'checkbox' : 'radio'}
-      accessibilityLabel={label}
+      accessibilityLabel={spokenAnswer(label, recommended === true)}
       accessibilityState={{ checked: picked, disabled: !enabled }}
       disabled={!enabled}
+      onLayout={onLayout}
       onPress={onPress}
       style={({ pressed }) => [
         styles.option,
-        {
-          borderColor: picked ? tint(hue, edge) : P.controlBorder,
-          backgroundColor: picked ? tint(hue, wash) : pressed ? P.pressedFill : P.light ? P.background : P.cardRow,
-        },
+        picked
+          ? styles.optionPicked
+          : {
+              borderColor: P.controlBorder,
+              backgroundColor: pressed ? P.pressedFill : P.light ? P.background : P.cardRow,
+            },
         !enabled && !picked && styles.dimmed,
       ]}
     >
+      {picked ? (
+        <AnswerPiece
+          from={slide?.from ?? null}
+          hue={permission === true ? { fill: tint(red, 0.08), line: tint(red, 0.5) } : undefined}
+        />
+      ) : null}
       <View
         style={[
           styles.mark,
           multiple ? styles.checkbox : styles.radio,
-          { borderColor: picked ? markHue : P.mutedInk(0.7) },
-          picked && multiple && { backgroundColor: markHue },
+          { borderColor: picked ? markFill : P.mutedInk(0.85) },
+          picked && { backgroundColor: markFill },
         ]}
       >
-        {picked && multiple ? <Glyph name="check" size={11} color={P.background} /> : null}
-        {picked && !multiple ? <View style={[styles.radioDot, { backgroundColor: markHue }]} /> : null}
+        {picked ? <Glyph name="check" size={11} color={P.background} /> : null}
       </View>
       <View style={styles.optionBody}>
-        <View style={styles.optionLine}>
-          <Text style={[styles.optionLabel, { color: P.foreground }]}>{label}</Text>
-          {recommended === true ? <RecommendedMark /> : null}
-        </View>
+        <Text style={[styles.optionLabel, { color: P.foreground }]}>{label}</Text>
         {showDetail ? (
           renderDetail !== undefined ? (
             renderDetail(styles.optionDetail)
           ) : (
-            <Text style={styles.optionDetail}>{detail}</Text>
+            <Text style={[styles.optionDetail, picked && { color: P.ink(0.88) }]}>{detail}</Text>
           )
         ) : null}
       </View>
       {keyLabel !== undefined ? <Keycap label={keyLabel} lit={picked} /> : null}
+      {starredList === true ? (
+        <View style={styles.optionStar}>{recommended === true ? <RecommendedStar color={P.foreground} /> : null}</View>
+      ) : null}
     </Pressable>
   );
 }
 
 /**
- * The quiet mark beside the option the agent recommends: a small muted "Recommended" in sentence
- * case after a faint star in the asking colour, with no pill, fill or border.
+ * The mark of the answer the agent recommends: a small star, never the word. `color` is the colour of
+ * the answer's own text. `corner` puts it in
+ * the top right corner of a tall answer button, whose words keep `RECOMMENDED_STAR_ROOM` free at their end.
  *
  * CDXC:SessionChat 2026-11-02 DECISION:
- * User: "make the 'recommended' tag more subtle, not like a pill, and not all caps", first on the HTML pages, then the chat's own question card to match them. The same mark as the desktop (apps/desktop/src/app/native_chat/ask_card.rs `recommended_mark`) and the pages (server/src/visual_pages/kit.rs `.gx-rec`). Supersedes the light-grey Recommended pill.
+ * User: "make the 'recommended' tag more subtle, not like a pill, and not all caps", first on the HTML pages, then the chat's own question card to match them. The pages (server/src/visual_pages/kit.rs `.gx-rec`) and the desktop's card (apps/desktop/src/app/native_chat/ask_card.rs `recommended_mark`) keep the small word after the star. Supersedes the light-grey Recommended pill.
+ *
+ * CDXC:Inbox 2026-12-28 DECISION:
+ * User, of Catch up's answers on the phone: "I don't like how "recommended" looks here. Just put a star on the top right of the button, please, not write "recommended" on a second line. This looks ugly." On the phone every recommended answer has the star alone; a screen reader still says the word (`spokenAnswer`).
+ * Then, of the star in the questions' pink: "i dont like the color pls just make it match the color of the text itself". It takes the text's colour exactly, never a dimmed or tinted one; for this star that supersedes the pink of 2026-11-11 (`askColor`).
  */
-function RecommendedMark() {
+export function RecommendedStar({ color, corner = false }: { color: string; corner?: boolean }) {
   const styles = useStyles();
-  const P = useTranscriptTheme();
+  // The glyph fills two thirds of its box.
+  const star = <Glyph name="star" size={corner ? 16 : 13} color={color} />;
   return (
-    <View style={styles.recommended}>
-      <Glyph name="star" size={10} color={tint(askColor(P.light), 0.75)} />
-      <Text style={styles.recommendedText}>Recommended</Text>
+    <View pointerEvents="none" style={corner ? styles.cornerStar : styles.inlineStar}>
+      {star}
     </View>
   );
+}
+
+/** What an answer's words leave free at their end for the star in the corner of a button with 14 at its sides. */
+export const RECOMMENDED_STAR_ROOM = 10;
+
+/** An answer's name for a screen reader, which says what the star shows. */
+export function spokenAnswer(label: string, recommended: boolean): string {
+  return recommended ? `${label}, ${InboxCopy.recommended}` : label;
 }
 
 /**
@@ -529,6 +558,11 @@ const useStyles = themedStyles((P) => ({
     borderRadius: 10,
     borderWidth: 1,
   },
+  // Its piece passes over the other answers on its way (`askPiece.tsx`).
+  optionPicked: {
+    borderColor: 'transparent',
+    zIndex: 1,
+  },
   mark: {
     width: 16,
     height: 16,
@@ -538,26 +572,15 @@ const useStyles = themedStyles((P) => ({
     justifyContent: 'center',
   },
   radio: {
-    borderRadius: 6,
+    borderRadius: 8,
   },
   checkbox: {
-    borderRadius: 4,
-  },
-  radioDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+    borderRadius: 5,
   },
   optionBody: {
     flex: 1,
     minWidth: 0,
     gap: 1,
-  },
-  optionLine: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 6,
   },
   optionLabel: {
     fontSize: 14,
@@ -569,19 +592,23 @@ const useStyles = themedStyles((P) => ({
     fontSize: 13,
     lineHeight: 19,
   },
-  recommended: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
+  // On the label's first line, and on the keycap's; empty where the option is not the recommended one.
+  optionStar: {
+    width: 10,
+    height: 20,
+    justifyContent: 'center',
   },
-  recommendedText: {
-    color: P.muted,
-    fontSize: 12,
-    lineHeight: 18,
-    fontWeight: '500',
+  // Its box's empty edge takes no room beside a short button's words.
+  inlineStar: {
+    marginHorizontal: -1.5,
+  },
+  cornerStar: {
+    position: 'absolute',
+    top: 4,
+    right: 5,
   },
   dimmed: {
-    opacity: 0.55,
+    opacity: 0.5,
   },
   primary: {
     minHeight: 32,

@@ -11,6 +11,10 @@
  * every device. A phone has no "This computer", so it draws no All / This computer / Remote tabs: it shows what the
  * desktop's All tab shows, and like its Remote tab it names an offline computer in one dimmed line.
  *
+ * CDXC:Notifications 2026-12-28 DECISION: User (Q3342 on the page "The bell: only what really needs you"): the bell's
+ * number counts only what blocks; a finished chat stays in the list, under Read and without a number. The computer
+ * says which rows block (`blocksWork`). Notifications and pushes stay as they are (Q3343), so `read` keeps its meaning.
+ *
  * SEE-ALSO: packages/gx-core/src/notification_feeds.rs (`merged_notification_feed_message`: the merge order and the
  * offline line; the phone runs no gx-core, so this follows it), apps/desktop/src/notification_feed/mod.rs
  * (the kind labels, the urgent kinds, `notification_feed_relative_time`), server/src/notification_feed/store.rs (the
@@ -20,7 +24,7 @@
  */
 
 import { NotificationsCopy } from '../copy';
-import { isAccountPoolRow, isAccountRow, isComputerRow, isSecurityRow, isSignInEndsRow, type FeedKind, type FeedRow } from './feedContract';
+import { blocksWork, isAccountPoolRow, isAccountRow, isComputerRow, isSecurityRow, isSignInEndsRow, type FeedRow } from './feedContract';
 
 /** One computer's feed as the store holds it. */
 export type PanelMachineFeed = {
@@ -37,14 +41,18 @@ export type PanelRow = FeedRow & {
   machineId: string;
   /** The computer's name (its icon on the card, its name for VoiceOver), only while more than one computer feeds the list. */
   machineLabel: string | null;
+  /** Drawn as unread and counted in the bell: unread, and it stops the user's work. */
+  waits: boolean;
 };
 
 export type FeedPanel = {
   unread: PanelRow[];
   read: PanelRow[];
-  /** Unread rows of every online computer (an open approval counts as unread). */
+  /** Every row the computers hold unread, also the finished chats listed under Read. */
+  allUnread: PanelRow[];
+  /** The rows under Unread (an open approval counts as unread). */
   unreadCount: number;
-  /** Unread rows not yet seen in the Notifications list; drives the bell's badge number. */
+  /** Those of them not yet seen in the Notifications list; drives the bell's badge number. */
   unseenCount: number;
   /** "<Computer> is offline. ..." while an offline computer has rows waiting to come back. */
   offlineNotice: string | null;
@@ -70,16 +78,18 @@ export function buildFeedPanel(feeds: readonly PanelMachineFeed[]): FeedPanel {
         key: panelRowKey(feed.machineId, row.id),
         machineId: feed.machineId,
         machineLabel: several ? feed.machineLabel : null,
+        waits: !row.read && blocksWork(row),
       };
       rows.push(panelRow);
     }
   }
   rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const unread = rows.filter((row) => !row.read);
+  const unread = rows.filter((row) => row.waits);
   const unseen = unread.filter((row) => row.seen !== true);
   return {
     unread,
-    read: rows.filter((row) => row.read),
+    read: rows.filter((row) => !row.waits),
+    allUnread: rows.filter((row) => !row.read),
     unreadCount: unread.length,
     unseenCount: unseen.length,
     offlineNotice: offlineNotice(offline),
@@ -103,14 +113,14 @@ export function feedRowUrgent(row: FeedRow): boolean {
   );
 }
 
-/** The kind's word in the card's footer, as the desktop's (`GpuiNotificationFeedKind::label`). */
-export function feedKindLabel(kind: FeedKind): string {
-  return NotificationsCopy.feed.kind[kind];
+/** The card's heading, as the desktop's (`GpuiNotificationFeedItem::label`). */
+export function feedKindLabel(row: FeedRow): string {
+  return row.limit === true ? NotificationsCopy.feed.limit : NotificationsCopy.feed.kind[row.kind];
 }
 
 /** "Project · Finished" as the card's footer; the kind alone when the project name is unknown. */
 export function feedRowMeta(row: FeedRow): string {
-  const label = feedKindLabel(row.kind);
+  const label = feedKindLabel(row);
   return row.subtitle.length === 0 ? label : `${row.subtitle} · ${label}`;
 }
 

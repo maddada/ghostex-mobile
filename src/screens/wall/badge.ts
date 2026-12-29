@@ -49,6 +49,7 @@ export function statusBadge(
     const kind = FOLDED_ORDER.find((key) => foldedStatus[key] && !(key === 'attention' && foldedStatus.working));
     if (kind !== undefined) return { kind, label: WallCopy.badge[kind], dots: statusStackColors(foldedStatus) };
   }
+  if (session.muted) return null;
   if (isAwaitingApproval(session)) return { kind: 'approval', label: WallCopy.badge.approval, dots: [DOT.approval] };
   if (hasQuestion(session.pendingQuestionCount, capabilities.awaitingAnswer && session.awaitingAnswer)) {
     // The row pairs the question with the working or the waiting dot (`QuestionIndicator`), the pink one in front.

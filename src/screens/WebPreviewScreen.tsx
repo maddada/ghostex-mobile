@@ -1190,7 +1190,7 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
                 key={`${source.nonce}:${desktopMode ? 'desktop' : 'phone'}`}
                 source={'html' in source ? { html: source.html, baseUrl: 'about:blank' } : { uri: source.uri }}
                 originWhitelist={['http://*', 'https://*', 'about:blank']}
-                style={styles.webview}
+                style={styles.webPage}
                 onNavigationStateChange={handleNavigationStateChange}
                 onShouldStartLoadWithRequest={handleShouldStartLoad}
                 onMessage={handleMessage}

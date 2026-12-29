@@ -1,7 +1,7 @@
 /**
- * Settings › Permissions and the level sheet after pairing: the same three levels and notice as the
- * computer's Settings > Permissions and its onboarding step (apps/desktop/src/app/window/onboarding/permissions_step.rs
- * in the Ghostex repo), in the phone's words.
+ * Settings › Agent Permissions and the level sheet after pairing: the same three levels, group names and notice as the
+ * computer's Settings > Agent Permissions (apps/desktop/src/app/window/settings_modal/tabs/permissions/level.rs in the
+ * Ghostex repo) and its onboarding step.
  */
 
 import { localized } from '../i18n';
@@ -11,14 +11,14 @@ export const PermissionsCopy = localized({
   title: 'Agent Permissions',
   pageDetail: 'How agents ask before acting on each computer',
   computerLabel: 'Computer',
-  levelSection: 'Level',
+  levelSection: 'How much agents may do',
   levelCaption: (computer: string) => `How every agent on ${computer} asks before acting.`,
   recommended: 'Recommended',
   custom: 'Custom',
   customNote: (computer: string) =>
     `Some switches on ${computer} no longer match this level. Pick a level to set them all again.`,
   footer:
-    'Pairing and Collab approvals always ask. Delete checks, folder trust and project levels are on the computer, in Settings › Agent Permissions.',
+    'Pairing and Collab approvals always ask. Delete checks, folder trust and exceptions are on the computer, in Settings › Agent Permissions.',
   noComputers: 'Pair a computer to set how its agents ask.',
   saving: 'Saving…',
   failed: 'Level not changed',
@@ -26,19 +26,20 @@ export const PermissionsCopy = localized({
   levels: {
     'ask-everything': {
       label: 'Ask for everything',
-      detail: 'Asks before edits, file copies, shell commands, trusting a new folder, and leaving plan mode.',
+      asks: 'Asks before edits, file copies, commands, trusting a new folder and leaving plan mode',
     },
     'ask-risky': {
       label: 'Ask for risky things',
-      detail:
-        'Allows reads, edits, builds, and tests inside your project. Asks before risky commands, deletes, or changing files outside your project.',
+      runs: 'Reads, edits, builds and tests in your project',
+      asks: 'Asks before risky commands, deletes, files outside your project and leaving plan mode',
     },
     'skip-permissions': {
       label: 'Skip permissions',
-      detail:
-        'Allows edits, commands, file copies, folder trust, and plan-to-edit switches automatically. Delete commands are checked by the supervisor model first.',
+      runs: 'Edits, copies files, runs commands, trusts folders and leaves plan mode without asking',
+      checked: 'The supervisor model checks deletes first',
+      asks: 'Pairing, sharing and secrets still ask',
     },
-  } satisfies Record<PermissionLevel, { label: string; detail: string }>,
+  } satisfies Record<PermissionLevel, { label: string; runs?: string; checked?: string; asks: string }>,
   notice: {
     title: 'Turn on Skip permissions?',
     body: 'Agents will edit and copy files, trust your project folders, leave plan mode, and run commands without asking you first.',
@@ -55,7 +56,7 @@ export const PermissionsCopy = localized({
     reason: 'Turn on Skip permissions',
   },
   agentChanges: {
-    title: 'Changes by agents',
+    title: 'What agents did',
     intro: 'What agents changed in Ghostex on this computer.',
     empty: 'Nothing yet. When an agent changes a setting, a feature, a model or a project, it shows here.',
     by: (who: string) => `By ${who}`,

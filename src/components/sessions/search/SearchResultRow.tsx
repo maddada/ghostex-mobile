@@ -11,12 +11,22 @@ import { SessionSearchCopy } from '../../../copy';
 import { SearchCopy } from '../../../copy/search';
 import { FileKindIcon } from '../../../files/FileRows';
 import { inboxMark } from '../../../inbox/mark';
+import PagePicture from '../../../livePages/PagePicture';
 import type { Ranges } from '../../../search/match';
 import { canOpen, type ChatTarget, type SearchRow } from '../../../search/rows';
 import { sessionSearchRelativeTime } from '../../../sessions/sessionSearch';
 import type { Appearance } from '../../../theme/useAppearance';
 import GbotFace from '../GbotFace';
-import { ClockGlyph, CoordinatorGlyph, FileCodeGlyph, FolderGlyph, NoteGlyph, SettingsGlyph } from '../icons';
+import { spaceMenuIcon } from '../SpaceTabs';
+import {
+  ClockGlyph,
+  CoordinatorGlyph,
+  FileCodeGlyph,
+  FolderGlyph,
+  MessageCircleGlyph,
+  NoteGlyph,
+  SettingsGlyph,
+} from '../icons';
 
 /** Desktop Quick Access dark palette (apps/desktop/src/app/window/quick_access/palette.rs). */
 const ROW_SELECTED = 'rgba(255,255,255,0.075)';
@@ -62,18 +72,31 @@ function ChatGlyph({ target, appearance }: { target: ChatTarget; appearance: App
   return <AgentIcon size={18} color={agentIconColor(iconId, appearance.light, appearance.foreground)} />;
 }
 
-function RowGlyph({ row, appearance }: { row: SearchRow; appearance: Appearance }) {
+function RowGlyph({ row, appearance, styles }: { row: SearchRow; appearance: Appearance; styles: RowStyles }) {
   const { target } = row;
   const color = appearance.foreground;
   switch (target.kind) {
     case 'chat':
+      if (target.found !== undefined) {
+        return <Glyph name={target.found === 'work' ? 'list-check' : 'circle-check'} size={14} color={color} />;
+      }
       return <ChatGlyph target={target} appearance={appearance} />;
     case 'project':
       return <FolderGlyph size={14} color={color} />;
     case 'inbox':
       return <Glyph {...inboxMark(target.item, appearance.light)} size={14} />;
     case 'page':
-      return <FileCodeGlyph size={14} color={color} />;
+      return (
+        <PagePicture
+          machineId={target.machineId}
+          pageId={target.pageId}
+          video={target.video}
+          width={192}
+          style={styles.pagePicture}
+        />
+      );
+    case 'space':
+      return spaceMenuIcon(target.space, { muted: color });
     case 'setting':
       return <SettingsGlyph size={14} color={color} />;
     case 'file':
@@ -84,13 +107,15 @@ function RowGlyph({ row, appearance }: { row: SearchRow; appearance: Appearance 
       return <ClockGlyph size={14} color={color} />;
     case 'prompt':
       return <NoteGlyph size={14} color={color} />;
+    case 'feedback':
+      return <MessageCircleGlyph size={14} color={color} />;
   }
 }
 
 /** Icons with a shape or colour of their own stand free; the plain ones sit in a tile. */
 function inTile({ target }: SearchRow): boolean {
   if (target.kind === 'bot') return false;
-  if (target.kind !== 'chat') return true;
+  if (target.kind !== 'chat' || target.found !== undefined) return true;
   const chat = 'open' in target.chat ? target.chat.open : target.chat.closed;
   const iconId = resolveAgentArtId(chat.agentIcon, chat.agentName);
   return (
@@ -144,7 +169,7 @@ export default function SearchResultRow({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={[title, detail, line === null ? '' : `${line.who}: ${words}`]
+      accessibilityLabel={[title, detail, line === null ? '' : line.who.length > 0 ? `${line.who}: ${words}` : words]
         .filter((part) => part.length > 0)
         .join(', ')}
       accessibilityState={{ busy: restoring, disabled: unavailable }}
@@ -161,8 +186,8 @@ export default function SearchResultRow({
       onPress={() => onPress(row)}
       onLongPress={onPreview === null ? undefined : () => onPreview(row)}
     >
-      <View style={[styles.glyph, inTile(row) ? styles.glyphTile : null]}>
-        <RowGlyph row={row} appearance={appearance} />
+      <View style={target.kind === 'page' ? null : [styles.glyph, inTile(row) ? styles.glyphTile : null]}>
+        <RowGlyph row={row} appearance={appearance} styles={styles} />
       </View>
       <View style={styles.rowBody}>
         <View style={styles.rowText}>
@@ -170,7 +195,7 @@ export default function SearchResultRow({
             <Highlighted text={title} ranges={marked ? row.titleHits : []} hitStyle={styles.hit} />
           </Text>
           {beside && detail.length > 0 ? (
-            <Text style={styles.rowProject} numberOfLines={1} ellipsizeMode="tail">
+            <Text style={[styles.rowProject, target.kind === 'page' ? styles.pageProject : null]} numberOfLines={1} ellipsizeMode="tail">
               {detail}
             </Text>
           ) : null}
@@ -183,7 +208,7 @@ export default function SearchResultRow({
         {line !== null ? (
           // CDXC:Sessions 2026-11-27: the words a chat matched by, under its title, as the desktop draws them.
           <Text style={styles.rowLine} numberOfLines={1} ellipsizeMode="tail">
-            <Text style={styles.rowWho}>{`${line.who}: `}</Text>
+            {line.who.length > 0 ? <Text style={styles.rowWho}>{`${line.who}: `}</Text> : null}
             <Highlighted text={words} ranges={marked ? line.hits : []} hitStyle={styles.hit} />
           </Text>
         ) : null}
@@ -196,7 +221,7 @@ export default function SearchResultRow({
       ) : (
         <>
           {time.length > 0 ? <Text style={styles.rowTime}>{time}</Text> : null}
-          {target.kind === 'chat' ? <StatusDot chat={target.chat} styles={styles} /> : null}
+          {target.kind === 'chat' && target.found === undefined ? <StatusDot chat={target.chat} styles={styles} /> : null}
         </>
       )}
     </Pressable>
@@ -222,11 +247,15 @@ export const createRowStyles = (appearance: Appearance) =>
     rowText: { minWidth: 0, flexDirection: 'row', alignItems: 'baseline', gap: 9 },
     rowTitle: { flexShrink: 1, color: appearance.foreground, fontSize: 14.5 },
     rowProject: { flexShrink: 0, maxWidth: '55%', color: appearance.muted, fontSize: 12.5 },
+    /** The picture takes room from the line, and the title needs the rest of it more. */
+    pageProject: { maxWidth: '30%' },
     rowLine: { color: appearance.muted, fontSize: 12.5 },
     rowWho: { color: appearance.foreground, fontWeight: '600' },
     rowTime: { minWidth: 28, textAlign: 'right', color: appearance.muted, fontSize: 12.5 },
     hit: { color: appearance.foreground, backgroundColor: SEARCH_HIT, fontWeight: '600' },
     glyph: { width: 22, height: 22, alignItems: 'center', justifyContent: 'center' },
+    /** The desktop search's size for a page (quick_access/rows.rs `page_picture`). */
+    pagePicture: { width: 58, height: 36, borderRadius: 5 },
     glyphTile: { borderRadius: 6, backgroundColor: GLYPH_TILE },
     statusDot: { width: 6, height: 6, borderRadius: 3 },
     /** A closed chat draws only the ring of the dot: nothing is running for it. */

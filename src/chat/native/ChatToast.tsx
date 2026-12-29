@@ -11,7 +11,7 @@ import { noticeShownMs, showToast, type Notice } from '../../components/common/t
 import type { ToastKind } from '../../components/common/toastLook';
 
 /** One toast; a new `id` shows it again even with the same words. */
-export type Toast = Pick<Notice, 'id' | 'title' | 'message' | 'error' | 'kind' | 'action' | 'durationMs'> | null;
+export type Toast = Pick<Notice, 'id' | 'title' | 'message' | 'error' | 'kind' | 'action' | 'durationMs' | 'key'> | null;
 
 /** The dot's kind for a chat toast request's `level`. */
 export function toastKindOfLevel(level: string | undefined): ToastKind | undefined {

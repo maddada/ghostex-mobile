@@ -174,3 +174,17 @@ export function keptParts(item: TranscriptItem, tail: { turns: QuietTurnTail[] }
   }
   return kept;
 }
+
+/**
+ * Names what the core has folded in the transcript: the Summary view's shut replies and the open
+ * working sections. It changes when rows fold or open together (`readerPlace.ts`), not while text streams.
+ */
+export function foldsKeyOf(document: ChatDocument | null): string {
+  const folds = obj(document?.replyFolds);
+  const shut = folds === null ? 'none' : arr(folds.replies).join(',');
+  const open = arr(obj(document?.quietView)?.stretches)
+    .map(obj)
+    .filter((line) => line !== null && line.open === true)
+    .map((line) => str(line, 'key'));
+  return `${shut}|${open.join(',')}`;
+}

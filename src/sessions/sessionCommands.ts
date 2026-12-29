@@ -74,6 +74,27 @@ export function markUnreadMutation(sessionId: string): OptimisticInventoryChange
   };
 }
 
+/** Close After Done turned the other way than `armed`; turned on, its countdown starts on the computer. */
+export function closeAfterDoneMutation(sessionId: string, armed: boolean): OptimisticInventoryChange {
+  return {
+    kind: 'sessionPatch',
+    sessionId,
+    patch: { closeAfterDone: !armed, closeAfterDoneDeadlineAt: '' },
+    confirmPatch: { closeAfterDone: !armed },
+  };
+}
+
+/** The row without its Delayed Send. */
+export function cancelDelayedSendMutation(sessionId: string): OptimisticInventoryChange {
+  const patch = {
+    delayedSendDeadlineAt: '',
+    delayedSendRemainingLabel: '',
+    sendWhenAgentStopsActive: false,
+    sendWhenAllProjectSessionsStopActive: false,
+  };
+  return { kind: 'sessionPatch', sessionId, patch, confirmPatch: patch };
+}
+
 export function parkMutation(sessionId: string, isParked: boolean): OptimisticInventoryChange {
   return {
     kind: 'sessionPatch',

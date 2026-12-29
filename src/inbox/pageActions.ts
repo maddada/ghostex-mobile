@@ -8,9 +8,10 @@
 import { chatMachineLink } from '../chat/rust/machine-link';
 import { pickExportedAnswers, readExportedPage, shareExportedPage } from '../chat/native/cards/pageExport';
 import { showToast } from '../components/common/appToast';
-import { InboxCopy } from '../copy';
+import { InboxCopy, SendToClaudeCopy } from '../copy';
 import { enabledMachines, useMachinesStore } from '../machines/store';
 import { openPageShare } from '../sharing/pageShare';
+import { sendPageToClaude } from '../sharing/sendToClaude';
 import type { InboxPageMenu } from './list';
 import { invalidatePreparedPage } from './pagesAhead';
 import { refreshInbox } from './store';
@@ -134,6 +135,12 @@ export function runPageAction(
     case 'exportPage':
       void exportPage(machineId, page);
       return true;
+    case 'sendToClaude': {
+      const machine = enabledMachines(useMachinesStore.getState()).find((entry) => entry.id === machineId);
+      if (machine === undefined) failed(SendToClaudeCopy.failed, InboxCopy.unreachable);
+      else void sendPageToClaude(machine, page.id, page.title);
+      return true;
+    }
     case 'importAnswers':
       void importAnswers(machineId, from);
       return true;

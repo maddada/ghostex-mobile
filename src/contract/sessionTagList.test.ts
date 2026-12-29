@@ -25,16 +25,14 @@ declare const test: (name: string, body: () => void) => void;
 declare const expect: (value: unknown) => Matchers;
 declare const jest: { mock(specifier: string, factory: () => unknown): void };
 
+import { reactNative } from '../../test/setup';
+
 const noop = () => null;
-jest.mock('react-native', () => ({ Platform: { OS: 'ios' }, StyleSheet: { create: (styles: unknown) => styles } }));
-jest.mock('react-native-svg', () => ({
-  default: noop,
-  Svg: noop,
-  Path: noop,
-  Circle: noop,
-  Rect: noop,
-  G: noop,
-  Line: noop,
+const mockModule = jest.mock;
+mockModule('react-native', () => ({
+  ...reactNative,
+  Platform: { OS: 'ios', select: (options: { ios?: unknown; default?: unknown }) => options.ios ?? options.default },
+  StyleSheet: { ...reactNative.StyleSheet, create: (styles: unknown) => styles },
 }));
 
 const {

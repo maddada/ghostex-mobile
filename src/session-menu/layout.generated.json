@@ -228,6 +228,12 @@
       "icon": "arrow-up",
       "label": "Move Up"
     },
+    "mute": {
+      "altIcon": "bell",
+      "altLabel": "Unmute",
+      "icon": "bell-off",
+      "label": "Mute"
+    },
     "newTerminal": {
       "icon": "terminal-2",
       "label": "New Terminal"
@@ -729,6 +735,9 @@
         "row": "files"
       },
       {
+        "row": "mute"
+      },
+      {
         "more": [
           {
             "row": "projectDetails"
@@ -1042,6 +1051,9 @@
           }
         ],
         "submenu": "organise"
+      },
+      {
+        "row": "mute"
       },
       {
         "row": "hide"

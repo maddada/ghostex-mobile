@@ -294,6 +294,7 @@ export function parseSession(value: unknown): GhostexSession | null {
     isCoordinator: trimmedValue(value, 'coordinatorRole') === 'coordinator',
     isMainCoordinator: trimmedValue(value, 'coordinatorRole') === 'coordinator' && value.isMainCoordinator === true,
     isChief: value.isChief === true,
+    ...(value.chiefEarlier === true ? { chiefEarlier: true as const } : {}),
     ...(value.startedByCoordinator === true ? { startedByCoordinator: true as const } : {}),
     ...(value.switchingHostMode === true ? { switchingHostMode: true } : {}),
     ...(value.nonCliMode === true ? { nonCliMode: true as const } : {}),
@@ -325,6 +326,7 @@ export function parseSession(value: unknown): GhostexSession | null {
     programStatusLine: programStatusLine(value.programStatus),
     programStatusFailed: programStatusFailed(value.programStatus),
     workingStartedAt: trimmedValue(value, 'workingStartedAt'),
+    sendFailed: trimmedValue(value, 'sendFailure').length > 0,
     modelSelectionFailed:
       trimmedValue(value, 'modelSelectionFailure').length > 0 ||
       trimmedValue(value, 'sendFailure').length > 0 ||

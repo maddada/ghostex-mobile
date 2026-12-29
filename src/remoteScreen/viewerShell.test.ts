@@ -10,6 +10,7 @@ const fs = require('node:fs') as { readFileSync: (path: string, enc: string) => 
 const path = require('node:path') as { resolve: (...parts: string[]) => string };
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const bunTest = require('bun:test') as {
+  afterAll: (body: () => void) => void;
   describe: (name: string, body: () => void) => void;
   test: (name: string, body: () => void) => void;
   expect: (value: unknown) => {
@@ -23,17 +24,27 @@ const bunTest = require('bun:test') as {
   mock: { module: (spec: string, factory: () => unknown) => void };
 };
 
-const { describe, test, expect, mock } = bunTest;
+const { afterAll, describe, test, expect, mock } = bunTest;
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { reactNative } = require('../../test/setup') as { reactNative: Record<string, unknown> };
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const realMachineLink = { ...(require('../chat/rust/machine-link') as Record<string, unknown>) };
 
-mock.module('react-native', () => ({ Platform: { OS: 'ios' } }));
+mock.module('react-native', () => ({
+  ...reactNative,
+  Platform: { OS: 'ios', select: (options: { ios?: unknown; default?: unknown }) => options.ios ?? options.default },
+}));
 mock.module('expo-file-system', () => ({
   File: class {},
   Directory: class {},
   Paths: { cache: '/tmp', document: '/tmp' },
   UploadType: { BINARY_CONTENT: 0, MULTIPART: 1 },
 }));
-mock.module('../chat/rust/machine-link', () => ({ chatMachineLink: () => ({}) }));
+mock.module('../chat/rust/machine-link', () => ({ ...realMachineLink, chatMachineLink: () => ({}) }));
 mock.module('../machines/pairing', () => ({ pairingDeviceName: () => 'Test iPhone' }));
+afterAll(() => {
+  mock.module('../chat/rust/machine-link', () => realMachineLink);
+});
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { buildHostCommandScript, parseHostMessage, withHostBarParam } =

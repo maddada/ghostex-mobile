@@ -31,8 +31,7 @@ import {
   sleepSessionCommand,
   wakeSessionCommand,
 } from '../../commands/ghostexCli';
-import {
-} from '../../chat/session-chat-helpers';
+import {} from '../../chat/session-chat-helpers';
 import { loadHandoffPrefs } from '../../chat/native/composer/handoffPrefsStore';
 import { handoffLastTurns } from '../../contract/handoff/handoff';
 import { sessionRecord } from '../../chat/native/sessionShell';
@@ -44,7 +43,13 @@ import type { MachineConnectionTarget } from '../../machines/credentials';
 import { useMachinesStore, type MachineRecord } from '../../machines/store';
 import { agentsHubProjectPath, openAgentsHubAt } from '../../settings/agentsHub';
 import type { RootStackParamList } from '../../navigation/types';
-import { lifecycleMutation, renameMutation, runSessionCommand } from '../../sessions/sessionCommands';
+import {
+  cancelDelayedSendMutation,
+  closeAfterDoneMutation,
+  lifecycleMutation,
+  renameMutation,
+  runSessionCommand,
+} from '../../sessions/sessionCommands';
 import { acknowledgeSessionAttention } from '../../terminal/attention';
 import { useTerminalStore, type TerminalTab } from '../../terminal/sessions';
 import {
@@ -227,6 +232,7 @@ export function useTerminalAgentActions({
     if (target === null) return;
     setAgentOverlay(AGENT_OVERLAY_NONE);
     await runSessionCommand(target.machine, cancelDelayedSendCommand(target.session.sessionId), {
+      optimisticChange: cancelDelayedSendMutation(target.session.sessionId),
       onError: (message) => showAlert('Delayed Send Failed', message, [{ text: 'OK' }]),
     });
   }, [agentTarget]);
@@ -236,6 +242,7 @@ export function useTerminalAgentActions({
     if (target === null) return;
     setAgentOverlay(AGENT_OVERLAY_NONE);
     await runSessionCommand(target.machine, closeAfterDoneCommand(target.session.sessionId), {
+      optimisticChange: closeAfterDoneMutation(target.session.sessionId, target.session.closeAfterDone),
       onError: (message) => showAlert('Session Automation Failed', message, [{ text: 'OK' }]),
     });
   }, [agentTarget]);
@@ -333,7 +340,6 @@ export function useTerminalAgentActions({
       reportAgentFailure('Export Failed', error);
     }
   }, [agentTarget, reportAgentFailure]);
-
 
   /** Attach from the Files browser ('file') or the photo library ('image'). */
   const handleUpload = useCallback(

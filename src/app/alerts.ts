@@ -100,7 +100,8 @@ function scanInventoryTransitions(): void {
       const previous = lastStatusBySession.get(key);
       lastStatusBySession.set(key, status);
       if (!ALERT_STATUSES.has(status)) left.push({ machineId, sessionId: session.sessionId });
-      if (firstSnapshot || previous === undefined) continue;
+      // A muted project's chats tell nothing, and nothing later: the status is remembered above.
+      if (firstSnapshot || previous === undefined || session.muted) continue;
       if (
         previous !== status &&
         ALERT_STATUSES.has(status) &&

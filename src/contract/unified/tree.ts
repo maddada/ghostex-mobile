@@ -117,7 +117,7 @@ function isRecent(session: UnifiedSessionInput, nowMs: number): boolean {
  * A resolved thread (`done`) is finished and never lifts or marks its coordinator.
  */
 export function needsYou(session: UnifiedSessionInput): boolean {
-  if (session.threadState === 'done') return false;
+  if (session.threadState === 'done' || session.muted === true) return false;
   return (
     session.awaitingApproval ||
     session.stuck === true ||
@@ -135,6 +135,7 @@ function busyRank(session: UnifiedSessionInput): number {
 }
 
 function addFolded(status: FoldedStatus, session: UnifiedSessionInput): void {
+  if (session.muted === true) return;
   if (session.awaitingApproval || session.stuck === true || session.modelSelectionFailed || session.programStatusFailed) {
     status.approval = true;
     return;
@@ -270,7 +271,7 @@ export function nestUnifiedRows<S>(
     row.threads.reduce(
       (sum, child) =>
         sum +
-        (child.session.threadState !== 'done' && child.session.awaitingApproval ? 1 : 0) +
+        (child.session.threadState !== 'done' && child.session.muted !== true && child.session.awaitingApproval ? 1 : 0) +
         approvalsBelow(child),
       0,
     );

@@ -5,6 +5,7 @@
  * Android reference implementation (GhostexDrawerItem.buildItems).
  */
 
+import { CHATS_LABEL } from './chief';
 import { folderProblemOf, type FolderProblemView } from './folderProblem';
 import { SessionCopy } from '../copy';
 import {
@@ -21,6 +22,7 @@ import {
   type RowNesting,
 } from './coordinatorTree';
 import { isAutopilotProject, withoutGbots } from './gbotsFilter';
+import { homeChatsOf } from './homeChats';
 import { isNewSidebarSession, isSidebarDraftSectionSession } from './sessionDrafts';
 import {
   displayStatus,
@@ -145,14 +147,20 @@ export type ProjectHeaderItem = {
    * closing would leave the project in the list the user is looking at.
    */
   closeTarget?: ActionTarget;
+  /** In the one list of every computer: every copy of the project, which Mute mutes together. */
+  everyCopy?: ActionTarget[];
   /** In the one list of every computer: the computers whose copies the entry holds, when more than one. */
   machineIds?: string[];
-  /** The home project: its header is Ghostex AI's row (components/sessions/ChiefRow.tsx). */
+  /** In the one list of every computer: the computers its chats run on; absent without chats. */
+  chatsOn?: string[];
+  /** The home project: drawn as Ghostex AI's one row (`chiefRow`), with no header of its own. */
   isHome?: boolean;
-  /** The No project project: the message icon, a Chats heading, a New Chat row and a menu of New Chat alone. */
+  /** The No project project: titled Chats, with the message icon and a menu of its own. */
   isNoProject?: boolean;
-  /** The computer's Chief, on the home project's header; `null` before its first open. */
-  chief?: GhostexSession | null;
+  /** Muted, by itself or with its Space: dimmed, with a crossed bell. */
+  muted?: boolean;
+  /** On the home project's header: Ghostex AI's one row, on the computer it stands for (drawerModel.ts `withOneChiefRow`). */
+  chiefRow?: { machineId: string; /** `null` before its first open. */ item: SessionItem | null };
   /** Legacy per-session groupId carried for sparse payloads. */
   legacyGroupId: string;
   title: string;
@@ -239,15 +247,15 @@ export type GroupHeaderItem = {
 };
 
 /**
- * A computer's own Ghostex AI or Autopilot supervisor row: named by its computer with the computer's icon, one row per
- * computer, never folded (CDXC:Chief 2026-11-29 in components/sessions/drawerModel.ts `nameHomeMachineRows`).
+ * A computer's own Autopilot supervisor row: named by its computer with the computer's icon, one row per computer,
+ * never folded (CDXC:Chief 2026-11-29 in components/sessions/drawerModel.ts `nameHomeMachineRows`).
  */
 export type MachineFoldInfo = {
   role: 'machine';
   /** The computer's short name (machines/computerShortNames.ts), which the row reads. */
   machineLabel: string;
   machineId: string;
-  /** What the row is with the computer's full name ("Ghostex AI on Mohamad's MacBook Pro (2)"): its menu's title. */
+  /** What the row is with the computer's full name ("Autopilot supervisor on Mohamad's MacBook Pro (2)"): its menu's title. */
   title: string;
 };
 
@@ -289,8 +297,10 @@ export type SessionItem = {
   listCoordinatorKey?: string;
   /** An Autopilot supervisor row lifted into Main Hub's Autopilot section. */
   isAutopilotSupervisor?: boolean;
-  /** Ghostex AI's per-computer rows: Ask Ghostex AI and the Autopilot supervisor, each named by its computer. */
+  /** The Autopilot list's per-computer rows, each named by its computer. */
   machineFold?: MachineFoldInfo;
+  /** Ghostex AI's one row: the flower and "Ghostex AI", whatever its chat is called. */
+  chiefRow?: true;
 };
 
 /** The key a SESSION row's coordinator fold is saved and read under (`expandedCoordinatorKeys`). */
@@ -311,6 +321,7 @@ export type SessionKindLabelItem = {
   section: SessionKindSection;
   /** Collapse key: `${projectKey}|${section}` (persisted per machine). */
   kindCollapseKey: string;
+  /** In English: the heading says it through `t`, since the grouped rows are kept when the language changes. */
   label: string;
   collapsed: boolean;
   /** What the heading draws while collapsed. */
@@ -385,7 +396,8 @@ export type SessionKindSection =
   | 'working'
   | 'snoozed';
 
-export const SESSION_KIND_LABELS: Readonly<Record<SessionKindSection, string>> = {
+/** The headings' words in English (`SessionKindLabelItem.label`): read here at start, before a language is in use. */
+const SESSION_KIND_LABELS: Readonly<Record<SessionKindSection, string>> = {
   browser: SessionCopy.browserKindLabel,
   pinned: SessionCopy.pinnedKindLabel,
   autopilot: SessionCopy.autopilotKindLabel,
@@ -753,6 +765,7 @@ export function countTileStatus(
 ): TileStatusCounts {
   const counts = { ...NO_TILE_STATUS };
   for (const session of sessions) {
+    if (session.muted) continue;
     // A worker counts only its red dot while it waits on the user alone (gx-core `SessionRow::counted_tile_status`,
     // CDXC:Coordinators 2026-12-04 in coordinatorTree.ts `isWorker`).
     if (isWorker(session)) {
@@ -842,6 +855,7 @@ export function countSessions(
     awakeCount: 0,
   };
   for (const session of sessions) {
+    if (session.muted) continue;
     const status = displayStatus(session);
     if (isWorker(session)) {
       // A worker adds only its red dot (gx-core `SessionRow::counted_needs_you`, coordinatorTree.ts `isWorker`).
@@ -904,6 +918,7 @@ export function countSectionSessions(
     sessionIds: sessions.map((session) => session.sessionId),
   };
   for (const session of sessions) {
+    if (session.muted) continue;
     // A worker adds only its red dot (gx-core `SessionRow::counted_needs_you`, coordinatorTree.ts `isWorker`).
     if (isWorker(session)) {
       if (needsUserOnly(session)) counts.approvalCount++;
@@ -1112,7 +1127,7 @@ function mergeRepositoryCopyBuckets(
 
 /**
  * CDXC:Coordinators 2026-11-16 SEE-ALSO: the WHY in packages/gx-core/src/sidebar_view/thread_fold.rs. In the Project list a coordinator's thread that lives in another project of this computer (linked with `ghostex coordinator link`, or started with `--project-id`/`--path`) moves into the bucket that holds its coordinator, so it is nested under it instead of listed as a plain row in its own project; the session still runs and acts in its own project. The Unified list nests across projects itself. Returns the moved threads' row keys.
- * CDXC:Coordinators 2026-12-01 SEE-ALSO: the user's decision in packages/gx-core/src/sidebar_view/thread_fold.rs ("we need to show worker threads under their coordinator, not show this thread under No project"). Ghostex AI's chat on each computer (`isChief`, listed in the home bucket) folds its threads like any coordinator, a thread in its own project too, since that chat is drawn in the home bucket and not in its project's. This runs on the summary `mergeComputers` built (contract/mergedComputers.ts), so another computer's threads fold under that computer's row, as the desktop folds after its computer merge.
+ * CDXC:Coordinators 2026-12-28 DECISION: User (Q84, 2026-12-24; Q3448 B, 2026-12-28): agents Ghostex AI (`isChief`) started show in the project they work in, or in Chats, never under its row, which has no rows under it. Supersedes the 2026-12-01 decision for Ghostex AI's threads ("we need to show worker threads under their coordinator, not show this thread under No project"); every other coordinator still folds its threads.
  * CDXC:Coordinators 2026-11-25 SEE-ALSO: the user's decision in server/src/coordinators/thread_shelves.rs ("they always appear below it"): a thread in a worktree project listed on its own moves under its coordinator too (one in a worktree the worktree fold already put in its coordinator's bucket stays there), and `withMovedThreads` puts a thread in its coordinator's session group.
  */
 function foldCrossProjectThreads(
@@ -1130,7 +1145,7 @@ function foldOnce(sessionsByProjectKey: Map<string, GhostexSession[]>, moved: Se
   const bucketOfCoordinator = new Map<string, string>();
   for (const [bucketKey, bucket] of sessionsByProjectKey) {
     for (const session of bucket) {
-      if (session.isCoordinator || session.isLead) bucketOfCoordinator.set(coordinatorRowKey(session), bucketKey);
+      if ((session.isCoordinator || session.isLead) && !session.isChief) bucketOfCoordinator.set(coordinatorRowKey(session), bucketKey);
     }
   }
   if (bucketOfCoordinator.size === 0) return false;
@@ -1281,13 +1296,20 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
   const projectById = new Map<string, GhostexProject>();
   for (const project of summary.projects) projectById.set(project.projectId, project);
 
-  // Bucket sessions by project key. Insertion order preserves the wire session order. Chief of Staff
-  // is listed in Main Hub even while its session still lives in the Ghostex config folder's project.
+  // Bucket sessions by the key of the project they are listed in (homeChats.ts). Insertion order preserves the wire
+  // session order. Ghostex AI's chats stand apart from every bucket: they are its row, never one of a project's chats.
+  const homeChats = homeChatsOf(summary);
+  const chiefs: GhostexSession[] = [];
   const homeProject = summary.projects.find((project) => project.isHome === true);
   const sessionsByProjectKey = new Map<string, GhostexSession[]>();
   for (const session of visibleSessions(summary.sessions)) {
-    const key =
-      session.isChief && homeProject !== undefined ? `id:${homeProject.projectId}` : projectKeyForSession(session);
+    if (session.isChief && homeProject !== undefined) {
+      chiefs.push(session);
+      continue;
+    }
+    if (homeChats.onlyInEarlierChats(session)) continue;
+    const place = homeChats.placeOf(session);
+    const key = place === session.projectId ? projectKeyForSession(session) : `id:${place}`;
     const bucket = sessionsByProjectKey.get(key);
     if (bucket === undefined) sessionsByProjectKey.set(key, [session]);
     else bucket.push(session);
@@ -1356,6 +1378,8 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
     const project = projectKey.startsWith('id:') ? (projectById.get(projectKey.slice(3)) ?? null) : null;
     // The Autopilot list draws Ghostex AI's card alone; Autopilot's rows were lifted (and its threads folded) into it.
     if (autopilotRows === 'only' && project?.isHome !== true) return;
+    // Ghostex Help's chats stand in Chats, so its own project shows only where the computer has no Chats.
+    if (project?.isHelpHome === true && bucketSessions.length === 0) return;
     const allProjectSessions =
       autopilotRows === undefined || project?.isHome !== true
         ? bucketSessions
@@ -1366,7 +1390,13 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
 
     const projectId = project !== null ? project.projectId : first === null ? '' : first.projectId;
     const projectTitle =
-      project !== null ? projectDisplayName(project) : first === null ? 'Project' : displayProjectName(first);
+      project?.isNoProject === true
+        ? CHATS_LABEL
+        : project !== null
+          ? projectDisplayName(project)
+          : first === null
+            ? 'Project'
+            : displayProjectName(first);
     const projectPath = project !== null ? (project.path ?? '') : first === null ? '' : first.projectPath;
     const legacyGroupId = first === null ? '' : first.groupId;
     const counts = countSessions(allProjectSessions, summary.capabilities, ownRows);
@@ -1430,7 +1460,8 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
     const loneSessionsSection = ownSections.size === 1 && ownSections.has('sessions');
     const shownProjectSessions = projectSessions.filter((session) => !isFolded(session));
 
-    const collapsed = !expandedProjectKeys.has(projectKey) && autopilotRows !== 'only';
+    // Ghostex AI's row folds nothing, so what a computer without Chats lists under it always shows.
+    const collapsed = !expandedProjectKeys.has(projectKey) && autopilotRows !== 'only' && project?.isHome !== true;
     const merged = copiesOf.get(projectKey);
     const folders = merged !== undefined ? projectCopies(merged, allProjectSessions) : null;
     items.push({
@@ -1441,7 +1472,7 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
       projectId,
       isHome: project?.isHome === true,
       isNoProject: project?.isNoProject === true,
-      chief: project?.isHome === true ? (summary.sessions.find((session) => session.isChief) ?? null) : undefined,
+      muted: project?.muted === true || project?.mutedBySpace === true,
       legacyGroupId,
       title: projectTitle,
       projectPath,
@@ -1470,27 +1501,6 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
         : {}),
     });
     if (collapsed) return;
-
-    if (allProjectSessions.length === 0) {
-      // The home project's header is Ghostex AI's row; it has no empty row of its own.
-      if (project?.isHome === true) return;
-      /**
-       * CDXC:Projects 2026-12-05 DECISION: User, of the quiet "New Chat" row that ended No project's Chats: "remove
-       * this please from the sidebar". No project draws no start row of its own, not even while it has no chats; its
-       * header's New Chat and the New session sheet start one. Supersedes the 2026-11-27 decision that added the row
-       * (Q5260 C, Q5263 A, Q5283 A). The desktop matches (apps/desktop/src/app/native_sidebar/rows.rs).
-       */
-      if (project?.isNoProject === true) return;
-      items.push({
-        type: 'PROJECT_EMPTY',
-        key: `empty:${projectKey}`,
-        machineId,
-        projectKey,
-        text: SessionCopy.emptyProjectRow,
-        collectionColor,
-      });
-      return;
-    }
 
     const sessionItem = (session: GhostexSession, groupId: string): SessionItem => {
       // A worktree session this project lists acts in its worktree's own project.
@@ -1535,18 +1545,21 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
       }
       return sessionItemOf(session, groupId);
     };
+    // A chat of the home project listed in Chats, and Ghostex AI's own, still open and act in their own project.
+    const actsAtHome = (session: GhostexSession): boolean =>
+      session.projectId !== projectId && (session.isChief || homeChats.projectIds.has(session.projectId));
     const sessionItemOf = (session: GhostexSession, groupId: string): SessionItem => ({
       type: 'SESSION',
       key: `session:${projectKey}:${session.sessionId}`,
       machineId,
       projectKey,
-      projectId,
+      projectId: actsAtHome(session) ? session.projectId : projectId,
       groupId:
         groupId ||
         namedGroups.find((group) => group.sessionIds.includes(session.sessionId))?.groupId ||
         session.groupId,
       projectTitle,
-      projectPath,
+      projectPath: actsAtHome(session) ? session.projectPath : projectPath,
       session,
       capabilities: summary.capabilities,
       collectionColor,
@@ -1564,14 +1577,36 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
       return name.length > 0 ? { threadProject: name } : {};
     };
 
+    if (project?.isHome === true && autopilotRows !== 'only') {
+      items.push(...chiefs.map((session): SessionItem => ({ ...sessionItemOf(session, ''), chiefRow: true })));
+    }
+    if (allProjectSessions.length === 0) {
+      // The home project is Ghostex AI's row; it has no empty row of its own.
+      if (project?.isHome === true) return;
+      /**
+       * CDXC:Projects 2026-12-05 DECISION: User, of the quiet "New Chat" row that ended No project's Chats: "remove
+       * this please from the sidebar". No project draws no start row of its own, not even while it has no chats; its
+       * header's New Chat and the New session sheet start one. Supersedes the 2026-11-27 decision that added the row
+       * (Q5260 C, Q5263 A, Q5283 A). The desktop matches (apps/desktop/src/app/native_sidebar/rows.rs).
+       */
+      if (project?.isNoProject === true) return;
+      items.push({
+        type: 'PROJECT_EMPTY',
+        key: `empty:${projectKey}`,
+        machineId,
+        projectKey,
+        text: SessionCopy.emptyProjectRow,
+        collectionColor,
+      });
+      return;
+    }
+
     /*
      * Desktop parity (session-group-section.tsx ProjectSessionSectionToggle):
      * The label sits above the first row of its kind, and collapsing one hides
      * only that kind's rows. Drafts and Parked are emitted separately so the
      * ordinary "Show N more" cap cannot hide their disclosures.
      */
-    const isNoProject = project?.isNoProject === true;
-
     const emitSessionsWithKindLabels = (sessions: readonly GhostexSession[], groupId: string): void => {
       const labelledSections = new Set<SessionKindSection>();
       for (const session of sessions) {
@@ -1598,7 +1633,7 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
             projectKey,
             section,
             kindCollapseKey,
-            label: isNoProject && section === 'sessions' ? 'Chats' : SESSION_KIND_LABELS[section],
+            label: SESSION_KIND_LABELS[section],
             collapsed: kindCollapsed,
             status: countSectionSessions(
               sectionPool.filter((candidate) => sectionOf(candidate) === section),
@@ -1734,7 +1769,7 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
 
   /*
    * CDXC:Chief 2026-11-08 SEE-ALSO: the DECISIONs in packages/gx-core/src/sidebar_view/chief.rs and assemble.rs. The
-   * home project leads the list, outside any collection, with Main Hub's row as its header.
+   * home project leads the list, outside any collection, as Ghostex AI's row.
    */
   for (const project of summary.projects) {
     const key = `id:${project.projectId}`;

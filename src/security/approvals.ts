@@ -19,14 +19,28 @@
  * path, `ensureEnrolled` and `waitForApproval` once those computers no longer matter.
  */
 
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import { create } from 'zustand';
 
 import { chatMachineLink } from '../chat/rust/machine-link';
 import type { RpcAnswer } from '../chat/rust/transport';
+import { useComputerIconsStore } from '../machines/computerIcons';
 import type { MachineConnectionTarget } from '../machines/credentials';
 import { NoAnswer, NotConfirmedHere } from '../machines/linkRun';
-import { approvalSigningPayload, MESH_CHANGE, type ApprovalRequest } from './approvalPayload';
+import { onPairingChanged } from '../machines/pairingEpoch';
+import { useMachinesStore } from '../machines/store';
+import {
+  approvalSigningPayload,
+  checkExecutorServerPin,
+  EXECUTOR_APPROVER_PRESENCES,
+  executorApprovalErrorMessage,
+  executorSetupPayload,
+  isExecutorSetup,
+  MESH_CHANGE,
+  sameExecutorRequest,
+  type ApprovalRequest,
+} from './approvalPayload';
 import { APPROVER_KEY_ALGORITHM, approverKeyPublic, approverKeySign } from './approverKey';
 
 const RPC_TIMEOUT_MS = 15_000;
@@ -140,14 +154,76 @@ export async function denyRequest(machine: MachineConnectionTarget, id: string):
   if (error !== null) throw error;
 }
 
+type ServerApproverKey = { keyId: string; deviceId?: string; publicKey: string; presence?: string };
+type ServerCaller = { kind?: string; device_id?: string; deviceId?: string };
+
+const EXECUTOR_SERVER_PINS_KEY = 'security.executorServerPins.v1';
+
+async function loadExecutorServerPins(): Promise<Record<string, string>> {
+  try {
+    const raw = await AsyncStorage.getItem(EXECUTOR_SERVER_PINS_KEY);
+    if (raw === null) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
+    const liveIds = new Set(useMachinesStore.getState().machines.map((machine) => machine.id));
+    const pins: Record<string, string> = {};
+    let pruned = false;
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === 'string' && v.length > 0 && (liveIds.size === 0 || liveIds.has(k))) {
+        pins[k] = v;
+      } else {
+        pruned = true;
+      }
+    }
+    if (pruned) {
+      await AsyncStorage.setItem(EXECUTOR_SERVER_PINS_KEY, JSON.stringify(pins)).catch(() => undefined);
+    }
+    return pins;
+  } catch {
+    return {};
+  }
+}
+
+onPairingChanged((machineId) => {
+  void loadExecutorServerPins()
+    .then((pins) => {
+      if (!(machineId in pins)) return;
+      const { [machineId]: _removed, ...rest } = pins;
+      return AsyncStorage.setItem(EXECUTOR_SERVER_PINS_KEY, JSON.stringify(rest));
+    })
+    .catch(() => undefined);
+});
+
+async function checkExecutorPin(machineId: string, serverId: string): Promise<Record<string, string>> {
+  const pinned = await loadExecutorServerPins();
+  const facts = useComputerIconsStore.getState().facts;
+  const known: Record<string, string | null | undefined> = {};
+  for (const [id, entry] of Object.entries(facts)) known[id] = entry.serverId;
+  const problem = checkExecutorServerPin(machineId, serverId, pinned, known);
+  if (problem !== null) throw new Error(problem);
+  return pinned;
+}
+
+async function saveExecutorPin(pinned: Record<string, string>, machineId: string, serverId: string): Promise<void> {
+  if (pinned[machineId] === serverId) return;
+  const next = { ...pinned, [machineId]: serverId };
+  await AsyncStorage.setItem(EXECUTOR_SERVER_PINS_KEY, JSON.stringify(next));
+}
+
 /** What the computer said its id is (part of every signed approval). */
-async function serverStatus(machine: MachineConnectionTarget): Promise<{ serverId: string; keys: Array<{ keyId: string; publicKey: string }> }> {
+async function serverStatus(
+  machine: MachineConnectionTarget,
+): Promise<{ serverId: string; caller?: ServerCaller; keys: ServerApproverKey[] }> {
   const answer = await rpc(machine, 'securityStatus', {});
   const error = failed(answer);
   if (error !== null) throw error;
-  const result = answer.result as { serverId?: string; approverKeys?: Array<{ keyId: string; publicKey: string }> };
+  const result = answer.result as {
+    serverId?: string;
+    caller?: ServerCaller;
+    approverKeys?: ServerApproverKey[];
+  };
   if (typeof result?.serverId !== 'string') throw new Error('The computer did not say which Ghostex it is.');
-  return { serverId: result.serverId, keys: result.approverKeys ?? [] };
+  return { serverId: result.serverId, caller: result.caller, keys: result.approverKeys ?? [] };
 }
 
 /**
@@ -220,6 +296,51 @@ async function confirmHere(payload: string, reason: string): Promise<string> {
   }
 }
 
+/**
+ * CDXC:Connectors 2026-12-28 WHY:
+ * Executor setup (`installExecutor`, `useLocalExecutor`) never accepts a plain one-tap approval:
+ * gxserver verifies a fresh signature from this paired phone's biometric approver key over
+ * `executorSetupPayload` (CDXC:Connectors 2026-12-13 DECISION in packages/gx-protocol/src/approval.rs).
+ * Pin `machine.id -> serverId`, fail closed unless this phone is authenticated as a paired device
+ * with an enrolled presence-gated key, re-read the live request first, and only sign the exact
+ * card text the user saw on screen.
+ */
+async function approveExecutorSetup(machine: MachineConnectionTarget, request: ApprovalRequest): Promise<void> {
+  const status = await serverStatus(machine);
+  const pinned = await checkExecutorPin(machine.id, status.serverId);
+  const callerDeviceId = status.caller?.device_id ?? status.caller?.deviceId;
+  if (status.caller?.kind !== 'device' || typeof callerDeviceId !== 'string' || callerDeviceId.length === 0) {
+    throw new Error('Pair this phone with this computer, or approve in Ghostex on an owner computer.');
+  }
+  const publicKey = await approverKeyPublic();
+  const pairedKey = status.keys.some(
+    (key) =>
+      key.publicKey === publicKey &&
+      typeof key.presence === 'string' &&
+      EXECUTOR_APPROVER_PRESENCES.has(key.presence),
+  );
+  if (!pairedKey) {
+    throw new Error(
+      'This phone’s approval key isn’t paired on this computer. Pair this phone again, or approve in Ghostex on an owner computer.',
+    );
+  }
+  const read = await rpc(machine, 'readApprovalRequest', { id: request.id });
+  const readError = failed(read);
+  if (readError !== null) throw readError;
+  const live = (read.result as { request?: ApprovalRequest } | null)?.request;
+  if (live === undefined || live.status !== 'pending' || !sameExecutorRequest(request, live)) {
+    throw new Error('This request changed or is no longer waiting. Review the current request before approving.');
+  }
+  const payload = executorSetupPayload(status.serverId, request);
+  const signature = await confirmHere(payload, request.summary);
+  await saveExecutorPin(pinned, machine.id, status.serverId);
+  const error = failed(await rpc(machine, 'approveApprovalRequest', { id: request.id, signature }));
+  if (error !== null) {
+    const rewritten = executorApprovalErrorMessage(error.message);
+    throw rewritten === error.message ? error : new Error(rewritten);
+  }
+}
+
 /** Signs `request` after the system prompt and approves it on `machine`; `choice` is one of its other ways to say yes. */
 export async function approveRequest(
   machine: MachineConnectionTarget,
@@ -227,6 +348,10 @@ export async function approveRequest(
   onWaitingForComputer: () => void = () => {},
   choice?: string,
 ): Promise<void> {
+  if (isExecutorSetup(request.action)) {
+    await approveExecutorSetup(machine, request);
+    return;
+  }
   const answer =
     choice === undefined ? request.approveLabel : request.choices?.find((other) => other.id === choice)?.label;
   const words = answer === undefined ? request.summary : `${request.summary} (${answer})`;

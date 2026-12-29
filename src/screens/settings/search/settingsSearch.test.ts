@@ -25,8 +25,12 @@ declare const test: (name: string, body: () => void) => void;
 declare const expect: (value: unknown) => Matchers;
 declare const jest: { mock(specifier: string, factory: () => unknown): void };
 
-jest.mock('../../../config/featureFlags', () => ({ ANDROID_SELF_UPDATE_ENABLED: false }));
-jest.mock('react-native', () => ({
+import { reactNative } from '../../../../test/setup';
+
+const mockModule = jest.mock;
+mockModule('../../../config/featureFlags', () => ({ ANDROID_SELF_UPDATE_ENABLED: false }));
+mockModule('react-native', () => ({
+  ...reactNative,
   Platform: { OS: 'ios', select: (options: { ios?: unknown }) => options.ios },
   StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
   AppState: { addEventListener: () => ({ remove: () => null }), currentState: 'active' },
@@ -46,7 +50,9 @@ jest.mock('expo-secure-store', () => ({
   deleteItemAsync: () => Promise.resolve(),
 }));
 jest.mock('../../../../modules/ghostex-native/src/GhostexCrashReports', () => ({ default: null }));
-jest.mock('../../../../modules/ghostex-native/src', () => ({ GhostexNative: {} }));
+jest.mock('../../../../modules/ghostex-native/src', () => ({
+  GhostexNative: { addListener: () => ({ remove: () => undefined }) },
+}));
 jest.mock('../../../theme/artworks', () => ({ sanitizeWindowArt: (_value: unknown, fallback = 'none') => fallback }));
 jest.mock('../../../notifications/liveActivityPushStore', () => ({ LIVE_ACTIVITY_PUSH_SUPPORTED: true }));
 jest.mock('../../../notifications/notificationCentre', () => ({ NOTIFICATIONS_SUPPORTED: true }));

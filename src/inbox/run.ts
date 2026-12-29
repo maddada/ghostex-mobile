@@ -12,6 +12,7 @@
  */
 
 import { inboxItemKey, itemsOf, secretsFirst, type InboxItem, type InboxList, type InboxProject } from './list';
+import { bySuggestionRating } from './rating';
 
 /** What an item asks for, and the parts the start offers alone. */
 export type InboxPart = 'quick' | 'page' | 'review' | 'suggestion' | 'finished';
@@ -283,9 +284,9 @@ export class InboxRun {
         .sort((left, right) => RANK[left.part] - RANK[right.part]);
       if (entries.length > 0) sections.push({ group: 'project', project, entries });
     }
-    const suggestions = this.projects.flatMap(({ key }) =>
-      this.entries.filter((entry) => entry.project === key && suggestion(entry)),
-    );
+    const suggestions = this.projects
+      .flatMap(({ key }) => this.entries.filter((entry) => entry.project === key && suggestion(entry)))
+      .sort((left, right) => bySuggestionRating(left.item, right.item));
     if (suggestions.length > 0) sections.push({ group: 'suggestions', project: null, entries: suggestions });
     return sections;
   }
@@ -524,6 +525,11 @@ export class InboxRun {
   }
 
   /** The newest thing done. */
+  /** Whether Undo can still take back what was sent as `sent`. */
+  canUndo(sent: string): boolean {
+    return this.done.some((one) => one.sent === sent && !one.over);
+  }
+
   get lastDone(): InboxRunUndo | null {
     return this.done[this.done.length - 1] ?? null;
   }
@@ -600,8 +606,11 @@ export class InboxRun {
     return this.projectsLeft().length > 1 ? (this.project(first.project) ?? null) : null;
   }
 
-  /** A Live page was sent, or a change to it was asked for: it goes at once and has no Undo. */
-  pageSent(pageId: string): void {
+  /**
+   * A Live page was sent, or a change to it was asked for. `waits` names it while Undo can take it back; it is on its
+   * way (`undoOver`) after that.
+   */
+  pageSent(pageId: string, waits: string | null = null): void {
     const on = this.currentKeys();
     // With the item itself, so its notice goes when the answer is taken back (`restore`).
     const before = this.before(this.entries.filter((entry) => on.includes(entry.key)));
@@ -613,7 +622,7 @@ export class InboxRun {
       entry.leaving = true;
     }
     if (here === null) return;
-    this.noteSent(`Sent: ${here}`, before);
+    this.done.push({ words: `Sent: ${here}`, sent: waits, mark: null, over: waits === null, before });
     this.advance();
   }
 
@@ -677,7 +686,9 @@ export class InboxRun {
       const mark = undo.before.marks.get(entry.key);
       if (mark === undefined) continue;
       entry.mark = mark;
-      entry.returning = undo.sent !== null;
+      // A page never left its computer's list, so nothing has to come back for it.
+      entry.returning = undo.sent !== null && !entry.leaving;
+      entry.leaving = false;
     }
     this.phase = undo.before.phase;
     this.off = new Set(undo.before.off);

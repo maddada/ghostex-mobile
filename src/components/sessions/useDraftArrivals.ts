@@ -13,6 +13,7 @@ import { useEffect, useRef } from 'react';
 
 import { DraftArrivals, OpenedArrivals, sessionRevealPlan, type DraftRow } from '../../contract/draftArrivals';
 import { projectKeyForSession, sessionKindSection } from '../../contract/grouping';
+import { homeChatsOf } from '../../contract/homeChats';
 import type { UnifiedRow } from '../../contract/unified/build';
 import type { MachineInventory } from '../../inventory/store';
 import { useUnifiedListStore } from '../../screens/sessions-screen/unified-list-store';
@@ -45,13 +46,14 @@ export function useOpenProjectDraftsOnArrival(
     const nowMs = Date.now();
     for (const [machineId, inventory] of Object.entries(inventoriesByMachineId)) {
       if (!inventory.hasLoaded || inventory.fromCache) continue;
-      const sessions = inventory.summary?.sessions;
-      if (sessions === undefined) continue;
+      if (inventory.summary === null) continue;
+      const { sessions } = inventory.summary;
+      const { placeOf } = homeChatsOf(inventory.summary);
       const drafts: DraftRow[] = sessions
         .filter((session) => sessionKindSection(session, nowMs) === 'drafts')
         .map((session) => ({
           id: session.sessionId,
-          collapseKey: projectKeyForSession(session),
+          collapseKey: projectKeyForSession({ ...session, projectId: placeOf(session) }),
           createdMs: createdMs(session.createdAt),
         }));
       let tracker = trackers.current.get(machineId);

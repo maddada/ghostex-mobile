@@ -1,6 +1,6 @@
 /**
- * The project file browser's rows: folders with their open state, files with their kind's icon, name, folder
- * (in Recently changed and search results) and last change. A tap opens a file or opens and closes a folder; a
+ * The project file browser's rows: folders with their open state, files with their kind's icon and name over the row's
+ * whole width, and under it their folder (in Recently changed and search results) and last change. A tap opens a file or opens and closes a folder; a
  * long press opens the row's menu at the row, with a way to measure the row again; while its menu is open
  * the row reports each new layout of its own (`onHeldLayout`), so the open menu follows it when the window changes
  * and the list lays its rows out again; VoiceOver offers Copy Full Path on every row.
@@ -17,6 +17,7 @@ import { useWasmMaskedText } from '../broadcast/wasmMask';
 import { DocsCopy } from '../copy';
 import { extensionOf } from '../docs/paths';
 import { measureInWindow } from '../components/common/measureInWindow';
+import { nameWithBreaks } from '../components/common/nameBreaks';
 import type { MenuAnchor } from '../components/sessions/ContextMenu';
 import {
   BinaryGlyph,
@@ -131,27 +132,23 @@ export function FileRowContent({
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const shownName = useWasmMaskedText(file.name);
   const shownLocation = useWasmMaskedText(location ?? '');
+  const facts = [nameWithBreaks(shownLocation), relativeTime(file.modifiedAt)]
+    .filter((fact) => fact.length > 0)
+    .join(' · ');
   return (
     <View
-      style={[
-        styles.row,
-        styles.fileRow,
-        location === null && styles.fileRowAlone,
-        { paddingLeft: 12 + depth * INDENT + (location === null ? ARROW_SPACE : 0) },
-      ]}
+      style={[styles.row, styles.fileRow, { paddingLeft: 12 + depth * INDENT + (location === null ? ARROW_SPACE : 0) }]}
     >
       <View style={styles.firstLine}>
         <FileKindIcon name={file.name} size={ICON_SIZE} />
       </View>
       <View style={styles.text}>
-        <Text style={styles.fileName}>{shownName}</Text>
-        {location !== null && shownLocation.length > 0 ? <Text style={styles.location}>{shownLocation}</Text> : null}
+        <Text style={styles.fileName}>{nameWithBreaks(shownName)}</Text>
+        {facts.length > 0 ? <Text style={styles.location}>{facts}</Text> : null}
       </View>
       {opening ? (
         <ActivityIndicator size="small" color={appearance.muted} accessibilityLabel={DocsCopy.opening} />
-      ) : (
-        <Text style={[styles.meta, styles.firstLine]}>{relativeTime(file.modifiedAt)}</Text>
-      )}
+      ) : null}
     </View>
   );
 }
@@ -371,9 +368,8 @@ export const FolderRow = memo(function FolderRow({
 const createStyles = (appearance: Appearance) =>
   StyleSheet.create({
     row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingRight: 14, paddingVertical: 6 },
-    // A long name takes more lines; the icon and the time stay on its first.
+    // A long name takes more lines; the icon stays on its first.
     fileRow: { alignItems: 'flex-start' },
-    fileRowAlone: { paddingVertical: 11 },
     firstLine: { marginTop: 3 },
     pressed: { backgroundColor: appearance.cardActive },
     text: { flex: 1, minWidth: 0 },
@@ -404,7 +400,6 @@ const createStyles = (appearance: Appearance) =>
     folderName: { color: appearance.foreground, fontSize: FILE_LIST_NAME_SIZE, fontWeight: '500' },
     fileName: { color: appearance.foreground, fontSize: FILE_LIST_NAME_SIZE },
     location: { color: appearance.muted, fontSize: FILE_LIST_DETAIL_SIZE, marginTop: 1 },
-    meta: { color: appearance.muted, fontSize: FILE_LIST_DETAIL_SIZE },
     error: { color: appearance.danger, fontSize: FILE_LIST_DETAIL_SIZE, marginTop: 1 },
     retry: { minHeight: 30, paddingHorizontal: 12, borderRadius: 8, justifyContent: 'center' },
     retryLabel: { color: appearance.foreground, fontSize: 13, fontWeight: '600' },

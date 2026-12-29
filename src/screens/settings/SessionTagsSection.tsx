@@ -1,17 +1,15 @@
 import { useRef, useState } from 'react';
 import {
   AccessibilityInfo,
-  Pressable,
   StyleSheet,
   View,
   type AccessibilityActionEvent,
   type ViewInstance,
 } from 'react-native';
-import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 
 import { measureInWindow } from '../../components/common/measureInWindow';
+import { MOVE_ACTIONS, ReorderHandle } from '../../components/common/ReorderHandle';
 import ContextMenu from '../../components/sessions/ContextMenu';
-import { MenuGlyph } from '../../components/sessions/icons';
 import { useSidebarInk } from '../../components/sessions/rows';
 import {
   AlertCircleGlyph,
@@ -42,7 +40,7 @@ import { setSidebarSetting } from '../../settingsSync/settingsSync';
 import { currentSidebarOrganization } from '../../settingsSync/sidebarOrganization';
 import { useAppearance } from '../../theme/useAppearance';
 import { SettingsSection } from './SectionBoundary';
-import { SectionHeader, ToggleRow, useSettingsStyles } from './SettingsControls';
+import { SectionHeader, ToggleRow } from './SettingsControls';
 import { cancelTagDrag, dropTag, liftTag, type RowFrame, type TagDragDeps, type TagDragState } from './sessionTagDrag';
 import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 
@@ -58,15 +56,6 @@ const STATUS_GLYPHS: Readonly<Record<StatusTagId, typeof AlertTriangleGlyph>> = 
   'status-working': CircleDashedGlyph,
   'status-idle': StatusCircleGlyph,
 };
-
-/** A hold on the handle before it lifts its row, so a quick swipe still scrolls the page and a tap opens the menu. */
-const LIFT_HOLD_MS = 250;
-
-/** VoiceOver's two moves on a row and its handle; the menu also offers Move to top. */
-const MOVE_ACTIONS = [
-  { name: 'moveUp', label: SessionGroupsCopy.tags.moveUp },
-  { name: 'moveDown', label: SessionGroupsCopy.tags.moveDown },
-];
 
 /**
  * Settings › Sessions › Session Tags: the desktop's Tag filter list (`sidebarSessionTagListItems`), one
@@ -200,7 +189,7 @@ export function SessionTagsSection({
                   setDrag({ id: item.id, dy: 0 });
                 }}
                 onMove={(dy) => setDrag((was) => (was === null || was.id !== item.id ? was : { ...was, dy }))}
-                onDrop={(finger) => drop(item, finger)}
+                onDrop={(_dy, finger) => drop(item, finger)}
                 onCancel={cancel}
               />
               <View style={styles.toggle}>
@@ -255,58 +244,8 @@ export function SessionTagsSection({
   );
 }
 
-/**
- * A row's 44 × 44 pt handle, apart from its switch: a tap opens the move menu, a hold then drag moves the row. The
- * pan runs its callbacks on the JS thread (a handful of state changes per drag, as the terminal tabs' drag).
- */
-function ReorderHandle({
-  label,
-  color,
-  onOpenMenu,
-  onAccessibilityAction,
-  onLift,
-  onMove,
-  onDrop,
-  onCancel,
-}: {
-  label: string;
-  color: string;
-  onOpenMenu: () => void;
-  onAccessibilityAction: (event: AccessibilityActionEvent) => void;
-  onLift: () => void;
-  onMove: (dy: number) => void;
-  onDrop: (finger: { x: number; y: number }) => void;
-  onCancel: () => void;
-}) {
-  const settingsStyles = useSettingsStyles();
-  const pan = usePanGesture({
-    activateAfterLongPress: LIFT_HOLD_MS,
-    runOnJS: true,
-    onActivate: onLift,
-    onUpdate: (event) => onMove(event.translationY),
-    onDeactivate: (event) => (event.canceled ? onCancel() : onDrop({ x: event.absoluteX, y: event.absoluteY })),
-    // A touch the system took: the row goes back and nothing is written (nothing once the drop above ended it).
-    onFinalize: onCancel,
-  });
-  return (
-    <GestureDetector gesture={pan}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        accessibilityActions={MOVE_ACTIONS}
-        onAccessibilityAction={onAccessibilityAction}
-        onPress={onOpenMenu}
-        style={({ pressed }) => [styles.handle, pressed ? settingsStyles.rowPressed : null]}
-      >
-        <MenuGlyph size={18} color={color} />
-      </Pressable>
-    </GestureDetector>
-  );
-}
-
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   lifted: { zIndex: 1, opacity: 0.92 },
-  handle: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   toggle: { flex: 1, minWidth: 0 },
 });

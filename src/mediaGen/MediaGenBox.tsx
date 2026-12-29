@@ -17,10 +17,12 @@ import { SwitchRow } from '../components/common/SwitchRow';
 import { MediaGenCopy } from '../copy/mediaGen';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
 import type { MediaCatalogModel, MediaKind, MediaPicture } from './api';
+import { wishedSeconds, wishedVoice, type SoundFacts, type SoundWish } from './sound';
+import SoundSheet, { soundTypeName } from './SoundSheet';
 
 export type VideoLook = { seconds: number; resolution: string };
 
-const KIND_ICON: Record<MediaKind, GlyphName> = { image: 'photo', edit: 'wand', video: 'player-play' };
+const KIND_ICON: Record<MediaKind, GlyphName> = { image: 'photo', edit: 'wand', video: 'player-play', audio: 'volume' };
 const VIDEO_SECONDS = [5, 8];
 const VIDEO_RESOLUTIONS = ['480p', '720p', '1080p'];
 
@@ -32,6 +34,8 @@ function kindLabel(kind: MediaKind): string {
       return MediaGenCopy.makeEdit;
     case 'video':
       return MediaGenCopy.makeVideo;
+    case 'audio':
+      return MediaGenCopy.makeSound;
   }
 }
 
@@ -57,6 +61,7 @@ export default function MediaGenBox({
   models,
   video,
   onVideo,
+  audio,
   busy,
   paused,
   onSend,
@@ -71,6 +76,13 @@ export default function MediaGenBox({
   models: MediaModels;
   video: VideoLook;
   onVideo: (video: VideoLook) => void;
+  /** Missing on a computer from before sound. */
+  audio?: {
+    wish: SoundWish;
+    onWish: (wish: SoundWish) => void;
+    facts: SoundFacts | null;
+    sampleOf: (sample: string) => Promise<string>;
+  };
   /** One is being made: the words can be typed, the next one waits. */
   busy: boolean;
   paused: boolean;
@@ -78,7 +90,7 @@ export default function MediaGenBox({
 }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
-  const [sheet, setSheet] = useState<'kind' | 'model' | 'video' | null>(null);
+  const [sheet, setSheet] = useState<'kind' | 'model' | 'video' | 'sound' | null>(null);
   const [other, setOther] = useState('');
   const close = () => setSheet(null);
   const pickModel = (spec: string) => {
@@ -88,7 +100,7 @@ export default function MediaGenBox({
   const ready = prompt.trim().length > 0 && !busy && !paused;
   return (
     <View style={styles.box}>
-      {kind === 'image' ? null : picture === null ? (
+      {kind === 'image' || kind === 'audio' ? null : picture === null ? (
         <Pressable
           accessibilityRole="button"
           onPress={onPickPicture}
@@ -126,7 +138,11 @@ export default function MediaGenBox({
             ? MediaGenCopy.describePicture
             : kind === 'edit'
               ? MediaGenCopy.describeEdit
-              : MediaGenCopy.describeVideo
+              : kind === 'video'
+                ? MediaGenCopy.describeVideo
+                : audio?.wish.sound === 'voice'
+                  ? MediaGenCopy.describeVoice
+                  : MediaGenCopy.describeSound
         }
         placeholderTextColor={appearance.muted}
         multiline
@@ -159,6 +175,16 @@ export default function MediaGenBox({
             onPress={() => setSheet('video')}
           />
         ) : null}
+        {kind === 'audio' && audio !== undefined ? (
+          <Choice
+            styles={styles}
+            appearance={appearance}
+            quiet
+            label={soundWords(audio.facts, audio.wish)}
+            name={MediaGenCopy.sound}
+            onPress={() => setSheet('sound')}
+          />
+        ) : null}
         <View style={styles.space} />
         <Pressable
           accessibilityRole="button"
@@ -185,6 +211,7 @@ export default function MediaGenBox({
             ['image', MediaGenCopy.makePictureDetail],
             ['edit', MediaGenCopy.makeEditDetail],
             ['video', MediaGenCopy.makeVideoDetail],
+            ...(audio === undefined ? [] : ([['audio', MediaGenCopy.makeSoundDetail]] as const)),
           ] as const
         ).map(([value, detail]) => ({
           key: value,
@@ -261,8 +288,17 @@ export default function MediaGenBox({
           onSelect={(resolution) => onVideo({ ...video, resolution })}
         />
       </BottomSheet>
+      {audio === undefined ? null : <SoundSheet visible={sheet === 'sound'} onClose={close} {...audio} />}
     </View>
   );
+}
+
+/** "George" for a voice, "Music · 30 s" for the others. */
+function soundWords(facts: SoundFacts | null, wish: SoundWish): string {
+  if (wish.sound === 'voice') return (facts === null ? null : wishedVoice(facts, wish)?.label) ?? MediaGenCopy.soundVoice;
+  const seconds = facts === null ? null : wishedSeconds(facts, wish);
+  const name = soundTypeName(wish.sound);
+  return seconds === null ? name : `${name} · ${MediaGenCopy.seconds(seconds)}`;
 }
 
 /** A word with a small arrow that opens a sheet of choices, as in a chat's box. */

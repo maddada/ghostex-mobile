@@ -93,7 +93,6 @@ function extractAnswerCards(items: readonly TranscriptItem[]): {
   };
   for (const item of items) {
     if (item.kind === 'message') visitMessage(item.message);
-    else if (item.kind === 'summary') visitMessage(item.user);
   }
   return { cards, rowIds };
 }

@@ -28,7 +28,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  ActivityIndicator,
   Image,
   Pressable,
   StyleSheet,
@@ -38,7 +37,6 @@ import {
   type ImageSourcePropType,
   type ViewInstance,
 } from 'react-native';
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { Glyph } from '../../chat/native/cards/icons';
 import { measureInWindow } from '../../components/common/measureInWindow';
@@ -51,8 +49,8 @@ import { artworkThumbSource, isKnownArtworkId } from '../../theme/artworks';
 import {
   communityThemeMatches,
   communityThemePatch,
-  fetchCommunityPreview,
   fetchCommunityThemes,
+  fetchCommunityThumbnail,
   type CommunityList,
   type CommunityTheme,
 } from '../../theme/communityThemes';
@@ -108,10 +106,8 @@ type Card = {
   readonly description: string;
   readonly credits: string | null;
   readonly dark: boolean;
-  readonly picture: ImageSourcePropType | null;
-  readonly gradient: readonly [string, string, string] | null;
   readonly tint: string | null;
-  /** A drawn picture instead (a saved theme's little window, Save this look's +). */
+  /** The card's picture: the theme as a little window, or Save this look's +. */
   readonly drawn: ReactNode;
   readonly applied: boolean;
   /** Tries the theme (the look on screen is kept first), or opens the name field for Save this look. */
@@ -151,30 +147,9 @@ function useCommunityThemes(active: boolean): { state: CommunityState; retry: ()
     let cancelled = false;
     setState({ kind: 'loading' });
     const computer = machineDisplayLabel(target);
-    void fetchCommunityThemes(target, true).then(async (list) => {
+    void fetchCommunityThemes(target, true).then((list) => {
       if (cancelled) return;
       setState({ kind: 'list', computer, machineId: target.id, list });
-      if (list.kind !== 'ready') return;
-      // Cards the list sent without a picture ask for it one by one, a few at a time.
-      const missing = list.themes.filter((theme) => theme.picture === null).map((theme) => theme.id);
-      const worker = async (): Promise<void> => {
-        for (let id = missing.shift(); id !== undefined && !cancelled; id = missing.shift()) {
-          const picture = await fetchCommunityPreview(target, id);
-          if (cancelled || picture === null) continue;
-          setState((current) =>
-            current.kind === 'list' && current.list.kind === 'ready'
-              ? {
-                  ...current,
-                  list: {
-                    ...current.list,
-                    themes: current.list.themes.map((theme) => (theme.id === id ? { ...theme, picture } : theme)),
-                  },
-                }
-              : current,
-          );
-        }
-      };
-      await Promise.all([worker(), worker(), worker(), worker()]);
     });
     return () => {
       cancelled = true;
@@ -196,8 +171,6 @@ function builtInCard(look: ThemeLook, settings: GhostexSettings, communityOn: bo
     description: '',
     credits: null,
     dark: true,
-    picture: null,
-    gradient: null,
     tint: look.preview.work,
     drawn: <LookPicture look={lookSettings(settings, patch)} light={false} appearance={appearance} />,
     applied: !communityOn && themeLookMatches(settings, look),
@@ -217,8 +190,6 @@ function lightDefaultCard(settings: GhostexSettings, communityOn: boolean, appea
     description: '',
     credits: null,
     dark: false,
-    picture: null,
-    gradient: null,
     tint: '#fcf3da',
     drawn: <LookPicture look={lookSettings(settings, patch)} light appearance={appearance} />,
     applied: !communityOn && defaultSetupMatches(settings, true),
@@ -227,7 +198,8 @@ function lightDefaultCard(settings: GhostexSettings, communityOn: boolean, appea
   };
 }
 
-function communityCard(theme: CommunityTheme, settings: GhostexSettings): Card {
+function communityCard(theme: CommunityTheme, settings: GhostexSettings, appearance: Appearance): Card {
+  const patch = communityThemePatch(theme, settings);
   return {
     key: `community-${theme.id}`,
     name: theme.name,
@@ -236,14 +208,76 @@ function communityCard(theme: CommunityTheme, settings: GhostexSettings): Card {
     description: theme.description,
     credits: theme.credits,
     dark: theme.dark,
-    picture: theme.picture !== null ? { uri: theme.picture } : null,
-    gradient: null,
     tint: theme.tint,
-    drawn: null,
+    drawn: <CommunityPicture theme={theme} look={lookSettings(settings, patch)} appearance={appearance} />,
     applied: communityThemeMatches(theme, settings),
-    apply: () => patchThemeSettings(communityThemePatch(theme, settings)),
+    apply: () => patchThemeSettings(patch),
     saved: null,
   };
+}
+
+/** The small copies of the artworks had so far, by computer, theme and version (null: this computer has none to give). */
+const communityArt = new Map<string, string | null>();
+
+/**
+ * A community theme as the little window every other card shows, over its artwork's small copy. The copy is asked for
+ * when the card is drawn, so only the row on screen loads any.
+ *
+ * CDXC:Theming 2026-12-28 DECISION: User: "for all community theme in settings make them look like the built in themes
+ * in the preview there". The authors' screenshots are no longer shown on the cards.
+ */
+function CommunityPicture({
+  theme,
+  look,
+  appearance,
+}: {
+  theme: CommunityTheme;
+  look: GhostexSettings;
+  appearance: Appearance;
+}) {
+  const machine = useThemeComputer();
+  const machineRef = useRef(machine);
+  machineRef.current = machine;
+  const key = `${machine?.id ?? ''}:${theme.id}@${theme.version}`;
+  const [art, setArt] = useState<string | null>(communityArt.get(key) ?? null);
+  useEffect(() => {
+    const target = machineRef.current;
+    if (!theme.hasArtwork || target === null) return;
+    const known = communityArt.get(key);
+    if (known !== undefined) {
+      setArt(known);
+      return;
+    }
+    let cancelled = false;
+    void fetchCommunityThumbnail(target, theme.id).then((answer) => {
+      if (answer.kind === 'failed') return;
+      communityArt.set(key, answer.picture);
+      if (!cancelled) setArt(answer.picture);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [key, theme.id, theme.hasArtwork]);
+  return (
+    <LookPicture look={look} light={!theme.dark} appearance={appearance} art={art !== null ? { uri: art } : null} />
+  );
+}
+
+/** The Community tab while its list is on its way: empty cards of the same size, so nothing moves when it arrives. */
+function LoadingCards({ columns, width, styles }: { columns: number; width: number; styles: CardStyles }) {
+  return (
+    <View accessibilityLabel="Loading community themes…" style={[styles.grid, { gap: GRID_GAP }]}>
+      {Array.from({ length: columns }, (_, index) => (
+        <View key={index} style={[styles.card, { width }]}>
+          <View style={[styles.picture, styles.loadingFill, { height: Math.round(width * 0.56) }]} />
+          <View style={styles.meta}>
+            <View style={[styles.loadingLine, styles.loadingFill, { width: '60%' }]} />
+            <View style={[styles.loadingLine, styles.loadingFill, { width: '40%' }]} />
+          </View>
+        </View>
+      ))}
+    </View>
+  );
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -283,7 +317,7 @@ function lookColours(
 /**
  * A theme's picture, drawn from its own settings: a little Ghostex window (the sidebar with the window's lights and
  * three session rows, a reply, your message in the accent, a shorter reply and the chat box) in its colours, over its
- * artwork when it has one. Built-in themes and Your themes use the same layout, as on the desktop.
+ * artwork when it has one. Every tab's cards use the same layout, as on the desktop.
  *
  * CDXC:Theming 2026-12-10 DECISION: User: "I hate how our themes have different images they are not the same
  * consistent image please instead of showing a preview I think for the theme previews let's just do a simple
@@ -291,8 +325,21 @@ function lookColours(
  * don't need to take and update screenshots like we do now". The built-in themes' screenshots (assets/theme-previews)
  * are gone. SEE-ALSO: apps/desktop/src/app/window/settings_modal/tabs/theme/mini_window.rs (the desktop's).
  */
-function LookPicture({ look, light, appearance }: { look: GhostexSettings; light: boolean; appearance: Appearance }) {
-  const { art, tint, accent } = lookColours(look, light);
+function LookPicture({
+  look,
+  light,
+  appearance,
+  art: ownArt = null,
+}: {
+  look: GhostexSettings;
+  light: boolean;
+  appearance: Appearance;
+  /** An artwork that is not one of Ghostex's own (a community theme's). */
+  art?: ImageSourcePropType | null;
+}) {
+  const colours = lookColours(look, light);
+  const { tint, accent } = colours;
+  const art = ownArt ?? colours.art;
   const inkBase = light ? '#18181b' : '#fafafa';
   const ink = (opacity: number) => colorWithOpacity(inkBase, opacity);
   const accentColour = accent ?? colorWithOpacity(appearance.foreground, 40);
@@ -353,8 +400,6 @@ function savedCard(theme: SavedTheme, settings: GhostexSettings, light: boolean,
     description: '',
     credits: null,
     dark: !light,
-    picture: null,
-    gradient: null,
     tint: null,
     drawn: (
       <LookPicture look={{ ...settings, ...theme.settings } as GhostexSettings} light={light} appearance={appearance} />
@@ -374,8 +419,6 @@ function saveLookCard(light: boolean, appearance: Appearance, onPress: () => voi
     description: '',
     credits: null,
     dark: !light,
-    picture: null,
-    gradient: null,
     tint: null,
     drawn: (
       <View style={[StyleSheet.absoluteFill, miniStyles.plus]}>
@@ -409,7 +452,6 @@ function ThemeCard({
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const menuButton = useRef<ViewInstance | null>(null);
   const pictureHeight = Math.round(width * 0.56);
-  const gradientId = `lib-${card.key.replace(/[^a-zA-Z0-9_-]/gu, '')}`;
   const label = card.key === 'save-look' ? 'Save this look under Your themes' : `Apply ${card.name}`;
   const saved = card.saved;
   return (
@@ -424,21 +466,6 @@ function ThemeCard({
       >
         <View style={[styles.picture, { height: pictureHeight, backgroundColor: card.tint ?? appearance.cardActive }]}>
           {card.drawn}
-          {card.drawn === null && card.picture === null && card.gradient !== null ? (
-            <Svg style={StyleSheet.absoluteFill} viewBox="0 0 1 1" preserveAspectRatio="none" pointerEvents="none">
-              <Defs>
-                <LinearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1">
-                  <Stop offset="0%" stopColor={card.gradient[0]} />
-                  <Stop offset="55%" stopColor={card.gradient[1]} />
-                  <Stop offset="100%" stopColor={card.gradient[2]} />
-                </LinearGradient>
-              </Defs>
-              <Rect x="0" y="0" width="1" height="1" fill={`url(#${gradientId})`} />
-            </Svg>
-          ) : null}
-          {card.drawn === null && card.picture !== null ? (
-            <Image source={card.picture} resizeMode="cover" style={StyleSheet.absoluteFill} />
-          ) : null}
         </View>
         <View style={styles.meta}>
           <View style={styles.nameLine}>
@@ -506,7 +533,7 @@ export function ThemeLibrarySection({ light }: { light: boolean }) {
     : ALL_THEME_LOOKS.map((look) => builtInCard(look, settings, communityOn, appearance));
   const builtIn = builtInAll.filter((card) => matches(card, needle, light));
   const community = communityThemes
-    .map((theme) => communityCard(theme, settings))
+    .map((theme) => communityCard(theme, settings, appearance))
     .filter((card) => matches(card, needle, light));
   const savedCurrent = savedThemes.find((theme) => isSavedThemeOnScreen(theme, settings)) ?? null;
   const startNaming = (next: Naming): void => {
@@ -567,12 +594,7 @@ export function ThemeLibrarySection({ light }: { light: boolean }) {
       />
     );
   } else if (tab === 'community' && state.kind === 'loading') {
-    body = (
-      <View style={styles.note}>
-        <ActivityIndicator color={appearance.muted} />
-        <Text style={styles.noteText}>Loading community themes…</Text>
-      </View>
-    );
+    body = <LoadingCards columns={columns} width={cardWidth} styles={styles} />;
   } else if (tab === 'community' && state.kind === 'list' && state.list.kind === 'tooOld') {
     body = (
       <UpdateComputerCard
@@ -873,11 +895,21 @@ const miniStyles = StyleSheet.create({
   },
 });
 
+type CardStyles = ReturnType<typeof createStyles>;
+
 const createStyles = (appearance: Appearance) =>
   StyleSheet.create({
     grid: {
       flexDirection: 'row',
       flexWrap: 'wrap',
+    },
+    loadingFill: {
+      backgroundColor: colorWithOpacity(appearance.foreground, 7),
+    },
+    loadingLine: {
+      height: 9,
+      marginTop: 6,
+      borderRadius: 3,
     },
     cardPressed: {
       backgroundColor: appearance.neutralFillPressed,

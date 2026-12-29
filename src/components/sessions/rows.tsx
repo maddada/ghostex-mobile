@@ -75,6 +75,8 @@ export type SidebarInk = {
   mainCrown: string;
   /** The session note dot (decorations.rs). */
   noteDot: string;
+  /** The dot of a draft or a waiting message on a row's icon (the desktop's decorations.rs `composer_draft_dot`). */
+  unsentDot: string;
   /** The open session's card fill over the page (appearance.rs `session_selected`). */
   selected: string;
   /** Its outline and top highlight (appearance.rs `session_outline`, `selected_highlight`). */
@@ -99,6 +101,7 @@ const DARK_INK: SidebarInk = {
   crown: SidebarPalette.ROW_COORDINATOR_CROWN,
   mainCrown: '#fbbf24',
   noteDot: '#FFFFFF',
+  unsentDot: '#B9D8FA',
   selected: 'rgba(255,255,255,0.12)',
   selectedOutline: 'rgba(255,255,255,0.08)',
   selectedHighlight: 'rgba(255,255,255,0.04)',
@@ -120,6 +123,7 @@ const LIGHT_INK: SidebarInk = {
   crown: '#000000',
   mainCrown: '#d97706',
   noteDot: '#262626',
+  unsentDot: '#0C74A6',
   selected: '#E7E7E7',
   selectedOutline: 'rgba(0,0,0,0.22)',
   selectedHighlight: 'rgba(255,255,255,0.6)',

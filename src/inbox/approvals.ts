@@ -8,7 +8,7 @@
 
 import { InboxCopy } from '../copy';
 import type { MachineConnectionTarget } from '../machines/credentials';
-import type { ApprovalRequest } from '../security/approvalPayload';
+import { isExecutorSetup, type ApprovalRequest } from '../security/approvalPayload';
 import { approveRequest, denyRequest } from '../security/approvals';
 
 /** How the computer's refusal starts for a phone that only signs in to it (`CLICK_REFUSAL` in server security_http.rs). */
@@ -30,6 +30,10 @@ export async function giveOwnerAnswer(
   request: ApprovalRequest,
   { approve, choice }: OwnerAnswer,
 ): Promise<void> {
+  // Executor setup signs `request.summary` and `request.detail`, which Inbox rows don't render verbatim.
+  if (approve && isExecutorSetup(request.action)) {
+    throw new Error('Open Approvals for this computer to review and approve this Executor change.');
+  }
   try {
     if (approve) await approveRequest(machine, request, undefined, choice);
     else await denyRequest(machine, request.id);

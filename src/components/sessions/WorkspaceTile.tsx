@@ -21,7 +21,8 @@
  *
  * CDXC:Workspaces 2026-11-24 DECISION:
  * User: draw the Spaces-row workspace toggle as a plain glyph (no coloured circle or card fill
- * behind it) matching the neighbouring Space tiles' size, tone, hairline border and pressed chrome.
+ * behind it) matching the neighbouring Space tiles' size, tone and pressed chrome. Since 2026-12-28 it
+ * has no border either, like the tabs beside it (CDXC:Spaces 2026-12-28 in SpaceTabs.tsx).
  * The workspace menu rows keep `WorkspaceBadge`.
  */
 
@@ -30,7 +31,6 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { useWasmMaskedText } from '../../broadcast/wasmMask';
 import { WORKSPACE_ICONS } from '../../assets/tablerIcons.generated';
 import type { GhostexWorkspace, GhostexWorkspaces } from '../../contract/mobileSummary';
-import { GhostexStrokeWidth } from '../../theme/palette';
 import { orderedWorkspaces } from '../../workspaces/workspaceFilter';
 import type { ContextMenuItem } from './ContextMenu';
 import { inkStyleSheets, useSidebarInk } from './rows';
@@ -111,7 +111,7 @@ export function workspaceMenuItems(
   ];
 }
 
-/** Matches SpaceTabs.tsx's unselected tile hairline and pressed wash. */
+/** Matches SpaceTabs.tsx's tabs and pressed wash. */
 const tileStyles = inkStyleSheets((ink) =>
   StyleSheet.create({
     tile: {
@@ -119,9 +119,7 @@ const tileStyles = inkStyleSheets((ink) =>
       flexShrink: 0,
       alignItems: 'center',
       justifyContent: 'center',
-      borderRadius: 8,
-      borderWidth: GhostexStrokeWidth,
-      borderColor: ink.light ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.08)',
+      borderRadius: 12,
     },
     pressed: {
       backgroundColor: ink.light ? 'rgba(38,38,38,0.08)' : 'rgba(200,205,213,0.08)',

@@ -1,7 +1,7 @@
 /** Run with `bun test src/machines/groupComputers.test.ts`: a computer already on this phone isn't added a second time. */
 
 declare const require: (name: string) => any;
-const { beforeEach, expect, mock, test } = require('bun:test');
+const { afterAll, beforeEach, expect, mock, test } = require('bun:test');
 
 const reach = {
   deviceId: 'mesh-1',
@@ -28,16 +28,21 @@ const link = {
   forgetEndpoint: () => undefined,
   forgetRoute: () => undefined,
 };
-const machineLink = await import('../chat/rust/machine-link');
+const machineLink = { ...(await import('../chat/rust/machine-link')) };
 mock.module('../chat/rust/machine-link', () => ({ ...machineLink, chatMachineLink: () => link }));
-const card = await import('./phoneCard');
+const card = { ...(await import('./phoneCard')) };
 mock.module('./phoneCard', () => ({
   ...card,
   phoneCard: async () => ({ body: '{}', signature: '' }),
   cardSshKey: async () => ({ privateKey: 'made-up', publicKey: 'made-up' }),
 }));
-const deviceKey = await import('./deviceKey');
+const deviceKey = { ...(await import('./deviceKey')) };
 mock.module('./deviceKey', () => ({ ...deviceKey, hasDeviceKey: () => true }));
+afterAll(() => {
+  mock.module('../chat/rust/machine-link', () => machineLink);
+  mock.module('./phoneCard', () => card);
+  mock.module('./deviceKey', () => deviceKey);
+});
 
 const { normalizeMobileSummary } = await import('../contract/mobileSummary');
 const { emptyMachineInventory, useInventoryStore } = await import('../inventory/store');

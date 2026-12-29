@@ -18,6 +18,7 @@ import { useCallback, useRef, type ReactNode } from 'react';
 import type { LayoutChangeEvent, StyleProp, ViewStyle } from 'react-native';
 
 import { HorizontalSwipeView, SWIPE_EDGE_MARGIN } from '../common/HorizontalSwipe';
+import { noteSpaceSwipe } from './SpaceSwipeLine';
 
 export default function SpaceSwipe({
   order,
@@ -51,6 +52,7 @@ export default function SpaceSwipe({
     const next = currentIndex < 0 ? undefined : ids[currentIndex + delta];
     if (next === undefined) return false;
     select(next);
+    noteSpaceSwipe();
     return true;
   }, []);
 

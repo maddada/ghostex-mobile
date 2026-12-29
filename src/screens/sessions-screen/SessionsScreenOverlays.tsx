@@ -22,6 +22,7 @@ import {
   relocateProjectCommand,
   removeProjectCommand,
 } from '../../commands/ghostexCli';
+import { SessionsMenuCopy } from '../../copy/sessionsMenu';
 import ActionSheet, { type ActionSheetItem } from '../../components/common/ActionSheet';
 import ConfirmDialog from '../../components/common/ConfirmDialog';
 import type { Notice } from '../../components/common/NoticeToast';
@@ -57,26 +58,26 @@ import { refreshProjectAutopilot } from '../../machines/projectAutopilot';
 import { machineDisplayLabel, machineName, type MachineRecord } from '../../machines/store';
 import type { RootStackParamList } from '../../navigation/types';
 import { closeAfterDoneOnIn } from '../../sessions/delayedActionsSwitch';
-import { renameInitialTitle, runSessionCommand as runSessionCommandOnMachine } from '../../sessions/sessionCommands';
+import {
+  cancelDelayedSendMutation,
+  closeAfterDoneMutation,
+  renameInitialTitle,
+  runSessionCommand as runSessionCommandOnMachine,
+} from '../../sessions/sessionCommands';
 import { setGroupSessionsByTags } from '../../settingsSync/groupingSwitch';
 import { setSidebarSetting } from '../../settingsSync/settingsSync';
 import { currentSessionOrderComputer } from '../../settingsSync/sessionOrderComputer';
 import { currentSidebarOrganization, takesProjectSessionOrder } from '../../settingsSync/sidebarOrganization';
 import type { Appearance } from '../../theme/useAppearance';
+import { useAwayCardStore } from '../../components/sessions/AwayMark';
+import { SessionMenuComputer } from './SessionMenuComputer';
 import CoordinatorDetailsSheet from './CoordinatorDetailsSheet';
 import CoordinatorPlaybookSheet from './CoordinatorPlaybookSheet';
-import {
-  getCachedCoordinatorDetails,
-  getCachedCoordinatorPlaybook,
-} from '../../coordinators/coordinatorCache';
+import { getCachedCoordinatorDetails, getCachedCoordinatorPlaybook } from '../../coordinators/coordinatorCache';
 import { MoveToProjectSheet } from './MoveToProjectSheet';
 import { newSessionSheetChoicesNow } from './new-session-place';
 import NewCoordinatorSheet from './NewCoordinatorSheet';
-import {
-  NONE,
-  sessionTitle,
-  type Overlay,
-} from './session-actions';
+import { NONE, sessionTitle, type Overlay } from './session-actions';
 import type { useSessionsScreenActions } from './use-sessions-screen-actions';
 import type { useSessionsScreenMenus } from './use-sessions-screen-menus';
 import { SHOW_ONLY_TAGGED_LABEL, showOnlyTaggedItems, showOnlyTaggedRow } from './sort-filter-tags';
@@ -255,6 +256,7 @@ export type SessionsScreenOverlaysProps = {
    */
   sessionMenu: Extract<Overlay, { kind: 'sessionMenu' }> | null;
   onSessionMenuDismissed: () => void;
+  closeSessionMenuThen: (work: () => void) => void;
   navigation: NativeStackScreenProps<RootStackParamList, 'Sessions'>['navigation'];
   actions: ReturnType<typeof useSessionsScreenActions>;
   menus: ReturnType<typeof useSessionsScreenMenus>;
@@ -286,6 +288,7 @@ export function SessionsScreenOverlays({
   setOverlay,
   sessionMenu,
   onSessionMenuDismissed,
+  closeSessionMenuThen,
   navigation,
   actions,
   menus,
@@ -308,14 +311,7 @@ export function SessionsScreenOverlays({
   afterProjectSheet,
   sortedConnectionEntries,
 }: SessionsScreenOverlaysProps) {
-  const {
-    attach,
-    runSessionCommand,
-    runCreationFlow,
-    submitRename,
-    submitSessionNote,
-    restoreRecentProject,
-  } = actions;
+  const { attach, runSessionCommand, runCreationFlow, submitRename, submitSessionNote, restoreRecentProject } = actions;
   const {
     summaryFor,
     runCollectionsUpdate,
@@ -375,6 +371,14 @@ export function SessionsScreenOverlays({
           visible={overlay.kind === 'sessionMenu'}
           // A computer's Ghostex AI or Autopilot row reads its short name; its menu names the computer in full.
           title={sessionMenu.ctx.item.machineFold?.title ?? sessionTitle(sessionMenu.ctx.item.session)}
+          underTitle={
+            <SessionMenuComputer
+              machine={sessionMenu.ctx.machine}
+              onAway={() =>
+                closeSessionMenuThen(() => useAwayCardStore.setState({ machineId: sessionMenu.ctx.machine.id }))
+              }
+            />
+          }
           {...sessionMenuView(sessionMenu.ctx, sessionMenu.menuPath)}
           // A Cloud Box session's row holds the box's actions: the computer's session actions would
           // reach the computer, not the box (cloudBoxes/menu.tsx).
@@ -470,10 +474,16 @@ export function SessionsScreenOverlays({
             );
           }}
           onCancelTimer={async () => {
-            await runSessionCommand(overlay.ctx.machine, cancelDelayedSendCommand(overlay.ctx.item.session.sessionId));
+            const { sessionId } = overlay.ctx.item.session;
+            await runSessionCommand(overlay.ctx.machine, cancelDelayedSendCommand(sessionId), {
+              optimisticChange: cancelDelayedSendMutation(sessionId),
+            });
           }}
           onToggleCloseAfterDone={async () => {
-            await runSessionCommand(overlay.ctx.machine, closeAfterDoneCommand(overlay.ctx.item.session.sessionId));
+            const { sessionId, closeAfterDone } = overlay.ctx.item.session;
+            await runSessionCommand(overlay.ctx.machine, closeAfterDoneCommand(sessionId), {
+              optimisticChange: closeAfterDoneMutation(sessionId, closeAfterDone),
+            });
           }}
           onCancel={() => setOverlay(NONE)}
         />
@@ -582,7 +592,7 @@ export function SessionsScreenOverlays({
                   {
                     kind: 'item' as const,
                     key: 'sort-filter',
-                    label: 'Sort & Filter',
+                    label: SessionsMenuCopy.sortFilter,
                     icon: <FilterGlyph size={14} color={sidebarAppearance.foreground} />,
                     submenu: true,
                     onPress: () => setOverlay({ kind: 'sortFilter' }),
@@ -598,7 +608,7 @@ export function SessionsScreenOverlays({
       {overlay.kind === 'appMenuMore' ? (
         <ContextMenu
           visible
-          title="More"
+          title={SessionsMenuCopy.more}
           items={appMenuMoreItems(machine)}
           onClose={() => setOverlay(NONE)}
           anchor={appMenuAnchor}
@@ -623,7 +633,7 @@ export function SessionsScreenOverlays({
               ? 'Session order'
               : overlay.order === 'pinned'
                 ? 'Pinned order'
-                : 'Sort & Filter'
+                : SessionsMenuCopy.sortFilter
           }
           subtitle={
             overlay.order === undefined && tagFilters.length > 0

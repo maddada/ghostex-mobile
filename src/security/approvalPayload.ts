@@ -62,6 +62,16 @@ export function askerNames(request: ApprovalRequest): string {
 
 export const APPROVAL_SIGNING_DOMAIN = 'ghostex-approval-v1';
 
+/** Agent requests to install Executor or switch the hub to Local Executor (packages/gx-protocol/src/approval.rs). */
+export const INSTALL_EXECUTOR = 'installExecutor';
+export const USE_LOCAL_EXECUTOR = 'useLocalExecutor';
+export const EXECUTOR_INSTALL_SIGNING_DOMAIN = 'ghostex-executor-install-v1';
+export const EXECUTOR_LOCAL_SIGNING_DOMAIN = 'ghostex-executor-local-v1';
+
+export function isExecutorSetup(action: string): boolean {
+  return action === INSTALL_EXECUTOR || action === USE_LOCAL_EXECUTOR;
+}
+
 /**
  * One field per line, `\n` line ends, no trailing newline; a field with a line break (or an
  * empty required one) is refused, so no field can forge another line.
@@ -85,4 +95,91 @@ export function approvalSigningPayload(serverId: string, request: ApprovalReques
   }
   lines.push('approve');
   return lines.join('\n');
+}
+
+/**
+ * Exact bytes signed for `installExecutor` or `useLocalExecutor`, matching `executor_setup_payload` in
+ * `packages/gx-protocol/src/approval.rs` (CDXC:Connectors 2026-12-13 DECISION).
+ */
+export function executorSetupPayload(serverId: string, request: ApprovalRequest): string {
+  if (!isExecutorSetup(request.action) || request.target !== serverId) {
+    throw new Error('Executor approval target does not match this computer.');
+  }
+  if (!Number.isSafeInteger(request.expiresAtMs) || request.expiresAtMs < 0) {
+    throw new Error('Executor approval expiry is invalid.');
+  }
+  const domain =
+    request.action === INSTALL_EXECUTOR ? EXECUTOR_INSTALL_SIGNING_DOMAIN : EXECUTOR_LOCAL_SIGNING_DOMAIN;
+  const summary = request.summary;
+  const detail = request.detail ?? '';
+  if (summary.length === 0 || /[\r\n]/.test(summary) || detail.length === 0 || /[\r\n]/.test(detail)) {
+    throw new Error('Executor approval card text is missing or contains a line break.');
+  }
+  return `${domain}\n${approvalSigningPayload(serverId, request)}\n${summary}\n${detail}`;
+}
+
+/** Presences accepted by gxserver for Executor setup (`ApproverPresence` minus `none`/`Other`). */
+export const EXECUTOR_APPROVER_PRESENCES: ReadonlySet<string> = new Set([
+  'touchId',
+  'macPassword',
+  'windowsHello',
+  'windowsPassword',
+  'polkit',
+  'faceId',
+  'biometric',
+  'devicePin',
+]);
+
+/** Whether `live` carries the exact request and card text the user reviewed on screen. */
+export function sameExecutorRequest(shown: ApprovalRequest, live: ApprovalRequest): boolean {
+  return (
+    shown.id === live.id &&
+    shown.action === live.action &&
+    shown.target === live.target &&
+    shown.nonce === live.nonce &&
+    shown.paramsDigest === live.paramsDigest &&
+    shown.expiresAtMs === live.expiresAtMs &&
+    shown.summary === live.summary &&
+    (shown.detail ?? '') === (live.detail ?? '')
+  );
+}
+
+/**
+ * Checks that `serverId` matches any previously pinned/known serverId for `machineId` and does not
+ * belong to another saved computer (matching desktop's `check_server_id` in `owner_security/mod.rs`).
+ */
+export function checkExecutorServerPin(
+  machineId: string,
+  serverId: string,
+  pinned: Readonly<Record<string, string>>,
+  known: Readonly<Record<string, string | null | undefined>>,
+): string | null {
+  if (serverId.length === 0) return 'The computer did not say which Ghostex it is.';
+  const expected = pinned[machineId] ?? known[machineId] ?? null;
+  if (expected !== null && expected.length > 0 && expected !== serverId) {
+    return 'This computer reported a different server ID than expected. Reconnect and check the computer before approving.';
+  }
+  for (const [otherId, otherServer] of Object.entries(pinned)) {
+    if (otherId !== machineId && otherServer === serverId) {
+      return 'Another saved computer already uses this server ID. Check which computer you are approving.';
+    }
+  }
+  for (const [otherId, otherServer] of Object.entries(known)) {
+    if (otherId !== machineId && otherServer === serverId) {
+      return 'Another saved computer already uses this server ID. Check which computer you are approving.';
+    }
+  }
+  return null;
+}
+
+/**
+ * Turns a pre-#3038 computer's legacy `"The phone can't approve it yet."` refusal into clear
+ * next-step guidance (e.g. a mesh-paired phone on a 14.3.0 computer without `approver_key_id`
+ * backfill). Any other server message passes through unchanged.
+ */
+export function executorApprovalErrorMessage(message: string): string {
+  if (message.includes("The phone can't approve it yet")) {
+    return 'Update Ghostex on this computer to approve Executor changes from your phone. You can still approve on an owner computer.';
+  }
+  return message;
 }

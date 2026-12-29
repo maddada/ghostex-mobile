@@ -50,6 +50,7 @@ const ROW_FIELDS = [
   'replySender',
   'viewLevel',
   'collapsePageCards',
+  'replyFolds',
   'issueLinkBase',
   'agentMessageBubbles',
   'quietView',

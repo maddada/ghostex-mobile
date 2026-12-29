@@ -292,6 +292,11 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
     flex: 1,
     backgroundColor: appearance.background,
   },
+  /** Behind the page itself: white as in a browser, so a page that sets no background keeps its black text readable. */
+  webPage: {
+    flex: 1,
+    backgroundColor: '#ffffff',
+  },
   stateSurface: {
     flex: 1,
     alignItems: 'center',

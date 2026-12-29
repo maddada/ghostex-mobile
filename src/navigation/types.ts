@@ -165,6 +165,8 @@ export type RootStackParamList = {
   };
   /** The badges of a computer (src/screens/AchievementsScreen.tsx). */
   Achievements: { machineId: string };
+  /** Every Live page, with its search and filters (src/screens/LivePagesScreen.tsx). */
+  LivePages: undefined;
   /** Media Gen gallery & quick generator backed by the main computer. */
   MediaGen:
     | {

@@ -7,10 +7,12 @@
 import { useState } from 'react';
 import { Keyboard, Linking, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 
+import { RECOMMENDED_STAR_ROOM, RecommendedStar, spokenAnswer } from '../../chat/native/cards/askCard';
 import { CatchUpSeats, type CatchUpSeat, type SeatColors } from '../../chat/native/cards/CatchUpSeats';
 import { Glyph } from '../../chat/native/cards/icons';
 import { answerLines, answersPerLine, ReadOn, shortAnswersPerLine, useLowWindow } from '../../chat/native/cards/ReadOn';
 import { MenuSheet } from '../../chat/native/composer/MenuSheet';
+import { UndoNotice } from '../../components/common/UndoNotice';
 import { InboxCopy } from '../../copy';
 import { suggestionDismiss, type InboxAnswer, type InboxItem } from '../../inbox/list';
 import type { InboxMark, InboxRun, InboxRunStep } from '../../inbox/run';
@@ -172,7 +174,7 @@ export default function RunFoot({
     <Pressable
       key={key}
       accessibilityRole={ticked === undefined ? 'button' : 'checkbox'}
-      accessibilityLabel={best === true ? `${label}, ${InboxCopy.recommended}` : label}
+      accessibilityLabel={spokenAnswer(label, best === true)}
       accessibilityState={ticked === undefined ? undefined : { checked: ticked }}
       onPress={press}
       style={({ pressed }) => [
@@ -188,13 +190,12 @@ export default function RunFoot({
       {queues === true ? (
         <Glyph name="playlist-add" size={20} color={foreground} />
       ) : (
-        <View style={styles.answerWords}>
+        <View style={[styles.answerWords, best === true && styles.starred]}>
           <Text style={[styles.answerLabel, { color: foreground }]}>{label}</Text>
           {more.length > 0 && more !== label ? <Text style={[styles.hint, { color: muted }]}>{more}</Text> : null}
-          {best === true && beside ? <Text style={[styles.hint, { color: muted }]}>{InboxCopy.recommended}</Text> : null}
         </View>
       )}
-      {best === true && !beside ? <Text style={[styles.hint, { color: muted }]}>{InboxCopy.recommended}</Text> : null}
+      {best === true ? <RecommendedStar corner color={foreground} /> : null}
     </Pressable>
   );
   const answers = inChat
@@ -214,7 +215,7 @@ export default function RunFoot({
   const approve = only === null ? null : (only.review?.approve ?? null);
   if (approve !== null) {
     answers.push(
-      answerRow('approve', InboxCopy.approve, '', () =>
+      answerRow('approve', only?.asksMerge === true ? InboxCopy.merge : InboxCopy.approve, '', () =>
         onAnswer({ mark: 'approved', label: InboxCopy.approved, command: (item) => item.review?.approve }),
       ),
     );
@@ -362,6 +363,7 @@ export function RunSeats({ seats }: { seats: Seats }) {
 
 export const seatColors = (appearance: ReturnType<typeof useAppearance>): SeatColors => ({
   foreground: appearance.foreground,
+  bar: appearance.card,
   fill: appearance.neutralFill,
   fillPressed: appearance.neutralFillPressed,
   mainFill: appearance.primaryFill,
@@ -370,26 +372,16 @@ export const seatColors = (appearance: ReturnType<typeof useAppearance>): SeatCo
 
 /** The last thing done, with Undo while it can be taken back. */
 export function RunUndo({ run, masked }: { run: InboxRun; masked: (text: string) => string }) {
-  const appearance = useAppearance();
   const last = run.lastDone;
   if (last === null) return null;
   return (
     <View style={styles.undo}>
-      <Glyph name="check" size={15} color={appearance.muted} />
-      <Text numberOfLines={1} style={[styles.undoWords, { color: appearance.muted }]}>
-        {masked(last.words)}
-      </Text>
-      {last.over ? null : (
-        <Pressable
-          accessibilityRole="button"
-          testID="inbox-run-undo"
-          hitSlop={6}
-          onPress={undoInInboxRun}
-          style={({ pressed }) => [styles.undoButton, pressed && { backgroundColor: appearance.neutralFill }]}
-        >
-          <Text style={[styles.undoLabel, { color: appearance.foreground }]}>{InboxCopy.undo}</Text>
-        </Pressable>
-      )}
+      <UndoNotice
+        words={masked(last.words)}
+        undo={InboxCopy.undo}
+        onUndo={last.over ? null : undoInInboxRun}
+        testID="inbox-run-undo"
+      />
     </View>
   );
 }
@@ -411,20 +403,10 @@ const styles = StyleSheet.create({
   },
   queueAnswer: { justifyContent: 'center' },
   answerWords: { flex: 1, minWidth: 0 },
+  starred: { paddingRight: RECOMMENDED_STAR_ROOM },
   answerLabel: { fontSize: 15, lineHeight: 20, fontWeight: '500' },
   hint: { fontSize: 12.5, lineHeight: 17 },
-  undo: {
-    ...column,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-    minHeight: 46,
-    paddingLeft: 20,
-    paddingRight: 10,
-  },
-  undoWords: { flex: 1, minWidth: 0, fontSize: 13 },
-  undoButton: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 12, borderRadius: GhostexRadii.card },
-  undoLabel: { fontSize: 14, fontWeight: '600' },
+  undo: { ...column, minHeight: 46, paddingHorizontal: 16 },
   gone: { ...column, fontSize: 14, lineHeight: 20, textAlign: 'center', paddingHorizontal: 20, paddingTop: 6 },
   replyBar: { ...column, gap: 8, paddingHorizontal: 16, paddingVertical: 10 },
   replyButtons: { flexDirection: 'row', gap: 8 },

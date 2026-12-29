@@ -33,6 +33,7 @@ import {
   useSwitchRequestStore,
 } from '../../notifications/switchRequestStore';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
+import { nameWithBreaks } from './nameBreaks';
 import { ToastSurface } from './ToastSurface';
 
 export default function SwitchRequestToast() {
@@ -57,6 +58,7 @@ export default function SwitchRequestToast() {
   }, [active, progress]);
 
   const shownTitle = useWasmMaskedText(active?.request.title ?? '');
+  const shownRequester = useWasmMaskedText(active?.request.requesterTitle ?? '');
   const maskedRequestSubtitle = useWasmMaskedText(active?.request.subtitle ?? '');
   // Always answers for every later page too, so it waits; Open opens this one alone and goes at once. The toast is over
   // every screen while it shows.
@@ -120,6 +122,10 @@ export default function SwitchRequestToast() {
   };
 
   const pageOpen = request.action === 'openBrowser' || request.action === 'openBrowserPane';
+  // A page to open: who asks stands under the question, and the whole address in a box of its own.
+  const address = pageOpen && request.externalUrl !== undefined ? maskedRequestSubtitle : '';
+  const asks = address.length > 0;
+  const under = asks ? [shownRequester, computer ?? ''].filter((part) => part.length > 0).join(' · ') : shownSubtitle;
 
   const alwaysAccept = () => {
     if (record !== undefined) {
@@ -156,12 +162,12 @@ export default function SwitchRequestToast() {
       <View style={styles.card} accessibilityRole="alert">
         <View style={styles.row}>
           <View style={styles.textColumn}>
-            <Text style={styles.title} numberOfLines={shownSubtitle === undefined ? 2 : 1}>
-              {shownTitle}
+            <Text style={styles.title} numberOfLines={3}>
+              {asks ? 'Open this page?' : shownTitle}
             </Text>
-            {shownSubtitle !== undefined ? (
-              <Text style={styles.subtitle} numberOfLines={1}>
-                {shownSubtitle}
+            {under !== undefined && under.length > 0 ? (
+              <Text style={styles.subtitle} numberOfLines={3}>
+                {under}
               </Text>
             ) : null}
           </View>
@@ -176,6 +182,14 @@ export default function SwitchRequestToast() {
             <Text style={styles.dismissGlyph}>×</Text>
           </Pressable>
         </View>
+        {asks ? (
+          <View style={styles.address}>
+            {/* An address can be thousands of letters long; its start says where it goes. */}
+            <Text style={styles.addressText} numberOfLines={4}>
+              {nameWithBreaks(address)}
+            </Text>
+          </View>
+        ) : null}
         <View style={styles.buttons}>
           {request.externalUrl !== undefined ? (
             <Pressable
@@ -194,28 +208,30 @@ export default function SwitchRequestToast() {
               <Text style={styles.secondaryLabel}>External browser</Text>
             </Pressable>
           ) : null}
-          <Pressable
-            accessibilityRole="button"
-            onPress={accept}
-            style={({ pressed }) => [styles.primaryButton, pressed && styles.primaryPressed]}
-            testID="switch-request-accept"
-          >
-            <Text style={styles.primaryLabel}>
-              <Masked text={request.primaryLabel} />
-            </Text>
-          </Pressable>
-          {pageOpen && record !== undefined ? (
+          <View style={styles.answers}>
             <Pressable
-              {...ANSWER_TOUCH}
               accessibilityRole="button"
-              accessibilityHint="Opens it, and opens this computer's agent pages without asking from now on"
-              onPress={always.press(alwaysAccept)}
-              style={({ pressed }) => [styles.secondaryButton, pressed && styles.buttonPressed]}
-              testID="switch-request-always"
+              onPress={accept}
+              style={({ pressed }) => [styles.primaryButton, pressed && styles.primaryPressed]}
+              testID="switch-request-accept"
             >
-              <Text style={styles.secondaryLabel}>Always</Text>
+              <Text style={styles.primaryLabel}>
+                <Masked text={request.primaryLabel} />
+              </Text>
             </Pressable>
-          ) : null}
+            {pageOpen && record !== undefined ? (
+              <Pressable
+                {...ANSWER_TOUCH}
+                accessibilityRole="button"
+                accessibilityHint="Opens it, and opens this computer's agent pages without asking from now on"
+                onPress={always.press(alwaysAccept)}
+                style={({ pressed }) => [styles.secondaryButton, pressed && styles.buttonPressed]}
+                testID="switch-request-always"
+              >
+                <Text style={styles.secondaryLabel}>Always</Text>
+              </Pressable>
+            ) : null}
+          </View>
         </View>
         <View style={styles.progressTrack} pointerEvents="none">
           <Animated.View style={[styles.progressFill, { width: progressWidth }]} />
@@ -250,6 +266,8 @@ function createStyles(appearance: Appearance) {
       lineHeight: 16,
       color: appearance.muted,
     },
+    address: { paddingHorizontal: 10, paddingVertical: 9, borderRadius: 9, backgroundColor: appearance.background },
+    addressText: { fontSize: 12.5, lineHeight: 17, color: appearance.foreground },
     dismissButton: {
       width: 24,
       height: 24,
@@ -269,6 +287,8 @@ function createStyles(appearance: Appearance) {
       alignItems: 'center',
       gap: 8,
     },
+    // One beside the other, also where the switch before them leaves no room and they go on a row of their own.
+    answers: { flexDirection: 'row', alignItems: 'center', gap: 8, marginLeft: 'auto' },
     externalSwitch: {
       marginRight: 'auto',
       flexDirection: 'row',

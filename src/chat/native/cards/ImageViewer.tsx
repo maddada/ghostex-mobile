@@ -52,8 +52,10 @@ import { showAlert } from '../../../components/common/dialog/alert';
 import { useFoldCardPlacement } from '../../../components/common/foldAvoidance';
 import { useModalSafeArea } from '../../../components/common/modalSafeArea';
 import { DocsCopy } from '../../../copy';
+import { CopyPathCopy } from '../../../copy/copyPath';
 import { MarkUpCopy } from '../../../copy/markUp';
 import { PictureViewerCopy } from '../../../copy/pictureViewer';
+import { machineNameById } from '../../../machines/store';
 import { pictureFile, savePicture, sharePicture, type PictureFile } from '../../../files/handToPhone';
 import type { RustChat } from '../../rust/useRustChat';
 import { Glyph, type GlyphName } from './icons';
@@ -149,6 +151,7 @@ export function ImageViewerModal({
   const fitted = fit(natural, frameWidth, frameHeight);
   const failure: ChatImageFailure | null =
     source.status === 'unavailable' ? source.failure : broken ? { reason: 'unsupported', error: '' } : null;
+  const computer = chat?.machine != null ? machineNameById(chat.machine.id) : null;
   const copyPath = failure === null && typeof image.copyPath === 'string' ? image.copyPath : '';
   /** Only the chat box's own pictures are marked up; a sent one stays as it was sent. */
   const draftReference = uri !== null && uri.startsWith('data:') ? image.draftReference : undefined;
@@ -279,6 +282,8 @@ export function ImageViewerModal({
             {copyPath.length > 0 ? (
               <ActionButton
                 label={PictureViewerCopy.copyPath}
+                // The bar has no room for the computer's name; the held picture's menu names it.
+                spoken={computer === null ? undefined : CopyPathCopy.button(computer)}
                 icon={completed === 'Path copied' ? 'check' : 'copy'}
                 onPress={() => {
                   void Clipboard.setStringAsync(copyPath).then(() => setCompleted('Path copied'));
@@ -501,11 +506,14 @@ function fit(natural: { width: number; height: number } | null, maxWidth: number
 /** One named button of the bar under the picture. */
 function ActionButton({
   label,
+  spoken = label,
   icon,
   disabled = false,
   onPress,
 }: {
   label: string;
+  /** What a screen reader says, when it is more than the label. */
+  spoken?: string;
   icon: GlyphName;
   disabled?: boolean;
   onPress: () => void;
@@ -513,7 +521,7 @@ function ActionButton({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={spoken}
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}

@@ -11,6 +11,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 
+import { nameWithBreaks } from '../../../components/common/nameBreaks';
+import { DocsCopy } from '../../../copy';
 import type { ChatDocument } from '../../rust/document';
 import { useChatViewSize } from '../chatPlacement';
 import type { RustChat } from '../../rust/useRustChat';
@@ -22,6 +24,32 @@ import { terminalOffered } from './terminalOffered';
 
 /** How long the field trusts its own typing over the agent's repaint (`TYPING_GRACE` on desktop). */
 const TYPING_GRACE_MS = 1500;
+
+/**
+ * A saved conversation's own line ("2 hours ago · main · 1.4MB") as the two facts that tell it apart: where it was (its
+ * branch) and when, short. The file size says nothing about it.
+ */
+export function conversationFacts(detail: string): { place: string; when: string } {
+  const place: string[] = [];
+  let when = '';
+  for (const part of detail.split(' · ').map((one) => one.trim())) {
+    if (/^[\d.,]+ ?(?:B|KB|MB|GB)$/iu.test(part)) continue;
+    const ago = /^(\d+) (minute|hour|day)s? ago$/iu.exec(part);
+    if (when === '' && (ago !== null || /\bago$|^just now$|^yesterday$/iu.test(part))) {
+      const count = Number(ago?.[1]);
+      const unit = ago?.[2]?.toLowerCase();
+      when =
+        unit === 'minute'
+          ? DocsCopy.minutesAgo(count)
+          : unit === 'hour'
+            ? DocsCopy.hoursAgo(count)
+            : unit === 'day'
+              ? DocsCopy.daysAgo(count)
+              : part;
+    } else if (part.length > 0) place.push(part);
+  }
+  return { place: place.join(' · '), when };
+}
 
 export function TerminalPickerCard({
   chat,
@@ -71,7 +99,7 @@ export function TerminalPickerCard({
     <ScrollView key="rows" style={{ maxHeight: height * 0.45 }} contentContainerStyle={styles.rows} nestedScrollEnabled>
       {arr(picker.rows).map((row, index) => {
         const heading = str(row, 'heading');
-        const detail = str(row, 'detail');
+        const { place, when } = conversationFacts(str(row, 'detail'));
         const selected = obj(row)?.selected === true;
         return (
           <View key={`${index}:${str(row, 'title')}`}>
@@ -84,7 +112,12 @@ export function TerminalPickerCard({
               style={({ pressed }) => [styles.row, selected && styles.rowSelected, pressed && styles.rowPressed]}
             >
               <Text style={styles.rowTitle}>{str(row, 'title')}</Text>
-              {detail ? <Text style={styles.rowDetail}>{detail}</Text> : null}
+              {place || when ? (
+                <View style={styles.rowFacts}>
+                  <Text style={[styles.rowDetail, styles.rowPlace]}>{nameWithBreaks(place)}</Text>
+                  {when ? <Text style={styles.rowDetail}>{when}</Text> : null}
+                </View>
+              ) : null}
             </Pressable>
           </View>
         );
@@ -224,8 +257,10 @@ const useStyles = themedStyles((P) => ({
     paddingHorizontal: 10,
     paddingVertical: 8,
     borderRadius: 6,
-    gap: 1,
+    gap: 3,
   },
+  rowFacts: { flexDirection: 'row', justifyContent: 'space-between', gap: 14 },
+  rowPlace: { flex: 1, minWidth: 0 },
   rowSelected: {
     backgroundColor: P.border,
   },

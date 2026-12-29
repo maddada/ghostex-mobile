@@ -5,10 +5,13 @@
 
 // The globals `bun test` gives a test file, typed here for `bunx tsc --noEmit` (the repo has no test types).
 type Matchers = { toBe(expected: unknown): void; toEqual(expected: unknown): void };
-declare const test: (name: string, body: () => Promise<void> | void, timeoutMs?: number) => void;
-declare const expect: (value: unknown) => Matchers;
 declare const require: (path: string) => unknown;
-const { mock } = require('bun:test') as { mock: { module: (path: string, make: () => unknown) => void } };
+const { afterAll, expect, mock, test } = require('bun:test') as {
+  afterAll: (body: () => void) => void;
+  expect: (value: unknown) => Matchers;
+  mock: { module: (path: string, make: () => unknown) => void };
+  test: (name: string, body: () => Promise<void> | void, timeoutMs?: number) => void;
+};
 
 type Sent = { op: string; item?: string };
 const sent: Sent[] = [];
@@ -28,7 +31,17 @@ const finished = (id: string) => ({
 let rows = [finished('a'), finished('b'), finished('c')];
 const answer = () => ({ projects: [{ projectId: 'P1', name: 'Shop', pings: [], finished: rows, snoozed: [] }] });
 
+const realAppToast = { ...(require('../components/common/appToast') as Record<string, unknown>) };
+const realApprovals = { ...(require('./approvals') as Record<string, unknown>) };
+const realHostRecords = { ...(require('../chat/rust/host-records') as Record<string, unknown>) };
+const realMachineLink = { ...(require('../chat/rust/machine-link') as Record<string, unknown>) };
+const realInventoryStore = { ...(require('../inventory/store') as Record<string, unknown>) };
+const realMachinesStore = { ...(require('../machines/store') as Record<string, unknown>) };
+const realFeedStore = { ...(require('../notifications/feedStore') as Record<string, unknown>) };
+const realCopy = { ...(require('../copy') as Record<string, unknown>) };
+
 mock.module('../components/common/appToast', () => ({
+  ...realAppToast,
   clearToast: () => {},
   showToast: (words: string, more: { title?: string; action?: { onPress: () => void } } = {}) => {
     toasts.push(more.title ?? words);
@@ -36,9 +49,10 @@ mock.module('../components/common/appToast', () => ({
     return toasts.length;
   },
 }));
-mock.module('./approvals', () => ({ ownerAnswer: () => null, giveOwnerAnswer: async () => {} }));
-mock.module('../chat/rust/host-records', () => ({ randomUuid: () => `${Math.random()}` }));
+mock.module('./approvals', () => ({ ...realApprovals, ownerAnswer: () => null, giveOwnerAnswer: async () => {} }));
+mock.module('../chat/rust/host-records', () => ({ ...realHostRecords, randomUuid: () => `${Math.random()}` }));
 mock.module('../chat/rust/machine-link', () => ({
+  ...realMachineLink,
   chatMachineLink: () => ({
     route: async () => 'socket',
     rpc: async (method: string, params: Sent) => {
@@ -53,23 +67,42 @@ mock.module('../chat/rust/machine-link', () => ({
 }));
 const summary = { summary: { workspaceGroups: { projectOrder: ['P1'] }, projects: [] } };
 const storeOf = (state: object) => Object.assign(() => state, { getState: () => state, subscribe: () => () => {} });
-mock.module('../inventory/store', () => ({ useInventoryStore: storeOf({ inventoriesByMachineId: { m: summary } }) }));
+mock.module('../inventory/store', () => ({
+  ...realInventoryStore,
+  useInventoryStore: storeOf({ inventoriesByMachineId: { m: summary } }),
+}));
 mock.module('../machines/store', () => ({
+  ...realMachinesStore,
   enabledMachines: () => [machine],
   machineDisplayLabel: () => machine.name,
   useMachinesStore: storeOf({ machines: [machine] }),
 }));
-mock.module('../notifications/feedStore', () => ({ useAttentionFeedStore: storeOf({ feeds: {} }) }));
+mock.module('../notifications/feedStore', () => ({
+  ...realFeedStore,
+  useAttentionFeedStore: storeOf({ feeds: {} }),
+}));
 mock.module('../copy', () => ({
+  ...realCopy,
   InboxCopy: new Proxy({}, { get: (_, key) => (key === 'undo' ? 'Undo' : (n: number) => `${String(key)} ${n}`) }),
 }));
+afterAll(() => {
+  mock.module('../components/common/appToast', () => realAppToast);
+  mock.module('./approvals', () => realApprovals);
+  mock.module('../chat/rust/host-records', () => realHostRecords);
+  mock.module('../chat/rust/machine-link', () => realMachineLink);
+  mock.module('../inventory/store', () => realInventoryStore);
+  mock.module('../machines/store', () => realMachinesStore);
+  mock.module('../notifications/feedStore', () => realFeedStore);
+  mock.module('../copy', () => realCopy);
+});
 
 const { clearFinished } = require('./clearAll') as { clearFinished: (projects: readonly unknown[]) => void };
-const { currentInbox, refreshInbox, UNDO_MS } = require('./store') as {
+const { currentInbox, quietUndoMs, refreshInbox } = require('./store') as {
   currentInbox: () => { shown: { finished: { id: string }[] }[] };
+  quietUndoMs: () => number;
   refreshInbox: (machineId: string) => Promise<void>;
-  UNDO_MS: number;
 };
+const UNDO_MS = quietUndoMs();
 const shown = (): string[] => currentInbox().shown.flatMap((project) => project.finished.map(({ id }) => id));
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 

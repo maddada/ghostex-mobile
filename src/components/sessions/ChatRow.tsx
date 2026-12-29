@@ -1,28 +1,29 @@
 /**
- * A chat in the Sessions page's project list, in both of its looks (Settings › Sessions, `sessionsPageTop`): its icon,
- * its name, and at the right end its marks, its status dot or its age. What it draws follows the same rules as
- * `SessionRow`, which the Unified sidebar and the GBots keep: this row only places it more calmly.
+ * A chat in the Sessions page's project list, under both tops of the page (Settings › Sessions, `sessionsPageTop`): its
+ * icon, its name, and at the right end its status dot or its age. What it draws follows the same rules as `SessionRow`,
+ * which the Unified sidebar and the GBots keep: this row only places it more calmly.
  *
- * CDXC:Sessions 2026-12-27 DECISION: Every chat is always exactly one line, in both looks. The user: "I don't like when
- * they are up to two sometimes and sometimes they are one", and between always two and always one they picked "Always one
- * line". So nothing may add a line to a row: a name that does not fit ends in "…", and a long press shows it whole with
- * what has no room here (a worktree's branch, a thread's other project, a box's name). This supersedes the links line and
- * the branch line for this list.
+ * CDXC:Sessions 2026-12-27 DECISION: Every chat is always exactly one line. The user: "I don't like when they are up to
+ * two sometimes and sometimes they are one", and between always two and always one they picked "Always one line". So
+ * nothing may add a line to a row: a name that does not fit ends in "…", and a long press shows it whole.
  *
- * CDXC:Sessions 2026-12-27 DECISION: The user picked names in normal weight here ("Yes" to "Chat names in normal
- * weight instead of light"); the light names of 2026-10-27 stay in the Unified sidebar. A name turns semibold while its
- * chat needs the reader or has an answer they have not seen. A coordinator's name stays as heavy as the others (the
- * user's "no bold" of 2026-11-15 in SessionRow.tsx) unless Bold coordinator title is on.
+ * CDXC:Sessions 2026-12-28 DECISION: The user, with a picture of the list from before the calmer one: "please make the
+ * sessions list part look like this from the old one just bit more space between sessions and no machine icon on the
+ * lines", and "please dont show the link ids on the session list items at all". So names are large and light again and
+ * never turn semibold for an unseen answer, a coordinator's arrow stands before its name, and neither a computer's nor a
+ * box's icon nor a link, a pull request's number included, stands on a row. This supersedes, for this list, the names
+ * in normal weight and the mark of another computer (both 2026-12-27). "we should show the machine for each session and
+ * full name when i hold on it": the menu's top has both (screens/sessions-screen/SessionsScreenOverlays.tsx).
  */
 
 import { memo, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native';
+import { Animated, I18nManager, Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 
 import { AGENT_ICONS } from '../../assets/agentIcons.generated';
-import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
-import { sessionLinkSummary, type SessionLinksDisplay } from '../../chat/native/sessionLinks';
-import { isWorker, showsWorkerWorkingDot, type CoordinatorBadge } from '../../contract/coordinatorTree';
-import { gitHostTerms, resolveGitHostProvider } from '../../contract/gitProvider';
+import { useWasmMaskedText } from '../../broadcast/wasmMask';
+import { CHIEF_LABEL } from '../../contract/chief';
+import { isWorker, showsWorkerWorkingDot } from '../../contract/coordinatorTree';
+import { resolveGitHostProvider } from '../../contract/gitProvider';
 import type { SessionItem } from '../../contract/grouping';
 import {
   agentIconColor,
@@ -33,67 +34,71 @@ import {
 import { resolveSessionTag } from '../../contract/sessionTags';
 import { SessionCopy } from '../../copy';
 import { SessionsPageCopy } from '../../copy/sessionsPage';
-import { useComputerShortName, useComputerTabIcon } from '../../machines/computerIcons';
+import { useComputerTabIcon } from '../../machines/computerIcons';
 import { PLAIN_COMPUTER } from '../../machines/computerLook';
-import { plural } from '../../plural';
 import { useSettingsStore } from '../../settings/store';
-import { SidebarPalette } from '../../theme/palette';
+import { mixHexColors, SidebarPalette } from '../../theme/palette';
+import { useAway, useAwayOpacity, useAwayValue } from './AwayMark';
 import { ComputerIconGlyph } from './ComputerIconGlyph';
 import type { MenuAnchor } from './ContextMenu';
 import { crewTint } from './CoordinatorBadgeView';
 import {
-  BoxGlyph,
+  ChevronDownGlyph,
   ChevronRightGlyph,
   ClockGlyph,
-  CloudGlyph,
   CoordinatorGlyph,
   CrewGlyph,
   CrownGlyph,
+  FlowerGlyph,
   HeadsetGlyph,
   PencilGlyph,
-  PinGlyph,
 } from './icons';
 import MergedPrSheet from './MergedPrSheet';
 import { ds, inkStyleSheets, inkWash, STATUS_DOT_SIZE, useSidebarInk } from './rows';
-import { looksAsleep, rowLinks, useCompletionFlash, useRenameShake, useRowLabelClock } from './SessionRow';
+import { looksAsleep, useCompletionFlash, useRenameShake, useRowLabelClock } from './SessionRow';
 import {
   isAwaitingApproval,
   quotaBadgeAccessibilityLabel,
   quotaCountdownBadge,
-  rowActivityIndicator,
+  sessionRowIndicator,
   rowClockKind,
   shownFoldedStatus,
   timerTrailingLabel,
+  unsentDotLabel,
 } from './sessionStatus';
 import StatusDotStack from './StatusDotStack';
 import { ChipGlyph, type WorkChipActions } from './WorkChips';
 
-/** The list's side margin, and the width of a row's icon. */
+/** The list's side margin, where a project's arrow stands. */
 export const LIST_MARGIN = 16;
+/** The arrow of a project, a group or a coordinator. */
+export const LIST_ARROW = 16;
 export const LIST_ICON = 20;
-/** From an icon to the words beside it. */
-export const LIST_GAP = 12;
-/** How far a thread stands in from its coordinator. */
-const THREAD_INDENT = 28;
+/** Between an arrow, an icon and the words beside them. */
+export const LIST_GAP = 8;
+/** Where a project's own rows start: one step in from its icon, so they read as its rows. */
+export const LIST_EDGE = LIST_MARGIN + LIST_ARROW + LIST_GAP + LIST_GAP;
+/** How far a thread stands in from its coordinator, and a group's chats from the group. */
+export const LIST_STEP = LIST_ICON + LIST_GAP;
 /** Threads of threads stop moving in here, so a name keeps its room. */
 const DEEPEST = 3;
 /** The minimum height of a row. */
-export const CHAT_ROW_HEIGHT = 46;
+export const CHAT_ROW_HEIGHT = 50;
+const ROW_PADDING = 10;
 
 export type ChatRowProps = {
   item: SessionItem;
   /** The chat that is open. */
   active: boolean;
-  /** The computer most of its project's chats run on; null names no other computer. */
-  usual: string | null;
+  /** The computer whose list this is; the chat itself may run on another one (`item.machineId`). */
+  listMachineId: string;
+  /** Where its icon starts, from the screen's side. */
+  edge: number;
   /** The page's own colour, which overlapping status dots are ringed in. */
   surface: string;
   customSessionTags?: GhostexCustomSessionTags;
-  linksDisplay: SessionLinksDisplay;
   dimSleeping: boolean;
   voiceCall: boolean;
-  /** No heading says Pinned above it, so the row does. */
-  showPin: boolean;
   /** Its computer can answer a merged PR's Clean up / Keep offer. */
   answersOffers: boolean;
   /** Stable over the list's life, so a draw of the page does not draw every row again. */
@@ -103,7 +108,8 @@ export type ChatRowProps = {
 export type ChatRowActions = {
   open: (item: SessionItem) => void;
   menu: (item: SessionItem, anchor: MenuAnchor) => void;
-  toggleThreads: (item: SessionItem) => void;
+  /** `listMachineId`: the computer whose list this is, which keeps the folds of every computer's chats in it. */
+  toggleThreads: (item: SessionItem, listMachineId: string) => void;
   work: (item: SessionItem) => WorkChipActions | undefined;
 };
 
@@ -116,34 +122,14 @@ function shortAge(atIso: string, nowMs: number): string | null {
   return minutes < 1440 ? `${Math.floor(minutes / 60)}h` : `${Math.floor(minutes / 1440)}d`;
 }
 
-function CrewPill({
-  threads,
-  folded,
-  badge,
-  onPress,
-}: {
-  threads: number;
-  folded: boolean;
-  badge: CoordinatorBadge | undefined;
-  onPress: () => void;
-}) {
+/** The arrow of whatever folds: it points at the words beside it while closed, and down while open. */
+export function FoldArrow({ collapsed }: { collapsed: boolean }) {
   const ink = useSidebarInk();
-  // At rest the pill counts the threads it folds; while they work or wait it is the crew badge, in its colour.
-  const tint = badge === undefined || badge.tone === 'idle' ? ink.muted : crewTint(badge.tone);
-  const busy = badge !== undefined && badge.tone !== 'idle';
+  if (!collapsed) return <ChevronDownGlyph size={LIST_ARROW} color={ink.muted} />;
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={folded ? SessionsPageCopy.showThreads(threads) : SessionsPageCopy.hideThreads(threads)}
-      accessibilityState={{ expanded: !folded }}
-      hitSlop={{ top: 18, bottom: 14, left: 16, right: 16 }}
-      onPress={onPress}
-      style={[styles.pill, { backgroundColor: ink.chipCard }]}
-    >
-      {busy ? <CrewGlyph size={14} color={tint} /> : null}
-      <Text style={[styles.small, { color: tint }]}>{busy && badge.count > 0 ? badge.count : threads}</Text>
-      <ChevronRightGlyph size={13} color={ink.muted} rotated={!folded} />
-    </Pressable>
+    <View style={I18nManager.isRTL ? styles.mirrored : null}>
+      <ChevronRightGlyph size={LIST_ARROW} color={ink.muted} />
+    </View>
   );
 }
 
@@ -156,21 +142,26 @@ const DOT_COLOR = {
 } as const;
 
 function ChatRow(props: ChatRowProps) {
-  const { item, active, usual, surface, dimSleeping, voiceCall, answersOffers, actions } = props;
+  const { item, active, listMachineId, edge, surface, dimSleeping, voiceCall, answersOffers, actions } = props;
   const { session, capabilities, nesting, machineId } = item;
   const rowRef = useRef<ViewInstance | null>(null);
   const ink = useSidebarInk();
   const inkStyle = inkStyles(ink);
   const nowMs = useRowLabelClock(session);
+  const unsentLabel = unsentDotLabel(session);
   const flash = useCompletionFlash(session);
+  const away = useAway(machineId);
+  const awayOpacity = useAwayOpacity(away);
+  const awayValue = useAwayValue(machineId, away);
+  const opacity = useMemo(() => Animated.multiply(flash, awayOpacity), [flash, awayOpacity]);
   const shake = useRenameShake(session);
   const showAge = useSettingsStore((state) => state.settings.sessionsShowLastActive);
   const showAgentIcon = useSettingsStore((state) => state.settings.sessionsShowAgentIcons);
   const boldCoordinator = useSettingsStore((state) => state.settings.sessionsBoldCoordinatorTitle);
 
   // The status, by SessionRow's rules: a worker shows only that it works, its coordinator says what needs the user.
-  const quiet = isWorker(session);
-  const working = showsWorkerWorkingDot(session);
+  const quiet = isWorker(session) || session.muted === true;
+  const working = !session.muted && showsWorkerWorkingDot(session);
   const approval = !quiet && isAwaitingApproval(session);
   const folded = quiet ? undefined : shownFoldedStatus(session, nesting?.foldedStatus ?? nesting?.teamStatus);
   const question =
@@ -182,46 +173,29 @@ function ChatRow(props: ChatRowProps) {
     ? 'working'
     : quiet || question || folded !== undefined
       ? null
-      : rowActivityIndicator(session);
+      : sessionRowIndicator(session);
   const quota = !quiet && !question && !approval && folded === undefined ? quotaCountdownBadge(session, nowMs) : null;
-  const waits = question || approval || indicator === 'failed';
-  const unseen = indicator === 'attention';
 
-  /*
-   * CDXC:RemoteMachines 2026-12-27 DECISION: The user picked the computer's mark in this list "only when it is another
-   * computer" than the one the page's title names, or the open one in the look without that title. This supersedes, for this list, the icon on every row while
-   * more than one computer is connected (2026-11-12, machines/computerIcons.ts).
-   */
   const look = useComputerTabIcon(machineId) ?? PLAIN_COMPUTER;
-  const elsewhere = item.machineFold === undefined && usual !== null && usual !== machineId;
-  const shortName = useComputerShortName(machineId, '');
-  const computer = elsewhere ? shortName : '';
-
+  /** What the row reads in place of its chat's title. */
+  const fixedName = item.chiefRow === true ? CHIEF_LABEL : item.machineFold?.machineLabel;
   const name =
-    item.machineFold?.machineLabel ??
+    fixedName ??
     (session.displayTitle.length > 0 ? session.displayTitle : SessionCopy.fallbackTitle);
-  // Its links in the badge's words whatever the setting says of a line, since there is one line for everything.
-  const links = useMemo(() => {
-    const named = !session.isCoordinator && !session.isChief && (session.coordinatorSessionId ?? '').length === 0;
-    const row = rowLinks(session, props.linksDisplay, named);
-    return row.line.length > 0 ? rowLinks(session, 'badge', named).badge : row.badge;
-  }, [session, props.linksDisplay]);
-  const offer = !session.linksHidden && session.work?.offerCleanup === true && nesting?.cleanupInBanner !== true;
-  const merged = offer && answersOffers;
-  const link = offer || links === null || links.suggested ? null : links;
-  const suggested = !offer && links?.suggested === true ? links : null;
+  const merged =
+    !session.linksHidden &&
+    session.work?.offerCleanup === true &&
+    nesting?.cleanupInBanner !== true &&
+    answersOffers;
 
   const timer = timerTrailingLabel(session, nowMs);
   const clock = rowClockKind(session);
-  const idle = !waits && !unseen && indicator === null && folded === undefined && quota === null && timer === null;
+  const idle =
+    !question && !approval && indicator === null && folded === undefined && quota === null && timer === null;
   const age = idle && showAge ? shortAge(session.lastInteractionAt, nowMs) : null;
-  const box = session.cloudBox?.boxName ?? session.agentbox?.boxName ?? '';
-  const maskInputs = useMemo(
-    () => [...(item.machineFold === undefined ? [name] : []), ...(link !== null ? [link.label] : [])],
-    [name, link?.label, item.machineFold],
-  );
-  const mask = useWasmMaskedTexts(maskInputs);
-  const shownName = item.machineFold === undefined ? mask(name) : name;
+  const maskedName = useWasmMaskedText(name);
+  // Ghostex AI's name and a computer's own name stay real.
+  const shownName = fixedName === undefined ? maskedName : name;
 
   const tag = resolveSessionTag(session, props.customSessionTags);
   const iconId = resolveAgentArtId(session.agentIcon, session.agentName.length > 0 ? session.agentName : session.agent);
@@ -233,7 +207,9 @@ function ChatRow(props: ChatRowProps) {
     iconId !== 'browser';
   const asleep = looksAsleep(session);
   const lead: ReactNode =
-    item.machineFold !== undefined ? (
+    item.chiefRow === true ? (
+      <FlowerGlyph size={LIST_ICON} color={ink.muted} />
+    ) : item.machineFold !== undefined ? (
       <ComputerIconGlyph look={look} size={17} color={ink.muted} />
     ) : clock !== null ? (
       <ClockGlyph
@@ -301,108 +277,50 @@ function ChatRow(props: ChatRowProps) {
     ) : null;
 
   const amber = ink.light ? '#B45309' : '#FBBF24';
-  const queued = session.queuedPromptCount;
-  const queueFailed = session.queuedPromptFailedCount > 0;
   const threads = nesting?.threadCount ?? 0;
+  const folds = threads > 0;
+  // Its threads at work or waiting, in their colour; at rest the arrow says enough.
   const badge = item.coordinatorBadge?.tone === 'idle' ? undefined : item.coordinatorBadge;
-  const pull =
-    link !== null ? (
-      <Text
-        accessibilityLabel={(session.links?.items ?? []).map(sessionLinkSummary).join(', ')}
-        style={[styles.small, { color: link.color }]}
-      >
-        {`${mask(link.label)}${link.more > 0 ? '+' : ''}`}
-      </Text>
-    ) : null;
-  /** What stands at the row's right, between its links and its status. */
+  /** What stands at the row's right, before its status. */
   const marks = (
     <>
-      {suggested !== null ? (
-        <View
-          accessible
-          accessibilityLabel={plural(suggested.count, 'suggested link', 'suggested links')}
-          style={styles.pair}
-        >
-          <ChipGlyph glyph="link" color={ink.muted} size={13} />
-          <Text style={[styles.small, { color: ink.muted }]}>{suggested.label}</Text>
-        </View>
-      ) : null}
       {merged ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={SessionCopy.mergedPrTitle(prNumber, provider)}
           accessibilityHint={SessionCopy.mergedPrBadgeHint}
-          hitSlop={{ top: 18, bottom: 14, left: 12, right: 12 }}
+          hitSlop={{ top: 16, bottom: 16, left: 14, right: 12 }}
           onPress={(event) => {
             event.stopPropagation();
             setSheetUsed(true);
             setSheet(true);
           }}
-          style={[styles.pill, { backgroundColor: ink.chipCard }]}
         >
-          <ChipGlyph glyph="merged" color={SidebarPalette.WORK_MERGED} size={14} />
-          {prNumber !== null ? (
-            <Text style={[styles.small, { color: SidebarPalette.WORK_MERGED }]}>
-              {`${gitHostTerms(provider).numberPrefix}${prNumber}`}
-            </Text>
-          ) : null}
+          <ChipGlyph glyph="merged" color={SidebarPalette.WORK_MERGED} size={16} />
         </Pressable>
-      ) : null}
-      {queued > 0 || queueFailed ? (
-        <View
-          pointerEvents="none"
-          style={[styles.queue, { backgroundColor: queueFailed ? SidebarPalette.ERROR_DOT : inkWash(ink, 0.14) }]}
-        >
-          <Text style={[styles.queueText, { color: queueFailed ? '#FFFFFF' : ink.text }]}>
-            {queued === 0 ? '!' : queued > 99 ? '99+' : queued}
-          </Text>
-        </View>
       ) : null}
       {voiceCall ? (
         <View accessible accessibilityLabel="Voice call about this session">
           <HeadsetGlyph size={15} color={SidebarPalette.WORK_OPEN} />
         </View>
       ) : null}
-      {session.claudeCloud !== undefined || session.cloudBox !== undefined ? (
-        <View accessible accessibilityLabel={session.claudeCloud !== undefined ? SessionCopy.claudeCloud : box}>
-          {session.cloudBox !== undefined ? <CloudGlyph size={14} color={ink.muted} /> : null}
-        </View>
-      ) : session.agentbox !== undefined ? (
-        <BoxGlyph size={14} color={ink.muted} />
-      ) : null}
-      {computer.length > 0 ? (
-        <View accessible accessibilityLabel={SessionsPageCopy.onComputer(computer)}>
-          <ComputerIconGlyph look={look} size={14} color={ink.muted} />
-        </View>
-      ) : null}
-      {threads > 0 ? (
-        <CrewPill
-          threads={threads}
-          folded={nesting?.collapsed === true}
-          badge={badge}
-          onPress={() => actions.toggleThreads(item)}
-        />
-      ) : badge !== undefined ? (
+      {badge !== undefined ? (
         <View style={styles.pair}>
           <CrewGlyph size={14} color={crewTint(badge.tone)} />
           {badge.count > 0 ? <Text style={[styles.small, { color: crewTint(badge.tone) }]}>{badge.count}</Text> : null}
         </View>
       ) : null}
-      {props.showPin && session.isPinned && threads === 0 && (nesting?.depth ?? 0) === 0 ? (
-        <PinGlyph size={13} color={ink.muted} />
-      ) : null}
     </>
   );
   const depth = Math.min(nesting?.depth ?? 0, DEEPEST);
-  const indent = LIST_MARGIN + depth * THREAD_INDENT;
-  const bold = waits || unseen || (boldCoordinator && session.isCoordinator);
+  const indent = edge + depth * LIST_STEP;
   const nameText = (
     <Animated.Text
       style={[
         styles.name,
-        bold ? styles.nameBold : null,
+        boldCoordinator && session.isCoordinator ? styles.nameBold : null,
+        active || session.isCoordinator ? inkStyle.nameStrong : depth > 0 ? inkStyle.nameThread : inkStyle.name,
         {
-          color: active || bold || session.isCoordinator ? ink.selectedText : ink.text,
           transform: [{ translateX: shake }],
         },
       ]}
@@ -415,10 +333,13 @@ function ChatRow(props: ChatRowProps) {
   const openMenu = (): void =>
     rowRef.current?.measureInWindow((x, y, width, height) => actions.menu(item, { x, y, width, height }));
   return (
-    <Animated.View style={{ opacity: dimSleeping && asleep ? 0.5 : flash }}>
+    <Animated.View style={{ opacity: dimSleeping && asleep ? 0.5 : opacity }}>
       <Pressable
         ref={rowRef}
         accessibilityRole="button"
+        // On Android a value alone would take the place of the words in the row.
+        accessibilityLabel={awayValue === undefined ? undefined : shownName}
+        accessibilityValue={awayValue}
         onPress={() => actions.open(item)}
         onLongPress={openMenu}
         style={({ pressed }) => [
@@ -431,11 +352,7 @@ function ChatRow(props: ChatRowProps) {
           <View
             key={level}
             pointerEvents="none"
-            style={[
-              styles.threadLine,
-              inkStyle.threadLine,
-              { left: LIST_MARGIN + LIST_ICON / 2 + level * THREAD_INDENT },
-            ]}
+            style={[styles.threadLine, inkStyle.threadLine, { left: edge + LIST_ICON / 2 + level * LIST_STEP }]}
           />
         ))}
         <View
@@ -455,11 +372,30 @@ function ChatRow(props: ChatRowProps) {
             {lead}
           </View>
           {session.sessionNote.length > 0 ? <View style={[styles.noteDot, { backgroundColor: ink.noteDot }]} /> : null}
-          {session.hasComposerDraft === true ? <View style={styles.draftDot} /> : null}
+          {unsentLabel !== null ? (
+            <View
+              accessible
+              accessibilityLabel={unsentLabel}
+              style={[styles.draftDot, { backgroundColor: ink.unsentDot }]}
+            />
+          ) : null}
         </View>
+        {folds ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              nesting?.collapsed === true ? SessionsPageCopy.showThreads(threads) : SessionsPageCopy.hideThreads(threads)
+            }
+            accessibilityState={{ expanded: nesting?.collapsed !== true }}
+            onPress={() => actions.toggleThreads(item, listMachineId)}
+            onLongPress={openMenu}
+            style={({ pressed }) => [styles.foldButton, pressed ? styles.foldPressed : null]}
+          >
+            <FoldArrow collapsed={nesting?.collapsed === true} />
+          </Pressable>
+        ) : null}
         {nameText}
         <View style={styles.end}>
-          {pull}
           {marks}
           {quota !== null ? (
             <View accessible accessibilityLabel={quotaBadgeAccessibilityLabel(quota)} style={styles.pair}>
@@ -469,9 +405,9 @@ function ChatRow(props: ChatRowProps) {
           ) : null}
           {status}
           {timer !== null ? (
-            <Text style={[styles.small, { color: ink.muted }]}>{timer}</Text>
+            <Text style={[styles.age, { color: ink.muted }]}>{timer}</Text>
           ) : status === null && age !== null ? (
-            <Text style={[styles.small, { color: ink.muted }]}>{age}</Text>
+            <Text style={[styles.age, { color: ink.muted }]}>{age}</Text>
           ) : null}
         </View>
       </Pressable>
@@ -524,8 +460,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: LIST_GAP,
     paddingRight: LIST_MARGIN,
-    paddingVertical: 10,
+    paddingVertical: ROW_PADDING,
   },
+  mirrored: { transform: [{ scaleX: -1 }] },
+  /**
+   * The arrow's own place to tap, as high as the row and from the crown's left edge to the name (52 wide). It is this
+   * size itself, over the crown and the gaps: a `hitSlop` would lose what reaches over the name to the row on Android.
+   */
+  foldButton: {
+    alignSelf: 'stretch',
+    minHeight: CHAT_ROW_HEIGHT,
+    marginVertical: -ROW_PADDING,
+    marginStart: -LIST_STEP,
+    paddingStart: LIST_STEP,
+    marginEnd: -LIST_GAP,
+    paddingEnd: LIST_GAP,
+    justifyContent: 'center',
+  },
+  foldPressed: { opacity: 0.5 },
   threadLine: { position: 'absolute', top: 0, bottom: 0, width: 1 },
   lead: { width: LIST_ICON, height: LIST_ICON, alignItems: 'center', justifyContent: 'center' },
   /** The user's 70% for an awake chat's icon and the 48% of a sleeping one (CDXC:Sidebar 2026-10-24, SessionRow.tsx). */
@@ -540,35 +492,16 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 4,
-    backgroundColor: '#B9D8FA',
   },
-  name: { flex: 1, minWidth: 0, fontSize: 17, lineHeight: 22, fontWeight: '400' },
+  /** The size and weight the list had before (SessionRow.tsx `title`). */
+  name: { flex: 1, minWidth: 0, fontSize: ds(15.5), lineHeight: ds(20), fontWeight: '300' },
   nameBold: { fontWeight: '600' },
   small: { fontSize: 13, lineHeight: 18, fontVariant: ['tabular-nums'] },
+  age: { fontSize: ds(13.55), lineHeight: ds(20), fontWeight: '300', fontVariant: ['tabular-nums'] },
   /** The stack's dots carry a ring of 1, which stands outside the list's edge. */
   stack: { marginRight: -ds(1) },
   dot: { width: ds(STATUS_DOT_SIZE), height: ds(STATUS_DOT_SIZE), borderRadius: ds(STATUS_DOT_SIZE) },
   pair: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  /** Taller than the line it stands in, without making it higher. */
-  pill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    height: 22,
-    marginVertical: -3,
-    paddingHorizontal: 8,
-    borderRadius: 11,
-  },
-  queue: {
-    minWidth: 18,
-    height: 18,
-    marginVertical: -1,
-    borderRadius: 9,
-    paddingHorizontal: 5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  queueText: { fontSize: 12, lineHeight: 16, fontWeight: '600', fontVariant: ['tabular-nums'] },
   end: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 0 },
 });
 
@@ -577,5 +510,8 @@ const inkStyles = inkStyleSheets((ink) =>
     active: { backgroundColor: ink.selected },
     pressed: { backgroundColor: inkWash(ink, 0.06) },
     threadLine: { backgroundColor: ink.threadLine },
+    name: { color: ink.text },
+    nameStrong: { color: ink.selectedText },
+    nameThread: { color: mixHexColors(ink.text, ink.muted, 55) },
   }),
 );

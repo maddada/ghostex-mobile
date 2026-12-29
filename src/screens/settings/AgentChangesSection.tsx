@@ -1,4 +1,4 @@
-/** Settings › Agent Permissions › Changes by agents: what agents changed on this computer, each with Undo. */
+/** Settings › Agent Permissions › What agents did: what agents changed on this computer, each with Undo. */
 
 import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useRef, useState } from 'react';

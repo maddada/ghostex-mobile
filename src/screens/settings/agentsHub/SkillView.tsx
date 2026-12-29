@@ -23,6 +23,8 @@ import {
   type SkillCopy,
   type SkillMode,
 } from '../../../settings/agentsHub';
+import { machineDisplayLabel } from '../../../machines/store';
+import { useSettingsComputer } from '../../../settings/settingsComputer';
 import { useAppearance } from '../../../theme/useAppearance';
 import { SettingsSection } from '../SectionBoundary';
 import { Caption, ChoiceRow, NoticeCard, SectionHeader, SettingsGroup } from '../SettingsControls';
@@ -91,6 +93,7 @@ export function SkillView({ name }: { name: string }) {
   const [notReached, setNotReached] = useState<string[]>([]);
   const [allAgents, setAllAgents] = useState(false);
   const [menu, setMenu] = useState<{ title: string; subtitle?: string; items: ActionSheetItem[] } | null>(null);
+  const several = useSettingsComputer().machines.length > 1;
   const [removeAsk, setRemoveAsk] = useState(false);
   const [removing, setRemoving] = useState(false);
   const names = (id: string) => agentNamed(hub.agents, id);
@@ -302,7 +305,7 @@ export function SkillView({ name }: { name: string }) {
       />
       <ConfirmDialog
         visible={removeAsk}
-        title={AgentsHubCopy.removeAsk(skill.name)}
+        title={AgentsHubCopy.removeAsk(skill.name, several ? machineDisplayLabel(machine) : null)}
         body={AgentsHubCopy.removeDetail}
         confirmLabel={AgentsHubCopy.remove}
         destructive

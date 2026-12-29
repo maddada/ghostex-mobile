@@ -33,6 +33,7 @@ import {
   skillSubtitle,
   useHub,
 } from './parts';
+import { RulesFileCard } from './RulesFileCard';
 
 /** How many skills Home lists before "All N skills". */
 const HOME_SKILLS = 5;
@@ -80,6 +81,9 @@ export function HomeView() {
       });
     }
   };
+
+  const hideRulesFile = (item: HubAttention) =>
+    void run(item.id, () => fixAgentsHubProblem(machine, 'hideRulesFileCut', null, projectPath));
 
   const fixItems = (item: HubAttention): ActionSheetItem[] => [
     {
@@ -174,20 +178,29 @@ export function HomeView() {
         <SettingsSection name="settings:agentsHub:attention">
           <SectionHeader title={AgentsHubCopy.needsAttention} />
           <SettingsGroup>
-            {data.attention.map((item) => (
-              <NoticeCard
-                key={item.id}
-                icon="alert-triangle"
-                iconColor={appearance.attention}
-                title={item.title}
-                detail={item.detail}
-                action={
-                  item.actionLabel !== null && item.action !== null
-                    ? { label: item.actionLabel, onPress: () => act(item), busy: busy === item.id }
-                    : null
-                }
-              />
-            ))}
+            {data.attention.map((item) =>
+              item.rulesFile !== null ? (
+                <RulesFileCard
+                  key={item.id}
+                  file={item.rulesFile}
+                  onHide={() => hideRulesFile(item)}
+                  hiding={busy === item.id}
+                />
+              ) : (
+                <NoticeCard
+                  key={item.id}
+                  icon="alert-triangle"
+                  iconColor={appearance.attention}
+                  title={item.title}
+                  detail={item.detail}
+                  action={
+                    item.actionLabel !== null && item.action !== null
+                      ? { label: item.actionLabel, onPress: () => act(item), busy: busy === item.id }
+                      : null
+                  }
+                />
+              ),
+            )}
           </SettingsGroup>
         </SettingsSection>
       ) : null}

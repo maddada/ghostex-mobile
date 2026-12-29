@@ -1,5 +1,5 @@
 /**
- * Settings › Agents › an agent › Default model: the model and effort its new chats start on
+ * Settings › Agents › an agent › Model: the model and effort its new chats start on
  * (`agentDefaultModels.<agent>`, `agentDefaultEfforts.<agent>`), picked in the chat's model sheet limited to that agent,
  * as on the desktop. The computer projects the sheet and saves the pick (`/api/agentDefaultModelMenu`): it picks from its
  * own list, so a model it doesn't have can't be saved, and changes that agent alone. A computer without
@@ -177,7 +177,7 @@ export function AgentDefaultModelRow({
     <>
       <RowWithCard card={card}>
         <PickRow
-          title="Default model"
+          title="Model"
           help="The model and effort this agent's new chats start on. A chat can switch at any time."
           label={{ agent: agent.agentId, agentName: agent.name, icon: agent.icon, model: label, effort: null, label }}
           onPress={() => void show()}

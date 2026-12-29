@@ -470,15 +470,17 @@ function ScopeMenu({
             <BackChevron color={theme.muted} />
             <Text style={styles.scopeItemTitle}>{page === 'branches' ? ChangesCopy.pickBranch : ChangesCopy.pickCommit}</Text>
           </Pressable>
-          <TextInput
-            autoCapitalize="none"
-            autoCorrect={false}
-            placeholder={page === 'branches' ? ChangesCopy.filterBranches : ChangesCopy.filterCommits}
-            placeholderTextColor={theme.muted}
-            value={filter}
-            onChangeText={setFilter}
-            style={styles.scopeFilter}
-          />
+          <View style={styles.scopeFilter}>
+            <TextInput
+              autoCapitalize="none"
+              autoCorrect={false}
+              placeholder={page === 'branches' ? ChangesCopy.filterBranches : ChangesCopy.filterCommits}
+              placeholderTextColor={theme.muted}
+              value={filter}
+              onChangeText={setFilter}
+              style={styles.scopeFilterInput}
+            />
+          </View>
           <ScrollView style={styles.scopeList} keyboardShouldPersistTaps="handled">
             {refsError !== null ? (
               <Text style={styles.scopeListNote}>
@@ -1438,17 +1440,17 @@ const useStyles = themedStyles((t) => ({
     paddingVertical: 8,
     borderRadius: 8,
   },
+  // The border on a box of its own and no padding above and below the words: on Android the field's own cut them in half
+  // (CDXC:Sidebar 2026-12-06 in chat/native/composer/ProjectPickerSheet.tsx).
   scopeFilter: {
-    height: 34,
     marginHorizontal: 6,
     marginBottom: 4,
     paddingHorizontal: 10,
     borderRadius: 8,
     borderWidth: 1,
     borderColor: t.controlBorder,
-    color: t.foreground,
-    fontSize: 14,
   },
+  scopeFilterInput: { minHeight: 36, paddingVertical: 0, color: t.foreground, fontSize: 14 },
   scopeList: { maxHeight: 320 },
   scopeListNote: { color: t.muted, fontSize: 13, paddingHorizontal: 10, paddingVertical: 8 },
   scopeRefRow: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, gap: 2 },

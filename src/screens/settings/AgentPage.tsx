@@ -22,9 +22,14 @@ import { AgentSettingsState } from './AgentsPage';
 import { SettingsSection } from './SectionBoundary';
 import { PickerRow, SectionHeader, SettingsGroup, SettingsScreenLayout, ToggleRow } from './SettingsControls';
 
+// The computer's words since CDXC:Settings 2026-12-28 (AgentsPage.tsx); a chat's own menu says Native and Terminal-based.
 const MODE_CHOICES = [...SESSION_MODE_OPTIONS].reverse().map((option) => ({
   ...option,
-  detail: option.value === 'non-cli' ? 'Ghostex talks to the agent directly' : 'Legacy: the agent runs in its terminal',
+  label: option.value === 'non-cli' ? 'Normal chat' : 'In the terminal',
+  detail:
+    option.value === 'non-cli'
+      ? 'Native: Ghostex talks to the agent directly'
+      : 'Terminal-based, legacy: the agent runs in its terminal',
 }));
 
 const MODE_HELP = [
@@ -73,7 +78,7 @@ export default function AgentPage({ family }: { family: NativeModeFamily }) {
             ) : null}
             {sessionMode !== null ? (
               <PickerRow
-                label="Session mode"
+                label="Runs as"
                 help={
                   family === 'antigravity'
                     ? [...MODE_HELP, 'Native Antigravity needs Antigravity CLI 1.5.1 or newer.']

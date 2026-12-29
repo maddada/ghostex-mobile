@@ -18,6 +18,9 @@ export function openAgentPage(machineId: string, page: string | undefined): bool
     case 'inbox':
       navigationRef.navigate('Inbox');
       return true;
+    case 'live-pages':
+      navigationRef.navigate('LivePages');
+      return true;
     case 'automations':
       navigationRef.navigate('Automations', { machineId });
       return true;

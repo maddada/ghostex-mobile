@@ -136,7 +136,6 @@
  "Queue it",
  "Take back",
  "Queued",
- "This goes to the agent as one message about a minute after the last one you queued, once it isn't busy.",
  "Why not? The next agent that finds this reads it…",
  "First steps",
  "Bigger work",
@@ -210,5 +209,9 @@
  "Poke a locked ghost on the Achievements page five times.",
  "Get piece of work number 42 done.",
  "Answer a whole Live page with one word.",
- "Earn all 20 badges."
+ "Earn all 20 badges.",
+ "P0: broken or unsafe now",
+ "P1: worth doing soon",
+ "P2: good, no hurry",
+ "P3: nice to have"
 ]

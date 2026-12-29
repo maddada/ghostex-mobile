@@ -11,16 +11,20 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from
 
 import { Glyph, type GlyphName } from '../../chat/native/cards/icons';
 import { showToast } from '../common/appToast';
+import { nameWithBreaks } from '../common/nameBreaks';
 import { HostedDialogSheet } from '../common/dialog/AlertHost';
+import { lookupMachineTarget } from '../../analytics/recordEvent';
 import { ComputerLoadCopy } from '../../copy';
 import { snoozeComputerLoad } from '../../machines/computerLoad';
-import { startComputerLoadFix } from '../../machines/computerLoadFix';
+import { openSessionOnComputer, startComputerLoadFix } from '../../machines/computerLoadFix';
 import {
   closeComputerResourcesSheet,
   formatMbCompact,
   readComputerResources,
   runComputerResourcesAction,
+  shownMemoryMb,
   useComputerResourcesSheetStore,
+  type ResourceChild,
   type ResourceRow,
   type ResourcesSnapshot,
 } from '../../machines/computerResources';
@@ -28,6 +32,8 @@ import { GhostexRadii } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
 const VISIBLE_AGENTS_COLLAPSED = 3;
+/** Chats listed under an opened connector before its "N more chats" line. */
+const VISIBLE_CONNECTOR_CHATS = 6;
 const KIND_ICON: Record<ResourceRow['kind'], GlyphName> = {
   tmp: 'folder',
   build: 'package',
@@ -35,6 +41,9 @@ const KIND_ICON: Record<ResourceRow['kind'], GlyphName> = {
   agent: 'robot',
   orphan: 'terminal-2',
 };
+
+/** Its icons are 40 high in their row and 44 to the finger. */
+const ICON_SLOP = { top: 2, bottom: 2 };
 
 export function ComputerResourcesSheet() {
   const machineId = useComputerResourcesSheetStore((state) => state.machineId);
@@ -177,7 +186,6 @@ export function ComputerResourcesSheet() {
     if (res.ok) {
       if (res.result.needsConfirm === true) {
         setConfirmSleepId(row.id);
-        showToast('Active build running — tap Sleep again to confirm');
       } else if (res.result.slept === false) {
         showToast('Agent stayed awake');
         void load(true);
@@ -220,6 +228,15 @@ export function ComputerResourcesSheet() {
     void startComputerLoadFix(id);
   };
 
+  const handleOpenChat = (child: ResourceChild) => {
+    const target = machineId === null ? null : lookupMachineTarget(machineId);
+    if (target === null || !child.ownerSessionId || !child.ownerProjectId) return;
+    closeComputerResourcesSheet();
+    void openSessionOnComputer(target, child.ownerSessionId, child.ownerProjectId).catch(() =>
+      showToast(ComputerLoadCopy.chatNotOpened),
+    );
+  };
+
   const machine = snapshot?.machine;
   const hostTitle = machine?.computerName || computerName || 'Resources';
   const fillPct =
@@ -238,6 +255,8 @@ export function ComputerResourcesSheet() {
     if (builds.length > 0) out.push({ label: 'Builds', rows: builds });
     const apps = byKind('app');
     if (apps.length > 0) out.push({ label: 'Apps', rows: apps });
+    const connectors = snapshot.connectors ?? [];
+    if (connectors.length > 0) out.push({ label: 'Connectors', rows: connectors });
     const agents = snapshot.rows.filter((r) => r.kind === 'agent' || r.kind === 'orphan');
     if (agents.length > 0) {
       out.push({
@@ -252,12 +271,17 @@ export function ComputerResourcesSheet() {
   const renderRow = (row: ResourceRow) => {
     const pend = pendingRow[row.id];
     const done = doneRow[row.id];
-    const isExp = row.children.length > 0 && !done;
+    // An agent's connectors have their own rows under Connectors.
+    const children = row.children.filter((child) => child.connector !== true);
+    const isExp = children.length > 0 && !done;
     const isOpen = isExp && expanded[row.id] === true;
-    const subtitle =
-      pend ??
-      done ??
-      (confirmSleepId === row.id ? 'Active build running — tap Sleep again to confirm' : row.subtitle);
+    const allKey = `${row.id}:all`;
+    const isConnector = children.some((child) => child.ownerSessionId);
+    const shown =
+      isConnector && expanded[allKey] !== true ? children.slice(0, VISIBLE_CONNECTOR_CHATS) : children;
+    const hidden = children.slice(shown.length);
+    const asksAgain = confirmSleepId === row.id;
+    const subtitle = pend ?? done ?? (asksAgain ? 'A build is running' : row.subtitle);
 
     return (
       <View
@@ -277,70 +301,103 @@ export function ComputerResourcesSheet() {
             )}
           </View>
           <View style={styles.rowText}>
-            <Text style={styles.rowTitle} numberOfLines={1}>
-              {row.title}
-            </Text>
-            <Text style={styles.rowSub} numberOfLines={1}>
-              {subtitle}
-            </Text>
+            <View style={styles.rowName}>
+              <Text style={styles.rowTitle}>{nameWithBreaks(row.title)}</Text>
+              {!done || row.kind === 'tmp' ? <Text style={styles.ramText}>{formatMbCompact(shownMemoryMb(row))}</Text> : null}
+            </View>
+            <View style={styles.rowFacts}>
+              <Text style={styles.rowSub}>{subtitle}</Text>
+              {!pend && !done ? (
+                <View style={styles.actionRail}>
+                  {row.canCleanTmp ? (
+                    <Pressable
+                      accessibilityLabel="Clean safe files"
+                      onPress={() => void handleCleanTmp(row)}
+                      hitSlop={ICON_SLOP}
+                      style={styles.iconBtn}
+                    >
+                      <Glyph name="trash" size={18} color={appearance.foreground} />
+                    </Pressable>
+                  ) : null}
+                  {row.canStopBuild ? (
+                    <Pressable
+                      accessibilityLabel="Stop build"
+                      onPress={() => void handleStopBuild(row)}
+                      hitSlop={ICON_SLOP}
+                      style={styles.iconBtn}
+                    >
+                      <Glyph name="player-stop" size={18} color={appearance.danger} />
+                    </Pressable>
+                  ) : null}
+                  {row.canRestartAgent && !asksAgain ? (
+                    <Pressable
+                      accessibilityLabel="Restart agent"
+                      onPress={() => void handleRestartAgent(row)}
+                      hitSlop={ICON_SLOP}
+                      style={styles.iconBtn}
+                    >
+                      <Glyph name="refresh" size={18} color={appearance.foreground} />
+                    </Pressable>
+                  ) : null}
+                  {row.canSleep && asksAgain ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => void handleSleepSession(row)}
+                      style={({ pressed }) => [
+                        styles.sleepAnyway,
+                        pressed && { backgroundColor: appearance.neutralFillPressed },
+                      ]}
+                    >
+                      <Text style={styles.sleepAnywayLabel}>Sleep anyway</Text>
+                    </Pressable>
+                  ) : row.canSleep ? (
+                    <Pressable
+                      accessibilityLabel="Sleep agent"
+                      onPress={() => void handleSleepSession(row)}
+                      hitSlop={ICON_SLOP}
+                      style={styles.iconBtn}
+                    >
+                      <Glyph name="moon" size={18} color={appearance.foreground} />
+                    </Pressable>
+                  ) : null}
+                </View>
+              ) : null}
+            </View>
           </View>
-          {!pend && !done ? (
-            <View style={styles.actionRail}>
-              {row.canCleanTmp ? (
-                <Pressable
-                  accessibilityLabel="Clean safe files"
-                  onPress={() => void handleCleanTmp(row)}
-                  style={styles.iconBtn}
-                >
-                  <Glyph name="trash" size={18} color={appearance.foreground} />
-                </Pressable>
-              ) : null}
-              {row.canStopBuild ? (
-                <Pressable
-                  accessibilityLabel="Stop build"
-                  onPress={() => void handleStopBuild(row)}
-                  style={styles.iconBtn}
-                >
-                  <Glyph name="player-stop" size={18} color={appearance.danger} />
-                </Pressable>
-              ) : null}
-              {row.canRestartAgent ? (
-                <Pressable
-                  accessibilityLabel="Restart agent"
-                  onPress={() => void handleRestartAgent(row)}
-                  style={styles.iconBtn}
-                >
-                  <Glyph name="refresh" size={18} color={appearance.foreground} />
-                </Pressable>
-              ) : null}
-              {row.canSleep ? (
-                <Pressable
-                  accessibilityLabel="Sleep agent"
-                  onPress={() => void handleSleepSession(row)}
-                  style={styles.iconBtn}
-                >
-                  <Glyph name="moon" size={18} color={appearance.foreground} />
-                </Pressable>
-              ) : null}
-            </View>
-          ) : null}
-          {!done || row.kind === 'tmp' ? (
-            <View style={styles.ramChip}>
-              <Text style={styles.ramText}>{formatMbCompact(row.memoryMb)}</Text>
-            </View>
-          ) : null}
         </Pressable>
         {isOpen ? (
           <View style={styles.childrenBox}>
-            {row.children.map((child, idx) => (
-              <View key={`${row.id}-c-${idx}`} style={styles.childRow}>
+            {shown.map((child, idx) => (
+              <Pressable
+                key={`${row.id}-c-${idx}`}
+                accessibilityRole={child.ownerSessionId ? 'button' : undefined}
+                accessibilityLabel={child.ownerSessionId ? `Open ${child.label}` : undefined}
+                disabled={!child.ownerSessionId}
+                onPress={() => handleOpenChat(child)}
+                style={[styles.childRow, child.ownerSessionId ? styles.childLink : null]}
+              >
                 <Text style={styles.childLabel} numberOfLines={1}>
                   {child.label}
                   {child.pid != null ? `  pid ${child.pid}` : child.subtitle ? `  ${child.subtitle}` : ''}
                 </Text>
                 <Text style={styles.childRam}>{formatMbCompact(child.memoryMb)}</Text>
-              </View>
+                {child.ownerSessionId ? <Glyph name="chevron-right" size={14} color={appearance.muted} /> : null}
+              </Pressable>
             ))}
+            {hidden.length > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setExpanded((e) => ({ ...e, [allKey]: true }))}
+                style={[styles.childRow, styles.childLink]}
+              >
+                <Text style={styles.childLabel}>
+                  {hidden.length === 1 ? '1 more chat' : `${hidden.length} more chats`}
+                </Text>
+                <Text style={styles.childRam}>
+                  {formatMbCompact(hidden.reduce((sum, child) => sum + child.memoryMb, 0))}
+                </Text>
+              </Pressable>
+            ) : null}
           </View>
         ) : null}
       </View>
@@ -422,9 +479,9 @@ export function ComputerResourcesSheet() {
             </View>
           ) : (
             sections.map((sec) => {
-              const totalMb = [...sec.rows, ...(sec.extra ?? [])].reduce((s, r) => s + r.memoryMb, 0);
+              const totalMb = [...sec.rows, ...(sec.extra ?? [])].reduce((s, r) => s + shownMemoryMb(r), 0);
               const extraCount = sec.extra?.length ?? 0;
-              const extraMb = (sec.extra ?? []).reduce((s, r) => s + r.memoryMb, 0);
+              const extraMb = (sec.extra ?? []).reduce((s, r) => s + shownMemoryMb(r), 0);
               return (
                 <View key={sec.label} style={styles.section}>
                   <View style={styles.secHead}>
@@ -524,33 +581,41 @@ const createStyles = (a: Appearance) =>
     },
     dimmed: { opacity: 0.35 },
     doneCard: { opacity: 0.55 },
+    // The name over the whole width with what it uses at its end; what it is doing and what can be done about it below.
     rowHeader: {
       flexDirection: 'row',
-      alignItems: 'center',
-      minHeight: 60,
-      paddingLeft: 12,
+      alignItems: 'flex-start',
+      paddingLeft: 14,
       paddingRight: 10,
-      paddingVertical: 7,
-      gap: 10,
+      paddingTop: 9,
+      paddingBottom: 3,
+      gap: 14,
     },
-    chevSlot: { width: 20, alignItems: 'center' },
-    rowText: { flex: 1, minWidth: 0, gap: 2 },
-    rowTitle: { fontSize: 14, fontWeight: '600', color: a.foreground },
-    rowSub: { fontSize: 12, color: a.muted },
-    // Bare icons, so a chat's name keeps the room (the filled buttons cut it off).
-    actionRail: { flexDirection: 'row', alignItems: 'center' },
+    chevSlot: { width: 20, minHeight: 19, alignItems: 'center', justifyContent: 'center' },
+    rowText: { flex: 1, minWidth: 0 },
+    rowName: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+    rowFacts: { flexDirection: 'row', alignItems: 'center', minHeight: 40, gap: 6 },
+    rowTitle: { flex: 1, minWidth: 0, fontSize: 14, lineHeight: 19, fontWeight: '600', color: a.foreground },
+    rowSub: { flex: 1, minWidth: 0, fontSize: 12, lineHeight: 16, color: a.muted },
+    // Bare icons, their outer edge in line with the size above them.
+    actionRail: { flexDirection: 'row', alignItems: 'center', marginRight: -11 },
+    sleepAnyway: {
+      marginRight: 11,
+      marginVertical: 6,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: GhostexRadii.control,
+      backgroundColor: a.neutralFill,
+    },
+    sleepAnywayLabel: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: a.foreground },
     iconBtn: {
       width: 44,
-      height: 44,
+      height: 40,
       borderRadius: GhostexRadii.control,
       alignItems: 'center',
       justifyContent: 'center',
     },
-    ramChip: {
-      minWidth: 50,
-      alignItems: 'flex-end',
-    },
-    ramText: { fontSize: 13, fontWeight: '600', color: a.foreground },
+    ramText: { fontSize: 13, lineHeight: 19, fontWeight: '600', color: a.foreground },
     childrenBox: {
       paddingLeft: 42,
       paddingRight: 10,
@@ -558,6 +623,8 @@ const createStyles = (a: Appearance) =>
       gap: 4,
     },
     childRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+    // A finger high: it opens the chat.
+    childLink: { minHeight: 44 },
     childLabel: { flex: 1, fontSize: 12, color: a.muted },
     childRam: { fontSize: 12, color: a.foreground },
     moreRow: {

@@ -15,21 +15,16 @@ declare const test: (name: string, body: () => void) => void;
 declare const expect: (value: unknown) => Matchers;
 declare const jest: { mock(specifier: string, factory: () => unknown): void };
 
+import { reactNative } from '../../test/setup';
+
 const noop = () => null;
-jest.mock('react-native', () => ({
+const mockModule = jest.mock;
+mockModule('react-native', () => ({
+  ...reactNative,
   Platform: { OS: 'ios', select: (options: { ios?: unknown }) => options.ios },
   StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
   AppState: { addEventListener: () => ({ remove: noop }), currentState: 'active' },
   NativeModules: {},
-}));
-jest.mock('react-native-svg', () => ({
-  default: noop,
-  Svg: noop,
-  Path: noop,
-  Circle: noop,
-  Rect: noop,
-  G: noop,
-  Line: noop,
 }));
 jest.mock('@react-native-async-storage/async-storage', () => ({
   default: { getItem: async () => null, setItem: async () => undefined, removeItem: async () => undefined },
@@ -53,7 +48,9 @@ jest.mock('../../modules/ghostex-native/src/GhostexCrashReports', () => ({ defau
 jest.mock('../theme/artworks', () => ({ sanitizeWindowArt: (_value: unknown, fallback = 'none') => fallback }));
 // The computers' store now loads the native module at import, through the Easy Connect link key; nothing here calls
 // it, so it stands in empty.
-jest.mock('../../modules/ghostex-native/src', () => ({ GhostexNative: {} }));
+jest.mock('../../modules/ghostex-native/src', () => ({
+  GhostexNative: { addListener: () => ({ remove: () => undefined }) },
+}));
 
 const { parseMobileSummary } = await import('../contract/mobileSummary');
 const {

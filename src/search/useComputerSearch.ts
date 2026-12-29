@@ -28,6 +28,7 @@ export function useComputerSearch<T>({
   query,
   open,
   active,
+  askEmpty = false,
   search,
   pauseMs,
 }: {
@@ -37,14 +38,18 @@ export function useComputerSearch<T>({
   open: boolean;
   /** Whether the kind on screen shows these at all; else nothing is asked and the last answers stay. */
   active: boolean;
+  /** Whether to ask before anything is typed. */
+  askEmpty?: boolean;
   /** May throw. */
   search: (machine: MachineRecord, query: string) => Promise<T>;
   /** How long to wait for more typing before a request, for a computer where each one is a trip over SSH. */
   pauseMs?: (machine: MachineRecord) => number;
 }): ComputerSearch<T> {
   const [byMachine, setByMachine] = useState<Readonly<Record<string, ComputerAnswer<T>>>>({});
-  const words = active && open ? query.trim() : '';
-  const wanted = useRef('');
+  const typed = active && open ? query.trim() : null;
+  /** What to ask for; null asks nothing. */
+  const words = typed === '' && !askEmpty ? null : typed;
+  const wanted = useRef<string | null>(null);
   const session = useRef(0);
   const running = useRef(new Set<string>());
   const answered = useRef(new Map<string, string>());
@@ -52,7 +57,7 @@ export function useComputerSearch<T>({
   calls.current = { search, pauseMs };
 
   const ask = useCallback((machine: MachineRecord): void => {
-    if (wanted.current === '' || running.current.has(machine.id)) return;
+    if (wanted.current === null || running.current.has(machine.id)) return;
     if (answered.current.get(machine.id) === wanted.current) return;
     const opened = session.current;
     running.current.add(machine.id);
@@ -62,10 +67,10 @@ export function useComputerSearch<T>({
       if (opened !== session.current) return;
       const asked = wanted.current;
       let value: T | null = null;
-      if (asked !== '') value = await calls.current.search(machine, asked).catch(() => null);
+      if (asked !== null) value = await calls.current.search(machine, asked).catch(() => null);
       if (opened !== session.current) return;
       running.current.delete(machine.id);
-      if (asked === '') return;
+      if (asked === null) return;
       answered.current.set(machine.id, asked);
       setByMachine((before) => ({ ...before, [machine.id]: { query: asked, value } }));
       ask(machine);
@@ -101,7 +106,7 @@ export function useComputerSearch<T>({
 
   return {
     byMachine,
-    loading: words !== '' && machines.some((machine) => byMachine[machine.id]?.query !== words),
+    loading: words !== null && machines.some((machine) => byMachine[machine.id]?.query !== words),
     retry,
   };
 }

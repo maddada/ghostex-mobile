@@ -153,6 +153,11 @@ const only = [
         // The page's own entry says it.
         setting.title !== setting.tabTitle
     )
+    // Two rows of one name on a page (one project's and every project's) open the same search there.
+    .filter(
+      (setting, index, all) =>
+        all.findIndex((other) => other.tab === setting.tab && other.title === setting.title) === index
+    )
     .map((setting) => ({
       key: setting.key,
       title: setting.title.replace(/ \((?:set with|click to) [^)]*\)$/, ''),

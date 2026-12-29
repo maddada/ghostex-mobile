@@ -46,7 +46,7 @@ import { initPushNotifications } from './src/notifications/pushStore';
 import { useAgentHotkeysStore } from './src/settings/agentHotkeys';
 import { useExtraKeysStore } from './src/settings/extraKeys';
 import { initSettingsNativeSync } from './src/settings/nativeSync';
-import { useSettingsStore } from './src/settings/store';
+import { useSettingsStore, useWordsInUse } from './src/settings/store';
 import { initChatGridClaim } from './src/terminal/chatGridClaim';
 import { initTerminalKeepAwake } from './src/terminal/keepAwake';
 import { initTerminalEvents, useTerminalStore } from './src/terminal/sessions';
@@ -59,6 +59,7 @@ import { initOverTheAirUpdates } from './src/updates/overTheAir';
 import { OverTheAirWatcher } from './src/updates/OverTheAirWatcher';
 import { noteAutoReloadEdit } from './src/updates/autoApplyGuard';
 import { RELOAD_RESTORE_STORAGE_KEY, restoreAfterReload } from './src/updates/reloadRestore';
+import { SoundHost } from './src/components/sound/SoundHost';
 import { useCollapseStore } from './src/components/sessions/collapseStore';
 import { useLauncherStore } from './src/components/sessions/launcherStore';
 import { useSpacesStore } from './src/spaces/store';
@@ -155,6 +156,7 @@ import {
   SettingsCopy,
   WebPreviewCopy,
 } from './src/copy';
+import { LivePagesCopy } from './src/copy/livePages';
 import { AchievementsCopy } from './src/copy/achievements';
 import { MeshCopy } from './src/copy/mesh';
 import { MachinesCopy, SshAccessCopy, TailscaleFormCopy, SshDetailsFormCopy } from './src/copy/machines';
@@ -233,6 +235,8 @@ export default function App() {
 }
 
 function AppContent() {
+  // The screens' titles below are read here.
+  useWordsInUse();
   const appearance = useAppearance();
   const terminalSurface = useTerminalColours().chrome;
   const navigationTheme = useMemo<Theme>(() => {
@@ -381,6 +385,8 @@ function AppContent() {
             Mounted immediately (never gated behind `hydrated`) so the hidden WebView and WASM warm
             in parallel with startup hydration, keeping the exact same fiber position across renders. */}
         <ChatCoreWebViewHost />
+        {/* The sound that plays (`soundStage.ts`), unseen under the screens. */}
+        <SoundHost />
         {!hydrated || !syncLoaded || !captureChecked ? (
           <View style={[styles.splash, { backgroundColor: appearance.background }]} />
         ) : (
@@ -553,6 +559,11 @@ function AppContent() {
                     name="Achievements"
                     getComponent={() => require('./src/screens/AchievementsScreen').default}
                     options={{ title: AchievementsCopy.title }}
+                  />
+                  <Stack.Screen
+                    name="LivePages"
+                    getComponent={() => require('./src/screens/LivePagesScreen').default}
+                    options={{ title: LivePagesCopy.title }}
                   />
                   <Stack.Screen
                     name="MediaGen"

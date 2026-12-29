@@ -11,6 +11,7 @@ import { useMemo } from 'react';
 import { create } from 'zustand';
 
 import { obj, str } from '../chat/native/cards/json';
+import { answerUndoMs } from '../settingsSync/unsend';
 import { answeredApproval } from '../chat/rust/host';
 import { chatMachineLink } from '../chat/rust/machine-link';
 import { randomUuid } from '../chat/rust/host-records';
@@ -38,14 +39,40 @@ import {
   type InboxProject,
   type InboxSnoozed,
 } from './list';
+import { withRating } from './rating';
 
 const READ_TIMEOUT_MS = 15_000;
 /** How long an answer whose computer cannot be reached is tried again before its item is back. */
 const TRY_FOR_MS = 60_000;
 /** What gxserver says to an answer it already has (server/src/server/inbox_http.rs). */
 export const ALREADY_ANSWERED = 'This is already answered.';
-/** How long an answer can be taken back: the computer holds it as long as the notice with Undo shows. */
-export const UNDO_MS = NOTICE_WITH_BUTTON_MS;
+/** The longest wait a computer takes that does not say its own (`waitsMs`). */
+const OLD_LONGEST_WAIT_MS = 30_000;
+
+/**
+ * How long `command` can be taken back: its computer holds it as long as the notice with Undo shows. An answer waits as
+ * long as Unsend is set to, 5 seconds while that is off, and what tells no agent (Seen, Snooze, Dismiss) at least as long
+ * as any notice with a button.
+ *
+ * CDXC:Inbox 2026-12-28 DECISION:
+ * User: "The num, how I have it, should apply for both. If I have 5 seconds' undo, I should see a toast for 5 seconds so I can undo what I just did". One setting for the chat box, the Inbox, Catch up and Live pages, on the phone and the computer.
+ */
+export function undoMsOf(machineId: string, command: unknown): number {
+  const wait = tellsNoAgent(command) ? quietUndoMs() : answerUndoMs();
+  return Math.min(wait, longestWait.get(machineId) ?? OLD_LONGEST_WAIT_MS);
+}
+
+/** For what tells no agent anything. */
+export const quietUndoMs = (): number => Math.max(answerUndoMs(), NOTICE_WITH_BUTTON_MS);
+
+/** Mirrors `is_quiet` in packages/gx-chat-core/src/extras/inbox_undo.rs. */
+function tellsNoAgent(command: unknown): boolean {
+  const { type, op, approve, answer } = obj(command) ?? {};
+  if (type === 'markAllInboxRead') return approve !== true;
+  if (type === 'coordinatorBoardAnswer') return op === 'cancel';
+  if (type === 'inboxStatuses') return op === 'answer' && answer === 'dismiss';
+  return type === 'cancelQuestion' || type === 'snoozeQuestion' || type === 'snoozeWorkAsk';
+}
 
 type InboxState = {
   /** Per computer, its last answer. A computer that cannot be reached keeps it; one without an Inbox has none. */
@@ -74,6 +101,7 @@ function nextCall(machineId: string): Read {
 /** Per computer, what can be made open again there after its Undo: what was seen, what was snoozed or dismissed, and an answered page. */
 type Restores = { seen: boolean; closed: boolean; answers: boolean };
 const restorable = new Map<string, Restores>();
+const longestWait = new Map<string, number>();
 export const inboxRestores = (machineId: string): Restores =>
   restorable.get(machineId) ?? { seen: false, closed: false, answers: false };
 
@@ -85,6 +113,7 @@ function listOf(machineId: string, answer: unknown): InboxProject[] {
     closed: says.restoresClosed === true,
     answers: says.takesBack === true,
   });
+  if (typeof says.waitsMs === 'number') longestWait.set(machineId, says.waitsMs);
   return parseInbox(machineId, answer);
 }
 
@@ -206,6 +235,11 @@ export function muteInboxProject(project: InboxProject, muted: boolean): void {
   void update(project.machineId, { op: 'mute', projectId: project.projectId, muted }, InboxCopy.choiceNotSaved);
 }
 
+/** Mutes a project from the session list, in the same place as the Inbox's own row. */
+export function muteProject(machineId: string, projectId: string, muted: boolean): void {
+  void update(machineId, { op: 'mute', projectId, muted }, InboxCopy.choiceNotSaved);
+}
+
 /** A project ticked or unticked in the Projects menu. */
 export function leaveOutInboxProject(project: InboxProject, leftOut: boolean): void {
   void update(
@@ -213,6 +247,33 @@ export function leaveOutInboxProject(project: InboxProject, leftOut: boolean): v
     { op: 'projects', leftOut: { [project.projectId]: leftOut } },
     InboxCopy.choiceNotSaved,
   );
+}
+
+/** The user's own rating of a suggestion. Its row says it and moves at the tap, and goes back when it was not saved. */
+export async function rateSuggestion(
+  { machineId, projectId }: Pick<InboxProject, 'machineId' | 'projectId'>,
+  item: InboxItem,
+  rating: string,
+): Promise<void> {
+  const show = (now: string): void =>
+    useInboxStore.setState(({ projects }) => ({
+      projects: {
+        ...projects,
+        [machineId]: (projects[machineId] ?? []).map((project) =>
+          project.projectId !== projectId
+            ? project
+            : {
+                ...project,
+                suggestions: project.suggestions.map((one) =>
+                  one.id === item.id && one.sessionId === item.sessionId ? withRating(one, now) : one,
+                ),
+              },
+        ),
+      },
+    }));
+  show(rating);
+  const params = { op: 'rate', projectId, sessionId: item.sessionId, item: item.id, priority: rating };
+  if (!(await update(machineId, params, InboxCopy.ratingNotSaved))) show(item.rating);
 }
 
 function without<T>(record: Readonly<Record<string, T>>, key: string): Record<string, T> {
@@ -410,12 +471,19 @@ export async function takeBackInboxAnswer(
   machineId: string,
   item: InboxItem | InboxSnoozed,
   answerId: string,
+  /** What was written, when it was a reply: its box has it again. */
+  reply?: string,
 ): Promise<void> {
   const key = keyOf(machineId, item);
   takenBack.add(answerId);
   comesBack(key);
   const answer = await keepChanging(machineId, { op: 'undo', answerId }, () => true);
-  if (answer.ok) return;
+  if (answer.ok) {
+    // Now that the list has its item again: words for one it lacks are let go. Unless it was answered again meanwhile.
+    if (reply !== undefined && useInboxStore.getState().gone[key] === undefined)
+      useInboxStore.setState((state) => ({ notSent: { ...state.notSent, [key]: { line: '', unsent: reply } } }));
+    return;
+  }
   void refreshInbox(machineId);
   showToast(answer.message || InboxCopy.unreachable, { error: true, title: InboxCopy.tooLate });
 }
@@ -448,22 +516,23 @@ export async function answerInboxItem(
   undoWords: string | null,
 ): Promise<void> {
   const { machineId } = project;
-  const undo = ownerAnswer(command) === null ? undoWords : null;
+  const wait = undoWords === null || ownerAnswer(command) !== null ? 0 : undoMsOf(machineId, command);
   if (useInboxStore.getState().gone[keyOf(machineId, item)] !== undefined) return;
   const answerId = randomUuid();
-  const toast = undo === null
-    ? 0
-    : showToast(undo, {
-        durationMs: UNDO_MS,
-        action: {
-          label: InboxCopy.undo,
-          onPress: () => {
-            clearToast(toast);
-            void takeBackInboxAnswer(machineId, item, answerId);
+  const toast =
+    undoWords === null || wait === 0
+      ? 0
+      : showToast(undoWords, {
+          durationMs: wait,
+          action: {
+            label: InboxCopy.undo,
+            onPress: () => {
+              clearToast(toast);
+              void takeBackInboxAnswer(machineId, item, answerId);
+            },
           },
-        },
-      });
-  const sent = await sendInboxAnswer(project, item, command, { label }, answerId, undo === null ? 0 : UNDO_MS);
+        });
+  const sent = await sendInboxAnswer(project, item, command, { label }, answerId, wait);
   if (!sent) clearToast(toast);
 }
 

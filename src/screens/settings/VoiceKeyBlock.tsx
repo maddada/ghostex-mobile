@@ -158,7 +158,7 @@ export function VoiceKeyBlock({ machine }: { machine: MachineRecord }) {
         ) : null}
         {key.configured || key.unreadable ? (
           <LinkRow
-            title={key.chatgptSignIn ? 'Stop using my ChatGPT sign-in' : `Remove ${entry.keyName}`}
+            title={key.chatgptSignIn ? 'Stop using my ChatGPT sign-in' : `Remove ${entry.keyName} from ${name}`}
             description="Calls stop working until a key is added again."
             onPress={() =>
               void run('remove', () => saveVoiceAgentKey(machine, provider, { apiKey: '' }), `Removed from ${name}.`)

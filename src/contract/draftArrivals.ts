@@ -12,6 +12,7 @@ import {
   sessionKindCollapseKey,
   sessionKindSection,
 } from './grouping';
+import { homeChatsOf } from './homeChats';
 import type { GhostexMobileSummary, GhostexSession } from './mobileSummary';
 
 export const DRAFT_ARRIVAL_WINDOW_MS = 2 * 60 * 1_000;
@@ -102,13 +103,15 @@ export function sessionRevealPlan(
   session: GhostexSession,
   nowMs: number,
 ): SessionRevealPlan {
-  const projectKey = projectKeyForSession(session);
-  const project = summary.projects.find((candidate) => candidate.projectId === session.projectId);
+  // The project it is listed in: a chat of the home project stands in Chats (homeChats.ts).
+  const projectId = homeChatsOf(summary).placeOf(session);
+  const projectKey = projectKeyForSession({ ...session, projectId });
+  const project = summary.projects.find((candidate) => candidate.projectId === projectId);
   const collection =
     project === undefined || project.isHome === true
       ? undefined
-      : summary.projectCollections.find((candidate) => candidate.projectIds.includes(session.projectId));
-  const group = groupsForProject(summary, session.projectId).find((candidate) =>
+      : summary.projectCollections.find((candidate) => candidate.projectIds.includes(projectId));
+  const group = groupsForProject(summary, projectId).find((candidate) =>
     candidate.sessionIds.includes(session.sessionId),
   );
   return {

@@ -15,7 +15,7 @@ import { keepingCrashReports, setKeepingCrashReports } from '../feedback/crashRe
 import type { AttentionAlertsFor } from '../notifications/attentionAlerts';
 import { Platform } from 'react-native';
 import { create } from 'zustand';
-import { onLanguageFileLoaded, sanitizeLanguage, setLanguage, type LanguageCode } from '../i18n';
+import { onLanguageFileLoaded, sanitizeLanguage, setLanguage, wordsInUse, type LanguageCode } from '../i18n';
 
 import type { CursorStyle } from '../../modules/ghostex-native/src/GhostexNative.types';
 import {
@@ -65,7 +65,7 @@ const SETTINGS_STORAGE_KEY = 'settings.v1';
 /** This phone's own Quiet View (gx-chat-core `QuietViewSettings`), whose `calm` is Settings › Chat's Calm Quiet View. */
 export type PhoneQuietView = { coordinators: boolean; chats: boolean; expandLast: boolean; calm: boolean };
 
-export const DEFAULT_QUIET_VIEW: PhoneQuietView = { coordinators: true, chats: true, expandLast: true, calm: false };
+export const DEFAULT_QUIET_VIEW: PhoneQuietView = { coordinators: true, chats: true, expandLast: false, calm: false };
 
 function sanitizePhoneQuietView(value: unknown): PhoneQuietView | null {
   if (value === null || typeof value !== 'object') return null;
@@ -75,7 +75,8 @@ function sanitizePhoneQuietView(value: unknown): PhoneQuietView | null {
   return {
     coordinators: flag('coordinators', DEFAULT_QUIET_VIEW.coordinators),
     chats: flag('chats', DEFAULT_QUIET_VIEW.chats),
-    expandLast: flag('expandLast', DEFAULT_QUIET_VIEW.expandLast),
+    // The phone has no switch for it: a saved `true` is the default it had until 2026-12-28.
+    expandLast: DEFAULT_QUIET_VIEW.expandLast,
     calm: flag('calm', DEFAULT_QUIET_VIEW.calm),
   };
 }
@@ -1039,3 +1040,9 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
 // The picked language's file arrived after the switch (src/i18n/languageFile.ts): every screen that redraws on a
 // settings change redraws in it, as on the pick itself.
 onLanguageFileLoaded(() => useSettingsStore.setState((state) => ({ settings: { ...state.settings } })));
+
+/**
+ * Redraws its caller when the app's words change language, for one that listens to no setting: the screens' titles
+ * (App.tsx) and the Sessions page, which stay open under Settings. What it returns changes with the words.
+ */
+export const useWordsInUse = (): object | null => useSettingsStore(wordsInUse);

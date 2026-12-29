@@ -9,9 +9,10 @@ export const SearchCopy = localized({
   placeholders: {
     all: 'Search chats, messages, files, settings…',
     chats: 'Search chats and messages…',
+    pages: 'Search Live pages and your answers…',
     projects: 'Search projects…',
     files: 'Search files…',
-    inbox: 'Search the Inbox and Live pages…',
+    inbox: 'Search the Inbox and work items…',
     settings: 'Search settings…',
     prompts: 'Search saved prompts…',
   },
@@ -19,6 +20,7 @@ export const SearchCopy = localized({
   kinds: {
     all: 'All',
     chats: 'Chats',
+    pages: 'Pages',
     projects: 'Projects',
     files: 'Files',
     inbox: 'Inbox',
@@ -26,10 +28,14 @@ export const SearchCopy = localized({
     prompts: 'Prompts',
   },
   groups: {
+    commands: 'Commands',
     chats: 'Chats',
+    pages: 'Live pages',
     messages: 'In messages',
     projects: 'Projects',
-    inbox: 'Inbox and Live pages',
+    spaces: 'Spaces',
+    inbox: 'Inbox',
+    work: 'Work items',
     settings: 'Settings',
     files: 'Files',
     bots: 'GBots and automations',
@@ -44,6 +50,27 @@ export const SearchCopy = localized({
   outside: 'From outside Ghostex',
   waiting: 'Waiting for you',
   livePage: 'Live page',
+  answered: 'Answered',
+  snoozed: 'Snoozed',
+  youAnswered: (answer: string) => t('You answered {answer}').replace('{answer}', () => answer),
+  space: 'Space',
+  work: { finished: 'Finished', moving: 'In progress', waiting: 'Waiting', later: 'Later' },
+  pagesOlder: (computers: string) =>
+    t('Live pages on {computers} are found by title only until its Ghostex is updated.').replace(
+      '{computers}',
+      () => computers,
+    ),
+  pagesOverSsh: (computers: string) =>
+    t('Live pages on {computers} are found by title only: this phone reaches it only over SSH.').replace(
+      '{computers}',
+      () => computers,
+    ),
+  pagesMore: (count: number) =>
+    t('{count} more are not listed here. Live pages in the ☰ menu shows them all.').replace('{count}', String(count)),
+  pagesBuilding: (checked: number, total: number) =>
+    t('Still reading your Live pages ({checked} of {total}). Some are not found yet.')
+      .replace('{checked}', String(checked))
+      .replace('{total}', String(total)),
   gbot: 'GBot',
   automation: 'Automation',
   off: 'Off',

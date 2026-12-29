@@ -15,6 +15,7 @@ import { Platform, Pressable, StyleSheet, Text, View, type ViewInstance } from '
 
 import { AGENT_ICONS } from '../../assets/agentIcons.generated';
 import { useWasmMaskedLines, useWasmMaskedText } from '../../broadcast/wasmMask';
+import { AwayDim, useAway, useAwayValue } from '../../components/sessions/AwayMark';
 import type { MenuAnchor } from '../../components/sessions/ContextMenu';
 import { CoordinatorGlyph, CrownGlyph } from '../../components/sessions/icons';
 import { STATUS_DOT_SIZE, useSidebarInk } from '../../components/sessions/rows';
@@ -70,6 +71,7 @@ export default function SessionTile({ item, sessionKey, appearance, onPress, onM
   return (
     <TileFrame
       session={session}
+      machineId={item.machineId}
       sessionKey={sessionKey}
       appearance={appearance}
       statusWord={badge?.label ?? (quotaBadge !== null ? quotaBadgeAccessibilityLabel(quotaBadge) : timeLabel)}
@@ -122,6 +124,8 @@ export function UnifiedSessionTile({ slot, statusWord, status, statusColor, ...f
 
 type TileFrameProps = {
   session: GhostexSession;
+  /** Dims the tile while this computer can't be reached; the Unified list leaves such a computer's chats out. */
+  machineId?: string;
   sessionKey: string;
   appearance: SidebarAppearance;
   statusWord: string | null;
@@ -137,6 +141,7 @@ type TileFrameProps = {
 /** The tile around its status line: icon, title, thumbnail, the change ring, the tap and the long press. */
 function TileFrame({
   session,
+  machineId,
   sessionKey,
   appearance,
   statusWord,
@@ -159,55 +164,59 @@ function TileFrame({
   const shownWorktree = useWasmMaskedText(worktree ?? '');
   const previewLines = useMemo(() => (preview?.kind === 'unavailable' ? [] : (preview?.lines ?? [])), [preview]);
   const shownLines = useWasmMaskedLines(previewLines);
+  const awayValue = useAwayValue(machineId, useAway(machineId));
 
   return (
-    <Pressable
-      ref={tileRef}
-      accessibilityRole="button"
-      accessibilityLabel={WallCopy.tile(title, statusWord, worktree !== undefined ? shownWorktree : undefined)}
-      style={({ pressed }) => [
-        styles.tile,
-        { backgroundColor: pressed ? appearance.cardActive : appearance.card, borderColor: appearance.border },
-      ]}
-      onPress={onPress}
-      onLongPress={() => tileRef.current?.measureInWindow((x, y, width, height) => onMenu({ x, y, width, height }))}
-    >
-      <View style={styles.head}>
-        {/* A coordinator's crown in place of its agent logo, gold on its project's main one, as its row draws it (SessionRow.tsx, desktop threads.rs `coordinator_icon`). */}
-        {session.isCoordinator && session.isChief ? (
-          <CrownGlyph size={16} color={ink.crown} />
-        ) : session.isCoordinator ? (
-          <CoordinatorGlyph size={18} color={session.isMainCoordinator ? ink.mainCrown : ink.crown} />
-        ) : (
-          <Icon size={18} color={agentIconColor(iconId, ink.light, ink.text)} />
-        )}
-        <View style={styles.name}>
-          <Text style={[styles.title, { color: appearance.foreground }]} numberOfLines={1}>
-            {title}
-          </Text>
-          {children}
+    <AwayDim machineId={machineId} style={styles.away}>
+      <Pressable
+        ref={tileRef}
+        accessibilityRole="button"
+        accessibilityLabel={WallCopy.tile(title, statusWord, worktree !== undefined ? shownWorktree : undefined)}
+        accessibilityValue={awayValue}
+        style={({ pressed }) => [
+          styles.tile,
+          { backgroundColor: pressed ? appearance.cardActive : appearance.card, borderColor: appearance.border },
+        ]}
+        onPress={onPress}
+        onLongPress={() => tileRef.current?.measureInWindow((x, y, width, height) => onMenu({ x, y, width, height }))}
+      >
+        <View style={styles.head}>
+          {/* A coordinator's crown in place of its agent logo, gold on its project's main one, as its row draws it (SessionRow.tsx, desktop threads.rs `coordinator_icon`). */}
+          {session.isCoordinator && session.isChief ? (
+            <CrownGlyph size={16} color={ink.crown} />
+          ) : session.isCoordinator ? (
+            <CoordinatorGlyph size={18} color={session.isMainCoordinator ? ink.mainCrown : ink.crown} />
+          ) : (
+            <Icon size={18} color={agentIconColor(iconId, ink.light, ink.text)} />
+          )}
+          <View style={styles.name}>
+            <Text style={[styles.title, { color: appearance.foreground }]} numberOfLines={1}>
+              {title}
+            </Text>
+            {children}
+          </View>
         </View>
-      </View>
-      <View style={[styles.thumb, { borderTopColor: appearance.border }]}>
-        {preview?.kind === 'unavailable' ? (
-          <Text style={[styles.unavailable, { color: appearance.muted }]}>{WallCopy.previewUnavailable}</Text>
-        ) : (
-          shownLines.map((shownLine, index) => {
-            return (
-              <Text
-                key={index}
-                style={[styles.line, { color: appearance.foreground }]}
-                numberOfLines={1}
-                ellipsizeMode="tail"
-              >
-                {shownLine.length > 0 ? shownLine : ' '}
-              </Text>
-            );
-          })
-        )}
-      </View>
-      {ring !== null ? <View pointerEvents="none" style={[styles.ring, { borderColor: ring }]} /> : null}
-    </Pressable>
+        <View style={[styles.thumb, { borderTopColor: appearance.border }]}>
+          {preview?.kind === 'unavailable' ? (
+            <Text style={[styles.unavailable, { color: appearance.muted }]}>{WallCopy.previewUnavailable}</Text>
+          ) : (
+            shownLines.map((shownLine, index) => {
+              return (
+                <Text
+                  key={index}
+                  style={[styles.line, { color: appearance.foreground }]}
+                  numberOfLines={1}
+                  ellipsizeMode="tail"
+                >
+                  {shownLine.length > 0 ? shownLine : ' '}
+                </Text>
+              );
+            })
+          )}
+        </View>
+        {ring !== null ? <View pointerEvents="none" style={[styles.ring, { borderColor: ring }]} /> : null}
+      </Pressable>
+    </AwayDim>
   );
 }
 
@@ -233,6 +242,7 @@ function useChangeRing(kind: string | null, color: string | null): string | null
 }
 
 const styles = StyleSheet.create({
+  away: { flex: 1, minWidth: 0 },
   tile: {
     flex: 1,
     minWidth: 0,

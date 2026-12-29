@@ -58,7 +58,7 @@ async function loadForFix(machineId: string): Promise<ComputerLoad | null> {
 }
 
 /** Opens a session on `machineId`'s session screen, as a tap on its row does. */
-async function openFixSession(target: MachineConnectionTarget, sessionId: string, projectId: string): Promise<void> {
+export async function openSessionOnComputer(target: MachineConnectionTarget, sessionId: string, projectId: string): Promise<void> {
   await openSessionTab(target, sessionId, projectId);
   // Required here: the link module requires this one.
   const { openDeepLink } = require('../app/deepLinks') as typeof DeepLinksModule;
@@ -100,7 +100,7 @@ export async function startComputerLoadFix(machineId: string): Promise<void> {
   try {
     const load = await loadForFix(machineId);
     if (load?.fixSession != null) {
-      await openFixSession(target, load.fixSession.sessionId, load.fixSession.projectId);
+      await openSessionOnComputer(target, load.fixSession.sessionId, load.fixSession.projectId);
       return;
     }
     const draft = load?.fixDraft ?? null;
@@ -124,7 +124,7 @@ export async function startComputerLoadFix(machineId: string): Promise<void> {
     noteFixSession(machineId, { projectId, sessionId });
     // As every start notes it (draftProjectChoices.ts), so a Unified filter narrowed by computer or Space shows it.
     noteNewSessionIn(machineId, projectId);
-    await openFixSession(target, sessionId, projectId);
+    await openSessionOnComputer(target, sessionId, projectId);
     // So the computer's own `fixSession` is kept, and the next Fix it opens this chat.
     void readComputerLoad(target).catch(() => null);
   } catch {

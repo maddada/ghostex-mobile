@@ -35,7 +35,8 @@ export function CoordinatorFold({
       accessibilityRole="button"
       accessibilityLabel={collapsed ? 'Show threads' : 'Hide threads'}
       accessibilityState={{ expanded: !collapsed }}
-      hitSlop={ds(10)}
+      // 44 to tap, also where the arrow stands alone.
+      hitSlop={(44 - ds(14)) / 2}
       onPress={onToggle}
       style={[hat === undefined ? styles.chevron : styles.withHat, style]}
     >

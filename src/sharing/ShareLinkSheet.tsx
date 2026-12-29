@@ -4,12 +4,12 @@
  * JS-only and OTA-safe: uses standard React Native controls, `SwitchRow`, `expo-clipboard`, and
  * React Native's built-in `Share` sheet. Matches the desktop Share link popover
  * (`apps/desktop/src/app/window/share_link_popover.rs`): opening it asks the computer to get its tunnel ready
- * (`prepare`, ignored by an older gxserver), and Create closes it at once while the link is made
- * (`createInBackground.ts`).
+ * (`prepare`, ignored by an older gxserver), and Create keeps it open until the link is there, already copied
+ * (`createShareLink.ts`).
  */
 
 import * as Clipboard from 'expo-clipboard';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -39,11 +39,16 @@ import {
   type ShareItem,
   type SharingState,
 } from './api';
-import { createShareLinkInBackground } from './createInBackground';
+import { KeepOnlineRow, onlineCopyNote, onlineNote, useCopyGoingOnline, useOnlineAccount } from './onlineCopy';
+import { createShareLink, isMakingShareLink, shareLinkKey, watchShareLink } from './createShareLink';
 
 export type ShareSheetTarget =
   | { kind: 'page'; pageId: string; title: string }
   | { kind: 'port'; port: number; title: string };
+
+/** How long "Link copied" shows after a press on Copy, and after a new link was copied by itself. */
+const COPIED_MS = 2000;
+const NEW_LINK_COPIED_MS = 4000;
 
 const EXPIRY_OPTIONS: ReadonlyArray<{ value: ShareExpiry; label: string }> = [
   { value: '1h', label: '1h' },
@@ -73,35 +78,70 @@ export function ShareLinkSheet({
   const [error, setError] = useState<string | null>(null);
   const [expiry, setExpiry] = useState<ShareExpiry>('24h');
   const [passcodeOn, setPasscodeOn] = useState(false);
+  const [onlineOn, setOnlineOn] = useState(false);
   const [copied, setCopied] = useState<'link' | 'code' | null>(null);
-  const [initialized, setInitialized] = useState(false);
+  /** The computer's own defaults for a new link were taken over. */
+  const initialized = useRef(false);
+  /** Counts the reads of the sharing state, so one that a newer state overtook changes nothing. */
+  const read = useRef(0);
+  const linkKey =
+    machine === undefined || target === null
+      ? null
+      : shareLinkKey(machine.id, target.kind === 'page' ? `page:${target.pageId}` : `port:${target.port}`);
 
   const reload = useCallback(async () => {
     if (!machine) return;
+    read.current += 1;
+    const mine = read.current;
     setLoading(true);
     setError(null);
     const answer = await sharingRpc<SharingState>(machine, { op: 'read', prepare: true });
+    if (read.current !== mine) return;
     setLoading(false);
     if (answer.error !== null) {
       setError(answer.error);
       return;
     }
     setState(answer.result);
-    if (!initialized && answer.result.config) {
+    if (!initialized.current && answer.result.config) {
       setExpiry(answer.result.config.defaultExpiry ?? '24h');
       setPasscodeOn(answer.result.config.defaultPasscode === true);
-      setInitialized(true);
+      initialized.current = true;
     }
-  }, [initialized, machine]);
+  }, [machine]);
 
   useEffect(() => {
-    if (visible && machine && target) {
+    if (visible && machine && linkKey !== null) {
       void reload();
     } else if (!visible) {
       setError(null);
       setCopied(null);
     }
-  }, [visible, machine, target, reload]);
+  }, [visible, machine, linkKey, reload]);
+
+  const showCopied = useCallback((which: 'link' | 'code', ms: number) => {
+    setCopied(which);
+    setTimeout(() => setCopied((prev) => (prev === which ? null : prev)), ms);
+  }, []);
+
+  // While the sheet is open it says itself how its link goes, also one it finds being made.
+  useEffect(() => {
+    if (!visible || linkKey === null) return undefined;
+    setBusy(isMakingShareLink(linkKey));
+    return watchShareLink(linkKey, (outcome) => {
+      setBusy(false);
+      setError(outcome.error);
+      if (outcome.error !== null) return;
+      if (outcome.status !== undefined) {
+        read.current += 1;
+        setLoading(false);
+        setState(outcome.status);
+      } else {
+        void reload();
+      }
+      if (outcome.copied) showCopied('link', NEW_LINK_COPIED_MS);
+    });
+  }, [visible, linkKey, reload, showCopied]);
 
   const activeShare: ShareItem | null = (() => {
     if (!state || !target) return null;
@@ -112,6 +152,9 @@ export function ShareLinkSheet({
   })();
 
   const enabled = state?.config?.enabled ?? true;
+  const account = useOnlineAccount(visible && target?.kind === 'page' ? machine : undefined);
+  const keepsOnline = onlineOn && account?.available === true;
+  useCopyGoingOnline(visible ? machine : undefined, activeShare?.online?.state === 'goingOnline', setState);
 
   const enableSharing = async () => {
     if (!machine || busy) return;
@@ -127,14 +170,15 @@ export function ShareLinkSheet({
   };
 
   const createShare = () => {
-    if (!machine || !target || busy) return;
+    if (!machine || !target || linkKey === null || busy) return;
     const payload =
       target.kind === 'page'
-        ? { op: 'createPage', pageId: target.pageId, expiry, requirePasscode: passcodeOn }
+        ? { op: 'createPage', pageId: target.pageId, expiry, requirePasscode: passcodeOn, online: keepsOnline }
         : { op: 'createPort', port: target.port, title: target.title, expiry, requirePasscode: passcodeOn };
     const subject = target.kind === 'page' || target.title.trim().length > 0 ? target.title : `Port ${target.port}`;
-    createShareLinkInBackground(machine, subject, payload);
-    onClose();
+    setBusy(true);
+    setError(null);
+    createShareLink({ machine, key: linkKey, subject, payload });
   };
 
   const stopShare = async (shareId: string) => {
@@ -152,8 +196,7 @@ export function ShareLinkSheet({
 
   const copyValue = (which: 'link' | 'code', value: string) => {
     void Clipboard.setStringAsync(value);
-    setCopied(which);
-    setTimeout(() => setCopied((prev) => (prev === which ? null : prev)), 2000);
+    showCopied(which, COPIED_MS);
   };
 
   const shareSystem = async (url: string, passcode?: string) => {
@@ -171,15 +214,21 @@ export function ShareLinkSheet({
   const shownError = useWasmMaskedText(error ?? '');
   if (!visible || !target) return null;
 
+  const online = activeShare?.online;
+  const goingOnline = online?.state === 'goingOnline';
+  const copyNote = online === undefined ? null : onlineCopyNote(online);
+  const leaving = state?.copiesLeaving;
   const privacyNote =
     target.kind === 'page'
-      ? 'Anyone with the link can view this Live page and answer its questions. Outside answers arrive in this chat labeled with their name.'
+      ? online !== undefined
+        ? onlineNote(online)
+        : 'Anyone with the link can view this Live page and answer its questions. Outside answers arrive in this chat labeled with their name.'
       : `Anyone with the link can reach localhost:${target.port} while Ghostex is open on this computer.`;
 
   const green = appearance.light ? '#168049' : '#34d399';
   const amber = appearance.light ? '#b45309' : '#fbbf24';
   const offline = activeShare?.offline === true;
-  const statusColor = offline ? amber : green;
+  const statusColor = offline || goingOnline ? amber : green;
   const danger = appearance.light ? '#b91c1c' : '#f87171';
   const panelBg = appearance.light ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.055)';
   const raisedBg = appearance.light ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.08)';
@@ -210,7 +259,9 @@ export function ShareLinkSheet({
                 {activeShare ? (
                   <View style={[styles.livePill, { backgroundColor: `${statusColor}24` }]}>
                     <View style={[styles.liveDot, { backgroundColor: statusColor }]} />
-                    <Text style={[styles.liveText, { color: statusColor }]}>{offline ? 'Offline' : 'Live'}</Text>
+                    <Text style={[styles.liveText, { color: statusColor }]}>
+                      {offline ? 'Offline' : goingOnline ? 'Going online' : 'Live'}
+                    </Text>
                   </View>
                 ) : null}
               </View>
@@ -257,6 +308,9 @@ export function ShareLinkSheet({
             <View style={styles.section}>
               {offline && activeShare.offlineReason ? (
                 <Text style={[styles.noteText, { color: amber }]}>{activeShare.offlineReason}</Text>
+              ) : null}
+              {copyNote !== null ? (
+                <Text style={[styles.noteText, { color: copyNote.wrong ? amber : appearance.muted }]}>{copyNote.text}</Text>
               ) : null}
               <View style={[styles.noteBox, { backgroundColor: panelBg, borderColor: hairline }]}>
                 <Text style={[styles.noteText, { color: appearance.muted }]}>{privacyNote}</Text>
@@ -309,7 +363,7 @@ export function ShareLinkSheet({
                   ]}
                 >
                   <Text style={[styles.primaryBtnText, { color: primaryFg }]}>
-                    {copied === 'link' ? 'Copied link' : 'Copy link'}
+                    {copied === 'link' ? 'Link copied' : 'Copy link'}
                   </Text>
                 </Pressable>
                 <Pressable
@@ -356,7 +410,8 @@ export function ShareLinkSheet({
                     <Pressable
                       key={opt.value}
                       accessibilityRole="radio"
-                      accessibilityState={{ selected }}
+                      accessibilityState={{ selected, disabled: busy }}
+                      disabled={busy}
                       onPress={() => setExpiry(opt.value)}
                       style={[
                         styles.chip,
@@ -378,6 +433,24 @@ export function ShareLinkSheet({
                   );
                 })}
               </View>
+
+              {leaving !== undefined && leaving.count > 0 ? (
+                <Text style={[styles.noteText, { color: leaving.problem ? amber : appearance.muted }]}>
+                  {leaving.problem
+                    ? `The copy you stopped is still online. Ghostex keeps trying to take it off. ${leaving.problem}`
+                    : 'The copy you stopped is going offline. That can take ten minutes.'}
+                </Text>
+              ) : null}
+
+              {account !== null ? (
+                <KeepOnlineRow
+                  account={account}
+                  value={keepsOnline}
+                  onValueChange={setOnlineOn}
+                  disabled={busy}
+                  style={[styles.switchRow, { backgroundColor: panelBg, borderColor: hairline }]}
+                />
+              ) : null}
 
               <SwitchRow
                 label="Require passcode"
@@ -404,7 +477,10 @@ export function ShareLinkSheet({
                   { backgroundColor: primaryBg, opacity: busy || pressed ? 0.75 : 1 },
                 ]}
               >
-                <Text style={[styles.primaryBtnText, { color: primaryFg }]}>Create share link</Text>
+                {busy ? <ActivityIndicator size="small" color={primaryFg} /> : null}
+                <Text style={[styles.primaryBtnText, { color: primaryFg }]}>
+                  {busy ? 'Creating link…' : 'Create share link'}
+                </Text>
               </Pressable>
             </View>
           )}

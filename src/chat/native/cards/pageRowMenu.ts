@@ -9,6 +9,7 @@ import { Platform } from 'react-native';
 
 import { useShareLinksSupported } from '../../../sharing/api';
 import { openPageShare } from '../../../sharing/pageShare';
+import { canSendToClaude, sendPageToClaude } from '../../../sharing/sendToClaude';
 import type { GlyphName } from './icons';
 import { obj, str, type JsonRecord } from './json';
 import { pickExportedAnswers } from './pageExport';
@@ -18,7 +19,7 @@ import { PageHostContext } from './PageSheet';
 const MENU_GONE_MS = 450;
 
 /** What a row runs in the app instead of the chat core. */
-export type PageRowLocal = { run: 'shareLink' | 'importAnswers'; pageId: string; title: string };
+export type PageRowLocal = { run: 'shareLink' | 'sendToClaude' | 'importAnswers'; pageId: string; title: string };
 
 export type PageRow = { icon: GlyphName; command?: JsonRecord; copy?: string; local?: PageRowLocal };
 
@@ -42,6 +43,8 @@ export function pageRow(action: string, page: JsonRecord): PageRow | null {
       return command(page.starred === true ? 'star' : 'star-outline', page.star);
     case 'exportPage':
       return { icon: 'file-down', command: { type: 'exportPage', pageId: local.pageId } };
+    case 'sendToClaude':
+      return { icon: 'send', local: { run: 'sendToClaude', ...local } };
     case 'importAnswers':
       return { icon: 'file-up', local: { run: 'importAnswers', ...local } };
     default:
@@ -49,8 +52,8 @@ export function pageRow(action: string, page: JsonRecord): PageRow | null {
   }
 }
 
-/** Whether the chat's computer can make links, and what runs a row's `local`. */
-export function usePageRows(): { shares: boolean; run: (local: PageRowLocal) => void } {
+/** Whether the chat's computer can make links and send a page to Claude, and what runs a row's `local`. */
+export function usePageRows(): { shares: boolean; claude: boolean; run: (local: PageRowLocal) => void } {
   const host = useContext(PageHostContext);
   const shares = useShareLinksSupported(host?.machine);
   const run = (local: PageRowLocal): void => {
@@ -58,6 +61,10 @@ export function usePageRows(): { shares: boolean; run: (local: PageRowLocal) => 
     const start = (): void => {
       if (local.run === 'shareLink') {
         openPageShare({ machineId: host.machine.id, pageId: local.pageId, title: local.title });
+        return;
+      }
+      if (local.run === 'sendToClaude') {
+        void sendPageToClaude(host.machine, local.pageId, local.title);
         return;
       }
       void pickExportedAnswers().then(
@@ -70,5 +77,5 @@ export function usePageRows(): { shares: boolean; run: (local: PageRowLocal) => 
     if (Platform.OS === 'ios') setTimeout(start, MENU_GONE_MS);
     else start();
   };
-  return { shares: shares && host !== null, run };
+  return { shares: shares && host !== null, claude: canSendToClaude(host?.machine), run };
 }

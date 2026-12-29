@@ -30,6 +30,8 @@ import type { GhostexSession } from '../../contract/mobileSummary';
 import { SessionCopy } from '../../copy';
 import type { OptimisticInventoryChange } from '../../inventory/optimistic';
 import {
+  cancelDelayedSendMutation,
+  closeAfterDoneMutation,
   lifecycleMutation,
   markUnreadMutation,
   parkMutation,
@@ -237,6 +239,7 @@ export function closeAfterDoneSessionAction(session: GhostexSession): BulkSessio
     sessionId: session.sessionId,
     command: closeAfterDoneCommand(session.sessionId),
     closeWarmSession: false,
+    optimisticChange: closeAfterDoneMutation(session.sessionId, session.closeAfterDone),
   };
 }
 
@@ -245,6 +248,7 @@ export function cancelDelayedSendSessionAction(session: GhostexSession): BulkSes
     sessionId: session.sessionId,
     command: cancelDelayedSendCommand(session.sessionId),
     closeWarmSession: false,
+    optimisticChange: cancelDelayedSendMutation(session.sessionId),
   };
 }
 

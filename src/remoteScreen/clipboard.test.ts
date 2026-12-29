@@ -15,16 +15,17 @@ declare const test: (name: string, body: () => void) => void;
 declare const expect: (value: unknown) => Matchers;
 declare const jest: { mock(specifier: string, factory: () => unknown): void };
 
+import { reactNative } from '../../test/setup';
+
 const noop = () => null;
-jest.mock('react-native', () => ({
+const mockModule = jest.mock;
+const realCopy = { ...(await import('../copy')) };
+mockModule('react-native', () => ({
+  ...reactNative,
   Platform: { OS: 'ios', select: (options: { ios?: unknown }) => options.ios },
   StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1, absoluteFill: {} },
-  ActivityIndicator: noop,
-  ScrollView: noop,
-  Text: noop,
-  View: noop,
 }));
-jest.mock('expo-clipboard', () => ({
+mockModule('expo-clipboard', () => ({
   hasStringAsync: async () => false,
   getStringAsync: async () => '',
   hasUrlAsync: async () => false,
@@ -32,7 +33,8 @@ jest.mock('expo-clipboard', () => ({
   hasImageAsync: async () => false,
   setStringAsync: async () => true,
 }));
-jest.mock('../copy', () => ({
+mockModule('../copy', () => ({
+  ...realCopy,
   DocsCopy: {},
   RemoteScreenCopy: {
     clipboardOffTitle: (computer: string) => `Clipboard is off on ${computer || 'the computer'}`,

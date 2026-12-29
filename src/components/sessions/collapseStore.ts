@@ -5,7 +5,9 @@
  * EXPANDED sets — absence means collapsed. Projects, collections, and named
  * groups are persisted per machine (AsyncStorage, v2 key); the in-project
  * Browser / Pinned / Sessions kind disclosures keep desktop semantics (default
- * expanded, presence = collapsed). A saved `collapsedSessionLists` entry from
+ * expanded, presence = collapsed), and the ones that start folded (Parked, Drafts,
+ * Snoozed, Working, Autopilot) are saved once the user opens them. A saved
+ * `collapsedSessionLists` entry from
  * the retired 6-row "Show more" collapse is ignored.
  * Machine-section collapse stays in-memory only.
  */
@@ -25,6 +27,8 @@ type PersistedMachineDisclosure = {
   expandedGroups: string[];
   /** Collapsed in-project Browser/Pinned/Sessions labels (default expanded). */
   collapsedSessionKinds?: string[];
+  /** Parked, Drafts, Snoozed, Working and Autopilot labels the user opened (default folded). */
+  expandedSessionKinds?: string[];
   /** Coordinators whose older threads are listed (default tucked away). */
   expandedCoordinatorOlder?: string[];
   /** Projects whose folder rows are unfolded under the header (default folded; components/sessions/ProjectFolders.tsx). */
@@ -32,6 +36,12 @@ type PersistedMachineDisclosure = {
 };
 
 type PersistedDisclosure = Record<string, PersistedMachineDisclosure>;
+
+const isDraftsKey = (kindCollapseKey: string): boolean => kindCollapseKey.endsWith('|drafts');
+
+/** The labels that start folded (contract/grouping.ts `FOLDED_FIRST`, and Drafts). */
+const startsFolded = (kindCollapseKey: string): boolean =>
+  /\|(drafts|parked|working|snoozed|autopilot)$/u.test(kindCollapseKey);
 
 function toggled(list: string[], key: string): string[] {
   return list.includes(key) ? list.filter((entry) => entry !== key) : [...list, key];
@@ -65,10 +75,19 @@ type CollapseState = {
   expandedCoordinatorOlderByMachine: Record<string, string[]>;
   /** Persisted per machine: projects (projectKey) whose folder rows the folder chip unfolded. */
   expandedProjectFoldersByMachine: Record<string, string[]>;
-  /** In-memory per project: Parked always starts collapsed after an app restart. */
+  /** Open now, per machine: Parked, Working, Snoozed and Autopilot labels, which start folded. */
   expandedParkedSessionKeysByMachine: Record<string, string[]>;
-  /** Drafts starts collapsed on every app launch, like Parked. */
+  /** Open now, per machine: Drafts labels, which start folded like Parked. */
   expandedDraftSessionKeysByMachine: Record<string, string[]>;
+  /**
+   * Persisted per machine: the labels of both lists above that the user opened with a tap. What the app opened by
+   * itself (a draft that arrived, a chat it revealed) is folded again after a restart.
+   *
+   * CDXC:Sessions 2026-12-28 DECISION: The user picked that Parked, Drafts, Snoozed and Working start folded while Pinned
+   * and Sessions are open, where the choice said that this is only the start and every section then stays as they left
+   * it, also after the app was closed. Supersedes folding Parked and Drafts again at every start.
+   */
+  keptSessionKindsByMachine: Record<string, string[]>;
   /** In-memory: collapsed machine section ids (multi-machine drawer). */
   collapsedMachineIds: string[];
 
@@ -108,6 +127,7 @@ export const useCollapseStore = create<CollapseState>()((set, get) => {
       collapsedSessionKindsByMachine,
       expandedCoordinatorOlderByMachine,
       expandedProjectFoldersByMachine,
+      keptSessionKindsByMachine,
     } = get();
     const persisted: PersistedDisclosure = {};
     const machineIds = new Set([
@@ -117,6 +137,7 @@ export const useCollapseStore = create<CollapseState>()((set, get) => {
       ...Object.keys(collapsedSessionKindsByMachine),
       ...Object.keys(expandedCoordinatorOlderByMachine),
       ...Object.keys(expandedProjectFoldersByMachine),
+      ...Object.keys(keptSessionKindsByMachine),
     ]);
     for (const machineId of machineIds) {
       persisted[machineId] = {
@@ -126,6 +147,7 @@ export const useCollapseStore = create<CollapseState>()((set, get) => {
         collapsedSessionKinds: collapsedSessionKindsByMachine[machineId] ?? [],
         expandedCoordinatorOlder: expandedCoordinatorOlderByMachine[machineId] ?? [],
         expandedProjectFolders: expandedProjectFoldersByMachine[machineId] ?? [],
+        expandedSessionKinds: keptSessionKindsByMachine[machineId] ?? [],
       };
     }
     void AsyncStorage.setItem(DISCLOSURE_STORAGE_KEY, JSON.stringify(persisted));
@@ -163,6 +185,7 @@ export const useCollapseStore = create<CollapseState>()((set, get) => {
     expandedProjectFoldersByMachine: {},
     expandedParkedSessionKeysByMachine: {},
     expandedDraftSessionKeysByMachine: {},
+    keptSessionKindsByMachine: {},
     collapsedMachineIds: [],
 
     hydrate: async () => {
@@ -173,6 +196,7 @@ export const useCollapseStore = create<CollapseState>()((set, get) => {
       let collapsedSessionKinds: Record<string, string[]> = {};
       let expandedCoordinatorOlder: Record<string, string[]> = {};
       let expandedProjectFolders: Record<string, string[]> = {};
+      const kept: Record<string, string[]> = {};
       try {
         const raw = await readStartupKey(DISCLOSURE_STORAGE_KEY);
         if (raw !== null) {
@@ -202,12 +226,15 @@ export const useCollapseStore = create<CollapseState>()((set, get) => {
                 ...expandedProjectFolders,
                 [machineId]: stringArray(record.expandedProjectFolders),
               };
+              kept[machineId] = stringArray(record.expandedSessionKinds);
             }
           }
         }
       } catch {
         // Corrupt disclosure state falls back to everything collapsed.
       }
+      const keptWhere = (wanted: (key: string) => boolean): Record<string, string[]> =>
+        Object.fromEntries(Object.entries(kept).map(([machineId, keys]) => [machineId, keys.filter(wanted)]));
       set({
         hydrated: true,
         expandedProjectsByMachine: expandedProjects,
@@ -216,6 +243,9 @@ export const useCollapseStore = create<CollapseState>()((set, get) => {
         collapsedSessionKindsByMachine: collapsedSessionKinds,
         expandedCoordinatorOlderByMachine: expandedCoordinatorOlder,
         expandedProjectFoldersByMachine: expandedProjectFolders,
+        expandedDraftSessionKeysByMachine: keptWhere(isDraftsKey),
+        expandedParkedSessionKeysByMachine: keptWhere((key) => !isDraftsKey(key)),
+        keptSessionKindsByMachine: kept,
       });
     },
 
@@ -226,29 +256,26 @@ export const useCollapseStore = create<CollapseState>()((set, get) => {
     toggleGroup: (machineId, groupCollapseKey) => toggleIn('expandedGroupsByMachine', machineId, groupCollapseKey),
 
     toggleSessionKind: (machineId, kindCollapseKey) => {
-      if (kindCollapseKey.endsWith('|drafts')) {
-        const current = get().expandedDraftSessionKeysByMachine;
-        set({
-          expandedDraftSessionKeysByMachine: {
-            ...current,
-            [machineId]: toggled(current[machineId] ?? [], kindCollapseKey),
-          },
-        });
-      } else if (/\|(parked|working|snoozed|autopilot)$/u.test(kindCollapseKey)) {
-        // Working, Snoozed and Autopilot start folded like Parked (contract/grouping.ts `FOLDED_FIRST`), so they share its open list.
-        const current = get().expandedParkedSessionKeysByMachine;
-        set({
-          expandedParkedSessionKeysByMachine: {
-            ...current,
-            [machineId]: toggled(current[machineId] ?? [], kindCollapseKey),
-          },
-        });
-      } else {
+      if (!startsFolded(kindCollapseKey)) {
         toggleIn('collapsedSessionKindsByMachine', machineId, kindCollapseKey);
+        return;
       }
+      const field = isDraftsKey(kindCollapseKey)
+        ? 'expandedDraftSessionKeysByMachine'
+        : 'expandedParkedSessionKeysByMachine';
+      const open = toggled(get()[field][machineId] ?? [], kindCollapseKey);
+      const kept = (get().keptSessionKindsByMachine[machineId] ?? []).filter((key) => key !== kindCollapseKey);
+      set({
+        [field]: { ...get()[field], [machineId]: open },
+        keptSessionKindsByMachine: {
+          ...get().keptSessionKindsByMachine,
+          [machineId]: open.includes(kindCollapseKey) ? [...kept, kindCollapseKey] : kept,
+        },
+      } as Partial<CollapseState>);
+      persist();
     },
 
-    // In memory only: every coordinator starts folded on each launch, like Parked and Drafts.
+    // In memory only: every coordinator starts folded on each launch.
     toggleCoordinator: (machineId, coordinatorKey) => {
       const current = get().expandedCoordinatorsByMachine;
       set({
@@ -321,11 +348,11 @@ export const useCollapseStore = create<CollapseState>()((set, get) => {
       }
       // The heading, with the same three lists `toggleSessionKind` keeps.
       const kind = plan.kindCollapseKey;
-      if (kind.endsWith('|drafts')) {
+      if (isDraftsKey(kind)) {
         const drafts = opened(state.expandedDraftSessionKeysByMachine[machineId], kind);
         if (drafts !== null)
           update.expandedDraftSessionKeysByMachine = { ...state.expandedDraftSessionKeysByMachine, [machineId]: drafts };
-      } else if (/\|(parked|working|snoozed|autopilot)$/u.test(kind)) {
+      } else if (startsFolded(kind)) {
         const folded = opened(state.expandedParkedSessionKeysByMachine[machineId], kind);
         if (folded !== null)
           update.expandedParkedSessionKeysByMachine = { ...state.expandedParkedSessionKeysByMachine, [machineId]: folded };

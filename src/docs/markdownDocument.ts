@@ -153,7 +153,7 @@ code, pre, kbd { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Li
 :not(pre) > code { padding: 0.15em 0.4em; border-radius: 5px; background: var(--gx-border); color: var(--gx-text); }
 pre { padding: 12px 14px; overflow-x: auto; border-radius: 8px; background: var(--gx-card); border: 1px solid var(--gx-border); line-height: 1.5; }
 pre code { white-space: pre; overflow-wrap: normal; }
-pre.front-matter { color: var(--gx-muted); }
+pre.front-matter { color: var(--gx-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 kbd { padding: 0.1em 0.4em; border: 1px solid var(--gx-border); border-bottom-width: 2px; border-radius: 4px; }
 table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; font-size: 0.92em; }
 th, td { min-width: 64px; max-width: 72vw; padding: 6px 12px; border: 1px solid var(--gx-border); text-align: left; vertical-align: top; overflow-wrap: normal; word-break: normal; }
