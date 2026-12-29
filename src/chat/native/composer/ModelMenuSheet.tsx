@@ -31,9 +31,10 @@ import { SwitchRow } from '../../../components/common/SwitchRow';
 import type { UserAction } from '../../rust/actions';
 import { Spinner } from '../cards/primitives';
 import { agentAccent } from './agentColors';
-import { Glyph, ModeGlyph } from './icons';
+import { Glyph } from './icons';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
 import { degradedNoteFor, effortFor, reasoningFor } from './modelMenuState';
+import { ModelMenuLine } from './ModelMenuLine';
 import { ModelMenuChoices, ModelMenuTray } from './ModelMenuTray';
 import { Sheet } from './Sheet';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
@@ -55,10 +56,10 @@ const LEGACY_BAR_HEIGHT = 46;
  * User: remove the hotkeys shown on the mobile model picker; a phone has no Command key, so the ⌘1-⌘4 chips beside the models and the key hint row under the buttons don't make sense there. The sheet also leaves out the footer buttons' hotkey letters.
  *
  * CDXC:SessionChat 2026-09-27 DECISION:
- * User: "please remove the effort pills from each model in the react native model picker, we can pick the effort from the bottom button". A model row carries no reasoning level chips; the level is picked in the footer's Reasoning list, which follows the highlighted row, as on the desktop pop-up (which never had per-row chips).
+ * User: "please remove the effort pills from each model in the react native model picker, we can pick the effort from the bottom button". A model row carries no reasoning level chips; the level is picked on the slider under the list (2026-12-30, `ModelMenuLine.tsx`), which follows the highlighted row, as on the desktop pop-up.
  */
 /**
- * The Mode row at the sheet's top (the user's decision in `OptionPills.tsx`): the current permission mode, its
+ * The Mode button beside the slider: the current permission mode, its
  * glyph, name and, while a restart waits, what it waits on, opening the core's mode rows (`optionMenus.mode`) as a page of this sheet.
  */
 export type ModelSheetMode = {
@@ -93,7 +94,7 @@ export function ModelMenuSheet({
   ownProvider: string;
   onClose: () => void;
   dispatch: (action: UserAction) => void;
-  /** The permission mode; absent for an agent without modes, no Mode row. */
+  /** The permission mode; absent for an agent without modes, no Mode button. */
   mode?: ModelSheetMode | null;
   /**
    * Drawn above the agent tabs, and the one button's label in place of Apply / Switch / Hand off:
@@ -108,7 +109,7 @@ export function ModelMenuSheet({
   const { height } = useWindowDimensions();
   /** The highlighted row's key; null is the tab's selected row, else its first (`selected_row`). */
   const [cursor, setCursor] = useState<string | null>(null);
-  /** The level the Reasoning list last moved to this visit (`model_effort`). */
+  /** The level the slider last moved to this visit (`model_effort`). */
   const [effort, setEffort] = useState<string | null>(null);
   /** Use the setting id so adding or removing Context cannot retarget an open choice list. */
   const [openButton, setOpenButton] = useState<string | null>(null);
@@ -212,12 +213,21 @@ export function ModelMenuSheet({
     .map(obj)
     .filter((entry): entry is JsonRecord => entry !== null)
     .map((setting) => reasoningFor(setting, highlighted, highlighted === null ? null : effortFor(highlighted, effort)));
+  const named = (id: string) => buttons.find((button) => str(button, 'id') === id);
+  const [effortSetting, contextSetting, fastSetting] = [named('effort'), named('context'), named('fastMode')];
+  const others = buttons.filter(
+    (button) => button !== effortSetting && button !== contextSetting && button !== fastSetting,
+  );
   const open = buttons.find((button) => str(button, 'id') === openButton);
   // A button that went away with a new document takes its open list with it.
   useEffect(() => {
     if (openButton !== null && open === undefined) setOpenButton(null);
   }, [openButton, open]);
   const error = str(menu, 'error');
+  // A level the agent refused is not the one it runs on: the knob goes back.
+  useEffect(() => {
+    if (error.length > 0) setEffort(null);
+  }, [error]);
   const degradedNote = degradedNoteFor(menu, highlighted, effort);
   const emptyText = str(menu, 'emptyText');
   /**
@@ -263,8 +273,7 @@ export function ModelMenuSheet({
   };
 
   /** A button with at most two values flips to the other one; a longer list opens (`activate_model_button`). */
-  const activate = (index: number, secondary: boolean): void => {
-    const setting = buttons[index];
+  const activate = (setting: JsonRecord | undefined, secondary: boolean): void => {
     if (setting === undefined || disabled || isTrue(setting, 'disabled')) return;
     const toggle = obj(setting.toggle);
     if (toggle === null) {
@@ -281,20 +290,18 @@ export function ModelMenuSheet({
   };
 
   /**
-   * A choice applies and only the list closes (`choose_model_flyout`). The Reasoning list follows
-   * the highlighted row: for any model but the one in use it only sets the level that row's pick
-   * will carry.
+   * The slider was let go: the model in use takes the level at once and the sheet stays open; any
+   * other highlighted model takes it along when it is picked (`set_model_effort`).
    */
+  const setLevel = (value: string): void => {
+    if (disabled) return;
+    setEffort(value);
+    if (highlighted !== null && !isTrue(highlighted, 'selected')) return;
+    dispatch({ type: 'modelMenuTrait', id: 'effort', value, exitPlan: false, secondary: false });
+  };
+
+  /** A choice applies and only the list closes (`choose_model_flyout`). */
   const choose = (setting: JsonRecord, choice: JsonRecord, secondary: boolean): void => {
-    const browse = str(setting, 'browse');
-    if (browse.length > 0 && typeof choice.value === 'string') {
-      const value = choice.value;
-      setEffort(value);
-      if (!isTrue(setting, 'browseCurrent')) {
-        setOpenButton(null);
-        return;
-      }
-    }
     dispatch({
       type: 'modelMenuTrait',
       id: str(setting, 'id'),
@@ -340,26 +347,6 @@ export function ModelMenuSheet({
       ) : null}
       {/* Kept mounted under an open list, so coming back keeps the list where it was scrolled. */}
       <View style={open !== undefined || (modeOpen && mode) ? styles.hidden : null}>
-        {mode ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={mode.label.length > 0 ? `Mode: ${mode.label}` : 'Mode'}
-            onPress={() => setModeOpen(true)}
-            style={({ pressed }) => [styles.modeRow, pressed ? styles.tabPressed : null]}
-          >
-            <View style={styles.modeGlyph}>
-              <ModeGlyph mode={mode.look.mode} color={mode.look.color} />
-            </View>
-            <View>
-              <Text style={styles.modeTitle}>Mode</Text>
-              {mode.note.length > 0 ? <Text style={styles.modeDescription}>{mode.note}</Text> : null}
-            </View>
-            <Text style={styles.modeValue} numberOfLines={1}>
-              {mode.label.length > 0 ? mode.label : 'Choose…'}
-            </Text>
-            <Glyph name="chevron-right" size={16} color={P.ink(0.64)} />
-          </Pressable>
-        ) : null}
         {header ?? null}
         <View style={styles.tabs} accessibilityRole="tablist">
           {/*
@@ -557,7 +544,24 @@ export function ModelMenuSheet({
         {legacyToggle === null || legacyOpen ? null : (
           <View style={[styles.legacyBar, disabled ? styles.waiting : null]}>{legacyToggle}</View>
         )}
-        <ModelMenuTray buttons={buttons} disabled={disabled} sessionScope={sessionScope} onActivate={activate} />
+        <ModelMenuLine
+          effort={effortSetting}
+          context={contextSetting}
+          fast={fastSetting}
+          mode={mode ?? null}
+          disabled={disabled}
+          sessionScope={sessionScope}
+          canRefresh={refresh !== null}
+          onEffort={setLevel}
+          onActivate={activate}
+          onMode={() => setModeOpen(true)}
+        />
+        <ModelMenuTray
+          buttons={others}
+          disabled={disabled}
+          sessionScope={sessionScope}
+          onActivate={(index, secondary) => activate(others[index], secondary)}
+        />
         <ApplyBar
           menu={menu}
           row={highlighted}
@@ -653,7 +657,7 @@ function ModeChoices({ rows, onChoose }: { rows: JsonRecord[]; onChoose: (comman
 
 /**
  * CDXC:SessionChat 2026-09-25 WHY:
- * The desktop pop-up is driven from the keyboard (keys.rs DECISION): Up and Down move the highlight, Left and Right move its reasoning level, Enter saves the model and level as the agent's default and Option+Enter uses them in this session only (2026-09-29). A phone has no such keys, so a tap on a row only highlights it, the footer's Reasoning list is Left and Right, and these buttons are Enter (Save as default, the primary one) and Option+Enter; with Settings > Chat > Picking a model set to This chat only (`pickSessionOnly`), Use in this session is the primary one. Where the agent cannot apply a pick to one session (`sessionScope` false), both keys save the default, so one Apply button stands for them with the core's `scopeHint`; another agent's row hands off (a draft switches agent), which one button names.
+ * The desktop pop-up is driven from the keyboard (keys.rs DECISION): Up and Down move the highlight, Left and Right move its reasoning level, Enter saves the model and level as the agent's default and Option+Enter uses them in this session only (2026-09-29). A phone has no such keys, so a tap on a row only highlights it, the slider is Left and Right, and these buttons are Enter (Save as default, the primary one) and Option+Enter; with Settings > Chat > Picking a model set to This chat only (`pickSessionOnly`), Use in this session is the primary one. Where the agent cannot apply a pick to one session (`sessionScope` false), both keys save the default, so one Apply button stands for them with the core's `scopeHint`; another agent's row hands off (a draft switches agent), which one button names.
  */
 function ApplyBar({
   menu,
@@ -738,18 +742,7 @@ const DEGRADED_COLOR = '#f5a524';
 
 const useStyles = themedStyles((P) => ({
   hidden: { display: 'none' },
-  modeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    minHeight: 44,
-    paddingHorizontal: 16,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: P.ink(0.08),
-  },
-  modeGlyph: { opacity: 0.8 },
   modeTitle: { color: P.menuForeground, fontSize: 15 },
-  modeValue: { flex: 1, textAlign: 'right', color: P.ink(0.64), fontSize: 14 },
   modeChoices: { paddingVertical: 4 },
   modeChoice: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: 16, paddingVertical: 6 },
   modeChoiceText: { flex: 1, gap: 2 },
