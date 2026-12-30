@@ -54,6 +54,14 @@ struct SSHOpenedChannel: @unchecked Sendable {
     let generation: Int
 }
 
+/// A channel asked for while the sign-in was still unanswered. `opener` holds the channel-open claim until it settles.
+struct SSHEarlyOpen: @unchecked Sendable {
+    let target: SSHForwardTarget
+    let opener: UUID
+    /// There already; otherwise the next libssh2 call for the same target goes on with it.
+    let channel: OpaquePointer?
+}
+
 /// A channel that is open already, or on its way.
 typealias SSHChannelOpening = Task<SSHOpenedChannel, Error>
 
@@ -363,16 +371,75 @@ extension SSHConnection {
 
     // MARK: Channels opened ahead
 
-    /// Asks for the channels of `openForwards` as soon as the sign-in is through, without the app having to ask.
-    func openEarlyChannels() {
-        for forward in config.openForwards {
-            let target = forward.target
-            guard target.port >= Self.minTCPPort, target.port <= Self.maxTCPPort, earlyChannels[target] == nil else {
+    /// The forward whose first channel is asked for together with the sign-in.
+    var firstEarlyTarget: SSHForwardTarget? {
+        config.openForwards.first { Self.isTCPPort($0.target.port) }?.target
+    }
+
+    private static func isTCPPort(_ port: Int) -> Bool { port >= minTCPPort && port <= maxTCPPort }
+
+    /**
+     * Signs in with `step`, a libssh2 sign-in with a key, and asks for the first channel to `target` right behind the
+     * signed request.
+     *
+     * CDXC:RemoteMachines 2026-12-31 WHY:
+     * The channel used to be asked for after the sign-in's answer, a round trip of its own. A server reads what comes
+     * behind the signature once the sign-in is through, and answers both together (measured against OpenSSH 10.6 at
+     * 300 ms: 7.1 round trips up to the first answer instead of 8.1). libssh2 first asks whether the key would do and
+     * signs only after a yes, so the request leaves behind the second packet: a key the computer does not know never
+     * gets that far.
+     * SEE-ALSO: GhostexSshSignIn.kt, which does the same on Android.
+     */
+    func signIn(_ session: OpaquePointer, askingFor target: SSHForwardTarget?, step: () -> Int32) -> Int32 {
+        guard let target else { return step() }
+        let sentBefore = sendQueue.acceptedPackets
+        let deadline = Date().addingTimeInterval(config.connectionTimeout)
+        var asked = false
+        // Only libssh2 stops waiting here. The send queue still drains itself: the I/O loop does not run yet.
+        libssh2_session_set_blocking(session, 0)
+        defer { libssh2_session_set_blocking(session, 1) }
+        while true {
+            let result = step()
+            guard result == LIBSSH2_ERROR_EAGAIN else { return result }
+            if !asked, sendQueue.acceptedPackets - sentBefore >= 2 {
+                asked = true
+                askEarly(session, for: target)
+                // It may have read the sign-in's answer from the socket already.
                 continue
             }
+            if Date() >= deadline { return LIBSSH2_ERROR_TIMEOUT }
+            var pfd = pollfd(fd: socket, events: Int16(POLLIN), revents: 0)
+            _ = poll(&pfd, 1, 250)
+        }
+    }
+
+    private func askEarly(_ session: OpaquePointer, for target: SSHForwardTarget) {
+        let opener = UUID()
+        guard claimChannelOpen(opener) else { return }
+        let channel = libssh2_channel_direct_tcpip_ex(
+            session, target.host, Int32(target.port), Self.forwardLoopbackHost, 0
+        )
+        if channel != nil || libssh2_session_last_errno(session) == LIBSSH2_ERROR_EAGAIN {
+            earlyOpen = SSHEarlyOpen(target: target, opener: opener, channel: channel)
+        } else {
+            releaseChannelOpen(opener)
+        }
+    }
+
+    /// Asks for the channels of `openForwards` as soon as the sign-in is through, without the app having to ask.
+    func openEarlyChannels() {
+        let begun = earlyOpen
+        earlyOpen = nil
+        for forward in config.openForwards {
+            let target = forward.target
+            guard Self.isTCPPort(target.port), earlyChannels[target] == nil else { continue }
             // libssh2 opens one channel at a time, so each further one is a round trip behind the one before it.
             let openings = (0..<min(max(forward.channels, 1), Self.maxEarlyChannels)).map { index in
-                openAhead(target, step: index == 0 ? dialSteps.begin("forward.open") : nil)
+                openAhead(
+                    target,
+                    step: index == 0 ? dialSteps.begin("forward.open") : nil,
+                    begun: index == 0 && begun?.target == target ? begun : nil
+                )
             }
             earlyChannels[target] = openings
             Task {
@@ -385,11 +452,15 @@ extension SSHConnection {
         }
     }
 
-    private func openAhead(_ target: SSHForwardTarget, step: SSHDialSteps.Step?) -> SSHChannelOpening {
+    private func openAhead(
+        _ target: SSHForwardTarget, step: SSHDialSteps.Step?, begun: SSHEarlyOpen?
+    ) -> SSHChannelOpening {
         let steps = dialSteps
         return Task { () throws -> SSHOpenedChannel in
             do {
-                let channel = try await self.openDirectChannel(remoteHost: target.host, remotePort: target.port)
+                let channel = try await self.openDirectChannel(
+                    remoteHost: target.host, remotePort: target.port, begun: begun
+                )
                 if let step { steps.end(step, .ok) }
                 return SSHOpenedChannel(channel: channel, generation: self.sessionGeneration)
             } catch {
@@ -622,7 +693,9 @@ extension SSHConnection {
      * the shell and exec channels keep flowing while the remote answers; the channel-open
      * claim is what keeps this from clobbering another opener's session state.
      */
-    private func openDirectChannel(remoteHost: String, remotePort: Int) async throws -> OpaquePointer {
+    private func openDirectChannel(
+        remoteHost: String, remotePort: Int, begun: SSHEarlyOpen? = nil
+    ) async throws -> OpaquePointer {
         /*
          * Bounded on both halves: waiting for the claim, and holding it across
          * the EAGAIN retries below. An open still in flight when the bound passes
@@ -630,13 +703,22 @@ extension SSHConnection {
          * (SSHChannelOpens.swift), never longer.
          */
         let generation = sessionGeneration
-        let opener = try await awaitChannelOpenClaim(timeout: Self.directChannelOpenTimeout)
+        if let begun, let channel = begun.channel {
+            releaseChannelOpen(begun.opener)
+            return channel
+        }
+        let opener: UUID
+        if let begun {
+            opener = begun.opener
+        } else {
+            opener = try await awaitChannelOpenClaim(timeout: Self.directChannelOpenTimeout)
+        }
         let deadline = Date().addingTimeInterval(Self.directChannelOpenTimeout)
         let target = Self.forwardLoopbackHost
         let open: (OpaquePointer) -> OpaquePointer? = { session in
             libssh2_channel_direct_tcpip_ex(session, remoteHost, Int32(remotePort), target, 0)
         }
-        var started = false
+        var started = begun != nil
         do {
             while true {
                 try Task.checkCancellation()

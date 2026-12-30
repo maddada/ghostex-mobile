@@ -330,6 +330,9 @@ actor SSHConnection {
     /// Channels opened right behind the sign-in (`SSHConnectionConfig.openForwards`), a target's for one `startPortForward`.
     var earlyChannels: [SSHForwardTarget: [SSHChannelOpening]] = [:]
 
+    /// The first of them while the sign-in still runs (`signIn`); `openEarlyChannels` goes on with it.
+    var earlyOpen: SSHEarlyOpen?
+
     /// Every accepted forward connection's direct-tcpip channel, serviced by `ioLoop`.
     var forwardChannels: [UUID: PortForwardChannel] = [:]
 
@@ -904,16 +907,19 @@ actor SSHConnection {
                     return LIBSSH2_ERROR_ALLOC
                 }
 
-                return libssh2_userauth_publickey_frommemory(
-                    session,
-                    username,
-                    Int(username.utf8.count),
-                    nil,
-                    0,
-                    baseAddress,
-                    keyBytes.count - 1,
-                    passphrase
-                )
+                // With a password to fall back to, the session has to stay usable after a refusal.
+                return signIn(session, askingFor: fallbackPassword == nil ? firstEarlyTarget : nil) {
+                    libssh2_userauth_publickey_frommemory(
+                        session,
+                        username,
+                        Int(username.utf8.count),
+                        nil,
+                        0,
+                        baseAddress,
+                        keyBytes.count - 1,
+                        passphrase
+                    )
+                }
             }
             if authResult != 0, fallbackPassword != nil, !Self.isDeadLogin(authResult) {
                 logger.info("Publickey auth was refused, trying the saved password")
@@ -964,7 +970,7 @@ actor SSHConnection {
                 throw SSHError.connectionFailed("The connection dropped while logging in.")
             }
             // A computer that lets this person in without either (Tailscale SSH) may refuse a key it does not know.
-            if acceptsNone(session) { return }
+            if earlyOpen == nil, acceptsNone(session) { return }
             throw SSHError.authenticationFailed
         }
 
@@ -1079,6 +1085,7 @@ actor SSHConnection {
         abandonedOpens.removeAll()
         earlyChannels.removeAll()
         channelOpenClaim = nil
+        earlyOpen = nil
         // The socket is closed already (`detach` above): what is still queued can never be sent.
         sendQueue.detach("the connection was closed")
 

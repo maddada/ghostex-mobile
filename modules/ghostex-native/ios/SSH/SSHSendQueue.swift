@@ -46,6 +46,7 @@ final class SSHSendQueue: @unchecked Sendable {
     /// When the queue last had bytes it could not hand to the socket with nothing moving since.
     private var stuckSince: Date?
     private var failure: String?
+    private var accepted = 0
 
     #if GHOSTEX_SSH_HARNESS
     /// Harness only: the socket takes nothing while set (a congested uplink).
@@ -60,6 +61,13 @@ final class SSHSendQueue: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return storage.count - head
+    }
+
+    /// How many packets libssh2 has handed over; it sends each with one call.
+    nonisolated var acceptedPackets: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return accepted
     }
 
     /// Why the queue stopped, or nil while it works.
@@ -119,6 +127,7 @@ final class SSHSendQueue: @unchecked Sendable {
         }
         if storage.count == head { stuckSince = nil }
         storage.append(contentsOf: UnsafeRawBufferPointer(start: bytes, count: length))
+        accepted += 1
         if blocking {
             return drainBlockingLocked() ? length : -Int(EPIPE)
         }
