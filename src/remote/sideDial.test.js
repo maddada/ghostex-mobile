@@ -13,6 +13,9 @@ const after = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const never = new Promise(() => undefined);
 const gone = () => Object.assign(new Error('gone'), { code: 'E_NOT_CONNECTED' });
 let answersAfterMs = 0;
+let switchMs = 0;
+/** When the connection in use last got a byte; null when that was long ago. */
+let lastByteAt = null;
 
 const native = {
   netFeatures: () => features,
@@ -30,6 +33,7 @@ const native = {
   switchConnection: async (dial, id) => {
     calls.push(`switch ${dial} to ${id}`);
     if (!links.has(dial)) throw gone();
+    await after(switchMs);
     links.set(id, links.get(dial));
     links.delete(dial);
     say(id, 'connected');
@@ -48,11 +52,12 @@ const native = {
     await after(timeoutMs);
     throw Object.assign(new Error('no answer'), { code: 'E_TIMEOUT' });
   },
-  linkStats: async (id) => (links.has(id) ? { rttMs: 50, silentMs: 60_000, bytesIn: 0, bytesOut: 0 } : null),
+  linkStats: async (id) => (links.has(id) ? { rttMs: 50, silentMs: lastByteAt === null ? 60_000 : Date.now() - lastByteAt, bytesIn: 0, bytesOut: 0 } : null),
   exec: async (id) => (links.get(id)?.dead === false ? { exitCode: 0, stdout: '__GHOSTEX_CONNECTED__', stderr: '' } : never),
 };
 
-const [credentials, dialOrder, netFeatures] = [
+const [realNative, credentials, dialOrder, netFeatures] = [
+  { ...(await import('../../modules/ghostex-native/src')) },
   { ...(await import('../machines/credentials')) },
   { ...(await import('../machines/easyConnectDial')) },
   { ...(await import('./netFeatures')) },
@@ -74,6 +79,7 @@ mock.module('../machines/easyConnectDial', () => ({
 }));
 afterAll(() => {
   mock.module('react-native', () => reactNative);
+  mock.module('../../modules/ghostex-native/src', () => realNative);
   mock.module('./netFeatures', () => netFeatures);
   mock.module('../machines/credentials', () => credentials);
   mock.module('../machines/easyConnectDial', () => dialOrder);
@@ -81,6 +87,7 @@ afterAll(() => {
 });
 
 const { ensureConnected } = await import('./connection');
+const { switchToDial, takeTunnelSlot } = await import('./slotDial');
 const flush = globalThis.setImmediate;
 async function advance(ms) {
   for (let passed = 0; passed < ms; passed += 25) {
@@ -100,6 +107,8 @@ beforeEach(() => {
   jest.useFakeTimers();
   links.clear();
   answersAfterMs = 0;
+  switchMs = 0;
+  lastByteAt = null;
 });
 
 test('a dead connection is replaced over the computer\'s own tunnel, which is never stopped', async () => {
@@ -130,4 +139,24 @@ test('a dial beside a link that answers after all is called off and leaves conne
   expect(calls.filter((call) => call.startsWith('switch') || call.includes('tunnel') || call === `disconnect ${machine.id}`)).toEqual([]);
   expect(links.get(machine.id)).toBe(link);
   expect(links.size).toBe(1);
+});
+
+test('a dial that begins while the one that won moves to the computer\'s own id gets another slot', async () => {
+  switchMs = 200;
+  links.set('mid#2', { dead: false });
+  void switchToDial('mid', 'mid#2');
+  await advance(50);
+  expect(takeTunnelSlot('mid', true, true)).not.toBe('mid');
+  await advance(1_000);
+  expect(currentSlot('mid')).toBe('mid');
+});
+
+test('a link that brought bytes just before the check gets its time, though a command waits for longer', async () => {
+  const machine = await connected();
+  const link = links.get(machine.id);
+  answersAfterMs = 1_500;
+  lastByteAt = Date.now() - 300;
+  void ensureConnected(machine, { verify: true, suspicion: 2_000, reason: 'a command got no answer' });
+  await advance(6_000);
+  expect(links.get(machine.id)).toBe(link);
 });

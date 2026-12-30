@@ -27,7 +27,8 @@ const native = {
   stopTailcatForward: async () => undefined,
   exec: async (id, command) => {
     const link = links.get(id);
-    if (link === undefined || link.dead) return never;
+    if (link === undefined) throw Object.assign(new Error('gone'), { code: 'E_NOT_CONNECTED' });
+    if (link.dead) return never;
     await after(Math.max(50, link.answersAt - Date.now()));
     if (!command.startsWith('yes ')) return { exitCode: 0, stdout: '__GHOSTEX_CONNECTED__', stderr: '' };
     await after(measureMs);
@@ -35,6 +36,7 @@ const native = {
   },
 };
 
+const realNative = { ...(await import('../../modules/ghostex-native/src')) };
 const realCredentials = { ...(await import('../machines/credentials')) };
 mock.module('react-native', () => ({ ...reactNative, AppState: { currentState: 'active', addEventListener: () => ({}) } }));
 mock.module('../../modules/ghostex-native/src', () => ({ GhostexNative: withConnectionSlots(native) }));
@@ -44,6 +46,7 @@ mock.module('../machines/credentials', () => ({
 }));
 afterAll(() => {
   mock.module('react-native', () => reactNative);
+  mock.module('../../modules/ghostex-native/src', () => realNative);
   mock.module('../machines/credentials', () => realCredentials);
 });
 
@@ -105,6 +108,20 @@ test('a slow link that is loading a long chat keeps its connection, however fast
   expect(connects).toBe(2);
   expect(links.get(currentSlot(machine.id))).toBe(link);
   expect(links.size).toBe(1);
+});
+
+test('a new connection that ended while it waited for the old one is not taken into use', async () => {
+  const { machine, link } = await connected();
+  link.dead = true;
+  const end = beginLinkTransfer(machine.id, 30_000);
+  void ensureConnected(machine, { verify: true, reason: 'back in front' }).catch(() => undefined);
+  await advance(900);
+  expect(links.size).toBe(2);
+  for (const [id, other] of links) if (other !== link) links.delete(id);
+  await advance(16_000);
+  end(false);
+  // The old one stays until a new one is up.
+  expect(links.get(currentSlot(machine.id))).toBe(link);
 });
 
 test('a tunnel kept for the next dial is dialled again in its own slot: two with one key starve each other', async () => {

@@ -463,6 +463,12 @@ export function ensureConnected(
           result = { outcome: 'ok', did: 'busy' };
           return;
         }
+        // Its end was held back like everything native says of a slot not in use yet.
+        if (!(await isUp(up.dial.slot))) {
+          up.dial.end();
+          throw Object.assign(new Error('The new connection ended before it was used.'), { code: 'E_NOT_CONNECTED' });
+        }
+        assertCurrent();
       }
       if (inUse) {
         logAppEvent(
@@ -622,22 +628,32 @@ async function oldSpeaksUp(
       void check.then((verdict) => {
         if (verdict !== 'unsure') resolve(verdict === 'alive');
       });
-      const longestSilence = async (): Promise<number> => {
+      const lastChance = async (): Promise<number> => {
         // An upload or a plain terminal that began meanwhile: the old one gets the whole wait.
-        if (linkBringsNothing(machineId) || plainShellsOnLink(machineId) > 0) return TRANSFER_SILENCE_MS;
-        if (hasNetFeature('linkPing')) return NO_BYTES_MS;
+        if (linkBringsNothing(machineId) || plainShellsOnLink(machineId) > 0) return since + TRANSFER_SILENCE_MS;
+        if (hasNetFeature('linkPing')) {
+          const stats = await GhostexNative.linkStats?.(machineId).catch(() => null);
+          return (stats ? Date.now() - stats.silentMs : since) + NO_BYTES_MS;
+        }
         const ms = await measureLink(slot);
-        if (ms === null) return TRANSFER_SILENCE_MS;
-        return Math.min(TRANSFER_SILENCE_MS, ms * LARGEST_ANSWER_PARTS + ANSWER_READY_MS);
+        // The new one is gone already: nothing to wait with.
+        if (ms === null && !(await isUp(slot))) return 0;
+        const longest = ms === null ? TRANSFER_SILENCE_MS : ms * LARGEST_ANSWER_PARTS + ANSWER_READY_MS;
+        return since + Math.min(TRANSFER_SILENCE_MS, longest);
       };
-      void longestSilence().then((longest) => {
-        timer = setTimeout(() => resolve(false), Math.max(0, since + longest - Date.now()));
+      void lastChance().then((until) => {
+        timer = setTimeout(() => resolve(false), Math.max(0, until - Date.now()));
       });
     });
   } finally {
     stop?.();
     clearTimeout(timer);
   }
+}
+
+/** Whether the connection in `slot` is there; a build that can't say is taken to have it. */
+function isUp(slot: string): Promise<boolean> {
+  return GhostexNative.isConnected(slotId(slot)).catch(() => true);
 }
 
 /** How long `MEASURE_BYTES` take over the connection in `slot`; null when the computer's shell can't say. */

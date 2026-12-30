@@ -272,14 +272,17 @@ export function emptySlot(slot: string, settled?: Promise<void>): Promise<void> 
 export async function switchToDial(machineId: string, slot: string): Promise<void> {
   // A late end of what the computer's own id had would take the new connection with it.
   await slotEmptied(machineId, END_STEP_MS);
+  // Taken before native is asked: a dial begun there meanwhile would be called off by the switch.
+  const wasBusy = slotBusy(machineId);
+  occupySlot(machineId);
   expectSwitch(machineId, true);
   try {
     await withinDeadline(GhostexNative.switchConnection!(slot, machineId), SWITCH_WAIT_MS);
   } catch (error) {
     expectSwitch(machineId, false);
+    if (!wasBusy) freeSlot(machineId);
     throw error;
   }
-  occupySlot(machineId);
   freeSlot(slot);
 }
 
