@@ -425,10 +425,16 @@ export function usualAttemptBegan(machineId: string): void {
   settled.add(machineId);
 }
 
-/** Ends an early connect made with the other Easy Connect key: choosing the key took its tunnel away. */
+/**
+ * Ends the early connects in the way of the computer's tunnel: one made with the other Easy Connect key, whose tunnel went
+ * when the key was chosen, and one over another route in the computer's own slot, where its own key is. That one was kept
+ * before the computer had a second route, and nothing takes it over any more.
+ */
 export async function dropEarlyConnectOfOtherKey(machineId: string, ownKey: boolean): Promise<void> {
-  const other = waitingFor(machineId).filter(
-    ([, connect]) => connect.config.tailcatToken !== undefined && connect.ownKey !== ownKey,
+  const other = waitingFor(machineId).filter(([slot, connect]) =>
+    connect.config.tailcatToken !== undefined
+      ? connect.ownKey !== ownKey
+      : ownKey && slot === machineId && !hasSideDials(nativeModules().GhostexNative),
   );
   await Promise.all(other.map(([slot]) => endEarly(slot)));
 }

@@ -895,7 +895,10 @@ async function tunnelKeysOf(machine: MachineConnectionTarget): Promise<TunnelKey
     applyEasyConnectLinkKey(machine.id),
     allHaveOwnKeys(others.map(({ id }) => id)),
   ]);
-  return { any: true, own, sharedIdle: sharedIdle && !boxes };
+  // One added over SSH accepted only the key of its own (`easyConnectKeys` in machines/sshPairing.ts), so a tunnel with
+  // the shared one is never answered there; one paired through Easy Connect accepts both.
+  const takesShared = machine.transport === 'tailcat';
+  return { any: true, own, sharedIdle: takesShared && sharedIdle && !boxes };
 }
 
 /** Whether Easy Connect may be used for a Tailscale or SSH computer: the person said yes and the computer says it is on. */

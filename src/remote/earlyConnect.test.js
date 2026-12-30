@@ -78,3 +78,15 @@ test('the next start asks for the gxserver port with the sign-in, where the app 
   expect(dials).toHaveLength(1);
   expect(dials[0].openForwards).toEqual([{ ...gxserver, channels: 3 }]);
 });
+
+test('a connect over Tailscale leaves the computer\'s own slot when Easy Connect needs the key that is there', async () => {
+  const first = await start();
+  first.keepEarlyConnect('early2', config, options);
+  const next = await start();
+  expect(dials.map(({ id }) => id)).toContain('early2');
+  // With the phone's shared key any slot will do.
+  await next.dropEarlyConnectOfOtherKey('early2', false);
+  expect(next.earlyConnectWaits('early2')).toBe(true);
+  await next.dropEarlyConnectOfOtherKey('early2', true);
+  expect(next.earlyConnectWaits('early2')).toBe(false);
+});

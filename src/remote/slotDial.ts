@@ -10,9 +10,9 @@
  * CDXC:RemotePairing 2026-12-30 WHY:
  * A relay delivers a key's traffic only to that key's newest connection, so two tunnels with one key starve each other
  * (easyConnectLinkKeyState.ts). A computer's own key belongs to its first slot (native names keys by id) and every other
- * slot dials with the phone's shared key, which a computer keeps accepting beside its own. So a computer has at most two
- * tunnels at once, one with each key, and the shared key is lent to a computer that has a key of its own only while no
- * other computer needs it.
+ * slot dials with the phone's shared key, which a computer paired through Easy Connect keeps accepting beside its own. So
+ * such a computer has at most two tunnels at once, one with each key, and the shared key is lent to a computer that has a
+ * key of its own only while no other computer needs it. One added over SSH accepts only its own key: one tunnel at a time.
  *
  * App builds that dial beside a connection themselves (`sideDials`) need none of the keys' bookkeeping: all of a
  * computer's dials share its one tunnel, with the computer's own key, and native starts, repairs and gives up that tunnel.
