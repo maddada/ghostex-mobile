@@ -31,6 +31,7 @@ mock.module('./serverEndpoint', () => ({
   ENDPOINT_TIMEOUT_MS: 20000,
   forgetCachedServerEndpoint() {},
   GXSERVER_FORWARD_HOST: '',
+  knownCapabilities: () => [],
   noteServerEndpointIdentity() {},
   probeServerHealth() {},
   readServerEndpoint() {},
@@ -60,7 +61,12 @@ beforeEach(() => {
     }
   };
 });
+const links = [];
 afterEach(() => {
+  // A link that still follows a chat goes on connecting, and would throw inside another file's test.
+  for (const chats of links.splice(0)) {
+    for (const { projectId, sessionId } of [...chats.followers.values()]) chats.unfollow(projectId, sessionId);
+  }
   globalThis.WebSocket = original;
 });
 async function socket(count) {
@@ -72,7 +78,9 @@ let machines = 0;
 const link = (offers) => {
   capabilities = offers;
   machines += 1;
-  return chatMachineLink({ id: `first-${machines}`, transport: 'ssh' });
+  const chats = chatMachineLink({ id: `first-${machines}`, transport: 'ssh' });
+  links.push(chats);
+  return chats;
 };
 
 test('the subscribe rides the request and is not sent again', async () => {
