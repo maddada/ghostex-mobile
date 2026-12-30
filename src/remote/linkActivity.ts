@@ -54,6 +54,11 @@ export function noteLinkProgress(machineId: string): void {
   notify(progressListeners, machineId);
 }
 
+/** Calls `listener` once, the next time anything comes back over `machineId`'s connection. Returns how to stop. */
+export function onLinkProgress(machineId: string, listener: () => void): () => void {
+  return listen(progressListeners, machineId, listener);
+}
+
 /** When `machineId`'s connection last delivered anything (0 when never). */
 export function linkProgressAt(machineId: string): number {
   return lastProgressAt.get(machineId) ?? 0;

@@ -5,8 +5,9 @@
  * While the app is in front, every `MOVE_BACK_INTERVAL_MS`, when the network changes and when the
  * app comes back, each computer on Easy Connect is checked: with Tailscale up on the phone, a test
  * connection over Tailscale under its own id (`tailscaleProbeId`), so the live Easy Connect link is
- * untouched while it tries. Only when that test got through is the computer dialled again, Tailscale
- * first; its terminals drop for that moment and reattach (`autoReconnect.ts` on `connected`).
+ * untouched while it tries. Only when that test got through is the computer dialled again, over Tailscale
+ * and beside the Easy Connect link, which ends once the new one is up; its terminals drop for that moment and
+ * reattach (`autoReconnect.ts` on `connected`).
  */
 
 import { AppState, Platform } from 'react-native';
@@ -17,7 +18,7 @@ import {
   hasEasyConnectRoute,
   tailscaleOnPhone,
   useMachineRoutes,
-  withTailscaleHeadStart,
+  withRacedTailscaleTimeout,
 } from '../machines/easyConnectRoute';
 import { MOVE_BACK_INTERVAL_MS, shouldTryMoveBack, tailscaleProbeId } from '../machines/routeChoice';
 import { enabledMachines, useMachinesStore, type MachineRecord } from '../machines/store';
@@ -28,13 +29,15 @@ import { networkChangesHeard } from './networkChanges';
 
 let installed = false;
 const trying = new Set<string>();
+/** How long a test connection's TCP connect may take: nobody waits for it, and a silent one is asked again soon. */
+const TEST_TIMEOUT_SEC = 2;
 const lastTryAt = new Map<string, number>();
 
 /** Whether a fresh connection over Tailscale gets through to `machine`, without touching its live one. */
 async function tailscaleReaches(machine: MachineRecord): Promise<boolean> {
   const probeId = tailscaleProbeId(machine.id);
   try {
-    await GhostexNative.connect(probeId, withTailscaleHeadStart(await resolveSshConfig(machine)));
+    await GhostexNative.connect(probeId, withRacedTailscaleTimeout(await resolveSshConfig(machine), TEST_TIMEOUT_SEC));
     return true;
   } catch {
     return false;
@@ -99,7 +102,11 @@ async function check(force: boolean): Promise<void> {
         }
         if (useMachineRoutes.getState().active[machine.id] !== 'easyConnect') return;
         logAppEvent(`Connection: ${machine.id} moves back to Tailscale`);
-        await ensureConnected(machine, { reset: true, reason: 'moving back to Tailscale' });
+        await ensureConnected(machine, {
+          reset: true,
+          moveToTailscale: true,
+          reason: 'moving back to Tailscale',
+        });
       } catch (error) {
         logAppEvent(
           `Connection: ${machine.id} could not move back to Tailscale (${error instanceof Error ? error.message : String(error)})`,

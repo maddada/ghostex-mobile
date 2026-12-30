@@ -17,6 +17,7 @@ import { isCloudBoxMachineId } from '../cloudBoxes/types';
 import { isDemoMachine } from '../demo/identity';
 import { enabledMachines, useMachinesStore } from '../machines/store';
 import { wasDialedInThisRun } from '../remote/connection';
+import { adoptInherited } from '../remote/earlyConnect';
 import { useTerminalStore } from '../terminal/sessions';
 import { logAppEvent } from './appLog';
 import { recoverConnections } from './autoReconnect';
@@ -47,6 +48,8 @@ export async function reconcileInheritedNative(): Promise<void> {
   await Promise.all(
     machines.map(async (machine) => {
       if (isDemoMachine(machine) || isCloudBoxMachineId(machine.id) || wasDialedInThisRun(machine.id)) return;
+      // On the iPhone it can have been left in any of the computer's slots.
+      await adoptInherited(machine.id);
       const connected = await GhostexNative.isConnected(machine.id).catch(() => false);
       if (connected && !wasDialedInThisRun(machine.id)) inheritedMachineIds.push(machine.id);
     }),
