@@ -180,13 +180,14 @@ export type PushTokenParams =
 /**
  * How a computer answered: it took the request; its Ghostex does not know the route (`unsupported`); the phone
  * reaches it only on the exec route, without its gxserver's API (`legacy`); it could not be reached; it did not
- * take the request (`refused`: it refused it, or its answer could not be read); or the request was not sent,
+ * take the request (`refused`: it refused it, or its answer could not be read; `tokenHeld`: it holds this very
+ * token under another of the phone's ids); or the request was not sent,
  * because the master switch or the token changed while it was prepared or it was prepared before the link knew
  * what the computer offers (`superseded`), or because it is a registration and the computer's
  * `ghostex server endpoint` does not list `pushNotifications` (`noPush`).
  */
 export type PushTokenSendOutcome =
-  'done' | 'unsupported' | 'legacy' | 'unreachable' | 'refused' | 'superseded' | 'noPush';
+  'done' | 'unsupported' | 'legacy' | 'unreachable' | 'refused' | 'tokenHeld' | 'superseded' | 'noPush';
 
 export type PushTokenDeps = {
   /** Who carries this phone's pushes. */
@@ -369,6 +370,8 @@ export class PushTokenRegistration {
   private readonly registeredWithApple = new Set<string>();
   /** Hidden doubles whose registration their computer removed in this launch. */
   private readonly doublesRemoved = new Set<string>();
+  /** Entries that hold nothing because another entry of their computer is registered with Apple. */
+  private readonly standsAside = new Set<string>();
   /** The registration a pass handed to a computer's link and that is not answered yet; it settles with the answer. */
   private registering: { id: string; answered: Promise<unknown> } | null = null;
   private running: Promise<void> | null = null;
@@ -479,6 +482,7 @@ export class PushTokenRegistration {
     this.pairings.set(machine.id, (this.pairings.get(machine.id) ?? 0) + 1);
     this.taken.delete(machine.id);
     this.blocked.delete(machine.id);
+    this.standsAside.delete(machine.id);
     this.deps.accepted(machine.id, false);
     void this.forgetKey(machine);
   }
@@ -583,6 +587,7 @@ export class PushTokenRegistration {
         this.offersNoPush(machine);
         continue;
       }
+      if (outcome === 'tokenHeld' && (await this.leavesItToTheOther(machine, params, current))) continue;
       if (params.action === 'register' && params.deviceId === undefined && (machine.deviceId ?? '').length > 0) {
         // The id itself stays out of the log: it is pairing metadata, not something the log needs.
         this.deps.log(
@@ -592,6 +597,7 @@ export class PushTokenRegistration {
       const what = params.action === 'unregister' ? 'removal' : 'registration';
       if (outcome === 'done') {
         this.taken.set(machine.id, params);
+        this.standsAside.delete(machine.id);
         if (params.action === 'register' && params.apnsToken !== undefined) this.registeredWithApple.add(machine.id);
         this.deps.accepted(machine.id, params.action === 'register');
         // Only a registration that sent one Needs you choice for the three bundles them. A computer that takes only
@@ -659,6 +665,45 @@ export class PushTokenRegistration {
       this.doublesRemoved.add(id);
       this.deps.accepted(id, false);
     }
+  }
+
+  /**
+   * `machine`'s computer refused it: it sends to this very token under another entry, so both are one computer, whether
+   * shown, shown again or hidden by the person. Its own registration of an earlier app version (Expo) would send every
+   * notification a second time: it is removed. True once `machine` holds nothing; it is no failed registration then.
+   * A shown entry does not give way to a hidden one: that one's registration goes, and the next try registers this one.
+   */
+  private async leavesItToTheOther(
+    machine: { id: string; label: string; hidden: boolean },
+    params: PushTokenParams,
+    current: () => boolean,
+  ): Promise<boolean> {
+    if (params.action !== 'register' || params.apnsToken === undefined) return false;
+    const holders: { id: string; hidden: boolean }[] = [];
+    for (const entry of this.deps.machines()) {
+      if (entry.id === machine.id || this.removed.has(entry.id)) continue;
+      if (await this.registeredWithAppleAs(entry.id)) holders.push(entry);
+    }
+    if (holders.length === 0) return false;
+    if (!machine.hidden && holders.every(({ hidden }) => hidden)) {
+      for (const { id } of holders) await this.deps.removeDouble(machine.id, id, current).catch(() => false);
+      return false;
+    }
+    if (this.standsAside.has(machine.id)) return true;
+    const removal = { action: 'unregister', machineId: machine.id } as const;
+    const outcome = current() ? await this.deps.send(machine.id, removal, current).catch(() => 'unreachable') : null;
+    if (outcome !== 'done') return false;
+    this.standsAside.add(machine.id);
+    this.deps.accepted(machine.id, false);
+    this.deps.log(`${machine.label}: saved twice; its notifications come through the other entry`);
+    return true;
+  }
+
+  /** Whether entry `id` holds Apple's token, as far as the phone knows: taken in this launch, or confirmed before. */
+  private async registeredWithAppleAs(id: string): Promise<boolean> {
+    const taken = this.taken.get(id);
+    if (taken !== undefined) return taken.action === 'register' && taken.apnsToken !== undefined;
+    return this.deps.acceptedBefore(id) === true && (await this.deps.hasPairingKey(id));
   }
 
   /** The wait before the next retry, or null when this run of retries is spent. */

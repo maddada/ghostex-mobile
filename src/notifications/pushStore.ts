@@ -72,6 +72,9 @@ import { updateWidgets } from './widgets';
 
 const PUSH_TOKEN_REQUEST_TIMEOUT_MS = 10_000;
 
+/** How gxserver's `conflict` starts when it sends to this token under another id (server/src/push/registration.rs). */
+const TOKEN_HELD = 'This push token is registered under another computer id';
+
 function startTimer(ms: number): { expired: Promise<void>; cancel(): void } {
   const timer = Promise.withResolvers<void>();
   const handle = setTimeout(timer.resolve, ms);
@@ -223,6 +226,7 @@ async function sendPushToken(
   // gxserver answers an `/api/` route it does not know with `notFound`.
   if (answer.error.code === 'notFound') return 'unsupported';
   if (answer.error.code === 'unreachable') return 'unreachable';
+  if (answer.error.code === 'conflict' && answer.error.message.startsWith(TOKEN_HELD)) return 'tokenHeld';
   // A refusal or an answer the phone cannot read: not taken, so the computer keeps what it held before.
   return 'refused';
 }
@@ -234,6 +238,8 @@ async function removeDouble(keptId: string, doubleId: string, current: () => boo
   const removal = { action: 'unregister', machineId: doubleId } as const;
   const removed = await chatMachineLink(machine).rpc(REGISTER_PUSH_TOKEN_METHOD, removal, PUSH_TOKEN_REQUEST_TIMEOUT_MS);
   if (removed.error === null) return true;
+  // No answer: the double's own address may lead to another computer by now, so it is not asked there.
+  if (removed.error.code !== 'forbidden') return false;
   // Registered under a pairing of its own, which only that one may end.
   return (await sendPushToken(doubleId, removal, current)) === 'done';
 }
