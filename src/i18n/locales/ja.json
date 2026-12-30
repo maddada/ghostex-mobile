@@ -5158,6 +5158,7 @@
  "Download folder": "ダウンロード先フォルダ",
  "Where Download saves files on this phone.": "「ダウンロード」がこのスマホでファイルを保存する場所です。",
  "Not chosen yet": "未選択",
+ "Downloads": "ダウンロード",
  "Lines in the chat box": "チャットボックスの行数",
  "How many lines of text the chat box shows while it is empty. It still grows with a longer message.": "チャットボックスが空のときに表示するテキストの行数です。長いメッセージでは、これまでどおり広がります。",
  "Suggested {count} times": "{count}回提案されました",

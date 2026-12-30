@@ -5158,6 +5158,7 @@
  "Download folder": "下载文件夹",
  "Where Download saves files on this phone.": "“下载”在这部手机上保存文件的位置。",
  "Not chosen yet": "尚未选择",
+ "Downloads": "下载",
  "Lines in the chat box": "聊天框中的行数",
  "How many lines of text the chat box shows while it is empty. It still grows with a longer message.": "聊天框为空时显示的文字行数。消息较长时它仍会变高。",
  "Suggested {count} times": "已建议 {count} 次",

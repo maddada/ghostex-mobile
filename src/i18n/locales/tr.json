@@ -5158,6 +5158,7 @@
  "Download folder": "İndirme klasörü",
  "Where Download saves files on this phone.": "İndir'in dosyaları bu telefonda kaydettiği yer.",
  "Not chosen yet": "Henüz seçilmedi",
+ "Downloads": "İndirilenler",
  "Lines in the chat box": "Sohbet kutusundaki satırlar",
  "How many lines of text the chat box shows while it is empty. It still grows with a longer message.": "Sohbet kutusunun boşken kaç satır metin gösterdiği. Daha uzun bir mesajla yine büyür.",
  "Suggested {count} times": "{count} kez önerildi",
