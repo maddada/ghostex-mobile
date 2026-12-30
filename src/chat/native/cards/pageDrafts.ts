@@ -167,8 +167,20 @@ export function forgetUnsavedDraft(machineId: string, pageId: string): void {
 /** gxserver settled a draft: saved, no such page, or already answered (theme.rs `settled`). */
 const settled = (status: number): boolean => (status >= 200 && status < 300) || status === 404 || status === 409;
 
+const DRAFT_FETCH_TIMEOUT_MS = 15_000;
+
+async function fetchWithTimeout(url: string, init?: RequestInit): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), DRAFT_FETCH_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function postDraft(url: string, draft: Record<string, unknown>, editedAt: number): Promise<Response> {
-  return fetch(url, { method: 'POST', body: JSON.stringify({ draft, editedAt }) });
+  return fetchWithTimeout(url, { method: 'POST', body: JSON.stringify({ draft, editedAt }) });
 }
 
 /**
@@ -190,7 +202,7 @@ export async function sendUnsavedDraft(machineId: string, pageId: string): Promi
     if (response.ok) {
       const answer: unknown = await response.json().catch(() => null);
       if (isRecord(answer) && answer.kept === false) {
-        const stored: unknown = await (await fetch(url)).json().catch(() => null);
+        const stored: unknown = await (await fetchWithTimeout(url)).json().catch(() => null);
         const storedAt = isRecord(stored) && typeof stored.editedAt === 'number' ? stored.editedAt : null;
         if (storedAt !== null && storedAt > Date.now()) {
           const again = await postDraft(url, entry.draft, storedAt + 1);

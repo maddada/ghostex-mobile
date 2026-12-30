@@ -25,6 +25,8 @@
  * GhostexWebViewPost (Kotlin and Swift).
  */
 
+import { AppState } from 'react-native';
+
 import { logAppEvent } from '../../../app/appLog';
 import { ChatCoreError } from '../core-types';
 import { GhostexNative } from '../../../../modules/ghostex-native/src';
@@ -42,6 +44,11 @@ type Pending = { resolve: (value: unknown) => void; reject: (error: ChatCoreErro
 const READY_TIMEOUT_MS = 20_000;
 /** How long `callOnPage` waits for its answer, a slow start included. */
 const PAGE_CALL_TIMEOUT_MS = READY_TIMEOUT_MS + 10_000;
+/**
+ * How long a ready WebView may stay completely silent while requests are pending in the foreground
+ * before the bridge declares it stalled and reloads it.
+ */
+const PENDING_STALL_TIMEOUT_MS = 15_000;
 /**
  * WebAssembly memory only grows. When the last chat closes and the page holds more than this, it
  * reloads, so a phone that once opened a huge chat gets the memory back.
@@ -66,6 +73,8 @@ class WasmCoreBridge {
   private viewTag: number | null = null;
   private nextId = 1;
   private readonly pending = new Map<number, Pending>();
+  private stallTimer: ReturnType<typeof setTimeout> | null = null;
+  private appForeground = AppState?.currentState !== 'background';
   private waiting: { resolve: () => void; reject: (error: ChatCoreError) => void }[] = [];
   private readyTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly lostListeners = new Set<() => void>();
@@ -77,6 +86,17 @@ class WasmCoreBridge {
   /** Goes up each time a page becomes ready: every page that answers has its own number, also one after a death. */
   private pageGeneration = 0;
   private liveHandles = 0;
+
+  constructor() {
+    AppState?.addEventListener?.('change', (nextState) => {
+      this.appForeground = nextState !== 'background';
+      if (!this.appForeground) {
+        this.clearStallTimer();
+      } else if (this.pending.size > 0 && this.phase === 'ready') {
+        this.armStallTimer();
+      }
+    });
+  }
 
   // ---- the WebView's side (ChatCoreWebView.tsx) ----------------------------------------------
 
@@ -412,6 +432,9 @@ class WasmCoreBridge {
     const script = formatBridgeScript(message);
     const directory = requests.some((request) => request.args?.[0] === SHARED_DIRECTORY.event);
     GhostexNative.postToWebView(tag, directory ? withSharedDirectory(script) : script);
+    if (this.stallTimer === null && this.pending.size > 0 && this.phase === 'ready' && this.appForeground) {
+      this.armStallTimer();
+    }
     return { ids, page, answers };
   }
 
@@ -447,11 +470,31 @@ class WasmCoreBridge {
 
   // ---- inside ------------------------------------------------------------------------------------
 
+  private armStallTimer(): void {
+    this.clearStallTimer();
+    if (!this.appForeground || this.phase !== 'ready' || this.pending.size === 0) return;
+    this.stallTimer = setTimeout(() => {
+      this.stallTimer = null;
+      if (this.pending.size > 0 && this.phase === 'ready' && this.appForeground) {
+        this.stalled();
+      }
+    }, PENDING_STALL_TIMEOUT_MS);
+  }
+
+  private clearStallTimer(): void {
+    if (this.stallTimer !== null) {
+      clearTimeout(this.stallTimer);
+      this.stallTimer = null;
+    }
+  }
+
   private settle(reply: Reply): void {
     if (typeof reply.id !== 'number') return;
     const pending = this.pending.get(reply.id);
     if (pending === undefined) return;
     this.pending.delete(reply.id);
+    if (this.pending.size > 0) this.armStallTimer();
+    else this.clearStallTimer();
     if (reply.ok) pending.resolve(reply.result);
     else
       pending.reject(
@@ -460,6 +503,7 @@ class WasmCoreBridge {
   }
 
   private lose(reason: string): void {
+    this.clearStallTimer();
     const error = new ChatCoreError('lost', reason);
     const pending = [...this.pending.values()];
     this.pending.clear();

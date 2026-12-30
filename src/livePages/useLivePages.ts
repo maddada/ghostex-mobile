@@ -145,24 +145,41 @@ export function useLivePages(machines: readonly MachineRecord[], filter: LivePag
       const asked = latest.current.machines.filter(
         (machine) => project === null || project.ids[machine.id] !== undefined,
       );
-      const answers = asked.map(async (machine): Promise<Computer> => {
-        const none = { machineId: machine.id, pages: [], answer: null };
-        try {
-          const answer = await ask(machine, 0);
-          return typeof answer === 'string'
-            ? { ...none, missing: answer }
-            : { machineId: machine.id, pages: answer.pages, answer, missing: null };
-        } catch {
-          return { ...none, missing: 'silent' };
-        }
-      });
-      void Promise.all(answers).then((found) => {
+      if (asked.length === 0) {
         if (now !== question.current) return;
-        setComputers(found);
-        // The list of projects stays whole while one of them is picked.
-        if (project === null) setProjects(projectChoices(found));
+        setComputers([]);
+        if (project === null) setProjects([]);
         setLoading(false);
-      });
+        return;
+      }
+      // Show each computer's pages as soon as it answers instead of holding the whole screen
+      // blank behind a single sleeping or slow computer.
+      const settled: (Computer | null)[] = asked.map(() => null);
+      let remaining = asked.length;
+      for (const [index, machine] of asked.entries()) {
+        void (async (): Promise<Computer> => {
+          const none = { machineId: machine.id, pages: [], answer: null };
+          try {
+            const answer = await ask(machine, 0);
+            return typeof answer === 'string'
+              ? { ...none, missing: answer }
+              : { machineId: machine.id, pages: answer.pages, answer, missing: null };
+          } catch {
+            return { ...none, missing: 'silent' };
+          }
+        })().then((result) => {
+          if (now !== question.current) return;
+          settled[index] = result;
+          remaining -= 1;
+          const present = settled.filter((entry): entry is Computer => entry !== null);
+          setComputers(present);
+          // The list of projects stays whole while one of them is picked.
+          if (project === null) setProjects(projectChoices(present));
+          if (remaining === 0 || present.some((entry) => entry.pages.length > 0)) {
+            setLoading(false);
+          }
+        });
+      }
     }, TYPING_MS);
     return () => clearTimeout(timer);
     // `machines` changes on every inventory poll; asked again only when the computers or the question change.

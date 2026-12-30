@@ -195,24 +195,28 @@ export async function renewKeepAwakeHolds(): Promise<void> {
   try {
     const desired = desiredHolds();
     const machineIds = new Set([...desired.keys(), ...heldByMachineId.keys()]);
-    for (const machineId of machineIds) {
-      const wanted = desired.get(machineId) ?? new Map<string, string>();
-      const held = heldByMachineId.get(machineId) ?? new Map<string, string>();
-      const dropped = [...held.entries()]
-        .filter(([sessionId]) => !wanted.has(sessionId))
-        .map(([sessionId, projectId]) => ({ projectId, sessionId }));
-      const renew = [...wanted.entries()].map(([sessionId, projectId]) => ({
-        projectId,
-        sessionId,
-      }));
-      if (wanted.size > 0) {
-        heldByMachineId.set(machineId, wanted);
-      } else {
-        heldByMachineId.delete(machineId);
-      }
-      await runHoldCommand(machineId, renew, false);
-      await runHoldCommand(machineId, dropped, true);
-    }
+    // Renew and release per computer in parallel so one sleeping computer never lets online
+    // computers pass their keep-awake TTL.
+    await Promise.all(
+      [...machineIds].map(async (machineId) => {
+        const wanted = desired.get(machineId) ?? new Map<string, string>();
+        const held = heldByMachineId.get(machineId) ?? new Map<string, string>();
+        const dropped = [...held.entries()]
+          .filter(([sessionId]) => !wanted.has(sessionId))
+          .map(([sessionId, projectId]) => ({ projectId, sessionId }));
+        const renew = [...wanted.entries()].map(([sessionId, projectId]) => ({
+          projectId,
+          sessionId,
+        }));
+        if (wanted.size > 0) {
+          heldByMachineId.set(machineId, wanted);
+        } else {
+          heldByMachineId.delete(machineId);
+        }
+        await runHoldCommand(machineId, renew, false);
+        await runHoldCommand(machineId, dropped, true);
+      }),
+    );
   } finally {
     renewing = false;
   }
@@ -226,13 +230,15 @@ export async function renewKeepAwakeHolds(): Promise<void> {
 async function releaseAllHolds(): Promise<void> {
   const snapshot = [...heldByMachineId.entries()];
   heldByMachineId.clear();
-  for (const [machineId, sessions] of snapshot) {
-    await runHoldCommand(
-      machineId,
-      [...sessions.entries()].map(([sessionId, projectId]) => ({ projectId, sessionId })),
-      true,
-    );
-  }
+  await Promise.all(
+    snapshot.map(([machineId, sessions]) =>
+      runHoldCommand(
+        machineId,
+        [...sessions.entries()].map(([sessionId, projectId]) => ({ projectId, sessionId })),
+        true,
+      ),
+    ),
+  );
 }
 
 /**

@@ -373,76 +373,85 @@ export class PushTokenRegistration {
     const wanted = await this.wantedToken();
     if (wanted === undefined) return;
     let notTaken: string | null = null;
-    for (const machine of machines) {
-      if (this.removed.has(machine.id)) continue;
-      const params = this.request(machine, wanted);
-      // Before the caches below: they would keep a computer that took the token before its endpoint stopped listing
-      // the flag. Read locally, so a computer on the exec route is not asked again.
-      if (params.action === 'register' && this.deps.offersPush(machine.id) === false) {
-        this.offersNoPush(machine);
-        continue;
-      }
-      if (this.unsupported.has(machine.id)) continue;
-      const taken = this.taken.get(machine.id);
-      if (taken !== undefined && holdsAlready(taken, params)) continue;
-      if (!this.deps.machines().some((entry) => entry.id === machine.id)) continue;
-      if (!this.stillWanted(wanted)) {
-        // The master switch or the token changed meanwhile: the pass that follows sends what is wanted now.
-        void this.sync();
-        return;
-      }
-      const outcome = await this.deps
-        .send(machine.id, params, () => this.stillWanted(wanted) && !this.removed.has(machine.id))
-        .catch((): PushTokenSendOutcome => 'unreachable');
-      if (outcome === 'superseded') {
-        void this.sync();
-        return;
-      }
-      // Its removal started meanwhile: what it answered to this request goes with it.
-      if (this.removed.has(machine.id)) continue;
-      if (outcome === 'noPush') {
-        this.offersNoPush(machine);
-        continue;
-      }
-      if (params.action === 'register' && params.deviceId === undefined && (machine.deviceId ?? '').length > 0) {
-        // The id itself stays out of the log: it is pairing metadata, not something the log needs.
-        this.deps.log(
-          `${machine.label}: pairing id left out of the push token registration (not one the computer takes)`,
-        );
-      }
-      const what = wanted === null ? 'removal' : 'registration';
-      if (outcome === 'done') {
-        this.taken.set(machine.id, params);
-        this.deps.accepted(machine.id, wanted !== null);
-        // Only a registration that sent one Needs you choice for the three bundles them. A computer that takes only
-        // the switches (`kinds`) gets them as before and has no choices to bundle.
-        this.deps.splitSupported(
-          machine.id,
-          params.action === 'unregister' || params.alerts === undefined || isSplitPushAlertChoices(params.alerts),
-        );
-        this.deps.log(
-          wanted === null
-            ? `${machine.label}: push token removed`
-            : `Push: ${machine.label} registered this phone's push token; its notifications reach the phone`,
-        );
-      } else if (outcome === 'unsupported' || outcome === 'legacy') {
-        this.unsupported.add(machine.id);
-        // Only a Ghostex that answered it knows no push route surely holds no token.
-        if (outcome === 'unsupported') {
-          this.deps.accepted(machine.id, false);
-          this.deps.splitSupported(machine.id, true);
+    let superseded = false;
+    // Register/unregister each computer in parallel so one offline or sleeping computer never
+    // blocks push updates for the other online computers.
+    await Promise.all(
+      machines.map(async (machine) => {
+        if (this.removed.has(machine.id)) return;
+        const params = this.request(machine, wanted);
+        // Before the caches below: they would keep a computer that took the token before its endpoint stopped listing
+        // the flag. Read locally, so a computer on the exec route is not asked again.
+        if (params.action === 'register' && this.deps.offersPush(machine.id) === false) {
+          this.offersNoPush(machine);
+          return;
         }
-        this.deps.log(`${machine.label}: this computer has no push yet; not asked again until the app starts again`);
-      } else {
-        // Not taken: the computer keeps what it held before, so nothing is confirmed.
-        if (params.action === 'register') notTaken ??= machine.label;
-        const next = params.action === 'register' ? this.nextRetryMs() : null;
-        this.deps.log(
-          next === null
-            ? `${machine.label}: push token ${what} not taken (${outcome}); asked again at the next occasion`
-            : `${machine.label}: push token ${what} not taken (${outcome}); trying again in ${next / 1000} s`,
-        );
-      }
+        if (this.unsupported.has(machine.id)) return;
+        const taken = this.taken.get(machine.id);
+        if (taken !== undefined && holdsAlready(taken, params)) return;
+        if (!this.deps.machines().some((entry) => entry.id === machine.id)) return;
+        if (!this.stillWanted(wanted)) {
+          superseded = true;
+          return;
+        }
+        const outcome = await this.deps
+          .send(machine.id, params, () => this.stillWanted(wanted) && !this.removed.has(machine.id))
+          .catch((): PushTokenSendOutcome => 'unreachable');
+        if (outcome === 'superseded') {
+          superseded = true;
+          return;
+        }
+        // Its removal started meanwhile: what it answered to this request goes with it.
+        if (this.removed.has(machine.id)) return;
+        if (outcome === 'noPush') {
+          this.offersNoPush(machine);
+          return;
+        }
+        if (params.action === 'register' && params.deviceId === undefined && (machine.deviceId ?? '').length > 0) {
+          // The id itself stays out of the log: it is pairing metadata, not something the log needs.
+          this.deps.log(
+            `${machine.label}: pairing id left out of the push token registration (not one the computer takes)`,
+          );
+        }
+        const what = wanted === null ? 'removal' : 'registration';
+        if (outcome === 'done') {
+          this.taken.set(machine.id, params);
+          this.deps.accepted(machine.id, wanted !== null);
+          // Only a registration that sent one Needs you choice for the three bundles them. A computer that takes only
+          // the switches (`kinds`) gets them as before and has no choices to bundle.
+          this.deps.splitSupported(
+            machine.id,
+            params.action === 'unregister' || params.alerts === undefined || isSplitPushAlertChoices(params.alerts),
+          );
+          this.deps.log(
+            wanted === null
+              ? `${machine.label}: push token removed`
+              : `Push: ${machine.label} registered this phone's push token; its notifications reach the phone`,
+          );
+        } else if (outcome === 'unsupported' || outcome === 'legacy') {
+          this.unsupported.add(machine.id);
+          // Only a Ghostex that answered it knows no push route surely holds no token.
+          if (outcome === 'unsupported') {
+            this.deps.accepted(machine.id, false);
+            this.deps.splitSupported(machine.id, true);
+          }
+          this.deps.log(`${machine.label}: this computer has no push yet; not asked again until the app starts again`);
+        } else {
+          // Not taken: the computer keeps what it held before, so nothing is confirmed.
+          if (params.action === 'register') notTaken ??= machine.label;
+          const next = params.action === 'register' ? this.nextRetryMs() : null;
+          this.deps.log(
+            next === null
+              ? `${machine.label}: push token ${what} not taken (${outcome}); asked again at the next occasion`
+              : `${machine.label}: push token ${what} not taken (${outcome}); trying again in ${next / 1000} s`,
+          );
+        }
+      }),
+    );
+    if (superseded) {
+      // The master switch or the token changed meanwhile: the pass that follows sends what is wanted now.
+      void this.sync();
+      return;
     }
     if (notTaken !== null) this.scheduleRetry();
   }
