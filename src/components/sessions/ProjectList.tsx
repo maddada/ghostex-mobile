@@ -15,6 +15,9 @@
  * CDXC:Sessions 2026-12-29 DECISION: The headings lost their arrow: "for the words 'pinned sessions parked' (like these
  * labels), remove the chevron for them. We don't need the chevron there." A tap on the word still folds what is under it.
  *
+ * CDXC:Sessions 2026-12-29 DECISION: A closed project or project group says how its chats are, not how many it has:
+ * "same for number of sessions on the right for project", of a number called useless under the page's title.
+ *
  * CDXC:Sessions 2026-12-27 DECISION: An open project's header has two buttons, ⋯ and a + with everything that can be
  * started in it. The user picked "Terminal button in the + menu", which supersedes the header's own terminal button
  * (2026-10-20) and the agent button beside its menu (2026-10-08) for the phone's project list.
@@ -328,7 +331,6 @@ function HeaderRow({
   collapsed,
   containsActive,
   counts,
-  count,
   surface,
   first = false,
   small = false,
@@ -348,8 +350,6 @@ function HeaderRow({
   /** Closed with the open session inside. */
   containsActive: boolean;
   counts: TileCounts;
-  /** How many chats a closed one holds. */
-  count: number | null;
   surface: string;
   first?: boolean;
   /** A group inside a project. */
@@ -405,7 +405,6 @@ function HeaderRow({
       {collapsed ? (
         <Animated.View style={[styles.end, styles.headerEnd, { opacity: endOpacity }]}>
           {anyOf(counts) ? <StatusDotStack {...countsOf(counts)} ringColor={surface} /> : null}
-          {count === null ? null : <Text style={[styles.count, { color: ink.muted }]}>{count}</Text>}
         </Animated.View>
       ) : (
         <View style={styles.buttons}>{buttons}</View>
@@ -451,7 +450,6 @@ function ProjectHeader({
       collapsed={header.collapsed}
       containsActive={header.containsActive}
       counts={header}
-      count={header.sessionCount}
       surface={appearance.background}
       first={firstBlock?.kind === 'project' && firstBlock.card.header.key === header.key}
       onToggle={() => actions.toggleProject(machineId, header)}
@@ -510,7 +508,6 @@ function GroupHeader({
       collapsed={item.collapsed}
       containsActive={item.containsActive}
       counts={item.status}
-      count={null}
       surface={surface}
       onToggle={() => actions.toggleGroup(machineId, item)}
       onMenu={menu}
@@ -548,7 +545,6 @@ function CollectionHeader({
       collapsed={header.collapsed}
       containsActive={header.containsActive}
       counts={header}
-      count={header.sessionCount}
       surface={appearance.background}
       first
       onToggle={() => actions.toggleCollection(machineId, header)}

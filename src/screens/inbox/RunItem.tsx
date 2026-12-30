@@ -19,7 +19,8 @@ import MarkdownBox from '../../components/common/MarkdownBox';
 import { InboxCopy } from '../../copy';
 import { coreText } from '../../i18n/coreText';
 import { plainTitle, type InboxItem } from '../../inbox/list';
-import { ratingMark } from '../../inbox/rating';
+import { ratingOf, withoutRating } from '../../inbox/rating';
+import { RatingMark } from '../../inbox/RatingMark';
 import type { InboxRunProject, InboxRunStep } from '../../inbox/run';
 import { GhostexRadii, GhostexStrokeWidth, SidebarPalette } from '../../theme/palette';
 import { useAppearance } from '../../theme/useAppearance';
@@ -47,11 +48,11 @@ function kindOf(item: InboxItem): string {
   }
 }
 
-/** What an item is and how old: the line at the top of its card ("Suggestion · P0 · Bug · 4h"). */
-export function runItemKind(item: InboxItem, nowMs: number): string {
+/** What an item is and how old: the line at the top of its card ("Suggestion · Bug · 4h"), after its rating. */
+export function runItemKind(item: InboxItem, nowMs: number, withRating = true): string {
   return [
+    withRating ? (ratingOf(item.rating)?.toUpperCase() ?? '') : '',
     kindOf(item),
-    ratingMark(item.rating).word,
     item.suggestion === null ? '' : coreText(item.suggestion.word),
     item.at === null ? '' : ageLabel(nowMs, item.at),
   ]
@@ -64,16 +65,19 @@ function CardHead({
   urgent = false,
   permission = false,
   tools,
+  rating,
 }: {
   kind: string;
   urgent?: boolean;
   /** Its agent waits for a permission, which is red like its shield. */
   permission?: boolean;
   tools: ReactNode;
+  rating: string;
 }) {
   const { muted, light } = useAppearance();
   return (
     <View style={styles.meta}>
+      <RatingMark rating={rating} light={light} muted={muted} />
       <Text style={[styles.small, { color: muted }]}>{kind}</Text>
       {urgent ? (
         <Text
@@ -132,7 +136,8 @@ export default function RunItem({
   return (
     <Card left={left}>
       <CardHead
-        kind={runItemKind(item, nowMs)}
+        kind={runItemKind(item, nowMs, false)}
+        rating={item.rating}
         urgent={step.urgent && !item.nobodyWaits}
         permission={item.kind === 'approval'}
         tools={tools}
@@ -141,7 +146,7 @@ export default function RunItem({
         {masked(plainTitle(item))}
       </Text>
       {item.sender === null && item.from.length > 0 && item.from !== kindOf(item) ? (
-        <Text style={[styles.small, { color: muted }]}>{masked(item.from)}</Text>
+        <Text style={[styles.small, { color: muted }]}>{masked(withoutRating(item.rating, item.from))}</Text>
       ) : null}
       {item.sender !== null ? (
         <SenderLine

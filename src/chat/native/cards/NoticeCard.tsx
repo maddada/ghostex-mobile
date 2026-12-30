@@ -13,9 +13,11 @@
  */
 
 import { chatNoteWords } from '../../../copy/chatNotes';
+import { coreText } from '../../../i18n/coreText';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
+import type { UserAction } from '../../rust/actions';
 import type { ChatDocument } from '../../rust/document';
 import { useChatViewSize } from '../chatPlacement';
 import type { RustChat } from '../../rust/useRustChat';
@@ -42,6 +44,7 @@ import { SideAnswer, SideQuestionCard } from './SideQuestionCard';
 import { PassthroughCard, TerminalPickerCard } from './TerminalPickerCard';
 import type { CardHostAction } from './types';
 import { InlineChoices } from './workItemParts';
+import { MenuSheet, type MenuRow } from '../composer/MenuSheet';
 import { FoldChevron } from '../transcript/foldChevron';
 import { InfoHint } from '../transcript/QuestionForm';
 
@@ -554,6 +557,11 @@ export function NoticeCard({
       />,
     );
   }
+  // The card of an agent that did not start (gx-chat-core questions/other_agent.rs).
+  const otherAgents = collapsed ? null : obj(notice.otherAgents);
+  if (otherAgents !== null) {
+    actions.push(<OtherAgentsButton key="other-agents" other={otherAgents} disabled={busy} dispatch={dispatch} />);
+  }
   // A card with rows or a dialog is answered, not closed, until an answer on it is refused or it is
   // an unacknowledged every-account-full usage-limit wait (Q4472; `dismiss_notice` in gx-chat-core's
   // questions/actions.rs, GitHub #458).
@@ -670,6 +678,34 @@ export function NoticeCard({
       accessibilityLabel={collapsed ? 'Show all options' : 'Show less'}
       onPressHeader={foldable ? () => setExpandedKey(collapsed ? key : null) : undefined}
     />
+  );
+}
+
+/** Use another agent: the sheet of agents this chat can go on with, each with its mark. */
+function OtherAgentsButton({
+  other,
+  disabled,
+  dispatch,
+}: {
+  other: Record<string, unknown>;
+  disabled: boolean;
+  dispatch: RustChat['dispatch'];
+}) {
+  const [open, setOpen] = useState(false);
+  const label = coreText(str(other, 'label'));
+  const rows: MenuRow[] = arr(other.items)
+    .map((item) => obj(item))
+    .filter((item): item is Record<string, unknown> => item !== null)
+    .map((item) => ({ label: str(item, 'label'), icon: item.icon, command: item.command }));
+  return (
+    <>
+      <ToneButton kind="secondary" label={label} disabled={disabled} onPress={() => setOpen(true)} />
+      <MenuSheet
+        rows={open ? rows : null}
+        onClose={() => setOpen(false)}
+        onCommand={(command) => dispatch(command as unknown as UserAction)}
+      />
+    </>
   );
 }
 

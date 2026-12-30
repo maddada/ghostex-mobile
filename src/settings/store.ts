@@ -293,6 +293,8 @@ export type GhostexSettings = ThemeColourSettings & {
    */
   chatComposerTerminalButton: boolean;
   chatComposerContextRing: boolean;
+  /** Lines in the chat box: how many it shows while empty, this phone's own (desktop `chatComposerMinLines`). */
+  chatComposerMinLines: number;
   /** The language of the app's own words (src/i18n); English until one is picked in Settings › General. */
   language: LanguageCode;
   /**
@@ -389,6 +391,16 @@ export function normalizeChatTextScale(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return 100;
   const stepped = Math.round(value / CHAT_TEXT_SCALE_STEP) * CHAT_TEXT_SCALE_STEP;
   return Math.min(CHAT_TEXT_SCALE_MAX, Math.max(CHAT_TEXT_SCALE_MIN, stepped));
+}
+
+/** Lines in the chat box (`chatComposerMinLines`): the desktop's range. */
+export const CHAT_COMPOSER_MIN_LINES_MIN = 1;
+export const CHAT_COMPOSER_MIN_LINES_MAX = 6;
+
+/** A saved number of lines inside the range; anything else is one line. */
+export function normalizeChatComposerMinLines(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return CHAT_COMPOSER_MIN_LINES_MIN;
+  return Math.min(CHAT_COMPOSER_MIN_LINES_MAX, Math.max(CHAT_COMPOSER_MIN_LINES_MIN, Math.round(value)));
 }
 
 export const SCROLLBACK_ROWS_MIN = 500;
@@ -507,6 +519,7 @@ export function defaultSettings(): GhostexSettings {
     chatToolCallLines: false,
     chatComposerTerminalButton: true,
     chatComposerContextRing: true,
+    chatComposerMinLines: CHAT_COMPOSER_MIN_LINES_MIN,
     language: 'en',
     // CDXC:Experience 2026-12-27 DECISION: the levels Chill, Regular and Advanced are gone, and a new phone gets what Advanced
     // gave: Quiet View with the last reply's steps open and not calm. `sanitizeSettings` leaves a saved phone's as it is.
@@ -914,6 +927,7 @@ function sanitizeSettings(value: unknown): GhostexSettings {
     chatToolCallLines: bool('chatToolCallLines', defaults.chatToolCallLines),
     chatComposerTerminalButton: bool('chatComposerTerminalButton', defaults.chatComposerTerminalButton),
     chatComposerContextRing: bool('chatComposerContextRing', defaults.chatComposerContextRing),
+    chatComposerMinLines: normalizeChatComposerMinLines(record.chatComposerMinLines),
     language: sanitizeLanguage(record.language),
     chatQuietView: sanitizePhoneQuietView(record.chatQuietView),
     sessionsShowProjectIcons: bool('sessionsShowProjectIcons', defaults.sessionsShowProjectIcons),

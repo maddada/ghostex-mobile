@@ -1,22 +1,22 @@
 /**
  * The box at the bottom of Media Gen, which asks for a picture or a video as a chat's box asks an agent: the picture
- * it starts from, the words, and under them what to make, the model, a video's length and sharpness, and the send
- * arrow. The three choices open as sheets.
+ * it starts from, the words, and under them what to make, the model, the shape and number or a video's length and
+ * sharpness, and the send arrow with the price. The choices open as sheets.
  */
 
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Glyph, type GlyphName } from '../chat/native/cards/icons';
 import ActionSheet from '../components/common/ActionSheet';
 import BottomSheet from '../components/common/BottomSheet';
-import { DialogButton, DialogRow, DialogTitle } from '../components/common/dialog/DialogParts';
+import { DialogTitle } from '../components/common/dialog/DialogParts';
 import WideSwitch from '../components/common/WideSwitch';
-import { AppSwitch } from '../components/common/AppSwitch';
-import { SwitchRow } from '../components/common/SwitchRow';
 import { MediaGenCopy } from '../copy/mediaGen';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
-import type { MediaCatalogModel, MediaKind, MediaPicture } from './api';
+import type { MediaKind, MediaPicture } from './api';
+import ModelSheet, { nameAndSource, type MediaModels } from './ModelSheet';
+import PictureLookSheet, { pictureLookWords, ShapeMark, type PictureLook } from './PictureLookSheet';
 import { wishedSeconds, wishedVoice, type SoundFacts, type SoundWish } from './sound';
 import SoundSheet, { soundTypeName } from './SoundSheet';
 
@@ -39,17 +39,6 @@ function kindLabel(kind: MediaKind): string {
   }
 }
 
-export type MediaModels = {
-  choices: readonly MediaCatalogModel[];
-  /** The model that will be used, as `provider:model`; empty while none is chosen. */
-  spec: string;
-  label: string;
-  price: (model: MediaCatalogModel) => string;
-  onPick: (spec: string) => void;
-  /** Present while the computer has no usual model for this kind: whether to keep the picked one as that. */
-  everyTime?: { on: boolean; onChange: (on: boolean) => void };
-};
-
 export default function MediaGenBox({
   kind,
   onKind,
@@ -59,6 +48,9 @@ export default function MediaGenBox({
   prompt,
   onPrompt,
   models,
+  price,
+  look,
+  onLook,
   video,
   onVideo,
   audio,
@@ -74,6 +66,10 @@ export default function MediaGenBox({
   prompt: string;
   onPrompt: (prompt: string) => void;
   models: MediaModels;
+  /** What sending costs now; `null` when a plan has it or there is nothing to price yet. */
+  price: string | null;
+  look: PictureLook;
+  onLook: (look: PictureLook) => void;
   video: VideoLook;
   onVideo: (video: VideoLook) => void;
   /** Missing on a computer from before sound. */
@@ -90,13 +86,8 @@ export default function MediaGenBox({
 }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
-  const [sheet, setSheet] = useState<'kind' | 'model' | 'video' | 'sound' | null>(null);
-  const [other, setOther] = useState('');
+  const [sheet, setSheet] = useState<'kind' | 'model' | 'look' | 'video' | 'sound' | null>(null);
   const close = () => setSheet(null);
-  const pickModel = (spec: string) => {
-    models.onPick(spec);
-    close();
-  };
   const ready = prompt.trim().length > 0 && !busy && !paused;
   return (
     <View style={styles.box}>
@@ -152,6 +143,7 @@ export default function MediaGenBox({
           styles={styles}
           appearance={appearance}
           icon={KIND_ICON[kind]}
+          iconOnly
           label={kindLabel(kind)}
           name={MediaGenCopy.make}
           onPress={() => setSheet('kind')}
@@ -161,10 +153,23 @@ export default function MediaGenBox({
           appearance={appearance}
           quiet
           shrinks
-          label={models.label}
+          label={nameAndSource(models.label)[0]}
           name={MediaGenCopy.model}
           onPress={() => setSheet('model')}
         />
+        {kind === 'image' || kind === 'edit' ? (
+          <Choice
+            styles={styles}
+            appearance={appearance}
+            quiet
+            // The outline says the shape, so that the model's name has room.
+            mark={<ShapeMark shape={look.shape} size={20} color={appearance.muted} />}
+            label={String(look.count)}
+            spoken={pictureLookWords(look)}
+            name={MediaGenCopy.pictureLook}
+            onPress={() => setSheet('look')}
+          />
+        ) : null}
         {kind === 'video' ? (
           <Choice
             styles={styles}
@@ -188,7 +193,7 @@ export default function MediaGenBox({
         <View style={styles.space} />
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={MediaGenCopy.send}
+          accessibilityLabel={price === null ? MediaGenCopy.send : `${MediaGenCopy.send}, ${price}`}
           accessibilityState={{ disabled: !ready, busy }}
           disabled={!ready}
           onPress={() => (models.spec.length === 0 ? setSheet('model') : onSend())}
@@ -197,7 +202,10 @@ export default function MediaGenBox({
           {busy ? (
             <ActivityIndicator size="small" color={appearance.foreground} />
           ) : (
-            <Glyph name="arrow-up" size={21} color={appearance.foreground} />
+            <>
+              {price === null ? null : <Text style={styles.price}>{price}</Text>}
+              <Glyph name="arrow-up" size={21} color={appearance.foreground} />
+            </>
           )}
         </Pressable>
       </View>
@@ -224,53 +232,8 @@ export default function MediaGenBox({
           },
         }))}
       />
-      <BottomSheet visible={sheet === 'model'} onClose={close}>
-        <DialogTitle>{MediaGenCopy.chooseModel}</DialogTitle>
-        <View style={styles.rows}>
-          {models.choices.map((model) => (
-            <DialogRow
-              key={model.spec}
-              label={model.label}
-              detail={models.price(model)}
-              selected={model.spec === models.spec}
-              onPress={() => pickModel(model.spec)}
-            />
-          ))}
-        </View>
-        {models.everyTime === undefined ? null : (
-          <SwitchRow
-            value={models.everyTime.on}
-            onValueChange={models.everyTime.onChange}
-            label={MediaGenCopy.everyTime}
-            style={styles.everyTime}
-          >
-            <Text style={styles.everyTimeLabel}>{MediaGenCopy.everyTime}</Text>
-            <AppSwitch value={models.everyTime.on} onValueChange={models.everyTime.onChange} />
-          </SwitchRow>
-        )}
-        <Text style={styles.heading}>{MediaGenCopy.otherModel}</Text>
-        <TextInput
-          style={styles.otherModel}
-          value={other}
-          onChangeText={setOther}
-          placeholder={MediaGenCopy.otherModelHint}
-          placeholderTextColor={appearance.muted}
-          accessibilityLabel={MediaGenCopy.otherModel}
-          autoCapitalize="none"
-          autoCorrect={false}
-        />
-        {other.trim().length > 0 ? (
-          <DialogButton
-            kind="primary"
-            label={MediaGenCopy.useOtherModel}
-            style={styles.useOther}
-            onPress={() => {
-              pickModel(other.trim());
-              setOther('');
-            }}
-          />
-        ) : null}
-      </BottomSheet>
+      <ModelSheet visible={sheet === 'model'} onClose={close} models={models} />
+      <PictureLookSheet visible={sheet === 'look'} onClose={close} look={look} onLook={onLook} />
       <BottomSheet visible={sheet === 'video'} onClose={close}>
         <DialogTitle>{MediaGenCopy.videoLook}</DialogTitle>
         <Text style={styles.heading}>{MediaGenCopy.length}</Text>
@@ -306,33 +269,44 @@ function Choice({
   styles,
   appearance,
   icon,
+  mark,
   label,
+  spoken = label,
   name,
   quiet = false,
   shrinks = false,
+  iconOnly = false,
   onPress,
 }: {
   styles: ReturnType<typeof createStyles>;
   appearance: Appearance;
   icon?: GlyphName;
+  /** Drawn in the icon's place. */
+  mark?: ReactNode;
   label: string;
+  /** What a screen reader says for a label that is not a word. */
+  spoken?: string;
   /** What is chosen here, read before the choice by a screen reader. */
   name: string;
   quiet?: boolean;
   shrinks?: boolean;
+  iconOnly?: boolean;
   onPress: () => void;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${name}, ${label}`}
+      accessibilityLabel={`${name}, ${spoken}`}
       onPress={onPress}
       style={({ pressed }) => [styles.choice, shrinks && styles.choiceShrinks, pressed && styles.pressed]}
     >
       {icon === undefined ? null : <Glyph name={icon} size={18} color={appearance.foreground} />}
-      <Text style={[styles.choiceLabel, quiet && { color: appearance.muted }]} numberOfLines={1}>
-        {label}
-      </Text>
+      {mark}
+      {iconOnly ? null : (
+        <Text style={[styles.choiceLabel, quiet && { color: appearance.muted }]} numberOfLines={1}>
+          {label}
+        </Text>
+      )}
       <Glyph name="chevron-down" size={15} color={appearance.muted} />
     </Pressable>
   );
@@ -381,9 +355,13 @@ const createStyles = (appearance: Appearance) =>
     choiceShrinks: { flexShrink: 1, minWidth: 44 },
     choiceLabel: { flexShrink: 1, color: appearance.foreground, fontSize: 14 },
     space: { flex: 1 },
+    price: { color: appearance.foreground, fontSize: 14, fontWeight: '600', fontVariant: ['tabular-nums'] },
     send: {
-      width: 44,
+      minWidth: 44,
       height: 44,
+      flexDirection: 'row',
+      gap: 5,
+      paddingHorizontal: 11,
       borderRadius: 22,
       alignItems: 'center',
       justifyContent: 'center',
@@ -391,7 +369,6 @@ const createStyles = (appearance: Appearance) =>
     },
     sendPressed: { backgroundColor: appearance.primaryFillPressed },
     off: { opacity: 0.4 },
-    rows: { gap: 6, marginTop: 14 },
     heading: {
       color: appearance.muted,
       fontSize: 13,
@@ -400,15 +377,4 @@ const createStyles = (appearance: Appearance) =>
       marginBottom: 8,
       marginHorizontal: 4,
     },
-    everyTime: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 8, paddingHorizontal: 4 },
-    everyTimeLabel: { flex: 1, color: appearance.foreground, fontSize: 15 },
-    otherModel: {
-      height: 46,
-      paddingHorizontal: 12,
-      borderRadius: 12,
-      backgroundColor: appearance.neutralFill,
-      color: appearance.foreground,
-      fontSize: 16,
-    },
-    useOther: { marginTop: 8 },
   });

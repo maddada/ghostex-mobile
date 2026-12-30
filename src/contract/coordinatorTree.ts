@@ -342,6 +342,7 @@ export function isFinishedThread(session: GhostexSession, capabilities: GhostexS
   const needsYou =
     session.awaitingApproval ||
     hasQuestion(session.pendingQuestionCount, capabilities.awaitingAnswer && session.awaitingAnswer) ||
+    session.finishedTurnHeld === true ||
     session.activity === 'attention';
   return !isBusyThread(session) && !needsYou;
 }

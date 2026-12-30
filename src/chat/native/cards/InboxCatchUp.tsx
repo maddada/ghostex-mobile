@@ -46,6 +46,8 @@ import { Glyph, type GlyphName } from './icons';
 import { VISUAL as WORKING_VISUAL } from './WorkingStrip';
 import { arr, isTrue, obj, realStr, str, type JsonRecord } from './json';
 import { SenderLine } from './SenderLine';
+import { withoutRating } from '../../../inbox/rating';
+import { RatingMark } from '../../../inbox/RatingMark';
 import { permissionMark } from './permissionMark';
 import { ApprovalCommand } from './ApprovalCommand';
 import {
@@ -70,6 +72,7 @@ import { RelayedAsk, RelayedAskEnd } from './RelayedApprovalCard';
 import { UndoNotice } from '../../../components/common/UndoNotice';
 import { reopenReply, useQuestionReplyOwner } from '../transcript/QuestionReply';
 import { SecretPing, secretOfRow } from './SecretRequestCard';
+import { shortAge } from './questionAge';
 
 type Dispatch = (action: never) => void;
 
@@ -293,7 +296,7 @@ function CatchUpBody({
               title={str(item, 'title')}
               meta={(phase === 'status'
                 ? [str(item, 'from'), str(item, 'place'), str(item, 'sent')]
-                : [str(item, 'from'), str(obj(item?.row), 'age')]
+                : [str(item, 'from'), shortAge(str(obj(item?.row), 'age'))]
               )
                 .filter((part) => part.length > 0)
                 .join(' · ')}
@@ -359,6 +362,8 @@ function CardTop({ row, from, age, more }: { row: JsonRecord; from: string; age:
   const availability = str(row, 'availability');
   // Beside a pill there is no room for who it is from on a phone: that takes the next line.
   const under = availability.length > 0;
+  const P = useTranscriptTheme();
+  const kind = withoutRating(row.priority, from);
   return (
     <>
     <View style={styles.cardTop}>
@@ -371,19 +376,20 @@ function CardTop({ row, from, age, more }: { row: JsonRecord; from: string; age:
           color={permission?.color ?? ASK_PINK}
         />
       )}
+      <RatingMark rating={row.priority} light={P.light} muted={P.muted} size={PROSE_SIZE} />
       <View style={styles.cardFrom}>
         {under ? (
           <StatusAvailabilityPill text={availability} inline />
         ) : (
           <Text style={styles.muted} numberOfLines={1}>
-            {from}
+            {kind}
           </Text>
         )}
       </View>
       <Text style={styles.muted}>{age}</Text>
       {more}
     </View>
-    {under ? <Text style={styles.muted}>{from}</Text> : null}
+    {under ? <Text style={styles.muted}>{kind}</Text> : null}
     </>
   );
 }
@@ -668,7 +674,7 @@ function AskCard({ ask, chat, dispatch }: { ask: JsonRecord; chat: RustChat; dis
   }
   return (
     <View style={styles.askCard}>
-      <CardTop row={row} from={str(ask, 'from')} age={str(row, 'age')} />
+      <CardTop row={row} from={str(ask, 'from')} age={shortAge(str(row, 'age'))} />
       {approval !== null ? (
         <ApprovalSpansText display={approval.titleDisplay} fallback={title} style={styles.askTitle} />
       ) : (
@@ -849,7 +855,7 @@ function End({ end }: { end: JsonRecord | null }) {
               <Text style={styles.keptTitle} numberOfLines={1}>
                 {str(row, 'title')}
               </Text>
-              <Text style={styles.muted}>{str(row, 'age')}</Text>
+              <Text style={styles.muted}>{shortAge(str(row, 'age'))}</Text>
             </View>
           ))}
         </View>

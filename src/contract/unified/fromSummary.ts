@@ -143,6 +143,7 @@ function readSession(
     isSubworker: session.isSubworker,
     threadState: session.coordinatorThreadState,
     attentionNeedsInput: session.attentionKind === 'needsInput',
+    finishedTurnHeld: session.finishedTurnHeld,
     isCoordinator: session.isCoordinator,
     stuck: session.stuckSince.length > 0,
     needsUserOnly: needsUserOnly(session) || sideChats?.approval === true,

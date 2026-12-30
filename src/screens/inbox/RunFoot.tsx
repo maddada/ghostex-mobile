@@ -4,7 +4,7 @@
  * bar into a box.
  */
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Keyboard, Linking, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 
 import { RECOMMENDED_STAR_ROOM, RecommendedStar, spokenAnswer } from '../../chat/native/cards/askCard';
@@ -62,6 +62,15 @@ export default function RunFoot({
   const [ticks, setTicks] = useState<ReadonlySet<number>>(new Set());
   const [snoozing, setSnoozing] = useState(false);
   const [first] = step.entries;
+  // What was ticked with an answer that was taken back, or did not go through, is ticked again.
+  const back = JSON.stringify(first?.item.unsentPicks ?? []);
+  useEffect(() => {
+    const labels = JSON.parse(back) as string[];
+    const places = (first?.item.choices ?? []).flatMap(({ label }, place) => (labels.includes(label) ? [place] : []));
+    if (places.length > 0) setTicks(new Set(places));
+    // The choices are the item's own, which this foot is keyed by.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [back]);
   if (first === undefined) return null;
   const only = step.entries.length === 1 ? first.item : null;
   // A suggestion's Queue it stands where the next one's does, also before the first answer: its Undo line would push it
@@ -126,12 +135,22 @@ export default function RunFoot({
     );
   }
 
-  const send = (extra: Record<string, unknown>): void =>
+  const words = reply?.trim() ?? '';
+  // What is ticked, what is written, or both: words beside ticks are the note that goes with them.
+  const send = (): void => {
+    const picks = [...ticks].sort((a, b) => a - b).flatMap((at) => only?.choices[at]?.label ?? []);
+    const extra = {
+      ...(words.length > 0 ? { text: words } : {}),
+      ...(picks.length > 0 ? { picks } : {}),
+      // An older Ghostex on its computer keeps only the ticks, so both go as words.
+      ...(picks.length > 0 && words.length > 0 && only?.takesNote !== true ? { asWords: true } : {}),
+    };
     onAnswer({
       mark: 'answered',
-      label: 'picks' in extra ? InboxCopy.answered : InboxCopy.replied,
+      label: picks.length > 0 ? InboxCopy.answered : InboxCopy.replied,
       command: (item) => (item.reply === null ? null : { ...item.reply.command, ...extra }),
     });
+  };
   const several = only !== null && only.choices.length > 0 && only.reply !== null;
   // A suggestion's Dismiss stands among its answers but sends its agent nothing: it has the bar's fourth seat, and is
   // put away as the menu's Dismiss is, so it keeps Undo and Restore (desktop native_inbox/run/bar.rs `run_dismiss`).
@@ -231,7 +250,6 @@ export default function RunFoot({
           : null;
   const dismiss = drops?.command ?? (seen === null ? only?.dismiss?.command : undefined);
   const link = only?.link ?? null;
-  const words = reply?.trim() ?? '';
 
   return (
     <>
@@ -261,7 +279,7 @@ export default function RunFoot({
               grow={false}
               disabled={ticks.size === 0}
               appearance={appearance}
-              onPress={() => send({ picks: [...ticks].sort((a, b) => a - b).map((at) => only.choices[at]?.label) })}
+              onPress={send}
             />
           ) : null}
         </ReadOn>
@@ -284,12 +302,12 @@ export default function RunFoot({
             <RunButton
               label={InboxCopy.send}
               primary
-              disabled={words.length === 0}
+              disabled={words.length === 0 && ticks.size === 0}
               appearance={appearance}
               onPress={() => {
                 // Or it stays up over the next item.
                 Keyboard.dismiss();
-                send({ text: words });
+                send();
               }}
             />
           </View>

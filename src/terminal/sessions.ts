@@ -543,8 +543,7 @@ export const useTerminalStore = create<TerminalState>()((set, get) => {
       dropWarm(tab.sessionKey);
       throw new TerminalOpenTimedOut(tab.sessionKey);
     };
-    return trackTabOpen(tab.sessionKey, giveUp, tab.sessionKey, async (open) => {
-      set({ tabs: [...get().tabs, tab], selectedSessionKey: select ? tab.sessionKey : get().selectedSessionKey });
+    const request = trackTabOpen(tab.sessionKey, giveUp, tab.sessionKey, async (open) => {
       touchWarm(tab.sessionKey);
       await evictExcessWarmEntries();
       let connected = false;
@@ -588,6 +587,10 @@ export const useTerminalStore = create<TerminalState>()((set, get) => {
       }
       return tab.sessionKey;
     });
+    // Added here and not in the work above, which starts a moment later: a new chat's screen shows at once, and with no
+    // tab it goes back to the list (TerminalScreen.tsx). The demo's first new chat stayed closed for that.
+    set({ tabs: [...get().tabs, tab], selectedSessionKey: select ? tab.sessionKey : get().selectedSessionKey });
+    return request;
   };
 
   return {

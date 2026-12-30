@@ -14,13 +14,6 @@ export const SessionsPageCopy = localized({
   barDevices: 'Devices',
   /** The Devices button for screen readers. */
   computers: 'Computers',
-  /** Under the page's title. */
-  noChats: 'No chats',
-  oneChat: '1 chat',
-  chats: (count: number) => fill('{count} chats', { count }),
-  oneChatOn: (computer: string) => fill('1 chat on {computer}', { computer }),
-  chatsOn: (count: number, computer: string) => fill('{count} chats on {computer}', { count, computer }),
-  chatsMostOn: (count: number, computer: string) => fill('{count} chats, most on {computer}', { count, computer }),
   /** The sheet the title opens, and what a tap on the title does, for screen readers. */
   spaces: 'Spaces',
   titleHint: 'Shows your other Spaces',

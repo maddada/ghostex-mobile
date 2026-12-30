@@ -114,9 +114,9 @@ import { FoldChevron } from '../transcript/foldChevron';
 import { BeingBuiltGroup, dockBeingBuilt } from './BeingBuilt';
 import { nextSuggestion, queuesAny, useKeptListHeight } from './SuggestionQueue';
 import { useQueueListHeight } from '../composer/QueueList';
-import { DockStick, StickyDockScroll, type DockArtPlace } from './DockStick';
+import { DockStick, StickyDockScroll, revealInDock, type DockArtPlace } from './DockStick';
 import { foldAll, foldAllLook, type FoldSection } from '../../../inbox/foldAll';
-import { ratingMark } from '../../../inbox/rating';
+import { RatingMark } from '../../../inbox/RatingMark';
 import { restMark } from '../../../inbox/restMark';
 import { DOCK_HEADER_PAD_R, DockHeaderEnd, PingsHeader, dockPings, pingsOpen } from './InboxPings';
 import { InboxRowIcon, inboxRow } from './InboxRow';
@@ -153,6 +153,7 @@ import { useChatViewSize } from '../chatPlacement';
 import { ComputerLine, ComputerMark, ComputerRow, computerLineWidth, computerRowOf } from './ComputerRow';
 import { IdleLine, WorkingLine } from './WorkingCard';
 import { VISUAL as WORKING_VISUAL } from './WorkingStrip';
+import { shortAge } from './questionAge';
 import {
   SINGLE_LINE_CARD,
   SINGLE_LINE_HEADER_HEIGHT,
@@ -407,6 +408,8 @@ export function WorkDock({
   const dispatch = chat.dispatch;
   // The row whose ask is shown in its sheet (`DockRow` with `onClose`), by key.
   const [sheetKey, setSheetKey] = useState<string | null>(null);
+  // The Review, Suggestions or Finished row open in place (InboxStatuses.tsx).
+  const [openRow, setOpenRow] = useState<string | null>(null);
   /*
    * A Reply picked in the row's sheet opens once the sheet has gone on iOS, which cannot present the Reply sheet over
    * one still closing and drops it without a word (the Work sheet's way, `ChatPills.tsx` `openAfterDismiss`); Android's
@@ -996,6 +999,8 @@ export function WorkDock({
                     <DockStick key={`status-head:${str(section, 'id')}`}>
                       <StatusesSection
                         value={section}
+                        openRow={openRow}
+                        onOpenRow={setOpenRow}
                         dispatch={dispatch}
                         onShow={setSheetKey}
                         scope={scope}
@@ -1006,19 +1011,23 @@ export function WorkDock({
                     <StatusesSection
                       key={`status-body:${str(section, 'id')}`}
                       value={section}
+                      openRow={openRow}
+                      onOpenRow={setOpenRow}
                       dispatch={dispatch}
                       onQueued={kept.keep}
+                      onOpened={(row) => revealInDock(dockScroll.current, row)}
                       onShow={setSheetKey}
                       scope={scope}
                       part="body"
                     />,
                   ])}
                   {statuses !== null && statusSections.length === 0 ? (
-                    // No swipe on a status: its Seen is the check at its end (InboxStatuses.tsx, Q706).
-                    // A to-do style status opens in the dock's sheet, as a to-do does.
+                    // No swipe on a status: a tap opens it in place with its buttons (InboxStatuses.tsx, Q706).
                     <DockStick>
                       <StatusesSection
                         value={shownStatuses ?? statuses}
+                        openRow={openRow}
+                        onOpenRow={setOpenRow}
                         dispatch={dispatch}
                         onShow={setSheetKey}
                         scope={scope}
@@ -1031,7 +1040,10 @@ export function WorkDock({
                   {statuses !== null && statusSections.length === 0 ? (
                     <StatusesSection
                       value={shownStatuses ?? statuses}
+                      openRow={openRow}
+                      onOpenRow={setOpenRow}
                       dispatch={dispatch}
+                      onOpened={(row) => revealInDock(dockScroll.current, row)}
                       onShow={setSheetKey}
                       scope={scope}
                       part="body"
@@ -2056,7 +2068,7 @@ function DockRow({
   // The opened sheet keeps its full-width title. In the list, chips go below
   // the title so neither a source count nor an answer can displace it.
   // A snoozed row with buttons says when it is back beside them instead (`snoozedAge`).
-  const age = snoozedAge.length > 0 && answerButtons !== null && !autopilotButtons ? '' : str(row, 'age');
+  const age = snoozedAge.length > 0 && answerButtons !== null && !autopilotButtons ? '' : shortAge(str(row, 'age'));
   const titleLine = (
     <Pressable
       accessibilityRole={tapRow || showMenu ? 'button' : 'text'}
@@ -2132,13 +2144,9 @@ function DockRow({
           <View style={inboxRow.title}>
             {opened ? null : titleLine}
             <View style={styles.dockChips}>
+              {opened ? <RatingMark rating={row.priority} light={P.light} muted={P.muted} size={PROSE_SIZE} /> : null}
               {opened && suggestionWord(row).length > 0 ? (
                 <Text style={styles.suggestionWord}>{suggestionWord(row)}</Text>
-              ) : null}
-              {opened && ratingMark(row.priority).word.length > 0 ? (
-                <Text style={[styles.suggestionWord, ratingMark(row.priority).first && { color: P.foreground }]}>
-                  {ratingMark(row.priority).word}
-                </Text>
               ) : null}
               {opened && str(row, 'availability').trim().length > 0 ? (
                 <StatusAvailabilityPill text={str(row, 'availability')} inline />
@@ -2325,7 +2333,7 @@ function DockRow({
                 <Text style={[styles.subRowText, { color: P.cardMuted }]} numberOfLines={1}>
                   {label}
                 </Text>
-                {str(dupe, 'age').length > 0 ? <Text style={styles.foldTime}>{str(dupe, 'age')}</Text> : null}
+                {str(dupe, 'age').length > 0 ? <Text style={styles.foldTime}>{shortAge(str(dupe, 'age'))}</Text> : null}
               </Pressable>
             );
           })}
@@ -2864,7 +2872,7 @@ function WorkCard({ card, dispatch }: { card: JsonRecord; dispatch: Dispatch }) 
   const styles = useStyles();
   const P = useTranscriptTheme();
   const status = str(card, 'statusLabel');
-  const right = [status, str(card, 'age')].filter((part) => part.length > 0).join(' · ');
+  const right = [status, shortAge(str(card, 'age'))].filter((part) => part.length > 0).join(' · ');
   const line = str(card, 'line');
   const chips = arr(card.chips)
     .map(obj)
@@ -3074,7 +3082,7 @@ function WorkMovingRow({ card, dispatch }: { card: JsonRecord; dispatch: Dispatc
                       <Text numberOfLines={1} style={styles.whoText}>
                         {who ? str(who, 'label') : ''}
                       </Text>
-                      <Text style={styles.foldTime}>{str(row, 'age')}</Text>
+                      <Text style={styles.foldTime}>{shortAge(str(row, 'age'))}</Text>
                     </View>
                     {line.length > 0 ? <Text style={styles.movingRowLine}>{line}</Text> : null}
                   </View>

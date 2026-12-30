@@ -1,6 +1,6 @@
 /**
- * How long ago a Chat Resources row was asked: "now" under a minute, "4m", hours up to 48
- * ("26h"), then "3d". Elapsed time like the core's `age_label`
+ * How long ago a Chat Resources row was asked: "now" under a minute, "4m", "23h", "6d",
+ * "7w", then "1y", never more than three characters. Elapsed time like the core's `age_label`
  * (packages/gx-chat-core/src/transcript/message_time.rs; the user's words are there), so the list can
  * recompute it as the clock moves. A row with no stamp keeps the core's own `age`.
  */
@@ -10,12 +10,37 @@ export function ageLabel(nowMs: number, atMs: number): string {
   const minutes = Math.floor(Math.max(0, nowMs - atMs) / 60_000);
   if (minutes < 1) return 'now';
   if (minutes < 60) return `${minutes}m`;
-  if (minutes < 2880) return `${Math.floor(minutes / 60)}h`;
-  return `${Math.floor(minutes / 1440)}d`;
+  if (minutes < 1440) return `${Math.floor(minutes / 60)}h`;
+  if (minutes < 10_080) return `${Math.floor(minutes / 1440)}d`;
+  if (minutes < 525_600) return `${Math.floor(minutes / 10_080)}w`;
+  return `${Math.floor(minutes / 525_600)}y`;
 }
 
 export function rowAge(row: Pick<QuestionListRow, 'atMs' | 'age'>, nowMs: number): string {
   return typeof row.atMs === 'number' ? ageLabel(nowMs, row.atMs) : (row.age ?? '');
+}
+
+/**
+ * The chat core's own `age` in at most three characters: "30h" reads "1d", "63d" reads "9w". The core inside an
+ * installed app stays until the next store build, and one from before 15.1 still sends the long ones. Every other
+ * wording stays as it is ("back in 30h" on a snoozed row, "now", none).
+ */
+export function shortAge(age: string): string {
+  const [, count, unit] = /^(\d+)([hd])$/.exec(age) ?? [];
+  return count === undefined ? age : ageLabel(Number(count) * (unit === 'h' ? 3_600_000 : 86_400_000), 0);
+}
+
+/**
+ * The time of an Inbox row, always how long ago (the user: "never show the time here like you show 12:01 AM, always say
+ * 30m 1h etc"). A chat core from before 15.1 has a suggestion's count ("2 times") in the time's place, or only the clock
+ * time or date it was `sent`; both are worked out from `at`.
+ */
+export function noteAge(row: Readonly<Record<string, unknown>> | null | undefined, nowMs: number = Date.now()): string {
+  const own = typeof row?.age === 'string' ? row.age : '';
+  const sent = typeof row?.sent === 'string' ? row.sent : '';
+  // That core sends the clock time as the row's `age` too.
+  const noTime = own.length > 0 ? own === row?.count || own === sent : sent.length > 0;
+  return noTime && typeof row?.at === 'number' ? ageLabel(nowMs, row.at) : shortAge(own || sent);
 }
 
 /**

@@ -66,6 +66,7 @@ import { BoardRelayButtons } from './RelayedApprovalCard';
 import { noticeOfThread, openRelayedCardForThread } from './relayedApprovals';
 import { LandedLine, WorkDetails } from './WorkDetails';
 import { HoldHint, workActions } from './workActions';
+import { shortAge } from './questionAge';
 import { showAlert } from '../../../components/common/dialog/alert';
 import { runSnoozeChoice } from '../../../components/common/dialog/pickSnoozeEnd';
 
@@ -1110,7 +1111,7 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
                   const line = pills.length > 0 ? str(row, 'openLine') : str(row, 'detail') || note;
                   // Opened, the chip line takes its own taps (`TextArea`); closed, a tap on it opens the card.
                   const ChipArea = expanded ? TextArea : View;
-                  const rowAge = str(row, 'age');
+                  const rowAge = shortAge(str(row, 'age'));
                   // Folded Ping cards with choices align their action buttons to the right and anchor
                   // their age on the left so the row stays balanced without crowding the title.
                   const inlineAnswerLine =
@@ -1473,7 +1474,7 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
                           />
                           <View style={styles.cardButtons}>
                             <View style={styles.flex} />
-                            <Text style={styles.age}>{str(row, 'age')}</Text>
+                            <Text style={styles.age}>{shortAge(str(row, 'age'))}</Text>
                           </View>
                         </TextArea>
                       ) : null}

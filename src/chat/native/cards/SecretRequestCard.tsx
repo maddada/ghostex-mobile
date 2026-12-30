@@ -36,6 +36,7 @@ import { TranscriptEnvProvider, useOptionalNativeChatUi, type TranscriptEnv } fr
 import { Markdown } from '../transcript/markdown/Markdown';
 import { useQuestionReplyOwner } from '../transcript/QuestionReply';
 import { openWorkReply } from './workItemParts';
+import { shortAge } from './questionAge';
 import type { SecretField } from '../composer/dictationTarget';
 
 /** Whether the chat has an open (unanswered) secret request, its card on screen or not. */
@@ -150,7 +151,7 @@ export function SecretPing({
       chat={chat}
       card={named ? { ...card, title: 'Secret requested' } : card}
       sender={named ? <SenderLine key='sender' row={row} onOpen={onOpenSender} /> : null}
-      age={str(row, 'age')}
+      age={shortAge(str(row, 'age'))}
       replyInBar={replyInBar}
       paste={paste && paste.id === id ? paste : null}
       consumed={() => context?.setPaste(null)}

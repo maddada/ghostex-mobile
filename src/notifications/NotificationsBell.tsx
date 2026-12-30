@@ -7,7 +7,7 @@
 
 import { useMemo } from 'react';
 import { useAppearance } from '../theme/useAppearance';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { NotificationsCopy } from '../copy';
 
@@ -34,12 +34,17 @@ export function bellLabel({ count, lastKnown }: BellCount): string {
  */
 const BADGE_CHARACTER_WIDTH = GhostexUiScale.textBellCount * 0.75;
 
+/** The bubble is 18 high whatever the phone's text size: a taller figure stands too low in it, and at 2 it was gone. */
+const BADGE_MAX_FONT_SCALE = 1.2;
+
 /** The count bubble over a header icon's top right: the bell's, and a sidebar extension's mode button's. */
 export function HeaderCountBubble({ label, fill, ink }: { label: string; fill: string; ink: string }) {
+  const scale = Math.min(useWindowDimensions().fontScale, BADGE_MAX_FONT_SCALE);
   return (
     <View style={[styles.badge, { backgroundColor: fill }]}>
       <Text
-        style={[styles.badgeText, { color: ink, minWidth: label.length * BADGE_CHARACTER_WIDTH }]}
+        style={[styles.badgeText, { color: ink, minWidth: label.length * BADGE_CHARACTER_WIDTH * scale }]}
+        maxFontSizeMultiplier={BADGE_MAX_FONT_SCALE}
         numberOfLines={1}
       >
         {label}

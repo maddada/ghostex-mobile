@@ -6,7 +6,7 @@
  * the way the transcript's own pill or link opens it. Holding a row shows its jumps (to the message
  * that first or last mentioned it, or the thread that did), the phone's long-press rule for message
  * actions (user decision 2026-10-12), so no row carries an always-visible button. A held file or
- * folder also offers Copy path (CDXC:SessionChat 2026-10-17 in desktop `native_chat/file_actions.rs`;
+ * folder also offers Copy path and, for a file, Download (CDXC:SessionChat 2026-10-17 in desktop `native_chat/file_actions.rs`;
  * the desktop's folder row is left out because the phone cannot show a folder on the computer).
  */
 
@@ -14,6 +14,8 @@ import * as Clipboard from 'expo-clipboard';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
+import { SaveFileCopy } from '../../../copy/savePhoneFile';
+import { downloadComputerFile, type ComputerFile } from '../../../files/savePhoneFile';
 import type { UserAction } from '../../rust/actions';
 import type { FilesLinksRow, FilesLinksState } from '../../rust/document';
 import { CountBadge } from '../../../components/common/CountBadge';
@@ -32,9 +34,12 @@ function isPicture(image: unknown): image is ChatImage {
 
 export function FilesLinksCard({
   filesLinks,
+  file,
   dispatch,
 }: {
   filesLinks: FilesLinksState | undefined;
+  /** Whose files they are, for Download. */
+  file: Omit<ComputerFile, 'path'> | null;
   dispatch: (action: UserAction) => void;
 }) {
   const styles = useStyles();
@@ -186,6 +191,16 @@ export function FilesLinksCard({
                               onPress={() => {
                                 const key = row.key;
                                 void Clipboard.setStringAsync(row.path ?? '').then(() => setCopied(key));
+                              }}
+                            />
+                          ) : null}
+                          {row.path && row.icon !== 'folder' && file !== null ? (
+                            <ChatButton
+                              label={SaveFileCopy.download}
+                              icon="download"
+                              onPress={() => {
+                                setHeld(null);
+                                downloadComputerFile({ ...file, path: row.path ?? '' });
                               }}
                             />
                           ) : null}

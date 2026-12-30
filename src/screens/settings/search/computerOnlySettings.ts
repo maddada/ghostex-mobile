@@ -63,6 +63,7 @@ export const COMPUTER_ONLY_ROWS = [
   'chatAnswersWaitForIdle',
   'chatPageOpenTarget',
   'sessionChatConfirmEscapeInterrupt',
+  'chatTabIndents',
   'chatTabQueues',
   'chatAutoList',
   'chatBranchChangedCard',

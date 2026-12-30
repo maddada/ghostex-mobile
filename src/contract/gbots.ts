@@ -30,7 +30,7 @@
 
 import { coordinatorBadges, coordinatorRowKey } from './coordinatorTree';
 import { parseGbotVoiceFromBot, type GbotVoiceState } from './gbotVoice';
-import { countSessions, headerStatusCounts, type SessionItem } from './grouping';
+import { countSessions, headerStatusCounts, workingCrews, type SessionItem } from './grouping';
 import {
   visibleSessions,
   type GhostexGbotsBot,
@@ -208,6 +208,7 @@ export function gbotsSpace(input: {
   if (botProjects.length === 0) return null;
   const sessions = visibleSessions(summary.sessions);
   const badges = coordinatorBadges(summary.sessions, summary.capabilities, nowMs);
+  const crews = workingCrews(summary);
   const bots = botProjects.map((project): GbotRowModel => {
     const bot = project.gbotsBot;
     const projectKey = `id:${project.projectId}`;
@@ -233,7 +234,7 @@ export function gbotsSpace(input: {
       .filter((session) => session !== main)
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
       .map(item);
-    const counts = headerStatusCounts(countSessions(own, summary.capabilities));
+    const counts = headerStatusCounts(countSessions(own, summary.capabilities, crews));
     return {
       bot,
       projectId: project.projectId,

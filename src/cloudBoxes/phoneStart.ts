@@ -68,7 +68,7 @@ export function phoneSessionBranch(boxId: string, firstMessage: string): string 
 }
 
 const STEP_LABELS: Record<string, string> = {
-  checkCap: 'Checking the spending cap',
+  checkCap: 'Checking the spending limit',
   create: 'Starting the box',
   boot: 'Starting Ghostex on the box',
   secrets: 'Sending logins and secrets',

@@ -44,9 +44,12 @@ export function ProjectTile({
   );
 }
 
-/** A project's picture (`children`, sized `side`) in the letters' own rounded square; a see-through one shows its glass. */
+/**
+ * A project's picture (`children`, sized `side`) in the letters' own rounded square; a see-through one shows its glass.
+ * It keeps off the square's border as on the desktop (CDXC:Icons 2026-12-29 DECISION in project_tile.rs).
+ */
 export function PictureTile({ size, light, children }: { size: number; light: boolean; children: (side: number) => ReactNode }) {
-  const side = size - 2 * glassLine(size);
+  const side = size - 2 * (glassLine(size) + size / 16);
   return (
     <Glass size={size} light={light}>
       <View style={{ width: side, height: side, borderRadius: ((5 * size) / 18) * (side / size), overflow: 'hidden' }}>

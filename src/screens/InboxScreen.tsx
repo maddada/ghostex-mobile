@@ -47,7 +47,8 @@ import { runPageAction } from '../inbox/pageActions';
 import { supportsShareLinks } from '../sharing/api';
 import { canSendToClaude } from '../sharing/sendToClaude';
 import { openInboxChat, openInboxItem, openInboxSender } from '../inbox/open';
-import { ratingMark } from '../inbox/rating';
+import { ratingWords, repeatWords } from '../inbox/rating';
+import { ageWidth, RatingMark, RepeatMark } from '../inbox/RatingMark';
 import { restMark } from '../inbox/restMark';
 import {
   canClearFinished,
@@ -671,7 +672,10 @@ export default function InboxScreen({ navigation }: Props) {
         ];
       }
       const rating = turn('rating', InboxCopy.rating, RATING, 'arrows-sort');
-      items.splice(items.findIndex(({ key }) => key === 'openSender') + 1, 0, rating);
+      const words = ratingWords(item.rating);
+      const notes = [words, repeatWords(item.count)].filter((note) => note !== '');
+      const own: ContextMenuItem[] = [rating, ...notes.map((label, at) => ({ kind: 'note' as const, key: `rating-words-${at}`, label }))];
+      items.splice(items.findIndex(({ key }) => key === 'openSender') + 1, 0, ...own);
     }
     const under = more === null ? null : inboxMenu(item, { onScreen: false }).find(({ rows }) => rows !== undefined);
     if (under !== null && under !== undefined) {
@@ -834,7 +838,6 @@ export default function InboxScreen({ navigation }: Props) {
         const answered = item.answeredBy === '' ? '' : InboxCopy.answeredBy(masked(item.answeredBy));
         const beside = [answered, named ? masked(project.name) : ''].filter((part) => part.length > 0).join(' · ');
         const asks = item.busy ? '' : restMark(item);
-        const rating = ratingMark(item.rating);
         // What is to review reads like a ping until it was opened.
         const quiet =
           item.kind === 'suggestion' || item.kind === 'savedAnswer'
@@ -844,7 +847,7 @@ export default function InboxScreen({ navigation }: Props) {
               : !item.unread;
         return (
           <HeldRow
-            label={[title, answered, masked(item.refused), asks, masked(item.from), named ? masked(project.name) : '', age(item.at)]
+            label={[title, repeatWords(item.count), ratingWords(item.rating), answered, masked(item.refused), asks, masked(item.from), named ? masked(project.name) : '', age(item.at)]
               .filter((part) => part.length > 0)
               .join('. ')}
             style={styles.item}
@@ -881,11 +884,10 @@ export default function InboxScreen({ navigation }: Props) {
                 {asks}
               </Text>
             ) : null}
-            {rating.word.length > 0 && !item.busy ? (
-              <Text style={[styles.asks, { color: rating.first ? appearance.foreground : muted }]}>{rating.word}</Text>
-            ) : null}
-            <Text style={[styles.age, { color: muted }]}>
-              {item.busy ? InboxCopy.sending : item.count || age(item.at)}
+            <RepeatMark count={item.count} muted={muted} />
+            <RatingMark rating={item.rating} light={appearance.light} muted={muted} />
+            <Text style={[styles.age, { color: muted, minWidth: ageWidth(13) }]}>
+              {item.busy ? InboxCopy.sending : age(item.at)}
             </Text>
             <SuggestionButtons
               project={project}
@@ -1183,7 +1185,7 @@ const styles = StyleSheet.create({
   itemTitle: { fontSize: 15.5 },
   small: { fontSize: 13, lineHeight: 18 },
   asks: { flexShrink: 0, fontSize: 13 },
-  age: { fontSize: 13, fontVariant: ['tabular-nums'] },
+  age: { fontSize: 13, textAlign: 'right', fontVariant: ['tabular-nums'] },
   rowButtons: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   rowButton: { width: 34, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   fold: {

@@ -69,6 +69,9 @@
  "Sends when the agent finishes summarizing this chat.",
  "Sends when the agent is ready.",
  "Sends when the agent starts.",
+ "{agent} is slow to start",
+ "Your message goes out as soon as it answers. You can also retry now.",
+ "Use another agent",
  "Sends when the agent’s account is ready.",
  "Sends when the dialog in Terminal view closes.",
  "Sends when the model changes.",
@@ -209,9 +212,5 @@
  "Poke a locked ghost on the Achievements page five times.",
  "Get piece of work number 42 done.",
  "Answer a whole Live page with one word.",
- "Earn all 20 badges.",
- "P0: broken or unsafe now",
- "P1: worth doing soon",
- "P2: good, no hurry",
- "P3: nice to have"
+ "Earn all 20 badges."
 ]

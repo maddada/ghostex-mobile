@@ -79,7 +79,13 @@ export function hasNoLevel(settings: Settings): boolean {
   return parseLevel(settings[LEVEL_KEY]) === null && legacyLevel(settings) === null;
 }
 
-/** The switches a level sets (permission_level.rs `preset_patch`). */
+/**
+ * The switches a level sets (permission_level.rs `preset_patch`).
+ *
+ * CDXC:Permissions 2026-12-29 WHY: a computer refuses the whole request when a phone added with SSH details writes the
+ * time folder trust was confirmed, even an empty one, so that phone could not pick Ask for everything. The time is sent
+ * only when the level turns trust on; with the switch off, trust is off whatever time is stored.
+ */
 function presetPatch(level: PermissionLevel, confirmedAt: string): Settings {
   const skip = level === 'skip-permissions';
   const trust = level !== 'ask-everything';
@@ -90,7 +96,7 @@ function presetPatch(level: PermissionLevel, confirmedAt: string): Settings {
     [NEVER_STOP_KEY]: skip,
     [NEVER_STOP_CONFIRMED_KEY]: skip ? confirmedAt : '',
     [TRUST_KEY]: trust,
-    [TRUST_CONFIRMED_KEY]: trust ? confirmedAt : '',
+    ...(trust ? { [TRUST_CONFIRMED_KEY]: confirmedAt } : {}),
     [PLAN_EXIT_KEY]: skip,
     [DELETE_CHECK_KEY]: true,
   };

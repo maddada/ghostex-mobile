@@ -1,6 +1,6 @@
 /**
  * The one player of a sound on the phone, for a sound an agent made or links and wherever else a sound shows: Play, the
- * name over the line to drag, the position and the length. Desktop: apps/desktop/src/app/sound_player/look.rs.
+ * name over the line to drag, the position, the length and Download. Desktop: apps/desktop/src/app/sound_player/look.rs.
  */
 
 import { useMemo, useRef, useState } from 'react';
@@ -8,6 +8,7 @@ import { ActivityIndicator, PanResponder, Pressable, StyleSheet, Text, View } fr
 import { Path, Svg } from 'react-native-svg';
 
 import { SoundCopy } from '../../copy/player';
+import { DownloadButton } from '../common/DownloadButton';
 import { colorWithOpacity } from '../../theme/palette';
 import { pressSound, seekSound, useSoundStage, type SoundSource } from './soundStage';
 
@@ -147,6 +148,7 @@ export function SoundPlayer({ source, look }: { source: SoundSource; look: Sound
             ) : null}
           </View>
         </View>
+        {source.download !== undefined ? <DownloadButton download={source.download} color={look.muted} /> : null}
       </View>
       {failure !== undefined ? (
         <Text style={[styles.failure, { color: look.error }]}>

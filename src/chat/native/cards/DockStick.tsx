@@ -21,11 +21,20 @@ import {
   type ComponentProps,
   type ReactNode,
 } from 'react';
-import { Animated, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
+import {
+  Animated,
+  PixelRatio,
+  ScrollView,
+  StyleSheet,
+  View,
+  type ScrollViewInstance,
+  type ViewInstance,
+} from 'react-native';
 
 import { ScreenArtBackdrop, useHasScreenArtBackdrop } from '../../../theme/ScreenArtBackdrop';
 import { useChatGlassFills } from '../transcript/glassFills';
-import { useTranscriptTheme } from '../transcript/theme';
+import { FOLD_MS } from '../transcript/foldMotion';
+import { PROSE_LINE, useTranscriptTheme } from '../transcript/theme';
 
 /** Where the list stands in the chat, and the chat's size: what its artwork fills. */
 export type DockArtPlace = { x: number; y: number; width: number; height: number };
@@ -156,6 +165,29 @@ export const StickyDockScroll = forwardRef<
     </Animated.ScrollView>
   );
 });
+
+/**
+ * Scrolls `list` just far enough to show all of a row that opened in place, never past its title. Once the fold has
+ * eased: before that the list is as short as it was and would stop too early.
+ */
+export function revealInDock(list: ScrollViewInstance | null, row: ViewInstance | null): void {
+  setTimeout(() => {
+    const [content, frame] = [list?.getInnerViewRef(), list?.getNativeScrollRef()];
+    if (!content || !frame || row === null) return;
+    frame.measureInWindow((_x, listTop, _width, listHeight) => {
+      row.measureInWindow((_rowX, top, _rowWidth, height) => {
+        // The section's header stands over the list's first line.
+        const aboveRow = top - listTop - (PROSE_LINE * PixelRatio.getFontScale() + 12);
+        const hidden = top + height - (listTop + listHeight);
+        const shift = aboveRow < 0 ? aboveRow : Math.min(aboveRow, Math.max(0, hidden));
+        if (Math.abs(shift) < 1) return;
+        row.measureLayout(content, (_contentX, y) => {
+          list?.scrollTo({ y: Math.max(0, y - (top - listTop) + shift), animated: true });
+        });
+      });
+    });
+  }, FOLD_MS + 50);
+}
 
 const styles = StyleSheet.create({
   stick: { marginHorizontal: -REACH, paddingHorizontal: REACH },

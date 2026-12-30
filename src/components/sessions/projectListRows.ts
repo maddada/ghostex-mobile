@@ -41,24 +41,6 @@ export type ProjectListRow = Place &
 const sessionsOf = (card: ProjectCardBlock): SessionItem[] =>
   card.children.filter((child): child is SessionItem => child.type === 'SESSION');
 
-/** The computer most of these chats run on; null without chats. */
-export function usualComputer(items: readonly SessionItem[]): string | null {
-  const counts = new Map<string, number>();
-  for (const { machineId } of items) counts.set(machineId, (counts.get(machineId) ?? 0) + 1);
-  let usual: string | null = null;
-  for (const [machineId, count] of counts) if (usual === null || count > counts.get(usual)!) usual = machineId;
-  return usual;
-}
-
-/** The cards of every project in the list, those of a closed project group aside. */
-export const cardsShown = (blocks: readonly DrawerBlock[]): ProjectCardBlock[] =>
-  blocks.flatMap((block) =>
-    block.kind === 'project' ? [block.card] : block.kind === 'collection' ? block.projects : [],
-  );
-
-/** The chats of every open project, on whichever computer. */
-export const chatsShown = (blocks: readonly DrawerBlock[]): SessionItem[] => cardsShown(blocks).flatMap(sessionsOf);
-
 function projectRows(
   machineId: string,
   card: ProjectCardBlock,

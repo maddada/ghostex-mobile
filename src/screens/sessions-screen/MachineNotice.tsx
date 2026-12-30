@@ -100,7 +100,10 @@ export function MachineNoticeLine({
       accessibilityLabel={shownText}
       accessibilityHint={phoneOffline ? undefined : MachineNoticeCopy.detailsHint}
       accessibilityLiveRegion="polite"
-      hitSlop={{ top: 6, bottom: 12, left: 8, right: 8 }}
+      // Its box begins above its letters, over the lower part of the name and the buttons (SpacesTitle.tsx): a tap there
+      // is meant for them, so this takes taps from its letters on. box-only: or Android finds it through its text there.
+      pointerEvents="box-only"
+      hitSlop={{ top: -4, bottom: 12, left: 8, right: 8 }}
       onPress={
         // Every computer waits for the same thing then, so any of them opens the card that says so (AwayCard.tsx).
         phoneOffline ? () => useAwayCardStore.setState({ machineId: Object.keys(away)[0] ?? null }) : onPress

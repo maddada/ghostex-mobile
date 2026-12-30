@@ -1,10 +1,14 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Platform } from 'react-native';
 
 import { GxAirCopy } from '../../copy/gxAir';
+import { SaveFileCopy } from '../../copy/savePhoneFile';
+import { downloadFolderName, pickDownloadFolder, readDownloadFolder, useDownloadFolder } from '../../files/downloadFolder';
 import { useSettingsStore } from '../../settings/store';
 import { SettingsSection } from './SectionBoundary';
 import {
   Caption,
+  LinkRow,
   PickerRow,
   type RowCardSpec,
   SettingsGroup,
@@ -51,6 +55,13 @@ export default function GeneralPage() {
         </SettingsGroup>
         <LanguageFileStatusLine status={languageFile} language={settings.language} />
       </SettingsSection>
+      {Platform.OS === 'android' ? (
+        <SettingsSection name="settings:general:downloads">
+          <SettingsGroup>
+            <DownloadFolderRow />
+          </SettingsGroup>
+        </SettingsSection>
+      ) : null}
       <SettingsSection name="settings:general:gx-air">
         <SettingsGroup>
           <ToggleRow
@@ -62,6 +73,21 @@ export default function GeneralPage() {
         </SettingsGroup>
       </SettingsSection>
     </SettingsScreenLayout>
+  );
+}
+
+/** The folder Download saves into on Android; the iPhone's share sheet asks each time. */
+function DownloadFolderRow() {
+  const uri = useDownloadFolder((state) => state.uri);
+  useEffect(() => void readDownloadFolder(), []);
+  return (
+    <LinkRow
+      title={SaveFileCopy.folderRow}
+      help={SaveFileCopy.folderHelp}
+      value={uri === null ? SaveFileCopy.folderNone : downloadFolderName(uri)}
+      choices
+      onPress={() => void pickDownloadFolder()}
+    />
   );
 }
 

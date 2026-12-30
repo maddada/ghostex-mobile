@@ -30,7 +30,9 @@ const TERMINAL_ESCAPE_RPC_TIMEOUT_MS = 5_000;
  * working/done/error states on click).
  */
 export function acknowledgeSessionAttention(machineId: string, sessionId: string): void {
-  const summary = useInventoryStore.getState().inventoriesByMachineId[machineId]?.summary;
+  // The computer's own list: the drawn one holds a coordinator's finished turn back (`holdFinishedTurns`).
+  const inventory = useInventoryStore.getState().inventoriesByMachineId[machineId];
+  const summary = inventory?.serverSummary ?? inventory?.summary;
   const sessions = summary?.sessions ?? [];
   const session = sessions.find((entry) => entry.sessionId === sessionId);
   if (session === undefined) return;
@@ -70,9 +72,10 @@ export function reportTerminalEscape(sessionKey: string): void {
   const sessionId = tab.ghostexSessionId;
   const machine = useMachinesStore.getState().machines.find((entry) => entry.id === tab.machineId);
   if (machine === undefined || isDemoMachine(machine)) return;
-  const session = useInventoryStore
-    .getState()
-    .inventoriesByMachineId[machine.id]?.summary?.sessions.find((entry) => entry.sessionId === sessionId);
+  const inventory = useInventoryStore.getState().inventoriesByMachineId[machine.id];
+  const session = (inventory?.serverSummary ?? inventory?.summary)?.sessions.find(
+    (entry) => entry.sessionId === sessionId,
+  );
   const projectId = tab.ghostexProjectId?.trim() || session?.projectId.trim() || '';
   if (projectId.length === 0) return;
   if (session !== undefined && displayStatus(session) === 'attention') {

@@ -54,7 +54,7 @@ import { useLaptopFold } from '../components/common/verticalBar/laptopFold';
 import { foldUpperHalfInset } from '../components/common/verticalBar/layout';
 import { useStackScreenRail } from '../components/common/verticalBar/stackRail';
 import { useScrollToBarEdges, type RailEntry } from '../components/common/verticalBar/VerticalBarArea';
-import { CopyGlyph, FileExportGlyph, PencilGlyph, ShareGlyph } from '../components/sessions/icons';
+import { CopyGlyph, DownloadGlyph, FileExportGlyph, PencilGlyph, ShareGlyph } from '../components/sessions/icons';
 import { DocsCopy } from '../copy';
 import { CopyPathCopy } from '../copy/copyPath';
 import { agentationInjectionScript, parseDocPageMessage } from '../docs/agentation';
@@ -79,6 +79,8 @@ import { formatFileSize, statProjectFile } from '../files/preview';
 import { PreviewHeaderButtons, previewEntries } from '../files/PreviewButtons';
 import { previewActions } from '../files/rowMenu';
 import { phoneAppKindFor } from '../files/handToPhone';
+import { computerFileKey, downloadComputerFile, useSavingFiles } from '../files/savePhoneFile';
+import { SaveFileCopy } from '../copy/savePhoneFile';
 import { canShareFiles } from '../files/shareSheet';
 import { useShareFile } from '../files/useShareFile';
 import { useAddToSessionContext } from '../files/useSessionContext';
@@ -169,6 +171,12 @@ export default function DocViewerScreen({ navigation, route }: Props) {
         : null,
     [fromFiles, knownSize, remotePath, share],
   );
+  const file = useMemo(
+    () => ({ machineId, projectId: projectId ?? '', sessionId: '', path: remotePath }),
+    [machineId, projectId, remotePath],
+  );
+  const downloadFile = useCallback(() => downloadComputerFile(file), [file]);
+  const downloading = useSavingFiles((files) => files[computerFileKey(file)] === true);
   const addToContext = useAddToSessionContext(
     rpc,
     machineId,
@@ -304,15 +312,15 @@ export default function DocViewerScreen({ navigation, route }: Props) {
       ...previewEntries(
         info !== null
           ? ['reload']
-          : previewActions({ sessionContext: addFileToContext !== null && !isMedia, share: shareFile !== null }).filter(
+          : previewActions({ sessionContext: addFileToContext !== null && !isMedia }).filter(
               // A drawing's bar has the pencil, so its path is copied from the list (hold the file) and the name keeps its room.
               (action) => action !== 'copyPath' || !isDrawing(remotePath),
             ),
-        { copyPath, addToSessionContext: addFileToContext, share: shareFile, reload },
+        { copyPath, addToSessionContext: addFileToContext, download: downloadFile, reload },
         {
           copyPathLabel:
             fromFiles !== null ? DocsCopy.copyFullPath : CopyPathCopy.button(machineNameById(machineId)),
-          sharing,
+          downloading,
         },
       ),
       ...(drawingTools === null
@@ -333,6 +341,8 @@ export default function DocViewerScreen({ navigation, route }: Props) {
       addFileToContext,
       annotate,
       copyPath,
+      downloadFile,
+      downloading,
       drawingTools,
       fromFiles,
       info,
@@ -341,8 +351,6 @@ export default function DocViewerScreen({ navigation, route }: Props) {
       machineId,
       reload,
       remotePath,
-      shareFile,
-      sharing,
       toggleAnnotate,
       toggleDrawingTools,
       appearance,
@@ -620,6 +628,16 @@ export default function DocViewerScreen({ navigation, route }: Props) {
             >
               <CopyGlyph size={16} color={appearance.foreground} />
               <Text style={styles.copyText}>{DocsCopy.copyFullPath}</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ busy: downloading }}
+              disabled={downloading}
+              onPress={downloadFile}
+              style={({ pressed }) => [styles.copyButton, styles.afterOpen, (pressed || downloading) && styles.pressed]}
+            >
+              <DownloadGlyph size={16} color={appearance.foreground} />
+              <Text style={styles.copyText}>{SaveFileCopy.download}</Text>
             </Pressable>
             {shareFile !== null ? (
               <Pressable

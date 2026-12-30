@@ -9,6 +9,8 @@
 
 import { create } from 'zustand';
 
+import type { FileDownload } from '../common/DownloadButton';
+
 /** A sound as a player shows it. */
 export type SoundSource = {
   /** Two players with the same key show and steer the same sound. */
@@ -18,6 +20,8 @@ export type SoundSource = {
   lengthMs?: number;
   /** The address the web player streams, asked for when Play is pressed. */
   address: () => Promise<string>;
+  /** Its Download button. */
+  download?: FileDownload;
 };
 
 export type SoundPhase = 'still' | 'loading' | 'playing' | 'paused';

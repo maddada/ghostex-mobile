@@ -30,6 +30,7 @@ import type { ChatDocument } from '../../rust/document';
 import type { RustChat } from '../../rust/useRustChat';
 import { DocsCopy } from '../../../copy';
 import { CopyPathCopy } from '../../../copy/copyPath';
+import { SaveFileCopy } from '../../../copy/savePhoneFile';
 import { machineNameById } from '../../../machines/store';
 import { MenuSheet, type MenuRow } from '../composer/MenuSheet';
 import { arr, obj, str } from './json';
@@ -118,7 +119,15 @@ export function TranscriptMenuSheet({
         computer !== null && row.label === CORE_COPY_PATH && str(obj(row.command), 'type') === 'copyText'
           ? { ...row, label: CopyPathCopy.row(computer), command: { ...obj(row.command), filePath: true } }
           : row,
-      );
+      )
+      // Download comes after it, as on the desktop (`keep_available_file_rows`), for a file and not for a folder.
+      .flatMap((row): MenuRow[] => {
+        const command = obj(row.command);
+        const download = { type: 'downloadFile', path: str(command, 'text') };
+        return command?.filePath === true && host.serves(download)
+          ? [row, { label: SaveFileCopy.download, iconPath: 'titlebar/download.svg', command: download }]
+          : [row];
+      });
     if (selectedOnly) return served.length > 0 ? served : null;
     // The message's own actions: the phone shows none of them until the message is held (desktop
     // shows them on hover).

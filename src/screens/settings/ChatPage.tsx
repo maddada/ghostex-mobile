@@ -4,9 +4,12 @@ import { useEffect, useState } from 'react';
 
 import type { RootStackParamList } from '../../navigation/types';
 import {
+  CHAT_COMPOSER_MIN_LINES_MAX,
+  CHAT_COMPOSER_MIN_LINES_MIN,
   CHAT_TEXT_SCALE_MAX,
   CHAT_TEXT_SCALE_MIN,
   CHAT_TEXT_SCALE_STEP,
+  normalizeChatComposerMinLines,
   normalizeChatTextScale,
   DEFAULT_QUIET_VIEW,
   READ_ALOUD_RATES,
@@ -66,6 +69,7 @@ export default function ChatPage() {
   const preferredAgentInterface = useSettingsStore((state) => state.settings.preferredAgentInterface);
   const markedHandoversStyle = useSettingsStore((state) => state.settings.markedHandoversStyle);
   const setSetting = useSettingsStore((state) => state.setSetting);
+  const minLines = useSettingsStore((state) => state.settings.chatComposerMinLines);
   const quietView = useSettingsStore((state) => state.settings.chatQuietView);
   const agentsInTerminal = useAgentsInTerminalShownAnywhere();
   const queues = useSyncedEntriesStore(queueWhileWorking);
@@ -149,6 +153,14 @@ export default function ChatPage() {
       <SettingsSection name="settings:chat:chat-box">
         <SectionHeader title="Chat box" />
         <SettingsGroup>
+          <StepperRow
+            label="Lines in the chat box"
+            help="How many lines of text the chat box shows while it is empty. It still grows with a longer message."
+            value={String(minLines)}
+            canDecrease={minLines > CHAT_COMPOSER_MIN_LINES_MIN}
+            canIncrease={minLines < CHAT_COMPOSER_MIN_LINES_MAX}
+            onStep={(delta) => setSetting('chatComposerMinLines', normalizeChatComposerMinLines(minLines + delta))}
+          />
           <SettingToggle
             settingKey="chatComposerContextRing"
             label="Context ring in the chat box"

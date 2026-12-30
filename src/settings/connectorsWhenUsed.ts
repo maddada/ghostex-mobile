@@ -7,8 +7,11 @@
 
 import { chatMachineLink } from '../chat/rust/machine-link';
 import type { MachineRecord } from '../machines/store';
+import { settingsKnownBy } from './computerVersion';
 
 const CALL_TIMEOUT_MS = 15_000;
+/** Ghostex 15.1.0 turned `connectorsStartWhenUsed` on by default (Q3531). */
+const DEFAULT_ON_SINCE = '15.1.0';
 
 export type WhenConnectorsStart = {
   whenUsed: boolean;
@@ -18,16 +21,25 @@ export type WhenConnectorsStart = {
 
 type Settings = Record<string, unknown>;
 
+export function parseWhenConnectorsStart(settings: Settings, defaultOn: boolean): WhenConnectorsStart {
+  const saved = settings.connectorsStartWhenUsed;
+  const names = settings.connectorsStartWithEveryChat;
+  return {
+    whenUsed: typeof saved === 'boolean' ? saved : defaultOn,
+    withEveryChat: Array.isArray(names) ? names.filter((name): name is string => typeof name === 'string') : [],
+  };
+}
+
 /** The computer's choice, or null when it doesn't answer. */
 export async function readWhenConnectorsStart(machine: MachineRecord): Promise<WhenConnectorsStart | null> {
   const answer = await chatMachineLink(machine).rpc('readSharedSettings', {}, CALL_TIMEOUT_MS);
   if (answer.error !== null) return null;
   const settings = (answer.result as { settings?: Settings } | null)?.settings ?? {};
-  const names = settings.connectorsStartWithEveryChat;
-  return {
-    whenUsed: settings.connectorsStartWhenUsed === true,
-    withEveryChat: Array.isArray(names) ? names.filter((name): name is string => typeof name === 'string') : [],
-  };
+  const defaultOn =
+    typeof settings.connectorsStartWhenUsed === 'boolean'
+      ? settings.connectorsStartWhenUsed
+      : await settingsKnownBy(machine, {}).then((knows) => knows('connectorsStartWhenUsed', DEFAULT_ON_SINCE));
+  return parseWhenConnectorsStart(settings, defaultOn);
 }
 
 /** Saves what changed; an error message, or null when the computer saved it. */

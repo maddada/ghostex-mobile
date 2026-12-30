@@ -14,6 +14,7 @@ const PLACES = [
   'Sends when {computer} is back.',
   'Sending to {computer}…',
   '{computer} was offline for a day.',
+  '{agent} is slow to start',
   '{count} messages are already waiting. Wait for some to go out, or remove one.',
 ];
 

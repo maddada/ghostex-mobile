@@ -32,6 +32,7 @@ import { replyHoldsKey } from '../../rust/secretLike';
 import type { RustChat } from '../../rust/useRustChat';
 import { useChatInView, useOptionalNativeChatUi, useTranscriptEnv } from './context';
 import { ReplySheet } from './ReplySheet';
+import { withOpenNote } from '../cards/answers';
 import {
   dropReplyDrafts,
   keepReplyDraft,
@@ -48,6 +49,8 @@ export type QuestionReplyTarget = {
   tag: string;
   item?: string;
   key?: string;
+  /** The ask's answers that were ticked and not sent yet: the words go as the note beside them. */
+  picks?: readonly string[];
   /**
    * A whole form's or page's id (its dock row's Reply), and what its words go after: its open tags
    * ("Q12 Q13") or, for a page that asks nothing, its mention. They go as one message
@@ -229,7 +232,7 @@ function namesATag(target: QuestionReplyTarget): boolean {
     .some((tag) => /^([WwQq]\d+|page:[A-Za-z0-9]+)$/.test(tag));
 }
 
-/** Reply in chat box: what `target` answers into the chat box as a pill, with `reply` after it; the kept draft of `scope`'s `row` goes. */
+/** Reply in chat box: what `target` answers into the chat box as a pill, with what is ticked and `reply` after it; the kept draft of `scope`'s `row` goes. */
 function addToChatBox(
   chat: RustChat,
   target: QuestionReplyTarget,
@@ -238,10 +241,10 @@ function addToChatBox(
   row: string | null,
 ): void {
   const { tags, settles } = pillTags(target);
+  const draft = chat.state?.composer.text ?? '';
+  const words = target.picks === undefined ? reply : withOpenNote(target.picks, reply);
   void chat
-    .queryAsync('answerInChatBox', [
-      { draft: chat.state?.composer.text ?? '', name: target.realName ?? target.name ?? '', tags, settles, reply },
-    ])
+    .queryAsync('answerInChatBox', [{ draft, name: target.realName ?? target.name ?? '', tags, settles, reply: words }])
     .then((draft) => {
       if (typeof draft !== 'string' || chat.composer === null) return;
       if (scope !== null && row !== null) dropReplyDrafts(scope, [row]);
@@ -333,7 +336,7 @@ export function QuestionReplyHost({ chat }: { chat: RustChat }) {
           addToChatBox(chat, target, text, scope, row);
           return;
         }
-        if (text.length === 0 && target.sendLabel === undefined) return;
+        if (text.length === 0 && target.picks === undefined && target.sendLabel === undefined) return;
         // Sent: the draft has done its job.
         if (self !== null) reasons.delete(reasonKey(self, target));
         if (scope !== null && row !== null) dropReplyDrafts(scope, [row]);
@@ -361,6 +364,11 @@ export function QuestionReplyHost({ chat }: { chat: RustChat }) {
         // "W7: words" for an item that asks no question), settled at once.
         if (target.item !== undefined && target.item.length > 0) {
           const ask = target.tag;
+          if (target.picks !== undefined) {
+            const { item, key = '', picks } = target;
+            dispatch({ type: 'coordinatorBoardAnswer', key, item, ask, picks, note: text, ...undo } as never);
+            return;
+          }
           dispatch({
             type: 'coordinatorBoardAnswer',
             op: 'reply',

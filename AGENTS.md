@@ -11,6 +11,8 @@ bunx tsc --noEmit
 bun test          # the whole suite, about 25 seconds
 ```
 
+Use Bun 1.5.0 or newer, the version the main repo names in its `package.json`. Older versions fail about 19 of these tests: they reject a stand-in that lacks a name some other file imports, and they keep one test file's stand-ins for the next.
+
 A test that fails on `main` too still blocks: fix it, or tell the user which change broke it. `bun test` first loads `test/setup.ts` (`bunfig.toml`), the stand-ins for React Native, Expo and the native packages. A new native package gets its stand-in there, not in one test file. Don't add a `test` script to `package.json`: that file counts as native code, so any change to it cuts installed phones off from over-the-air updates (`scripts/ota-runtime-version.js`).
 
 The runtime check for over-the-air updates is in the main repo's `ai/phone-apps.md`.

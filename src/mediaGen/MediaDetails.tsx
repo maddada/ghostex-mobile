@@ -21,8 +21,10 @@ import { dialogDangerLabel } from '../components/common/dialog/DialogParts';
 import { SoundPlayer } from '../components/sound/SoundPlayer';
 import type { SoundSource } from '../components/sound/soundStage';
 import { MediaGenCopy } from '../copy/mediaGen';
+import { DownloadButton } from '../components/common/DownloadButton';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
 import type { MediaGenerationItem, MediaPicture } from './api';
+import { mediaDownload } from './download';
 import { mediaHasPicture } from './MediaGallery';
 import { mediaSoundLook } from './soundLook';
 import { soundTypeName } from './SoundSheet';
@@ -35,6 +37,7 @@ export default function MediaDetails({
   onNeedThumb,
   readFull,
   readSound,
+  readFile,
   onEdit,
   onReuse,
   onDelete,
@@ -50,6 +53,8 @@ export default function MediaDetails({
   readFull: (item: MediaGenerationItem) => Promise<MediaPicture | null>;
   /** The item's sound as an address the player takes. */
   readSound: (item: MediaGenerationItem) => Promise<string>;
+  /** The item's whole file as an address, for Download. */
+  readFile: (item: MediaGenerationItem) => Promise<string>;
   onEdit: (picture: MediaPicture) => void;
   onReuse: (item: MediaGenerationItem) => void;
   onDelete: (item: MediaGenerationItem) => void;
@@ -91,6 +96,7 @@ export default function MediaDetails({
   };
 
   const hasPicture = item !== null && mediaHasPicture(item);
+  const download = useMemo(() => mediaDownload(item, readFile), [item, readFile]);
   const sound = useMemo<SoundSource | null>(
     () =>
       item === null || item.kind !== 'audio' || item.status !== 'completed'
@@ -103,8 +109,9 @@ export default function MediaDetails({
             ].join(' · '),
             ...(typeof item.durationSecs === 'number' ? { lengthMs: item.durationSecs * 1000 } : {}),
             address: () => readSound(item),
+            ...(download === null ? {} : { download }),
           },
-    [item, readSound],
+    [download, item, readSound],
   );
   const failed = item?.status === 'failed';
   const path = item?.filePath ?? null;
@@ -131,12 +138,18 @@ export default function MediaDetails({
                   <Glyph name="maximize" size={20} color="#fafafa" />
                 )}
               </View>
+              {download === null ? null : (
+                <DownloadButton download={download} color="#fafafa" style={styles.download} />
+              )}
             </Pressable>
           ) : sound !== null ? (
             <SoundPlayer source={sound} look={mediaSoundLook(appearance)} />
           ) : (
             <View style={[styles.picture, styles.noPicture]}>
               <Glyph name={item.kind === 'audio' ? 'volume' : failed ? 'photo-off' : 'player-play'} size={36} color={appearance.muted} />
+              {download === null ? null : (
+                <DownloadButton download={download} color="#fafafa" style={styles.download} />
+              )}
             </View>
           )}
           <Text style={styles.prompt} numberOfLines={6} selectable>
@@ -256,6 +269,15 @@ const createStyles = (appearance: Appearance) =>
       borderRadius: 12,
       alignItems: 'center',
       justifyContent: 'center',
+      backgroundColor: 'rgba(0,0,0,0.6)',
+    },
+    download: {
+      position: 'absolute',
+      right: 8,
+      top: 8,
+      width: 44,
+      height: 44,
+      borderRadius: 12,
       backgroundColor: 'rgba(0,0,0,0.6)',
     },
     prompt: { color: appearance.foreground, fontSize: 17, lineHeight: 23, fontWeight: '600', marginTop: 14 },

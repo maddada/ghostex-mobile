@@ -563,6 +563,16 @@ const GLYPHS = {
   user: { paths: ['M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0', 'M6 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2'] },
   send: { paths: ['M10 14l11 -11', 'M21 3l-6.5 18a.55 .55 0 0 1 -1 0l-3.5 -7l-7 -3.5a.55 .55 0 0 1 0 -1l18 -6.5'] },
   /** A Workers row's phase and counts (desktop `coordinator_threads.rs` `stat_icon`). */
+  /** A PDF or document card (desktop `titlebar/file-text.svg`). */
+  'file-text': {
+    paths: [
+      'M14 3v4a1 1 0 0 0 1 1h4',
+      'M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2',
+      'M9 9l1 0',
+      'M9 13l6 0',
+      'M9 17l6 0',
+    ],
+  },
   'file-search': {
     paths: [
       'M14 3v4a1 1 0 0 0 1 1h4',

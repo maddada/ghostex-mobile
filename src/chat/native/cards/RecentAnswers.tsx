@@ -29,6 +29,7 @@ import {
   workMenuRows,
   type WorkMenuRow,
 } from './workItemParts';
+import { shortAge } from './questionAge';
 
 /** The Done green of the Recent drawer's marks. */
 const DONE_GREEN = '#2fa865';
@@ -107,7 +108,7 @@ export function RecentRow({ row, chat, onPress }: { row: JsonRecord; chat: RustC
   const showOutcome = outcome.length > 0;
   const undo = obj(row.undo);
   const undoLabel = str(row, 'undoLabel') || 'Undo';
-  const age = str(row, 'age');
+  const age = shortAge(str(row, 'age'));
   const pressable = obj(row.open) !== null || obj(row.readOnly) !== null || obj(row.showInChat) !== null;
   const held = menuRows.length > 0;
   return (
@@ -252,7 +253,7 @@ export function RecentSheet({
 }) {
   const P = useTranscriptTheme();
   const answer = view?.mode === 'answer' ? (recent.find((row) => str(row, 'key') === view.key) ?? null) : null;
-  const age = answer !== null ? str(answer, 'age') : '';
+  const age = answer !== null ? shortAge(str(answer, 'age')) : '';
   const [forAgents, setForAgents] = useState<string | null>(null);
   const agentsShown = answer !== null && forAgents === str(answer, 'key');
   useEffect(() => {

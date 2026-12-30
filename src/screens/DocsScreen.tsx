@@ -55,6 +55,7 @@ import { useHeaderMenu, useHeaderPlacement, useScrollToBarEdges } from '../compo
 import ContextMenu, { type ContextMenuItem, type MenuAnchor } from '../components/sessions/ContextMenu';
 import {
   CopyGlyph,
+  DownloadGlyph,
   EyeGlyph,
   EyeOffGlyph,
   MessagePlusGlyph,
@@ -87,7 +88,10 @@ import {
   type SearchAnswer,
   type TypeFilter,
 } from '../files/search';
+import { computerFileKey, savePhoneFile } from '../files/savePhoneFile';
 import { canShareFiles } from '../files/shareSheet';
+import { SaveFileCopy } from '../copy/savePhoneFile';
+import { computerFileUrl } from '../docs/mediaStream';
 import { FilesSearchBar, PickedTypes, SearchInSwitch } from '../files/FilesSearchBar';
 import { MoreMatchesRow, TextMatchRow } from '../files/TextMatchRow';
 import {
@@ -331,6 +335,13 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
   const { share: shareFile, sharing } = useShareFile(rpc, projectId, { show: showNotice, clear: clearNotice });
 
   // Reference in Session: the file's context text into the input of the session Files was opened from, never sent.
+  const downloadFile = (file: { path: string; name: string }) => {
+    const key = computerFileKey({ machineId, projectId, sessionId: '', path: file.path });
+    void savePhoneFile(key, file.name, async () => {
+      const path = await resolveDocsEntryPath(currentMachine(machineId), projectId, projectPath, file.path);
+      return computerFileUrl(currentMachine(machineId), path, { projectId, projectPath });
+    });
+  };
   const addToSessionContext = useAddToSessionContext(rpc, machineId, projectId, session, showNotice);
 
   // Recently changed: the Markdown and HTML files the Docs listing names, newest first, as Files showed them before.
@@ -747,6 +758,14 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
           label: DocsCopy.addToSessionContext,
           icon: <MessagePlusGlyph size={MENU_ICON_SIZE} color={appearance.foreground} />,
           onPress: pick(() => row.kind === 'file' && addToSessionContext?.(row.file)),
+        };
+      case 'download':
+        return {
+          kind: 'item',
+          key: action,
+          label: SaveFileCopy.download,
+          icon: <DownloadGlyph size={MENU_ICON_SIZE} color={appearance.foreground} />,
+          onPress: pick(() => row.kind === 'file' && downloadFile(row.file)),
         };
       case 'share':
         return {

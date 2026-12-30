@@ -156,7 +156,7 @@ export function cloudKitCapRefusal(kit: CloudKit, now = new Date()): string | nu
   if (spend === undefined || spend.capUsd === undefined || spend.capUsd <= 0) return null;
   const month = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
   if (spend.month !== month || spend.totalUsd < spend.capUsd) return null;
-  return `This month's Cloud Box spend ($${spend.totalUsd.toFixed(2)}) reached your $${spend.capUsd.toFixed(2)} cap. Raise the cap on the computer to start new boxes; running boxes keep running.`;
+  return `This month's Cloud Box spend ($${spend.totalUsd.toFixed(2)}) reached your $${spend.capUsd.toFixed(2)} limit. Raise the limit on the computer to start new boxes; running boxes keep running.`;
 }
 
 /** A provider's key and plan from a computer's kit. */

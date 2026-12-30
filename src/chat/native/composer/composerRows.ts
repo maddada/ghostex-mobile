@@ -27,6 +27,14 @@ export function fieldMaxHeight(chatHeight: number): number {
   return lines * LINE_HEIGHT + FIELD_PADDING;
 }
 
+/**
+ * The least the field shows for the phone's own Lines in the chat box (`chatComposerMinLines`), never more than
+ * `maxHeight`; `undefined` for one line, which is the field's own height.
+ */
+export function fieldMinHeight(minLines: number, maxHeight: number): number | undefined {
+  return minLines <= 1 ? undefined : Math.min(minLines * LINE_HEIGHT + FIELD_PADDING, maxHeight);
+}
+
 /** The part of the shown draft worth measuring. */
 export function measuredText(shown: string): string {
   return shown.slice(0, MEASURED_CHARS);

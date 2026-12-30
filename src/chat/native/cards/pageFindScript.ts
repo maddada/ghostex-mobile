@@ -11,6 +11,10 @@
 const DEFINE_FIND = String.raw`(() => {
   if (window.top !== window || window.__gxFind) return;
   const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'TEXTAREA', 'INPUT', 'SELECT', 'IFRAME', 'OBJECT', 'AUDIO', 'VIDEO', 'CANVAS']);
+  // The page's own row of buttons and what opens from it, none of its words (as kit/print.css leaves them out).
+  const ROW = '.gx-send,.gx-float,.gx-bar-panels,.gx-bar-line,.gx-window-keys,.gx-change-drawer';
+  // What a page changes to show a part or hide it.
+  const SHOWS = ['hidden', 'class', 'style', 'open'];
   const ALL = 'gx-find', HERE = 'gx-find-here';
   const drawn = !!(window.CSS && CSS.highlights && window.Highlight && document.adoptedStyleSheets);
   // An iPhone draws no highlight in a button, such as a question's choice: those get the layer's box.
@@ -31,14 +35,14 @@ const DEFINE_FIND = String.raw`(() => {
   // Its height as if the page were not zoomed: a pinch is no keyboard.
   const tallness = () => (window.visualViewport ? visualViewport.height * visualViewport.scale : innerHeight);
 
-  // As it is compared: no capitals, no accents, straight quotes.
+  // As it is compared: no capitals, no accents, straight quotes, a Greek word's last sigma as any other.
   const folded = (ch) => {
     if (ch < '\u0080') return ch.toLowerCase();
     if (ch === '\u00ad' || ch === '\u200b' || ch === '\u2060') return '';
     if (ch === '\u2018' || ch === '\u2019') return "'";
     if (ch === '\u201c' || ch === '\u201d') return '"';
     if (ch === '\u2011') return '-';
-    return ch.normalize('NFD').replace(/[\u0300-\u036f\u064b-\u0652]/g, '').normalize('NFC').toLowerCase();
+    return ch.normalize('NFD').replace(/[\u0300-\u036f\u064b-\u0652]/g, '').normalize('NFC').toLowerCase().replace('\u03c2', '\u03c3');
   };
   // What the page hides behind a tab, Show more or a card's line, which a press brings back (visual_pages/kit.rs, kit/send_one.js).
   const foldedAway = (el) =>
@@ -59,7 +63,7 @@ const DEFINE_FIND = String.raw`(() => {
       }
     };
     const visit = (el) => {
-      if (SKIP.has(el.nodeName.toUpperCase())) return;
+      if (SKIP.has(el.nodeName.toUpperCase()) || el.matches(ROW)) return;
       const look = getComputedStyle(el);
       if (look.display === 'none' && !foldedAway(el)) return;
       // Words for screen readers only.
@@ -97,7 +101,8 @@ const DEFINE_FIND = String.raw`(() => {
     if (!drawn) return;
     if (!sheet) {
       sheet = new CSSStyleSheet();
-      sheet.replaceSync('::highlight(' + ALL + '){background-color:#ffe169;color:#1a1a1a}::highlight(' + HERE + '){background-color:#ff9632;color:#000}');
+      // Never on paper: Export as PDF prints the page while the bar is open.
+      sheet.replaceSync('@media screen{::highlight(' + ALL + '){background-color:#ffe169;color:#1a1a1a}::highlight(' + HERE + '){background-color:#ff9632;color:#000}}');
     }
     if (!document.adoptedStyleSheets.includes(sheet)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
     const all = new Highlight();
@@ -112,7 +117,9 @@ const DEFINE_FIND = String.raw`(() => {
       host.setAttribute('aria-hidden', 'true');
       // It hangs on the page, not on the window: an iPhone moves the window a moment after a scroll, unannounced.
       host.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;pointer-events:none;z-index:2147483647';
-      layer = { host, root: host.attachShadow({ mode: 'closed' }) };
+      const paper = document.createElement('style');
+      paper.textContent = '@media print{i{display:none}}';
+      layer = { host, paper, root: host.attachShadow({ mode: 'closed' }) };
     }
     if (!layer.host.isConnected) document.documentElement.appendChild(layer.host);
     const boxes = [], low = Math.max(innerHeight, seen().bottom), wide = document.documentElement.clientWidth;
@@ -120,14 +127,15 @@ const DEFINE_FIND = String.raw`(() => {
     hits.forEach((hit, index) => {
       if (!boxed(hit)) return;
       for (const r of hit.getClientRects()) {
-        // Nothing beside the page either, or it would grow wider.
-        if (r.bottom < 0 || r.top > low || !r.width || r.left < 0 || r.right > wide) continue;
+        // Only its part inside the page and the screen, or the page would grow.
+        const left = Math.max(r.left, 0), right = Math.min(r.right, wide), bottom = Math.min(r.bottom, low);
+        if (r.bottom < 0 || bottom <= r.top || right <= left) continue;
         const box = document.createElement('i');
-        box.style.cssText = 'position:absolute;border-radius:2px;left:' + (r.left - from.left) + 'px;top:' + (r.top - from.top) + 'px;width:' + r.width + 'px;height:' + r.height + 'px;background:' + (index === here ? 'rgba(255,130,20,.6)' : 'rgba(255,214,0,.38)');
+        box.style.cssText = 'position:absolute;border-radius:2px;left:' + (left - from.left) + 'px;top:' + (r.top - from.top) + 'px;width:' + (right - left) + 'px;height:' + (bottom - r.top) + 'px;background:' + (index === here ? 'rgba(255,130,20,.6)' : 'rgba(255,214,0,.38)');
         boxes.push(box);
       }
     });
-    layer.root.replaceChildren(...boxes);
+    layer.root.replaceChildren(layer.paper, ...boxes);
   };
   const moved = () => {
     if (!covers || !open || frame) return;
@@ -248,7 +256,7 @@ const DEFINE_FIND = String.raw`(() => {
       if (!open) {
         open = true;
         tall = tallness();
-        changes.observe(document.documentElement, { childList: true, characterData: true, subtree: true });
+        changes.observe(document.documentElement, { childList: true, characterData: true, subtree: true, attributeFilter: SHOWS });
         addEventListener('resize', resized);
         if (window.visualViewport) visualViewport.addEventListener('resize', resized);
         document.addEventListener('scroll', moved, { capture: true, passive: true });

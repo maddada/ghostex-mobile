@@ -1,7 +1,7 @@
 /**
- * The Sessions page's top in its "One title" look (Settings › Sessions, `sessionsPageTop`): the open Space's name and
- * one grey line under it. A tap opens the sheet with all of them, a swipe on the list goes to the next one
- * (SpaceSwipe.tsx).
+ * The Sessions page's top in its "One title" look (Settings › Sessions, `sessionsPageTop`): the open Space's name, and
+ * a grey line under it only while a computer has something to say. A tap opens the sheet with all of them, a swipe on
+ * the list goes to the next one (SpaceSwipe.tsx).
  *
  * CDXC:Spaces 2026-12-27 DECISION: The user picked this over the row of Space icons ("I like option B. It's very good,
  * actually"), with the icon row, cleaned up, kept as the other choice of the setting. So a Space's name can be read
@@ -18,73 +18,30 @@
  * CDXC:Spaces 2026-12-29 DECISION: The user, of the title at 25 points: "the active projects thing at the very top left is
  * huge, so it's getting cut off". So it is small enough for the usual names on a phone 360 wide, and grows with the
  * phone's text size only as far as the whole name fits (`titleScale`); only a name too long at its own size is cut.
+ *
+ * CDXC:Spaces 2026-12-29 DECISION: No number of chats under the name: "101 chats below the name of the space is useless".
+ * A notice about a computer still stands there, inside the title's own height, so the list below never moves for it: the
+ * name and the buttons go up a little, and the notice has the page's whole width below them, for a long computer name.
  */
 
 import { useRef, useState, type ReactElement, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import { tileStatusLines, type TileStatusCounts } from '../../contract/grouping';
 import { SessionCopy, SessionGroupsCopy } from '../../copy';
 import { SessionsPageCopy } from '../../copy/sessionsPage';
-import { useComputerShortName } from '../../machines/computerIcons';
 import type { SpaceRowItem } from '../../spaces/spaceFilter';
 import { dropPosition, foundSpaces, MANY_SPACES, movedTo } from '../../spaces/spaceOrder';
 import { GhostexRadii } from '../../theme/palette';
 import { useAppearance } from '../../theme/useAppearance';
 import BottomSheet from '../common/BottomSheet';
 import { ReorderHandle } from '../common/ReorderHandle';
-import type { DrawerBlock } from './drawerModel';
 import { ChevronDownGlyph } from './icons';
-import { cardsShown, chatsShown, usualComputer } from './projectListRows';
 import { useSidebarInk } from './rows';
 import { AutopilotGlyph, SpaceIcon } from './SpaceTabs';
 import { tileStatusColor } from './StatusDotStack';
-
-/** How many chats these blocks hold, and where they run: null computer when a closed project keeps it unknown. */
-function countChats(blocks: readonly DrawerBlock[]): {
-  count: number;
-  computer: { machineId: string; all: boolean } | null;
-} {
-  const cards = cardsShown(blocks);
-  // A closed project group brings no projects, only its own count.
-  const groups = blocks.flatMap((block) =>
-    block.kind === 'collection' && block.header.collapsed ? [block.header] : [],
-  );
-  const closed = [...groups, ...cards.map((card) => card.header)].some(
-    (header) => header.collapsed && header.sessionCount > 0,
-  );
-  const chats = chatsShown(blocks);
-  const usual = usualComputer(chats);
-  return {
-    count: [...groups, ...cards.map((card) => card.header)].reduce((sum, header) => sum + header.sessionCount, 0),
-    computer:
-      usual === null || closed ? null : { machineId: usual, all: chats.every((chat) => chat.machineId === usual) },
-  };
-}
-
-/** "6 chats on Studio", "47 chats, most on Studio", "6 chats". */
-function chatsLine(count: number, computer: { name: string; all: boolean } | null): string {
-  if (count === 0) return SessionsPageCopy.noChats;
-  if (computer === null) return count === 1 ? SessionsPageCopy.oneChat : SessionsPageCopy.chats(count);
-  if (count === 1) return SessionsPageCopy.oneChatOn(computer.name);
-  return computer.all
-    ? SessionsPageCopy.chatsOn(count, computer.name)
-    : SessionsPageCopy.chatsMostOn(count, computer.name);
-}
-
-/** The grey line under the title while nothing else is there to say. */
-export function ChatsLine({ blocks, named }: { blocks: readonly DrawerBlock[]; named: boolean }): ReactElement {
-  const ink = useSidebarInk();
-  const { count, computer } = countChats(blocks);
-  const name = useComputerShortName(computer?.machineId ?? '', '');
-  return (
-    <Text style={[styles.under, styles.chats, { color: ink.muted }]} numberOfLines={1}>
-      {chatsLine(count, named && computer !== null && name.length > 0 ? { name, all: computer.all } : null)}
-    </Text>
-  );
-}
 
 /** Each title's width at its unscaled size, kept so a name is measured once. */
 const titleWidths = new Map<string, number>();
@@ -92,9 +49,15 @@ const titleWidths = new Map<string, number>();
 /** How far the title may grow with the phone's text size; as it is until both widths are known. */
 function titleScale(title: string, rowWidth: number): number {
   const wanted = titleWidths.get(title) ?? 0;
-  const room = rowWidth - TITLE_START - TITLE_GAP - TITLE_ARROW;
+  const room = rowWidth - TITLE_GAP - TITLE_ARROW;
   // A little less than fits: Android rounds the size up to a whole pixel, which would cut the last letters.
   return wanted === 0 ? 1 : Math.max(1, (room / wanted) * 0.96);
+}
+
+/** The title's height: 48, or with large text what a notice needs, kept while there is none (`styles.raised`). */
+function topHeight(fontScale: number, scale: number): number {
+  const row = Math.max(48 - 2 * RAISED, TITLE_LINE * Math.min(fontScale, scale));
+  return Math.max(48, row - LINE_OVERLAP + NOTICE_LINE * fontScale);
 }
 
 export type SpacesTitleProps = {
@@ -113,7 +76,7 @@ export type SpacesTitleProps = {
   autopilot?: { shown: boolean; counts: TileStatusCounts; onPress: () => void };
   /** The workspace's tile (WorkspaceTile.tsx), in the sheet's top corner. */
   workspace?: ReactNode;
-  /** What stands under the title: a notice about a computer, a status, else how many chats there are. */
+  /** What stands under the title: a notice about a computer or a status; null leaves the title alone. */
   line: ReactNode;
   /** The page's own menu, on a long press. */
   onMenu: () => void;
@@ -127,6 +90,7 @@ export default function SpacesTitle(props: SpacesTitleProps): ReactElement {
   const ink = useSidebarInk();
   const [open, setOpen] = useState(false);
   const [titleRoom, setTitleRoom] = useState(0);
+  const { fontScale } = useWindowDimensions();
   const [, setMeasured] = useState(0);
   const [typed, setTyped] = useState('');
   const [drag, setDrag] = useState<{ id: string; dy: number } | null>(null);
@@ -214,29 +178,37 @@ export default function SpacesTitle(props: SpacesTitleProps): ReactElement {
       </Pressable>
     );
   };
+  const scale = titleScale(title, titleRoom);
   return (
     <>
-      <View style={styles.top}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={title}
-          accessibilityHint={SessionsPageCopy.titleHint}
-          accessibilityState={{ expanded: open }}
-          onPress={show}
-          onLongPress={props.onMenu}
-          onLayout={(event) => setTitleRoom(event.nativeEvent.layout.width)}
-          style={styles.title}
-        >
-          <Text
-            style={[styles.titleText, { color: appearance.foreground }]}
-            numberOfLines={1}
-            maxFontSizeMultiplier={titleScale(title, titleRoom)}
+      <View style={[styles.top, { minHeight: topHeight(fontScale, scale) }]}>
+        <View style={styles.row}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={title}
+            accessibilityHint={SessionsPageCopy.titleHint}
+            accessibilityState={{ expanded: open }}
+            onPress={show}
+            onLongPress={props.onMenu}
+            onLayout={(event) => setTitleRoom(event.nativeEvent.layout.width)}
+            style={styles.title}
           >
-            {title}
-          </Text>
-          <ChevronDownGlyph size={TITLE_ARROW} color={ink.muted} />
-        </Pressable>
-        {props.buttons}
+            <Text
+              style={[styles.titleText, { color: appearance.foreground }]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={scale}
+            >
+              {title}
+            </Text>
+            <ChevronDownGlyph size={TITLE_ARROW} color={ink.muted} />
+          </Pressable>
+          <View style={[styles.buttons, props.line === null ? null : styles.raised]}>{props.buttons}</View>
+        </View>
+        {props.line === null ? null : (
+          <View style={styles.line} pointerEvents="box-none">
+            {props.line}
+          </View>
+        )}
         {titleWidths.has(title) ? null : (
           <View
             pointerEvents="none"
@@ -258,7 +230,6 @@ export default function SpacesTitle(props: SpacesTitleProps): ReactElement {
           </View>
         )}
       </View>
-      <View style={styles.second}>{props.line}</View>
       <BottomSheet visible={open} onClose={() => setOpen(false)} scrollEnabled={drag === null}>
         {/* Android's windows are outside the app's own gesture root. */}
         <GestureHandlerRootView style={styles.sheet}>
@@ -368,17 +339,27 @@ export default function SpacesTitle(props: SpacesTitleProps): ReactElement {
 }
 
 const LEAD = 22;
-const TITLE_START = 4;
 const TITLE_GAP = 4;
 const TITLE_ARROW = 18;
+const TITLE_LINE = 26;
+/** The notice's own line (MachineNotice.tsx). */
+const NOTICE_LINE = 18;
+const RAISED = 6;
+const LINE_OVERLAP = 8;
 
 const styles = StyleSheet.create({
-  top: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48 },
-  title: { flex: 1, minWidth: 0, minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: TITLE_GAP, paddingLeft: TITLE_START },
-  titleText: { flexShrink: 1, fontSize: 20, lineHeight: 26, fontWeight: '700', letterSpacing: -0.2 },
+  top: { paddingLeft: 4 },
+  /** All of the height, or what a line under it leaves. */
+  row: { flexGrow: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  title: { flex: 1, minWidth: 0, alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', gap: TITLE_GAP },
+  titleText: { flexShrink: 1, fontSize: 20, lineHeight: TITLE_LINE, fontWeight: '700', letterSpacing: -0.2 },
+  buttons: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  /** Up while a line stands under them; the bell's number has just room above. */
+  raised: { marginVertical: -RAISED },
+  /** Only as wide as its words, so the buttons above keep their taps; it may stand in the empty part under them. */
+  line: { flexDirection: 'row', marginTop: -LINE_OVERLAP },
   /** Wide enough for any name; nobody sees it. */
   measure: { position: 'absolute', left: 0, top: 0, width: 2000, flexDirection: 'row', opacity: 0 },
-  second: { marginTop: -6, paddingHorizontal: 4, minHeight: 18 },
   dot: { width: 9, height: 9, borderRadius: 5 },
   sheet: { paddingBottom: 12 },
   sheetHead: { flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingHorizontal: 20, paddingBottom: 8 },
@@ -408,5 +389,4 @@ const styles = StyleSheet.create({
   name: { fontSize: 17, lineHeight: 22 },
   nameShown: { fontWeight: '600' },
   under: { fontSize: 14, lineHeight: 19 },
-  chats: { fontSize: 13, lineHeight: 18 },
 });

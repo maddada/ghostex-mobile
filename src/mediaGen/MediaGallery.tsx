@@ -8,10 +8,12 @@ import { ActivityIndicator, FlatList, Image, Pressable, RefreshControl, StyleShe
 
 import { Masked } from '../broadcast/Masked';
 import { Glyph } from '../chat/native/cards/icons';
+import { DownloadButton } from '../components/common/DownloadButton';
 import { soundClock } from '../components/sound/SoundPlayer';
 import { MediaGenCopy } from '../copy/mediaGen';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
 import type { MediaGenerationItem, MediaKind } from './api';
+import { mediaDownload } from './download';
 
 /** Asked for and not answered yet: the first tile, with a spinner. */
 export type MediaInTheMaking = { kind: MediaKind; prompt: string };
@@ -54,6 +56,7 @@ export default function MediaGallery({
   loading,
   header,
   empty,
+  readFile,
   onNeedThumb,
   onOpen,
   onRefresh,
@@ -66,6 +69,8 @@ export default function MediaGallery({
   header: ReactElement | null;
   /** Shown in place of the tiles while there are none. */
   empty: ReactElement | null;
+  /** The item's whole file as an address, for Download. */
+  readFile: (item: MediaGenerationItem) => Promise<string>;
   onNeedThumb: (item: MediaGenerationItem) => void;
   onOpen: (item: MediaGenerationItem) => void;
   onRefresh: () => void;
@@ -107,6 +112,7 @@ export default function MediaGallery({
               appearance={appearance}
               item={tile.item}
               uri={thumbs[tile.item.id]}
+              readFile={readFile}
               onNeedThumb={onNeedThumb}
               onOpen={onOpen}
             />
@@ -138,6 +144,7 @@ function MediaTile({
   appearance,
   item,
   uri,
+  readFile,
   onNeedThumb,
   onOpen,
 }: {
@@ -145,6 +152,7 @@ function MediaTile({
   appearance: Appearance;
   item: MediaGenerationItem;
   uri: string | undefined;
+  readFile: (item: MediaGenerationItem) => Promise<string>;
   onNeedThumb: (item: MediaGenerationItem) => void;
   onOpen: (item: MediaGenerationItem) => void;
 }) {
@@ -153,6 +161,7 @@ function MediaTile({
     if (wanted) onNeedThumb(item);
   }, [wanted, item, onNeedThumb]);
   const failed = item.status === 'failed';
+  const download = useMemo(() => mediaDownload(item, readFile), [item, readFile]);
   return (
     <Pressable
       accessibilityRole="button"
@@ -169,6 +178,7 @@ function MediaTile({
             color={appearance.muted}
           />
         )}
+        {download === null ? null : <DownloadButton download={download} color="#fafafa" size={18} style={styles.download} />}
       </View>
       <View style={styles.words}>
         <Text style={styles.prompt} numberOfLines={2}>
@@ -192,6 +202,7 @@ const createStyles = (appearance: Appearance) =>
     space: { flex: 1 },
     media: { height: 128, alignItems: 'center', justifyContent: 'center', backgroundColor: appearance.neutralFill },
     picture: { width: '100%', height: '100%' },
+    download: { position: 'absolute', right: 7, top: 7, width: 36, height: 36, backgroundColor: 'rgba(0,0,0,0.6)' },
     words: { paddingHorizontal: 11, paddingTop: 9, paddingBottom: 11, gap: 3 },
     prompt: { color: appearance.foreground, fontSize: 13, lineHeight: 18, fontWeight: '600' },
     meta: { color: appearance.muted, fontSize: 12, lineHeight: 16 },

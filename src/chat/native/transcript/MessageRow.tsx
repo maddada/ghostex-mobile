@@ -61,6 +61,7 @@ import { InterAgentCard, SentAgentMessageCards } from './AgentMessageCards';
 import { WorkflowCards } from './WorkflowCard';
 import { PlanCards } from './PlanCard';
 import { GbotCards, shownGbotCards } from './GbotCard';
+import { MediaFiles } from './MediaFiles';
 import { Sounds } from './Sounds';
 import { estimatedLines, StartupDelivery, SuppressedRow, SystemCard } from './SystemRows';
 import { useChatGlassFills } from './glassFills';
@@ -319,6 +320,7 @@ function UserMessage({ message }: { message: ProjectedMessage }) {
           ) : null}
         </View>
         <Sounds sounds={message.sounds} />
+        <MediaFiles files={message.mediaFiles} end />
         {/* What became of a message that has not reached the agent sits under its bubble, as on the desktop (it drew above it). */}
         <AttachingLine message={message} />
         {/* "2 held notes went in with this message", which opens onto them (`HeldNotesLine.tsx`). */}
@@ -533,6 +535,7 @@ function AgentMessage({ message, proseColor }: { message: ProjectedMessage; pros
         </>
       )}
       <Sounds sounds={message.sounds} />
+      <MediaFiles files={message.mediaFiles} />
       {/* Inside a turn's work fold the answered cards are hoisted onto the turn instead. Two one-line
           cards in a row (the tool card, a message to another agent…) are a row gap apart (`cardSpacing.ts`). */}
       {!inWorkFold ? (

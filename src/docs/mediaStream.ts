@@ -33,7 +33,7 @@ export function viewerProject(machineId: string, projectId: string | undefined):
 }
 
 /** `remotePath` relative to the project folder, or null when it is not inside it. */
-function projectRelativePath(remotePath: string, projectPath: string): string | null {
+export function projectRelativePath(remotePath: string, projectPath: string): string | null {
   const file = normalizeRemotePath(remotePath);
   const root = normalizeRemotePath(projectPath).replace(/\/+$/u, '');
   // Windows paths compare without regard to case, as the file system does.

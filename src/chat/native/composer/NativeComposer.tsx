@@ -49,6 +49,7 @@ import { isTrue, obj, str, type JsonRecord } from './json';
 import { useInventoryStore } from '../../../inventory/store';
 import { useChatAutoList } from '../../../settingsSync/chatAutoList';
 import { useWasmMaskedText } from '../../../broadcast/wasmMask';
+import { useSettingsStore } from '../../../settings/store';
 import { useChatEnterSends } from '../../../settingsSync/chatEnterSends';
 import { entryLabel, sessionMenuLayoutNow } from '../../../session-menu/layout';
 import {
@@ -129,6 +130,7 @@ import { Suggestions } from './Suggestions';
 import {
   EXPAND_SHOWS_FROM_LINES,
   fieldMaxHeight,
+  fieldMinHeight,
   INBOX_FOLDS_PAST_LINES,
   linesOf,
   measuredText,
@@ -616,6 +618,7 @@ export function NativeComposer({
   const field = useRef<ComposerInputHandle>(null);
   const chatEnterSends = useChatEnterSends();
   const chatAutoList = useChatAutoList();
+  const chatMinLines = useSettingsStore((state) => state.settings.chatComposerMinLines);
   const [text, setText] = useState(model?.text ?? '');
   const [caret, setCaret] = useState(0);
   const [menu, setMenu] = useState<OpenMenu>(null);
@@ -1477,6 +1480,12 @@ export function NativeComposer({
   const inputMaxHeightFor = (bottom: number): number =>
     Math.max(INPUT_MIN_HEIGHT, fillsRoom ? roomForField(bottom) : Math.min(shareOfChat, roomForField(bottom)));
 
+  // The compact form, Gx Air's small box and a Live page's own box keep their one line.
+  const inputMinHeightFor = (bottom: number): number | undefined =>
+    fillsRoom
+      ? inputMaxHeightFor(bottom)
+      : fieldMinHeight(compact || calm || pageBox ? 1 : chatMinLines, inputMaxHeightFor(bottom));
+
   const draftToggles: DraftStripToggles | null =
     document?.worktreeTray != null && document.worktreeTray.status == null
       ? {
@@ -1658,7 +1667,13 @@ export function NativeComposer({
           {document !== null ? (
             <CompactPromptCard offer={document.compactBeforeSend} composer={input} dispatch={dispatch} />
           ) : null}
-          {document !== null ? <FilesLinksCard filesLinks={document.filesLinks} dispatch={dispatch} /> : null}
+          {document !== null ? (
+            <FilesLinksCard
+              filesLinks={document.filesLinks}
+              file={chat.machine === null ? null : { machineId: chat.machine.id, projectId, sessionId }}
+              dispatch={dispatch}
+            />
+          ) : null}
           {document?.suggestions ? <Suggestions data={document.suggestions} dispatch={dispatchSuggestion} /> : null}
           {document?.savedCopy ? <SavedCopyLine notice={document.savedCopy} dispatch={dispatch} /> : null}
           {document?.runLocation ? <RunLocationRow row={document.runLocation} dispatch={dispatch} /> : null}
@@ -1916,7 +1931,7 @@ export function NativeComposer({
                             parse={parseDraftReferences}
                             placeholder={placeholder}
                             maxHeight={inputMaxHeightFor(bottom)}
-                            {...(fillsRoom ? { minHeight: inputMaxHeightFor(bottom) } : {})}
+                            minHeight={inputMinHeightFor(bottom)}
                             rightRoom={oneRow ? 0 : CARD_PADDING + (expandShown ? EXPAND_SIZE + FOOTER_GAP : 0)}
                             onTextChange={(next) => {
                               pendingSuggestionPickRef.current = false;

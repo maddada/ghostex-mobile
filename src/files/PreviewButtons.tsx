@@ -7,9 +7,10 @@ import { StyleSheet, View } from 'react-native';
 
 import HeaderButton from '../components/common/HeaderButton';
 import type { RailEntry } from '../components/common/verticalBar/VerticalBarArea';
-import { CopyGlyph, MessagePlusGlyph, ShareGlyph } from '../components/sessions/icons';
+import { CopyGlyph, DownloadGlyph, MessagePlusGlyph } from '../components/sessions/icons';
 import { RefreshIcon } from '../components/terminal/icons';
 import { DocsCopy } from '../copy';
+import { SaveFileCopy } from '../copy/savePhoneFile';
 import { GhostexPalette } from '../theme/palette';
 import type { PreviewAction } from './rowMenu';
 
@@ -17,15 +18,15 @@ import type { PreviewAction } from './rowMenu';
 export type PreviewHandlers = {
   copyPath: () => void;
   addToSessionContext: (() => void) | null;
-  share: (() => void) | null;
+  download: () => void;
   reload: () => void;
 };
 
-/** The entries for `actions`, in their order. Share… is dimmed while `sharing`. */
+/** The entries for `actions`, in their order. Download is dimmed while the file is `downloading`. */
 export function previewEntries(
   actions: readonly PreviewAction[],
   handlers: PreviewHandlers,
-  { copyPathLabel, sharing }: { copyPathLabel: string; sharing: boolean },
+  { copyPathLabel, downloading }: { copyPathLabel: string; downloading: boolean },
 ): RailEntry[] {
   return actions.flatMap((action): RailEntry[] => {
     switch (action) {
@@ -49,19 +50,16 @@ export function previewEntries(
                 onPress: handlers.addToSessionContext,
               },
             ];
-      case 'share':
-        return handlers.share === null
-          ? []
-          : [
-              {
-                key: 'share',
-                label: DocsCopy.shareButton,
-                icon: (size: number) => <ShareGlyph size={size} color={GhostexPalette.FOREGROUND} />,
-                onPress: handlers.share,
-                // One share at a time for the whole app: dimmed while any share runs, this screen's or another's.
-                disabled: sharing,
-              },
-            ];
+      case 'download':
+        return [
+          {
+            key: 'download',
+            label: SaveFileCopy.download,
+            icon: (size: number) => <DownloadGlyph size={size} color={GhostexPalette.FOREGROUND} />,
+            onPress: handlers.download,
+            disabled: downloading,
+          },
+        ];
       case 'reload':
         return [
           {

@@ -26,6 +26,7 @@ import { AppState, Platform } from 'react-native';
 
 import { GhostexNative } from '../../modules/ghostex-native/src';
 import { displayStatus } from '../contract/mobileSummary';
+import { applyOptimisticMutations } from '../inventory/optimistic';
 import { useInventoryStore } from '../inventory/store';
 import { doubledEntries } from '../machines/computersInUse';
 import { attentionAlerts, attentionNeedsYou } from '../notifications/attentionAlerts';
@@ -78,7 +79,7 @@ function leftToPush(machineId: string, enteredAt: string): boolean {
 }
 
 function scanInventoryTransitions(): void {
-  const inventories = useInventoryStore.getState().inventoriesByMachineId;
+  const { inventoriesByMachineId: inventories, pendingMutationsByMachineId } = useInventoryStore.getState();
   const entered: EventIdentity[] = [];
   /** The `entered` events whose session waits on you: their pass plays the Agent needs you sound. */
   const needsYou = new Set<EventIdentity>();
@@ -88,7 +89,12 @@ function scanInventoryTransitions(): void {
   const doubles = doubledEntries();
   for (const [machineId, inventory] of Object.entries(inventories)) {
     if (doubles.has(machineId)) continue;
-    const summary = inventory.summary;
+    // The computer's own list with this phone's pending changes: the drawn one holds a coordinator's finished turn back
+    // (`holdFinishedTurns`).
+    const summary =
+      inventory.serverSummary === null
+        ? inventory.summary
+        : applyOptimisticMutations(inventory.serverSummary, pendingMutationsByMachineId[machineId] ?? []);
     if (!inventory.hasLoaded || inventory.fromCache || summary === null) continue;
     const firstSnapshot = !observedMachines.has(machineId);
     const seenKeys = new Set<string>();

@@ -55,6 +55,7 @@ import {
 } from './sentCardActions';
 import { ToneButton } from './ToneCard';
 import { openWorkReply } from './workItemParts';
+import { shortAge } from './questionAge';
 
 /** The dock's Being built value, or null when nothing is being built. */
 export function dockBeingBuilt(document: ChatDocument | null): JsonRecord | null {
@@ -170,7 +171,7 @@ function Entry({ entry, send }: { entry: JsonRecord; send: (command: JsonRecord 
   );
   const agent = str(entry, 'agent');
   // A core from before `age` sends none: the old grey line (who · asked · why) shows, as it did.
-  const age = typeof entry.age === 'string' ? entry.age : null;
+  const age = typeof entry.age === 'string' ? shortAge(entry.age) : null;
   const meta = [str(entry, 'who'), str(entry, 'asked'), str(entry, 'why')].filter((part) => part.length > 0);
   // A core from before `stateShown` sends none: the state shows, as it did.
   const stateShown = entry.stateShown !== false;
@@ -320,7 +321,7 @@ function ReadingSheet({
         run?.();
       }}
       title={str(value, 'title')}
-      subtitle={str(value, 'age')}
+      subtitle={shortAge(str(value, 'age'))}
       maxHeight="85%"
     >
       {value !== null ? (

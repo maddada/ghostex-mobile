@@ -13,6 +13,10 @@
  * title say it is). Where the desktop shows Snooze and Park on hover, the phone shows them when the
  * card is swiped left, the gesture its Machines cards use for their actions, and in the long-press
  * menu.
+ *
+ * CDXC:Sidebar 2026-12-29 DECISION: A project's header here has no number at its right, folded or open, unlike the
+ * desktop's: "same for number of sessions on the right for project", of a number the user called useless (ProjectList.tsx).
+ * A screen reader still says it. Shelves and tag groups keep theirs.
  */
 
 import { memo, useEffect, useMemo, useRef, type ReactNode } from 'react';
@@ -652,7 +656,7 @@ export function UnifiedShelfHeader({ shelf, count, open, onToggle }: { shelf: Un
   );
 }
 
-/** A project group's header: chevron, icon, name, a "+" for New session there, and the count. */
+/** A project group's header: chevron, icon, name and a "+" for New session there. */
 export function UnifiedGroupHeader({
   label,
   icon,
@@ -665,6 +669,7 @@ export function UnifiedGroupHeader({
 }: {
   label: string;
   icon: GhostexProjectIcon | null;
+  /** How many cards it holds, for screen readers. */
   count: number;
   open: boolean;
   onToggle: () => void;
@@ -696,7 +701,6 @@ export function UnifiedGroupHeader({
       <Pressable accessibilityRole="button" accessibilityLabel={`New session in ${shownLabel}`} hitSlop={8} onPress={onNew} style={styles.groupNew}>
         <PlusGlyph size={ds(14)} color={ink.muted} />
       </Pressable>
-      <Text style={styles.shelfCount}>{count}</Text>
     </Pressable>
   );
 }

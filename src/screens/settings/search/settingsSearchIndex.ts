@@ -32,6 +32,7 @@ import { SUGGESTED_PROMPTS_ON_PHONE } from '../../../chat/native/cards/suggested
 import { LIVE_ACTIVITY_SUPPORTED } from '../../../notifications/liveActivity';
 import { LIVE_ACTIVITY_PUSH_SUPPORTED } from '../../../notifications/liveActivityPushStore';
 import { AndroidNotificationsCopy } from '../../../copy/androidNotifications';
+import { SaveFileCopy } from '../../../copy/savePhoneFile';
 import { NOTIFICATIONS_SUPPORTED } from '../../../notifications/notificationCentre';
 import { BUNDLED_SOUNDS } from '../../../notifications/sounds';
 import { ANALYTICS_PURPOSE_COPY, ANALYTICS_TOGGLE_TITLE } from '../../../copy/privacy';
@@ -572,6 +573,13 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     group: 'Messages',
     title: 'Calm Quiet View',
     catalog: 'chatQuietViewCalm',
+  },
+  {
+    page: 'chat',
+    section: 'settings:chat:chat-box',
+    group: 'Chat box',
+    title: 'Lines in the chat box',
+    catalog: 'chatComposerMinLines',
   },
   {
     page: 'chat',
@@ -1702,6 +1710,17 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     catalog: 'language',
     options: ['English', 'Bahasa Indonesia', 'Русский', '简体中文', '日本語', 'Français', 'Deutsch', 'Português (Brasil)', 'Español', 'Polski', 'Türkçe'],
   },
+  ...(Platform.OS === 'android'
+    ? ([
+        {
+          page: 'general',
+          section: 'settings:general:downloads',
+          title: SaveFileCopy.folderRow,
+          description: SaveFileCopy.folderHelp,
+          keywords: ['save file', 'downloads'],
+        },
+      ] as const)
+    : []),
   {
     page: 'general',
     section: 'settings:general:gx-air',

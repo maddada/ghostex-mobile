@@ -39,6 +39,8 @@ import {
 import { openAccountsOfThread } from '../../accounts/relayedSignIn';
 import { DocsCopy } from '../../copy';
 import { CopyPathCopy } from '../../copy/copyPath';
+import { extensionOf } from '../../docs/paths';
+import { downloadComputerFile } from '../../files/savePhoneFile';
 import { openAgentClisScreen, reportMissingAgentError } from '../../agents/missingAgent';
 import { openComputerFile, openComputerFileInBrowser, phoneOpensFile } from '../../docs/openComputerFile';
 import { remotePathForChatFile } from '../../docs/openDoc';
@@ -1866,6 +1868,9 @@ function useTranscriptMenuHost(
       serves: (command) => {
         const type = command.type;
         if (type === 'copyText') return true;
+        // A path without an ending in its name is taken for a folder, which has no Download.
+        if (type === 'downloadFile')
+          return typeof command.path === 'string' && extensionOf(command.path).length > 0 && projectId.length > 0;
         if (type !== 'host') return false;
         if (command.action === 'openLink') return typeof command.url === 'string';
         // Open in Browser (`openComputerFileInBrowser`): the Embedded row, relabelled in
@@ -1887,6 +1892,10 @@ function useTranscriptMenuHost(
         if (command.type === 'copyText') {
           void Clipboard.setStringAsync(typeof command.text === 'string' ? command.text : '');
           show(command.filePath === true ? CopyPathCopy.copied(machineNameById(machineId)) : 'Copied', false);
+          return;
+        }
+        if (command.type === 'downloadFile' && typeof command.path === 'string') {
+          downloadComputerFile({ machineId, projectId, sessionId, path: command.path });
           return;
         }
         if (command.action === 'openLink' && typeof command.url === 'string') {

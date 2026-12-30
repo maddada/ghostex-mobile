@@ -43,6 +43,7 @@ import {
   takeInboxWrite,
   useInboxRunStore,
 } from '../../inbox/runStore';
+import { ratingWords } from '../../inbox/rating';
 import { rateSuggestion, useInbox } from '../../inbox/store';
 import { useMachinesStore } from '../../machines/store';
 import type { RootStackParamList } from '../../navigation/types';
@@ -401,6 +402,7 @@ function useItemMenu({
           {
             label: InboxCopy.rating,
             iconPath: 'titlebar/arrows-sort.svg',
+            description: ratingWords(item.rating),
             children: item.ratings.map(({ id, label, checked }) => ({
               label,
               checked,

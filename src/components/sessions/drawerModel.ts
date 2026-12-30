@@ -14,6 +14,7 @@
 import {
   buildDrawerItems,
   countTileStatus,
+  workingCrews,
   isAutopilotRowOf,
   NO_TILE_STATUS,
   stateCardItem,
@@ -941,7 +942,7 @@ export function autopilotEntryStatus(
   for (const summary of autopilotComputers(input, selectedId)) {
     const rows = visibleSessions(summary.sessions).filter(isAutopilotRowOf(summary));
     if (rows.length === 0) continue;
-    const counts = countTileStatus(rows, summary.capabilities);
+    const counts = countTileStatus(rows, summary.capabilities, workingCrews(summary));
     const sum: TileStatusCounts = total ?? { ...NO_TILE_STATUS };
     total = {
       ...sum,

@@ -101,7 +101,13 @@ function isFinished(session: UnifiedSessionInput): boolean {
   if (session.isSubworker) return !isBusy(session) && session.needsUserOnly !== true && !session.hasQuestion;
   const work = session.work;
   if (work === undefined || !(work.cleanedUp || work.pullRequestState === 'merged')) return false;
-  return !isBusy(session) && !session.awaitingApproval && !session.hasQuestion && session.activity !== 'attention';
+  return (
+    !isBusy(session) &&
+    !session.awaitingApproval &&
+    !session.hasQuestion &&
+    session.finishedTurnHeld !== true &&
+    session.activity !== 'attention'
+  );
 }
 
 function isRecent(session: UnifiedSessionInput, nowMs: number): boolean {

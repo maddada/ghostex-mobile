@@ -26,6 +26,7 @@ import { HeldNotesLine } from './HeldNotesLine';
 import { AttachingLine, DeliveryIndicator, UserActions } from './MessageActions';
 import { MessageLongPressContext } from './markdown/blockLongPress';
 import { MessageSelection } from './messageSelection';
+import { MediaFiles } from './MediaFiles';
 import { Sounds } from './Sounds';
 import { StartupDelivery } from './SystemRows';
 import { strengthenedText } from './textStrength';
@@ -106,6 +107,7 @@ export function LeftUserMessage({
         </View>
       )}
       <Sounds sounds={message.sounds} />
+      <MediaFiles files={message.mediaFiles} />
       {/* The not-sent note under the message, on its own side, as the desktop draws it. */}
       <AttachingLine message={message} end={false} />
       <HeldNotesLine message={message} end={false} />

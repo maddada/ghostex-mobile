@@ -10,9 +10,7 @@ import { Text, View } from 'react-native';
 import { SoundPlayer, type SoundLook } from '../../../components/sound/SoundPlayer';
 import type { SoundSource } from '../../../components/sound/soundStage';
 import { SoundCopy } from '../../../copy/player';
-import { computerBrowserLinkPath, computerFileUrl, viewerProject } from '../../../docs/mediaStream';
-import { useMachinesStore } from '../../../machines/store';
-import { gxserverPhoneOrigin } from '../../../webPreview/machineLinks';
+import { chatFileAddress, computerFileKey, downloadComputerFile } from '../../../files/savePhoneFile';
 import { useOptionalNativeChatUi, useTranscriptEnv, type NativeChatUi } from './context';
 import { arr, obj, str, type JsonRecord } from './json';
 import { OWNS_HOLD } from './messageSelection';
@@ -22,17 +20,6 @@ import { openTranscriptMenu } from './transcriptMenuStore';
 /** How long Play waits for a sound the computer is still saving. */
 const WAIT_FOR_FILE_MS = 90_000;
 const LOOK_EVERY_MS = 1_000;
-
-/** The address on the phone that streams the sound at `path` of this chat's computer. */
-async function soundAddress(ui: NativeChatUi, path: string): Promise<string> {
-  const machine = useMachinesStore.getState().machines.find((candidate) => candidate.id === ui.homeMachineId);
-  if (machine === undefined) throw new Error('This computer is not on the phone any more.');
-  const project = viewerProject(machine.id, ui.projectId);
-  const absolute = /^(\/|[a-z]:[\\/])/iu.test(path);
-  if (absolute && project !== null) return computerFileUrl(machine, path, project);
-  const link = await computerBrowserLinkPath(machine, path, ui.projectId, ui.sessionId);
-  return `${await gxserverPhoneOrigin(machine)}${link}`;
-}
 
 async function whenSaved(coming: boolean, look: () => Promise<string>): Promise<string> {
   const until = Date.now() + (coming ? WAIT_FOR_FILE_MS : 0);
@@ -52,12 +39,24 @@ function Sound({ sound, ui, look }: { sound: JsonRecord; ui: NativeChatUi; look:
   const coming = str(sound, 'state') === 'coming';
   const lengthMs = typeof sound.lengthMs === 'number' ? sound.lengthMs : undefined;
   const source = useMemo<SoundSource>(
-    () => ({
+    () => {
+      const file = { machineId: ui.homeMachineId, projectId: ui.projectId, sessionId: ui.sessionId, path };
+      return {
       key: `${ui.homeMachineId ?? ''}\n${ui.projectId}\n${ui.sessionId}\n${path}`,
       name: name.length > 0 ? name : SoundCopy.unnamed,
       ...(lengthMs === undefined ? {} : { lengthMs }),
-      address: () => whenSaved(coming, () => soundAddress(ui, path)),
-    }),
+      address: () => whenSaved(coming, () => chatFileAddress(file)),
+      ...(coming
+        ? {}
+        : {
+            download: {
+              key: computerFileKey(file),
+              name: name.length > 0 ? name : SoundCopy.unnamed,
+              start: () => downloadComputerFile(file),
+            },
+          }),
+      };
+    },
     [ui, path, name, coming, lengthMs],
   );
   return (

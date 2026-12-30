@@ -5,6 +5,7 @@
  * packages/gx-core/src/sidebar_view/draft_arrivals.rs owns the rule (a draft the previous list lacked, created in the last two minutes and after the first list was seen; the first list after launch is only recorded) and the user's decision; keep this mirror aligned.
  */
 
+import { coordinatorRowKey, nestCoordinatorThreads } from './coordinatorTree';
 import {
   groupCollapseKey,
   groupsForProject,
@@ -104,7 +105,8 @@ export function sessionRevealPlan(
   nowMs: number,
 ): SessionRevealPlan {
   // The project it is listed in: a chat of the home project stands in Chats (homeChats.ts).
-  const projectId = homeChatsOf(summary).placeOf(session);
+  const homeChats = homeChatsOf(summary);
+  const projectId = homeChats.placeOf(session);
   const projectKey = projectKeyForSession({ ...session, projectId });
   const project = summary.projects.find((candidate) => candidate.projectId === projectId);
   const collection =
@@ -114,10 +116,18 @@ export function sessionRevealPlan(
   const group = groupsForProject(summary, projectId).find((candidate) =>
     candidate.sessionIds.includes(session.sessionId),
   );
+  // A thread is drawn under its coordinator's heading, so that is the one to open.
+  const { sections } = nestCoordinatorThreads(
+    summary.sessions.filter((candidate) => homeChats.placeOf(candidate) === projectId),
+    summary.capabilities,
+    new Set<string>(),
+    (candidate) => sessionKindSection(candidate, nowMs),
+  );
+  const section = sections.get(coordinatorRowKey(session)) ?? sessionKindSection(session, nowMs);
   return {
     projectKey,
     collectionId: collection?.collectionId ?? null,
     groupCollapseKey: group === undefined ? null : groupCollapseKey(projectKey, group.groupId),
-    kindCollapseKey: sessionKindCollapseKey(projectKey, sessionKindSection(session, nowMs)),
+    kindCollapseKey: sessionKindCollapseKey(projectKey, section),
   };
 }

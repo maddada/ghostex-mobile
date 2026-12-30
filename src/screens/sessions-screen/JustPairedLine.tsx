@@ -8,7 +8,7 @@ import { useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { CircleCheckGlyph, XGlyph } from '../../components/sessions/icons';
-import { countSessions } from '../../contract/grouping';
+import { countSessions, workingCrews } from '../../contract/grouping';
 import { PairingCopy } from '../../copy';
 import type { MachineInventory } from '../../inventory/store';
 import { useJustPairedStore } from '../../machines/justPaired';
@@ -38,7 +38,7 @@ export default function JustPairedLine({
     return () => clearTimeout(timer);
   }, [shown]);
   if (!shown || summary === null) return null;
-  const working = countSessions(summary.sessions, summary.capabilities).workingCount;
+  const working = countSessions(summary.sessions, summary.capabilities, workingCrews(summary)).workingCount;
   return (
     <View
       accessibilityRole="text"
