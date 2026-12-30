@@ -559,7 +559,7 @@ export class PushTokenRegistration {
         this.stillWanted(wanted) &&
         (wanted === null || this.sendsThroughOtherService(machine.id) === older);
       const answer: Promise<PushTokenSendOutcome> = current()
-        ? this.deps.send(machine.id, params, current).catch((): PushTokenSendOutcome => 'unreachable')
+        ? this.sendOverHidden(machine, params, current).catch((): PushTokenSendOutcome => 'unreachable')
         : Promise.resolve('superseded');
       if (params.action === 'register') this.registering = { id: machine.id, answered: answer };
       const outcome = await answer;
@@ -671,7 +671,7 @@ export class PushTokenRegistration {
    * `machine`'s computer refused it: it sends to this very token under another entry, so both are one computer, whether
    * shown, shown again or hidden by the person. Its own registration of an earlier app version (Expo) would send every
    * notification a second time: it is removed. True once `machine` holds nothing; it is no failed registration then.
-   * A shown entry does not give way to a hidden one: that one's registration goes, and the next try registers this one.
+   * A shown entry does not give way to a hidden one (`sendOverHidden`).
    */
   private async leavesItToTheOther(
     machine: { id: string; label: string; hidden: boolean },
@@ -679,16 +679,7 @@ export class PushTokenRegistration {
     current: () => boolean,
   ): Promise<boolean> {
     if (params.action !== 'register' || params.apnsToken === undefined) return false;
-    const holders: { id: string; hidden: boolean }[] = [];
-    for (const entry of this.deps.machines()) {
-      if (entry.id === machine.id || this.removed.has(entry.id)) continue;
-      if (await this.registeredWithAppleAs(entry.id)) holders.push(entry);
-    }
-    if (holders.length === 0) return false;
-    if (!machine.hidden && holders.every(({ hidden }) => hidden)) {
-      for (const { id } of holders) await this.deps.removeDouble(machine.id, id, current).catch(() => false);
-      return false;
-    }
+    if ((await this.othersWithApple(machine.id)).length === 0) return false;
     if (this.standsAside.has(machine.id)) return true;
     const removal = { action: 'unregister', machineId: machine.id } as const;
     const outcome = current() ? await this.deps.send(machine.id, removal, current).catch(() => 'unreachable') : null;
@@ -697,6 +688,34 @@ export class PushTokenRegistration {
     this.deps.accepted(machine.id, false);
     this.deps.log(`${machine.label}: saved twice; its notifications come through the other entry`);
     return true;
+  }
+
+  /**
+   * Sends `params`. When the computer holds the token under another entry, a shown `machine` first has it remove what
+   * it holds for each hidden one, then asks once more. Every computer takes the same token, so the phone cannot tell
+   * which hidden entry is this computer's; one that is another computer's is unknown here, and its removal does nothing.
+   */
+  private async sendOverHidden(
+    machine: { id: string; hidden: boolean },
+    params: PushTokenParams,
+    current: () => boolean,
+  ): Promise<PushTokenSendOutcome> {
+    const outcome = await this.deps.send(machine.id, params, current);
+    if (outcome !== 'tokenHeld' || machine.hidden) return outcome;
+    const hidden = (await this.othersWithApple(machine.id)).filter((entry) => entry.hidden);
+    if (hidden.length === 0) return outcome;
+    for (const { id } of hidden) await this.deps.removeDouble(machine.id, id, current).catch(() => false);
+    return current() ? this.deps.send(machine.id, params, current) : 'superseded';
+  }
+
+  /** The other saved entries registered with Apple, of this computer or any other. */
+  private async othersWithApple(id: string): Promise<{ id: string; hidden: boolean }[]> {
+    const others: { id: string; hidden: boolean }[] = [];
+    for (const entry of this.deps.machines()) {
+      if (entry.id === id || this.removed.has(entry.id)) continue;
+      if (await this.registeredWithAppleAs(entry.id)) others.push(entry);
+    }
+    return others;
   }
 
   /** Whether entry `id` holds Apple's token, as far as the phone knows: taken in this launch, or confirmed before. */

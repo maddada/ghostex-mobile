@@ -22,6 +22,7 @@ function phone() {
   const state = { on: true, removalFails: false, double: 'hidden' as 'hidden' | 'shown' | 'hiddenByHand' };
   const send = async (_: string, params: PushTokenParams) => {
     if (unreachable.has(params.machineId)) return 'unreachable' as const;
+    if (params.machineId === 'other') return 'done' as const;
     sent.push(`${params.action} ${params.machineId}`);
     if (params.action === 'unregister') {
       held.delete(params.machineId);
@@ -65,6 +66,7 @@ function phone() {
     hasPairingKey: async (id: string) => keys.has(id),
     forgetPairingKey: async (id: string) => void keys.delete(id),
     machines: () => [
+      { id: 'other', label: 'Laptop', hidden: false },
       { id: 'kept', label: 'Studio', hidden: false },
       {
         id: 'hidden',
