@@ -21,6 +21,7 @@ import { ensureConnected } from '../../inventory/client';
 import { gxserverPort, gxserverPortFailed, isDirectPort, leaveToSsh } from '../../remote/gxserverPort';
 import { linkProgressAt } from '../../remote/linkActivity';
 import { getDeviceApiToken, type MachineConnectionTarget } from '../../machines/credentials';
+import { netLinkFlag, netLinkParam } from '../../netlog/netLink';
 import { netSpan, timed } from '../../netlog/netlog';
 import { freshDeviceToken } from '../../machines/deviceToken';
 import { onPairingChanged } from '../../machines/pairingEpoch';
@@ -195,6 +196,7 @@ export async function probeServerHealth(
   localPort: number,
   authToken: string,
   timeoutMs = FAST_PATH_PROBE_TIMEOUT_MS,
+  netLink = '',
 ): Promise<{
   status: number;
   port: number | null;
@@ -205,7 +207,7 @@ export async function probeServerHealth(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(`http://127.0.0.1:${localPort}/api/health/server`, {
+    const response = await fetch(`http://127.0.0.1:${localPort}/api/health/server${netLink && `?${netLink}`}`, {
       method: 'GET',
       headers: {
         Authorization: `Bearer ${authToken}`,
@@ -355,7 +357,10 @@ async function confirmEndpoint(
   });
   for (const timeoutMs of CONFIRM_TIMEOUTS_MS) {
     health ??= await timed(machineId, 'link.confirm', () =>
-      Promise.race([probeServerHealth(localPort, authToken, timeoutMs), silent]),
+      Promise.race([
+        probeServerHealth(localPort, authToken, timeoutMs, netLinkParam(machineId, 'confirm', cached.capabilities)),
+        silent,
+      ]),
     );
   }
   if (health === null) gxserverPortFailed(machineId, localPort);
@@ -410,7 +415,8 @@ async function askServerEndpoint(machine: MachineConnectionTarget): Promise<Serv
   */
   const storedDeviceToken = await getDeviceApiToken(machine.id);
   const command = storedDeviceToken ? 'ghostex server endpoint --no-token' : 'ghostex server endpoint';
-  const exec = await execRemoteCommand(machine.id, command, ENDPOINT_TIMEOUT_MS, 'handshake');
+  const asked = `${command}${netLinkFlag(machine.id)}`;
+  const exec = await execRemoteCommand(machine.id, asked, ENDPOINT_TIMEOUT_MS, 'handshake');
   const answer = lastJsonObjectLine(exec.stdout);
   const port = typeof answer?.port === 'number' ? answer.port : null;
   // A pairing v2 token is renewed with the device key before it lapses (`deviceToken.ts`).
