@@ -145,22 +145,39 @@ export default function UsageView({
   // reads that account again, then the view reads the list. Usage-only accounts refresh through a fresh `list`, and
   // computers too old for `readUsageNow` fall back to a fresh `list` too.
   const [refreshing, setRefreshing] = useState<string | null>(null);
+  const [refreshErrors, setRefreshErrors] = useState<Record<string, string>>({});
   const refreshAccount = useCallback(
     (account: LimitsAccount) => {
       const machine = machineTargetFor(machineId);
       if (machine === null || refreshing !== null) return;
-      if (account.usageOnly) {
+      setRefreshErrors((current) => {
+        if (!(account.id in current)) return current;
+        const next = { ...current };
+        delete next[account.id];
+        return next;
+      });
+      if (account.usageOnly && account.provider !== 'antigravity') {
         read(true);
         return;
       }
       setRefreshing(account.id);
       readAccountUsageNow(machine, account.id).then(
-        () => {
+        (outcome) => {
           setRefreshing(null);
+          if (!outcome.ok && outcome.message !== null) {
+            const message = outcome.message;
+            setRefreshErrors((current) => ({ ...current, [account.id]: message }));
+          }
           read(false);
         },
-        () => {
+        (error: unknown) => {
           setRefreshing(null);
+          const message = error instanceof Error ? error.message : String(error);
+          if (message.includes('Unknown account operation')) {
+            read(true);
+            return;
+          }
+          setRefreshErrors((current) => ({ ...current, [account.id]: message }));
           read(true);
         },
       );
@@ -280,6 +297,7 @@ export default function UsageView({
             disabled={busy || !known}
             hitSlop={4}
             onPress={() => {
+              setRefreshErrors({});
               read(true);
               refreshPeers.current();
             }}
@@ -320,9 +338,10 @@ export default function UsageView({
           <AccountSection
             account={account}
             slotIndex={index}
-            refreshing={refreshing === account.id || (account.usageOnly && busy)}
+            refreshing={refreshing === account.id || (account.usageOnly && account.provider !== 'antigravity' && busy)}
+            refreshError={refreshErrors[account.id] ?? ''}
             onRefresh={
-              known && refreshing === null && (!account.usageOnly || !busy)
+              known && refreshing === null && (!account.usageOnly || account.provider === 'antigravity' || !busy)
                 ? () => refreshAccount(account)
                 : null
             }
@@ -371,6 +390,7 @@ export default function UsageView({
             slotIndex={(accounts?.length ?? 0) + index}
             computer={account.readingFrom ?? computer}
             refreshing={false}
+            refreshError=""
             onRefresh={null}
             onIgnore={null}
             onSignIn={null}
@@ -464,6 +484,7 @@ function AccountSection({
   account,
   slotIndex,
   refreshing,
+  refreshError,
   onRefresh,
   computer,
   onIgnore,
@@ -473,6 +494,8 @@ function AccountSection({
   account: LimitsAccount;
   slotIndex: number;
   refreshing: boolean;
+  /** Plain explanation from the last Refresh tap on this account when usage could not be refreshed. */
+  refreshError: string;
   /** Null while another account is being read, or the computer is unknown. */
   onRefresh: (() => void) | null;
   /** The computer the pane shows, as its title names it. */
@@ -521,6 +544,7 @@ function AccountSection({
       ? account.details.map((entry) => `${entry.label} ${entry.value}`).join(' · ')
       : '';
   const shownUsageError = useWasmMaskedText(account.usageError);
+  const shownRefreshError = useWasmMaskedText(refreshError);
   return (
     <View style={styles.account}>
       {/* CDXC:AgentProviders 2026-11-20 DECISION: User, of an amber account whose usage said nothing about it: "I see
@@ -614,10 +638,13 @@ function AccountSection({
       {account.usageError.length > 0 && !unread ? (
         <Text style={styles.paragraph}>{shownUsageError}</Text>
       ) : null}
+      {refreshError.length > 0 && refreshError !== account.usageError ? (
+        <Text style={styles.paragraph}>{shownRefreshError}</Text>
+      ) : null}
       {broadcastMode ? (
         <Text style={styles.paragraph}>Usage hidden in Broadcast mode.</Text>
       ) : account.limits.length > 0 ? (
-        <LimitsList limits={account.limits} />
+        <LimitsList limits={account.limits} stale={account.stale === true} />
       ) : account.status === 'loading' ? (
         <Text style={styles.paragraph}>{UsageCopy.loadingAccount}</Text>
       ) : unread ? (
@@ -677,7 +704,7 @@ const LIMIT_FIXED_COLUMNS = 64 + 70 + 3 * 10;
  * `LIMIT_MIN_BAR` (a narrow phone), every limit on the card puts its name on its own line with the bar, number and reset
  * under it, still in one set of columns. The computer's cards (usage_window/limits.rs) measure their names the same way.
  */
-function LimitsList({ limits }: { limits: readonly LimitBar[] }) {
+function LimitsList({ limits, stale = false }: { limits: readonly LimitBar[]; stale?: boolean }) {
   const appearance = useAppearance();
   const broadcastMode = useBroadcastMode();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
@@ -733,10 +760,11 @@ function LimitsList({ limits }: { limits: readonly LimitBar[] }) {
             </View>
           </>
         );
+        const dimStale = stale && !bar.usedUp;
         return (
           <View
             key={`${index}:${bar.name}`}
-            style={stacked ? styles.limitStacked : styles.limitRow}
+            style={[stacked ? styles.limitStacked : styles.limitRow, dimStale && styles.staleLimit]}
             accessible
             accessibilityLabel={UsageCopy.limitUsed(bar.name, bar.value, bar.usedUp, bar.resetIn)}
           >
@@ -988,6 +1016,7 @@ const createStyles = (appearance: Appearance) =>
     manageLabel: { color: appearance.foreground, fontSize: 13, fontWeight: '600' },
     limits: { gap: 10, marginTop: 2 },
     limitRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    staleLimit: { opacity: 0.6 },
     limitName: { color: appearance.muted, fontSize: 13 },
     limitNameUsedUp: { color: appearance.foreground, fontWeight: '600' },
     /** A name at its own width: in the hidden measuring copy, and on its own line in a stacked card. */

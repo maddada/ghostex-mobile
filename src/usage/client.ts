@@ -45,10 +45,22 @@ export async function readAccountsAnswer(machine: MachineConnectionTarget, refre
  *
  * SEE-ALSO: server/src/accounts/usage_screen.rs (`read_now`)
  */
-export async function readAccountUsageNow(machine: MachineConnectionTarget, accountId: string): Promise<void> {
+export async function readAccountUsageNow(
+  machine: MachineConnectionTarget,
+  accountId: string,
+): Promise<{ ok: boolean; message: string | null }> {
   // The read starts Claude Code on the computer, so it gets longer than a list.
   const answer = await sessionChatRpc(machine, 'agentAccounts', { operation: 'readUsageNow', id: accountId }, 120_000);
   if (answer.error !== null) throw new Error(answer.error.message);
+  const result = (answer.result ?? {}) as { ok?: unknown; message?: unknown };
+  if (result.ok === false) {
+    const message =
+      typeof result.message === 'string' && result.message.trim().length > 0
+        ? result.message.trim()
+        : 'Could not refresh this account right now.';
+    return { ok: false, message };
+  }
+  return { ok: true, message: null };
 }
 
 /**
@@ -121,7 +133,12 @@ export async function readAccountMeters(machine: MachineConnectionTarget): Promi
   if (reply.error !== null) throw new Error(reply.error.message);
   const rows = await projectLimits(reply.result);
   return rows.accounts.filter((row) =>
-    BORROWED_PROVIDERS.includes(row.provider) && row.id.length > 0 && !row.hub && row.limits.length > 0
+    BORROWED_PROVIDERS.includes(row.provider)
+    && row.id.length > 0
+    && !row.hub
+    && row.limits.length > 0
+    && row.status !== 'identityChanged'
+    && row.status !== 'disabled'
   );
 }
 
