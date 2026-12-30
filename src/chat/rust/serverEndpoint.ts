@@ -39,7 +39,8 @@ const SILENT_DIRECT_MS = 4_000;
 const SSH_CHECK_MS = 5_000;
 const PROTOCOL_VERSION = 1;
 const PROTOCOL_HEADER = 'x-gxserver-protocol-version';
-const ENDPOINT_CACHE_STORAGE_KEY = 'serverEndpoint.cache.v1';
+/** Not `v1`: that one may hold capabilities beside the version of a newer gxserver, and nothing tells which do. */
+const ENDPOINT_CACHE_STORAGE_KEY = 'serverEndpoint.cache.v2';
 
 /**
  * The address the computer's end of the forward dials: gxserver binds `127.0.0.1` only, as the
@@ -182,6 +183,8 @@ export type ServerEndpointAnswer =
 
 export type FastPathEndpointResult = Extract<ServerEndpointAnswer, { kind: 'endpoint' }> & {
   localPort: number;
+  /** The version the kept capabilities are from; `confirmed` says whether gxserver still runs it. */
+  version: string;
   /** Whether gxserver confirmed all of it; false: ask the computer again (`readServerEndpoint`). Never rejects. */
   confirmed: Promise<boolean>;
 };
@@ -257,8 +260,9 @@ export async function tryFastPathServerEndpoint(
   const cached = mem ?? persisted;
   if (cached === undefined || cached.protocolVersion !== PROTOCOL_VERSION) return null;
 
-  // Cold launch (persisted only) requires a recorded server version so a daemon upgrade always refreshes capabilities.
-  if (mem === undefined && cached.version === undefined) return null;
+  // Requires a recorded server version so a daemon upgrade always refreshes capabilities. The version read now is no
+  // substitute, not even for an endpoint in memory: gxserver may have been upgraded since its capabilities were read.
+  if (cached.version === undefined) return null;
 
   const storedDeviceToken = await getDeviceApiToken(machine.id);
   const candidateToken = storedDeviceToken ?? mem?.authToken ?? null;
@@ -295,6 +299,7 @@ export async function tryFastPathServerEndpoint(
     protocolVersion: PROTOCOL_VERSION,
     capabilities: [...cached.capabilities],
     localPort,
+    version: cached.version,
     confirmed: Promise.race([
       confirmEndpoint(machine.id, cached, authToken, localPort, startGen, connecting),
       uncheckedBySsh(machine.id, connecting),

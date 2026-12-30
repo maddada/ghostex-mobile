@@ -564,7 +564,7 @@ function MachineFormBody({ navigation, route }: Props) {
       return;
     }
     if (shortNameShown && cleanComputerShortName(shortName) !== pickedShortName) {
-      const saved = await saveComputerShortName(existing, shortName);
+      const saved = await saveComputerShortName(result.machine, shortName);
       if (saved !== 'saved') {
         showToast(saved === 'older' ? EditMachineCopy.shortName.older : EditMachineCopy.shortName.failed, {
           error: true,
@@ -575,7 +575,7 @@ function MachineFormBody({ navigation, route }: Props) {
       }
     }
     if (shortNameShown && lettersEdited.current && letters.trim() !== pickedLetters) {
-      const saved = await saveComputerLetters(existing, letters);
+      const saved = await saveComputerLetters(result.machine, letters);
       if (saved !== 'saved') {
         showToast(saved === 'older' ? EditMachineCopy.letters.older : EditMachineCopy.letters.failed, {
           error: true,

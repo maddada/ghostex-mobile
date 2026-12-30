@@ -14,7 +14,7 @@ import ExpoModulesCore
 /// CDXC:Notifications 2026-11-11 WHY: User: "why does it always say Not current? pls fix both". The app could
 /// update the activity only while it ran, so with the phone locked the content went past its stale date within
 /// minutes. Live Activity pushes (`apns-push-type: liveactivity`) are the way iOS keeps one current from a server;
-/// Expo's push service does not carry them, so the computer side needs Apple's service with the push key.
+/// the computer sends them through Ghostex's push relay, which holds the push key.
 public final class GhostexLiveActivityModule: Module {
   /// The latest tokens iOS issued, hex: the running activity's update token and the push-to-start token.
   private var latestTokens: [String: String] = [:]

@@ -46,7 +46,7 @@ import { migrateMachineData } from './machineDataMigration';
 import { GROUP_COMPUTERS_STORAGE_KEY } from './groupEntries';
 import { beginMachineRemoval, isMachineBeingRemoved, machineWritesSettled } from './machineWrites';
 import { noteDuplicateEntries } from './duplicateNotice';
-import { notePairingChanged } from './pairingEpoch';
+import { notePairingChanged, notePairingSaved } from './pairingEpoch';
 import { hideSameComputers } from './sameServerHeal';
 import { forgetProvenServerKeys, loadMachineProofs, PROVEN_SERVER_KEYS_STORAGE_KEY } from './provenComputer';
 import { demoMachineRecord, DEMO_MACHINE_ID, DEMO_MACHINE_NAME, isDemoMachine } from '../demo/identity';
@@ -798,10 +798,30 @@ export const useMachinesStore = create<MachinesState>()((set, get) => ({
     if (computerMayDiffer) await setEasyConnectAddresses(machine.id, '');
     await persistTailcatToken(machine.id, normalized.transport, normalized.tailcatToken);
     if (computerMayDiffer) await forgetProvenServerKeys([machine.id]);
-    const nextMachines = get().machines.map((entry) => (entry.id === id ? machine : entry));
+    const replaced = (): MachineRecord[] => get().machines.map((entry) => (entry.id === id ? machine : entry));
+    const pairingMoves = routeGone || computerMayDiffer;
+    if (pairingMoves) {
+      // On the phone's storage before the app uses it (`notePairingSaved` in machines/pairingEpoch.ts).
+      let written: MachineRecord[];
+      do {
+        notePairingChanged(machine.id);
+        written = get().machines;
+        try {
+          await AsyncStorage.setItem(MACHINES_STORAGE_KEY, JSON.stringify(replaced()));
+        } catch (error) {
+          // iOS's storage keeps a value it could not write and writes it with the next one: the list before goes back.
+          persistMachines(get().machines);
+          throw error;
+        }
+        // Another update meanwhile wrote the list without this change.
+      } while (get().machines !== written);
+      notePairingChanged(machine.id);
+    }
+    const nextMachines = replaced();
     clearCleanHealSignature();
     set({ machines: nextMachines });
-    persistMachines(nextMachines);
+    if (pairingMoves) notePairingSaved(machine.id);
+    else persistMachines(nextMachines);
     return { ok: true, machine };
   },
 

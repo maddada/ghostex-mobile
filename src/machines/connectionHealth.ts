@@ -4,6 +4,9 @@
  * dropped, and the Easy Connect path it is on. `connectionHealthModel.ts` holds the slow rule; the Sessions screen's
  * computer icons and the Connections sheet read this store.
  *
+ * The answer also names the Ghostex version that computer runs, and the chat link hears it (`noteServerVersion`): a
+ * computer updated while no request met its restart, as with the app in the background, is noticed by that alone.
+ *
  * CDXC:RemoteMachines 2026-11-12 WHY:
  * The round trip is timed on what the phone already asks of every computer, never a new kind of request: gxserver's
  * open `GET /api/health` over the chat link's port forward when the computer has one (the chat's own quiet check), else
@@ -43,7 +46,7 @@ import {
 } from './connectionHealthModel';
 import { readEasyConnectPath, type EasyConnectPath } from './easyConnectPathModel';
 import { useMachineRoutes } from './easyConnectRoute';
-import { onPairingChanged } from './pairingEpoch';
+import { onPairingChanged, pairingEpoch, samePairing } from './pairingEpoch';
 import { machineDisplayLabel, useMachinesStore, type MachineRecord } from './store';
 
 const CHECK_EVERY_MS = 15_000;
@@ -159,17 +162,37 @@ async function timed(run: (signal: AbortSignal) => Promise<unknown>): Promise<nu
   return Math.min(Date.now() - startedAt, CHECK_TIMEOUT_MS);
 }
 
+/** The version gxserver names in its `GET /api/health` answer; null when this is not one. */
+function healthVersion(answer: string): string | null {
+  try {
+    const health = JSON.parse(answer) as { ok?: unknown; product?: unknown; version?: unknown } | null;
+    if (health?.ok !== true || health.product !== 'gxserver') return null;
+    return typeof health.version === 'string' && health.version.length > 0 ? health.version : null;
+  } catch {
+    return null;
+  }
+}
+
 async function roundTrip(machine: MachineRecord): Promise<number | null> {
+  const epoch = pairingEpoch(machine.id);
   const link = chatMachineLink(machine);
   const route = link.current();
   try {
     if (route === 'socket') {
       const localPort = await link.healthLocalPort(CHECK_TIMEOUT_MS);
       if (localPort === null) return null;
-      return await timed(async (signal) => {
+      const answered: { text?: string } = {};
+      const ms = await timed(async (signal) => {
         const response = await fetch(`http://127.0.0.1:${localPort}/api/health`, { signal });
-        await response.text();
+        answered.text = await response.text();
       });
+      // An answer of the computer the entry meant before says nothing about the one it means now.
+      if (answered.text === undefined || !samePairing(machine.id, epoch)) return ms;
+      const version = healthVersion(answered.text);
+      if (version !== null) link.noteServerVersion(version);
+      // An update of this computer goes unnoticed meanwhile, so the log says why.
+      else logAppEvent(`Connection: ${machineDisplayLabel(machine)} answered the check without a Ghostex version`);
+      return ms;
     }
     // Skip RTT while a modern computer's socket handshake is still settling or unavailable: falling back to SSH
     // `echo` competes with startup/reconnect commands on Android's 2 command slots and measures queue/shell wait.
