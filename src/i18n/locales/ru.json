@@ -5200,5 +5200,6 @@
  "Enable leads for this project": "Включить лидов для этого проекта",
  "Normal": "Обычный",
  "Show this screen on my other devices": "Показывать этот экран на других моих устройствах",
- "Summary shuts older replies to one line each. Normal shows every reply. Detailed also shows all the work between replies. More actions > View in a chat picks the view for that chat.": "«Сводка» сворачивает каждый старый ответ в одну строку. «Обычный» показывает все ответы. «Подробный» показывает ещё и всю работу между ответами. «Ещё действия» > «Вид» в чате выбирает вид этого чата."
+ "Summary shuts older replies to one line each. Normal shows every reply. Detailed also shows all the work between replies. More actions > View in a chat picks the view for that chat.": "«Сводка» сворачивает каждый старый ответ в одну строку. «Обычный» показывает все ответы. «Подробный» показывает ещё и всю работу между ответами. «Ещё действия» > «Вид» в чате выбирает вид этого чата.",
+ "Downloads": "Загрузки"
 }

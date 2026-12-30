@@ -5200,5 +5200,6 @@
  "Enable leads for this project": "为此项目启用主导者",
  "Normal": "常规",
  "Show this screen on my other devices": "在我的其他设备上显示这个屏幕",
- "Summary shuts older replies to one line each. Normal shows every reply. Detailed also shows all the work between replies. More actions > View in a chat picks the view for that chat.": "摘要将每条较早的回复折叠成一行。常规显示所有回复。详细还会显示回复之间的全部工作。聊天中的 更多操作 > 视图 可为该聊天选择视图。"
+ "Summary shuts older replies to one line each. Normal shows every reply. Detailed also shows all the work between replies. More actions > View in a chat picks the view for that chat.": "摘要将每条较早的回复折叠成一行。常规显示所有回复。详细还会显示回复之间的全部工作。聊天中的 更多操作 > 视图 可为该聊天选择视图。",
+ "Downloads": "下载"
 }

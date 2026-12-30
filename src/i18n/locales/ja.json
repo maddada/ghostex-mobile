@@ -5200,5 +5200,6 @@
  "Enable leads for this project": "このプロジェクトでリードを有効にする",
  "Normal": "通常",
  "Show this screen on my other devices": "ほかのデバイスにこの画面を表示",
- "Summary shuts older replies to one line each. Normal shows every reply. Detailed also shows all the work between replies. More actions > View in a chat picks the view for that chat.": "「要約」は古い返信をそれぞれ1行に折りたたみます。「通常」はすべての返信を表示します。「詳細」は返信の間のすべての作業も表示します。チャットの「その他の操作 > 表示」で、そのチャットの表示を選べます。"
+ "Summary shuts older replies to one line each. Normal shows every reply. Detailed also shows all the work between replies. More actions > View in a chat picks the view for that chat.": "「要約」は古い返信をそれぞれ1行に折りたたみます。「通常」はすべての返信を表示します。「詳細」は返信の間のすべての作業も表示します。チャットの「その他の操作 > 表示」で、そのチャットの表示を選べます。",
+ "Downloads": "ダウンロード"
 }

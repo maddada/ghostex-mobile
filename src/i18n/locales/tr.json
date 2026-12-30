@@ -5200,5 +5200,6 @@
  "Enable leads for this project": "Bu proje için liderleri etkinleştir",
  "Normal": "Normal",
  "Show this screen on my other devices": "Bu ekranı diğer cihazlarımda göster",
- "Summary shuts older replies to one line each. Normal shows every reply. Detailed also shows all the work between replies. More actions > View in a chat picks the view for that chat.": "Özet, eski yanıtların her birini tek satıra katlar. Normal tüm yanıtları gösterir. Ayrıntılı, yanıtlar arasındaki tüm işi de gösterir. Bir sohbette Diğer eylemler > Görünüm, o sohbetin görünümünü seçer."
+ "Summary shuts older replies to one line each. Normal shows every reply. Detailed also shows all the work between replies. More actions > View in a chat picks the view for that chat.": "Özet, eski yanıtların her birini tek satıra katlar. Normal tüm yanıtları gösterir. Ayrıntılı, yanıtlar arasındaki tüm işi de gösterir. Bir sohbette Diğer eylemler > Görünüm, o sohbetin görünümünü seçer.",
+ "Downloads": "İndirilenler"
 }
