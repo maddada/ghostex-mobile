@@ -167,7 +167,12 @@ function scheduleReconnect(machineId: string): void {
   );
 }
 
-function recoverMachine(machineId: string, verify = false, reason = 'retry'): Promise<void> {
+function recoverMachine(
+  machineId: string,
+  verify = false,
+  reason = 'retry',
+  networkChanged = false,
+): Promise<void> {
   const existing = recovering.get(machineId);
   if (existing) return existing;
   const target = machineTarget(machineId);
@@ -183,7 +188,7 @@ function recoverMachine(machineId: string, verify = false, reason = 'retry'): Pr
   }
   const request = (async () => {
     try {
-      await ensureConnected(target, { verify, reason });
+      await ensureConnected(target, { verify, reason, networkChanged });
       if (!canRecover(machineId)) return;
       if (!foreground()) {
         // Voice mode: the chat link reconnects on `connected`; the rest waits for the foreground.
@@ -425,7 +430,7 @@ export function recoverConnections(
       void redialFresh(machine.id, reason);
       continue;
     }
-    void recoverMachine(machine.id, true, reason);
+    void recoverMachine(machine.id, true, reason, replaceDials);
   }
 }
 

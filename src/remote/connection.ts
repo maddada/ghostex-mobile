@@ -267,6 +267,8 @@ export function ensureConnected(
      * (`oldSpeaksUp`).
      */
     suspicion?: number;
+    /** With `verify`: the phone has just moved to another network, so an answer may only be late (`oldAnswersBy`). */
+    networkChanged?: boolean;
   } = {},
 ): Promise<void> {
   // A Cloud Box has no SSH: its chat link reaches it through `cloudBoxes/boxLink.ts`.
@@ -445,7 +447,11 @@ export function ensureConnected(
       watching?.();
       const mayBeBusy =
         options.suspicion !== undefined || linkTransferring(machine.id) || plainShellsOnLink(machine.id) > 0;
-      if (inUse && check !== null && mayBeBusy) {
+      const answersBy =
+        options.networkChanged === true && up.route === 'tailscale' && reachedOverTailscale(machine)
+          ? oldAnswersBy(checkedAt)
+          : 0;
+      if (inUse && check !== null && (mayBeBusy || answersBy > 0)) {
         const silentSince = checkedAt - (options.suspicion ?? 0);
         const old = await oldSpeaksUp(
           machine.id,
@@ -453,14 +459,17 @@ export function ensureConnected(
           silentSince,
           check,
           (callOff) => (callOffStandby = callOff),
+          { mayBeBusy, answersBy },
         );
         callOffStandby = null;
         if (old || !isCurrent()) up.dial.end();
         assertCurrent();
         if (old) {
-          busyLinkUntil.set(machine.id, Date.now() + BUSY_LINK_MS);
-          logAppEvent(`Connection: ${machine.id} answered after ${Date.now() - checkedAt}ms, only busy; kept`);
-          result = { outcome: 'ok', did: 'busy' };
+          if (mayBeBusy) busyLinkUntil.set(machine.id, Date.now() + BUSY_LINK_MS);
+          logAppEvent(
+            `Connection: ${machine.id} answered after ${Date.now() - checkedAt}ms, only ${mayBeBusy ? 'busy' : 'late'}; kept`,
+          );
+          result = { outcome: 'ok', did: mayBeBusy ? 'busy' : 'kept' };
           return;
         }
         // Its end was held back like everything native says of a slot not in use yet.
@@ -619,6 +628,7 @@ async function oldSpeaksUp(
   since: number,
   check: Promise<Verdict>,
   callOff: (end: (why: Error) => void) => void,
+  { mayBeBusy, answersBy }: { mayBeBusy: boolean; answersBy: number },
 ): Promise<boolean> {
   if (linkProgressAt(machineId) > since) return true;
   let stop: (() => void) | undefined;
@@ -631,6 +641,7 @@ async function oldSpeaksUp(
         if (verdict !== 'unsure') resolve(verdict === 'alive');
       });
       const lastChance = async (): Promise<number> => {
+        if (!mayBeBusy) return answersBy;
         // An upload or a plain terminal that began meanwhile: the old one gets the whole wait.
         if (linkBringsNothing(machineId) || plainShellsOnLink(machineId) > 0) return since + TRANSFER_SILENCE_MS;
         if (hasNetFeature('linkPing')) {
@@ -644,13 +655,30 @@ async function oldSpeaksUp(
         return since + Math.min(TRANSFER_SILENCE_MS, longest);
       };
       void lastChance().then((until) => {
-        timer = setTimeout(() => resolve(false), Math.max(0, until - Date.now()));
+        timer = setTimeout(() => resolve(false), Math.max(0, Math.max(until, answersBy) - Date.now()));
       });
     });
   } finally {
     stop?.();
     clearTimeout(timer);
   }
+}
+
+/** The longest gap between two sends that is waited for, and what the answer then needs. */
+const LONGEST_RESEND_GAP_MS = 3_000;
+const RESENT_ANSWER_MS = 500;
+
+/**
+ * Until when the connection in use may still answer what was asked at `askedAt`, now that a new one got through.
+ *
+ * CDXC:RemoteMachines 2026-12-31 WHY:
+ * Tailscale needs about a second to follow the phone to another network, and then every connection through it goes on.
+ * TCP sends again what was lost in between after gaps that double, so a new connection can be ready up to a second or two
+ * before the old one's answer. The next send comes at the latest when as much time has passed again as until now.
+ */
+function oldAnswersBy(askedAt: number): number {
+  const now = Date.now();
+  return now + Math.min(now - askedAt, LONGEST_RESEND_GAP_MS) + RESENT_ANSWER_MS;
 }
 
 /** Whether the connection in `slot` is there; a build that can't say is taken to have it. */

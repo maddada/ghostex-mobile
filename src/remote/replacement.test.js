@@ -99,6 +99,22 @@ test('back on a dead link, a chat tapped at once: the new connection is in use w
   end(false);
 });
 
+test('on a new network a connection over Tailscale that only answers late is kept, and a dead one is replaced', async () => {
+  const { machine, link } = await connected({ host: '100.64.0.5' });
+  // Tailscale is back after a second; TCP sends what was lost again a little later than the new connection is up.
+  link.answersAt = Date.now() + 1_500;
+  void ensureConnected(machine, { verify: true, reason: 'network changed', networkChanged: true });
+  await advance(6_000);
+  expect(connects).toBe(2);
+  expect(links.get(currentSlot(machine.id))).toBe(link);
+  expect(links.size).toBe(1);
+  const other = await connected({ host: '100.64.0.6' });
+  other.link.dead = true;
+  void ensureConnected(other.machine, { verify: true, reason: 'network changed', networkChanged: true });
+  await advance(3_000);
+  expect(links.get(currentSlot(other.machine.id))?.dead).toBe(false);
+});
+
 test('what waits on a replaced connection fails only once the new one is up, and can tell that it was replaced', async () => {
   const { machine, link } = await connected();
   const listener = GhostexNative.addListener('onConnectionState', ({ state }) => heard.push(state));
