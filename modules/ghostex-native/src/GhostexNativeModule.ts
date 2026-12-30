@@ -27,6 +27,7 @@ import type {
   DialReport,
   LinkStats,
   NetFeature,
+  NetworkKind,
   TunnelCheck,
 } from './GhostexNative.types';
 
@@ -68,6 +69,9 @@ declare class GhostexNativeModule extends NativeModule<GhostexNativeEvents> {
    * once. Null when the computer has no tunnel. `tunnelRepair`.
    */
   checkTunnel?(machineId: string, timeoutMs: number): Promise<TunnelCheck | null>;
+
+  /** The phone's network now, for the timings kept per network. `networkKind`. */
+  networkKind?(): NetworkKind;
 
   /**
    * Tear down the tailcat forward (listener + tunnel + WireGuard stack) kept for
