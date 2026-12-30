@@ -30,6 +30,7 @@ const end = async (id) => {
 
 const native = {
   addListener: () => ({ remove: () => undefined }),
+  probeLane: () => true,
   isConnected: async (id) => links.has(id),
   isTailscaleConnected: async () => tailscale !== 'off',
   tailcatMachineClientKey: async () => 'nodekey:own',
@@ -86,6 +87,8 @@ afterAll(() => {
 });
 
 const { ensureConnected } = await import('./connection');
+const { beginLinkTransfer } = await import('./linkActivity');
+const { installStallWatch } = await import('./stallWatch');
 const { useMachinesStore } = await import('../machines/store');
 const { noteEasyConnectOn, setFallbackChoice } = await import('../machines/easyConnectRoute');
 const { saveRegistered } = await import('../machines/easyConnectLinkKeyState');
@@ -217,4 +220,22 @@ test('a fast Easy Connect does not take the place of a slow Tailscale that is st
   connect(machine, { verify: true, suspicion: 2_000, reason: 'a command got no answer' });
   await advance(20_000);
   expect(linkOf(machine)).toBe(link);
+});
+
+test('a chat that waits 15 seconds for its answer has the connection asked, and only one that says nothing is suspect', async () => {
+  const [asked, suspected] = [[], []];
+  installStallWatch({
+    check: (id) => (asked.push(id), id === 'stopped session' ? Promise.resolve('answered') : new Promise(() => undefined)),
+    suspect: (id) => suspected.push(id),
+    mayRecover: () => true,
+    plainShells: () => 0,
+  });
+  beginLinkTransfer('stopped session', 25_000);
+  beginLinkTransfer('stalled', 25_000);
+  beginLinkTransfer('upload', 60_000, 'nothing');
+  await advance(14_000);
+  expect(asked).toEqual([]);
+  await advance(60_000);
+  expect(asked).toEqual(['stopped session', 'stalled']);
+  expect(suspected).toEqual(['stalled']);
 });

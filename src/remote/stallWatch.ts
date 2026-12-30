@@ -26,7 +26,7 @@
 import { Platform } from 'react-native';
 
 import { logAppEvent } from '../app/appLog';
-import { linkProgressAt, linkTransferring, transferDefers } from './linkActivity';
+import { linkProgressAt, linkTransferring, transferDefers, TRANSFER_SILENCE_MS, watchSilentAnswers } from './linkActivity';
 import { nativeProbeLane } from './probeLane';
 
 /** How long a command runs, or a channel open takes, before the connection is checked. */
@@ -104,6 +104,30 @@ let nextOperationId = 1;
 
 export function installStallWatch(next: StallWatchHandlers): void {
   handlers = next;
+  watchSilentAnswers(askAboutSilentAnswer);
+}
+
+/**
+ * CDXC:RemoteMachines 2026-12-31 WHY:
+ * A chat that waits for its answer keeps every check waiting, because a slow link says nothing meanwhile either. With no
+ * command running beside it nothing asked at all, so on a connection whose large answers never arrive the chat waited for
+ * good. A chat of a stopped session waits as well, on a connection that works and with nothing to come, so the connection
+ * is asked first. One that says nothing is suspect as if its silence began now: a link that is only slow gets another
+ * `TRANSFER_SILENCE_MS`.
+ */
+function askAboutSilentAnswer(machineId: string): void {
+  if (!watching() || handlers?.mayRecover(machineId) !== true) return;
+  const askedAt = Date.now();
+  const epoch = watchFor(machineId).epoch;
+  let answered = false;
+  void handlers.check(machineId).then(
+    (outcome) => (answered = outcome === 'answered' || outcome === 'capacity'),
+    () => undefined,
+  );
+  setTimeout(() => {
+    if (answered || linkProgressAt(machineId) > askedAt || watchFor(machineId).epoch !== epoch) return;
+    handlers?.suspect(machineId, `a chat got no answer for ${TRANSFER_SILENCE_MS / 1000} s`, 0);
+  }, SILENT_SUSPECT_MS);
 }
 
 /**

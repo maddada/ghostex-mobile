@@ -116,6 +116,12 @@ export function transferDefers(machineId: string, now = Date.now()): boolean {
   return now - Math.max(linkProgressAt(machineId), newestStart) < TRANSFER_SILENCE_MS;
 }
 
+/** Hears of an `answer` still under way that has brought nothing for `TRANSFER_SILENCE_MS` (stallWatch.ts). */
+let onAnswerSilent: ((machineId: string) => void) | null = null;
+export function watchSilentAnswers(listener: (machineId: string) => void): void {
+  onAnswerSilent = listener;
+}
+
 /**
  * Registers one heavy transfer on `machineId`'s connection for at most `maxMs`, its own deadline,
  * so one whose caller never ends it cannot keep the link exempt for good. Returns its end: pass
@@ -140,11 +146,21 @@ export function beginLinkTransfer(
     if (ended) return;
     ended = true;
     clearTimeout(timer);
+    clearTimeout(silence);
     transfers.get(machineId)?.delete(transfer);
     if (delivered) noteLinkProgress(machineId);
     if (liveTransfers(machineId) === undefined) notify(idleListeners, machineId);
   };
   const timer = Number.isFinite(maxMs) ? setTimeout(() => end(false), maxMs) : undefined;
+  let silence: ReturnType<typeof setTimeout> | undefined;
+  const askAfter = (ms: number): void => {
+    silence = setTimeout(() => {
+      const left = Math.max(linkProgressAt(machineId), transfer.startedAt) + TRANSFER_SILENCE_MS - Date.now();
+      if (left > 0) askAfter(left);
+      else onAnswerSilent?.(machineId);
+    }, ms);
+  };
+  if (brings === 'answer') askAfter(TRANSFER_SILENCE_MS);
   return end;
 }
 
