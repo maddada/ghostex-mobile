@@ -61,6 +61,7 @@ import {
   gxserverPortStands,
   isDirectPort,
 } from '../../remote/gxserverPort';
+import { netSpan, timed } from '../../netlog/netlog';
 
 /** `GXSERVER_PROTOCOL_VERSION`: the only wire this client speaks. */
 const PROTOCOL_VERSION = 1;
@@ -96,6 +97,8 @@ const BUSY_RECHECK_MS = 1_500;
 const IDLE_CLOSE_MS = 30_000;
 /** How long a socket that survived the background has to answer its fresh subscribes. */
 const RESUME_ANSWER_MS = 5_000;
+/** How long a socket that survived the background is waited for alone before a second one is opened beside it. */
+const RIVAL_AFTER_MS = 400;
 /** The four chat frame types a chat-only stream carries (`FRAME_TYPES` in `wire.rs`). */
 const FRAME_TYPES = new Set(['sessionChatSnapshot', 'sessionChatReplaced', 'sessionChatAppended', 'sessionChatState']);
 /** A forward is rebuilt at most this often; failures in between go straight to the exec route. */
@@ -264,6 +267,11 @@ type Follower = {
  * after it, or the snapshot as before when it cannot (server/src/session_chat_stream.rs).
  */
 const CHAT_RESUME_CAPABILITY = 'chatResume';
+/** gxserver reads the first messages of a socket out of its request (`first=`, server/src/server/ws.rs). */
+const FIRST_MESSAGES_CAPABILITY = 'firstMessages';
+/** What gxserver takes there at most; past it, it ignores them all (`MAX_FIRST_MESSAGES`, `MAX_FIRST_CHARS`). */
+const MAX_FIRST_MESSAGES = 16;
+const MAX_FIRST_CHARS = 8 * 1024;
 
 function followerKey(projectId: string, sessionId: string): string {
   return JSON.stringify([projectId, sessionId]);
@@ -817,6 +825,7 @@ class ChatMachineLink {
     // An answer read over the connection of a pairing the entry no longer has is that computer's
     // endpoint and token, not this entry's (machines/pairingEpoch.ts).
     const epoch = pairingEpoch(this.machine.id);
+    const step = netSpan(this.machine.id, 'link.endpoint');
     try {
       // Fast path: when gxserverPort and token are already known, open the forward directly instead of spawning a
       // remote shell; one authenticated `/api/health/server` call confirms them meanwhile.
@@ -824,6 +833,7 @@ class ChatMachineLink {
       this.unconfirmed = false;
       if (!samePairing(this.machine.id, epoch)) return { route: 'unavailable' };
       if (fast !== null) {
+        step.end('ok', { kept: true });
         const sendLedger = fast.capabilities.includes('sendRequestLedger');
         const machine = this.machine;
         setTimeout(() => handshakeListeners.forEach((listener) => listener(machine, fast.capabilities)), 0);
@@ -847,6 +857,7 @@ class ChatMachineLink {
       // A computer on another wire protocol keeps the exec path, whose CLI speaks its own daemon's.
       if (answer.protocolVersion !== PROTOCOL_VERSION) return { route: 'legacy' };
       const localPort = await gxserverPort(this.machine, answer.port);
+      step.end('ok', { kept: false });
       // Record the daemon's version & build identity (for logs and future cold-launch fast-path verification).
       void probeServerHealth(localPort, answer.authToken).then((health) => {
         if (health !== null && health.status === 200 && health.version !== null) {
@@ -876,6 +887,9 @@ class ChatMachineLink {
       if (code === 'E_FORWARDING_PROHIBITED') return { route: 'legacy' };
       // Out of channels, or the phone's own slots full: the computer is there, just busy (src/remote/channelBudget.ts).
       return { route: 'unavailable', busy: isChannelRefusal(error) || code === 'E_BUSY' };
+    } finally {
+      // Every way out that brought no endpoint.
+      step.end('failed');
     }
   }
 
@@ -1006,7 +1020,7 @@ class ChatMachineLink {
       }
     }
     try {
-      const localPort = await gxserverPort(this.machine, endpoint.port);
+      const localPort = await timed(this.machine.id, 'forward.open', () => gxserverPort(this.machine, endpoint.port));
       endpoint.localPort = localPort;
       return localPort;
     } catch (error) {
@@ -1321,6 +1335,23 @@ class ChatMachineLink {
     }, IDLE_CLOSE_MS);
   }
 
+  /**
+   * The subscribes the socket's own request can bring, by follower: gxserver answers them with the socket, one round
+   * trip sooner than a message sent once it is open. None for a gxserver that would not read them.
+   */
+  private carriedSubscribes(endpoint: Endpoint): Map<string, string> {
+    const carried = new Map<string, string>();
+    if (!endpoint.capabilities.includes(FIRST_MESSAGES_CAPABILITY)) return carried;
+    let chars = 2;
+    for (const [key, follower] of this.followers) {
+      const message = this.subscribeMessage(follower);
+      chars += message.length + 1;
+      if (carried.size === MAX_FIRST_MESSAGES || chars > MAX_FIRST_CHARS) break;
+      carried.set(key, message);
+    }
+    return carried;
+  }
+
   private subscribeMessage(follower: Follower): string {
     const resume =
       follower.position !== undefined && this.capabilities()?.includes(CHAT_RESUME_CAPABILITY) === true
@@ -1383,7 +1414,9 @@ class ChatMachineLink {
    * open on return, so the chat sat on a socket that would never deliver another frame. Back from
    * the background every follower subscribes again (gxserver answers each with a fresh snapshot,
    * which also replaces anything missed while suspended); a socket that sends nothing within
-   * `RESUME_ANSWER_MS` is dropped and a new one opened.
+   * `RESUME_ANSWER_MS` is dropped and a new one opened. From a gxserver that takes the first
+   * messages with the request, a second socket already starts after `RIVAL_AFTER_MS`, and the one
+   * that speaks first stays.
    */
   private checkResumedSocket(): void {
     if (!this.socketOpen) {
@@ -1395,8 +1428,76 @@ class ChatMachineLink {
     const generation = this.socketGeneration;
     this.resumeTimer = setTimeout(() => {
       this.resumeTimer = null;
-      if (generation === this.socketGeneration) this.replaceSocket();
-    }, RESUME_ANSWER_MS);
+      if (generation === this.socketGeneration) void this.openRival(generation);
+    }, RIVAL_AFTER_MS);
+  }
+
+  /** A second socket opened beside one that says nothing after a return to the app (`openRival`). */
+  private rival: WebSocket | null = null;
+
+  /**
+   * Opens a second socket beside the one that has not answered, and keeps whichever gxserver speaks on first. A socket
+   * the background killed is replaced after one opening instead of a fixed wait, and one that is only slow is not lost.
+   * A gxserver that takes no subscribes with the request would send nothing on the second one, so there the first one
+   * is dropped after `RESUME_ANSWER_MS`, as before.
+   */
+  private async openRival(generation: number): Promise<void> {
+    const state = this.state;
+    const waited = Date.now();
+    const answered = () => generation !== this.socketGeneration || this.lastHeardAt > waited;
+    if (state.kind === 'socket' && state.endpoint.capabilities.includes(FIRST_MESSAGES_CAPABILITY)) {
+      try {
+        const localPort = await this.forward(state.endpoint);
+        if (!answered() && this.state === state && this.followers.size > 0) {
+          this.race(localPort, state.endpoint, generation);
+        }
+      } catch {
+        // No way there now: the wait below ends in the ordinary reconnect.
+      }
+    }
+    // Another return to the app meanwhile times its own wait.
+    if (answered() || this.resumeTimer !== null) return;
+    this.resumeTimer = setTimeout(
+      () => {
+        this.resumeTimer = null;
+        if (generation === this.socketGeneration) this.replaceSocket();
+      },
+      Math.max(0, RESUME_ANSWER_MS - RIVAL_AFTER_MS - (Date.now() - waited)),
+    );
+  }
+
+  /** The race itself: the second socket takes over at its first frame, and is dropped when the first one speaks. */
+  private race(localPort: number, endpoint: Endpoint, generation: number): void {
+    this.dropRival();
+    const { socket, carried } = this.dial(localPort, endpoint);
+    this.rival = socket;
+    const lost = () => {
+      if (this.rival === socket) this.rival = null;
+    };
+    socket.onclose = lost;
+    socket.onmessage = (event: WebSocketMessageEvent) => {
+      if (this.rival !== socket) return;
+      this.rival = null;
+      if (generation !== this.socketGeneration) {
+        socket.close();
+        return;
+      }
+      logAppEvent(`Chat link: ${this.machine.id} moved to a new socket, the old one said nothing`);
+      this.closeSocket();
+      this.adopt(socket, carried, localPort, endpoint);
+      socket.onopen?.(event as unknown as Event);
+      socket.onmessage?.(event as unknown as MessageEvent);
+    };
+  }
+
+  private dropRival(): void {
+    const { rival } = this;
+    this.rival = null;
+    try {
+      rival?.close();
+    } catch {
+      // Already closed.
+    }
   }
 
   /** Drops the current socket without waiting for its close and opens a fresh one now. */
@@ -1437,29 +1538,58 @@ class ChatMachineLink {
   }
 
   private open(localPort: number, endpoint: Endpoint): void {
-    const generation = ++this.socketGeneration;
+    const { socket, carried } = this.dial(localPort, endpoint);
+    this.adopt(socket, carried, localPort, endpoint);
+  }
+
+  /** A new socket to gxserver, and the subscribes its request brings. */
+  private dial(localPort: number, endpoint: Endpoint): { socket: WebSocket; carried: Map<string, string> } {
     const deflate = endpoint.capabilities.includes(LINK_COMPRESSION_CAPABILITY);
     const knownCatalog =
       endpoint.capabilities.includes(CATALOG_REVISION_CAPABILITY) && this.modelCatalogRevision !== null
         ? `&catalogRevision=${encodeURIComponent(this.modelCatalogRevision)}`
         : '';
     const cutOutputs = endpoint.capabilities.includes(TOOL_OUTPUT_CUT_CAPABILITY) ? '&toolOutputs=cut' : '';
-    const url = `ws://127.0.0.1:${localPort}/api/events?protocolVersion=${PROTOCOL_VERSION}&stream=sessionChat${deflate ? '&encoding=deflate' : ''}${knownCatalog}${cutOutputs}`;
+    const carried = this.carriedSubscribes(endpoint);
+    const first = carried.size > 0 ? `&first=${encodeURIComponent(`[${[...carried.values()].join(',')}]`)}` : '';
+    const url = `ws://127.0.0.1:${localPort}/api/events?protocolVersion=${PROTOCOL_VERSION}&stream=sessionChat${deflate ? '&encoding=deflate' : ''}${knownCatalog}${cutOutputs}${first}`;
     // React Native's WebSocket takes headers, so the token never travels in the URL.
     const socket = new (WebSocket as unknown as HeaderWebSocket)(url, undefined, {
       headers: { Authorization: `Bearer ${endpoint.authToken}`, [PROTOCOL_HEADER]: String(PROTOCOL_VERSION) },
     });
-    const inflater = deflate ? new FrameInflater() : null;
     if (deflate) socket.binaryType = 'arraybuffer';
+    return { socket, carried };
+  }
+
+  /** Makes `socket` this computer's chat socket. */
+  private adopt(socket: WebSocket, carried: Map<string, string>, localPort: number, endpoint: Endpoint): void {
+    const generation = ++this.socketGeneration;
+    const inflater = endpoint.capabilities.includes(LINK_COMPRESSION_CAPABILITY) ? new FrameInflater() : null;
     this.socket = socket;
     this.besideSsh = isDirectPort(this.machine.id, localPort);
+    const step = netSpan(this.machine.id, 'link.socketOpen', {
+      stream: 'chat',
+      direct: this.besideSsh,
+      chats: this.followers.size,
+      carried: carried.size,
+    });
     socket.onopen = () => {
+      step.end('ok');
       if (generation !== this.socketGeneration) return;
       this.setSocketOpen(true);
       this.failedOpens = 0;
       // gxserver has no replay: every open subscribes every follower, and each answers with a
       // fresh snapshot that replaces whatever a dropped socket lost.
-      for (const follower of this.followers.values()) this.send(this.subscribeMessage(follower));
+      for (const [key, follower] of this.followers) {
+        const message = this.subscribeMessage(follower);
+        if (carried.get(key) !== message) this.send(message);
+      }
+      for (const [key, message] of carried) {
+        // Left while the socket opened.
+        if (this.followers.has(key)) continue;
+        const { projectId, sessionId } = JSON.parse(message) as { projectId: string; sessionId: string };
+        this.send(JSON.stringify({ type: 'unsubscribeSessionChat', projectId, sessionId }));
+      }
       if (this.followers.size > 0) {
         this.oweSnapshot();
       } else if (this.idleTimer === null) {
@@ -1482,6 +1612,7 @@ class ChatMachineLink {
         clearTimeout(this.resumeTimer);
         this.resumeTimer = null;
       }
+      this.dropRival();
       this.heard();
       this.receive(text);
     };
@@ -1489,6 +1620,7 @@ class ChatMachineLink {
       // `onclose` follows and does the work.
     };
     socket.onclose = () => {
+      step.end(generation === this.socketGeneration ? 'failed' : 'cancelled');
       if (generation !== this.socketGeneration) return;
       const wasOpen = this.socketOpen;
       this.socket = null;
@@ -1527,6 +1659,7 @@ class ChatMachineLink {
   }
 
   private closeSocket(): void {
+    this.dropRival();
     this.socketGeneration += 1;
     const socket = this.socket;
     this.socket = null;
