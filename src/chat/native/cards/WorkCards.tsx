@@ -3376,6 +3376,8 @@ const useStyles = themedStyles((P) => ({
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
+    // Without it a wrapping row keeps its one line at the top of `minHeight`, above the buttons' middle.
+    alignContent: 'center',
     columnGap: HEAD_GAP,
     rowGap: 4,
     minHeight: 29,
