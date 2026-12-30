@@ -98,7 +98,7 @@ export function ModelMenuLine({
             {...(sessionScope ? { onLongPress: () => onActivate(fast, true) } : {})}
             style={({ pressed }) => [styles.button, pressed ? styles.lit : null, fastOff ? styles.off : null]}
           >
-            <Glyph name="bolt" size={18} color={fastOn ? P.primary : P.ink(0.64)} />
+            <Glyph name={fastOn ? 'bolt-filled' : 'bolt'} size={18} color={fastOn ? P.star : P.ink(0.64)} />
           </Pressable>
         ) : null}
         <Pressable
