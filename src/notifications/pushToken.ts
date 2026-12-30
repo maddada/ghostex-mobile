@@ -210,8 +210,11 @@ export type PushTokenDeps = {
   /**
    * The saved computers, by the phone's own id for each (`MachineRecord.id`), with the pairing device id of one
    * paired by QR code; the hidden ones last, so dialing one that is out of reach holds up no shown one.
+   * `doubleOf`: the entry kept in place of this hidden one, when both are the same computer (machines/sameServer.ts).
    */
-  machines(): readonly { id: string; label: string; hidden: boolean; deviceId?: string }[];
+  machines(): readonly { id: string; label: string; hidden: boolean; deviceId?: string; doubleOf?: string }[];
+  /** Asks the computer to remove what it holds for `doubleId`, the hidden double of `keptId`; true once it did. */
+  removeDouble(keptId: string, doubleId: string, current: () => boolean): Promise<boolean>;
   /**
    * What the computer's warm link knows about push without a request: true when its endpoint lists
    * `pushNotifications`, false when it does not, null when the link has settled no endpoint (no absence).
@@ -364,6 +367,8 @@ export class PushTokenRegistration {
   private readonly foreignKeys = new Set<string>();
   /** Computers that took a registration with Apple in this launch: none from an earlier app version is left there. */
   private readonly registeredWithApple = new Set<string>();
+  /** Hidden doubles whose registration their computer removed in this launch. */
+  private readonly doublesRemoved = new Set<string>();
   /** The registration a pass handed to a computer's link and that is not answered yet; it settles with the answer. */
   private registering: { id: string; answered: Promise<unknown> } | null = null;
   private running: Promise<void> | null = null;
@@ -506,6 +511,8 @@ export class PushTokenRegistration {
     let notTaken: string | null = null;
     for (const machine of machines) {
       if (this.removed.has(machine.id)) continue;
+      // Its computer is registered through the entry kept; only a removal still goes to it.
+      if (wanted !== null && machine.doubleOf !== undefined) continue;
       const samePairing = (): boolean => this.pairings.get(machine.id) === pairings.get(machine.id);
       // An older Ghostex gets the Expo push token. A hidden computer that holds a registration from an earlier app
       // version is treated like a shown one, unless its Ghostex is older: then it keeps that one.
@@ -622,6 +629,36 @@ export class PushTokenRegistration {
       }
     }
     if (notTaken !== null) this.scheduleRetry();
+    if (wanted !== null) await this.removeDoubles(wanted);
+  }
+
+  /**
+   * CDXC:Notifications 2026-12-30 WHY: a computer refuses a second registration only for the same token or pairing. The
+   * entry kept sends Apple's token while its hidden double can still be there with the Expo one of an earlier app
+   * version, so both stood and every notification came twice. Once the kept entry is registered, the double's goes.
+   * After the pass, so a double out of reach holds up no other computer; one not removed is tried at the next occasion.
+   */
+  private async removeDoubles(wanted: PushAddress | undefined): Promise<void> {
+    for (const machine of this.deps.machines()) {
+      const { id, doubleOf } = machine;
+      if (doubleOf === undefined) {
+        this.doublesRemoved.delete(id);
+        continue;
+      }
+      const current = (): boolean =>
+        !this.removed.has(id) &&
+        this.taken.get(doubleOf)?.action === 'register' &&
+        this.stillWanted(wanted) &&
+        this.deps.machines().some((entry) => entry.id === id && entry.doubleOf === doubleOf);
+      if (this.doublesRemoved.has(id) || !current()) continue;
+      const removed = await this.deps.removeDouble(doubleOf, id, current).catch(() => false);
+      if (!removed) {
+        this.deps.log(`${machine.label}: this hidden double may still be registered; asked again at the next occasion`);
+        continue;
+      }
+      this.doublesRemoved.add(id);
+      this.deps.accepted(id, false);
+    }
   }
 
   /** The wait before the next retry, or null when this run of retries is spent. */

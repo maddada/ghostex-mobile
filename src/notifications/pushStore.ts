@@ -38,7 +38,7 @@ import { logAppEvent } from '../app/appLog';
 import { chatMachineLink, onChatLinkHandshake } from '../chat/rust/machine-link';
 import { useInventoryStore } from '../inventory/store';
 import { onPairingChanged, onPairingSaved } from '../machines/pairingEpoch';
-import { hiddenDoublesOf } from '../machines/sameServer';
+import { hiddenDoublesOf, keptEntryOf } from '../machines/sameServer';
 import { enabledMachines, isMachineEnabled, machineDisplayLabel, useMachinesStore } from '../machines/store';
 import { useSettingsStore } from '../settings/store';
 import { ensureSettingsSyncLoaded } from '../settingsSync/settingsSync';
@@ -192,12 +192,7 @@ async function sendPushToken(
     // The computer takes one registration per phone, and it can still be a hidden double's (machines/sameServer.ts).
     const { machines } = useMachinesStore.getState();
     const hidden = hiddenDoublesOf(machineId).filter((id) => machines.find((entry) => entry.id === id)?.disabled);
-    for (const id of hidden) {
-      const removal = { action: 'unregister', machineId: id } as const;
-      const removed = await link.rpc(REGISTER_PUSH_TOKEN_METHOD, removal, PUSH_TOKEN_REQUEST_TIMEOUT_MS);
-      // Registered under a pairing of its own, which only that one may end.
-      if (removed.error !== null) await sendPushToken(id, removal, current);
-    }
+    for (const id of hidden) await removeDouble(machineId, id, current);
     if (hidden.length > 0) answer = await link.rpc(REGISTER_PUSH_TOKEN_METHOD, params, PUSH_TOKEN_REQUEST_TIMEOUT_MS);
   }
   if (
@@ -232,6 +227,17 @@ async function sendPushToken(
   return 'refused';
 }
 
+/** Asks the computer over the kept entry's link to remove what it holds for its hidden double; true once it did. */
+async function removeDouble(keptId: string, doubleId: string, current: () => boolean): Promise<boolean> {
+  const machine = useMachinesStore.getState().machines.find((entry) => entry.id === keptId);
+  if (machine === undefined) return false;
+  const removal = { action: 'unregister', machineId: doubleId } as const;
+  const removed = await chatMachineLink(machine).rpc(REGISTER_PUSH_TOKEN_METHOD, removal, PUSH_TOKEN_REQUEST_TIMEOUT_MS);
+  if (removed.error === null) return true;
+  // Registered under a pairing of its own, which only that one may end.
+  return (await sendPushToken(doubleId, removal, current)) === 'done';
+}
+
 const registration = new PushTokenRegistration({
   service: PUSH_SERVICE,
   permission: async () => {
@@ -250,13 +256,19 @@ const registration = new PushTokenRegistration({
   machines: () => {
     const saved = useMachinesStore.getState();
     const hidden = saved.machines.filter((machine) => !isMachineEnabled(machine));
-    return [...enabledMachines(saved), ...hidden].map((machine) => ({
-      id: machine.id,
-      label: machineDisplayLabel(machine),
-      hidden: !isMachineEnabled(machine),
-      ...(machine.deviceId === undefined ? {} : { deviceId: machine.deviceId }),
-    }));
+    return [...enabledMachines(saved), ...hidden].map((machine) => {
+      const kept = isMachineEnabled(machine) ? null : keptEntryOf(machine.id);
+      return {
+        id: machine.id,
+        label: machineDisplayLabel(machine),
+        hidden: !isMachineEnabled(machine),
+        ...(machine.deviceId === undefined ? {} : { deviceId: machine.deviceId }),
+        // A kept entry hidden or removed since stands for nothing.
+        ...(kept !== null && enabledMachines(saved).some(({ id }) => id === kept) ? { doubleOf: kept } : {}),
+      };
+    });
   },
+  removeDouble,
   offersPush,
   offersRelay,
   offersSessionNames,
