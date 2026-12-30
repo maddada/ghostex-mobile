@@ -226,6 +226,17 @@ export function ModelMenuSheet({
   useEffect(() => {
     if (error.length > 0) setEffort(null);
   }, [error]);
+  // Nor is one the chat took and then left. Until it first runs on it, the level is only on its way.
+  // Read from the menu itself: `effortSetting` already carries the held level.
+  const own = arr(menu?.traits).map(obj).find((setting) => setting !== null && str(setting, 'id') === 'effort');
+  const runsOn = arr(own?.choices).map(obj).find((choice) => choice !== null && isTrue(choice, 'selected'));
+  const level = runsOn ? str(runsOn, 'value') : '';
+  const before = useRef({ tab, level });
+  useEffect(() => {
+    const was = before.current;
+    before.current = { tab, level };
+    if (was.tab === tab && was.level !== level) setEffort((held) => (held === was.level ? null : held));
+  }, [tab, level]);
   const degradedNote = degradedNoteFor(menu, highlighted, effort);
   const emptyText = str(menu, 'emptyText');
   /**
