@@ -62,6 +62,7 @@ let renewing = false;
 /** A hold set that changed mid-renewal; the in-flight pass re-runs for it. */
 let renewAgain = false;
 let holderId: string | null = null;
+let holderIdPromise: Promise<string> | null = null;
 /** What the daemon has been told, so tabs that go away can be released. */
 const heldByMachineId: HeldSessions = new Map();
 /** Machines whose Ghostex predates `hold-sessions-awake`; asking again is noise. */
@@ -71,28 +72,34 @@ const unsupportedMachineIds = new Set<string>();
  * Stable per-install holder id. It scopes the lease to THIS device so two phones
  * on one session cannot release each other's hold.
  */
-async function resolveHolderId(): Promise<string> {
-  if (holderId !== null) return holderId;
-  try {
-    const stored = await AsyncStorage.getItem(HOLDER_STORAGE_KEY);
-    if (stored !== null && stored.trim().length > 0) {
-      const trimmed = stored.trim();
-      const migrated = trimmed.startsWith(LEGACY_HOLDER_PREFIX)
-        ? `${HOLDER_PREFIX}${trimmed.slice(LEGACY_HOLDER_PREFIX.length)}`
-        : trimmed;
-      holderId = migrated;
-      if (migrated !== trimmed) {
-        void AsyncStorage.setItem(HOLDER_STORAGE_KEY, migrated).catch(() => undefined);
+function resolveHolderId(): Promise<string> {
+  if (holderId !== null) return Promise.resolve(holderId);
+  if (holderIdPromise !== null) return holderIdPromise;
+  holderIdPromise = (async () => {
+    try {
+      const stored = await AsyncStorage.getItem(HOLDER_STORAGE_KEY);
+      if (stored !== null && stored.trim().length > 0) {
+        const trimmed = stored.trim();
+        const migrated = trimmed.startsWith(LEGACY_HOLDER_PREFIX)
+          ? `${HOLDER_PREFIX}${trimmed.slice(LEGACY_HOLDER_PREFIX.length)}`
+          : trimmed;
+        holderId = migrated;
+        if (migrated !== trimmed) {
+          void AsyncStorage.setItem(HOLDER_STORAGE_KEY, migrated).catch(() => undefined);
+        }
+        return holderId;
       }
-      return holderId;
+    } catch {
+      // An unreadable store just means a fresh id for this app run.
     }
-  } catch {
-    // An unreadable store just means a fresh id for this app run.
-  }
-  const generated = `${HOLDER_PREFIX}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
-  holderId = generated;
-  void AsyncStorage.setItem(HOLDER_STORAGE_KEY, generated).catch(() => undefined);
-  return generated;
+    const generated = `${HOLDER_PREFIX}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+    holderId = generated;
+    void AsyncStorage.setItem(HOLDER_STORAGE_KEY, generated).catch(() => undefined);
+    return generated;
+  })().finally(() => {
+    holderIdPromise = null;
+  });
+  return holderIdPromise;
 }
 
 function machineTarget(machineId: string): MachineConnectionTarget | null {

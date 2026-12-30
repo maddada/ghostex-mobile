@@ -534,6 +534,7 @@ class WasmCoreBridge {
   }
 
   private reload(): void {
+    this.clearStallTimer();
     if (this.reloadTimer !== null) clearTimeout(this.reloadTimer);
     this.reloadTimer = null;
     // CDXC:ScreenshotMode 2026-12-19 WHY: a request the old page still owed never settled: a `setKnownValues` cut off by

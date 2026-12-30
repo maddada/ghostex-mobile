@@ -169,18 +169,23 @@ const settled = (status: number): boolean => (status >= 200 && status < 300) || 
 
 const DRAFT_FETCH_TIMEOUT_MS = 15_000;
 
-async function fetchWithTimeout(url: string, init?: RequestInit): Promise<Response> {
+async function withDraftTimeout<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), DRAFT_FETCH_TIMEOUT_MS);
   try {
-    return await fetch(url, { ...init, signal: controller.signal });
+    return await run(controller.signal);
   } finally {
     clearTimeout(timer);
   }
 }
 
-async function postDraft(url: string, draft: Record<string, unknown>, editedAt: number): Promise<Response> {
-  return fetchWithTimeout(url, { method: 'POST', body: JSON.stringify({ draft, editedAt }) });
+async function postDraft(
+  url: string,
+  draft: Record<string, unknown>,
+  editedAt: number,
+  signal: AbortSignal,
+): Promise<Response> {
+  return fetch(url, { method: 'POST', body: JSON.stringify({ draft, editedAt }), signal });
 }
 
 /**
@@ -197,17 +202,22 @@ export async function sendUnsavedDraft(machineId: string, pageId: string): Promi
   try {
     const { localPort } = await openComputerForward(entry.machine, entry.page);
     const url = localPreviewUrl(entry.page.scheme, localPort, `/visual/${entry.pageId}/draft`);
-    const response = await postDraft(url, entry.draft, entry.editedAt);
-    if (!settled(response.status)) return;
-    if (response.ok) {
-      const answer: unknown = await response.json().catch(() => null);
-      if (isRecord(answer) && answer.kept === false) {
-        const stored: unknown = await (await fetchWithTimeout(url)).json().catch(() => null);
-        const storedAt = isRecord(stored) && typeof stored.editedAt === 'number' ? stored.editedAt : null;
-        if (storedAt !== null && storedAt > Date.now()) {
-          const again = await postDraft(url, entry.draft, storedAt + 1);
-          if (!settled(again.status)) return;
-        }
+    const outcome = await withDraftTimeout(async (signal) => {
+      const response = await postDraft(url, entry.draft, entry.editedAt, signal);
+      if (!settled(response.status)) return { settled: false as const, answer: null as unknown };
+      const answer: unknown = response.ok ? await response.json().catch(() => null) : null;
+      return { settled: true as const, answer };
+    });
+    if (!outcome.settled) return;
+    if (isRecord(outcome.answer) && outcome.answer.kept === false) {
+      const stored: unknown = await withDraftTimeout(async (signal) => {
+        const response = await fetch(url, { signal });
+        return response.json().catch(() => null);
+      });
+      const storedAt = isRecord(stored) && typeof stored.editedAt === 'number' ? stored.editedAt : null;
+      if (storedAt !== null && storedAt > Date.now()) {
+        const again = await withDraftTimeout((signal) => postDraft(url, entry.draft, storedAt + 1, signal));
+        if (!settled(again.status)) return;
       }
     }
     if (unsavedDrafts.get(key) === entry) remove(machineId, pageId);
