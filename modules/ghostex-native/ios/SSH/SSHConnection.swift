@@ -73,8 +73,13 @@ struct SSHConnectionConfig: Sendable {
     var tailcatMore: [String] = []
     /// Milliseconds between the starts of raced addresses; 0 keeps the bridge's default.
     var tailcatStaggerMs: Int = 0
-    /// Forwards whose first channel is opened right behind the sign-in.
-    var openForwards: [SSHForwardTarget] = []
+    /// Forwards whose first channels are opened right behind the sign-in.
+    var openForwards: [SSHEarlyForward] = []
+}
+
+struct SSHEarlyForward: Sendable {
+    let target: SSHForwardTarget
+    let channels: Int
 }
 
 struct SSHForwardTarget: Hashable, Sendable {
@@ -322,8 +327,8 @@ actor SSHConnection {
     /// Listeners kept open for the connection that takes over (`beginHandover`, `releaseForwards`).
     var parkedForwards: [PortForwardListener] = []
 
-    /// Channels opened right behind the sign-in (`SSHConnectionConfig.openForwards`), each for one `startPortForward`.
-    var earlyChannels: [SSHForwardTarget: Task<SSHOpenedChannel, Error>] = [:]
+    /// Channels opened right behind the sign-in (`SSHConnectionConfig.openForwards`), a target's for one `startPortForward`.
+    var earlyChannels: [SSHForwardTarget: [SSHChannelOpening]] = [:]
 
     /// Every accepted forward connection's direct-tcpip channel, serviced by `ioLoop`.
     var forwardChannels: [UUID: PortForwardChannel] = [:]

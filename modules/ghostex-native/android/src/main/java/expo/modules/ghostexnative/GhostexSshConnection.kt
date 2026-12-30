@@ -15,6 +15,7 @@ import java.security.Provider
 import java.security.Security
 import java.util.Locale
 import java.util.concurrent.Callable
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
@@ -159,8 +160,8 @@ class GhostexSshConnection(
   /** Serializes start so two concurrent starts for one port cannot both bind a listener. */
   private val portForwardLock = Any()
 
-  /** Channels opened together with the sign-in (`SshConfig.openForwards`), each for one [startPortForward]. */
-  private val earlyChannels = ConcurrentHashMap<String, Future<DirectConnection>>()
+  /** Channels opened together with the sign-in (`SshConfig.openForwards`), all of a target for one [startPortForward]. */
+  private val earlyChannels = ConcurrentHashMap<String, List<CompletableFuture<DirectConnection>>>()
 
   fun isConnected(): Boolean {
     val ssh = client ?: return false
@@ -915,7 +916,14 @@ class GhostexSshConnection(
     portForwards[remotePort]?.takeIf { it.remoteHost == remoteHost }?.let { return it.localPort }
     Log.i(LOG_TAG, "startPortForward $machineId remote=$remoteHost:$remotePort")
     // Outside the lock: a computer that does not answer must not hold up a connection that takes over (takeOver).
-    val channel = openForwardChannel(ssh, remoteHost, remotePort)
+    val early = earlyChannels.remove(forwardKey(remoteHost, remotePort)).orEmpty()
+    val further = early.drop(1)
+    val channel = try {
+      openForwardChannel(ssh, remoteHost, remotePort, early.firstOrNull())
+    } catch (error: Exception) {
+      further.forEach { closeLater(it::get) }
+      throw error
+    }
     try {
       synchronized(portForwardLock) {
         if (forwardsMoved) throw notConnectedException(machineId)
@@ -923,13 +931,14 @@ class GhostexSshConnection(
         if (existing != null) {
           if (existing.remoteHost == remoteHost) {
             closeLater { channel }
+            further.forEach { closeLater(it::get) }
             return existing.localPort
           }
           portForwards.remove(remotePort)
           existing.close()
         }
         val forward = try {
-          GhostexPortForward(machineId, remotePort, remoteHost, channel) { client }
+          GhostexPortForward(machineId, remotePort, remoteHost, channel, further) { client }
         } catch (error: Exception) {
           throw GhostexException(
             GhostexErrorCode.CHANNEL_FAILED,
@@ -944,6 +953,7 @@ class GhostexSshConnection(
       }
     } catch (error: Exception) {
       closeLater { channel }
+      further.forEach { closeLater(it::get) }
       throw error
     }
   }
@@ -1042,8 +1052,7 @@ class GhostexSshConnection(
    * forward works, and then carries the forward's first connection. One opened together with
    * the sign-in is taken when there is one.
    */
-  private fun openForwardChannel(ssh: SSHClient, remoteHost: String, remotePort: Int): DirectConnection {
-    val early = earlyChannels.remove(forwardKey(remoteHost, remotePort))
+  private fun openForwardChannel(ssh: SSHClient, remoteHost: String, remotePort: Int, early: Future<DirectConnection>?): DirectConnection {
     try {
       if (early != null) {
         try {
@@ -1069,15 +1078,19 @@ class GhostexSshConnection(
       if (target.port !in MIN_TCP_PORT..MAX_TCP_PORT) continue
       val key = forwardKey(target.host.ifBlank { GhostexPortForward.DEFAULT_REMOTE_HOST }, target.port)
       if (earlyChannels.containsKey(key)) continue
-      val opening = workExecutor.submit(Callable {
-        dialSteps.run("forward.open") {
-          ssh.newDirectConnection(target.host.ifBlank { GhostexPortForward.DEFAULT_REMOTE_HOST }, target.port)
-        }
-      })
+      val opening = List(target.channels.coerceIn(1, MAX_EARLY_CHANNELS)) { index ->
+        CompletableFuture.supplyAsync({
+          val open = {
+            ssh.newDirectConnection(target.host.ifBlank { GhostexPortForward.DEFAULT_REMOTE_HOST }, target.port)
+          }
+          // They leave together and are answered together: one stands for all in the report.
+          if (index == 0) dialSteps.run("forward.open", open) else open()
+        }, workExecutor)
+      }
       earlyChannels[key] = opening
       // Nobody asked for the forward after all.
       GhostexSshTask.deadline(EARLY_CHANNEL_MS) {
-        if (earlyChannels.remove(key, opening)) closeLater(opening::get)
+        if (earlyChannels.remove(key, opening)) opening.forEach { closeLater(it::get) }
       }
     }
   }
@@ -1204,6 +1217,9 @@ class GhostexSshConnection(
 
     /** How long a channel opened with the sign-in waits for its `startPortForward`. */
     private const val EARLY_CHANNEL_MS = 10_000L
+
+    /** Channels one `openForwards` entry may ask for, whatever the number says. */
+    private const val MAX_EARLY_CHANNELS = 4
 
     private const val MIN_TCP_PORT = 1
     private const val MAX_TCP_PORT = 65_535

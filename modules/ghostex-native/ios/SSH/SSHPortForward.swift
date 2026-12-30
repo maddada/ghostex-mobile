@@ -54,6 +54,9 @@ struct SSHOpenedChannel: @unchecked Sendable {
     let generation: Int
 }
 
+/// A channel that is open already, or on its way.
+typealias SSHChannelOpening = Task<SSHOpenedChannel, Error>
+
 /// One live forward: the loopback listener plus the channels it has spawned. Only its owner's actor touches it, except
 /// `owner` itself, which changes when another connection takes the forward over.
 final class PortForwardListener: @unchecked Sendable {
@@ -64,8 +67,8 @@ final class PortForwardListener: @unchecked Sendable {
     var localPort = 0
     let listener: NWListener
     var channelIds: Set<UUID> = []
-    /// A channel to the target that is open already; the first accepted connection gets it.
-    var readyChannel: SSHOpenedChannel?
+    /// Channels to the target asked for ahead; the first accepted connections get them, in this order.
+    var readyChannels: [SSHChannelOpening] = []
 
     private let lock = NSLock()
     private weak var currentOwner: SSHConnection?
@@ -180,6 +183,8 @@ extension SSHConnection {
     private static var readyChannelNanoseconds: UInt64 { 5_000_000_000 }
     /// How long a channel opened with the sign-in waits for its `startPortForward`.
     private static var earlyChannelNanoseconds: UInt64 { 10_000_000_000 }
+    /// Channels one `openForwards` entry may ask for, whatever the number says.
+    private static var maxEarlyChannels: Int { 4 }
     /// A loopback listener that has not reached `.ready` by then never will.
     private static var listenerReadyTimeoutNanoseconds: UInt64 { 10_000_000_000 }
 
@@ -219,7 +224,11 @@ extension SSHConnection {
          */
         let generation = portForwardTeardownGeneration
 
-        let first = try await firstChannel(remoteHost: remoteHost, remotePort: remotePort)
+        var ahead = earlyChannels.removeValue(forKey: SSHForwardTarget(host: remoteHost, port: remotePort)) ?? []
+        let opening = ahead.isEmpty ? nil : ahead.removeFirst()
+        // Whatever ends this start before the listener has them.
+        defer { for further in ahead { discardOnceOpen(further) } }
+        let first = try await firstChannel(opening, remoteHost: remoteHost, remotePort: remotePort)
 
         guard isConnected, !isHandingOver, portForwardTeardownGeneration == generation else {
             discard(first)
@@ -248,7 +257,8 @@ extension SSHConnection {
             discard(first)
             throw SSHError.notConnected
         }
-        keepReady(first, for: forward)
+        keepReady([SSHChannelOpening { first }] + ahead, for: forward)
+        ahead = []
         // A concurrent start that dials another host finished first; the later one replaces it.
         if portForwards[remotePort] != nil {
             stopPortForward(remotePort: remotePort)
@@ -306,10 +316,9 @@ extension SSHConnection {
     }
 
     private func endConnections(of forward: PortForwardListener) {
-        if let ready = forward.readyChannel {
-            forward.readyChannel = nil
-            discard(ready)
-        }
+        let ready = forward.readyChannels
+        forward.readyChannels = []
+        for opening in ready { discardOnceOpen(opening) }
         for id in Array(forward.channelIds) {
             closeForwardChannel(id)
         }
@@ -356,36 +365,45 @@ extension SSHConnection {
 
     /// Asks for the channels of `openForwards` as soon as the sign-in is through, without the app having to ask.
     func openEarlyChannels() {
-        for target in config.openForwards {
+        for forward in config.openForwards {
+            let target = forward.target
             guard target.port >= Self.minTCPPort, target.port <= Self.maxTCPPort, earlyChannels[target] == nil else {
                 continue
             }
-            let steps = dialSteps
-            let step = steps.begin("forward.open")
-            let opening = Task { () throws -> SSHOpenedChannel in
-                do {
-                    let channel = try await self.openDirectChannel(remoteHost: target.host, remotePort: target.port)
-                    steps.end(step, .ok)
-                    return SSHOpenedChannel(channel: channel, generation: self.sessionGeneration)
-                } catch {
-                    steps.end(step, .init(error))
-                    throw error
-                }
+            // libssh2 opens one channel at a time, so each further one is a round trip behind the one before it.
+            let openings = (0..<min(max(forward.channels, 1), Self.maxEarlyChannels)).map { index in
+                openAhead(target, step: index == 0 ? dialSteps.begin("forward.open") : nil)
             }
-            earlyChannels[target] = opening
+            earlyChannels[target] = openings
             Task {
                 try? await Task.sleep(nanoseconds: Self.earlyChannelNanoseconds)
                 // Nobody asked for the forward after all.
-                guard self.earlyChannels[target] == opening else { return }
+                guard self.earlyChannels[target] == openings else { return }
                 self.earlyChannels[target] = nil
-                if let opened = try? await opening.value { self.discard(opened) }
+                for opening in openings { self.discardOnceOpen(opening) }
+            }
+        }
+    }
+
+    private func openAhead(_ target: SSHForwardTarget, step: SSHDialSteps.Step?) -> SSHChannelOpening {
+        let steps = dialSteps
+        return Task { () throws -> SSHOpenedChannel in
+            do {
+                let channel = try await self.openDirectChannel(remoteHost: target.host, remotePort: target.port)
+                if let step { steps.end(step, .ok) }
+                return SSHOpenedChannel(channel: channel, generation: self.sessionGeneration)
+            } catch {
+                if let step { steps.end(step, .init(error)) }
+                throw error
             }
         }
     }
 
     /// The channel a new forward starts with: the one opened with the sign-in when there is one.
-    private func firstChannel(remoteHost: String, remotePort: Int) async throws -> SSHOpenedChannel {
-        if let opening = earlyChannels.removeValue(forKey: SSHForwardTarget(host: remoteHost, port: remotePort)) {
+    private func firstChannel(
+        _ opening: SSHChannelOpening?, remoteHost: String, remotePort: Int
+    ) async throws -> SSHOpenedChannel {
+        if let opening {
             let opened = try await opening.value
             if isUsable(opened) { return opened }
             discard(opened)
@@ -403,14 +421,33 @@ extension SSHConnection {
         retireChannel(opened.channel)
     }
 
-    private func keepReady(_ opened: SSHOpenedChannel, for forward: PortForwardListener) {
-        forward.readyChannel = opened
+    /// Closes a channel asked for ahead that nobody needs, once it is there.
+    private func discardOnceOpen(_ opening: SSHChannelOpening) {
+        Task {
+            if let opened = try? await opening.value { self.discard(opened) }
+        }
+    }
+
+    private func keepReady(_ openings: [SSHChannelOpening], for forward: PortForwardListener) {
+        forward.readyChannels = openings
         Task { [weak forward] in
             try? await Task.sleep(nanoseconds: Self.readyChannelNanoseconds)
-            guard let forward, let ready = forward.readyChannel, self.carries(forward) else { return }
-            forward.readyChannel = nil
-            self.discard(ready)
+            guard let forward, self.carries(forward) else { return }
+            let unused = forward.readyChannels
+            forward.readyChannels = []
+            for opening in unused { self.discardOnceOpen(opening) }
         }
+    }
+
+    /// The next channel asked for ahead that opened and still lives.
+    private func nextReadyChannel(of forward: PortForwardListener) async -> OpaquePointer? {
+        while !forward.readyChannels.isEmpty {
+            let opening = forward.readyChannels.removeFirst()
+            guard let opened = try? await opening.value else { continue }
+            if isUsable(opened) { return opened.channel }
+            discard(opened)
+        }
+        return nil
     }
 
     // MARK: Listener
@@ -541,14 +578,11 @@ extension SSHConnection {
         }
         connection.start(queue: PortForwardListener.queue)
 
-        let ready = forward.readyChannel
-        forward.readyChannel = nil
         let channel: OpaquePointer
         do {
-            if let ready, isUsable(ready) {
-                channel = ready.channel
+            if let ready = await nextReadyChannel(of: forward) {
+                channel = ready
             } else {
-                if let ready { discard(ready) }
                 channel = try await openDirectChannel(remoteHost: forward.remoteHost, remotePort: remotePort)
             }
         } catch {

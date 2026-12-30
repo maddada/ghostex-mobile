@@ -49,6 +49,7 @@ struct SshConfigRecord: Record {
 struct OpenForwardRecord: Record {
     @Field var port: Int = 0
     @Field var host: String = ""
+    @Field var channels: Int = 1
 }
 
 struct OpenTerminalOptionsRecord: Record {
@@ -1615,7 +1616,12 @@ public class GhostexNativeModule: Module {
                 tailcatMore: config.tailcatMore,
                 tailcatStaggerMs: config.tailcatStaggerMs,
                 openForwards: config.openForwards.map {
-                    SSHForwardTarget(host: $0.host.isEmpty ? SSHConnection.defaultForwardRemoteHost : $0.host, port: $0.port)
+                    SSHEarlyForward(
+                        target: SSHForwardTarget(
+                            host: $0.host.isEmpty ? SSHConnection.defaultForwardRemoteHost : $0.host, port: $0.port
+                        ),
+                        channels: $0.channels
+                    )
                 }
             ),
             dialSteps: steps

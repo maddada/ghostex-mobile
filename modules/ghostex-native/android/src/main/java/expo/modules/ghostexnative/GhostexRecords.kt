@@ -38,6 +38,7 @@ class SshConfigRecord : Record {
 class OpenForwardRecord : Record {
   @Field var port: Int = 0
   @Field var host: String = ""
+  @Field var channels: Int = 1
 }
 
 /** Mirrors `OpenTerminalOptions` in GhostexNative.types.ts. */
