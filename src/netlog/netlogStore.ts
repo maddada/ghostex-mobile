@@ -81,12 +81,16 @@ export class NetlogStore {
     }
   }
 
-  /** The oldest records `machineId` has not confirmed: its own and the phone's, never another computer's. */
-  next(machineId: string): Batch | null {
+  /**
+   * The oldest records `machineId` has not confirmed, up to about `maxBytes` of them: its own and the phone's, never
+   * another computer's.
+   */
+  next(machineId: string, maxBytes = Infinity): Batch | null {
     for (const { name, run } of this.parts()) {
       const after = this.sent[machineId]?.[run] ?? 0;
       let context: NetRun | null = null;
       let upTo = 0;
+      let bytes = 0;
       const records: SentRecord[] = [];
       for (const line of this.folder.read(name).split('\n')) {
         let value: { run?: NetRun } & Partial<NetRecord>;
@@ -98,10 +102,12 @@ export class NetlogStore {
         }
         if (value.run !== undefined) context = value.run;
         if (typeof value.seq !== 'number' || value.seq <= after) continue;
-        if (records.length === MAX_BATCH) break;
+        if (records.length === MAX_BATCH || (records.length > 0 && bytes + line.length > maxBytes)) break;
         upTo = value.seq;
         const { machineId: of, ...record } = value as NetRecord;
-        if (of === null || of === machineId) records.push({ ...record, here: of === machineId });
+        if (of !== null && of !== machineId) continue;
+        records.push({ ...record, here: of === machineId });
+        bytes += line.length;
       }
       if (upTo === 0) continue;
       // Only other computers' records were new here.

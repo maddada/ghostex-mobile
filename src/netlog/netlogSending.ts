@@ -3,7 +3,8 @@
  *
  * It only ever uses a link that already stands (`passiveRequest`): it dials nothing, opens no forward and repairs
  * nothing, and it waits while anything is being opened or moved, so it cannot slow what it measures. It runs only in
- * the test app (`NETLOG_ON`), and sends only to a computer this phone is paired with that lists `phoneNetLog`.
+ * the test app (`NETLOG_ON`), and sends only to a computer this phone is paired with that lists `phoneNetLog`. The
+ * test app's build has another way for a computer that doesn't (`overSsh.ts`).
  */
 import * as Application from 'expo-application';
 import { Directory, File, Paths } from 'expo-file-system';
@@ -19,11 +20,20 @@ import { netEvent, netRecords, subscribeNetlog, type NetRecord } from './netlog'
 import { NETLOG_ON, PHONE_NET_LOG_CAPABILITY } from './netlogOn';
 import { NetlogStore, type NetlogFolder, type NetRun } from './netlogStore';
 
+/** Built into the test app alone: in any other build this value is missing, and the file is left out with its `require`. */
+const overSsh =
+  process.env.EXPO_PUBLIC_GHOSTEX_NET_TEST === '1' ? (require('./overSsh') as typeof import('./overSsh')) : null;
+
 const SAVE_EVERY_MS = 2_000;
 const LOOK_EVERY_MS = 10_000;
 /** Nothing came over the link for this long, so nothing is being waited for. */
 const QUIET_MS = 2_000;
 const SEND_TIMEOUT_MS = 20_000;
+/** Over SSH: the pause between two pieces, and the slowest one after which the next waits for another look. */
+const PIECE_PAUSE_MS = 500;
+const SLOW_PIECE_MS = 1_500;
+/** Pieces a computer may refuse in a row before this run stops asking it. A line that dropped is no refusal. */
+const MAX_REFUSALS = 3;
 /** A step still open after this long was never ended: it holds nothing back. */
 const OPEN_STEP_MS = 60_000;
 
@@ -37,6 +47,8 @@ const openSteps = new Map<number, { machineId: string | null; since: number }>()
 const clocks = new Map<string, { offsetMs: number; rttMs: number }>();
 /** Computers that refused the timings in this run. */
 const refused = new Set<string>();
+/** Pieces in a row each computer refused over SSH. */
+const refusals = new Map<string, number>();
 
 function phoneFolder(): NetlogFolder {
   const folder = new Directory(Paths.document, 'netlog');
@@ -132,8 +144,9 @@ async function handIn(machine: MachineRecord, run: NetRun, records: readonly unk
 }
 
 async function sendTo(machine: MachineRecord): Promise<void> {
-  const link = chatMachineLink(machine);
-  if (refused.has(machine.id) || link.capabilities()?.includes(PHONE_NET_LOG_CAPABILITY) !== true) return;
+  const listed = chatMachineLink(machine).capabilities();
+  if (refused.has(machine.id) || listed === null) return;
+  if (!listed.includes(PHONE_NET_LOG_CAPABILITY)) return appendTo(machine);
   if ((await getDeviceApiToken(machine.id)) === null) return;
   while (store !== null && idle(machine.id)) {
     const batch = store.next(machine.id);
@@ -143,6 +156,24 @@ async function sendTo(machine: MachineRecord): Promise<void> {
     const lastSeq = await handIn(machine, batch.run, batch.records);
     if (lastSeq === null || lastSeq < batch.records[batch.records.length - 1]!.seq) return;
     store.confirm(machine.id, batch.run.id, batch.upTo);
+  }
+}
+
+/** The same for a computer whose Ghostex takes no timings yet. One piece at a time, and only while nothing else runs. */
+async function appendTo(machine: MachineRecord): Promise<void> {
+  if (overSsh === null) return;
+  while (store !== null && (refusals.get(machine.id) ?? 0) < MAX_REFUSALS) {
+    if (!(await overSsh.hasFreeSlot(machine.id)) || !idle(machine.id)) return;
+    const batch = store.next(machine.id, overSsh.PIECE_BYTES);
+    if (batch === null) return;
+    const since = Date.now();
+    // Without an answer it throws, and the piece goes again at a later look.
+    const taken = await overSsh.appendOverSsh(machine.id, machine.deviceId ?? 'ssh', batch);
+    refusals.set(machine.id, taken ? 0 : (refusals.get(machine.id) ?? 0) + 1);
+    if (!taken) return;
+    store.confirm(machine.id, batch.run.id, batch.upTo);
+    if (Date.now() - since > SLOW_PIECE_MS) return;
+    await new Promise((resolve) => setTimeout(resolve, PIECE_PAUSE_MS));
   }
 }
 
