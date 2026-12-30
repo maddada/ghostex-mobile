@@ -19,6 +19,7 @@ import { initAutoReconnect, redialAfterServerStop } from './src/app/autoReconnec
 import { installEasyConnectLinkKeys } from './src/machines/easyConnectLinkKey';
 import { checkForCrashReport, noteCrashRoute } from './src/app/crashReports';
 import { initMobileAnalytics, reportMobileView } from './src/analytics/clientView';
+import { initNetlogSending } from './src/netlog/netlogSending';
 import { flushPendingDeepLink, initDeepLinks, navigationRef } from './src/app/deepLinks';
 import { initShareTarget } from './src/share/shareTarget';
 import { initAppLifecycle } from './src/app/lifecycle';
@@ -313,6 +314,7 @@ function AppContent() {
     initTerminalKeepAwake();
     initChatGridClaim();
     initMobileAnalytics();
+    initNetlogSending();
     initPaneLayouts();
     initAppUpdates();
     // 11.8.0 is the last TestFlight build: a TestFlight install is asked once to switch to the App Store.
