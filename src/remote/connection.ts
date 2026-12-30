@@ -24,7 +24,7 @@ import {
   noteEasyConnectDial,
   refreshEasyConnectAddressesSoon,
 } from '../machines/easyConnectDial';
-import type { DialCandidate } from '../machines/easyConnectAddresses';
+import { ADDRESS_HEAD_START_MS, type DialCandidate } from '../machines/easyConnectAddresses';
 import { sshProofScope } from '../machines/computerIdentity';
 import { noteConnectedThrough, setDuplicateDisconnectHandler } from '../machines/duplicateComputers';
 import { allHaveOwnKeys, applyEasyConnectLinkKey } from '../machines/easyConnectLinkKeyState';
@@ -43,6 +43,7 @@ import {
   fallbackChoice,
   hasEasyConnectRoute,
   knownEasyConnectOn,
+  getActiveRoute,
   setActiveRoute,
   tailscaleOnPhone,
   withRacedTailscaleTimeout,
@@ -85,6 +86,7 @@ import {
   earlyConnectWith,
   forgetEarlyConnect,
   keepEarlyConnect,
+  racedConfig,
   usualAttemptBegan,
   type KeptFallback,
 } from './earlyConnect';
@@ -92,16 +94,19 @@ import { isSignInRefusal, noteAttemptEnded, noteAttemptFailed } from './signInRe
 import {
   connectsUnderWay,
   dialInSlot,
-  dropStandingTunnels,
+  dropUnusedTunnels,
   emptySlot,
   freeTunnelKey,
   keepTunnelForRedial,
   noteNativeSteps,
   noteTunnel,
   onSharedKeyNeeded,
+  sideDials,
   slotEmptied,
+  switchToDial,
   takeBackSharedKey,
   takeTunnelSlot,
+  tunnelReached,
   tunnelStands,
   warmTunnel,
   withinDeadline,
@@ -164,7 +169,7 @@ export function endConnection(machineId: string): void {
   forgetEarlyConnect(machineId);
   void dropEarlyConnect(machineId);
   if (slotBusy(currentSlot(machineId))) endInUse(machineId, { state: 'disconnected' });
-  dropStandingTunnels(machineId);
+  dropUnusedTunnels(machineId);
 }
 
 /*
@@ -382,6 +387,7 @@ export function ensureConnected(
       }
       assertCurrent();
       ended();
+      if (sideDials()) dropUnusedTunnels(machine.id);
       result = { outcome: 'failed', did: 'waits' };
       throw waiting;
     }
@@ -437,9 +443,17 @@ export function ensureConnected(
       }
       race = null;
       watching?.();
-      if (inUse && check !== null && (options.suspicion !== undefined || linkTransferring(machine.id))) {
+      const mayBeBusy =
+        options.suspicion !== undefined || linkTransferring(machine.id) || plainShellsOnLink(machine.id) > 0;
+      if (inUse && check !== null && mayBeBusy) {
         const silentSince = checkedAt - (options.suspicion ?? 0);
-        const old = await oldSpeaksUp(machine.id, up.dial.slot, silentSince, check, (callOff) => (callOffStandby = callOff));
+        const old = await oldSpeaksUp(
+          machine.id,
+          up.dial.slot,
+          silentSince,
+          check,
+          (callOff) => (callOffStandby = callOff),
+        );
         callOffStandby = null;
         if (old || !isCurrent()) up.dial.end();
         assertCurrent();
@@ -456,7 +470,7 @@ export function ensureConnected(
         );
         if (check !== null) netEvent(machine.id, 'drop.detected', { ms: Date.now() - dialStartedAt, why: options.reason });
       }
-      putInUse(machine, up, inUse);
+      await putInUse(machine, up, inUse, assertCurrent);
       plan.won(up);
       result = { outcome: 'ok', did: up.route };
     } catch (failure) {
@@ -512,8 +526,12 @@ export function ensureConnected(
     span.end(result.outcome, { did: result.did });
     if (attempts.get(machine.id) !== attempt) return;
     attempts.delete(machine.id);
-    // Tailscale was used instead, or nothing connected.
-    dropStandingTunnels(machine.id);
+    // With Easy Connect only, the next dial goes over the tunnel there is; after a restart of the script the route of the
+    // connection in use isn't known.
+    const route = getActiveRoute(machine.id);
+    const unknown = route === null && result.outcome === 'ok';
+    const tunnelUsed = machine.transport === 'tailcat' || route === 'easyConnect' || unknown;
+    if (!tunnelUsed || !sideDials()) dropUnusedTunnels(machine.id);
   };
   void promise.then(clear, clear);
   return promise;
@@ -525,7 +543,28 @@ function codeOf(error: unknown): string {
 }
 
 /** Makes `up` the computer's connection, in place of the one it had. */
-function putInUse(machine: MachineConnectionTarget, up: Up, replaces: boolean): void {
+async function putInUse(
+  machine: MachineConnectionTarget,
+  up: Up,
+  replaces: boolean,
+  assertCurrent: () => void,
+): Promise<void> {
+  if (sideDials() && up.dial.slot !== machine.id) {
+    try {
+      await switchToDial(machine.id, up.dial.slot);
+    } catch (error) {
+      up.dial.end();
+      throw error;
+    }
+    try {
+      assertCurrent();
+    } catch (error) {
+      // It took the old one's place while a newer attempt began or the computer was removed.
+      endInUse(machine.id, { state: 'disconnected' });
+      throw error;
+    }
+    up = { ...up, dial: { ...up.dial, slot: machine.id } };
+  }
   const old = currentSlot(machine.id);
   if (replaces) {
     phoneReplacedAt.set(machine.id, Date.now());
@@ -550,6 +589,8 @@ const MEASURE_BYTES = 128 * 1024;
 const LARGEST_ANSWER_PARTS = 4;
 /** What the computer may need to put a large answer together before its first byte leaves. */
 const ANSWER_READY_MS = 500;
+/** Where the phone sees the bytes come in (`linkPing`): this long without one, and without a round trip, is no slow link. */
+const NO_BYTES_MS = 2_000;
 
 /**
  * Whether the connection in use, which says nothing while something large may be on its way, answers after all. A new one
@@ -562,6 +603,7 @@ const ANSWER_READY_MS = 500;
  * and someone who came back on a dead connection and opened a chat waited with it. Now the ready connection fetches
  * `MEASURE_BYTES` over the same link: a living one would have delivered something in the time four times that takes. How
  * fast the new one connected says nothing, because a router can let a small new connection past a large transfer.
+ * App builds that see the bytes come in need no measurement.
  */
 async function oldSpeaksUp(
   machineId: string,
@@ -580,8 +622,15 @@ async function oldSpeaksUp(
       void check.then((verdict) => {
         if (verdict !== 'unsure') resolve(verdict === 'alive');
       });
-      void measureLink(slot).then((ms) => {
-        const longest = ms === null || linkBringsNothing(machineId) ? TRANSFER_SILENCE_MS : Math.min(TRANSFER_SILENCE_MS, ms * LARGEST_ANSWER_PARTS + ANSWER_READY_MS);
+      const longestSilence = async (): Promise<number> => {
+        // An upload or a plain terminal that began meanwhile: the old one gets the whole wait.
+        if (linkBringsNothing(machineId) || plainShellsOnLink(machineId) > 0) return TRANSFER_SILENCE_MS;
+        if (hasNetFeature('linkPing')) return NO_BYTES_MS;
+        const ms = await measureLink(slot);
+        if (ms === null) return TRANSFER_SILENCE_MS;
+        return Math.min(TRANSFER_SILENCE_MS, ms * LARGEST_ANSWER_PARTS + ANSWER_READY_MS);
+      };
+      void longestSilence().then((longest) => {
         timer = setTimeout(() => resolve(false), Math.max(0, since + longest - Date.now()));
       });
     });
@@ -766,8 +815,6 @@ const PREFERRED_GRACE_MS = 100;
  * App builds that can call a dial off (`cancelDial`) don't need this.
  */
 const IOS_CONNECTS_AT_ONCE = 3;
-/** The next Easy Connect address begins this long after one that has not answered, while a key is free for it. */
-const ADDRESS_HEAD_START_MS = 600;
 /**
  * Without a free key the address before it is called off, so it gets this long to answer, about ten round trips over a
  * slow link, and twice that each time round.
@@ -869,7 +916,9 @@ async function planDial(
   );
   const warm =
     tailscaleFirst && headStartMs > WARM_TUNNEL_AFTER_MS && earlyConnectWith(machine.id, second.first) === null
-      ? warmTunnel(second.first, WARM_TUNNEL_AFTER_MS, () => takeTunnelSlot(machine.id, keys.own, keys.sharedIdle))
+      ? warmTunnel(machine.id, second.first, WARM_TUNNEL_AFTER_MS, () =>
+          takeTunnelSlot(machine.id, keys.own, keys.sharedIdle),
+        )
       : null;
   const tunnels = tunnelEntries(
     machine,
@@ -1033,7 +1082,11 @@ function entryOf(
       over = true;
       endSpan('cancelled', { why });
       dial?.end();
-      if (why === 'overtaken' && startedAt > 0 && dial?.tunnelUp() !== true) way.ended?.('silent', Date.now() - startedAt);
+      if (why !== 'overtaken' || startedAt === 0 || dial?.tunnelUp() === true) return;
+      const elapsedMs = Date.now() - startedAt;
+      const silent = (reached: boolean): void => void (reached || way.ended?.('silent', elapsedMs));
+      if (dial !== null && sideDials()) void tunnelReached(dial.slot).then(silent);
+      else silent(false);
     },
   };
 }
@@ -1062,7 +1115,7 @@ function directEntry(
 ): Entry {
   // The computer's own slot has its Easy Connect key, so it is left to that route where there is one.
   const usable = (slot: string): boolean =>
-    (slot !== machine.id || !hasEasyConnectRoute(machine)) && !tunnelStands(slot);
+    sideDials() || ((slot !== machine.id || !hasEasyConnectRoute(machine)) && !tunnelStands(slot));
   return entryOf(machine, 'tailscale', parent, {
     index: 0,
     config,
@@ -1097,14 +1150,13 @@ function tunnelEntries(
   const keyFree = (): boolean => freeTunnelKey(machine.id, keys.own, keys.sharedIdle) !== null;
   const turnMs = (): number =>
     Math.min(MAX_ADDRESS_TURN_MS, ADDRESS_TURN_MS * 2 ** (addressRounds.get(machine.id) ?? 0));
+  if (candidates.length > 1 && sideDials())
+    return [racedTunnelEntry(machine, config, candidates, keys, firstGapMs, parent, warm)];
   // The one the app's start dials already goes on, whichever it is.
   const early = candidates.find(
     ({ address }) => earlyConnectWith(machine.id, { ...config, tailcatToken: address }) !== null,
   );
   if (early !== undefined) candidates = [early, ...candidates.filter((candidate) => candidate !== early)];
-  if (candidates.length > 1 && early === undefined && hasNetFeature('tunnelRace') && hasNetFeature('dialReport')) {
-    return [racedTunnelEntry(machine, config, candidates, keys, firstGapMs, parent, warm)];
-  }
   const ways: (DialCandidate | null)[] = candidates.length === 0 ? [null] : [...candidates];
   const dials: SlotDial[] = [];
   /** How long the first address had been dialled when this attempt began: since the app started, or not at all. */
@@ -1157,7 +1209,7 @@ function tunnelEntries(
 
 /**
  * All of a computer's Easy Connect addresses as one dial, where the app build races them inside one tunnel
- * (`tunnelRace`): one key is enough, and only the address that answers gets a sign-in.
+ * (`sideDials`): one key is enough, and only the address that answers gets a sign-in.
  */
 function racedTunnelEntry(
   machine: MachineConnectionTarget,
@@ -1168,18 +1220,27 @@ function racedTunnelEntry(
   parent: NetSpan,
   warm: WarmTunnel | null,
 ): Entry {
-  const [first, ...more] = candidates.map(({ address }) => address);
+  const raced = racedConfig(
+    config,
+    candidates.map(({ address }) => address),
+  );
+  // The one the app's start dials already goes on, with the addresses in its order.
+  const early = earlyConnectWith(machine.id, raced);
+  if (early !== null) {
+    const { tailcatToken, tailcatMore = [] } = early.config;
+    const at = (candidate: DialCandidate): number => [tailcatToken, ...tailcatMore].indexOf(candidate.address);
+    candidates = [...candidates].sort((a, b) => at(a) - at(b));
+  }
   let dial: SlotDial | null = null;
   const entry = entryOf(machine, 'easyConnect', parent, {
     index: 0,
-    config: { ...config, tailcatToken: first, tailcatMore: more, tailcatStaggerMs: ADDRESS_HEAD_START_MS },
+    config: raced,
     candidate: null,
     gapMs: () => gapMs,
     began: (began) => (dial = began),
     slot: async (cancelled) => {
-      const warmed = warm?.use() ?? null;
-      if (warmed !== null) return warmed;
-      if (keys.own) await slotEmptied(machine.id, OWN_SLOT_WAIT_MS);
+      warm?.use();
+      if (early !== null) return early.slot;
       return waitForSlot(() => takeTunnelSlot(machine.id, keys.own, keys.sharedIdle), cancelled);
     },
     ended: (how, elapsedMs, error) => {
@@ -1320,17 +1381,38 @@ async function runProbe(
   return outcome === 'stalled' && linkTransferring(machineId) ? 'unknown' : outcome;
 }
 
+/** How often a check asks whether bytes came in (`linkStats`). */
+const BYTES_POLL_MS = 250;
+
 /**
- * One round trip without a channel, where the app build can (`linkPing`). It says whether the link lives, not whether new
- * channels open: that is the stall watch's question, which keeps its echo.
+ * Whether the link lives, where the app build can tell (`linkPing`): one round trip without a command, or any byte that
+ * came in since, so a large answer that holds up the round trip proves it too. It says nothing of whether new channels
+ * open: that is the stall watch's question, which keeps its echo.
  */
 async function pingProbe(machineId: string, timeoutMs: number): Promise<ProbeOutcome> {
+  const startedAt = Date.now();
+  let poll: ReturnType<typeof setInterval> | undefined;
+  const bytes = new Promise<ProbeOutcome>((resolve) => {
+    poll = setInterval(() => {
+      const askedAt = Date.now();
+      void GhostexNative.linkStats?.(machineId).then(
+        (stats) => {
+          if (stats !== null && stats.silentMs < askedAt - startedAt) resolve('answered');
+        },
+        () => undefined,
+      );
+    }, BYTES_POLL_MS);
+  });
+  const ping = (GhostexNative.pingConnection?.(machineId, timeoutMs) ?? Promise.reject(new Error('no ping'))).then(
+    (): ProbeOutcome => 'answered',
+    (error: unknown): ProbeOutcome => (codeOf(error) === 'E_TIMEOUT' ? 'stalled' : 'failed'),
+  );
   try {
-    await GhostexNative.pingConnection?.(machineId, timeoutMs);
-    noteLinkProgress(machineId);
-    return 'answered';
-  } catch (error) {
-    return codeOf(error) === 'E_TIMEOUT' ? 'stalled' : 'failed';
+    const outcome = await Promise.race([ping, bytes]);
+    if (outcome === 'answered') noteLinkProgress(machineId);
+    return outcome;
+  } finally {
+    clearInterval(poll);
   }
 }
 

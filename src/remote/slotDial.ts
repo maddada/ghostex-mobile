@@ -13,12 +13,18 @@
  * slot dials with the phone's shared key, which a computer keeps accepting beside its own. So a computer has at most two
  * tunnels at once, one with each key, and the shared key is lent to a computer that has a key of its own only while no
  * other computer needs it.
+ *
+ * App builds that dial beside a connection themselves (`sideDials`) need none of the keys' bookkeeping: all of a
+ * computer's dials share its one tunnel, with the computer's own key, and native starts, repairs and gives up that tunnel.
+ * Here such a dial only names its computer (`dialFor`) and moves to the computer's own id once it won (`switchToDial`).
  * SEE-ALSO: modules/ghostex-native/src/connectionSlots.ts, src/remote/dialRace.ts.
  */
 
 import { GhostexNative, type SshConfig } from '../../modules/ghostex-native/src';
 import {
+  expectSwitch,
   freeSlot,
+  hasSideDials,
   holdSlot,
   machineOfSlot,
   occupySlot,
@@ -36,6 +42,12 @@ const END_STEP_MS = 10_000;
 const TAKE_BACK_MS = 1_000;
 /** The longest a called-off connect keeps its slot: past every stage limit the iPhone's connect has. */
 const CONNECT_ENDS_MS = 120_000;
+
+/** How long a won dial waits for native to say that it is in use; native puts it in use first and tidies up after. */
+const SWITCH_WAIT_MS = 1_000;
+
+/** Whether the app build dials beside a computer's connection itself (`hasSideDials`). */
+export const sideDials = (): boolean => hasSideDials(GhostexNative);
 
 export type TunnelKey = 'own' | 'shared';
 
@@ -80,6 +92,7 @@ export async function withinDeadline<T>(task: Promise<T>, ms: number): Promise<T
 
 /** Which key a new tunnel to `machineId` could use now; null while neither may be used beside what runs. */
 export function freeTunnelKey(machineId: string, hasOwnKey: boolean, sharedKeyIdle: boolean): TunnelKey | null {
+  if (sideDials()) return hasOwnKey ? 'own' : 'shared';
   if (hasOwnKey && !slotBusy(machineId)) return 'own';
   if (hasOwnKey && !sharedKeyIdle) return null;
   for (const [slot, key] of tunnelKeys) {
@@ -107,6 +120,7 @@ export async function takeBackSharedKey(): Promise<void> {
 
 /** Takes a slot for a tunnel to `machineId`, with the key it will use; null when it has to wait for one. */
 export function takeTunnelSlot(machineId: string, hasOwnKey: boolean, sharedKeyIdle: boolean): string | null {
+  if (sideDials()) return takeSlot(machineId);
   if (!hasOwnKey && lent.size > 0) void takeBackSharedKey();
   const key = freeTunnelKey(machineId, hasOwnKey, sharedKeyIdle);
   if (key === null) return null;
@@ -128,14 +142,15 @@ export function tunnelStands(slot: string): boolean {
   return standing.has(slot);
 }
 
-/** Ends what was left standing for `machineId`'s next dial: that one went another way, or there will be none. */
-export function dropStandingTunnels(machineId: string): void {
+/** Ends the tunnel `machineId` no longer uses: its dial went another way, or there will be none. */
+export function dropUnusedTunnels(machineId: string): void {
+  if (sideDials()) void GhostexNative.stopTailcatForward(slotId(machineId)).catch(() => undefined);
   for (const slot of [...standing]) if (machineOfSlot(slot) === machineId) void emptySlot(slot);
 }
 
 /** `slot` has a tunnel this module did not take a slot for (a connect made as the script started). */
 export function noteTunnel(slot: string, key: TunnelKey): void {
-  tunnelKeys.set(slot, key);
+  if (!sideDials()) tunnelKeys.set(slot, key);
 }
 
 /**
@@ -173,6 +188,10 @@ export function dialInSlot(machineId: string, slot: string, config: SshConfig, s
   connecting.add(slot);
   const up = connectOrTakeEarly(slot, config, async () => {
     if (ended) throw Object.assign(new Error('Another way to the computer was used.'), { code: 'E_CANCELLED' });
+    if (sideDials()) {
+      await GhostexNative.connect(slotId(slot), slot === machineId ? config : { ...config, dialFor: machineId });
+      return;
+    }
     if (config.tailcatToken !== undefined) {
       // On its own first: the connect loads its sign-in code meanwhile, then joins this tunnel.
       timed(
@@ -215,14 +234,18 @@ export function emptySlot(slot: string, settled?: Promise<void>): Promise<void> 
   standing.delete(slot);
   occupySlot(slot);
   holdSlot(slot);
+  const endTunnel = async (): Promise<void> => {
+    // The computer's other dials, and its next one, use the same tunnel there.
+    if (sideDials()) return;
+    await withinDeadline(GhostexNative.stopTailcatForward(slotId(slot)).catch(() => undefined), END_STEP_MS);
+    if (settled === undefined || !connecting.has(slot)) tunnelKeys.delete(slot);
+    if (!tunnelKeys.has(slot)) lent.delete(slot);
+  };
   const end = async (): Promise<void> => {
     // Side by side: a disconnect that hangs (the iPhone's waits for the connection) must not keep the tunnel's key.
     await Promise.all([
       withinDeadline(GhostexNative.disconnect(slotId(slot)).catch(() => undefined), END_STEP_MS),
-      withinDeadline(GhostexNative.stopTailcatForward(slotId(slot)).catch(() => undefined), END_STEP_MS).then(() => {
-        if (settled === undefined || !connecting.has(slot)) tunnelKeys.delete(slot);
-        if (!tunnelKeys.has(slot)) lent.delete(slot);
-      }),
+      endTunnel(),
     ]);
   };
   const emptied = (async () => {
@@ -242,6 +265,30 @@ export function emptySlot(slot: string, settled?: Promise<void>): Promise<void> 
   return emptied;
 }
 
+/**
+ * Puts the connection dialled in `slot` in use as the computer's own, in the place of the one before (`sideDials`): only
+ * there does native say when it ends.
+ */
+export async function switchToDial(machineId: string, slot: string): Promise<void> {
+  // A late end of what the computer's own id had would take the new connection with it.
+  await slotEmptied(machineId, END_STEP_MS);
+  expectSwitch(machineId, true);
+  try {
+    await withinDeadline(GhostexNative.switchConnection!(slot, machineId), SWITCH_WAIT_MS);
+  } catch (error) {
+    expectSwitch(machineId, false);
+    throw error;
+  }
+  occupySlot(machineId);
+  freeSlot(slot);
+}
+
+/** Whether the last dial in `slot` got through its Easy Connect tunnel, as native's own record says. */
+export async function tunnelReached(slot: string): Promise<boolean> {
+  const report = await GhostexNative.dialReport?.(slotId(slot)).catch(() => null);
+  return report?.steps.some(({ name, outcome }) => name === 'tunnel.start' && outcome === 'ok') === true;
+}
+
 export type WarmTunnel = {
   /** The slot whose tunnel was begun, for the dial that uses it now; null when none was. */
   use(): string | null;
@@ -253,9 +300,19 @@ export type WarmTunnel = {
  * Begins the tunnel `config` needs after `afterMs`, in the slot `take` gives, without signing in: the dial that may follow
  * finds it ready.
  */
-export function warmTunnel(config: SshConfig, afterMs: number, take: () => string | null): WarmTunnel {
+export function warmTunnel(
+  machineId: string,
+  config: SshConfig,
+  afterMs: number,
+  take: () => string | null,
+): WarmTunnel {
   let slot: string | null = null;
   const timer = setTimeout(() => {
+    if (sideDials()) {
+      // The dial that follows joins it; without one it ends with the attempt (`dropUnusedTunnels`).
+      GhostexNative.startTailcatForward(slotId(machineId), config.tailcatToken!, config.port).catch(() => undefined);
+      return;
+    }
     slot = take();
     if (slot === null || config.tailcatToken === undefined) return;
     holdSlot(slot);

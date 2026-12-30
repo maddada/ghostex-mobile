@@ -378,9 +378,9 @@ const AWAY_SUSPECT_MS = 10_000;
 
 /**
  * A dial younger than this began on the new network already: Android reports a change 750 ms after the last thing that
- * changed (GhostexNetworkObserver.kt), the iPhone at once.
+ * changed (GhostexNetworkObserver.kt), the iPhone and Android's 15.2 build at once.
  */
-const CHANGE_REPORTED_AFTER_MS = Platform.OS === 'android' ? 700 : 0;
+const changeReportedAfterMs = (): number => (Platform.OS === 'android' && !hasNetFeature('networkKind') ? 700 : 0);
 
 /** Validate existing sockets after resume or route changes, then resume bounded retries. */
 export function recoverConnections(
@@ -419,7 +419,7 @@ export function recoverConnections(
     // Nor can one from before the app left: the iPhone ends the sockets of an app it suspended, and native time limits
     // stand still meanwhile.
     const fromBefore = awayMs !== null && awayMs >= AWAY_SUSPECT_MS && diallingFor !== null && diallingFor >= awayMs;
-    if (fromBefore || (replaceDials && diallingFor !== null && diallingFor >= CHANGE_REPORTED_AFTER_MS)) {
+    if (fromBefore || (replaceDials && diallingFor !== null && diallingFor >= changeReportedAfterMs())) {
       cancelConnectionAttempt(machine.id);
       freshDials.delete(machine.id);
       void redialFresh(machine.id, reason);

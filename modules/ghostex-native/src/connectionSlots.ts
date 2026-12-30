@@ -18,7 +18,7 @@
  */
 
 import type GhostexNativeModule from './GhostexNativeModule';
-import type { ConnectionStateEvent } from './GhostexNative.types';
+import type { ConnectionStateEvent, NetFeature } from './GhostexNative.types';
 
 type Native = typeof GhostexNativeModule;
 
@@ -26,6 +26,29 @@ type Native = typeof GhostexNativeModule;
 const EXACT = '=';
 /** The old connection, both routes and three addresses, with room for one that is still ending. */
 export const MAX_SLOTS = 7;
+
+const SIDE_DIAL_PARTS: readonly NetFeature[] = ['sideDial', 'cancelDial', 'dialReport', 'tunnelRace', 'tunnelRepair'];
+const sideDialling = new WeakMap<object, boolean>();
+
+/**
+ * Whether the app build itself dials beside a computer's connection (15.2 on): every dial of a computer then shares its one
+ * Easy Connect tunnel, which native starts, repairs and gives up by itself, and a dial that won moves to the computer's own
+ * id (`switchConnection`). The connection in use is always in the computer's own slot then, and the other slots' native ids
+ * exist only while they dial.
+ */
+export function hasSideDials(native: { netFeatures?(): NetFeature[] }): boolean {
+  let known = sideDialling.get(native);
+  if (known === undefined) {
+    try {
+      const parts = new Set(native.netFeatures?.() ?? []);
+      known = SIDE_DIAL_PARTS.every((part) => parts.has(part));
+    } catch {
+      known = false;
+    }
+    sideDialling.set(native, known);
+  }
+  return known;
+}
 
 const current = new Map<string, string>();
 /** Slots something dials in, or whose connection has not ended yet. */
@@ -117,9 +140,19 @@ function deliver(event: ConnectionStateEvent): void {
   }
 }
 
+/** Computers whose next `connected` from native only says that `switchConnection` was done. */
+const switching = new Set<string>();
+
+export function expectSwitch(machineId: string, expected: boolean): void {
+  if (expected) switching.add(machineId);
+  else switching.delete(machineId);
+}
+
 /** What native said about one slot, passed on when it is the computer's connection and nobody holds it. */
 export function heardFromNative(event: ConnectionStateEvent): void {
   const machineId = machineOfSlot(event.machineId);
+  // `announceConnection` tells the app.
+  if (event.state === 'connected' && switching.delete(event.machineId)) return;
   heardConnected.delete(event.machineId);
   if (held.has(event.machineId) || currentSlot(machineId) !== event.machineId) return;
   if (event.state === 'connected') heardConnected.add(event.machineId);
