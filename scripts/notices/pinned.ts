@@ -67,7 +67,7 @@ const webPackageWithoutLicenceText = (author: string) =>
   );
 const SPDX_LIST = 'spdx-3.29.0';
 const inHermes = (about: string) => `${about} Built into Hermes, the JavaScript engine the app runs on.`;
-const HERMES_TAG = 'hermes-v260318099.0.4';
+const HERMES_TAG = 'hermes-v260318099.0.5';
 const hermesSource = (folder: string) => `https://github.com/facebook/hermes/tree/${HERMES_TAG}/${folder}`;
 const SIMPLE_ICONS_LOGOS = 'packages/gx-chat-core/visual/tool-apps';
 const radixRelease = (commit: string, folder: string) =>
@@ -505,7 +505,7 @@ export const PINNED = {
     ),
     url: hermesSource('external/dtoa'),
     licence: 'dtoa',
-    dir: 'dtoa-hermes-v260318099.0.4',
+    dir: 'dtoa-hermes-v260318099.0.5',
     files: ['dtoa.c-lines-1-18'],
   },
   llvh: {
@@ -516,7 +516,7 @@ export const PINNED = {
     ),
     url: hermesSource('external/llvh'),
     licence: 'NCSA AND Apache-2.0 WITH LLVM-exception',
-    dir: 'llvh-hermes-v260318099.0.4',
+    dir: 'llvh-hermes-v260318099.0.5',
     files: [
       'LICENSE.txt',
       'include-llvh-Support-LICENSE.TXT',
@@ -530,7 +530,7 @@ export const PINNED = {
     about: inHermes("The RegExp engine, derived from libc++'s <regex>; its licence file is in include/hermes/Regex."),
     url: hermesSource('include/hermes/Regex'),
     licence: 'NCSA OR MIT',
-    dir: 'hermes-regex-v260318099.0.4',
+    dir: 'hermes-regex-v260318099.0.5',
     files: ['LICENSE.TXT'],
   },
   iteratorHelpers: {
@@ -541,7 +541,7 @@ export const PINNED = {
     ),
     url: hermesSource('lib/InternalJavaScript'),
     licence: 'MIT',
-    dir: 'iterator-helpers-hermes-v260318099.0.4',
+    dir: 'iterator-helpers-hermes-v260318099.0.5',
     files: ['05-IteratorHelperDependencies.js-lines-2-24'],
   },
   mathSumPrecise: {
@@ -552,7 +552,7 @@ export const PINNED = {
     ),
     url: hermesSource('lib/InternalJavaScript'),
     licence: 'BSD-3-Clause AND PSF-2.0',
-    dir: 'math-sum-precise-hermes-v260318099.0.4',
+    dir: 'math-sum-precise-hermes-v260318099.0.5',
     files: ['20-MathPrototypeSumPrecise.js-lines-2-41', 'cpython-48dfd74-LICENSE'],
   },
   unicodeData: {
@@ -2395,7 +2395,7 @@ export const REACT_NATIVE_DEPENDENCY_PODS: Readonly<Record<string, PinnedId>> = 
  * (whose licence is the pod's own file).
  */
 export const HERMES_COMPONENTS: Readonly<Record<string, readonly PinnedId[]>> = {
-  '260318099.0.4': [
+  '260318099.0.5': [
     'hermesBoost',
     'hermesFastFloat',
     'dragonbox',
@@ -2441,12 +2441,10 @@ export const CRATE_LICENCE_COPIES: Readonly<
  */
 export const NPM_LICENCE_COPIES: Readonly<Record<string, { readonly dir: string; readonly files: readonly string[] }>> =
   {
-    '@react-native/asset-utils@0.88.0': { dir: 'react-native-0.88.0', files: ['LICENSE'] },
-    '@react-native/js-polyfills@0.88.0': { dir: 'react-native-0.88.0', files: ['LICENSE'] },
-    '@react-native/js-polyfills@0.88.1': { dir: 'react-native-0.88.1', files: ['LICENSE'] },
-    '@react-native/normalize-colors@0.88.0': { dir: 'react-native-0.88.0', files: ['LICENSE'] },
-    '@react-native/virtualized-lists@0.88.0': { dir: 'react-native-0.88.0', files: ['LICENSE'] },
+    '@react-native/asset-utils@0.88.2': { dir: 'react-native-0.88.2', files: ['LICENSE'] },
+    '@react-native/js-polyfills@0.88.2': { dir: 'react-native-0.88.2', files: ['LICENSE'] },
+    '@react-native/normalize-colors@0.88.2': { dir: 'react-native-0.88.2', files: ['LICENSE'] },
+    '@react-native/virtualized-lists@0.88.2': { dir: 'react-native-0.88.2', files: ['LICENSE'] },
     'expo-structured-headers@58.0.1': { dir: 'expo-f5f64f9', files: ['LICENSE'] },
-    'expo-updates@58.0.17': { dir: 'expo-4c90d63', files: ['LICENSE'] },
-    'metro-runtime@0.87.1': { dir: 'metro-0.87.1', files: ['LICENSE'] },
+    'expo-updates@58.0.24': { dir: 'expo-bf80393', files: ['LICENSE'] },
   };
