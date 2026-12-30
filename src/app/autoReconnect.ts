@@ -16,7 +16,12 @@ import { AppState, Platform } from 'react-native';
 import { GhostexNative, type ConnectionStateEvent } from '../../modules/ghostex-native/src';
 import type { FailureReasonCode } from '../inventory/client';
 import { useInventoryStore } from '../inventory/store';
-import { chatLinkKeptInBackground, onChatLinkCutOff, onChatLinkStuck } from '../chat/rust/machine-link';
+import {
+  chatLinkKeptInBackground,
+  onChatLinkCutOff,
+  onChatLinkStuck,
+  onChatLinkSuspect,
+} from '../chat/rust/machine-link';
 import { hasEasyConnectRoute, tailscaleOnPhone, useMachineRoutes } from '../machines/easyConnectRoute';
 import { enabledMachines, useMachinesStore } from '../machines/store';
 import { earlyOutcomes } from '../remote/earlyConnect';
@@ -559,6 +564,7 @@ export function initAutoReconnect(): void {
   });
   // An open chat that went silent is the earliest sign of a stalled tunnel (CDXC:RemoteMachines 2026-11-07 in
   // chat/rust/machine-link.ts): check and replace the connection now, as the Sessions poll's failure would later.
+  onChatLinkSuspect((machineId, reason) => suspectConnection(machineId, reason));
   onChatLinkCutOff((machineId) => {
     if (canRecover(machineId) && !restarting.has(machineId)) void recoverMachine(machineId, true, 'chat went silent');
   });
