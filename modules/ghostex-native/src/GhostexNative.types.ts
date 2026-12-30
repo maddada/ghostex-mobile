@@ -27,6 +27,95 @@ export type SshConfig = {
    * `supportsDialTimeout()` is true read it (src/machines/routeChoice.ts).
    */
   dialTimeoutSec?: number;
+  /**
+   * `sideDial` (see `NetFeature`): the computer this connect is for, when `connect` is called with an id of its own.
+   * Its Easy Connect key and tunnel are used, the computer's connection in use is left alone, and no
+   * `onConnectionState` is sent for the dial's id. `switchConnection` then puts it in use.
+   */
+  dialFor?: string;
+  /**
+   * `tunnelRace`: more Easy Connect addresses of the same computer, in the order they are preferred after
+   * `tailcatToken`. The next one starts when the one before failed or has not answered for `tailcatStaggerMs`; the
+   * first that answers is used and the others are stopped (`DialReport.tunnelAddress` says which).
+   */
+  tailcatMore?: string[];
+  /** Milliseconds between the starts of raced addresses; absent keeps the default (600). */
+  tailcatStaggerMs?: number;
+  /**
+   * `openForward`: forwards to open together with the sign-in, so a `startPortForward` for the same port and host
+   * right after `connect` answers at once. A port that turns out closed fails that `startPortForward`, not the connect.
+   */
+  openForwards?: { port: number; host: string }[];
+};
+
+/**
+ * What this app build's connection code can do beyond the 14.3.0 one, as `netFeatures()` lists it. An app without
+ * `netFeatures` has none of them. JavaScript checks the word before it uses the part.
+ *
+ * - `dialReport`: `dialReport(id)`.
+ * - `cancelDial`: `disconnect(id)` ends a connect that still runs, in every step (tunnel, TCP, SSH, sign-in), and its
+ *   promise rejects at once with `E_CANCELLED`. Nothing needs to wait for the native change in flight any more.
+ * - `sideDial`: `SshConfig.dialFor` and `switchConnection`.
+ * - `tunnelRace`: `SshConfig.tailcatMore`.
+ * - `openForward`: `SshConfig.openForwards`.
+ * - `linkPing`: `pingConnection` and `linkStats`.
+ * - `linkSilent`: `onLinkSilent`.
+ * - `tunnelRepair`: Easy Connect tunnels are told of network changes and of the app coming back by the native side
+ *   itself and repair their relay connection in place, so what runs through them goes on. `stopTailcatForward` before a
+ *   redial throws that away: ask `checkTunnel` first.
+ */
+export type NetFeature =
+  | 'dialReport'
+  | 'cancelDial'
+  | 'sideDial'
+  | 'tunnelRace'
+  | 'openForward'
+  | 'linkPing'
+  | 'linkSilent'
+  | 'tunnelRepair';
+
+/** One step of a dial. Its `name` is the netlog name. */
+export type DialStep = {
+  name: 'tunnel.start' | 'ssh.tcp' | 'ssh.kex' | 'ssh.auth' | 'forward.open';
+  /** Milliseconds after `connect` was called. Steps overlap where the native side runs them together. */
+  startMs: number;
+  /** How long it took; null while it runs. */
+  ms: number | null;
+  outcome: 'ok' | 'failed' | 'cancelled' | 'timeout' | null;
+};
+
+/** What the last `connect` under an id did, also when it failed or still runs. Numbers and fixed words only. */
+export type DialReport = {
+  steps: DialStep[];
+  /** Milliseconds from the call to its end; null while it runs. */
+  totalMs: number | null;
+  /** Easy Connect: whether the tunnel was there already. */
+  tunnelReused?: boolean;
+  /** Easy Connect with `tailcatMore`: which address answered, 0 for `tailcatToken`. */
+  tunnelAddress?: number;
+  /** The negotiated key exchange and cipher, by their SSH names. */
+  kex?: string;
+  cipher?: string;
+};
+
+/** `linkStats`: what a connection's socket did. */
+export type LinkStats = {
+  /** The smoothed round trip of the connection's own pings; null before the first answer. */
+  rttMs: number | null;
+  /** Milliseconds since the last byte came in. */
+  silentMs: number;
+  bytesIn: number;
+  bytesOut: number;
+};
+
+/** `checkTunnel`'s answer. */
+export type TunnelCheck = {
+  /** The computer answered through the tunnel within the time given. */
+  alive: boolean;
+  /** Until it answered, or the whole wait. */
+  ms: number;
+  /** The relay connection or the sockets had to be made again first. */
+  repaired: boolean;
 };
 
 export type ExecResult = {
@@ -214,6 +303,8 @@ export type GhostexErrorCode =
   | 'E_TIMEOUT'
   | 'E_NOT_CONNECTED'
   | 'E_CHANNEL_FAILED'
+  /** The connect was called off with `disconnect` (`cancelDial`). */
+  | 'E_CANCELLED'
   | 'E_SFTP_FAILED'
   | 'E_KEYGEN_FAILED'
   /** startPortForward: the remote accepted the channel request but nothing listens on that port. */
@@ -317,6 +408,18 @@ export type ConnectionStateEvent = {
   errorCode?: GhostexErrorCode;
 };
 
+/**
+ * `linkSilent`: while the app is in front, a connection got no byte although its ping should have been answered by now
+ * (three measured round trips, at least a second), or got one again after that. Nothing was closed: a slow link can
+ * still answer, so dial a replacement beside it rather than in its place.
+ */
+export type LinkSilentEvent = {
+  /** The computer, or the dial's id for a connection not in use yet. */
+  machineId: string;
+  silent: boolean;
+  silentMs: number;
+};
+
 export type ScreenCaptureChangeEvent = {
   /** True while this phone is recording or mirroring its screen. */
   captured: boolean;
@@ -338,6 +441,8 @@ export type GhostexNativeEvents = {
   onVisibleWindowFrameChange: (event: VisibleWindowFrameChangeEvent) => void;
   onTerminalGridChange: (event: TerminalGridChangeEvent) => void;
   onConnectionState: (event: ConnectionStateEvent) => void;
+  /** Only in builds whose `netFeatures()` has `linkSilent`. */
+  onLinkSilent: (event: LinkSilentEvent) => void;
   onBarLayoutChange: (event: BarLayout) => void;
   onVoiceEvent: (event: VoiceEvent) => void;
   onSpeechEvent: (event: SpeechEvent) => void;

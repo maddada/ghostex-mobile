@@ -26,11 +26,18 @@
 import { Platform } from 'react-native';
 
 import { logAppEvent } from '../app/appLog';
-import { linkTransferring, transferDefers } from './linkActivity';
+import { linkProgressAt, linkTransferring, transferDefers } from './linkActivity';
 import { nativeProbeLane } from './probeLane';
 
 /** How long a command runs, or a channel open takes, before the connection is checked. */
 export const STALL_SUSPECT_MS = 8_000;
+/**
+ * How long a command runs with nothing coming back over the connection before the phone asks whether it is alive, with a
+ * new connection dialled beside it (2026-12-30, `suspectConnection` in src/app/autoReconnect.ts). That is about the link
+ * itself, which can be asked early because one that answers stays; the 8 s above are about opens that got stuck on a
+ * link that still flows, which only a longer wait can tell from a slow command.
+ */
+const SILENT_SUSPECT_MS = 2_000;
 /** Commands that timed out with nothing answered since the connection came up, before it is checked. */
 const SILENT_TIMEOUTS_FOR_CHECK = 2;
 /** How often a check that could not run is tried again while a suspect remains. */
@@ -53,9 +60,15 @@ export type StallWatchHandlers = {
   plainShells(machineId: string): number;
   /** Shows the computer's Reset connection button. */
   offerReset(machineId: string): void;
+  /** Asks at once whether the connection is alive, with a new one dialled beside it. */
+  suspect(machineId: string, reason: string): void;
 };
 
-type Operation = { startedAt: number; timer: ReturnType<typeof setTimeout> };
+type Operation = {
+  startedAt: number;
+  timer: ReturnType<typeof setTimeout>;
+  silence: ReturnType<typeof setTimeout>;
+};
 type Watch = {
   epoch: number;
   answered: number;
@@ -136,7 +149,10 @@ export function resetStallWatch(machineId: string): void {
   watch.checking = null;
   if (watch.retry !== null) clearTimeout(watch.retry);
   watch.retry = null;
-  for (const operation of watch.operations.values()) clearTimeout(operation.timer);
+  for (const operation of watch.operations.values()) {
+    clearTimeout(operation.timer);
+    clearTimeout(operation.silence);
+  }
   watch.operations.clear();
 }
 
@@ -167,7 +183,12 @@ export function noteOperationStarted(machineId: string): number {
     if (watches.get(machineId)?.epoch !== epoch) return;
     evaluate(machineId);
   }, STALL_SUSPECT_MS);
-  watch.operations.set(id, { startedAt, timer });
+  const silence = setTimeout(() => {
+    if (watches.get(machineId)?.epoch !== epoch || linkProgressAt(machineId) > startedAt) return;
+    if (transferDefers(machineId)) return;
+    handlers?.suspect(machineId, `a command got no answer for ${SILENT_SUSPECT_MS / 1000} s`);
+  }, SILENT_SUSPECT_MS);
+  watch.operations.set(id, { startedAt, timer, silence });
   return id;
 }
 
@@ -177,6 +198,7 @@ export function noteOperationEnded(machineId: string, id: number, outcome: 'answ
   const operation = watch?.operations.get(id);
   if (watch === undefined || operation === undefined) return;
   clearTimeout(operation.timer);
+  clearTimeout(operation.silence);
   watch.operations.delete(id);
   if (outcome === 'answered') {
     watch.answered += 1;
