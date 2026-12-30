@@ -367,12 +367,15 @@ function startEarly(
   return connect;
 }
 
+/** The list, the open chat and the health question go through the forward together, right after the sign-in. */
+export const READY_CHANNELS = 3;
+
 /** The port the list and the chats need, asked for with the sign-in: opened after it, that costs another round trip. */
 function lastForward(machineId: string): Pick<SshConfig, 'openForwards'> {
   const forward = kept.computers.find(({ id }) => id === machineId)?.forward;
   const { GhostexNative } = nativeModules();
   if (forward === undefined || GhostexNative.netFeatures?.().includes('openForward') !== true) return {};
-  return { openForwards: [forward] };
+  return { openForwards: [{ ...forward, channels: READY_CHANNELS }] };
 }
 
 async function dialOnce(slot: string, config: SshConfig, tailscale: boolean): Promise<void> {

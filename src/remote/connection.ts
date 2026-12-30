@@ -87,6 +87,7 @@ import {
   forgetEarlyConnect,
   keepEarlyConnect,
   racedConfig,
+  READY_CHANNELS,
   usualAttemptBegan,
   type KeptFallback,
 } from './earlyConnect';
@@ -1053,7 +1054,8 @@ function noteReached(machineId: string, provenBy: string | null, up: Up): void {
 /** `config` that also opens the port the chat uses, when it is known and the app build can do both at once. */
 function withKnownForward(machineId: string, config: SshConfig): SshConfig {
   const port = hasNetFeature('openForward') ? knownGxserverPort(machineId) : null;
-  return port === null ? config : { ...config, openForwards: [{ port, host: GXSERVER_FORWARD_HOST }] };
+  if (port === null) return config;
+  return { ...config, openForwards: [{ port, host: GXSERVER_FORWARD_HOST, channels: READY_CHANNELS }] };
 }
 
 function calledOff(): Error {

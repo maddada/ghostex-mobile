@@ -44,8 +44,10 @@ export type SshConfig = {
   /**
    * `openForward`: forwards to open together with the sign-in, so a `startPortForward` for the same port and host
    * right after `connect` answers at once. A port that turns out closed fails that `startPortForward`, not the connect.
+   * `channels` (1 when absent, 4 at most): how many connections through the forward find their way open already, in the
+   * order they come; one not used within 5 s of the forward's start is closed.
    */
-  openForwards?: { port: number; host: string }[];
+  openForwards?: { port: number; host: string; channels?: number }[];
 };
 
 /**

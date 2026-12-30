@@ -74,5 +74,5 @@ test('the next start asks for the gxserver port with the sign-in, where the app 
   features = ['openForward'];
   await start();
   expect(dials).toHaveLength(1);
-  expect(dials[0].openForwards).toEqual([gxserver]);
+  expect(dials[0].openForwards).toEqual([{ ...gxserver, channels: 3 }]);
 });
