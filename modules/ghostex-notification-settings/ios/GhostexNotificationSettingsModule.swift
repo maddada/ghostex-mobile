@@ -1,8 +1,5 @@
 import ExpoModulesCore
-import ExpoNotifications
 import Foundation
-import UIKit
-import UserNotifications
 
 private let openNotificationSettingsEvent = "onOpenNotificationSettings"
 
@@ -10,37 +7,17 @@ private let openNotificationSettingsEvent = "onOpenNotificationSettings"
 /// link iOS shows on Ghostex's notification settings) into JavaScript, including cold starts where iOS invokes
 /// the delegate before JavaScript registers its listener.
 ///
-/// Registers as a `NotificationDelegate` on `expo-notifications`'s `NotificationCenterManager.shared` so the
-/// shared `UNUserNotificationCenter` delegate chain stays intact. A future native push delegate that replaces
-/// `expo-notifications` can call `GhostexNotificationSettingsBridge.shared.noteOpenSettings()` directly.
-public final class GhostexNotificationSettingsBridge: NSObject, NotificationDelegate {
+/// The app's notification centre delegate (`GhostexNotificationDelegate` in the `ghostex-push` module) calls
+/// `noteOpenSettings()`.
+public final class GhostexNotificationSettingsBridge {
   public static let shared = GhostexNotificationSettingsBridge()
 
   private let lock = NSLock()
-  private var installed = false
   private var pendingOpen = false
   private var observing = false
   private weak var module: GhostexNotificationSettingsModule?
 
-  private override init() {
-    super.init()
-  }
-
-  /// Registers this bridge with `NotificationCenterManager.shared` once per process.
-  public func install() {
-    let shouldRegister = locked { () -> Bool in
-      guard !installed else { return false }
-      installed = true
-      return true
-    }
-    guard shouldRegister else { return }
-    NotificationCenterManager.shared.addDelegate(self)
-  }
-
-  /// `NotificationDelegate` callback forwarded by `NotificationCenterManager.shared`.
-  public func openSettings(_ notification: UNNotification?) {
-    noteOpenSettings()
-  }
+  private init() {}
 
   /// Records or delivers a request to open Ghostex's in-app notification settings screen.
   /// Safe to call from any thread and before JavaScript starts listening.
@@ -116,22 +93,6 @@ public final class GhostexNotificationSettingsBridge: NSObject, NotificationDele
   }
 }
 
-/// Installs the settings bridge before launch completes so a cold launch from iOS Settings is buffered
-/// before React Native boots.
-public class GhostexNotificationSettingsAppDelegate: ExpoAppDelegateSubscriber {
-  public func subscriberDidRegister() {
-    GhostexNotificationSettingsBridge.shared.install()
-  }
-
-  public func application(
-    _ application: UIApplication,
-    didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
-  ) -> Bool {
-    GhostexNotificationSettingsBridge.shared.install()
-    return true
-  }
-}
-
 /// JavaScript's door to iOS's in-app notification settings callback.
 public final class GhostexNotificationSettingsModule: Module {
   public func definition() -> ModuleDefinition {
@@ -140,7 +101,6 @@ public final class GhostexNotificationSettingsModule: Module {
     Events(openNotificationSettingsEvent)
 
     OnCreate {
-      GhostexNotificationSettingsBridge.shared.install()
       GhostexNotificationSettingsBridge.shared.attach(self)
     }
 

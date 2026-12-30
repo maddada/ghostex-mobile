@@ -48,6 +48,8 @@ const announced = new Map<string, Announced>();
  * still HIDDEN.
  */
 const pinned = new Map<string, TerminalGrid>();
+/** Entries whose attach client was told to pause: it sends nothing until it is told to go on. */
+const paused = new Set<string>();
 /**
  * Bumped by every `open` of an entry. A transition that was mid-flight when
  * the entry was closed or reopened under the same key must not finish its
@@ -67,7 +69,8 @@ function isForeground(state: AppStateStatus): boolean {
  * output (151 KiB a minute, 36 writes a second measured). On a computer that lists `terminalPause`, a hidden or chat-showing
  * tab also sends `ZMX_PAUSE=1`, so its attach client sends nothing over the link, and a shown one `ZMX_PAUSE=0`, which
  * repaints it; every announcement asks the client to gather output for `BATCH_MS` into fewer writes. Older computers get
- * exactly today's sequences.
+ * exactly today's sequences. A client that was paused is always told to go on: while the chat link is repaired, or after the
+ * computer went back to an older Ghostex, its capabilities do not list `terminalPause`, and the shown terminal stood still.
  * SEE-ALSO: .dependencies/zmx/src/loop.zig (`ClientDisplay`), server/src/cli.rs (`terminalPause`).
  */
 const TERMINAL_PAUSE_CAPABILITY = 'terminalPause';
@@ -75,6 +78,7 @@ const TERMINAL_PAUSE_CAPABILITY = 'terminalPause';
 const BATCH_MS = 100;
 
 function pauses(sessionKey: string): boolean {
+  if (paused.has(sessionKey)) return true;
   const tab = useTerminalStore.getState().tabs.find((entry) => entry.sessionKey === sessionKey);
   if (tab === undefined) return false;
   const machine = useMachinesStore.getState().machines.find((entry) => entry.id === tab.machineId);
@@ -202,6 +206,7 @@ async function announceVisible(sessionKey: string, grid: TerminalGrid): Promise<
   const opened = generation.get(sessionKey);
   await GhostexNative.sendRawInput(sessionKey, visibleSequence(grid, pauses(sessionKey)));
   if (generation.get(sessionKey) !== opened) return;
+  paused.delete(sessionKey);
   announced.set(sessionKey, { state: 'visible', cols: grid.cols, rows: grid.rows });
   catchUpAfterQuiet(sessionKey);
 }
@@ -224,7 +229,10 @@ async function transition(sessionKey: string): Promise<void> {
     if (stale()) return;
     pinned.set(sessionKey, grid);
     if (last?.state === desired && last.cols === grid.cols && last.rows === grid.rows) return;
-    await GhostexNative.sendRawInput(sessionKey, parkedSequence(desired, grid, pauses(sessionKey)));
+    const pause = pauses(sessionKey);
+    // Before the send: one that fails may still have arrived.
+    if (pause) paused.add(sessionKey);
+    await GhostexNative.sendRawInput(sessionKey, parkedSequence(desired, grid, pause));
     if (stale()) return;
     announced.set(sessionKey, { state: desired, cols: grid.cols, rows: grid.rows });
     return;
@@ -309,6 +317,7 @@ export function forgetAttach(sessionKey: string): void {
   ready.delete(sessionKey);
   announced.delete(sessionKey);
   pinned.delete(sessionKey);
+  paused.delete(sessionKey);
   // Invalidate any transition still awaiting a native call for the old entry.
   generation.set(sessionKey, (generation.get(sessionKey) ?? 0) + 1);
 }

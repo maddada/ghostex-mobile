@@ -280,7 +280,7 @@ function AppContent() {
       'terminal.sessionViewModes.v1',
       'widgets.snapshotMayHoldNames.v1',
       'remoteEnv.cache.v1',
-      'serverEndpoint.cache.v1',
+      'serverEndpoint.cache.v2',
       'drawer.disclosure.v2',
       'drawer.launcher.v1',
       'spaces.selectedIdByMachine',

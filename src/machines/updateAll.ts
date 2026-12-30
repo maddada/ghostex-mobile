@@ -13,6 +13,7 @@ import { create } from 'zustand';
 import { chatMachineLink } from '../chat/rust/machine-link';
 import { isDemoMachine } from '../demo/identity';
 import type { MachineConnectionTarget } from './credentials';
+import { onPairingChanged, pairingEpoch, samePairing } from './pairingEpoch';
 
 const METHOD = 'updates';
 const TIMEOUT_MS = 60_000;
@@ -54,6 +55,10 @@ function patch(machineId: string, change: Partial<ComputerUpdates>): void {
     byMachineId: { ...state.byMachineId, [machineId]: { ...(state.byMachineId[machineId] ?? EMPTY), ...change } },
   }));
 }
+// What the computer before answered, or still answers, says nothing about the one the entry means now.
+onPairingChanged((id) =>
+  useComputerUpdatesStore.setState(({ byMachineId: { [id]: _, ...all } }) => ({ byMachineId: all })),
+);
 
 /** The items of the computer's answer; null when it can't be read. */
 export function updateItems(answer: unknown): UpdateItem[] | null {
@@ -122,16 +127,19 @@ async function ask(machine: MachineConnectionTarget, params: unknown): Promise<U
 /** Reads what can be updated there; the last Update all's ending goes away with it. */
 export async function refreshComputerUpdates(machine: MachineConnectionTarget): Promise<void> {
   if (isDemoMachine(machine) || current(machine.id).following) return;
+  const epoch = pairingEpoch(machine.id);
   const items = await ask(machine, { action: 'list' }).catch(() => null);
-  if (items === null || current(machine.id).following) return;
+  if (items === null || !samePairing(machine.id, epoch) || current(machine.id).following) return;
   patch(machine.id, { items, sent: [], notStarted: false });
 }
 
 /** Runs the updates `ids` name and follows them. */
 export async function updateAll(machine: MachineConnectionTarget, ids: readonly string[]): Promise<void> {
   if (isDemoMachine(machine) || ids.length === 0 || current(machine.id).following) return;
+  const epoch = pairingEpoch(machine.id);
   patch(machine.id, { sent: ids, following: true, notStarted: false });
   const items = await ask(machine, { action: 'install', ids }).catch(() => null);
+  if (!samePairing(machine.id, epoch)) return;
   if (items === null) {
     patch(machine.id, { sent: [], following: false, notStarted: true });
     return;
@@ -144,10 +152,12 @@ export async function updateAll(machine: MachineConnectionTarget, ids: readonly 
       current(machine.id).items.some((item) => ids.includes(item.id) && item.state === 'updating')
     ) {
       await new Promise((resolve) => setTimeout(resolve, FOLLOW_POLL_MS));
+      if (!samePairing(machine.id, epoch)) return;
       const read = await ask(machine, { action: 'list' }).catch(() => null);
+      if (!samePairing(machine.id, epoch)) return;
       if (read !== null) patch(machine.id, { items: read });
     }
   } finally {
-    patch(machine.id, { following: false });
+    if (samePairing(machine.id, epoch)) patch(machine.id, { following: false });
   }
 }
