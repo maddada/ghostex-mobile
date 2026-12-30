@@ -74,7 +74,7 @@ class WasmCoreBridge {
   private nextId = 1;
   private readonly pending = new Map<number, Pending>();
   private stallTimer: ReturnType<typeof setTimeout> | null = null;
-  private appForeground = AppState?.currentState !== 'background';
+  private appForeground = (AppState?.currentState ?? 'active') === 'active';
   private waiting: { resolve: () => void; reject: (error: ChatCoreError) => void }[] = [];
   private readyTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly lostListeners = new Set<() => void>();
@@ -89,7 +89,7 @@ class WasmCoreBridge {
 
   constructor() {
     AppState?.addEventListener?.('change', (nextState) => {
-      this.appForeground = nextState !== 'background';
+      this.appForeground = nextState === 'active';
       if (!this.appForeground) {
         this.clearStallTimer();
       } else if (this.pending.size > 0 && this.phase === 'ready') {
@@ -185,6 +185,7 @@ class WasmCoreBridge {
    * app restart rather than reopening the chat.
    */
   fail(reason: string, { retryable = false, restartApp = false }: { retryable?: boolean; restartApp?: boolean } = {}): void {
+    this.clearStallTimer();
     this.phase = 'failed';
     this.failure = reason;
     this.failureRetryable = retryable;
@@ -287,6 +288,7 @@ class WasmCoreBridge {
       const timer = setTimeout(() => {
         abandoned = true;
         for (const id of sentIds) this.pending.delete(id);
+        if (this.pending.size === 0) this.clearStallTimer();
         reject(new ChatCoreError('timeout', `The chat core did not answer ${request.op} in time.`));
       }, timeoutMs);
       this.send([request], () => abandoned)
@@ -369,6 +371,7 @@ class WasmCoreBridge {
       const timer = setTimeout(() => {
         abandoned = true;
         for (const id of sentIds) this.pending.delete(id);
+        if (this.pending.size === 0) this.clearStallTimer();
         reject(new ChatCoreError('timeout', `The chat core did not answer ${request.op} in time.`));
       }, timeoutMs);
       this.send([request], () => abandoned)

@@ -148,9 +148,17 @@ let stored: Stored | null = null;
  */
 let entriesKnown = false;
 
+let saveChain: Promise<void> = Promise.resolve();
+
 /** Saves the entries, unless they came from a failed read that no computer has answered since (`entriesKnown`). */
 function saveStored(state: Stored): Promise<void> {
-  return entriesKnown ? AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(state)) : Promise.resolve();
+  if (!entriesKnown) return Promise.resolve();
+  const payload = JSON.stringify(state);
+  const next = saveChain
+    .catch(() => undefined)
+    .then(() => AsyncStorage.setItem(STORAGE_KEY, payload));
+  saveChain = next;
+  return next;
 }
 let running = false;
 let inflightRound: Promise<boolean> | null = null;
@@ -315,11 +323,14 @@ function round(): Promise<boolean> {
             // What the computer was sent comes back merged; an edit made here since then stays.
             if (categories.has(categoryOf(key)) && sent.get(key) === entry.hlc) delete state.entries[key];
           }
+          let deliveredNewer = false;
           for (const entry of result.entries ?? []) {
             if (!entry || typeof entry.key !== 'string' || isPermissionEntry(entry.key)) continue;
             // An edit made on this phone while the exchange was under way is newer than what came back.
             const current = state.entries[entry.key];
             if (current !== undefined && current.hlc > entry.hlc) continue;
+            const sentHlc = sent.get(entry.key);
+            if (sentHlc === undefined || entry.hlc > sentHlc) deliveredNewer = true;
             state.entries[entry.key] = entry;
           }
           state.categories[machine.id] = [...categories];
@@ -330,6 +341,10 @@ function round(): Promise<boolean> {
           applySyncedAppearance(state);
           useSettingsSyncStore.setState({ lastSyncAt: { ...state.lastSyncAt }, refused: { ...state.refused } });
           publishEntries(state);
+          void saveStored(state).catch(() => {});
+          if (eligible.length > 1 && deliveredNewer) {
+            againAfterRound = true;
+          }
         }),
       );
       // A computer removed from the phone leaves no server id behind (sessionOrderComputer.ts finds the primary by it).

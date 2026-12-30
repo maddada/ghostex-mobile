@@ -156,6 +156,7 @@ export function useLivePages(machines: readonly MachineRecord[], filter: LivePag
       // blank behind a single sleeping or slow computer.
       const settled: (Computer | null)[] = asked.map(() => null);
       let remaining = asked.length;
+      let hasAppliedFirst = false;
       for (const [index, machine] of asked.entries()) {
         void (async (): Promise<Computer> => {
           const none = { machineId: machine.id, pages: [], answer: null };
@@ -172,7 +173,19 @@ export function useLivePages(machines: readonly MachineRecord[], filter: LivePag
           settled[index] = result;
           remaining -= 1;
           const present = settled.filter((entry): entry is Computer => entry !== null);
-          setComputers(present);
+          if (!hasAppliedFirst) {
+            hasAppliedFirst = true;
+            setComputers(present);
+          } else {
+            // Merge into existing state so a slow computer answering later does not overwrite
+            // extra pages already fetched via `loadMore()` for faster computers.
+            setComputers((before) => {
+              const byId = new Map(before.map((entry) => [entry.machineId, entry]));
+              return present.map((entry) =>
+                entry.machineId === result.machineId ? result : (byId.get(entry.machineId) ?? entry),
+              );
+            });
+          }
           // The list of projects stays whole while one of them is picked.
           if (project === null) setProjects(projectChoices(present));
           if (remaining === 0 || present.some((entry) => entry.pages.length > 0)) {
