@@ -57,3 +57,9 @@ export function stepFrom(steps: readonly EffortStep[], current: number, up: bool
   }
   return null;
 }
+
+/** Which way a touch goes once it has clearly moved: 'along' the slider, or 'across' it (up or down). Null while it hardly moved. */
+export function swipeAxis(dx: number, dy: number): 'along' | 'across' | null {
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return null;
+  return Math.abs(dy) > Math.abs(dx) ? 'across' : 'along';
+}

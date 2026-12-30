@@ -8,7 +8,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { PanResponder, StyleSheet, Text, View } from 'react-native';
 
-import { nearestStop, stepFrom, stopsOf, type EffortStep } from './effortSteps';
+import { nearestStop, stepFrom, stopsOf, swipeAxis, type EffortStep } from './effortSteps';
 import { themedStyles } from '../transcript/theme';
 
 const TRACK = 28;
@@ -45,6 +45,7 @@ export function EffortSlider({
 
   const pan = useMemo(() => {
     let from = 0;
+    let axis: ReturnType<typeof swipeAxis> = null;
     const part = (x: number) => (x - INSET) / Math.max(1, now.current.width - INSET * 2);
     return PanResponder.create({
       onStartShouldSetPanResponder: () => now.current.live,
@@ -52,12 +53,18 @@ export function EffortSlider({
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (event) => {
         from = event.nativeEvent.locationX;
+        axis = null;
         setHeld(nearestStop(now.current.steps, part(from)));
       },
-      onPanResponderMove: (_event, gesture) => setHeld(nearestStop(now.current.steps, part(from + gesture.dx))),
+      onPanResponderMove: (_event, gesture) => {
+        axis ??= swipeAxis(gesture.dx, gesture.dy);
+        setHeld(axis === 'across' ? null : nearestStop(now.current.steps, part(from + gesture.dx)));
+      },
       onPanResponderRelease: (_event, gesture) => {
         setHeld(null);
-        const { steps: levels, current: old, onSet: set, onBlocked: blocked } = now.current;
+        // A swipe over the sheet that only began on the slider sets nothing.
+        if ((axis ?? swipeAxis(gesture.dx, gesture.dy)) === 'across') return;
+        const { steps: levels, onSet: set, onBlocked: blocked } = now.current;
         const at = part(from + gesture.dx);
         const wanted = nearestStop(levels, at, true);
         if (Math.abs(gesture.dx) < 6 && wanted !== null && levels[wanted]?.unavailable) {
@@ -65,7 +72,8 @@ export function EffortSlider({
           return;
         }
         const next = nearestStop(levels, at);
-        if (next !== null && next !== old) set(next);
+        // Also the level the knob stood on: it can be one that is only held for the next pick.
+        if (next !== null) set(next);
       },
       onPanResponderTerminate: () => setHeld(null),
     }).panHandlers;
