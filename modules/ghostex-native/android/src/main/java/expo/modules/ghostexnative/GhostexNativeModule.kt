@@ -75,11 +75,12 @@ class GhostexNativeModule : Module() {
   private var visibleWindowLayoutListener: ViewTreeObserver.OnGlobalLayoutListener? = null
   private var lastVisibleWindowBottomPx: Int? = null
 
-  /** For blocking work not tied to one connection (key generation, teardown). */
   /** Begins and stops Easy Connect tunnels in the order JS asked, so a stop also ends a start still on its way. */
   private val tunnelCalls: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
     Thread(runnable, "GhostexTunnelCalls").apply { isDaemon = true }
   }
+
+  /** For blocking work not tied to one connection (key generation, teardown). */
   private val backgroundExecutor: ExecutorService = Executors.newCachedThreadPool { runnable ->
     Thread(runnable, "GhostexNativeWork").apply { isDaemon = true }
   }
