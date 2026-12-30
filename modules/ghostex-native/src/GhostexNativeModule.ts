@@ -24,6 +24,10 @@ import type {
   ReadAloudMode,
   BarLayout,
   SshChannelStats,
+  DialReport,
+  LinkStats,
+  NetFeature,
+  TunnelCheck,
 } from './GhostexNative.types';
 
 declare class GhostexNativeModule extends NativeModule<GhostexNativeEvents> {
@@ -31,6 +35,39 @@ declare class GhostexNativeModule extends NativeModule<GhostexNativeEvents> {
   connect(machineId: string, config: SshConfig): Promise<void>;
   disconnect(machineId: string): Promise<void>;
   isConnected(machineId: string): Promise<boolean>;
+
+  /**
+   * What this build's connection code can do beyond the 14.3.0 one (`NetFeature`). Absent in older builds. Ask through
+   * `src/remote/netFeatures.ts`.
+   */
+  netFeatures?(): NetFeature[];
+
+  /** The steps of the last `connect` under `id`, for netlog; null when there was none in this run. `dialReport`. */
+  dialReport?(id: string): Promise<DialReport | null>;
+
+  /**
+   * Puts the connection dialled as `dialId` (`SshConfig.dialFor`) in use as `machineId`'s, in one step: whoever asks
+   * finds the old one or the new one, never none. The old one's forwards move over with their phone ports, so their
+   * addresses go on working; its terminals end as they do on a reconnect. Sends one `connected` state, and no
+   * `disconnected` for the old one. Rejects with `E_NOT_CONNECTED`, changing nothing, when the dial is not up. `sideDial`.
+   */
+  switchConnection?(dialId: string, machineId: string): Promise<void>;
+
+  /**
+   * One round trip to the computer's SSH server, without a channel, a command or a slot: the milliseconds it took.
+   * Rejects with `E_TIMEOUT` after `timeoutMs` and with `E_NOT_CONNECTED` when the connection is gone; it never closes
+   * it. `linkPing`.
+   */
+  pingConnection?(machineId: string, timeoutMs: number): Promise<number>;
+
+  /** The connection's traffic and round trip; null without one. `linkPing`. */
+  linkStats?(machineId: string): Promise<LinkStats | null>;
+
+  /**
+   * Whether the computer answers through its Easy Connect tunnel, repairing the tunnel in place when it does not at
+   * once. Null when the computer has no tunnel. `tunnelRepair`.
+   */
+  checkTunnel?(machineId: string, timeoutMs: number): Promise<TunnelCheck | null>;
 
   /**
    * Tear down the tailcat forward (listener + tunnel + WireGuard stack) kept for
