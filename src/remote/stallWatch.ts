@@ -185,7 +185,8 @@ export function noteOperationStarted(machineId: string): number {
   }, STALL_SUSPECT_MS);
   const silence = setTimeout(() => {
     if (watches.get(machineId)?.epoch !== epoch || linkProgressAt(machineId) > startedAt) return;
-    if (transferDefers(machineId)) return;
+    // Its first reads after connecting can be large ones on a slow link (#1924).
+    if (transferDefers(machineId) || Date.now() < (opening.get(machineId)?.until ?? 0)) return;
     handlers?.suspect(machineId, `a command got no answer for ${SILENT_SUSPECT_MS / 1000} s`);
   }, SILENT_SUSPECT_MS);
   watch.operations.set(id, { startedAt, timer, silence });

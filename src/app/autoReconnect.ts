@@ -571,13 +571,14 @@ export function initAutoReconnect(): void {
 
 /**
  * A request to `machineId` got no answer for a while: looks at once whether its connection still answers, and dials
- * beside it. Nothing is lost by asking too early: a connection that answers stays (`ensureConnected`).
+ * beside it. Nothing is lost by asking too early: a connection that answers stays, and so does one that is only busy
+ * (`ensureConnected`).
  */
 export function suspectConnection(machineId: string, reason: string): void {
   const target = machineTarget(machineId);
   if (target === undefined || !canRecover(machineId) || restarting.has(machineId)) return;
   // What replaced it is heard as `connected`, which restores its tabs and list; a failure starts the retries.
-  void ensureConnected(target, { verify: true, reason }).catch(() => undefined);
+  void ensureConnected(target, { verify: true, suspicion: true, reason }).catch(() => undefined);
 }
 
 /** Inventory failures that mean the SSH connection itself may be dead. */

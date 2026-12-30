@@ -93,6 +93,8 @@ type KeptConnect = {
   ownKey: boolean;
   /** A computer with both routes: its Easy Connect route, dialled beside Tailscale. */
   fallback?: KeptFallback;
+  /** The relay to meet the computer on while its first address is held back for having failed (easyConnectDial.ts). */
+  relayFirst?: { relay: string; until: number };
 };
 /** The Easy Connect route of a computer with both; its key is read from the secure store like any other. */
 export type KeptFallback = {
@@ -160,25 +162,27 @@ function secret(id: string, kind: CredentialKind): string | null {
   return value === null || value.length === 0 ? null : value;
 }
 
-/** The address the first dial of a start goes to: it knows no failed one yet. */
-function firstAddress(id: string): string | null {
+/** The address the first dial of a start goes to; of those that failed it knows only what was kept. */
+function firstAddress({ id, relayFirst }: KeptConnect): string | null {
   const paired = secret(id, 'tailcattoken');
-  const [first] = easyConnectDialOrder({
+  const order = easyConnectDialOrder({
     paired,
     saved: decodeSavedAddresses(secret(id, 'easyconnectaddresses'), paired),
     failedRecently: () => false,
     relayDown: () => false,
   });
-  return first?.address ?? null;
+  const held = relayFirst !== undefined && Date.now() < relayFirst.until;
+  return ((held ? order.find(({ relay }) => relay === relayFirst.relay) : undefined) ?? order[0])?.address ?? null;
 }
 
-function fallbackConfigOf(id: string, { config }: KeptFallback): SshConfig | null {
-  const privateKey = secret(id, 'ecsshkey');
-  const tailcatToken = firstAddress(id);
+function fallbackConfigOf(computer: KeptConnect, { config }: KeptFallback): SshConfig | null {
+  const privateKey = secret(computer.id, 'ecsshkey');
+  const tailcatToken = firstAddress(computer);
   return privateKey === null || tailcatToken === null ? null : { ...config, privateKey, tailcatToken };
 }
 
-function configOf({ id, config, secrets, easyConnect }: KeptConnect): SshConfig | null {
+function configOf(computer: KeptConnect): SshConfig | null {
+  const { id, config, secrets, easyConnect } = computer;
   const full: SshConfig = { ...config };
   for (const name of secrets) {
     const value = secret(id, SECRETS[name]);
@@ -186,7 +190,7 @@ function configOf({ id, config, secrets, easyConnect }: KeptConnect): SshConfig 
     full[name] = value;
   }
   if (!easyConnect) return full;
-  const tailcatToken = firstAddress(id);
+  const tailcatToken = firstAddress(computer);
   return tailcatToken === null ? null : { ...full, tailcatToken };
 }
 
@@ -297,7 +301,7 @@ function dialComputer(computer: KeptConnect): void {
       // The usual attempt times the second route itself once it began.
       if (begun || settled.has(id)) return;
       begun = true;
-      const other = fallbackConfigOf(id, fallback);
+      const other = fallbackConfigOf(computer, fallback);
       if (other === null) return;
       holdSlot(id);
       startEarly(id, id, other, fallback.ownKey, false);
@@ -453,7 +457,7 @@ export async function connectOrTakeEarly(slot: string, config: SshConfig, dial: 
 export function keepEarlyConnect(
   machineId: string,
   dialled: SshConfig,
-  options: Pick<KeptConnect, 'ownKey' | 'tailscale' | 'fallback'>,
+  options: Pick<KeptConnect, 'ownKey' | 'tailscale' | 'fallback' | 'relayFirst'>,
 ): void {
   const { password, privateKey, passphrase, tailcatToken, tailcatMore: _more, ...config } = dialled;
   const present = { password, privateKey, passphrase };
