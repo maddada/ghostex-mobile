@@ -104,11 +104,15 @@ const FRAME_TYPES = new Set(['sessionChatSnapshot', 'sessionChatReplaced', 'sess
 /** A forward is rebuilt at most this often; failures in between go straight to the exec route. */
 const REPAIR_MIN_INTERVAL_MS = 5_000;
 /** A watched socket that heard nothing from gxserver this long asks it whether it is still there. */
-const QUIET_MS = 5_000;
+const QUIET_MS = 2_000;
+/** How long a request or that question goes unanswered before the connection itself is checked (`onChatLinkSuspect`). */
+const SUSPECT_AFTER_MS = 1_000;
 /** How long that question (`GET /api/health`) may go unanswered before the chat counts as cut off. */
 const PROBE_TIMEOUT_MS = 5_000;
-/** How often a watched link looks at how long it has been quiet. */
+/** How often a watched link looks at how long it has been quiet while the app is in the background. */
 const QUIET_CHECK_MS = 2_500;
+/** The soonest a watched link looks again. */
+const QUIET_CHECK_MIN_MS = 250;
 /** A silence check answered slower than this gets its own log line with the time. */
 const SLOW_QUIET_ANSWER_MS = 1_000;
 /**
@@ -327,6 +331,18 @@ export function onChatLinkCutOff(listener: (machineId: string) => void): () => v
   return () => cutOffListeners.delete(listener);
 }
 
+const suspectListeners = new Set<(machineId: string, reason: string) => void>();
+
+/**
+ * Hears a computer that left a chat's request or silence check unanswered for `SUSPECT_AFTER_MS`, with nothing else
+ * coming back from it either, in front. That only asks for a look at the connection, which stays when it answers, so
+ * it comes long before the chat counts as cut off (`onChatLinkCutOff`).
+ */
+export function onChatLinkSuspect(listener: (machineId: string, reason: string) => void): () => void {
+  suspectListeners.add(listener);
+  return () => suspectListeners.delete(listener);
+}
+
 const stuckListeners = new Set<(machineId: string) => void>();
 
 /**
@@ -403,7 +419,7 @@ class ChatMachineLink {
   /** `silentSince`. */
   private silence: number | null = null;
   private readonly silenceListeners = new Set<() => void>();
-  private quietTimer: ReturnType<typeof setInterval> | null = null;
+  private quietTimer: ReturnType<typeof setTimeout> | null = null;
   /** The next `STUCK_AFTER_MS` step of this silence, and which step it is. */
   private stuckTimer: ReturnType<typeof setTimeout> | null = null;
   private stuckStep = 0;
@@ -589,13 +605,13 @@ class ChatMachineLink {
    */
   watchSilence(listener: () => void): () => void {
     this.silenceListeners.add(listener);
-    this.quietTimer ??= setInterval(() => this.checkQuiet(), QUIET_CHECK_MS);
+    if (this.quietTimer === null) this.armQuiet();
     this.armStuck();
     return () => {
       this.silenceListeners.delete(listener);
       this.armStuck();
       if (this.silenceListeners.size > 0 || this.quietTimer === null) return;
-      clearInterval(this.quietTimer);
+      clearTimeout(this.quietTimer);
       this.quietTimer = null;
     };
   }
@@ -669,6 +685,26 @@ class ChatMachineLink {
     return Math.max(this.lastHeardAt, linkProgressAt(this.machine.id));
   }
 
+  /** Looks at a watched link again when it has been quiet for `QUIET_MS`. */
+  private armQuiet(): void {
+    const due = QUIET_MS - (Date.now() - this.lastProgressAt());
+    const wait = foreground() ? Math.max(QUIET_CHECK_MIN_MS, due) : QUIET_CHECK_MS;
+    this.quietTimer = setTimeout(() => {
+      this.checkQuiet();
+      this.armQuiet();
+    }, wait);
+  }
+
+  /** Calls the connection suspect unless something comes back within `SUSPECT_AFTER_MS`. Returns how to stop. */
+  private suspectUnlessAnswered(reason: string): () => void {
+    const askedAt = Date.now();
+    const timer = setTimeout(() => {
+      if (this.lastProgressAt() > askedAt || !foreground()) return;
+      for (const listener of suspectListeners) listener(this.machine.id, reason);
+    }, SUSPECT_AFTER_MS);
+    return () => clearTimeout(timer);
+  }
+
   /**
    * CDXC:RemoteMachines 2026-11-10 WHY: the socket's own frames are not the only sign of life. A
    * big transfer on the same SSH connection (a snapshot, an upload) can hold the socket quiet for
@@ -686,7 +722,9 @@ class ChatMachineLink {
     this.probing = true;
     const askedAt = Date.now();
     const generation = this.socketGeneration;
+    const settled = this.suspectUnlessAnswered('a quiet chat got no answer');
     void this.probe(state.endpoint).then((answered) => {
+      settled();
       this.probing = false;
       // A quick answer is written the same way each time so a long quiet chat collapses to one line ("×N").
       const tookMs = Date.now() - askedAt;
@@ -1206,6 +1244,7 @@ class ChatMachineLink {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     const transfer = HEAVY_READ_METHODS.has(method) ? beginLinkTransfer(this.machine.id, timeoutMs) : null;
+    const settled = this.suspectUnlessAnswered('a chat request got no answer');
     try {
       const response = await fetch(`http://127.0.0.1:${localPort}${endpoint}`, {
         method: 'POST',
@@ -1271,6 +1310,7 @@ class ChatMachineLink {
       console.warn(`[chat-link] ${method} lost: ${errorMessage(error)}`);
       return { kind: 'lost', timedOut: controller.signal.aborted };
     } finally {
+      settled();
       transfer?.(false);
       clearTimeout(timer);
     }

@@ -40,7 +40,7 @@ mock.module('./serverEndpoint', () => ({
   tryFastPathServerEndpoint: () => handshake.promise,
 }));
 
-const { chatMachineLink, onChatLinkStuck } = await import('./machine-link');
+const { chatMachineLink, onChatLinkStuck, onChatLinkSuspect } = await import('./machine-link');
 const { withCommandChannel, commandsWaiting } = await import('../../remote/channelBudget');
 const { installStallWatch } = await import('../../remote/stallWatch');
 const { noteLinkProgress } = await import('../../remote/linkActivity');
@@ -107,6 +107,7 @@ test('a slow first list and another read can finish before the stall watch repla
   installStallWatch({
     mayRecover: () => true,
     plainShells: () => 0,
+    suspect: () => {},
     check: async () => {
       await new Promise((resolve) => setTimeout(resolve, 8000));
       return 'stalled';
@@ -189,6 +190,7 @@ test('a confirmed outage during the first list read still replaces the connectio
   installStallWatch({
     mayRecover: () => true,
     plainShells: () => 0,
+    suspect: () => {},
     check: async () => 'lost',
     replace: async () => {
       replacements.push('closed');
@@ -200,4 +202,71 @@ test('a confirmed outage during the first list read still replaces the connectio
   expect(replacements).toEqual(['closed']);
   list.resolve();
   await read;
+});
+
+/** An open chat on `id` whose computer answers an HTTP request after `answersAfterMs`, or never. */
+async function openChat(id, answersAfterMs = null) {
+  jest.useFakeTimers();
+  handshake = Promise.withResolvers();
+  handshake.resolve({ capabilities: [], port: 1234, confirmed: Promise.resolve(true) });
+  globalThis.WebSocket = class {
+    constructor() {
+      sockets.push(this);
+    }
+    send() {}
+    close() {}
+  };
+  globalThis.fetch = (_, { signal }) =>
+    new Promise((resolve, reject) => {
+      const answer = { ok: true, status: 200, text: async () => '{"ok":true,"result":1}' };
+      if (answersAfterMs !== null) setTimeout(() => resolve(answer), answersAfterMs);
+      signal.addEventListener('abort', () => reject(new Error('aborted')));
+    });
+  const suspected = [];
+  const heard = onChatLinkSuspect((machine, reason) => suspected.push([machine, reason]));
+  const link = chatMachineLink({ id, transport: 'ssh' });
+  const unwatch = link.watchSilence(() => {});
+  link.follow('project', 'session', 10, () => {});
+  for (let turn = 0; turn < 5 && sockets.length === 0; turn += 1) await advance(0);
+  const frame = { protocolVersion: 1, serverId: 's', projectId: 'project', sessionId: 'session', epoch: 1, seq: 1 };
+  sockets[0].onopen();
+  sockets[0].onmessage({ data: JSON.stringify({ type: 'sessionChatSnapshot', ...frame }) });
+  stop = () => {
+    heard();
+    unwatch();
+    link.unfollow('project', 'session');
+    globalThis.fetch = realFetch;
+  };
+  return { link, suspected };
+}
+const realFetch = globalThis.fetch;
+async function pass(ms) {
+  for (let gone = 0; gone < ms; gone += 50) await advance(50);
+}
+
+test('a chat whose connection died has it checked after three seconds, not ten', async () => {
+  const { suspected } = await openChat('quiet-dead');
+  await pass(2900);
+  expect(suspected).toEqual([]);
+  await pass(400);
+  expect(suspected).toEqual([['quiet-dead', 'a quiet chat got no answer']]);
+});
+
+test('a quiet chat whose computer answers is left alone', async () => {
+  const { suspected } = await openChat('quiet-fine', 800);
+  await pass(15000);
+  expect(suspected).toEqual([]);
+});
+
+test('a chat request without an answer has the connection checked, unless anything else came back', async () => {
+  const { link, suspected } = await openChat('request');
+  await pass(100);
+  void link.rpc('setSessionTitle', {}, 20000).catch(() => {});
+  await pass(600);
+  noteLinkProgress('request');
+  await pass(700);
+  expect(suspected).toEqual([]);
+  void link.rpc('setSessionTitle', {}, 20000).catch(() => {});
+  await pass(1100);
+  expect(suspected).toEqual([['request', 'a chat request got no answer']]);
 });
