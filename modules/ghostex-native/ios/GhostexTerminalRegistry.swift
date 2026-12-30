@@ -257,7 +257,7 @@ final class GhostexTerminalRegistry {
         Array(entries.keys)
     }
 
-    func entries(forMachineId machineId: String) -> [TerminalSessionEntry] {
-        entries.values.filter { $0.machineId == machineId }
+    func entries(where belongs: (TerminalSessionEntry) -> Bool) -> [TerminalSessionEntry] {
+        entries.values.filter(belongs)
     }
 }

@@ -291,17 +291,7 @@ public class GhostexNativeModule: Module {
             }
             connection.interrupt()
 
-            // Tear down terminals bound to this machine first so their pumps
-            // finish cleanly.
-            await MainActor.run {
-                for entry in GhostexTerminalRegistry.shared.entries(forMachineId: machineId) {
-                    entry.removedByDisconnect = true
-                    entry.teardown()
-                    _ = GhostexTerminalRegistry.shared.remove(entry.sessionKey)
-                    self.sendTerminalState(entry.sessionKey, state: "closed")
-                }
-            }
-
+            await self.closeTerminals { $0.machineId == machineId }
             await connection.disconnect()
             if !isSideDial { self.sendConnectionState(machineId, state: "disconnected") }
         }
@@ -427,18 +417,26 @@ public class GhostexNativeModule: Module {
         // Easy Connect pairing reaches the computer's gxserver API port through the
         // tunnel before any SSH machine exists, so it needs the forward on its own.
         // The rendezvous blocks for seconds on a cold start; keep it off the main thread.
-        AsyncFunction("startTailcatForward") { (forwardId: String, address: String, remotePort: Int) async throws -> [String: Any] in
-            var localPort = 0
-            var bridgeError: NSError?
-            let started = TailcatbridgeStartForward(forwardId, address, remotePort, &localPort, &bridgeError)
-            guard started, localPort > 0 else {
-                let detail = bridgeError?.localizedDescription ?? "the bridge returned no local port"
-                throw GhostexException(
-                    code: .unreachable,
-                    reason: "Could not reach the computer through Easy Connect. (\(detail))"
-                )
+        // Off Swift's few shared threads, which the SSH connections need. The dial is made here, in the order of the
+        // calls, so a stop that follows ends it even before it began.
+        AsyncFunction("startTailcatForward") { (forwardId: String, address: String, remotePort: Int, promise: Promise) in
+            let dial = TailcatbridgeNewDial(forwardId)
+            dial?.addAddress(address)
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    guard let dial else { throw SSHError.unknown("the bridge started no dial") }
+                    var localPort = 0
+                    try dial.start(remotePort, ret0_: &localPort)
+                    promise.resolve(["localPort": localPort])
+                } catch {
+                    promise.reject(
+                        GhostexException(
+                            code: .unreachable,
+                            reason: "Could not reach the computer through Easy Connect. (\(error.localizedDescription))"
+                        )
+                    )
+                }
             }
-            return ["localPort": localPort]
         }
 
         // One more port of the computer on the tunnel the forward above (or a connect) makes: `OpenPort` in bridge.go.
@@ -1677,6 +1675,17 @@ public class GhostexNativeModule: Module {
         }
     }
 
+    /// Ends the terminals of a connection that goes away, before it does, so their pumps finish cleanly.
+    @MainActor
+    private func closeTerminals(_ belongs: (TerminalSessionEntry) -> Bool) {
+        for entry in GhostexTerminalRegistry.shared.entries(where: belongs) {
+            entry.removedByDisconnect = true
+            entry.teardown()
+            GhostexTerminalRegistry.shared.remove(entry)
+            sendTerminalState(entry.sessionKey, state: "closed")
+        }
+    }
+
     /// `switchConnection`: whoever asks for the computer's connection finds the old one or the new one, never none.
     private func switchConnection(from dialId: String, to machineId: String, _ promise: Promise) async {
         let notConnected = GhostexException(code: .notConnected, reason: "No connection for machine \(dialId)")
@@ -1693,6 +1702,7 @@ public class GhostexNativeModule: Module {
         GhostexConnectionStore.shared.takeDial(for: machineId)?.cancel()
         if let previous {
             previous.beginHandover()
+            await closeTerminals { $0.connection === previous }
             await next.takeOver(await previous.releaseForwards())
             await previous.disconnect()
         }

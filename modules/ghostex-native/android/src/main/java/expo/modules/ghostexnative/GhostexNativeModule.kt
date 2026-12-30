@@ -76,6 +76,10 @@ class GhostexNativeModule : Module() {
   private var lastVisibleWindowBottomPx: Int? = null
 
   /** For blocking work not tied to one connection (key generation, teardown). */
+  /** Begins and stops Easy Connect tunnels in the order JS asked, so a stop also ends a start still on its way. */
+  private val tunnelCalls: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+    Thread(runnable, "GhostexTunnelCalls").apply { isDaemon = true }
+  }
   private val backgroundExecutor: ExecutorService = Executors.newCachedThreadPool { runnable ->
     Thread(runnable, "GhostexNativeWork").apply { isDaemon = true }
   }
@@ -360,7 +364,7 @@ class GhostexNativeModule : Module() {
     // Saved machines keep their forward alive across disconnects so reconnects skip the
     // rendezvous; only throwaway callers (Test Connection) stop theirs explicitly.
     AsyncFunction("stopTailcatForward") { machineId: String, promise: Promise ->
-      backgroundExecutor.execute {
+      tunnelCalls.execute {
         Tailcatbridge.stopForward(machineId)
         promise.resolve(null)
       }
@@ -378,18 +382,21 @@ class GhostexNativeModule : Module() {
     // before any SSH machine exists, so it needs the forward on its own. The rendezvous
     // blocks for seconds on a cold start; it runs on the background executor.
     AsyncFunction("startTailcatForward") { forwardId: String, address: String, remotePort: Int, promise: Promise ->
-      backgroundExecutor.execute {
-        try {
-          val localPort = Tailcatbridge.startForward(forwardId, address, remotePort.toLong()).toInt()
-          promise.resolve(mapOf("localPort" to localPort))
-        } catch (error: Exception) {
-          promise.reject(
-            GhostexException(
-              GhostexErrorCode.UNREACHABLE,
-              "Could not reach the computer through Easy Connect. (${error.message ?: error.javaClass.simpleName})",
-              error
+      tunnelCalls.execute {
+        val dial = Tailcatbridge.newDial(forwardId)
+        dial.addAddress(address)
+        backgroundExecutor.execute {
+          try {
+            promise.resolve(mapOf("localPort" to dial.start(remotePort.toLong()).toInt()))
+          } catch (error: Exception) {
+            promise.reject(
+              GhostexException(
+                GhostexErrorCode.UNREACHABLE,
+                "Could not reach the computer through Easy Connect. (${error.message ?: error.javaClass.simpleName})",
+                error
+              )
             )
-          )
+          }
         }
       }
     }
