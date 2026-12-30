@@ -14,7 +14,7 @@ import {
 } from '../../modules/ghostex-native/src/connectionSlots';
 import { getTailcatToken, resolveSshConfig, type MachineConnectionTarget } from '../machines/credentials';
 import { enabledMachines, machineNameById, useMachinesStore } from '../machines/store';
-import { cachedRemoteEnvironment, forgetRemoteEnvironment } from './commands';
+import { forgetRemoteEnvironment } from './commands';
 import { isCloudBoxMachineId } from '../cloudBoxes/types';
 import { isDemoMachine } from '../demo/identity';
 import {
@@ -91,6 +91,7 @@ import {
   usualAttemptBegan,
   type KeptFallback,
 } from './earlyConnect';
+import { noteRouteDisturbed, noteRouteInUse, noteRouteSilent, printBytes, proveTailscale } from './routeProof';
 import { isSignInRefusal, noteAttemptEnded, noteAttemptFailed } from './signInRefusal';
 import {
   connectsUnderWay,
@@ -325,6 +326,7 @@ export function ensureConnected(
   };
   const span = netSpan(machine.id, 'dial.attempt', { reset: attempt.reset, verify: attempt.verify, why: options.reason });
   let result: { outcome: NetOutcome; did: string } = { outcome: 'cancelled', did: 'replaced' };
+  let keptAfterAll = (): void => undefined;
   const dialing = (async () => {
     usualAttemptBegan(machine.id);
     await adoptInherited(machine.id);
@@ -337,12 +339,14 @@ export function ensureConnected(
       result = { outcome: 'ok', did: 'busy' };
       return;
     }
+    if (options.networkChanged === true) noteRouteDisturbed(machine.id);
     const checkedAt = Date.now();
     let inUse = connected !== false;
     let because = options.reason ?? 'reset';
     const ended = (): void => {
       if (!inUse) return;
       inUse = false;
+      keptAfterAll = () => undefined;
       logAppEvent(
         `Connection: ${machine.id} ended by the phone (${because}; app ${whereTheAppIs()}). ${channelSnapshot(machine.id)}`,
       );
@@ -373,6 +377,7 @@ export function ensureConnected(
         result = { outcome: 'ok', did: 'answered' };
         return;
       }
+      keptAfterAll = noteRouteSilent(machine.id);
       because = `its check ${verdict === 'dead' ? 'failed' : 'was not answered'}${options.reason ? `, asked by ${options.reason}` : ''}`;
       if (verdict === 'dead') {
         netEvent(machine.id, 'drop.detected', { ms: Date.now() - checkedAt, why: options.reason });
@@ -403,7 +408,12 @@ export function ensureConnected(
         if (reuse) keepTunnelForRedial(old);
         else void emptySlot(old);
       }
-    } else if (check === null && keys.any && freeTunnelKey(machine.id, keys.own, keys.sharedIdle) === null) {
+    } else if (
+      check === null &&
+      keys.any &&
+      options.moveToTailscale !== true &&
+      freeTunnelKey(machine.id, keys.own, keys.sharedIdle) === null
+    ) {
       // The new tunnel needs the key the old one holds.
       ended();
     }
@@ -488,6 +498,7 @@ export function ensureConnected(
         if (check !== null) netEvent(machine.id, 'drop.detected', { ms: Date.now() - dialStartedAt, why: options.reason });
       }
       await putInUse(machine, up, inUse, assertCurrent);
+      keptAfterAll = () => undefined;
       plan.won(up);
       result = { outcome: 'ok', did: up.route };
     } catch (failure) {
@@ -526,8 +537,10 @@ export function ensureConnected(
         );
       }
       const said = { state: 'failed', errorCode: codeOf(error) as GhostexErrorCode } as const;
-      if (inUse) endInUse(machine.id, said);
-      else announceConnection(machine.id, said);
+      if (inUse) {
+        keptAfterAll = () => undefined;
+        endInUse(machine.id, said);
+      } else announceConnection(machine.id, said);
       throw error;
     }
     // A connect made at the start that this attempt did not use, such as the other route's.
@@ -535,7 +548,7 @@ export function ensureConnected(
     noteDialSuccess(machine.id);
     unansweredChecks.delete(machine.id);
     noteConnected(machine, Date.now() - dialStartedAt);
-  })();
+  })().finally(() => keptAfterAll());
   const promise = withAttemptDeadline(machine.id, revision, dialing);
   attempt.promise = promise;
   attempts.set(machine.id, attempt);
@@ -590,7 +603,10 @@ async function putInUse(
   suspectTunnels.delete(machine.id);
   setCurrentSlot(machine.id, up.dial.slot);
   releaseSlot(up.dial.slot);
-  if (hasEasyConnectRoute(machine)) setActiveRoute(machine.id, up.route);
+  if (hasEasyConnectRoute(machine)) {
+    setActiveRoute(machine.id, up.route);
+    noteRouteInUse(machine.id, up.route);
+  }
   // Forwards and terminals of the old connection end with it, so everyone hears that it ended first. It is closed last:
   // what still waits on it fails only once the new one is up, and a chat then sends that again at once
   // (`replacedByPhoneSince`, chat/rust/machine-link.ts).
@@ -691,20 +707,13 @@ function isUp(slot: string): Promise<boolean> {
 /** How long `MEASURE_BYTES` take over the connection in `slot`; null when the computer's shell can't say. */
 async function measureLink(slot: string): Promise<number | null> {
   const machineId = machineOfSlot(slot);
-  // Not known yet on a computer's very first connection: asked the POSIX way, which Windows answers with an error.
-  const kind = cachedRemoteEnvironment(machineId)?.kind ?? 'posix';
-  const line = 'x'.repeat(126);
-  const command =
-    kind === 'posix'
-      ? `yes ${line} | head -c ${MEASURE_BYTES}`
-      : `cmd /d /c "for /L %i in (1,1,${MEASURE_BYTES / 128}) do @echo ${line}"`;
   const run = async (what: string): Promise<{ ms: number; bytes: number }> => {
     const startedAt = Date.now();
     const { stdout } = await GhostexNative.exec(slotId(slot), what, TRANSFER_SILENCE_MS);
     return { ms: Date.now() - startedAt, bytes: stdout.length };
   };
   try {
-    const [echo, large] = await Promise.all([run('echo x'), run(command)]);
+    const [echo, large] = await Promise.all([run('echo x'), run(printBytes(machineId, MEASURE_BYTES))]);
     return large.bytes < MEASURE_BYTES * 0.9 ? null : Math.max(0, large.ms - echo.ms);
   } catch {
     return null;
@@ -950,7 +959,7 @@ async function planDial(
   if (second === null) {
     // A Tailscale computer is not dialled while Tailscale is off on this phone (tailscaleOff.ts).
     await refuseWhileTailscaleOff(machine);
-    return { entries: [directEntry(machine, config, () => 0, false, parent)], won: wonDirectly };
+    return { entries: [directEntry(machine, config, () => 0, false, parent, onlyTailscale)], won: wonDirectly };
   }
   const order = routeDialOrder(await tailscaleOnPhone());
   const directConfig = withRacedTailscaleTimeout(config);
@@ -964,6 +973,7 @@ async function planDial(
     tailscaleFirst ? () => 0 : () => TAILSCALE_HEAD_START_MS,
     tailscaleFirst,
     parent,
+    true,
   );
   const warm =
     tailscaleFirst && headStartMs > WARM_TUNNEL_AFTER_MS && earlyConnectWith(machine.id, second.first) === null
@@ -1077,6 +1087,8 @@ function entryOf(
     candidate: DialCandidate | null;
     slot(cancelled: () => boolean): Promise<string>;
     began?(dial: SlotDial): void;
+    /** What a dial that came up has to show before it counts as connected. */
+    proven?(dial: SlotDial): Promise<void>;
     /** Its dial ended: `silent` when a way that began later connected before this one had reached the computer. */
     ended?(how: 'connected' | 'failed' | 'silent', elapsedMs: number, error?: unknown): void;
   },
@@ -1112,6 +1124,8 @@ function entryOf(
         way.began?.(dial);
         if (over) dial.end();
         await dial.up;
+        if (over) throw calledOff();
+        await way.proven?.(dial);
         if (over) throw calledOff();
       } catch (error) {
         const elapsedMs = Date.now() - startedAt;
@@ -1164,6 +1178,8 @@ function directEntry(
   gapMs: () => number,
   preferred: boolean,
   parent: NetSpan,
+  /** Easy Connect is there as well, so a Tailscale connection in doubt has to prove itself first (routeProof.ts). */
+  proves: boolean,
 ): Entry {
   // The computer's own slot has its Easy Connect key, so it is left to that route where there is one.
   const usable = (slot: string): boolean =>
@@ -1174,6 +1190,7 @@ function directEntry(
     candidate: null,
     gapMs,
     preferred,
+    proven: proves ? ({ slot }) => proveTailscale(machine.id, slotId(slot)) : undefined,
     slot: async (cancelled) => {
       const early = earlyConnectWith(machine.id, config);
       return early?.slot ?? waitForSlot(() => takeSlot(machine.id, usable), cancelled);

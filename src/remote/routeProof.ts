@@ -1,0 +1,71 @@
+/**
+ * Whether a computer's Tailscale connection carries more than small packets.
+ *
+ * CDXC:RemoteMachines 2026-12-31 WHY:
+ * On some networks large packets inside Tailscale vanish while small ones pass. The sign-in is small enough to get
+ * through, so Tailscale won every race, and the first large answer (the sessions list, a chat) never came and held up
+ * all that followed on the connection. It was replaced by the next one over Tailscale, without end, though Easy Connect
+ * worked beside it. The order stays: Tailscale first, Easy Connect where Tailscale doesn't answer (routeChoice.ts,
+ * CDXC:RemotePairing 2026-11-13). After such a connection Tailscale has answered only once a full-sized answer came.
+ * SEE-ALSO: src/remote/connection.ts (`planDial`), src/app/routeMoveBack.ts.
+ */
+
+import { AppState } from 'react-native';
+
+import { GhostexNative } from '../../modules/ghostex-native/src';
+import { cachedRemoteEnvironment } from './commands';
+
+/** A connection that went silent this soon after it came up may never have carried a large answer. */
+const YOUNG_MS = 60_000;
+/** Several full packets, yet no more than a new connection sends in one go. */
+const PROOF_BYTES = 8 * 1024;
+const PROOF_WAIT_MS = 8_000;
+
+/** Since when each computer's Tailscale connection is in use, while nothing else explains why it would go silent. */
+const upSince = new Map<string, number>();
+let listening = false;
+const doubted = new Set<string>();
+
+/** `machineId`'s connection in use is a new one; `route` is the way it goes, for a computer with two. */
+export function noteRouteInUse(machineId: string, route: 'tailscale' | 'easyConnect'): void {
+  if (route === 'tailscale') upSince.set(machineId, Date.now());
+  else upSince.delete(machineId);
+  if (listening) return;
+  listening = true;
+  AppState.addEventListener('change', (next) => {
+    if (next === 'background') upSince.clear();
+  });
+}
+
+/** The network changed: silence on the connection in use now says nothing about what Tailscale carries. */
+export function noteRouteDisturbed(machineId: string): void {
+  upSince.delete(machineId);
+}
+
+/**
+ * The connection in use got no answer: over Tailscale and still young, it makes the next one prove itself. Returns how to
+ * take that back, for one that speaks up after all: a slow link is not a silent one.
+ */
+export function noteRouteSilent(machineId: string): () => void {
+  const since = upSince.get(machineId);
+  if (since === undefined || Date.now() - since >= YOUNG_MS || doubted.has(machineId)) return () => undefined;
+  doubted.add(machineId);
+  return () => void doubted.delete(machineId);
+}
+
+/** Resolves at once unless Tailscale is in doubt for `machineId`; then once a full-sized answer came over `connectionId`. */
+export async function proveTailscale(machineId: string, connectionId: string): Promise<void> {
+  if (!doubted.has(machineId)) return;
+  const { stdout } = await GhostexNative.exec(connectionId, printBytes(machineId, PROOF_BYTES), PROOF_WAIT_MS);
+  // Fewer bytes come from a shell that doesn't know the command, and say nothing against the way.
+  if (stdout.length >= PROOF_BYTES * 0.9) doubted.delete(machineId);
+}
+
+/** A command that prints about `bytes` bytes on `machineId`. */
+export function printBytes(machineId: string, bytes: number): string {
+  const line = 'x'.repeat(126);
+  // Not known yet on a computer's very first connection: asked the POSIX way, which Windows answers with an error.
+  return (cachedRemoteEnvironment(machineId)?.kind ?? 'posix') === 'posix'
+    ? `yes ${line} | head -c ${bytes}`
+    : `cmd /d /c "for /L %i in (1,1,${bytes / 128}) do @echo ${line}"`;
+}
