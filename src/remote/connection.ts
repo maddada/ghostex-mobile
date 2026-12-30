@@ -470,7 +470,7 @@ export function ensureConnected(
           silentSince,
           check,
           (callOff) => (callOffStandby = callOff),
-          { mayBeBusy, answersBy },
+          { mayBeBusy, answersBy, sameWay: (getActiveRoute(machine.id) ?? up.route) === up.route },
         );
         callOffStandby = null;
         if (old || !isCurrent()) up.dial.end();
@@ -646,7 +646,7 @@ async function oldSpeaksUp(
   since: number,
   check: Promise<Verdict>,
   callOff: (end: (why: Error) => void) => void,
-  { mayBeBusy, answersBy }: { mayBeBusy: boolean; answersBy: number },
+  { mayBeBusy, answersBy, sameWay }: { mayBeBusy: boolean; answersBy: number; sameWay: boolean },
 ): Promise<boolean> {
   if (linkProgressAt(machineId) > since) return true;
   let stop: (() => void) | undefined;
@@ -666,6 +666,8 @@ async function oldSpeaksUp(
           const stats = await GhostexNative.linkStats?.(machineId).catch(() => null);
           return (stats ? Date.now() - stats.silentMs : since) + NO_BYTES_MS;
         }
+        // Easy Connect can be fast where Tailscale is slow, and the other way round: measuring one says nothing about both.
+        if (!sameWay) return since + TRANSFER_SILENCE_MS;
         const ms = await measureLink(slot);
         // The new one is gone already: nothing to wait with.
         if (ms === null && !(await isUp(slot))) return 0;

@@ -204,3 +204,17 @@ test('where Easy Connect was not allowed, Tailscale has nothing to prove and no 
   expect(largeAsked).toBe(0);
   expect(tunnels).toEqual([]);
 });
+
+test('a fast Easy Connect does not take the place of a slow Tailscale that is still loading a list', async () => {
+  tailscale = 'on';
+  const machine = await computer();
+  connect(machine);
+  await advance(2_000);
+  const link = linkOf(machine);
+  // 418 KB at 400 kbit/s, and a new connection over Tailscale is as slow.
+  link.answersAt = Date.now() + 8_400;
+  tailscale = 'no sign-in';
+  connect(machine, { verify: true, suspicion: 2_000, reason: 'a command got no answer' });
+  await advance(20_000);
+  expect(linkOf(machine)).toBe(link);
+});
