@@ -37,6 +37,18 @@ struct SshConfigRecord: Record {
     /// Seconds the TCP connect may take before this connect gives up; 0 keeps the default. Only the
     /// connect: the SSH handshake and login keep their own time (`supportsDialTimeout`).
     @Field var dialTimeoutSec: Int = 0
+    /// The computer this connect is for when it runs under an id of its own (`sideDial`).
+    @Field var dialFor: String = ""
+    /// More Easy Connect addresses of the computer, in order after `tailcatToken` (`tunnelRace`).
+    @Field var tailcatMore: [String] = []
+    @Field var tailcatStaggerMs: Int = 0
+    /// Forwards opened together with the sign-in (`openForward`).
+    @Field var openForwards: [OpenForwardRecord] = []
+}
+
+struct OpenForwardRecord: Record {
+    @Field var port: Int = 0
+    @Field var host: String = ""
 }
 
 struct OpenTerminalOptionsRecord: Record {
@@ -151,8 +163,12 @@ public class GhostexNativeModule: Module {
     private let barWindowObserversLock = NSLock()
     /// The share sheets this module instance started (`shareFile`) that are not over yet; ended at OnDestroy.
     private let shareSheets = GhostexShareSheets()
-    /// Sends `onNetworkChanged` while JS listens to it (OnStartObserving / OnStopObserving).
+    /// Tells the Easy Connect tunnels, the connections and JS of another network, for the module's lifetime.
     private var networkObserver: GhostexNetworkObserver?
+    /// What the last connects did (`dialReport`).
+    private let dialReports = GhostexDialReports()
+    /// Whether the app is in front; read when a connect ends. Set on the main thread only.
+    private var inFront = true
     /// Sends `onScreenCaptureChange` while JS listens to it (OnStartObserving / OnStopObserving).
     private var screenCaptureObserver: GhostexScreenCaptureObserver?
     /// Which terminals may show the not-sent sign (main actor); this instance's own, so a reload starts without one.
@@ -210,6 +226,21 @@ public class GhostexNativeModule: Module {
             }
         }
 
+        OnCreate { [weak self] in
+            self?.networkObserver = GhostexNetworkObserver { [weak self] state in self?.networkChanged(state) }
+        }
+
+        OnAppEntersForeground { [weak self] in
+            self?.inFront = true
+            DispatchQueue.global(qos: .userInitiated).async { TailcatbridgeAppResumed() }
+            for connection in GhostexConnectionStore.shared.all() { connection.linkWatch.setInFront(true) }
+        }
+
+        OnAppEntersBackground { [weak self] in
+            self?.inFront = false
+            for connection in GhostexConnectionStore.shared.all() { connection.linkWatch.setInFront(false) }
+        }
+
         Events(
             "onTerminalState",
             "onTerminalTitle",
@@ -220,6 +251,7 @@ public class GhostexNativeModule: Module {
             "onTerminalInputSent",
             "onTerminalGridChange",
             "onConnectionState",
+            "onLinkSilent",
             "onNetworkChanged",
             "onScreenCaptureChange",
             "onBarLayoutChange",
@@ -241,69 +273,23 @@ public class GhostexNativeModule: Module {
 
         // MARK: Connection lifecycle
 
-        AsyncFunction("connect") { (machineId: String, config: SshConfigRecord) async throws in
-            let credentials = SSHCredentials(
-                password: config.password,
-                privateKey: config.privateKey,
-                passphrase: config.passphrase,
-                noneAuthOnly: config.authMethod == "none"
-            )
-            let connectionConfig = SSHConnectionConfig(
-                machineId: machineId,
-                host: config.host,
-                port: config.port,
-                username: config.username,
-                credentials: credentials,
-                keepAliveEnabled: config.keepAliveEnabled,
-                keepAliveIntervalSec: config.keepAliveIntervalSec,
-                tailcatToken: config.tailcatToken,
-                dialTimeout: TimeInterval(max(0, config.dialTimeoutSec))
-            )
-
-            self.sendConnectionState(machineId, state: "connecting")
-
-            let connection = SSHConnection(config: connectionConfig)
-            do {
-                try await connection.connect()
-            } catch {
-                let exception = ghostexException(from: error)
-                self.sendConnectionState(
-                    machineId,
-                    state: "failed",
-                    error: exception.reason,
-                    errorCode: exception.code
-                )
-                throw exception
-            }
-
-            // A transport that dies by itself (a socket error, a send queue that failed, TCP keep-alives unanswered)
-            // is said to JS, whose recovery replaces it; before, iOS only marked it dead and waited to be asked.
-            await connection.setTransportDeadHandler { [weak self, weak connection] why in
-                guard let connection, GhostexConnectionStore.shared.connection(for: machineId) === connection else {
-                    return
-                }
-                self?.sendConnectionState(
-                    machineId,
-                    state: "disconnected",
-                    error: why,
-                    errorCode: GhostexErrorCode.unreachable.rawValue
-                )
-            }
-
-            // Reconnecting with new config replaces the previous client.
-            let previous = GhostexConnectionStore.shared.set(connection, for: machineId)
-            if let previous {
-                await previous.disconnect()
-            }
-
-            self.sendConnectionState(machineId, state: "connected")
+        /*
+         * Settled through the promise, not by throwing, for the reason at `startPortForward`: the contract code
+         * (`E_CANCELLED` above all) reaches JS untouched, as on Android.
+         */
+        AsyncFunction("connect") { (machineId: String, config: SshConfigRecord, promise: Promise) in
+            self.connect(machineId, config, promise)
         }
 
         AsyncFunction("disconnect") { (machineId: String) async throws in
+            // A dial that still runs ends at once, in every step.
+            GhostexConnectionStore.shared.takeDial(for: machineId)?.cancel()
+            let isSideDial = GhostexConnectionStore.shared.isSideDial(machineId)
             guard let connection = GhostexConnectionStore.shared.set(nil, for: machineId) else {
-                self.sendConnectionState(machineId, state: "disconnected")
+                if !isSideDial { self.sendConnectionState(machineId, state: "disconnected") }
                 return
             }
+            connection.interrupt()
 
             // Tear down terminals bound to this machine first so their pumps
             // finish cleanly.
@@ -317,7 +303,59 @@ public class GhostexNativeModule: Module {
             }
 
             await connection.disconnect()
-            self.sendConnectionState(machineId, state: "disconnected")
+            if !isSideDial { self.sendConnectionState(machineId, state: "disconnected") }
+        }
+
+        // What this build's connection code can do beyond the 14.3.0 one; the words are NetFeature's in
+        // GhostexNative.types.ts. Absent on older builds, so JS checks (src/remote/netFeatures.ts).
+        Function("netFeatures") { () -> [String] in
+            [
+                "dialReport", "cancelDial", "sideDial", "tunnelRace", "openForward", "linkPing", "linkSilent",
+                "tunnelRepair", "networkKind",
+            ]
+        }
+
+        AsyncFunction("dialReport") { (id: String) -> [String: Any]? in
+            self.dialReports.steps(for: id)?.report()
+        }
+
+        AsyncFunction("switchConnection") { (dialId: String, machineId: String, promise: Promise) in
+            Task { await self.switchConnection(from: dialId, to: machineId, promise) }
+        }
+
+        AsyncFunction("pingConnection") { (machineId: String, timeoutMs: Int, promise: Promise) in
+            guard let connection = GhostexConnectionStore.shared.connection(for: machineId) else {
+                promise.reject(
+                    GhostexException(code: .notConnected, reason: "No connection for machine \(machineId)")
+                )
+                return
+            }
+            Task {
+                do {
+                    promise.resolve(try await connection.measureRoundTrip(timeout: TimeInterval(timeoutMs) / 1000))
+                } catch {
+                    promise.reject(ghostexException(from: error))
+                }
+            }
+        }
+
+        AsyncFunction("linkStats") { (machineId: String) async -> [String: Any]? in
+            guard let connection = GhostexConnectionStore.shared.connection(for: machineId),
+                  await connection.isConnected else { return nil }
+            return await connection.linkStats()
+        }
+
+        // The bridge answers in its own time; off the threads the SSH connections share.
+        AsyncFunction("checkTunnel") { (machineId: String, timeoutMs: Int, promise: Promise) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let answer = Data(TailcatbridgeCheckTunnel(machineId, timeoutMs).utf8)
+                promise.resolve(try? JSONSerialization.jsonObject(with: answer))
+            }
+        }
+
+        Function("networkKind") { () -> [String: Any] in
+            let state = self.networkObserver?.state
+            return ["kind": state?.kind ?? "none", "vpn": state?.vpn ?? false]
         }
 
         AsyncFunction("isConnected") { (machineId: String) async -> Bool in
@@ -362,18 +400,6 @@ public class GhostexNativeModule: Module {
             guard let tag = Locale.preferredLanguages.first,
                   let primary = tag.split(separator: "-").first, !primary.isEmpty else { return nil }
             return primary.lowercased()
-        }
-
-        OnStartObserving("onNetworkChanged") { [weak self] in
-            guard let self, self.networkObserver == nil else { return }
-            self.networkObserver = GhostexNetworkObserver { [weak self] in
-                self?.sendEvent("onNetworkChanged", [:])
-            }
-        }
-
-        OnStopObserving("onNetworkChanged") { [weak self] in
-            self?.networkObserver?.close()
-            self?.networkObserver = nil
         }
 
         OnStartObserving("onScreenCaptureChange") { [weak self] in
@@ -1565,6 +1591,125 @@ public class GhostexNativeModule: Module {
         ]
         if let signal = result.exitSignal { record["exitSignal"] = signal }
         return record
+    }
+
+    // MARK: Connecting
+
+    private func connect(_ machineId: String, _ config: SshConfigRecord, _ promise: Promise) {
+        let isSideDial = !config.dialFor.isEmpty
+        let steps = SSHDialSteps()
+        dialReports.keep(steps, for: machineId)
+        let connection = SSHConnection(
+            config: SSHConnectionConfig(
+                machineId: isSideDial ? config.dialFor : machineId,
+                host: config.host,
+                port: config.port,
+                username: config.username,
+                credentials: SSHCredentials(
+                    password: config.password,
+                    privateKey: config.privateKey,
+                    passphrase: config.passphrase,
+                    noneAuthOnly: config.authMethod == "none"
+                ),
+                keepAliveEnabled: config.keepAliveEnabled,
+                keepAliveIntervalSec: config.keepAliveIntervalSec,
+                tailcatToken: config.tailcatToken,
+                dialTimeout: TimeInterval(max(0, config.dialTimeoutSec)),
+                tailcatMore: config.tailcatMore,
+                tailcatStaggerMs: config.tailcatStaggerMs,
+                openForwards: config.openForwards.map {
+                    SSHForwardTarget(host: $0.host.isEmpty ? SSHConnection.defaultForwardRemoteHost : $0.host, port: $0.port)
+                }
+            ),
+            dialSteps: steps
+        )
+        let dial = GhostexDial(connection: connection, promise: promise)
+        GhostexConnectionStore.shared.begin(dial, for: machineId, isSideDial: isSideDial)?.cancel()
+        if !isSideDial { sendConnectionState(machineId, state: "connecting") }
+
+        Task {
+            do {
+                try await connection.connect()
+            } catch {
+                steps.finish(.init(error))
+                let exception = ghostexException(from: error)
+                // Called off or replaced: whoever did that settled the promise.
+                guard GhostexConnectionStore.shared.drop(dial, for: machineId), dial.settle() else { return }
+                if !isSideDial {
+                    sendConnectionState(machineId, state: "failed", error: exception.reason, errorCode: exception.code)
+                }
+                promise.reject(exception)
+                return
+            }
+
+            // A transport that dies by itself (a socket error, a send queue that failed, TCP keep-alives unanswered)
+            // is said to JS, whose recovery replaces it; before, iOS only marked it dead and waited to be asked.
+            await connection.setTransportDeadHandler { [weak self, weak connection] why in
+                // By the id it has then: a side dial may have become the computer's connection.
+                guard let connection, let id = GhostexConnectionStore.shared.id(of: connection),
+                      !GhostexConnectionStore.shared.isSideDial(id) else { return }
+                self?.sendConnectionState(
+                    id,
+                    state: "disconnected",
+                    error: why,
+                    errorCode: GhostexErrorCode.unreachable.rawValue
+                )
+            }
+            await connection.watchLink { [weak self, weak connection] silent, silentMs in
+                guard let connection, let id = GhostexConnectionStore.shared.id(of: connection) else { return }
+                self?.sendEvent("onLinkSilent", ["machineId": id, "silent": silent, "silentMs": silentMs])
+            }
+
+            let (finished, previous) = GhostexConnectionStore.shared.finish(dial, for: machineId)
+            guard finished, dial.settle() else {
+                await connection.disconnect()
+                return
+            }
+            steps.finish(.ok)
+            // Reconnecting with new config replaces the previous client.
+            if let previous {
+                previous.interrupt()
+                await previous.disconnect()
+            }
+            connection.linkWatch.setInFront(inFront)
+            if !isSideDial { sendConnectionState(machineId, state: "connected") }
+            promise.resolve(nil)
+        }
+    }
+
+    /// `switchConnection`: whoever asks for the computer's connection finds the old one or the new one, never none.
+    private func switchConnection(from dialId: String, to machineId: String, _ promise: Promise) async {
+        let notConnected = GhostexException(code: .notConnected, reason: "No connection for machine \(dialId)")
+        guard let next = GhostexConnectionStore.shared.connection(for: dialId), await next.isConnected else {
+            promise.reject(notConnected)
+            return
+        }
+        let (switched, previous) = GhostexConnectionStore.shared.switchOver(next, from: dialId, to: machineId)
+        guard switched else {
+            promise.reject(notConnected)
+            return
+        }
+        // A dial for the computer under its own id would replace this connection when it ends.
+        GhostexConnectionStore.shared.takeDial(for: machineId)?.cancel()
+        if let previous {
+            previous.beginHandover()
+            await next.takeOver(await previous.releaseForwards())
+            await previous.disconnect()
+        }
+        sendConnectionState(machineId, state: "connected")
+        promise.resolve(nil)
+    }
+
+    /**
+     * The phone moved to another network, or has none. The tunnels are told first and off this thread: they live
+     * through it when their sockets are made again at once. Every SSH connection is asked whether it still answers.
+     */
+    private func networkChanged(_ state: GhostexNetworkObserver.State) {
+        DispatchQueue.global(qos: .userInitiated).async { TailcatbridgeNetworkChanged(state.online) }
+        // With no network there is nothing to dial, and `onLinkSilent` tells what stopped.
+        guard state.online else { return }
+        for connection in GhostexConnectionStore.shared.all() { connection.linkWatch.checkNow() }
+        sendEvent("onNetworkChanged", [:])
     }
 
     private func sendConnectionState(

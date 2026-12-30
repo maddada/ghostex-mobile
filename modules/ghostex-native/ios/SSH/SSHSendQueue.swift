@@ -208,6 +208,10 @@ final class SSHSessionContext: @unchecked Sendable {
     let sendQueue = SSHSendQueue()
     private nonisolated(unsafe) var _password: String?
     private nonisolated(unsafe) var _inboundBytes: Int = 0
+    private nonisolated(unsafe) var _outboundBytes: Int = 0
+    private nonisolated(unsafe) var _lastInboundAt = sshUptimeMs()
+    private nonisolated(unsafe) var _lastOutboundAt: Int = 0
+    private nonisolated(unsafe) var _onWrite: (() -> Void)?
     private let lock = NSLock()
 
     /// Every byte libssh2 has read from the socket (`sshCountingRecvCallback`).
@@ -220,7 +224,51 @@ final class SSHSessionContext: @unchecked Sendable {
     nonisolated func noteInbound(_ count: Int) {
         lock.lock()
         _inboundBytes += count
+        _lastInboundAt = sshUptimeMs()
         lock.unlock()
+    }
+
+    nonisolated func noteOutbound(_ count: Int) {
+        lock.lock()
+        _outboundBytes += count
+        _lastOutboundAt = sshUptimeMs()
+        let onWrite = _onWrite
+        lock.unlock()
+        onWrite?()
+    }
+
+    nonisolated var outboundBytes: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return _outboundBytes
+    }
+
+    /// When libssh2 last read a byte, on `sshUptimeMs`.
+    nonisolated var lastInboundAt: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return _lastInboundAt
+    }
+
+    /// When libssh2 last sent something, on `sshUptimeMs`; 0 before the first time.
+    nonisolated var lastOutboundAt: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return _lastOutboundAt
+    }
+
+    /// Called after every send, inside libssh2's callback: it must not touch the connection.
+    nonisolated var onWrite: (() -> Void)? {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return _onWrite
+        }
+        set {
+            lock.lock()
+            defer { lock.unlock() }
+            _onWrite = newValue
+        }
     }
 
     nonisolated init() {}
@@ -252,7 +300,9 @@ nonisolated(unsafe) let sshQueuedSendCallback: @convention(c) (
     UnsafeMutablePointer<UnsafeMutableRawPointer?>?
 ) -> Int = { socket, buffer, length, _, abstract in
     guard let context = SSHSessionContext.from(abstract) else { return -Int(EPIPE) }
-    return context.sendQueue.accept(socket: socket, bytes: buffer, length: length)
+    let accepted = context.sendQueue.accept(socket: socket, bytes: buffer, length: length)
+    if accepted > 0 { context.noteOutbound(accepted) }
+    return accepted
 }
 
 /// `LIBSSH2_CALLBACK_RECV`: libssh2's own receive, plus a count of what arrived (the liveness check's evidence).
