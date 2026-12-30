@@ -29,6 +29,8 @@ import { lastJsonObjectLine } from '../../remote/loginText';
 import { ensureConnected } from '../../inventory/client';
 import type { ChatRpcError } from './events';
 import { chatMachineLink, unreachableMessage, type ChatMachineLink, type ChatRoute } from './machine-link';
+import { GhostexNative } from '../../../modules/ghostex-native/src';
+import { noteDelivery, untilConnected, whileOut } from './sendsOut';
 import { CLOUD_BOX_UNAVAILABLE, isCloudBoxMachineId } from '../../cloudBoxes/types';
 import { cloudBoxRequestGate } from '../../cloudBoxes/wake';
 
@@ -47,7 +49,7 @@ const POLL_ERROR_RETRY_MS = 2_000;
  */
 const NO_FINGERPRINT_POLL_DELAY_MS = 3_000;
 /** The desktop chat's own request timeout (`native_chat/rpc.rs`), plus room for the SSH exec. */
-const RPC_EXEC_TIMEOUT_MS = 75_000;
+export const RPC_EXEC_TIMEOUT_MS = 75_000;
 /** gxserver answers a send once it has typed it, up to five minutes per attempt (desktop `native_chat/rpc.rs`). */
 const SEND_RPC_TIMEOUT_MS = 16 * 60_000;
 /** Room above a long poll's `waitMs` for the SSH exec itself. */
@@ -155,24 +157,32 @@ export async function sessionChatRpc(
     return { error: { code: null, message: `Invalid chat request method: ${method}`, endpoint: `/api/${method}` } };
   }
   if (isCloudBoxMachineId(machine.id)) return cloudBoxChatRpc(machine, method, params, timeoutMs);
-  const send = async (sent: unknown): Promise<RpcAnswer> => {
-    const link = chatMachineLink(machine);
-    if ((await link.route()) === 'socket') {
-      const answer = await link.request(method, sent, timeoutMs);
-      if (answer.kind === 'answered') return answer.answer;
-    }
-    const button = linkOnlyButton(method, sent);
-    if (button !== null) {
-      return {
-        error: {
-          code: 'unreachable',
-          message: `Reconnect to ${machineNameById(machine.id)}, then press ${button} again.`,
-          endpoint: `/api/${method}`,
-        },
-      };
-    }
-    return sessionChatRpcOverSsh(machine, method, sent, timeoutMs);
-  };
+  const send = (sent: unknown): Promise<RpcAnswer> =>
+    whileOut(sent, async (out) => {
+      await untilConnected(machine.id, method, sent, out, RPC_EXEC_TIMEOUT_MS);
+      const link = chatMachineLink(machine);
+      if ((await link.route()) === 'socket') {
+        const answer = await link.request(method, sent, timeoutMs, out);
+        if (answer.kind === 'answered') return answer.answer;
+      }
+      const button = linkOnlyButton(method, sent);
+      if (button !== null || out.givenUp) {
+        return {
+          error: {
+            code: 'unreachable',
+            message:
+              button === null
+                ? unreachableMessage(machineNameById(machine.id))
+                : `Reconnect to ${machineNameById(machine.id)}, then press ${button} again.`,
+            endpoint: `/api/${method}`,
+          },
+        };
+      }
+      const answer = await sessionChatRpcOverSsh(machine, method, sent, timeoutMs);
+      const lost = answer.error?.code === 'unreachable';
+      noteDelivery(machine.id, method, sent, !lost || (await GhostexNative.isConnected(machine.id).catch(() => false)));
+      return answer;
+    });
   const answer = await send(params);
   if (answer.error?.code !== 'approvalRequired' || heldAnswerHandler === null) return answer;
   return heldAnswerHandler(machine, method, params, answer, send);

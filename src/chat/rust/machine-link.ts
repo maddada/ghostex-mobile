@@ -45,6 +45,7 @@ import { cloudBoxEntryOfMachine, homeMachineOf } from '../../cloudBoxes/store';
 import { isCloudBoxMachineId, isReachable } from '../../cloudBoxes/types';
 import { isDemoMachine } from '../../demo/identity';
 import type { RpcAnswer } from './transport';
+import type { SendOut } from './sendsOut';
 import type { ChatRpcProblem } from './core-types';
 import { beginLinkTransfer, linkProgressAt, linkTransferring, noteLinkProgress } from '../../remote/linkActivity';
 import { onPairingChanged, pairingEpoch, samePairing } from '../../machines/pairingEpoch';
@@ -53,6 +54,7 @@ import { logAppEvent } from '../../app/appLog';
 import { networkChangesHeard } from '../../app/networkChanges';
 import { noteGxserverVersion, readGxserverVersion, routeLabel } from '../../remote/connectionTrace';
 import { protectOpeningHandshake } from '../../remote/stallWatch';
+import { replacedByPhoneSince } from '../../remote/connection';
 import { earlyOutcomes } from '../../remote/earlyConnect';
 import { isChannelRefusal } from '../../remote/channelBudget';
 import {
@@ -1050,12 +1052,16 @@ class ChatMachineLink {
    * Whether a request lost on the forward may be sent again. Reads may. A send may only when
    * gxserver advertised its send ledger and the request names its `sendRequestId`: the first attempt
    * may already have typed the message, and the ledger answers a repeat from that attempt instead of
-   * typing it twice. Every other request is left to the user.
+   * typing it twice. A draft save may when it names its `draftVersion`: gxserver keeps each version once, and
+   * a message waits behind the save of its text, so losing the save on a change of network would give the
+   * message up although the new connection is there. Every other request is left to the user.
    */
   private retrySafe(method: string, params: unknown, endpoint: Endpoint): boolean {
     if (onlyReads(method, params)) return true;
-    const sendRequestId = (params as { sendRequestId?: unknown } | null)?.sendRequestId;
-    return LEDGER_SEND_METHODS.has(method) && endpoint.sendLedger && typeof sendRequestId === 'string';
+    if (!endpoint.sendLedger) return false;
+    const named = params as { sendRequestId?: unknown; draftVersion?: unknown } | null;
+    if (method === 'setSessionChatDraft') return typeof named?.draftVersion === 'object' && named.draftVersion !== null;
+    return LEDGER_SEND_METHODS.has(method) && typeof named?.sendRequestId === 'string';
   }
 
   /**
@@ -1098,7 +1104,7 @@ class ChatMachineLink {
    * command (a read retries quietly, a send returns to the composer under the same
    * `sendRequestId`).
    */
-  async request(method: string, params: unknown, timeoutMs: number): Promise<LinkAnswer> {
+  async request(method: string, params: unknown, timeoutMs: number, out?: SendOut): Promise<LinkAnswer> {
     const endpoint = `/api/${method}`;
     // What the person wrote or changed goes only to a gxserver that confirmed it is the one paired with.
     // While SSH has not checked the computer yet, only a chat is loaded (remote/gxserverPort.ts).
@@ -1107,17 +1113,22 @@ class ChatMachineLink {
       method === 'agentAccounts' ||
       (aheadOfSsh(this.machine.id) && !method.startsWith('readSession'));
     if (waits) await this.confirmed();
+    if (out?.givenUp) return unreachable(endpoint, unreachableMessage(machineNameById(this.machine.id)));
     const state = this.state;
     if (state.kind !== 'socket') return { kind: 'fallBack' };
     const retrySafe = this.retrySafe(method, params, state.endpoint);
+    const askedAt = Date.now();
     const first = await this.attempt(state.endpoint, method, params, timeoutMs);
     if (first.kind === 'answered') return first;
     if (first.kind === 'notSent') return { kind: 'fallBack' };
     // A timed-out request may still be running on the computer; the core decides what follows.
     if (first.timedOut) return unreachable(endpoint, timeoutMessage(machineNameById(this.machine.id)));
-    await this.repair();
+    // Replaced by the phone under this request, on a change of network: the new connection is up and the chat's socket
+    // opens on it already, which a repair would close again.
+    if (!replacedByPhoneSince(this.machine.id, askedAt)) await this.repair();
     if (!retrySafe) return unreachable(endpoint, unreachableMessage(machineNameById(this.machine.id)));
     if (waits) await this.confirmed();
+    if (out?.givenUp) return unreachable(endpoint, unreachableMessage(machineNameById(this.machine.id)));
     const repaired = this.state;
     if (repaired.kind === 'socket') {
       const second = await this.attempt(repaired.endpoint, method, params, timeoutMs);
