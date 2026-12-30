@@ -1455,6 +1455,20 @@ class ChatMachineLink {
     void this.connect({ allowWarm: true });
   }
 
+  /** gxserver answers again after it stopped (remote/serverReturn.ts): the waits from before are over. */
+  serverAnswers(): void {
+    const { state } = this;
+    if (state.kind === 'probing') {
+      // This handshake may have asked before gxserver was back.
+      void state.done.then((route) => {
+        if (route === 'unavailable') this.serverAnswers();
+      });
+      return;
+    }
+    if (state.kind === 'unavailable') this.forgetRoute();
+    this.reconnectNow();
+  }
+
   /** Back in the foreground, or SSH just reconnected: try at once instead of waiting out the ladder. */
   private reconnectNow(): void {
     if (this.socket !== null || this.connecting || this.followers.size === 0) return;
