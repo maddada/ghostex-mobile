@@ -48,7 +48,7 @@ mock.module('./serverEndpoint', () => ({
 const { chatMachineLink, noteChatAttention, onChatLinkStuck, onChatLinkSuspect } = await import('./machine-link');
 const { withCommandChannel, commandsWaiting } = await import('../../remote/channelBudget');
 const { installStallWatch } = await import('../../remote/stallWatch');
-const { noteLinkProgress } = await import('../../remote/linkActivity');
+const { linkTransferring, noteLinkProgress } = await import('../../remote/linkActivity');
 const original = globalThis.WebSocket;
 const flush = globalThis.setImmediate;
 const sockets = [];
@@ -266,6 +266,35 @@ test('a quiet chat whose computer answers is left alone', async () => {
   const { suspected } = await openChat('quiet-fine', 800);
   await pass(15000);
   expect(suspected).toEqual([]);
+});
+
+/** Whether the link counts as loading a chat opened after a sleeping one, which never gets a frame, had its time. */
+async function loadingAfterSleeping(id, answers) {
+  const { link, suspected } = await openChat(id, answers ? 100 : null);
+  await pass(100);
+  link.follow('project', 'asleep', 10, () => {});
+  const asleep = linkTransferring(id);
+  await pass(1000);
+  if (answers) noteLinkProgress(id);
+  await pass(27000);
+  const between = linkTransferring(id);
+  link.follow('project', 'large', 10, () => {});
+  const large = linkTransferring(id);
+  // `stop` leaves only the chat of `openChat`.
+  link.unfollow('project', 'asleep');
+  link.unfollow('project', 'large');
+  return { asleep, between, large, suspected };
+}
+
+test('a chat opened after a sleeping one counts as loading', async () => {
+  const { asleep, between, large } = await loadingAfterSleeping('after-sleeping', true);
+  expect({ asleep, between, large }).toEqual({ asleep: true, between: false, large: true });
+});
+
+test('a chat opened on a link that brought nothing does not hold off its check', async () => {
+  const { asleep, between, large, suspected } = await loadingAfterSleeping('after-sleeping-dead', false);
+  expect({ asleep, between, large }).toEqual({ asleep: true, between: false, large: false });
+  expect(suspected.length).toBeGreaterThan(0);
 });
 
 test('a chat request without an answer has the connection checked, unless anything else came back', async () => {

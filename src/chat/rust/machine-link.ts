@@ -438,6 +438,7 @@ class ChatMachineLink {
   private probing = false;
   /** Ends the heavy transfer of a snapshot the socket asked for, once its first frame arrives. */
   private owedSnapshot: ((delivered: boolean) => void) | null = null;
+  private owedSince = 0;
 
   constructor(private machine: MachineConnectionTarget) {
     if (Platform.OS === 'ios') {
@@ -677,9 +678,16 @@ class ChatMachineLink {
     if (this.socketOpen) this.setSilence(null);
   }
 
-  /** The socket asked for a snapshot: until its first frame, a quiet link is loading it. */
+  /**
+   * The socket asked for a snapshot: until its first frame, a quiet link is loading it. A sleeping chat gets no frame, so
+   * its time may be over when the next chat asks. That one counts anew only if the link brought something since: on a
+   * dead one, chats that keep asking would hold off the check that finds it dead.
+   */
   private oweSnapshot(): void {
-    this.owedSnapshot ??= beginLinkTransfer(this.machine.id, SNAPSHOT_TRANSFER_MAX_MS);
+    const over = Date.now() - this.owedSince >= SNAPSHOT_TRANSFER_MAX_MS && this.lastProgressAt() > this.owedSince;
+    if (this.owedSnapshot !== null && !over) return;
+    this.owedSince = Date.now();
+    this.owedSnapshot = beginLinkTransfer(this.machine.id, SNAPSHOT_TRANSFER_MAX_MS);
   }
 
   private settleOwedSnapshot(delivered: boolean): void {
