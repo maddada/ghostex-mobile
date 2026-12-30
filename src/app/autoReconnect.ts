@@ -43,6 +43,8 @@ import {
   tailscaleOffNote,
 } from '../remote/tailscaleOff';
 import { checkStalledConnection, reconnectMachine } from '../remote/connection';
+import { newMoment } from '../netlog/moments';
+import { netEvent } from '../netlog/netlog';
 import { logAppEvent } from './appLog';
 
 const RECONNECT_DELAYS_MS = [2_000, 5_000, 15_000, 30_000];
@@ -453,6 +455,10 @@ export function initAutoReconnect(): void {
     logAppEvent(
       `Connection: ${event.machineId} ${event.state}${'errorCode' in event && event.errorCode ? ` (${event.errorCode})` : ''}${ended}`,
     );
+    if (event.state === 'disconnected' || event.state === 'failed') {
+      if (event.state === 'disconnected') netEvent(event.machineId, 'drop.detected', { cause: 'sshEnded', code: event.errorCode });
+      newMoment();
+    }
     // Any change of the connection (up, ending, dialling again) ends what the stall watch held for the one before.
     resetStallWatch(event.machineId);
     if (event.state === 'connected') clearChannelPressure(event.machineId);

@@ -15,6 +15,8 @@
 import type GhostexNativeModule from '../../modules/ghostex-native/src/GhostexNativeModule';
 import type { ConnectionStateEvent, GhostexErrorCode, SshConfig } from '../../modules/ghostex-native/src/GhostexNative.types';
 import { isSignInRefusal } from './signInRefusal';
+import { addDialSteps } from '../netlog/dialSteps';
+import { netEvent, netNow, netSpan, timed } from '../netlog/netlog';
 import { jsonValuesEqual } from '../inventory/keepUnchanged';
 import { credentialKey, type CredentialKind } from '../machines/credentialKeys';
 import { decodeSavedAddresses, easyConnectDialOrder } from '../machines/easyConnectAddresses';
@@ -203,7 +205,10 @@ function dialComputer(computer: KeptConnect): void {
     if (config === null) return;
     // The tunnel first, on its own: the connect loads its sign-in code for about half a second, then joins the tunnel.
     if (config.tailcatToken !== undefined) {
-      void GhostexNative.startTailcatForward(id, config.tailcatToken, config.port).catch(() => undefined);
+      const { tailcatToken, port } = config;
+      void timed(id, 'tunnel.start', () => GhostexNative.startTailcatForward(id, tailcatToken, port), { early: true }).catch(
+        () => undefined,
+      );
     }
     const connect: EarlyConnect = { config, ownKey: computer.ownKey, startedAt: Date.now(), done: dialOnce(computer, config) };
     connect.done.then(
@@ -223,7 +228,19 @@ function dialComputer(computer: KeptConnect): void {
 async function dialOnce({ id, tailscale }: KeptConnect, config: SshConfig): Promise<void> {
   const { GhostexNative } = nativeModules();
   if (tailscale && !(await GhostexNative.isTailscaleConnected())) throw new Error('Tailscale is off on this phone.');
-  await GhostexNative.connect(id, config);
+  const route = config.tailcatToken !== undefined ? 'easyConnect' : tailscale ? 'tailscale' : 'ssh';
+  const span = netSpan(id, `dial.${route}`, { early: true });
+  const from = netNow();
+  try {
+    await GhostexNative.connect(id, config);
+    span.end('ok');
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    span.end(code === 'E_TIMEOUT' ? 'timeout' : 'failed', { code: typeof code === 'string' ? code : 'error' });
+    throw error;
+  } finally {
+    void addDialSteps(GhostexNative, id, from, span);
+  }
 }
 
 /** How the early connects that ended by now ended: their events came before most of the app listened. */
@@ -322,4 +339,5 @@ export function forgetEarlyConnect(machineId: string): void {
   save({ computers: kept.computers.filter(({ id }) => id !== machineId) });
 }
 
+netEvent(null, 'app.start');
 dialKeptComputers();

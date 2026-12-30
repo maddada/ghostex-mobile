@@ -15,6 +15,8 @@
  */
 
 import { chatMachineLink, frameText, LINK_COMPRESSION_CAPABILITY } from '../chat/rust/machine-link';
+import { netLinkQuery } from '../netlog/netLink';
+import { netSpan } from '../netlog/netlog';
 import { FrameInflater } from '../remote/inflate';
 import type { MachineConnectionTarget } from '../machines/credentials';
 import { pairingEpoch, samePairing } from '../machines/pairingEpoch';
@@ -346,16 +348,24 @@ function ensureStream(machine: MachineConnectionTarget): void {
         stream,
         gxserver.localPort,
         gxserver.authToken,
-        gxserver.capabilities.includes(LINK_COMPRESSION_CAPABILITY),
+        gxserver.capabilities,
       );
     })
     .catch(() => close(machine.id, stream));
 }
 
-function open(machineId: string, stream: Stream, localPort: number, authToken: string, deflate: boolean): void {
+function open(
+  machineId: string,
+  stream: Stream,
+  localPort: number,
+  authToken: string,
+  capabilities: readonly string[],
+): void {
+  const deflate = capabilities.includes(LINK_COMPRESSION_CAPABILITY);
   // `iconRefs=1` and `chosenIconRefs=1` name project icons by ref (src/inventory/projectIcons.ts); a Ghostex without
   // them ignores the options.
-  const url = `ws://127.0.0.1:${localPort}/api/events?protocolVersion=${PROTOCOL_VERSION}&stream=sessionsList&iconRefs=1&chosenIconRefs=1&recentPreview=1${deflate ? '&encoding=deflate' : ''}`;
+  const url = `ws://127.0.0.1:${localPort}/api/events?protocolVersion=${PROTOCOL_VERSION}&stream=sessionsList&iconRefs=1&chosenIconRefs=1&recentPreview=1${deflate ? '&encoding=deflate' : ''}${netLinkQuery(machineId, 'sessionsList', capabilities)}`;
+  const span = netSpan(machineId, 'link.socketOpen', { stream: 'sessionsList' });
   // React Native's WebSocket takes headers, so the token never travels in the URL.
   const socket = new (WebSocket as unknown as HeaderWebSocket)(url, undefined, {
     headers: { Authorization: `Bearer ${authToken}`, [PROTOCOL_HEADER]: String(PROTOCOL_VERSION) },
@@ -363,7 +373,10 @@ function open(machineId: string, stream: Stream, localPort: number, authToken: s
   const inflater = deflate ? new FrameInflater() : null;
   if (deflate) socket.binaryType = 'arraybuffer';
   stream.socket = socket;
-  socket.onopen = () => (stream.opened = true);
+  socket.onopen = () => {
+    span.end('ok');
+    stream.opened = true;
+  };
   socket.onmessage = (event: WebSocketMessageEvent) => {
     if (stream.closed) return;
     const text = frameText(event.data, inflater);
@@ -414,6 +427,7 @@ function open(machineId: string, stream: Stream, localPort: number, authToken: s
     // `onclose` follows.
   };
   socket.onclose = () => {
+    span.end(stream.closed ? 'cancelled' : 'failed');
     if (!stream.opened && !stream.closed) gxserverPortFailed(machineId, localPort);
     close(machineId, stream);
   };

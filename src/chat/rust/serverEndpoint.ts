@@ -21,6 +21,7 @@ import { ensureConnected } from '../../inventory/client';
 import { gxserverPort, gxserverPortFailed, isDirectPort, leaveToSsh } from '../../remote/gxserverPort';
 import { linkProgressAt } from '../../remote/linkActivity';
 import { getDeviceApiToken, type MachineConnectionTarget } from '../../machines/credentials';
+import { netSpan, timed } from '../../netlog/netlog';
 import { freshDeviceToken } from '../../machines/deviceToken';
 import { onPairingChanged } from '../../machines/pairingEpoch';
 import { noteGxserverVersion } from '../../remote/connectionTrace';
@@ -249,6 +250,18 @@ export async function probeServerHealth(
 export async function tryFastPathServerEndpoint(
   machine: MachineConnectionTarget,
 ): Promise<FastPathEndpointResult | null> {
+  const span = netSpan(machine.id, 'link.endpoint', { cached: true });
+  try {
+    const found = await fastPathServerEndpoint(machine);
+    span.end('ok', { found: found !== null });
+    return found;
+  } catch (error) {
+    span.end('failed');
+    throw error;
+  }
+}
+
+async function fastPathServerEndpoint(machine: MachineConnectionTarget): Promise<FastPathEndpointResult | null> {
   const startGen = endpointForgetGen.get(machine.id) ?? 0;
   await loadPersistedEndpointMeta();
   if ((endpointForgetGen.get(machine.id) ?? 0) !== startGen) return null;
@@ -341,7 +354,9 @@ async function confirmEndpoint(
     );
   });
   for (const timeoutMs of CONFIRM_TIMEOUTS_MS) {
-    health ??= await Promise.race([probeServerHealth(localPort, authToken, timeoutMs), silent]);
+    health ??= await timed(machineId, 'link.confirm', () =>
+      Promise.race([probeServerHealth(localPort, authToken, timeoutMs), silent]),
+    );
   }
   if (health === null) gxserverPortFailed(machineId, localPort);
   try {
@@ -378,7 +393,11 @@ async function confirmEndpoint(
  * Asks the computer where its gxserver is, over one SSH exec. Throws only when SSH itself fails;
  * the phone's chat link (`machine-link.ts`) uses the answer as its handshake.
  */
-export async function readServerEndpoint(machine: MachineConnectionTarget): Promise<ServerEndpointAnswer> {
+export function readServerEndpoint(machine: MachineConnectionTarget): Promise<ServerEndpointAnswer> {
+  return timed(machine.id, 'link.endpoint', () => askServerEndpoint(machine), { cached: false });
+}
+
+async function askServerEndpoint(machine: MachineConnectionTarget): Promise<ServerEndpointAnswer> {
   const startGen = endpointForgetGen.get(machine.id) ?? 0;
   await ensureConnected(machine);
   /*

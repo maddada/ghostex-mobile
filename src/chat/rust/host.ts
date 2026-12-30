@@ -98,6 +98,7 @@ import { AttachmentCarrier } from './carryAttachments';
 import { useInventoryStore } from '../../inventory/store';
 import { jsonValuesEqual } from '../../inventory/keepUnchanged';
 import { SessionChatStream, sessionChatRpc, type RpcAnswer } from './transport';
+import { netSpan } from '../../netlog/netlog';
 import { markSessionOpen } from '../../terminal/openTiming';
 import { arr, asJson, obj, str } from '../native/cards/json';
 import { dictationInserted } from '../native/composer/dictationTarget';
@@ -2193,6 +2194,10 @@ export class RustChatHost {
     const liveRead = method === 'readSessionChat' && fields.beforeOffset === undefined && fields.subagent === undefined;
     const ahead = liveRead ? this.takePrefetchedRead(fields) : null;
     const pending = ahead?.answer ?? sessionChatRpc(this.target.machine, method, fields);
+    if (method === 'sendSessionChatMessage') {
+      const span = netSpan(this.target.machine.id, 'chat.sendAccepted');
+      void pending.then((answer) => span.end(answer.error === null ? 'ok' : 'failed'));
+    }
     // An exec long poll starts from this read's fingerprint instead of reading it all again.
     if (liveRead) this.poll.seed(pending);
     if (ahead?.arrived) {

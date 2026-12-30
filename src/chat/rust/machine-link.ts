@@ -31,6 +31,8 @@ import { GhostexNative } from '../../../modules/ghostex-native/src';
 import { ensureConnected } from '../../inventory/client';
 import type { MachineConnectionTarget } from '../../machines/credentials';
 import { machineNameById } from '../../machines/store';
+import { netLinkQuery } from '../../netlog/netLink';
+import { netEvent, netSpan } from '../../netlog/netlog';
 import {
   ENDPOINT_TIMEOUT_MS,
   forgetCachedServerEndpoint,
@@ -699,6 +701,10 @@ class ChatMachineLink {
         this.followers.size > 0
       ) {
         const wasHeard = this.silence === null;
+        if (wasHeard) {
+          const silentMs = Date.now() - this.lastHeardAt;
+          netEvent(this.machine.id, 'drop.detected', { cause: 'chatSilent', silentMs });
+        }
         this.setSilence(this.silence ?? this.lastHeardAt);
         if (wasHeard) for (const listener of cutOffListeners) listener(this.machine.id);
       }
@@ -1444,7 +1450,8 @@ class ChatMachineLink {
         ? `&catalogRevision=${encodeURIComponent(this.modelCatalogRevision)}`
         : '';
     const cutOutputs = endpoint.capabilities.includes(TOOL_OUTPUT_CUT_CAPABILITY) ? '&toolOutputs=cut' : '';
-    const url = `ws://127.0.0.1:${localPort}/api/events?protocolVersion=${PROTOCOL_VERSION}&stream=sessionChat${deflate ? '&encoding=deflate' : ''}${knownCatalog}${cutOutputs}`;
+    const url = `ws://127.0.0.1:${localPort}/api/events?protocolVersion=${PROTOCOL_VERSION}&stream=sessionChat${deflate ? '&encoding=deflate' : ''}${knownCatalog}${cutOutputs}${netLinkQuery(this.machine.id, 'sessionChat', endpoint.capabilities)}`;
+    const span = netSpan(this.machine.id, 'link.socketOpen', { stream: 'sessionChat' });
     // React Native's WebSocket takes headers, so the token never travels in the URL.
     const socket = new (WebSocket as unknown as HeaderWebSocket)(url, undefined, {
       headers: { Authorization: `Bearer ${endpoint.authToken}`, [PROTOCOL_HEADER]: String(PROTOCOL_VERSION) },
@@ -1454,6 +1461,7 @@ class ChatMachineLink {
     this.socket = socket;
     this.besideSsh = isDirectPort(this.machine.id, localPort);
     socket.onopen = () => {
+      span.end('ok');
       if (generation !== this.socketGeneration) return;
       this.setSocketOpen(true);
       this.failedOpens = 0;
@@ -1489,8 +1497,10 @@ class ChatMachineLink {
       // `onclose` follows and does the work.
     };
     socket.onclose = () => {
+      span.end(generation === this.socketGeneration ? 'failed' : 'cancelled');
       if (generation !== this.socketGeneration) return;
       const wasOpen = this.socketOpen;
+      if (wasOpen && this.followers.size > 0) netEvent(this.machine.id, 'drop.detected', { cause: 'socketClosed' });
       this.socket = null;
       this.settleOwedSnapshot(false);
       this.setSocketOpen(false);

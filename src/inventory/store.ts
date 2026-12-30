@@ -41,6 +41,8 @@ import {
 } from './cacheStorage';
 import { refreshCloudBoxes } from '../cloudBoxes/sync';
 import { holdFinishedTurns } from '../contract/grouping';
+import { listFresh } from '../netlog/moments';
+import { netEvent } from '../netlog/netlog';
 import { organizeSummary } from '../settingsSync/sidebarOrganization';
 import { useSyncedEntriesStore } from '../settingsSync/syncedEntries';
 import { useSettingsStore } from '../settings/store';
@@ -309,7 +311,10 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
           fingerprint: null,
         };
       }
-      if (next !== null) set({ inventoriesByMachineId: next });
+      if (next !== null) {
+        set({ inventoriesByMachineId: next });
+        requestAnimationFrame(() => netEvent(null, 'list.painted', { computers: cached.length }));
+      }
     },
 
     pruneCachedMachines: (knownMachineIds) => {
@@ -405,6 +410,7 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
           });
           if (refreshRevisions.get(machine.id) !== refreshRevision) return;
           if (pairedAgain()) return;
+          requestAnimationFrame(() => listFresh(machine.id));
           lastLoadedGeneration.set(machine.id, meta.execGeneration);
           const previous = get().inventoriesByMachineId[machine.id];
           const previousPending = get().pendingMutationsByMachineId[machine.id] ?? [];

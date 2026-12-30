@@ -64,6 +64,8 @@ import {
   keepEarlyConnect,
 } from './earlyConnect';
 import { isSignInRefusal, noteAttemptEnded, noteAttemptFailed } from './signInRefusal';
+import { addDialSteps } from '../netlog/dialSteps';
+import { netNow, netSpan } from '../netlog/netlog';
 import { reachedOverTailscale, refuseWhileTailscaleOff, tailscaleOffFor, tailscaleOffNote } from './tailscaleOff';
 import { whereTheAppIs } from '../app/foregroundClock';
 
@@ -265,10 +267,24 @@ export function ensureConnected(
     connect: (config) =>
       changeConnection(machine.id, assertCurrent, async () => {
         dialedInThisRun.add(machine.id);
-        await connectOrTakeEarly(machine.id, config, () => {
-          assertCurrent();
-          return GhostexNative.connect(machine.id, config);
-        });
+        const route = config.tailcatToken ? 'easyConnect' : reachedOverTailscale(machine) ? 'tailscale' : 'ssh';
+        const span = netSpan(machine.id, `dial.${route}`, { early: false, waited: earlyConnectWaits(machine.id) });
+        let from: number | null = null;
+        try {
+          await connectOrTakeEarly(machine.id, config, () => {
+            assertCurrent();
+            from = netNow();
+            return GhostexNative.connect(machine.id, config);
+          });
+          span.end('ok');
+        } catch (error) {
+          const code = (error as { code?: unknown } | null)?.code;
+          const outcome = revisions.get(machine.id) !== revision ? 'cancelled' : code === 'E_TIMEOUT' ? 'timeout' : 'failed';
+          span.end(outcome, { code: typeof code === 'string' ? code : 'error' });
+          throw error;
+        } finally {
+          if (from !== null) void addDialSteps(GhostexNative, machine.id, from, span);
+        }
         await assertKept();
       }),
     disconnect: () => changeConnection(machine.id, assertCurrent, () => GhostexNative.disconnect(machine.id)),
@@ -288,7 +304,9 @@ export function ensureConnected(
       assertCurrent();
       if (!options.verify) return;
       const startedAt = Date.now();
+      const checkSpan = netSpan(machine.id, 'link.check', { reason: options.reason });
       const checked = await probeConnection(machine.id, startedAt);
+      checkSpan.end('ok', { answer: String(checked) });
       // A late check of an attempt that was replaced meanwhile says nothing about the current connection.
       assertCurrent();
       const probe = judgeUnanswered(machine.id, checked);
@@ -341,6 +359,7 @@ export function ensureConnected(
     const waiting = dialWaitError(machine.id);
     if (waiting !== null && !attempt.withinWait) throw waiting;
     const dialStartedAt = Date.now();
+    const attemptSpan = netSpan(machine.id, 'dial.attempt', { reason: replacedBecause, replaces: replaceExisting });
     if (replaceExisting) {
       if (await GhostexNative.isConnected(machine.id).catch(() => false)) {
         // Before `endConnectionBudget` below refuses what waits on the old connection.
@@ -361,6 +380,10 @@ export function ensureConnected(
     try {
       await dial(machine, config, epoch, steps, assertKept);
     } catch (error) {
+      const failedCode = (error as { code?: unknown } | null)?.code;
+      attemptSpan.end(revisions.get(machine.id) === revision ? 'failed' : 'cancelled', {
+        code: typeof failedCode === 'string' ? failedCode : 'error',
+      });
       // Refused before it dialled (Tailscale is off): the connect made at the start is not left running.
       void dropEarlyConnect(machine.id);
       const code = unansweredDialCode(error);
@@ -377,6 +400,7 @@ export function ensureConnected(
       }
       throw error;
     }
+    attemptSpan.end('ok');
     noteDialSuccess(machine.id);
     unansweredChecks.delete(machine.id);
     noteConnected(machine, Date.now() - dialStartedAt);
