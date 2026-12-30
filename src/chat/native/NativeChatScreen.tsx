@@ -54,7 +54,7 @@ import { classifyMachineLink, visualPageAddress, type ComputerAddress } from '..
 import { useOpenMachineLink } from '../../webPreview/useOpenMachineLink';
 import type { ChatViewRequest } from '../rust/effects';
 import type { ChatDocument, NativeSwitchOffer } from '../rust/document';
-import { chatMachineLink } from '../rust/machine-link';
+import { chatMachineLink, noteChatAttention } from '../rust/machine-link';
 import { rustChatKey } from '../rust/host';
 import { notePaintedRoom } from '../rust/paintedChat';
 import { sessionChatRpc } from '../rust/transport';
@@ -1012,6 +1012,7 @@ export default function NativeChatScreen({
                 ref={column}
                 style={[styles.root, { backgroundColor: theme.background, overflow: 'hidden' }]}
                 pointerEvents={visible ? 'auto' : 'none'}
+                onTouchStart={noteChatAttention}
                 onLayout={(event) => {
                   const { width, height } = event.nativeEvent.layout;
                   measureColumn();

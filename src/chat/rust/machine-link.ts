@@ -50,6 +50,7 @@ import { beginLinkTransfer, linkProgressAt, linkTransferring, noteLinkProgress }
 import { onPairingChanged, pairingEpoch, samePairing } from '../../machines/pairingEpoch';
 import { FrameInflater } from '../../remote/inflate';
 import { logAppEvent } from '../../app/appLog';
+import { networkChangesHeard } from '../../app/networkChanges';
 import { noteGxserverVersion, readGxserverVersion, routeLabel } from '../../remote/connectionTrace';
 import { protectOpeningHandshake } from '../../remote/stallWatch';
 import { earlyOutcomes } from '../../remote/earlyConnect';
@@ -105,6 +106,10 @@ const FRAME_TYPES = new Set(['sessionChatSnapshot', 'sessionChatReplaced', 'sess
 const REPAIR_MIN_INTERVAL_MS = 5_000;
 /** A watched socket that heard nothing from gxserver this long asks it whether it is still there. */
 const QUIET_MS = 2_000;
+/** The same once nothing has happened for `ATTENTIVE_MS`: asking every 2 s would keep a phone's radio awake. */
+const CALM_QUIET_MS = 10_000;
+/** How long the link stays quick to ask after a chat opened, the app came back, the network changed or a touch. */
+const ATTENTIVE_MS = 30_000;
 /** How long a request or that question goes unanswered before the connection itself is checked (`onChatLinkSuspect`). */
 const SUSPECT_AFTER_MS = 1_000;
 /** How long that question (`GET /api/health`) may go unanswered before the chat counts as cut off. */
@@ -442,6 +447,7 @@ class ChatMachineLink {
       if (next === 'active' && this.wasBackgrounded) this.frontSince = Date.now();
       this.armStuck();
       if (next !== 'active') return;
+      noteChatAttention();
       const resumed = this.wasBackgrounded;
       this.wasBackgrounded = false;
       if (resumed && this.socket !== null) this.checkResumedSocket();
@@ -594,7 +600,7 @@ class ChatMachineLink {
 
   /**
    * Hears every change of `silentSince` while a chat on this computer is on screen. While anyone
-   * watches, a socket that has heard nothing for `QUIET_MS` asks gxserver whether it is still there.
+   * watches, a socket that has heard nothing for `quietLimit` asks gxserver whether it is still there.
    *
    * CDXC:SessionChat 2026-10-23 WHY: the socket rides an SSH port forward, so when the network stops
    * carrying packets (Wi-Fi gone dead, a stalled tunnel) nothing closes: SSH notices only once its
@@ -685,9 +691,20 @@ class ChatMachineLink {
     return Math.max(this.lastHeardAt, linkProgressAt(this.machine.id));
   }
 
-  /** Looks at a watched link again when it has been quiet for `QUIET_MS`. */
+  private quietLimit(): number {
+    return attentive() ? QUIET_MS : CALM_QUIET_MS;
+  }
+
+  /** Times the next look at a watched link anew, now that it may be asked sooner. */
+  askSooner(): void {
+    if (this.quietTimer === null) return;
+    clearTimeout(this.quietTimer);
+    this.armQuiet();
+  }
+
+  /** Looks at a watched link again when it has been quiet for `quietLimit`. */
   private armQuiet(): void {
-    const due = QUIET_MS - (Date.now() - this.lastProgressAt());
+    const due = this.quietLimit() - (Date.now() - this.lastProgressAt());
     const wait = foreground() ? Math.max(QUIET_CHECK_MIN_MS, due) : QUIET_CHECK_MS;
     this.quietTimer = setTimeout(() => {
       this.checkQuiet();
@@ -708,7 +725,7 @@ class ChatMachineLink {
   /**
    * CDXC:RemoteMachines 2026-11-10 WHY: the socket's own frames are not the only sign of life. A
    * big transfer on the same SSH connection (a snapshot, an upload) can hold the socket quiet for
-   * longer than `QUIET_MS` while everything works, and `GET /api/health` would only queue behind
+   * longer than `quietLimit` while everything works, and `GET /api/health` would only queue behind
    * it; then a quiet link is busy, not cut off, and an answer to any other call proves it alive
    * (src/remote/linkActivity.ts).
    */
@@ -717,7 +734,7 @@ class ChatMachineLink {
     if (this.probing || !this.socketOpen || state.kind !== 'socket' || !foreground()) return;
     const lastProgress = this.lastProgressAt();
     if (this.silence !== null && lastProgress > this.silence) this.heard();
-    if (Date.now() - lastProgress < QUIET_MS) return;
+    if (Date.now() - lastProgress < this.quietLimit()) return;
     if (linkTransferring(this.machine.id)) return;
     this.probing = true;
     const askedAt = Date.now();
@@ -1337,6 +1354,7 @@ class ChatMachineLink {
       return;
     }
     this.followers.set(key, { projectId, sessionId, limit, onFrame });
+    noteChatAttention();
     // The chat is not live until the socket opens (`silentSince`).
     if (!this.socketOpen) this.setSilence(this.silence ?? Date.now());
     if (this.idleTimer !== null) {
@@ -1783,6 +1801,25 @@ class ChatMachineLink {
 }
 
 const links = new Map<string, ChatMachineLink>();
+
+let attentiveAt = 0;
+
+/**
+ * Something happened after which a person notices a dead connection: a chat opened, the app came back, the network
+ * changed, a finger touched the chat. For `ATTENTIVE_MS` quiet links are asked after `QUIET_MS`, one already quiet for
+ * longer at once.
+ */
+export function noteChatAttention(): void {
+  const calm = !attentive();
+  attentiveAt = Date.now();
+  if (calm) for (const link of links.values()) link.askSooner();
+}
+
+function attentive(): boolean {
+  return Date.now() - attentiveAt < ATTENTIVE_MS;
+}
+
+if (networkChangesHeard(Platform.OS, GhostexNative)) GhostexNative.addListener('onNetworkChanged', noteChatAttention);
 
 // An entry paired again asks its computer for the endpoint again (machines/pairingEpoch.ts).
 onPairingChanged((machineId) => links.get(machineId)?.forgetEndpoint());

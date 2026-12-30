@@ -40,7 +40,7 @@ mock.module('./serverEndpoint', () => ({
   tryFastPathServerEndpoint: () => handshake.promise,
 }));
 
-const { chatMachineLink, onChatLinkStuck, onChatLinkSuspect } = await import('./machine-link');
+const { chatMachineLink, noteChatAttention, onChatLinkStuck, onChatLinkSuspect } = await import('./machine-link');
 const { withCommandChannel, commandsWaiting } = await import('../../remote/channelBudget');
 const { installStallWatch } = await import('../../remote/stallWatch');
 const { noteLinkProgress } = await import('../../remote/linkActivity');
@@ -216,8 +216,10 @@ async function openChat(id, answersAfterMs = null) {
     send() {}
     close() {}
   };
+  const asked = { count: 0 };
   globalThis.fetch = (_, { signal }) =>
     new Promise((resolve, reject) => {
+      asked.count += 1;
       const answer = { ok: true, status: 200, text: async () => '{"ok":true,"result":1}' };
       if (answersAfterMs !== null) setTimeout(() => resolve(answer), answersAfterMs);
       signal.addEventListener('abort', () => reject(new Error('aborted')));
@@ -237,7 +239,7 @@ async function openChat(id, answersAfterMs = null) {
     link.unfollow('project', 'session');
     globalThis.fetch = realFetch;
   };
-  return { link, suspected };
+  return { link, suspected, asked };
 }
 const realFetch = globalThis.fetch;
 async function pass(ms) {
@@ -269,4 +271,24 @@ test('a chat request without an answer has the connection checked, unless anythi
   void link.rpc('setSessionTitle', {}, 20000).catch(() => {});
   await pass(1100);
   expect(suspected).toEqual([['request', 'a chat request got no answer']]);
+});
+
+test('a chat left alone is asked every ten seconds after the first half minute, and at once on a touch', async () => {
+  const { asked, suspected } = await openChat('calm', 100);
+  await pass(35000);
+  const first = asked.count;
+  expect(first).toBeGreaterThan(10);
+  await pass(60000);
+  expect(asked.count - first).toBeLessThanOrEqual(6);
+  expect(asked.count - first).toBeGreaterThanOrEqual(5);
+  // Halfway between two questions.
+  const last = asked.count;
+  while (asked.count === last) await pass(50);
+  await pass(5000);
+  const before = asked.count;
+  expect(before).toBe(last + 1);
+  noteChatAttention();
+  await pass(400);
+  expect(asked.count).toBe(before + 1);
+  expect(suspected).toEqual([]);
 });
