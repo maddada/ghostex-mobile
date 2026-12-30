@@ -51,6 +51,7 @@ import {
   suspectTunnel,
 } from '../remote/connection';
 import { netEvent } from '../netlog/netlog';
+import { hasNetFeature } from '../remote/netFeatures';
 import { logAppEvent } from './appLog';
 
 /**
@@ -399,6 +400,8 @@ export function recoverConnections(
       awayMs >= AWAY_FRESH_DIAL_MS &&
       target !== undefined &&
       onTunnel(target) &&
+      // Native repaired the tunnel meanwhile: the connection through it is asked, with a new one dialled beside it.
+      !hasNetFeature('tunnelRepair') &&
       // Voice mode kept this one alive in the background.
       !chatLinkKeptInBackground(machine.id)
     ) {
@@ -522,6 +525,12 @@ export function initAutoReconnect(): void {
     scheduleReconnect(event.machineId);
   };
   GhostexNative.addListener('onConnectionState', onConnectionState);
+  // The app build that listens to the link itself says when it fell silent, before any request ran out.
+  if (hasNetFeature('linkSilent')) {
+    GhostexNative.addListener('onLinkSilent', ({ machineId, silent }) => {
+      if (silent) suspectConnection(machineId, 'the link fell silent');
+    });
+  }
   // A connect made as the script started (remote/earlyConnect.ts) can have ended before this listened.
   earlyOutcomes().forEach(onConnectionState);
   AppState.addEventListener('change', () => {

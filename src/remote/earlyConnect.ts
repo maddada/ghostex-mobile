@@ -78,10 +78,13 @@ const SECRETS = { password: 'password', privateKey: 'sshkey', passphrase: 'passp
 >;
 type Secret = keyof typeof SECRETS;
 
+/** What a config holds that is not kept: read from the secure store at the next start. */
+type Unkept = Secret | 'tailcatToken' | 'tailcatMore';
+
 /** One computer's last connect that worked, without its secrets. */
 type KeptConnect = {
   id: string;
-  config: Omit<SshConfig, Secret | 'tailcatToken'>;
+  config: Omit<SshConfig, Unkept>;
   secrets: Secret[];
   easyConnect: boolean;
   /** Reached over Tailscale: not dialled while that is off on the phone (remote/tailscaleOff.ts). */
@@ -93,7 +96,7 @@ type KeptConnect = {
 };
 /** The Easy Connect route of a computer with both; its key is read from the secure store like any other. */
 export type KeptFallback = {
-  config: Omit<SshConfig, Secret | 'tailcatToken'>;
+  config: Omit<SshConfig, Unkept>;
   ownKey: boolean;
   /** Tailscale's head start over it, in ms. */
   afterMs: number;
@@ -353,9 +356,14 @@ export function earlyConnectWaits(machineId: string): boolean {
   return waitingFor(machineId).length > 0;
 }
 
+/** Whether two connects reach the same computer the same way. Which ports open with them makes no difference. */
+function sameDial({ openForwards: _a, ...a }: SshConfig, { openForwards: _b, ...b }: SshConfig): boolean {
+  return jsonValuesEqual(a, b);
+}
+
 /** The slot of the connect made at the start with exactly these details, and when it began; null when there is none. */
 export function earlyConnectWith(machineId: string, config: SshConfig): { slot: string; startedAt: number } | null {
-  const found = waitingFor(machineId).find(([, connect]) => jsonValuesEqual(connect.config, config));
+  const found = waitingFor(machineId).find(([, connect]) => sameDial(connect.config, config));
   return found === undefined ? null : { slot: found[0], startedAt: found[1].startedAt };
 }
 
@@ -422,7 +430,7 @@ async function endEarlyConnect(machineId: string): Promise<void> {
 /** Connects in `slot`: takes over the connect made there at the start when it used these details, else dials. */
 export async function connectOrTakeEarly(slot: string, config: SshConfig, dial: () => Promise<void>): Promise<void> {
   const connect = early.get(slot);
-  if (connect !== undefined && connect.ending === undefined && jsonValuesEqual(connect.config, config)) {
+  if (connect !== undefined && connect.ending === undefined && sameDial(connect.config, config)) {
     const failedBefore = connect.failure !== undefined;
     early.delete(slot);
     try {
@@ -447,7 +455,7 @@ export function keepEarlyConnect(
   dialled: SshConfig,
   options: Pick<KeptConnect, 'ownKey' | 'tailscale' | 'fallback'>,
 ): void {
-  const { password, privateKey, passphrase, tailcatToken, ...config } = dialled;
+  const { password, privateKey, passphrase, tailcatToken, tailcatMore: _more, ...config } = dialled;
   const present = { password, privateKey, passphrase };
   const entry: KeptConnect = {
     id: machineId,

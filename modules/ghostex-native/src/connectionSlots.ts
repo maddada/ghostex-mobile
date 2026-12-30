@@ -180,6 +180,13 @@ export function withConnectionSlots(native: Native): Native {
 
   const addListener = (name: string, listener: StateListener): { remove(): void } => {
     const listen = native.addListener as unknown as Call;
+    if (name === 'onLinkSilent') {
+      // Only about the connection in use, and named by its computer.
+      return listen.call(native, name, (event: ConnectionStateEvent) => {
+        const machineId = machineOfSlot(event.machineId);
+        if (!held.has(event.machineId) && currentSlot(machineId) === event.machineId) listener({ ...event, machineId });
+      }) as { remove(): void };
+    }
     if (name !== 'onConnectionState') return listen.call(native, name, listener) as { remove(): void };
     if (!hearing) {
       hearing = true;

@@ -7,6 +7,7 @@ import {
   releaseSlot,
   setCurrentSlot,
   slotBusy,
+  slotId,
   takeSlot,
 } from '../../modules/ghostex-native/src/connectionSlots';
 import { getTailcatToken, resolveSshConfig, type MachineConnectionTarget } from '../machines/credentials';
@@ -154,7 +155,8 @@ const suspectTunnels = new Set<string>();
 
 /** The network changed or the phone was away: `machineId`'s next dial does not trust the tunnel it still has. */
 export function suspectTunnel(machineId: string): void {
-  suspectTunnels.add(machineId);
+  // One that native repairs in place is worth more than a new one.
+  if (!hasNetFeature('tunnelRepair')) suspectTunnels.add(machineId);
 }
 
 /*
@@ -375,7 +377,7 @@ export function ensureConnected(
         graceMs: PREFERRED_GRACE_MS,
         // A changed host key is a warning the person must see: nothing dials around it.
         isFatal: (error) => !triesOtherRoute((error as { code?: unknown } | null)?.code),
-        mayJoin: () => Platform.OS !== 'ios' || connectsUnderWay() < IOS_CONNECTS_AT_ONCE,
+        mayJoin: () => Platform.OS !== 'ios' || hasNetFeature('cancelDial') || connectsUnderWay() < IOS_CONNECTS_AT_ONCE,
       });
       race = running;
       if (check !== null) {
@@ -445,6 +447,8 @@ export function ensureConnected(
       else announceConnection(machine.id, said);
       throw error;
     }
+    // A connect made at the start that this attempt did not use, such as the other route's.
+    void dropEarlyConnect(machine.id);
     noteDialSuccess(machine.id);
     unansweredChecks.delete(machine.id);
     noteConnected(machine, Date.now() - dialStartedAt);
@@ -497,7 +501,8 @@ function checkHeadStartMs(machineId: string): number {
 /** Checks the connection in use once. `unsure`: nothing says it is dead, so it stays unless a new one gets through first. */
 async function checkInUse(machineId: string, isCurrent: () => boolean): Promise<Verdict> {
   const startedAt = Date.now();
-  const checked = await probeConnection(machineId, startedAt);
+  const ask = hasNetFeature('linkPing') ? pingProbe : echoProbe;
+  const checked = await probeConnection(machineId, startedAt, PROBE_TIMEOUT_MS, ask);
   // A late check of an attempt that was replaced meanwhile says nothing about the current connection.
   if (!isCurrent()) return 'unsure';
   const probe = judgeUnanswered(machineId, checked);
@@ -622,6 +627,7 @@ const PREFERRED_GRACE_MS = 100;
 /**
  * The iPhone's connect holds a thread of a pool as small as its number of cores until it ends, and every connection's
  * own work runs on that pool too: with more dials at once, computers that are off would hold up the ones that answer.
+ * App builds that can call a dial off (`cancelDial`) don't need this.
  */
 const IOS_CONNECTS_AT_ONCE = 3;
 /** The next Easy Connect address begins this long after one that has not answered, while a key is free for it. */
@@ -799,6 +805,12 @@ function noteReached(machineId: string, provenBy: string | null, up: Up): void {
   if (up.candidate !== null) noteConnectedThrough(machineId, provenBy, up.candidate.address, endConnection);
 }
 
+/** `config` that also opens the port the chat uses, when it is known and the app build can do both at once. */
+function withKnownForward(machineId: string, config: SshConfig): SshConfig {
+  const port = hasNetFeature('openForward') ? knownGxserverPort(machineId) : null;
+  return port === null ? config : { ...config, openForwards: [{ port, host: GXSERVER_FORWARD_HOST }] };
+}
+
 function calledOff(): Error {
   return Object.assign(new Error('Another way to the computer was used.'), { code: 'E_CANCELLED' });
 }
@@ -845,7 +857,7 @@ function entryOf(
       span = netSpan(machine.id, `dial.${route}`, { index }, parent);
       try {
         const slot = await way.slot(() => over);
-        dial = dialInSlot(machine.id, slot, config, span);
+        dial = dialInSlot(machine.id, slot, withKnownForward(machine.id, config), span);
         way.began?.(dial);
         if (over) dial.end();
         await dial.up;
@@ -934,6 +946,12 @@ function tunnelEntries(
   const keyFree = (): boolean => freeTunnelKey(machine.id, keys.own, keys.sharedIdle) !== null;
   const turnMs = (): number =>
     Math.min(MAX_ADDRESS_TURN_MS, ADDRESS_TURN_MS * 2 ** (addressRounds.get(machine.id) ?? 0));
+  const early = candidates.some(
+    ({ address }) => earlyConnectWith(machine.id, { ...config, tailcatToken: address }) !== null,
+  );
+  if (candidates.length > 1 && !early && hasNetFeature('tunnelRace') && hasNetFeature('dialReport')) {
+    return [racedTunnelEntry(machine, config, candidates, keys, firstGapMs, parent, warm)];
+  }
   const ways: (DialCandidate | null)[] = candidates.length === 0 ? [null] : [...candidates];
   const dials: SlotDial[] = [];
   /** How long the address before `index` is dialled before that one begins. */
@@ -979,6 +997,70 @@ function tunnelEntries(
       },
     });
   });
+}
+
+/**
+ * All of a computer's Easy Connect addresses as one dial, where the app build races them inside one tunnel
+ * (`tunnelRace`): one key is enough, and only the address that answers gets a sign-in.
+ */
+function racedTunnelEntry(
+  machine: MachineConnectionTarget,
+  config: SshConfig,
+  candidates: readonly DialCandidate[],
+  keys: TunnelKeys,
+  gapMs: number,
+  parent: NetSpan,
+  warm: WarmTunnel | null,
+): Entry {
+  const [first, ...more] = candidates.map(({ address }) => address);
+  let dial: SlotDial | null = null;
+  const entry = entryOf(machine, 'easyConnect', parent, {
+    index: 0,
+    config: { ...config, tailcatToken: first, tailcatMore: more, tailcatStaggerMs: ADDRESS_HEAD_START_MS },
+    candidate: null,
+    gapMs: () => gapMs,
+    began: (began) => (dial = began),
+    slot: async (cancelled) => {
+      const warmed = warm?.use() ?? null;
+      if (warmed !== null) return warmed;
+      if (keys.own) await slotEmptied(machine.id, OWN_SLOT_WAIT_MS);
+      return waitForSlot(() => takeTunnelSlot(machine.id, keys.own, keys.sharedIdle), cancelled);
+    },
+    ended: (how, elapsedMs, error) => {
+      if (how === 'connected') return;
+      const reason = how === 'silent' ? 'no answer before another way connected' : error;
+      candidates.forEach((candidate, index) =>
+        noteEasyConnectDial(machine.id, candidate, {
+          ok: false,
+          elapsedMs,
+          next: candidates[index + 1] ?? null,
+          error: reason,
+        }),
+      );
+    },
+  });
+  return {
+    ...entry,
+    run: async () => {
+      const startedAt = Date.now();
+      const up = await entry.run();
+      const report = await GhostexNative.dialReport?.(slotId(dial!.slot)).catch(() => null);
+      const index = report?.tunnelAddress ?? 0;
+      const candidate = candidates[index] ?? candidates[0]!;
+      const elapsedMs = Date.now() - startedAt;
+      const reason = 'no answer before another address';
+      candidates.slice(0, index).forEach((silent, at) =>
+        noteEasyConnectDial(machine.id, silent, {
+          ok: false,
+          elapsedMs,
+          next: candidates[at + 1] ?? null,
+          error: reason,
+        }),
+      );
+      noteEasyConnectDial(machine.id, candidate, { ok: true, elapsedMs });
+      return { ...up, index, candidate, config: { ...config, tailcatToken: candidate.address } };
+    },
+  };
 }
 
 /**
@@ -1029,7 +1111,14 @@ export type ProbeOutcome = 'answered' | 'busy' | 'capacity' | 'stalled' | 'faile
  */
 const PROBE_GRACE_MS = 2_000;
 
-async function probeConnection(machineId: string, since: number, timeoutMs = PROBE_TIMEOUT_MS): Promise<ProbeOutcome> {
+type Ask = (machineId: string, timeoutMs: number) => Promise<ProbeOutcome>;
+
+async function probeConnection(
+  machineId: string,
+  since: number,
+  timeoutMs = PROBE_TIMEOUT_MS,
+  ask: Ask = echoProbe,
+): Promise<ProbeOutcome> {
   const startedAt = Date.now();
   // Set once the deadline answered: a check still waiting for a transfer then sends no echo, so it cannot take the
   // probe lane of a connection that replaced this one meanwhile.
@@ -1041,7 +1130,7 @@ async function probeConnection(machineId: string, since: number, timeoutMs = PRO
       resolve('unknown');
     }, timeoutMs + PROBE_GRACE_MS);
   });
-  const checked = runProbe(machineId, since, timeoutMs, expired);
+  const checked = runProbe(machineId, since, timeoutMs, expired, ask);
   // What the abandoned check finds later is no longer anyone's answer.
   checked.catch(() => undefined);
   try {
@@ -1062,13 +1151,28 @@ async function runProbe(
   since: number,
   timeoutMs: number,
   expired: { value: boolean },
+  ask: Ask,
 ): Promise<ProbeOutcome> {
   const generation = connectionGeneration(machineId);
   if ((await waitForLinkProgressOrIdle(machineId, since)) === 'progress') return 'answered';
   if (expired.value || connectionGeneration(machineId) !== generation) return 'unknown';
-  const outcome = await echoProbe(machineId, timeoutMs);
+  const outcome = await ask(machineId, timeoutMs);
   // An upload tells JavaScript nothing until it (or its piece) ends, so an echo queued behind one proves nothing stuck.
   return outcome === 'stalled' && linkTransferring(machineId) ? 'unknown' : outcome;
+}
+
+/**
+ * One round trip without a channel, where the app build can (`linkPing`). It says whether the link lives, not whether new
+ * channels open: that is the stall watch's question, which keeps its echo.
+ */
+async function pingProbe(machineId: string, timeoutMs: number): Promise<ProbeOutcome> {
+  try {
+    await GhostexNative.pingConnection?.(machineId, timeoutMs);
+    noteLinkProgress(machineId);
+    return 'answered';
+  } catch (error) {
+    return codeOf(error) === 'E_TIMEOUT' ? 'stalled' : 'failed';
+  }
 }
 
 async function echoProbe(machineId: string, timeoutMs: number): Promise<ProbeOutcome> {
