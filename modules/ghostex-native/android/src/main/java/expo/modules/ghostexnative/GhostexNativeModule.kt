@@ -45,6 +45,8 @@ import kotlin.math.roundToInt
 class GhostexNativeModule : Module() {
 
   private val connections = ConcurrentHashMap<String, GhostexSshConnection>()
+  /** The last connect's steps, by computer, also after it failed. */
+  private val dialSteps = ConcurrentHashMap<String, GhostexDialSteps>()
   private val connectionLock = Any()
   private var networkObserver: GhostexNetworkObserver? = null
   private var screenCaptureObserver: GhostexScreenCaptureObserver? = null
@@ -284,6 +286,11 @@ class GhostexNativeModule : Module() {
         "queuedSendBytes" to 0
       )
     }
+
+    AsyncFunction("dialReport") { machineId: String -> dialSteps[machineId]?.report() }
+
+    // Which network the phone is on, for its connection timings.
+    Function("networkKind") { GhostexNetworkObserver.kind(requireAndroidContext()) }
 
     AsyncFunction("isConnected") { machineId: String ->
       connections[machineId]?.isConnected() ?: false
@@ -1096,6 +1103,7 @@ class GhostexNativeModule : Module() {
     val connection = GhostexSshConnection(requireAndroidContext(), machineId, config) { dead, message ->
       retireConnection(dead, "disconnected", GhostexException(GhostexErrorCode.NOT_CONNECTED, message))
     }
+    dialSteps[machineId] = connection.dialSteps
     val previous = synchronized(connectionLock) {
       connections.put(machineId, connection).also {
         if (it != null) retireTerminals(it)

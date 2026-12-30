@@ -115,7 +115,15 @@ internal class GhostexSshLiveness(private val machineId: String) {
     }
   }
 
+  /** Called once the TCP connection is up. */
+  @Volatile var onTcpUp: (() -> Unit)? = null
+
   private inner class WatchedSocket : Socket() {
+    override fun connect(endpoint: java.net.SocketAddress?, timeout: Int) {
+      super.connect(endpoint, timeout)
+      onTcpUp?.invoke()
+    }
+
     private var input: InputStream? = null
     private var output: OutputStream? = null
 

@@ -67,6 +67,8 @@ class GhostexSshConnection(
 
   /** Notices a path that stopped moving, uploads included (`GhostexSshLiveness`). */
   private val liveness = GhostexSshLiveness(machineId)
+  /** The steps of this connection's one connect. */
+  val dialSteps = GhostexDialSteps()
 
   private val lifecycleLock = Any()
   private val cleanupStarted = AtomicBoolean(false)
@@ -134,17 +136,27 @@ class GhostexSshConnection(
       if (closed) throw notConnectedException(machineId)
       val connectStartedAt = System.currentTimeMillis()
       Log.i(LOG_TAG, "connect $machineId -> $dialHost:$dialPort")
+      dialSteps.begin("ssh.tcp")
+      liveness.onTcpUp = {
+        liveness.onTcpUp = null
+        dialSteps.end("ok")
+        dialSteps.begin("ssh.kex")
+      }
       ssh.connect(dialHost, dialPort)
+      dialSteps.end("ok")
       Log.i(
         LOG_TAG,
         "transport up for $machineId in ${System.currentTimeMillis() - connectStartedAt}ms"
       )
+      dialSteps.begin("ssh.auth")
       authenticate(ssh)
+      dialSteps.finish(null)
       ssh.socket.soTimeout = 0
       installPortForwardTeardownOnTransportDeath(ssh)
       if (!isConnected()) throw notConnectedException(machineId)
       if (config.keepAliveEnabled) startLiveness(ssh)
     } catch (error: Exception) {
+      dialSteps.finish(error)
       try {
         ssh.socket?.close()
         ssh.close()
@@ -187,6 +199,7 @@ class GhostexSshConnection(
     if (token.isEmpty()) return config.host to config.port
     val startedAt = System.currentTimeMillis()
     Log.i(LOG_TAG, "startForward $machineId remotePort=${config.port} tokenLength=${token.length}")
+    dialSteps.begin("tunnel.start")
     val localPort = try {
       Tailcatbridge.startForward(machineId, token, config.port.toLong()).toInt()
     } catch (error: Exception) {
@@ -209,6 +222,7 @@ class GhostexSshConnection(
       "startForward $machineId ready on 127.0.0.1:$localPort in " +
         "${System.currentTimeMillis() - startedAt}ms"
     )
+    dialSteps.end("ok")
     return TAILCAT_LOOPBACK_HOST to localPort
   }
 

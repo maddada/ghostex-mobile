@@ -34,4 +34,20 @@ internal class GhostexNetworkObserver(context: Context, onChanged: () -> Unit) {
     manager.unregisterNetworkCallback(callback)
     handler.removeCallbacks(notify)
   }
+
+  companion object {
+    /** The network below a VPN where Android names it, and whether a VPN is up. */
+    fun kind(context: Context): Map<String, Any> {
+      val manager = context.getSystemService(ConnectivityManager::class.java)
+      val active = manager.getNetworkCapabilities(manager.activeNetwork)
+      val kind = when {
+        active == null -> "none"
+        active.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+        active.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+        active.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+        else -> "other"
+      }
+      return mapOf("kind" to kind, "vpn" to (active?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true))
+    }
+  }
 }
