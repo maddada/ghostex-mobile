@@ -938,7 +938,7 @@ function entryOf(
       over = true;
       endSpan('cancelled', { why });
       dial?.end();
-      if (why === 'lost' && startedAt > 0 && dial?.tunnelUp() !== true) way.ended?.('silent', Date.now() - startedAt);
+      if (why === 'overtaken' && startedAt > 0 && dial?.tunnelUp() !== true) way.ended?.('silent', Date.now() - startedAt);
     },
   };
 }
