@@ -1,4 +1,4 @@
-import { GhostexNative, type NetFeature } from '../../modules/ghostex-native';
+import { GhostexNative, type NetFeature } from '../../modules/ghostex-native/src';
 
 let known: ReadonlySet<NetFeature> | null = null;
 

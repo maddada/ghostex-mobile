@@ -35,6 +35,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
+import org.json.JSONObject
 
 /**
  * Android implementation of the ghostex-native contract (docs/ARCHITECTURE.md):
@@ -47,6 +48,12 @@ class GhostexNativeModule : Module() {
   private val connections = ConcurrentHashMap<String, GhostexSshConnection>()
   private val connectionLock = Any()
   private var networkObserver: GhostexNetworkObserver? = null
+  @Volatile private var inFront = true
+
+  /** What the last connects did, by id (`dialReport`). */
+  private val dialReports = object : LinkedHashMap<String, GhostexDialSteps>() {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, GhostexDialSteps>) = size > MAX_DIAL_REPORTS
+  }
   private var screenCaptureObserver: GhostexScreenCaptureObserver? = null
 
   internal val terminalRegistry = GhostexTerminalRegistry()
@@ -137,6 +144,9 @@ class GhostexNativeModule : Module() {
       } catch (error: Exception) {
         Log.w("GhostexNative", "Could not load the Easy Connect client key: ${error.message}")
       }
+      // Loading the crypto library takes longer than most round trips, so not while someone waits for a connect.
+      backgroundExecutor.execute { runCatching { GhostexSshConnection.ensureBundledBouncyCastleProvider() } }
+      networkObserver = GhostexNetworkObserver(requireAndroidContext(), ::networkChanged)
       GhostexVoice.emitter = { event -> sendEvent("onVoiceEvent", event) }
       GhostexVoiceRecorder.emitter = { event -> sendEvent("onVoiceEvent", event) }
       GhostexSpeech.emitter = { event -> sendEvent("onSpeechEvent", event) }
@@ -151,6 +161,7 @@ class GhostexNativeModule : Module() {
       "onVisibleWindowFrameChange",
       "onTerminalGridChange",
       "onConnectionState",
+      "onLinkSilent",
       "onNetworkChanged",
       "onScreenCaptureChange",
       "onVoiceEvent",
@@ -167,14 +178,14 @@ class GhostexNativeModule : Module() {
       GhostexShareIntake.take(requireAndroidContext(), appContext.currentActivity)
     }
 
-    OnStartObserving("onNetworkChanged") {
-      networkObserver = GhostexNetworkObserver(requireAndroidContext()) {
-        sendEvent("onNetworkChanged", emptyMap<String, Any>())
-      }
+    OnActivityEntersForeground {
+      inFront = true
+      backgroundExecutor.execute { Tailcatbridge.appResumed() }
+      for (connection in connections.values) connection.setInFront(true)
     }
-    OnStopObserving("onNetworkChanged") {
-      networkObserver?.close()
-      networkObserver = null
+    OnActivityEntersBackground {
+      inFront = false
+      for (connection in connections.values) connection.setInFront(false)
     }
 
     Function("emitsScreenCapture") { true }
@@ -240,7 +251,7 @@ class GhostexNativeModule : Module() {
         connections.remove(machineId).also {
           if (it != null) {
             retireTerminals(it)
-            emitConnectionState(machineId, "disconnected", null, null)
+            if (!it.isSideDial) emitConnectionState(machineId, "disconnected", null, null)
           }
         }
       }
@@ -248,9 +259,66 @@ class GhostexNativeModule : Module() {
         promise.resolve(null)
         return@AsyncFunction
       }
-      connection.abortTransport()
+      connection.cancel()
       backgroundExecutor.execute { connection.closeQuietly() }
       promise.resolve(null)
+    }
+
+    // What this build's connection code can do beyond the 14.3.0 one; the words are NetFeature's in
+    // GhostexNative.types.ts. Absent on older builds, so JS checks (src/remote/netFeatures.ts).
+    Function("netFeatures") {
+      listOf(
+        "dialReport", "cancelDial", "sideDial", "tunnelRace", "openForward", "linkPing", "linkSilent", "tunnelRepair",
+        "networkKind"
+      )
+    }
+
+    AsyncFunction("dialReport") { id: String ->
+      synchronized(dialReports) { dialReports[id] }?.report()
+    }
+
+    AsyncFunction("switchConnection") { dialId: String, machineId: String, promise: Promise ->
+      switchConnection(dialId, machineId, promise)
+    }
+
+    AsyncFunction("pingConnection") { machineId: String, timeoutMs: Int, promise: Promise ->
+      val connection = connections[machineId]
+      if (connection == null) {
+        promise.reject(notConnectedException(machineId))
+        return@AsyncFunction
+      }
+      val timeout = timeoutMs.toLong()
+      // A deadline of its own: a socket that takes no more bytes blocks the request itself.
+      GhostexSshTask.run(connection, timeout, success = { ms: Long -> promise.resolve(ms.toDouble()) }, failure = { error ->
+        promise.reject(mapSshError(error, GhostexErrorCode.NOT_CONNECTED))
+      }, onDeadline = {}) { connection.measureRoundTrip(timeout) }
+    }
+
+    AsyncFunction("linkStats") { machineId: String ->
+      connections[machineId]?.takeIf { it.isConnected() }?.linkStats()
+    }
+
+    AsyncFunction("checkTunnel") { machineId: String, timeoutMs: Int, promise: Promise ->
+      backgroundExecutor.execute {
+        val answer = Tailcatbridge.checkTunnel(machineId, timeoutMs.toLong())
+        if (answer.isNullOrEmpty()) {
+          promise.resolve(null)
+          return@execute
+        }
+        val check = JSONObject(answer)
+        promise.resolve(
+          mapOf(
+            "alive" to check.getBoolean("alive"),
+            "ms" to check.getInt("ms"),
+            "repaired" to check.getBoolean("repaired")
+          )
+        )
+      }
+    }
+
+    Function("networkKind") {
+      val state = networkObserver?.state
+      mapOf("kind" to (state?.kind ?: GhostexNetworkObserver.NONE), "vpn" to (state?.vpn ?: false))
     }
 
     // This build takes `dialTimeoutSec` on connect (an older build has no such function, so JS checks;
@@ -1092,39 +1160,96 @@ class GhostexNativeModule : Module() {
 
   // region connection helpers
 
+  /**
+   * The phone moved to another network, or has none. The tunnels are told first and off this thread: they live through
+   * it when their sockets are made again at once. Every SSH connection is asked whether it still answers.
+   */
+  private fun networkChanged(state: GhostexNetworkObserver.State) {
+    backgroundExecutor.execute { Tailcatbridge.networkChanged(state.online) }
+    // As on the iPhone: with no network there is nothing to dial, and `onLinkSilent` tells what stopped.
+    if (!state.online) return
+    for (connection in connections.values) connection.checkLinkNow()
+    sendEvent("onNetworkChanged", emptyMap<String, Any>())
+  }
+
+  /** `switchConnection`: whoever asks for the computer's connection finds the old one or the new one, never none. */
+  private fun switchConnection(dialId: String, machineId: String, promise: Promise) {
+    val previous = synchronized(connectionLock) {
+      val next = connections[dialId]
+      if (next == null || !next.isConnected()) {
+        promise.reject(notConnectedException(dialId))
+        return
+      }
+      val previous = connections[machineId]
+      next.takeOver(machineId, previous)
+      connections[machineId] = next
+      connections.remove(dialId, next)
+      if (previous != null) retireTerminals(previous)
+      emitConnectionState(machineId, "connected", null, null)
+      previous
+    }
+    promise.resolve(null)
+    if (previous != null) {
+      previous.cancel()
+      backgroundExecutor.execute { previous.closeQuietly() }
+    }
+  }
+
   private fun connectAsync(machineId: String, config: SshConfigRecord, promise: Promise) {
-    val connection = GhostexSshConnection(requireAndroidContext(), machineId, config) { dead, message ->
+    val connection = GhostexSshConnection(
+      requireAndroidContext(),
+      machineId,
+      config,
+      onLinkSilent = { silent, isSilent, silentMs ->
+        sendEvent(
+          "onLinkSilent",
+          mapOf("machineId" to silent.machineId, "silent" to isSilent, "silentMs" to silentMs.toDouble())
+        )
+      }
+    ) { dead, message ->
       retireConnection(dead, "disconnected", GhostexException(GhostexErrorCode.NOT_CONNECTED, message))
+    }
+    synchronized(dialReports) {
+      // Taken out first, so the newest dial of an id is also the last to be dropped.
+      dialReports.remove(machineId)
+      dialReports[machineId] = connection.dialSteps
     }
     val previous = synchronized(connectionLock) {
       connections.put(machineId, connection).also {
         if (it != null) retireTerminals(it)
-        emitConnectionState(machineId, "connecting", null, null)
+        if (!connection.isSideDial) emitConnectionState(machineId, "connecting", null, null)
       }
     }
-    previous?.abortTransport()
+    previous?.cancel()
     if (previous != null) backgroundExecutor.execute { previous.closeQuietly() }
-    GhostexSshTask.run(connection, 60_000L, success = {
+    val fail = GhostexSshTask.run(connection, 60_000L, success = {
       synchronized(connectionLock) {
         if (connections[machineId] === connection && connection.isConnected()) {
-          emitConnectionState(machineId, "connected", null, null)
+          connection.dialSteps.finish(GhostexDialSteps.OK)
+          connection.setInFront(inFront)
+          if (!connection.isSideDial) emitConnectionState(machineId, "connected", null, null)
           promise.resolve(null)
         } else {
+          connection.dialSteps.finish(GhostexDialSteps.FAILED)
           promise.reject(notConnectedException(machineId))
         }
       }
     }, failure = { error ->
+      connection.dialSteps.finish(GhostexDialSteps.outcomeOf(error))
       val coded = mapSshError(error, GhostexErrorCode.UNREACHABLE)
       retireConnection(connection, "failed", coded)
       promise.reject(coded)
     }) { connection.connect() }
+    connection.whenCancelled {
+      fail(GhostexException(GhostexErrorCode.CANCELLED, "The connection was called off."))
+    }
   }
 
   private fun retireConnection(connection: GhostexSshConnection, state: String, error: GhostexException) {
     synchronized(connectionLock) {
       if (connections.remove(connection.machineId, connection)) {
         retireTerminals(connection)
-        emitConnectionState(connection.machineId, state, error.message, error.errorCode)
+        if (!connection.isSideDial) emitConnectionState(connection.machineId, state, error.message, error.errorCode)
       }
     }
     connection.abortTransport()
@@ -1466,6 +1591,10 @@ class GhostexNativeModule : Module() {
 
   companion object {
     private const val TAILSCALE_ANDROID_PACKAGE = "com.tailscale.ipn"
+
+    /** Ids whose last dial is kept for `dialReport`: a few computers and the dials beside them. */
+    private const val MAX_DIAL_REPORTS = 32
+
     /** Shared default terminal font size baseline (dp). */
     const val DEFAULT_FONT_SIZE_DP = 13
     const val MIN_FONT_SIZE_DP = 4

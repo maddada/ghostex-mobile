@@ -15,7 +15,9 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import net.schmizz.sshj.SSHClient
+import net.schmizz.sshj.connection.channel.direct.DirectConnection
 
 /**
  * One SSH local port forward on top of an existing, already-authenticated connection: a
@@ -23,8 +25,9 @@ import net.schmizz.sshj.SSHClient
  * channel to `<remoteHost>:<remotePort>` on the machine, with bytes piped both ways.
  *
  * The forward is owned by [GhostexSshConnection]; it is closed when that connection is
- * disconnected, reconnected, or replaced, so a stale listener can never outlive the SSH
- * session it dials through. A per-connection failure closes only that socket and its
+ * disconnected or reconnected, so a stale listener can never outlive the SSH session it
+ * dials through. A connection that takes over from the one in use takes its forwards along
+ * ([moveTo]). A per-connection failure closes only that socket and its
  * channel — the listener keeps serving.
  */
 internal class GhostexPortForward(
@@ -32,8 +35,14 @@ internal class GhostexPortForward(
   val remotePort: Int,
   /** direct-tcpip target host, resolved on the machine ([DEFAULT_REMOTE_HOST] unless the caller names one). */
   val remoteHost: String,
-  private val clientProvider: () -> SSHClient?
+  /** A channel to the target that is open already; the first accepted connection gets it. */
+  firstChannel: DirectConnection? = null,
+  clientProvider: () -> SSHClient?
 ) {
+
+  @Volatile private var clientProvider = clientProvider
+
+  private val readyChannel = AtomicReference(firstChannel)
 
   private val serverSocket = openListener(machineId, remotePort, remoteHost)
 
@@ -55,6 +64,25 @@ internal class GhostexPortForward(
   fun start() {
     Log.i(LOG_TAG, "portForward $machineId:$remotePort listening on $LOOPBACK_HOST:$localPort")
     submit { acceptLoop() }
+    // A server drops a connection that never says anything, so the ready channel is only kept for the request that
+    // asked for this forward.
+    readyChannel.get()?.let { ready ->
+      GhostexSshTask.deadline(READY_CHANNEL_MS) {
+        if (readyChannel.compareAndSet(ready, null)) submit { closeQuietly(ready) }
+      }
+    }
+  }
+
+  /** Whether a connection runs through it now. */
+  val inUse: Boolean get() = liveConnections.isNotEmpty()
+
+  /** From now on connections go through another SSH client; the ones through the old one end. */
+  fun moveTo(provider: () -> SSHClient?) {
+    clientProvider = provider
+    readyChannel.getAndSet(null)?.let { ready -> submit { closeQuietly(ready) } }
+    // Off this thread: closing a channel of a client that no longer answers waits for it.
+    val old = ArrayList(liveConnections)
+    submit { for (connection in old) connection.close() }
   }
 
   /** Close the listener and every in-flight connection. Safe to call repeatedly. */
@@ -75,6 +103,7 @@ internal class GhostexPortForward(
      * (maddada/Ghostex#2194). A concurrent set may lose entries while it is walked.
      */
     for (connection in liveConnections) connection.close()
+    readyChannel.getAndSet(null)?.let { closeQuietly(it) }
     workers.shutdownNow()
   }
 
@@ -107,7 +136,7 @@ internal class GhostexPortForward(
       closeQuietly(socket)
       return
     }
-    val channel = try {
+    val channel = readyChannel.getAndSet(null)?.takeIf { it.isOpen && !it.isEOF } ?: try {
       ssh.newDirectConnection(remoteHost, remotePort)
     } catch (error: Exception) {
       Log.w(
@@ -212,6 +241,9 @@ internal class GhostexPortForward(
     private const val ANY_LOCAL_PORT = 0
     private const val ACCEPT_BACKLOG = 32
     private const val PUMP_BUFFER_BYTES = 32 * 1024
+
+    /** How long an open channel waits for the first connection. */
+    private const val READY_CHANNEL_MS = 5_000L
 
     /** The phone port each machine target was last forwarded on, for this app run. */
     private val lastLocalPorts = ConcurrentHashMap<String, Int>()
