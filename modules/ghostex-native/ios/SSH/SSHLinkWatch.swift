@@ -223,8 +223,9 @@ extension SSHConnection {
         return ms
     }
 
-    /// `linkStats`.
-    func linkStats() -> [String: Any] {
+    /// `linkStats`. It never waits for the connection's other work: a terminal's start can hold that up for seconds, and
+    /// without an answer here the link would pass for silent.
+    nonisolated func linkStats() -> [String: Any] {
         [
             "rttMs": linkWatch.rttMs.map { $0 as Any } ?? NSNull(),
             "silentMs": sshUptimeMs() - sessionContext.lastInboundAt,

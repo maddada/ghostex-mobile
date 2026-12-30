@@ -86,10 +86,12 @@ internal class GhostexNetworkObserver(context: Context, private val onChanged: (
     val vpn = networks.values.any { it.capabilities?.isVpn() == true }
     val next = State(best?.value?.capabilities?.kind() ?: if (vpn) OTHER else NONE, vpn)
     val addresses = best?.value?.addresses.orEmpty()
-    val lostAddress = addresses.isNotEmpty() && !addresses.containsAll(addressesInUse)
-    val changed = best?.key != inUse || next != state || lostAddress
+    val moved = best?.key != inUse
+    // A network's addresses come just after the network itself: that is still the same change.
+    val lostAddress = !moved && addresses.isNotEmpty() && !addresses.containsAll(addressesInUse)
+    val changed = moved || next != state || lostAddress
     inUse = best?.key
-    if (addresses.isNotEmpty() || best == null) addressesInUse = addresses
+    if (moved || addresses.isNotEmpty()) addressesInUse = addresses
     state = next
     if (!changed || !started) return
     Log.i(LOG_TAG, "network now ${next.kind}${if (next.vpn) " under a VPN" else ""}")

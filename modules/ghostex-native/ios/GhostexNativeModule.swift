@@ -292,8 +292,9 @@ public class GhostexNativeModule: Module {
             connection.interrupt()
 
             await self.closeTerminals { $0.machineId == machineId }
-            await connection.disconnect()
             if !isSideDial { self.sendConnectionState(machineId, state: "disconnected") }
+            // Nobody waits for the rest, as on Android: said later, `disconnected` could end up behind the next `connected`.
+            Task { await connection.disconnect() }
         }
 
         // What this build's connection code can do beyond the 14.3.0 one; the words are NetFeature's in
@@ -329,10 +330,8 @@ public class GhostexNativeModule: Module {
             }
         }
 
-        AsyncFunction("linkStats") { (machineId: String) async -> [String: Any]? in
-            guard let connection = GhostexConnectionStore.shared.connection(for: machineId),
-                  await connection.isConnected else { return nil }
-            return await connection.linkStats()
+        AsyncFunction("linkStats") { (machineId: String) -> [String: Any]? in
+            GhostexConnectionStore.shared.connection(for: machineId)?.linkStats()
         }
 
         // The bridge answers in its own time; off the threads the SSH connections share.
@@ -1704,10 +1703,10 @@ public class GhostexNativeModule: Module {
             previous.beginHandover()
             await closeTerminals { $0.connection === previous }
             await next.takeOver(await previous.releaseForwards())
-            await previous.disconnect()
         }
         sendConnectionState(machineId, state: "connected")
         promise.resolve(nil)
+        await previous?.disconnect()
     }
 
     /**
