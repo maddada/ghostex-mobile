@@ -107,7 +107,7 @@ export function ModelMenuSheet({
   const styles = useStyles();
   const P = useTranscriptTheme();
   const { height } = useWindowDimensions();
-  /** The highlighted row's key; null is the tab's selected row, else its first (`selected_row`). */
+  /** The highlighted row's key; null is the tab's selected row, else its first (`selected_row`), or none (`ownHidden`). */
   const [cursor, setCursor] = useState<string | null>(null);
   /** The level the slider last moved to this visit (`model_effort`). */
   const [effort, setEffort] = useState<string | null>(null);
@@ -206,13 +206,18 @@ export function ModelMenuSheet({
   const rows = arr(menu?.rows)
     .map(obj)
     .filter((row): row is JsonRecord => row !== null);
+  // While the model in use isn't drawn (`ownHidden`, under the shut Legacy models) and no row was
+  // tapped, no row is highlighted: the slider is about the chat's own model (`browsed_row`).
   const highlighted =
-    rows.find((row) => str(row, 'key') === cursor) ?? rows.find((row) => isTrue(row, 'selected')) ?? rows[0] ?? null;
+    rows.find((row) => str(row, 'key') === cursor) ??
+    rows.find((row) => isTrue(row, 'selected')) ??
+    (isTrue(menu, 'ownHidden') ? undefined : rows[0]) ??
+    null;
   const highlightedKey = highlighted === null ? null : str(highlighted, 'key');
   const buttons = arr(menu?.traits)
     .map(obj)
     .filter((entry): entry is JsonRecord => entry !== null)
-    .map((setting) => reasoningFor(setting, highlighted, highlighted === null ? null : effortFor(highlighted, effort)));
+    .map((setting) => reasoningFor(setting, highlighted, highlighted === null ? effort : effortFor(highlighted, effort)));
   const named = (id: string) => buttons.find((button) => str(button, 'id') === id);
   const [effortSetting, fastSetting] = [named('effort'), named('fastMode')];
   const others = buttons.filter((button) => button !== effortSetting && button !== fastSetting);
