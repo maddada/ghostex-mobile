@@ -124,6 +124,9 @@ class GhostexSshConnection(
   private var onCancelled: (() -> Unit)? = null
   private var cancelled = false
 
+  /** [connect] runs; ending the SSH client is its job until then ([closeQuietly]). Guarded by [lifecycleLock]. */
+  private var dialling = false
+
   /** Darwin's SSH server is more reliable with a streamed exec upload than SFTP. */
   @Volatile
   private var execUploadPreferred: Boolean? = null
@@ -176,6 +179,19 @@ class GhostexSshConnection(
    * trips instead of nine: TCP, the greeting, the key exchange, and the sign-in with the first forward.
    */
   fun connect() {
+    synchronized(lifecycleLock) { dialling = true }
+    try {
+      dial()
+    } finally {
+      val leftToMe = synchronized(lifecycleLock) {
+        dialling = false
+        closed
+      }
+      if (leftToMe) runCatching { client?.disconnect() }
+    }
+  }
+
+  private fun dial() {
     var verifier: GhostexPersistedHostKeyVerifier? = null
     var socket: Socket? = null
     try {
@@ -391,7 +407,15 @@ class GhostexSshConnection(
   /** Disconnect and stop the executor. Safe to call multiple times, never throws. */
   fun closeQuietly() {
     if (!cleanupStarted.compareAndSet(false, true)) return
-    val ssh = abortTransport()
+    /**
+     * CDXC:RemoteMachines 2026-12-31 WHY:
+     * sshj's `disconnect()` during the key exchange or the sign-in stops the thread that reads the socket without
+     * telling the thread that waits for the computer, so a dial that was called off hung for sshj's 30 s, and the next
+     * one waited for it (the network lab: 2 of 4 app starts). The closed socket alone ends the dial at once, and
+     * [connect] then disconnects by itself.
+     */
+    val aborted = abortTransport()
+    val ssh = synchronized(lifecycleLock) { aborted.takeUnless { dialling } }
     /*
      * The transport goes first. Closing a direct-tcpip channel on a live session
      * makes sshj wait up to 30s for the remote's close confirmation, once per
