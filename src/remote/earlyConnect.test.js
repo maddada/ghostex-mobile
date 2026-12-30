@@ -6,41 +6,43 @@ let file = null;
 let features = [];
 let dials = [];
 const before = { expo: globalThis.expo, dev: globalThis.__DEV__, os: process.env.EXPO_OS };
-globalThis.expo = {
-  modules: {
-    GhostexNative: {
-      netFeatures: () => features,
-      connect: async (id, config) => void dials.push({ id, ...config }),
-      isConnected: async () => true,
-      disconnect: async () => undefined,
-      startTailcatForward: async () => undefined,
-      stopTailcatForward: async () => undefined,
-    },
-    ExpoSecureStore: { getValueWithKeySync: () => 'secret' },
-    FileSystem: {
-      documentDirectory: 'file:///d/',
-      FileSystemFile: class {
-        get exists() {
-          return file !== null;
-        }
-        textSync() {
-          return file;
-        }
-        writeSync(text) {
-          file = text;
-        }
+// Assigned this way, the made-up modules don't become the app's own type of `expo`.
+Object.assign(globalThis, {
+  __DEV__: false,
+  expo: {
+    modules: {
+      GhostexNative: {
+        netFeatures: () => features,
+        connect: async (id, config) => void dials.push({ id, ...config }),
+        isConnected: async () => true,
+        disconnect: async () => undefined,
+        startTailcatForward: async () => undefined,
+        stopTailcatForward: async () => undefined,
+      },
+      ExpoSecureStore: { getValueWithKeySync: () => 'secret' },
+      FileSystem: {
+        documentDirectory: 'file:///d/',
+        FileSystemFile: class {
+          get exists() {
+            return file !== null;
+          }
+          textSync() {
+            return file;
+          }
+          writeSync(text) {
+            file = text;
+          }
+        },
       },
     },
   },
-};
-globalThis.__DEV__ = false;
+});
 process.env.EXPO_OS = 'android';
 const appState = { getConstants: () => ({ initialAppState: 'active' }), installModules() {} };
 mock.module('react-native', () => ({ ...reactNative, NativeModules: {}, TurboModuleRegistry: { get: () => appState } }));
 afterAll(() => {
   mock.module('react-native', () => reactNative);
-  globalThis.expo = before.expo;
-  globalThis.__DEV__ = before.dev;
+  Object.assign(globalThis, { expo: before.expo, __DEV__: before.dev });
   if (before.os === undefined) delete process.env.EXPO_OS;
   else process.env.EXPO_OS = before.os;
 });
