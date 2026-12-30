@@ -96,6 +96,8 @@ type KeptConnect = {
   fallback?: KeptFallback;
   /** The relay to meet the computer on while its first address is held back for having failed (easyConnectDial.ts). */
   relayFirst?: { relay: string; until: number };
+  /** Where its gxserver answered last over SSH: asked for with the sign-in, where the app build can (`openForward`). */
+  forward?: { port: number; host: string };
 };
 /** The Easy Connect route of a computer with both; its key is read from the secure store like any other. */
 export type KeptFallback = {
@@ -354,11 +356,23 @@ function startEarly(
     config,
     ownKey,
     startedAt: Date.now(),
-    done: dialOnce(slot, beside ? { ...config, dialFor: machineId } : config, tailscale),
+    done: dialOnce(
+      slot,
+      { ...config, ...(beside ? { dialFor: machineId } : {}), ...lastForward(machineId) },
+      tailscale,
+    ),
   };
   connect.done.catch((error: unknown) => (connect.failure = { error }));
   early.set(slot, connect);
   return connect;
+}
+
+/** The port the list and the chats need, asked for with the sign-in: opened after it, that costs another round trip. */
+function lastForward(machineId: string): Pick<SshConfig, 'openForwards'> {
+  const forward = kept.computers.find(({ id }) => id === machineId)?.forward;
+  const { GhostexNative } = nativeModules();
+  if (forward === undefined || GhostexNative.netFeatures?.().includes('openForward') !== true) return {};
+  return { openForwards: [forward] };
 }
 
 async function dialOnce(slot: string, config: SshConfig, tailscale: boolean): Promise<void> {
@@ -493,6 +507,7 @@ export function keepEarlyConnect(
   dialled: SshConfig,
   options: Pick<KeptConnect, 'ownKey' | 'tailscale' | 'fallback' | 'relayFirst'>,
 ): void {
+  const forward = kept.computers.find(({ id }) => id === machineId)?.forward;
   const { password, privateKey, passphrase, tailcatToken, ...rest } = dialled;
   const { tailcatMore: _more, tailcatStaggerMs: _staggerMs, ...config } = rest;
   const present = { password, privateKey, passphrase };
@@ -502,9 +517,17 @@ export function keepEarlyConnect(
     secrets: (Object.keys(SECRETS) as Secret[]).filter((name) => present[name] !== undefined),
     easyConnect: tailcatToken !== undefined,
     ...options,
+    ...(forward === undefined ? {} : { forward }),
   };
   const next = { computers: [entry, ...kept.computers.filter(({ id }) => id !== machineId)].slice(0, MAX_COMPUTERS) };
   if (!jsonValuesEqual(kept, next)) save(next);
+}
+
+/** `machineId`'s gxserver was reached there over SSH. */
+export function keepEarlyForward(machineId: string, forward: { port: number; host: string }): void {
+  const computer = kept.computers.find(({ id }) => id === machineId);
+  if (computer === undefined || jsonValuesEqual(computer.forward, forward)) return;
+  save({ computers: kept.computers.map((one) => (one === computer ? { ...one, forward } : one)) });
 }
 
 /** The person took Easy Connect back as this computer's second route, or it is off there: the next start leaves it alone. */

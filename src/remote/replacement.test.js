@@ -8,6 +8,8 @@ let connects = 0;
 /** How long the ready connection takes to fetch what it measures the link with. */
 let measureMs = 200;
 let slowEnd = null;
+/** What the app heard of its connections, and when one was closed. */
+const heard = [];
 const after = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const never = new Promise(() => undefined);
 
@@ -20,6 +22,7 @@ const native = {
     links.set(id, { dead: false, answersAt: 0 });
   },
   disconnect: async (id) => {
+    heard.push('closed');
     links.delete(id);
     if (slowEnd === id) await after(5_000);
   },
@@ -50,7 +53,8 @@ afterAll(() => {
   mock.module('../machines/credentials', () => realCredentials);
 });
 
-const { ensureConnected } = await import('./connection');
+const { ensureConnected, replacedByPhoneSince } = await import('./connection');
+const { GhostexNative } = await import('../../modules/ghostex-native/src');
 const { beginLinkTransfer } = await import('./linkActivity');
 const { emptySlot, freeTunnelKey, keepTunnelForRedial, takeTunnelSlot } = await import('./slotDial');
 const { installStallWatch } = await import('./stallWatch');
@@ -93,6 +97,19 @@ test('back on a dead link, a chat tapped at once: the new connection is in use w
   expect(now).not.toBe(link);
   expect(now?.dead).toBe(false);
   end(false);
+});
+
+test('what waits on a replaced connection fails only once the new one is up, and can tell that it was replaced', async () => {
+  const { machine, link } = await connected();
+  const listener = GhostexNative.addListener('onConnectionState', ({ state }) => heard.push(state));
+  heard.length = 0;
+  const sentAt = Date.now();
+  link.dead = true;
+  void ensureConnected(machine, { verify: true, reason: 'network changed' });
+  await advance(3_000);
+  listener.remove();
+  expect(heard).toEqual(['disconnected', 'connected', 'closed']);
+  expect(replacedByPhoneSince(machine.id, sentAt)).toBe(true);
 });
 
 test('a slow link that is loading a long chat keeps its connection, however fast a new one connects', async () => {

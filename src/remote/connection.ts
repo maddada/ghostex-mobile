@@ -580,7 +580,9 @@ async function putInUse(
   setCurrentSlot(machine.id, up.dial.slot);
   releaseSlot(up.dial.slot);
   if (hasEasyConnectRoute(machine)) setActiveRoute(machine.id, up.route);
-  // Forwards and terminals of the old connection end with it, so everyone hears that it ended first.
+  // Forwards and terminals of the old connection end with it, so everyone hears that it ended first. It is closed last:
+  // what still waits on it fails only once the new one is up, and a chat then sends that again at once
+  // (`replacedByPhoneSince`, chat/rust/machine-link.ts).
   if (replaces) announceConnection(machine.id, { state: 'disconnected' });
   announceConnection(machine.id, { state: 'connected' });
   if (old !== up.dial.slot && slotBusy(old)) void emptySlot(old);
