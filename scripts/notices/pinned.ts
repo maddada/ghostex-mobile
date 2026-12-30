@@ -370,12 +370,12 @@ export const PINNED = {
   },
   tablerIcons: {
     name: 'Tabler Icons',
-    version: '3.38.0-3.45.0',
+    version: '3.52.0',
     about:
-      'Icon outlines converted into the session tag and project icons; the converted data is identical for every release from 3.38.0 to 3.45.0, and so is the licence file.',
+      "Icon outlines converted into the app's icons; converting them again from this release gives the same file.",
     url: 'https://github.com/tabler/tabler-icons',
     licence: 'MIT',
-    dir: 'tabler-icons-3.45.0',
+    dir: 'tabler-icons-3.52.0',
     files: ['LICENSE'],
   },
   boost: {
@@ -568,13 +568,33 @@ export const PINNED = {
   },
   rust: {
     name: 'Rust standard library',
-    version: '1.99.1',
+    version: '1.101.0',
     about:
       "The parts of Rust's standard library compiled into the chat core (core, alloc, std and their in-tree crates); the crates it pulls from crates.io have entries of their own.",
-    url: 'https://github.com/rust-lang/rust/tree/1.99.1',
+    url: 'https://github.com/rust-lang/rust/tree/1.101.0',
     licence: 'MIT OR Apache-2.0',
-    dir: 'rust-1.99.1',
+    dir: 'rust-1.101.0',
     files: ['COPYRIGHT', 'LICENSE-APACHE', 'LICENSE-MIT'],
+  },
+  lobeIcons: {
+    name: 'Lobe Icons',
+    version: '1.107.0',
+    about:
+      'The Muse Code logo the chat core (WebAssembly) draws; its outline equals the one in this release of @lobehub/icons-static-svg. The licence file is the one of its repository.',
+    url: 'https://github.com/lobehub/lobe-icons',
+    licence: 'MIT',
+    dir: 'lobe-icons-c8ae543',
+    files: ['LICENSE'],
+  },
+  interKeys: {
+    name: 'Inter (Ghostex Keys)',
+    version: '4.001',
+    about:
+      'Ghostex Keys, the small font hotkeys are drawn in, is made from drawings of Inter (tooling/key-font/build.py in the Ghostex main repo) and stays under its licence.',
+    url: 'https://github.com/rsms/inter',
+    licence: 'OFL-1.1',
+    dir: 'ghostex-keys-font',
+    files: ['OFL.txt'],
   },
   inter: {
     name: 'Inter',
@@ -2116,7 +2136,7 @@ export const GHOSTTY_THEME_COMPONENTS: readonly PinnedId[] = (Object.keys(PINNED
  */
 export const GENERATED_DATA_FILES: Readonly<Record<string, Fingerprinted>> = {
   'src/assets/tablerIcons.generated.tsx': {
-    sha256: '3a21d46cabdcbfc57b0729c215a93cf4e6c025e94d8fd446b1efd02c5b944652',
+    sha256: '878c23dc3254a46b082b63c4cb3e0be80afe0dfb735c9f7cd28b91f33c868556',
     components: ['tablerIcons'],
   },
   'src/theme/ghosttyThemes.json': {
@@ -2147,15 +2167,35 @@ export const GENERATED_DATA_FILES: Readonly<Record<string, Fingerprinted>> = {
  */
 export const RUST_EMBEDDED_FILES: Readonly<Record<string, Fingerprinted>> = {
   'agent-model-catalog.json': {
-    sha256: 'd33af6524faa16db81b151dc6cdd8a295e174d2791ec55c4b6f969c65577f643',
+    sha256: '3a7e7cf7362a47b1ebbb255ba12743134bf034a238166b564c9eaaacd23fddba',
     components: [],
+  },
+  'packages/core-ui/assets/acp.svg': {
+    sha256: 'db7de7a94294e127f0fef1a9e1683b0f165e71ed745a0d7756f51b7f0bcad74d',
+    components: ['tablerIcons'],
+  },
+  'packages/core-ui/assets/claude-cloud.svg': {
+    sha256: '62b29d9263d4b0f76bd947812619787cab714b3d72ae34a78ecf3f030ded5f02',
+    components: ['tablerIcons'],
+  },
+  'packages/core-ui/assets/muse.svg': {
+    sha256: '4dd5f1eae5630b6c88b072066e051dd1da2055ded1fd024db974810b26931e64',
+    components: ['lobeIcons'],
+  },
+  'packages/gx-chat-core/tips/new-chat-tips.json': {
+    sha256: 'dc22a980bca9e85ccce2e8b32aea80011292b36a695d121ad1284e9cab5641ef',
+    components: [],
+  },
+  'packages/settings-catalog/fonts/GhostexKeys.ttf': {
+    sha256: 'c450be914d9335a10c4ab29084953d3ebb80fdc2653defea0ebdd32e088212c9',
+    components: ['interKeys'],
   },
   'packages/gx-chat-core/visual/minimap.json': {
     sha256: 'e6d235b79fff9095fbfe6eac13591b4c0a496acf9a11de1a4cd83bcf5daa6d9a',
     components: [],
   },
   'packages/gx-chat-core/visual/page-card.json': {
-    sha256: '63002b83fa4ab898582843d207059807b26cd49ab30297913ac156a34043f9b3',
+    sha256: '226fcf5be90895a1f7b6d5fc93a88a4da71f0fb00a89fe20b6f4851a7aaf0f38',
     components: [],
   },
   'packages/gx-chat-core/visual/tool-apps/airtable.svg': {
@@ -2374,7 +2414,26 @@ export const SWIFT_PACKAGES: Readonly<Record<string, PinnedId>> = {
 };
 
 /** The Rust standard library's top-level licence files, by toolchain version (`rust-toolchain.toml`). */
-export const RUST_TOOLCHAINS: Readonly<Record<string, PinnedId>> = { '1.99.1': 'rust' };
+export const RUST_TOOLCHAINS: Readonly<Record<string, PinnedId>> = { '1.101.0': 'rust' };
+
+/**
+ * Rust crates published without a licence file, by `name@version`: the copy comes from the repository at the commit
+ * the crate names in its `.cargo_vcs_info.json`. The KaTeX fonts' own notice and licence come from the crate that
+ * carries them.
+ */
+export const CRATE_LICENCE_COPIES: Readonly<
+  Record<string, { readonly dir: string; readonly files: readonly string[] }>
+> = {
+  'ratex-font@0.1.16': { dir: 'ratex-0.1.16', files: ['LICENSE'] },
+  'ratex-font-loader@0.1.16': { dir: 'ratex-0.1.16', files: ['LICENSE'] },
+  'ratex-katex-fonts@0.1.16': { dir: 'ratex-0.1.16', files: ['LICENSE', 'FONT_NOTICE.txt', 'OFL.txt'] },
+  'ratex-layout@0.1.16': { dir: 'ratex-0.1.16', files: ['LICENSE'] },
+  'ratex-lexer@0.1.16': { dir: 'ratex-0.1.16', files: ['LICENSE'] },
+  'ratex-parser@0.1.16': { dir: 'ratex-0.1.16', files: ['LICENSE'] },
+  'ratex-svg@0.1.16': { dir: 'ratex-0.1.16', files: ['LICENSE'] },
+  'ratex-types@0.1.16': { dir: 'ratex-0.1.16', files: ['LICENSE'] },
+  'ratex-unicode-font@0.1.16': { dir: 'ratex-0.1.16', files: ['LICENSE'] },
+};
 
 /**
  * npm packages published without a licence file, by `name@version`: the copy comes from the monorepo they are

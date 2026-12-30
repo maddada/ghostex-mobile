@@ -17,6 +17,7 @@ import {
   isDirectory,
   isFile,
   isRecord,
+  LICENCE_FILE,
   licenceTexts,
   readLicenceText,
   run,
@@ -25,7 +26,7 @@ import {
   type Collected,
 } from './common';
 import { checkFingerprint, pinnedEntry } from './native';
-import { RUST_EMBEDDED_FILES, RUST_TOOLCHAINS, type PinnedId } from './pinned';
+import { CRATE_LICENCE_COPIES, RUST_EMBEDDED_FILES, RUST_TOOLCHAINS, type PinnedId } from './pinned';
 
 export const CHAT_CORE_CRATE = 'packages/gx-chat-wasm';
 
@@ -106,18 +107,36 @@ function reachable(metadata: Metadata, root: string, throughMacros: boolean): Se
   return seen;
 }
 
-/** The registry (or git) crates among `ids`; crates without a source are the Ghostex main repo's own. */
+/**
+ * The registry (or git) crates among `ids`, and the patched copies the Ghostex main repo keeps under `.dependencies/`
+ * (markdown-rs); other crates without a source are its own.
+ */
 function thirdPartyCrates(metadata: Metadata, ids: ReadonlySet<string>): Record<string, unknown>[] {
   return [...ids].flatMap((id) => {
     const crate = metadata.packages.get(id);
-    return crate === undefined || crate.source === null || crate.source === undefined ? [] : [crate];
+    if (crate === undefined) return [];
+    const patchedCopy = manifestDir(crate).split(path.sep).includes('.dependencies');
+    return (crate.source === null || crate.source === undefined) && !patchedCopy ? [] : [crate];
   });
 }
 
-export function crateEntry(crate: Record<string, unknown>, dir: string, about: string): Collected {
+export function crateEntry(repo: string, crate: Record<string, unknown>, dir: string, about: string): Collected {
   const name = stringField(crate, 'name');
   const version = stringField(crate, 'version');
   if (name === undefined || version === undefined) fail(`A crate in ${dir} has no name or version.`);
+  const heading = `${name}@${version}`;
+  const copy = CRATE_LICENCE_COPIES[heading];
+  const ownFiles = readdirSync(dir).some((file) => LICENCE_FILE.test(file));
+  if (ownFiles && copy !== undefined) {
+    fail(`${heading} now has its own licence file: remove it from CRATE_LICENCE_COPIES in scripts/notices/pinned.ts.`);
+  }
+  if (!ownFiles && copy === undefined) {
+    fail(
+      `No licence file found for crate ${heading} in ${dir}. Take it from the crate's repository at the commit in its ` +
+        '.cargo_vcs_info.json, put it under third-party/ and add it to CRATE_LICENCE_COPIES in ' +
+        'scripts/notices/pinned.ts.',
+    );
+  }
   const licence = stringField(crate, 'license');
   return {
     group: 'rust',
@@ -126,7 +145,10 @@ export function crateEntry(crate: Record<string, unknown>, dir: string, about: s
     about,
     url: browsableUrl(stringField(crate, 'repository')) ?? `https://crates.io/crates/${name}/${version}`,
     ...(licence === undefined ? {} : { licence }),
-    texts: licenceTexts(dir, `crate ${name}@${version}`),
+    texts:
+      copy === undefined
+        ? licenceTexts(dir, `crate ${heading}`)
+        : copy.files.map((file) => ({ file, text: readLicenceText(path.join(repo, 'third-party', copy.dir, file)) })),
   };
 }
 
@@ -183,6 +205,7 @@ function standardLibrary(repo: string, crateDir: string, toolchain: Toolchain): 
   const crates = thirdPartyCrates(metadata, reachable(metadata, std, false)).map((crate) => {
     const vendored = path.join(library, 'vendor', `${String(crate.name)}-${String(crate.version)}`);
     return crateEntry(
+      repo,
       crate,
       isDirectory(vendored) ? vendored : manifestDir(crate),
       'Rust crate the standard library uses, compiled into the chat core (WebAssembly).',
@@ -224,12 +247,19 @@ function embeddedDataEntries(
     env: { ...process.env, CARGO_TARGET_DIR: targetDir },
     what: 'Checking the chat core for the files it compiles in',
   });
-  const depInfo = path.join(targetDir, target, 'release', 'deps');
-  if (!isDirectory(depInfo))
+  // Cargo writes a crate's dep-info to `deps/`, from Rust 1.101 to `build/<crate>/<hash>/out/`. A file right under
+  // `release/` sums up a whole build, build scripts included, and is left out.
+  const depInfo = path.join(targetDir, target, 'release');
+  const depFiles = isDirectory(depInfo)
+    ? readdirSync(depInfo, { recursive: true, encoding: 'utf8' }).filter(
+        (file) => file.endsWith('.d') && path.dirname(file) !== '.',
+      )
+    : [];
+  if (depFiles.length === 0)
     fail(`cargo check wrote no dep-info for ${target}; the chat core's data files cannot be told.`);
   const root = realpathSync(host);
   const files = new Set<string>();
-  for (const name of readdirSync(depInfo).filter((file) => file.endsWith('.d'))) {
+  for (const name of depFiles) {
     for (const input of depInfoInputs(readFileSync(path.join(depInfo, name), 'utf8'))) {
       if (input.endsWith('.rs') || !isFile(input)) continue;
       const file = realpathSync(input);
@@ -280,6 +310,7 @@ export function collectRust(repo: string, host: string, scratch: string): Collec
   const built = reachable(metadata, metadata.root, false);
   const crates = thirdPartyCrates(metadata, reachable(metadata, metadata.root, true)).map((crate) =>
     crateEntry(
+      repo,
       crate,
       manifestDir(crate),
       built.has(String(crate.id))
