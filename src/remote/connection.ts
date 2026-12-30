@@ -4,15 +4,17 @@ import { GhostexNative, type GhostexErrorCode, type SshConfig } from '../../modu
 import {
   announceConnection,
   currentSlot,
+  machineOfSlot,
   releaseSlot,
   setCurrentSlot,
   slotBusy,
   slotId,
   takeSlot,
+  whenOthersTunnel,
 } from '../../modules/ghostex-native/src/connectionSlots';
 import { getTailcatToken, resolveSshConfig, type MachineConnectionTarget } from '../machines/credentials';
 import { enabledMachines, machineNameById, useMachinesStore } from '../machines/store';
-import { forgetRemoteEnvironment } from './commands';
+import { cachedRemoteEnvironment, forgetRemoteEnvironment } from './commands';
 import { isCloudBoxMachineId } from '../cloudBoxes/types';
 import { isDemoMachine } from '../demo/identity';
 import {
@@ -26,7 +28,15 @@ import type { DialCandidate } from '../machines/easyConnectAddresses';
 import { sshProofScope } from '../machines/computerIdentity';
 import { noteConnectedThrough, setDuplicateDisconnectHandler } from '../machines/duplicateComputers';
 import { allHaveOwnKeys, applyEasyConnectLinkKey } from '../machines/easyConnectLinkKeyState';
-import { linkTransferring, noteLinkProgress, onLinkProgress, waitForLinkProgressOrIdle } from './linkActivity';
+import {
+  linkBringsNothing,
+  linkProgressAt,
+  linkTransferring,
+  noteLinkProgress,
+  onLinkProgress,
+  TRANSFER_SILENCE_MS,
+  waitForLinkProgressOrIdle,
+} from './linkActivity';
 import { onPairingChanged, pairingEpoch, samePairing } from '../machines/pairingEpoch';
 import {
   easyConnectConfig,
@@ -51,6 +61,7 @@ import { nativeProbeLane } from './probeLane';
 import {
   isSlowOpenFailure,
   offerResetInstead,
+  plainShellsOnLink,
   plainShellsOpen,
   STALL_SUSPECT_MS,
   type StallCheckOutcome,
@@ -81,13 +92,17 @@ import { isSignInRefusal, noteAttemptEnded, noteAttemptFailed } from './signInRe
 import {
   connectsUnderWay,
   dialInSlot,
+  dropStandingTunnels,
   emptySlot,
   freeTunnelKey,
   keepTunnelForRedial,
   noteNativeSteps,
   noteTunnel,
+  onSharedKeyNeeded,
   slotEmptied,
+  takeBackSharedKey,
   takeTunnelSlot,
+  tunnelStands,
   warmTunnel,
   withinDeadline,
   type SlotDial,
@@ -149,7 +164,18 @@ export function endConnection(machineId: string): void {
   forgetEarlyConnect(machineId);
   void dropEarlyConnect(machineId);
   if (slotBusy(currentSlot(machineId))) endInUse(machineId, { state: 'disconnected' });
+  dropStandingTunnels(machineId);
 }
+
+/*
+ * The phone's shared key was lent to a computer that has its own (slotDial.ts), and another one needs it: two tunnels with
+ * one key starve each other. Its next dial, at once, is made with its own key.
+ */
+onSharedKeyNeeded((machineId, slot) => {
+  if (currentSlot(machineId) === slot) endInUse(machineId, { state: 'disconnected' });
+  else void emptySlot(slot);
+});
+whenOthersTunnel(takeBackSharedKey);
 
 /** Easy Connect computers whose tunnel may have died unseen: a dial builds a new one instead of using it again. */
 const suspectTunnels = new Set<string>();
@@ -231,8 +257,11 @@ export function ensureConnected(
     withinWait?: boolean;
     /** With `reset`: only Tailscale is dialled, and the working connection in use stays when that fails (routeMoveBack.ts). */
     moveToTailscale?: boolean;
-    /** With `verify`: only a request without an answer asks, so the connection may just be busy (`dialledOnBusyLink`). */
-    suspicion?: boolean;
+    /**
+     * With `verify`: only a request that has had no answer for this long (ms) asks, so the connection may just be busy
+     * (`oldSpeaksUp`).
+     */
+    suspicion?: number;
   } = {},
 ): Promise<void> {
   // A Cloud Box has no SSH: its chat link reaches it through `cloudBoxes/boxLink.ts`.
@@ -273,6 +302,7 @@ export function ensureConnected(
     }
   };
   let race: Race<Up> | null = null;
+  let callOffStandby: ((why: Error) => void) | null = null;
   const attempt: Attempt = {
     promise: Promise.resolve(),
     reset: options.reset === true,
@@ -280,7 +310,10 @@ export function ensureConnected(
     dialed: false,
     dialedAt: 0,
     withinWait: options.withinWait === true,
-    callOff: (why) => race?.cancel(why),
+    callOff: (why) => {
+      race?.cancel(why);
+      callOffStandby?.(why);
+    },
   };
   const span = netSpan(machine.id, 'dial.attempt', { reset: attempt.reset, verify: attempt.verify, why: options.reason });
   let result: { outcome: NetOutcome; did: string } = { outcome: 'cancelled', did: 'replaced' };
@@ -292,10 +325,11 @@ export function ensureConnected(
     // A connect made as the script started is taken over by the dial below, even when it is up already.
     const connected = earlyConnectWaits(machine.id) ? false : await connectedNow(machine.id);
     assertCurrent();
-    if (options.suspicion === true && Date.now() < (busyLinkUntil.get(machine.id) ?? 0)) {
+    if (options.suspicion !== undefined && Date.now() < (busyLinkUntil.get(machine.id) ?? 0)) {
       result = { outcome: 'ok', did: 'busy' };
       return;
     }
+    const checkedAt = Date.now();
     let inUse = connected !== false;
     let because = options.reason ?? 'reset';
     const ended = (): void => {
@@ -314,17 +348,15 @@ export function ensureConnected(
         result = { outcome: 'ok', did: 'connected' };
         return;
       }
-      const checkedAt = Date.now();
-      check = checkInUse(machine.id, isCurrent, options.suspicion === true);
+      // No new one beside it while an upload runs, nor while a plain shell is open, whose program ends with the
+      // connection, nor when the new tunnel would need the key of the one in use: these wait for the check's own answer.
+      const waits =
+        linkBringsNothing(machine.id) ||
+        plainShellsOnLink(machine.id) > 0 ||
+        (machine.transport === 'tailcat' && freeTunnelKey(machine.id, keys.own, keys.sharedIdle) === null);
+      check = checkInUse(machine.id, isCurrent, { suspicion: options.suspicion !== undefined, beside: !waits });
       let verdict: Verdict | 'late' = await withinDeadline(check, checkHeadStartMs(machine.id));
       assertCurrent();
-      // Not beside a large transfer, which would share the link with the dial, nor while a plain shell is open, whose
-      // program ends with the connection, nor when the new tunnel would need the key of the one in use: these wait for
-      // the check's own answer.
-      const waits =
-        linkTransferring(machine.id) ||
-        plainShellsOpen(machine.id) > 0 ||
-        (machine.transport === 'tailcat' && freeTunnelKey(machine.id, keys.own, keys.sharedIdle) === null);
       if (verdict === 'late' && waits) {
         verdict = await check;
         assertCurrent();
@@ -405,14 +437,19 @@ export function ensureConnected(
       }
       race = null;
       watching?.();
-      const tookMs = Date.now() - dialStartedAt;
-      if (inUse && check !== null && options.suspicion === true && dialledOnBusyLink(machine.id, tookMs)) {
-        up.dial.end();
-        logAppEvent(`Connection: ${machine.id} kept: a new dial took ${tookMs}ms too, so its link is only busy`);
-        result = { outcome: 'ok', did: 'busy' };
-        return;
+      if (inUse && check !== null && (options.suspicion !== undefined || linkTransferring(machine.id))) {
+        const silentSince = checkedAt - (options.suspicion ?? 0);
+        const old = await oldSpeaksUp(machine.id, up.dial.slot, silentSince, check, (callOff) => (callOffStandby = callOff));
+        callOffStandby = null;
+        if (old || !isCurrent()) up.dial.end();
+        assertCurrent();
+        if (old) {
+          busyLinkUntil.set(machine.id, Date.now() + BUSY_LINK_MS);
+          logAppEvent(`Connection: ${machine.id} answered after ${Date.now() - checkedAt}ms, only busy; kept`);
+          result = { outcome: 'ok', did: 'busy' };
+          return;
+        }
       }
-      lastDialMs.set(machine.id, tookMs);
       if (inUse) {
         logAppEvent(
           `Connection: ${machine.id} replaced by the phone (${because}; app ${whereTheAppIs()}). ${channelSnapshot(machine.id)}`,
@@ -473,7 +510,10 @@ export function ensureConnected(
   attempts.set(machine.id, attempt);
   const clear = (): void => {
     span.end(result.outcome, { did: result.did });
-    if (attempts.get(machine.id) === attempt) attempts.delete(machine.id);
+    if (attempts.get(machine.id) !== attempt) return;
+    attempts.delete(machine.id);
+    // Tailscale was used instead, or nothing connected.
+    dropStandingTunnels(machine.id);
   };
   void promise.then(clear, clear);
   return promise;
@@ -501,27 +541,77 @@ function putInUse(machine: MachineConnectionTarget, up: Up, replaces: boolean): 
   if (old !== up.dial.slot && slotBusy(old)) void emptySlot(old);
 }
 
-/** How long the last dial to each computer took. */
-const lastDialMs = new Map<string, number>();
-const QUICK_DIAL_MS = 1_500;
 /** Until when a computer's link counts as busy: its unanswered requests are left to the stall watch's longer wait. */
 const busyLinkUntil = new Map<string, number>();
 const BUSY_LINK_MS = 15_000;
 
+/** How much the ready connection fetches to see what the link can carry, and how many times that a loading chat may be. */
+const MEASURE_BYTES = 128 * 1024;
+const LARGEST_ANSWER_PARTS = 4;
+/** What the computer may need to put a large answer together before its first byte leaves. */
+const ANSWER_READY_MS = 500;
+
 /**
- * Whether a dial beside a connection that says nothing took so long that the link itself is slow at the moment.
+ * Whether the connection in use, which says nothing while something large may be on its way, answers after all. A new one
+ * is ready in `slot` meanwhile, and used at once when this comes back false.
  *
  * CDXC:RemoteMachines 2026-12-31 WHY:
- * A large sessions list over a slow link holds everything behind it for many seconds, the check too, and older app builds
- * can't see that bytes still come in. Replacing the connection then threw the list away and asked for it again (#1924).
- * The same link holds up a new dial as much, while one to a computer whose old connection is dead connects as fast as
- * usual. So a request that got no answer replaces the connection only after a dial of ordinary length.
+ * On a slow link a chat's snapshot or a large list keeps everything behind it waiting for many seconds, the check too, and
+ * older app builds can't see that bytes still come in. Taking that silence for a dead connection threw the answer away and
+ * asked for it again, in a loop (2026-11-10 in linkActivity.ts, #1924), so a check used to wait 15 s for such a transfer,
+ * and someone who came back on a dead connection and opened a chat waited with it. Now the ready connection fetches
+ * `MEASURE_BYTES` over the same link: a living one would have delivered something in the time four times that takes. How
+ * fast the new one connected says nothing, because a router can let a small new connection past a large transfer.
  */
-function dialledOnBusyLink(machineId: string, tookMs: number): boolean {
-  const usualMs = lastDialMs.get(machineId);
-  const busy = tookMs > Math.max(QUICK_DIAL_MS, (usualMs ?? 0) * 1.5);
-  if (busy) busyLinkUntil.set(machineId, Date.now() + BUSY_LINK_MS);
-  return busy;
+async function oldSpeaksUp(
+  machineId: string,
+  slot: string,
+  since: number,
+  check: Promise<Verdict>,
+  callOff: (end: (why: Error) => void) => void,
+): Promise<boolean> {
+  if (linkProgressAt(machineId) > since) return true;
+  let stop: (() => void) | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await new Promise<boolean>((resolve) => {
+      callOff(() => resolve(false));
+      stop = onLinkProgress(machineId, () => resolve(true));
+      void check.then((verdict) => {
+        if (verdict !== 'unsure') resolve(verdict === 'alive');
+      });
+      void measureLink(slot).then((ms) => {
+        const longest = ms === null || linkBringsNothing(machineId) ? TRANSFER_SILENCE_MS : Math.min(TRANSFER_SILENCE_MS, ms * LARGEST_ANSWER_PARTS + ANSWER_READY_MS);
+        timer = setTimeout(() => resolve(false), Math.max(0, since + longest - Date.now()));
+      });
+    });
+  } finally {
+    stop?.();
+    clearTimeout(timer);
+  }
+}
+
+/** How long `MEASURE_BYTES` take over the connection in `slot`; null when the computer's shell can't say. */
+async function measureLink(slot: string): Promise<number | null> {
+  const machineId = machineOfSlot(slot);
+  // Not known yet on a computer's very first connection: asked the POSIX way, which Windows answers with an error.
+  const kind = cachedRemoteEnvironment(machineId)?.kind ?? 'posix';
+  const line = 'x'.repeat(126);
+  const command =
+    kind === 'posix'
+      ? `yes ${line} | head -c ${MEASURE_BYTES}`
+      : `cmd /d /c "for /L %i in (1,1,${MEASURE_BYTES / 128}) do @echo ${line}"`;
+  const run = async (what: string): Promise<{ ms: number; bytes: number }> => {
+    const startedAt = Date.now();
+    const { stdout } = await GhostexNative.exec(slotId(slot), what, TRANSFER_SILENCE_MS);
+    return { ms: Date.now() - startedAt, bytes: stdout.length };
+  };
+  try {
+    const [echo, large] = await Promise.all([run('echo x'), run(command)]);
+    return large.bytes < MEASURE_BYTES * 0.9 ? null : Math.max(0, large.ms - echo.ms);
+  } catch {
+    return null;
+  }
 }
 
 type Verdict = 'alive' | 'dead' | 'unsure';
@@ -537,10 +627,14 @@ function checkHeadStartMs(machineId: string): number {
 }
 
 /** Checks the connection in use once. `unsure`: nothing says it is dead, so it stays unless a new one gets through first. */
-async function checkInUse(machineId: string, isCurrent: () => boolean, suspicion: boolean): Promise<Verdict> {
+async function checkInUse(
+  machineId: string,
+  isCurrent: () => boolean,
+  { suspicion, beside }: { suspicion: boolean; beside: boolean },
+): Promise<Verdict> {
   const startedAt = Date.now();
   const ask = hasNetFeature('linkPing') ? pingProbe : echoProbe;
-  const checked = await probeConnection(machineId, startedAt, PROBE_TIMEOUT_MS, ask);
+  const checked = await probeConnection(machineId, startedAt, PROBE_TIMEOUT_MS, ask, beside);
   // A late check of an attempt that was replaced meanwhile says nothing about the current connection.
   if (!isCurrent()) return 'unsure';
   const probe = judgeUnanswered(machineId, checked);
@@ -549,7 +643,8 @@ async function checkInUse(machineId: string, isCurrent: () => boolean, suspicion
   // Out of channels is a working connection: replacing it would only end what runs on it
   // (CDXC:RemoteMachines 2026-11-13 in src/remote/channelBudget.ts).
   if (probe === 'answered' || probe === 'capacity') return 'alive';
-  if (probe === 'busy' || probe === 'unknown') return linkTransferring(machineId) ? 'alive' : 'unsure';
+  // With a new connection dialled beside it, that one's say decides (`oldSpeaksUp`).
+  if (probe === 'busy' || probe === 'unknown') return linkTransferring(machineId) && !beside ? 'alive' : 'unsure';
   /**
    * CDXC:RemoteMachines 2026-11-13 WHY:
    * The check's echo has its own lane now (src/remote/stallWatch.ts), so a stuck iPhone connection reaches
@@ -566,7 +661,7 @@ async function checkInUse(machineId: string, isCurrent: () => boolean, suspicion
     return 'alive';
   }
   // An echo without an answer looks the same on a dead link and on a busy one. Where only an unanswered request asked,
-  // the dial beside it decides (`dialledOnBusyLink`), and the stall watch's longer wait where there is none.
+  // the new connection beside it decides (`oldSpeaksUp`), and the stall watch's longer wait where there is none.
   if (probe === 'stalled' && suspicion) return 'unsure';
   // The tunnel under a connection that stalled is not used again: the bridge would spend up to 4 s finding that it is
   // dead before it built a new one (#490). One whose socket closed at once leaves its tunnel standing.
@@ -966,7 +1061,8 @@ function directEntry(
   parent: NetSpan,
 ): Entry {
   // The computer's own slot has its Easy Connect key, so it is left to that route where there is one.
-  const usable = (slot: string): boolean => slot !== machine.id || !hasEasyConnectRoute(machine);
+  const usable = (slot: string): boolean =>
+    (slot !== machine.id || !hasEasyConnectRoute(machine)) && !tunnelStands(slot);
   return entryOf(machine, 'tailscale', parent, {
     index: 0,
     config,
@@ -1178,6 +1274,8 @@ async function probeConnection(
   since: number,
   timeoutMs = PROBE_TIMEOUT_MS,
   ask: Ask = echoProbe,
+  /** Asks at once, also behind a large transfer: a new connection is dialled beside this one meanwhile. */
+  atOnce = false,
 ): Promise<ProbeOutcome> {
   const startedAt = Date.now();
   // Set once the deadline answered: a check still waiting for a transfer then sends no echo, so it cannot take the
@@ -1190,7 +1288,7 @@ async function probeConnection(
       resolve('unknown');
     }, timeoutMs + PROBE_GRACE_MS);
   });
-  const checked = runProbe(machineId, since, timeoutMs, expired, ask);
+  const checked = runProbe(machineId, since, timeoutMs, expired, ask, atOnce);
   // What the abandoned check finds later is no longer anyone's answer.
   checked.catch(() => undefined);
   try {
@@ -1212,9 +1310,10 @@ async function runProbe(
   timeoutMs: number,
   expired: { value: boolean },
   ask: Ask,
+  atOnce: boolean,
 ): Promise<ProbeOutcome> {
   const generation = connectionGeneration(machineId);
-  if ((await waitForLinkProgressOrIdle(machineId, since)) === 'progress') return 'answered';
+  if (!atOnce && (await waitForLinkProgressOrIdle(machineId, since)) === 'progress') return 'answered';
   if (expired.value || connectionGeneration(machineId) !== generation) return 'unknown';
   const outcome = await ask(machineId, timeoutMs);
   // An upload tells JavaScript nothing until it (or its piece) ends, so an echo queued behind one proves nothing stuck.

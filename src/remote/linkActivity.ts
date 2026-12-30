@@ -22,7 +22,13 @@
  * (`checkQuiet`).
  */
 
-type Transfer = { until: number; startedAt: number };
+type Transfer = { until: number; startedAt: number; brings: Brings };
+/**
+ * What a heavy transfer brings to the phone: an `answer` (a chat's snapshot), whose bytes show how fast the link must be,
+ * or `nothing`: an upload, whose direction a download says nothing about, or a terminal's open that holds the iPhone's
+ * connection. A connection is never replaced for its silence while one of those runs (`oldSpeaksUp` in connection.ts).
+ */
+export type Brings = 'answer' | 'nothing';
 
 const transfers = new Map<string, Set<Transfer>>();
 /** Bumped whenever a heavy transfer starts on a machine, so passive RTT probes can discard overlapped samples. */
@@ -78,6 +84,11 @@ export function linkTransferring(machineId: string): boolean {
   return liveTransfers(machineId) !== undefined;
 }
 
+/** Whether a heavy transfer that brings nothing to the phone is under way on `machineId`'s connection (`Brings`). */
+export function linkBringsNothing(machineId: string): boolean {
+  return [...(liveTransfers(machineId) ?? [])].some(({ brings }) => brings === 'nothing');
+}
+
 /** Monotonic count of heavy transfers started on `machineId`; changes if any transfer began during a probe. */
 export function linkTransferVersion(machineId: string): number {
   return transferVersions.get(machineId) ?? 0;
@@ -111,9 +122,13 @@ export function transferDefers(machineId: string, now = Date.now()): boolean {
  * `true` when it delivered something, which counts as progress. Ending twice does nothing.
  * `Infinity` gives it no deadline of its own: it lasts until its caller ends it.
  */
-export function beginLinkTransfer(machineId: string, maxMs: number): (delivered: boolean) => void {
+export function beginLinkTransfer(
+  machineId: string,
+  maxMs: number,
+  brings: Brings = 'answer',
+): (delivered: boolean) => void {
   transferVersions.set(machineId, (transferVersions.get(machineId) ?? 0) + 1);
-  const transfer: Transfer = { until: Date.now() + maxMs, startedAt: Date.now() };
+  const transfer: Transfer = { until: Date.now() + maxMs, startedAt: Date.now(), brings };
   let set = transfers.get(machineId);
   if (set === undefined) {
     set = new Set();
@@ -133,9 +148,9 @@ export function beginLinkTransfer(machineId: string, maxMs: number): (delivered:
   return end;
 }
 
-/** Runs `task` as one heavy transfer on `machineId`'s connection. */
-export async function trackLinkTransfer<T>(machineId: string, maxMs: number, task: () => Promise<T>): Promise<T> {
-  const end = beginLinkTransfer(machineId, maxMs);
+/** Runs `task`, an upload, as one heavy transfer on `machineId`'s connection. */
+export async function trackLinkUpload<T>(machineId: string, maxMs: number, task: () => Promise<T>): Promise<T> {
+  const end = beginLinkTransfer(machineId, maxMs, 'nothing');
   try {
     const result = await task();
     end(true);

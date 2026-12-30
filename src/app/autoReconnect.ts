@@ -411,7 +411,10 @@ export function recoverConnections(
     // A dial begun on the network before this one can't arrive any more, and joining it would wait out its time
     // limit (up to half a minute) before the first dial on the new network.
     const diallingFor = diallingForMs(machine.id);
-    if (replaceDials && diallingFor !== null && diallingFor >= CHANGE_REPORTED_AFTER_MS) {
+    // Nor can one from before the app left: the iPhone ends the sockets of an app it suspended, and native time limits
+    // stand still meanwhile.
+    const fromBefore = awayMs !== null && awayMs >= AWAY_SUSPECT_MS && diallingFor !== null && diallingFor >= awayMs;
+    if (fromBefore || (replaceDials && diallingFor !== null && diallingFor >= CHANGE_REPORTED_AFTER_MS)) {
       cancelConnectionAttempt(machine.id);
       freshDials.delete(machine.id);
       void redialFresh(machine.id, reason);
@@ -570,15 +573,15 @@ export function initAutoReconnect(): void {
 }
 
 /**
- * A request to `machineId` got no answer for a while: looks at once whether its connection still answers, and dials
+ * A request to `machineId` got no answer for `silentMs`: looks at once whether its connection still answers, and dials
  * beside it. Nothing is lost by asking too early: a connection that answers stays, and so does one that is only busy
  * (`ensureConnected`).
  */
-export function suspectConnection(machineId: string, reason: string): void {
+export function suspectConnection(machineId: string, reason: string, silentMs = 1_000): void {
   const target = machineTarget(machineId);
   if (target === undefined || !canRecover(machineId) || restarting.has(machineId)) return;
   // What replaced it is heard as `connected`, which restores its tabs and list; a failure starts the retries.
-  void ensureConnected(target, { verify: true, suspicion: true, reason }).catch(() => undefined);
+  void ensureConnected(target, { verify: true, suspicion: silentMs, reason }).catch(() => undefined);
 }
 
 /** Inventory failures that mean the SSH connection itself may be dead. */

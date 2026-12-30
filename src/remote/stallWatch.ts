@@ -61,7 +61,7 @@ export type StallWatchHandlers = {
   /** Shows the computer's Reset connection button. */
   offerReset(machineId: string): void;
   /** Asks at once whether the connection is alive, with a new one dialled beside it. */
-  suspect(machineId: string, reason: string): void;
+  suspect(machineId: string, reason: string, silentMs: number): void;
 };
 
 type Operation = {
@@ -161,6 +161,11 @@ export function plainShellsOpen(machineId: string): number {
   return watching() ? (handlers?.plainShells(machineId) ?? 0) : 0;
 }
 
+/** The same on every phone, for whoever would replace a connection that may still work: its shells end with it. */
+export function plainShellsOnLink(machineId: string): number {
+  return handlers?.plainShells(machineId) ?? 0;
+}
+
 /** Whether the phone's recovery rules let it dial this computer by itself now (true before the watch is installed). */
 export function mayRecoverConnection(machineId: string): boolean {
   return handlers?.mayRecover(machineId) ?? true;
@@ -187,7 +192,7 @@ export function noteOperationStarted(machineId: string): number {
     if (watches.get(machineId)?.epoch !== epoch || linkProgressAt(machineId) > startedAt) return;
     // Its first reads after connecting can be large ones on a slow link (#1924).
     if (transferDefers(machineId) || Date.now() < (opening.get(machineId)?.until ?? 0)) return;
-    handlers?.suspect(machineId, `a command got no answer for ${SILENT_SUSPECT_MS / 1000} s`);
+    handlers?.suspect(machineId, `a command got no answer for ${SILENT_SUSPECT_MS / 1000} s`, SILENT_SUSPECT_MS);
   }, SILENT_SUSPECT_MS);
   watch.operations.set(id, { startedAt, timer, silence });
   return id;

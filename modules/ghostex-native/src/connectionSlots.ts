@@ -145,7 +145,6 @@ export function announceConnection(machineId: string, event: Omit<ConnectionStat
 const BY_COMPUTER = new Set<PropertyKey>([
   'connect',
   'isConnected',
-  'startTailcatForward',
   'openTailcatPort',
   'tailcatPath',
   'sshChannelStats',
@@ -172,6 +171,16 @@ function slotOf(id: string): string {
 }
 
 type Call = (...args: unknown[]) => unknown;
+
+let beforeOtherTunnel: (() => Promise<void>) | null = null;
+
+/**
+ * `ready` runs before a tunnel this module's slots know nothing of is started (pairing a computer, a cloud box): those use
+ * the phone's shared key, which may be lent to a computer that has its own (src/remote/slotDial.ts).
+ */
+export function whenOthersTunnel(ready: () => Promise<void>): void {
+  beforeOtherTunnel = ready;
+}
 
 /** `native`, whose calls and connection events name the computer whichever slot its connection is in. */
 export function withConnectionSlots(native: Native): Native {
@@ -203,6 +212,12 @@ export function withConnectionSlots(native: Native): Native {
         if (typeof id !== 'string') return from.call(native, id, ...rest);
         if (id.startsWith(EXACT)) return from.call(native, slotOf(id), ...rest);
         return Promise.all(usedSlots(id).map((slot) => from.call(native, slot, ...rest))).then(() => undefined);
+      };
+    }
+    if (key === 'startTailcatForward') {
+      return async (id, ...rest) => {
+        if (typeof id === 'string' && !id.startsWith(EXACT)) await beforeOtherTunnel?.();
+        return from.call(native, typeof id === 'string' ? slotOf(id) : id, ...rest);
       };
     }
     if (BY_COMPUTER.has(key)) {

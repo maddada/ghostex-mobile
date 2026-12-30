@@ -32,6 +32,8 @@ import { hasNetFeature } from './netFeatures';
 
 /** How long each native call that ends a slot may take before the next step goes on without it. */
 const END_STEP_MS = 10_000;
+/** How long a pairing or a cloud box waits for the shared key to come back. */
+const TAKE_BACK_MS = 1_000;
 /** The longest a called-off connect keeps its slot: past every stage limit the iPhone's connect has. */
 const CONNECT_ENDS_MS = 120_000;
 
@@ -54,6 +56,10 @@ const connecting = new Set<string>();
 /** The key each slot's Easy Connect tunnel uses. */
 const tunnelKeys = new Map<string, TunnelKey>();
 const emptying = new Map<string, Promise<void>>();
+/** Free slots whose tunnel was left standing for the computer's next dial; it holds its key until then. */
+const standing = new Set<string>();
+/** Slots whose tunnel uses the shared key although the computer has a key of its own. */
+const lent = new Set<string>();
 
 export function connectsUnderWay(): number {
   return connecting.size;
@@ -77,19 +83,54 @@ export function freeTunnelKey(machineId: string, hasOwnKey: boolean, sharedKeyId
   if (hasOwnKey && !slotBusy(machineId)) return 'own';
   if (hasOwnKey && !sharedKeyIdle) return null;
   for (const [slot, key] of tunnelKeys) {
-    if (key === 'shared' && (hasOwnKey || machineOfSlot(slot) === machineId)) return null;
+    const own = machineOfSlot(slot) === machineId;
+    // One left standing for this computer is dialled again, with the key it has.
+    if (key !== 'shared' || (own && standing.has(slot))) continue;
+    if (hasOwnKey || own || lent.has(slot)) return null;
   }
   return 'shared';
 }
 
+let endLent: (machineId: string, slot: string) => void = () => undefined;
+
+/** `end` ends the connection of a computer that has the shared key on loan, which then connects again with its own. */
+export function onSharedKeyNeeded(end: (machineId: string, slot: string) => void): void {
+  endLent = end;
+}
+
+/** Takes the shared key back from every computer that has its own; resolves once no tunnel of theirs uses it. */
+export async function takeBackSharedKey(): Promise<void> {
+  const slots = [...lent];
+  for (const slot of slots) endLent(machineOfSlot(slot), slot);
+  await Promise.all(slots.map((slot) => slotEmptied(slot, TAKE_BACK_MS)));
+}
+
 /** Takes a slot for a tunnel to `machineId`, with the key it will use; null when it has to wait for one. */
 export function takeTunnelSlot(machineId: string, hasOwnKey: boolean, sharedKeyIdle: boolean): string | null {
+  if (!hasOwnKey && lent.size > 0) void takeBackSharedKey();
   const key = freeTunnelKey(machineId, hasOwnKey, sharedKeyIdle);
   if (key === null) return null;
+  // The slot of a tunnel left standing with that key: in another one there would be two tunnels with it.
+  const left = [...standing].find((slot) => machineOfSlot(slot) === machineId && tunnelKeys.get(slot) === key);
+  if (left !== undefined) occupySlot(left);
   // The computer's own slot dials with its own key once it has one.
-  const slot = takeSlot(machineId, (id) => (key === 'own') === (hasOwnKey && id === machineId));
-  if (slot !== null) tunnelKeys.set(slot, key);
+  const slot = left ?? takeSlot(machineId, (id) => (key === 'own') === (hasOwnKey && id === machineId));
+  if (slot === null) return null;
+  standing.delete(slot);
+  tunnelKeys.set(slot, key);
+  if (key === 'shared' && hasOwnKey) lent.add(slot);
+  else lent.delete(slot);
   return slot;
+}
+
+/** Whether a tunnel was left standing in `slot`: a dial that needs none takes another. */
+export function tunnelStands(slot: string): boolean {
+  return standing.has(slot);
+}
+
+/** Ends what was left standing for `machineId`'s next dial: that one went another way, or there will be none. */
+export function dropStandingTunnels(machineId: string): void {
+  for (const slot of [...standing]) if (machineOfSlot(slot) === machineId) void emptySlot(slot);
 }
 
 /** `slot` has a tunnel this module did not take a slot for (a connect made as the script started). */
@@ -103,7 +144,7 @@ export function noteTunnel(slot: string, key: TunnelKey): void {
  */
 export function keepTunnelForRedial(slot: string): void {
   if (emptying.has(slot)) return;
-  tunnelKeys.delete(slot);
+  if (tunnelKeys.has(slot)) standing.add(slot);
   freeSlot(slot);
 }
 
@@ -171,6 +212,7 @@ export function dialInSlot(machineId: string, slot: string, config: SshConfig, s
 export function emptySlot(slot: string, settled?: Promise<void>): Promise<void> {
   const under = emptying.get(slot);
   if (under !== undefined) return under;
+  standing.delete(slot);
   occupySlot(slot);
   holdSlot(slot);
   const end = async (): Promise<void> => {
@@ -179,6 +221,7 @@ export function emptySlot(slot: string, settled?: Promise<void>): Promise<void> 
       withinDeadline(GhostexNative.disconnect(slotId(slot)).catch(() => undefined), END_STEP_MS),
       withinDeadline(GhostexNative.stopTailcatForward(slotId(slot)).catch(() => undefined), END_STEP_MS).then(() => {
         if (settled === undefined || !connecting.has(slot)) tunnelKeys.delete(slot);
+        if (!tunnelKeys.has(slot)) lent.delete(slot);
       }),
     ]);
   };
@@ -191,6 +234,7 @@ export function emptySlot(slot: string, settled?: Promise<void>): Promise<void> 
     }
     connecting.delete(slot);
     tunnelKeys.delete(slot);
+    lent.delete(slot);
     emptying.delete(slot);
     freeSlot(slot);
   })();
