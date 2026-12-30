@@ -59,9 +59,9 @@ function clean(attrs: NetAttrs | undefined): NetAttrs | undefined {
   return kept;
 }
 
-function add(record: Omit<NetRecord, 'seq' | 'at'>): void {
+function add(record: Omit<NetRecord, 'seq' | 'at'>, at = Date.now()): void {
   lastSeq += 1;
-  const full: NetRecord = { ...record, seq: lastSeq, at: Date.now() };
+  const full: NetRecord = { ...record, seq: lastSeq, at };
   records.push(full);
   if (records.length > MAX_RECORDS) records.splice(0, records.length - MAX_RECORDS);
   for (const listener of listeners) {
@@ -96,6 +96,34 @@ export function netSpan(machineId: string | null, name: string, attrs?: NetAttrs
       add({ kind: 'end', name, machineId, span: id, parent: parentId, mono, ms, outcome, attrs: clean(endAttrs) });
     },
   };
+}
+
+/** The clock `netStep` takes its start from. */
+export function netNow(): number {
+  return monotonic();
+}
+
+/**
+ * Adds a step that already ended, such as one the native side timed: it began at `startedMono` (`netNow`'s clock) and
+ * took `ms`. Its records come after ones that began later, so a reader orders by `mono`, not by `seq`.
+ */
+export function netStep(
+  machineId: string | null,
+  name: string,
+  startedMono: number,
+  ms: number,
+  outcome: NetOutcome = 'ok',
+  attrs?: NetAttrs,
+  parent?: NetSpan | null,
+): void {
+  lastSpan += 1;
+  const step = { name, machineId, span: lastSpan, parent: parent?.id ?? null };
+  const startedAt = Date.now() - (monotonic() - startedMono);
+  add({ ...step, kind: 'start', mono: startedMono }, Math.round(startedAt));
+  add(
+    { ...step, kind: 'end', mono: startedMono + ms, ms: Math.round(ms), outcome, attrs: clean(attrs) },
+    Math.round(startedAt + ms),
+  );
 }
 
 /** Times `work`; a failure is recorded with its error code and thrown on. */
