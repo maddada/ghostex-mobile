@@ -17,8 +17,9 @@
 import { chatMachineLink, frameText, LINK_COMPRESSION_CAPABILITY } from '../chat/rust/machine-link';
 import { FrameInflater } from '../remote/inflate';
 import type { MachineConnectionTarget } from '../machines/credentials';
-import { pairingEpoch, samePairing } from '../machines/pairingEpoch';
+import { onPairingChanged, pairingEpoch, samePairing } from '../machines/pairingEpoch';
 import { enabledMachines, useMachinesStore } from '../machines/store';
+import { netSpan } from '../netlog/netlog';
 import { gxserverPortFailed } from '../remote/gxserverPort';
 import { onSignInRefused } from '../remote/signInRefusal';
 import { isCloudBoxMachineId } from '../cloudBoxes/types';
@@ -32,6 +33,8 @@ export const SESSIONS_LIST_STREAM_CAPABILITY = 'sessionsListStream';
  * list}`) on this stream whenever it changes, and `cloudBoxes/sync.ts` reads it instead of asking every 5 s.
  */
 const CLOUD_BOXES_PUSH_CAPABILITY = 'cloudBoxesPush';
+/** Lists carry a position, and a socket opened with one gets what changed since (summaryPatch.ts). */
+const SESSIONS_LIST_RESUME_CAPABILITY = 'sessionsListResume';
 
 /** `GXSERVER_PROTOCOL_VERSION`, as the chat socket speaks it. */
 const PROTOCOL_VERSION = 1;
@@ -94,6 +97,11 @@ type Stream = {
 };
 
 const streams = new Map<string, Stream>();
+/**
+ * The last list of each computer whose stream closed, for the next stream to go on from. Kept only while the app runs.
+ * Another computer behind the same entry does not know the position's epoch, so it answers with its own whole list.
+ */
+const lastLists = new Map<string, ListState>();
 const closedAt = new Map<string, number>();
 const pendingHandshakes = new Map<string, Promise<void>>();
 /** Computers whose stream opened and sent no list in time: waited for only briefly until one comes. */
@@ -129,6 +137,7 @@ function close(machineId: string, stream: Stream): void {
   if (stream.closed) return;
   stream.closed = true;
   if (streams.get(machineId) === stream) streams.delete(machineId);
+  if (stream.state?.position !== undefined) lastLists.set(machineId, stream.state);
   closedAt.set(machineId, Date.now());
   stream.resolveFirstReady(false);
   for (const resolve of stream.pendingReads.values()) resolve();
@@ -277,7 +286,10 @@ export function closePushedLists(): void {
 export function closePushedList(machineId: string): void {
   const stream = streams.get(machineId);
   if (stream !== undefined) close(machineId, stream);
+  lastLists.delete(machineId);
 }
+
+onPairingChanged((machineId) => lastLists.delete(machineId));
 
 // A list it already sent must not cover what the refusal shows.
 onSignInRefused(closePushedList);
@@ -347,15 +359,28 @@ function ensureStream(machine: MachineConnectionTarget): void {
         gxserver.localPort,
         gxserver.authToken,
         gxserver.capabilities.includes(LINK_COMPRESSION_CAPABILITY),
+        gxserver.capabilities.includes(SESSIONS_LIST_RESUME_CAPABILITY),
       );
     })
     .catch(() => close(machine.id, stream));
 }
 
-function open(machineId: string, stream: Stream, localPort: number, authToken: string, deflate: boolean): void {
+function open(
+  machineId: string,
+  stream: Stream,
+  localPort: number,
+  authToken: string,
+  deflate: boolean,
+  resumes: boolean,
+): void {
+  const from = resumes ? (lastLists.get(machineId) ?? null) : null;
+  const listPosition =
+    from?.position === undefined
+      ? ''
+      : `&listPosition=${encodeURIComponent(`${from.position.epoch}.${from.position.version}`)}`;
   // `iconRefs=1` and `chosenIconRefs=1` name project icons by ref (src/inventory/projectIcons.ts); a Ghostex without
   // them ignores the options.
-  const url = `ws://127.0.0.1:${localPort}/api/events?protocolVersion=${PROTOCOL_VERSION}&stream=sessionsList&iconRefs=1&chosenIconRefs=1&recentPreview=1${deflate ? '&encoding=deflate' : ''}`;
+  const url = `ws://127.0.0.1:${localPort}/api/events?protocolVersion=${PROTOCOL_VERSION}&stream=sessionsList&iconRefs=1&chosenIconRefs=1&recentPreview=1${deflate ? '&encoding=deflate' : ''}${listPosition}`;
   // React Native's WebSocket takes headers, so the token never travels in the URL.
   const socket = new (WebSocket as unknown as HeaderWebSocket)(url, undefined, {
     headers: { Authorization: `Bearer ${authToken}`, [PROTOCOL_HEADER]: String(PROTOCOL_VERSION) },
@@ -363,7 +388,11 @@ function open(machineId: string, stream: Stream, localPort: number, authToken: s
   const inflater = deflate ? new FrameInflater() : null;
   if (deflate) socket.binaryType = 'arraybuffer';
   stream.socket = socket;
-  socket.onopen = () => (stream.opened = true);
+  const step = netSpan(machineId, 'link.socketOpen', { stream: 'list', resumed: listPosition !== '' });
+  socket.onopen = () => {
+    step.end('ok');
+    stream.opened = true;
+  };
   socket.onmessage = (event: WebSocketMessageEvent) => {
     if (stream.closed) return;
     const text = frameText(event.data, inflater);
@@ -387,9 +416,11 @@ function open(machineId: string, stream: Stream, localPort: number, authToken: s
       stream.cloudBoxes = (frame as { result?: unknown }).result;
       return;
     }
-    const result = foldListFrame(stream.state, frame);
+    const result = foldListFrame(stream.state, frame, from);
     if (result.kind === 'ignored') return;
     if (result.kind === 'resync') {
+      stream.state = null;
+      lastLists.delete(machineId);
       // A missed or unreadable frame: the poll covers the gap and the next read opens a fresh stream.
       close(machineId, stream);
       closedAt.delete(machineId);
@@ -414,6 +445,7 @@ function open(machineId: string, stream: Stream, localPort: number, authToken: s
     // `onclose` follows.
   };
   socket.onclose = () => {
+    step.end(stream.closed ? 'cancelled' : 'failed');
     if (!stream.opened && !stream.closed) gxserverPortFailed(machineId, localPort);
     close(machineId, stream);
   };

@@ -8,10 +8,18 @@
  * sessionId]`, an added row appended unless `order` gives every row's place); `sessionsListAlive {seq}`
  * says nothing changed. A patch or alive frame that does not follow the list held answers `resync`:
  * the caller opens the stream again and gets the whole list.
- * SEE-ALSO: server/src/server/sessions_list_stream.rs (`list_patch`, the side that writes them).
+ *
+ * `position: {epoch, version}` on a summary or patch names that list in the computer's own history. A socket opened with
+ * `listPosition=<epoch>.<version>` starts with `sessionsListResumed {seq, position, set?, unset?, upsert?, remove?,
+ * order?}`: what changed since the list of that position, from any earlier socket (`from`), or with the whole list
+ * when the computer does not know the position.
+ * SEE-ALSO: server/src/server/sessions_list_stream.rs (`list_patch`) and sessions_list_history.rs, the side that writes them.
  */
 
-export type ListState = { seq: number; summary: Record<string, unknown> };
+/** A list in its computer's history; opaque here but for sending it back. */
+export type ListPosition = { epoch: string; version: number };
+
+export type ListState = { seq: number; summary: Record<string, unknown>; position?: ListPosition };
 
 export type FoldResult =
   | { kind: 'changed'; state: ListState }
@@ -98,23 +106,37 @@ function applyPatch(summary: Record<string, unknown>, frame: Record<string, unkn
   return next;
 }
 
-/** Folds one frame into `state` (null before the first whole list). */
-export function foldListFrame(state: ListState | null, frame: unknown): FoldResult {
+function readPosition(frame: Record<string, unknown>): { position?: ListPosition } {
+  const { position } = frame;
+  if (!isRecord(position) || typeof position.epoch !== 'string' || typeof position.version !== 'number') return {};
+  return { position: { epoch: position.epoch, version: position.version } };
+}
+
+/**
+ * Folds one frame into `state` (null before the first list). `from` is the list whose position this socket was opened
+ * with, for the one frame that starts from it.
+ */
+export function foldListFrame(state: ListState | null, frame: unknown, from: ListState | null = null): FoldResult {
   if (!isRecord(frame) || typeof frame.seq !== 'number') return { kind: 'ignored' };
   const { seq } = frame;
   if (frame.type === 'sessionsListSummary') {
     if (!isRecord(frame.summary) || !Array.isArray(frame.summary.sessions)) return { kind: 'resync' };
-    return { kind: 'changed', state: { seq, summary: frame.summary } };
+    return { kind: 'changed', state: { seq, summary: frame.summary, ...readPosition(frame) } };
   }
   if (frame.type === 'sessionsListAlive') {
     if (state === null || seq !== state.seq) return { kind: 'resync' };
     return { kind: 'same', state };
   }
+  if (frame.type === 'sessionsListResumed') {
+    const summary = state === null && from !== null ? applyPatch(from.summary, frame) : null;
+    if (summary === null) return { kind: 'resync' };
+    return { kind: 'changed', state: { seq, summary, ...readPosition(frame) } };
+  }
   if (frame.type === 'sessionsListPatch') {
     if (state === null || seq !== state.seq + 1) return { kind: 'resync' };
     const summary = applyPatch(state.summary, frame);
     if (summary === null) return { kind: 'resync' };
-    return { kind: 'changed', state: { seq, summary } };
+    return { kind: 'changed', state: { seq, summary, ...readPosition(frame) } };
   }
   return { kind: 'ignored' };
 }
