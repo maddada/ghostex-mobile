@@ -474,11 +474,12 @@ export function ensureConnected(
           return;
         }
         // Its end was held back like everything native says of a slot not in use yet.
-        if (!(await isUp(up.dial.slot))) {
-          up.dial.end();
+        const stillUp = await isUp(up.dial.slot);
+        if (!stillUp || !isCurrent()) up.dial.end();
+        assertCurrent();
+        if (!stillUp) {
           throw Object.assign(new Error('The new connection ended before it was used.'), { code: 'E_NOT_CONNECTED' });
         }
-        assertCurrent();
       }
       if (inUse) {
         logAppEvent(

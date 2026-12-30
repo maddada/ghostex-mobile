@@ -8,6 +8,8 @@ let connects = 0;
 /** How long the ready connection takes to fetch what it measures the link with. */
 let measureMs = 200;
 let slowEnd = null;
+/** Called when the app asks whether a connection is there, before it hears the answer. */
+let onAsked = null;
 /** What the app heard of its connections, and when one was closed. */
 const heard = [];
 const after = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -15,7 +17,10 @@ const never = new Promise(() => undefined);
 
 const native = {
   addListener: () => ({ remove: () => undefined }),
-  isConnected: async (id) => links.has(id),
+  isConnected: async (id) => {
+    await onAsked?.(id);
+    return links.has(id);
+  },
   connect: async (id) => {
     connects += 1;
     await after(600);
@@ -84,6 +89,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   slowEnd = null;
+  onAsked = null;
   jest.useRealTimers();
 });
 
@@ -155,6 +161,26 @@ test('a new connection that ended while it waited for the old one is not taken i
   end(false);
   // The old one stays until a new one is up.
   expect(links.get(currentSlot(machine.id))).toBe(link);
+});
+
+test('a new connection is closed when another attempt begins just before it is taken into use', async () => {
+  const { machine, link } = await connected();
+  link.dead = true;
+  const end = beginLinkTransfer(machine.id, 30_000);
+  let left = null;
+  onAsked = async (id) => {
+    if (links.size < 2 || links.get(id) === link || links.get(id) === undefined) return;
+    onAsked = null;
+    left = links.get(id);
+    void ensureConnected(machine, { reset: true, reason: 'dialled fresh' }).catch(() => undefined);
+    await after(100);
+  };
+  void ensureConnected(machine, { verify: true, reason: 'back in front' }).catch(() => undefined);
+  await advance(8_000);
+  end(false);
+  expect(left).not.toBe(null);
+  expect([...links.values()]).not.toContain(left);
+  expect(links.size).toBe(1);
 });
 
 test('a tunnel kept for the next dial is dialled again in its own slot: two with one key starve each other', async () => {
