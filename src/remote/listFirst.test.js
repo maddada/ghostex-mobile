@@ -226,6 +226,28 @@ function ask(machine) {
   return asked;
 }
 
+// Stays first: once another test has asked for a port of such a computer, a listener covers up what this one is about.
+test('a computer that gets Easy Connect during the run was connected before, so SSH goes first there too', async () => {
+  const id = `first${(nth += 1)}`;
+  const machine = { id, name: 'pc', host: '100.64.0.5', username: 'me', port: 22 };
+  useMachinesStore.setState({ machines: [...before, machine] });
+  tailscaleOn = true;
+  ask(machine);
+  await advance(4_000);
+  useMachinesStore.setState({ machines: [...before, { ...machine, easyConnectPairedAt: '2026-12-01T00:00:00Z' }] });
+  noteEasyConnectOn(id, true);
+  setFallbackChoice(id, 'yes');
+  await saveRegistered((all) => ({ ...all, [id]: 'nodekey:own' }));
+  links.clear();
+  say(id, 'disconnected');
+  tailscaleOn = false;
+  await advance(50);
+  calls = [];
+  ask(machine);
+  await advance(5_100);
+  expect(calls).not.toContain('through the tunnel');
+});
+
 test('with Tailscale off, the list goes through the tunnel as soon as that is up, and stays there once SSH has checked the computer', async () => {
   const machine = await computer();
   const asked = ask(machine);
@@ -402,6 +424,20 @@ test('asked for only after SSH came through the tunnel, the port goes over SSH a
   await advance(100);
   expect(asked.port).toBe(1);
   expect(aheadOfSsh(machine.id)).toBe(false);
+});
+
+test('what one attempt was allowed does not open a port in the next one before that has decided', async () => {
+  const machine = await computer();
+  void ensureConnected(machine).catch(() => undefined);
+  // Its tunnel is up, SSH still signs in, and nobody has asked for the list. Then Tailscale comes on and the person retries.
+  await advance(1_000);
+  tailscaleOn = true;
+  calls = [];
+  void ensureConnected(machine, { reset: true });
+  const asked = ask(machine);
+  await advance(4_000);
+  expect(calls).not.toContain('through the tunnel');
+  expect(asked.port).toBe(1);
 });
 
 test('a dial that replaces the connection does not let the list go first either', async () => {
