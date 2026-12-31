@@ -110,7 +110,7 @@ export async function reconcileDuplicateComputers(
       }
       noteEasyConnectOn(survivor.id, true);
       if ((await fallbackChoice(survivor.id)) === undefined) {
-        setFallbackChoice(survivor.id, 'yes');
+        setFallbackChoice(survivor.id, 'yes', adopted.yesFrom);
       }
     }
   }

@@ -205,12 +205,12 @@ afterEach(() => {
 
 let nth = -1;
 /** A computer saved with Tailscale, whose Easy Connect the person said yes to and which says it is on there. */
-async function computer({ yes = true, on = true, host = '100.64.0.5' } = {}) {
+async function computer({ yes = 'person', on = true, host = '100.64.0.5' } = {}) {
   const id = `first${(nth += 1)}`;
   const machine = { id, name: 'pc', host, username: 'me', port: 22 };
   useMachinesStore.setState({ machines: [...before, { ...machine, easyConnectPairedAt: '2026-12-01T00:00:00Z' }] });
   noteEasyConnectOn(id, on);
-  if (yes) setFallbackChoice(id, 'yes');
+  if (yes) setFallbackChoice(id, 'yes', yes);
   await saveRegistered((all) => ({ ...all, [id]: 'nodekey:own' }));
   return machine;
 }
@@ -236,7 +236,7 @@ test('a computer that gets Easy Connect during the run was connected before, so 
   await advance(4_000);
   useMachinesStore.setState({ machines: [...before, { ...machine, easyConnectPairedAt: '2026-12-01T00:00:00Z' }] });
   noteEasyConnectOn(id, true);
-  setFallbackChoice(id, 'yes');
+  setFallbackChoice(id, 'yes', 'person');
   await saveRegistered((all) => ({ ...all, [id]: 'nodekey:own' }));
   links.clear();
   say(id, 'disconnected');
@@ -290,6 +290,12 @@ test('an address the computer was paired with, which the marked list leaves out,
 test('without a yes to Easy Connect nothing goes through it', async () => {
   await sshFirst(await computer({ yes: false }));
   expect(calls.filter((call) => call !== 'tunnel ended')).toEqual([]);
+});
+
+test('a yes that came with an entry another computer had named dials Easy Connect, with SSH first', async () => {
+  const machine = await computer({ yes: 'other' });
+  expect((await sshFirst(machine)).port).toBe(1);
+  expect(getActiveRoute(machine.id)).toBe('easyConnect');
 });
 
 test('with Easy Connect off at the computer nothing goes through it', async () => {

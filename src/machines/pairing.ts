@@ -649,7 +649,7 @@ export async function pairEasyConnect(
           );
           return true;
         });
-        setFallbackChoice(matched.id, 'yes');
+        setFallbackChoice(matched.id, 'yes', 'person');
         if (!(await hasDeviceToken(matched.id)) && registration.deviceApiToken) {
           await Promise.all([
             setDeviceApiToken(matched.id, registration.deviceApiToken),

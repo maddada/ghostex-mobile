@@ -17,7 +17,8 @@
  * (chat/rust/serverEndpoint.ts). If SSH fails before it has checked the computer, for any reason, the tunnel ends, and
  * SSH goes first until the computer is connected.
  * The lead applied that answer on 2026-12-31 to computers saved with Tailscale that also have Easy Connect, without asking
- * the user again, and with more limits: the person said yes to Easy Connect there, its key came by pairing or from the
+ * the user again, and with more limits: the person said yes to Easy Connect there on this phone, by a tap or by scanning
+ * that computer's code (`personSaidYes`, machines/easyConnectRoute.ts), its key came by pairing or from the
  * computer once SSH had checked it (`checked`, machines/easyConnectAddresses.ts), Tailscale is off on this phone, and
  * SSH can only come through that same tunnel (`planDial`, connection.ts).
  */

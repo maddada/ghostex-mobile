@@ -79,7 +79,7 @@ async function askIfUndecided(machine: MachineConnectionTarget): Promise<void> {
  * in sshPairing.ts).
  */
 export function changeFallback(machine: MachineConnectionTarget, on: boolean): void {
-  setFallbackChoice(machine.id, on ? 'yes' : 'no');
+  setFallbackChoice(machine.id, on ? 'yes' : 'no', 'person');
   if (!on || hasEasyConnectRoute(machine)) return;
   const record = useMachinesStore.getState().machines.find((entry) => entry.id === machine.id);
   const known = easyConnectOnFor(useEasyConnectOn.getState().on[machine.id], record?.easyConnectPairedAt);

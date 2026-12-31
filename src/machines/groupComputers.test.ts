@@ -38,7 +38,15 @@ mock.module('./phoneCard', () => ({
 }));
 const deviceKey = { ...(await import('./deviceKey')) };
 mock.module('./deviceKey', () => ({ ...deviceKey, hasDeviceKey: () => true }));
+const groupTry = { ...(await import('./groupTry')) };
+/** Whether a computer takes this phone over the approval for all; null for the real code. */
+let takesOver: boolean | null = null;
+mock.module('./groupTry', () => ({
+  ...groupTry,
+  goOn: async (...asked: Parameters<typeof groupTry.goOn>) => takesOver ?? groupTry.goOn(...asked),
+}));
 afterAll(() => {
+  mock.module('./groupTry', () => groupTry);
   mock.module('../chat/rust/machine-link', () => machineLink);
   mock.module('./phoneCard', () => card);
   mock.module('./deviceKey', () => deviceKey);
@@ -48,6 +56,7 @@ const { normalizeMobileSummary } = await import('../contract/mobileSummary');
 const { emptyMachineInventory, useInventoryStore } = await import('../inventory/store');
 const { useMachinesStore } = await import('./store');
 const { checkGroup } = await import('./groupComputers');
+const { groupEntries } = await import('./groupEntries');
 type MachineRecord = import('./store').MachineRecord;
 
 const entry = (id: string, host: string): MachineRecord => ({
@@ -76,6 +85,7 @@ function hears(id: string, serverId: string): void {
 }
 
 beforeEach(() => {
+  takesOver = null;
   useInventoryStore.setState({ inventoriesByMachineId: {} });
   useMachinesStore.setState({ hydrated: true, machines: [entry('laptop', 'laptop'), entry('typed', 'studio')] });
   hears('laptop', 'S2');
@@ -97,4 +107,14 @@ test('a computer this phone does not have is added', async () => {
     host: '100.64.0.7',
     deviceId: 'mesh-1',
   });
+});
+
+test('a computer the person had paired themself is still known as theirs after the approval for all took it over', async () => {
+  (await groupEntries()).delete('S1');
+  const paired = { deviceId: 'own-1', pairedAt: '2026-12-01T00:00:00Z', gxserverPort: 58744 };
+  useMachinesStore.setState({ machines: [entry('laptop', 'laptop'), { ...entry('scanned', '100.64.0.7'), ...paired }] });
+  hears('scanned', 'S1');
+  takesOver = true;
+  await checkGroup(entry('laptop', 'laptop'));
+  expect((await groupEntries()).get('S1')).toMatchObject({ machineId: 'scanned', deviceId: 'mesh-1', own: true });
 });

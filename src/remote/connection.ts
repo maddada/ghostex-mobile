@@ -54,6 +54,7 @@ import {
   hasEasyConnectRoute,
   knownEasyConnectOn,
   getActiveRoute,
+  personSaidYes,
   setActiveRoute,
   tailscaleOnPhone,
   withRacedTailscaleTimeout,
@@ -1153,6 +1154,8 @@ async function planDial(
     keepForNextStart(machine.id, up.config, { ownKey: false, tailscale });
     if (hasEasyConnectRoute(machine)) afterSecondRoute(machine, epoch);
   };
+  // Read beside the rest, so that nothing waits for it.
+  const ownYes = personSaidYes(machine.id);
   const second = onlyTailscale || !(await easyConnectAllowed(machine)) ? null : await secondRoute(machine, config);
   if (second === null) {
     endListFirst(machine.id);
@@ -1199,7 +1202,8 @@ async function planDial(
       [...tunnels, ...(tailscaleLeftOut || (await tailscaleOffFor(machine, tailscaleOn)) ? [] : [direct])];
   // Only where SSH can't come another way than the list, so that it checks the computer the list is from.
   const oneWay = tailscale && tailscaleOn === false && entries.every(({ route }) => route === 'easyConnect');
-  if (oneWay && sideDials() && second.candidates.every(({ checked }) => checked === true)) letListGoFirst(machine.id);
+  const checked = second.candidates.every((candidate) => candidate.checked === true);
+  if (oneWay && sideDials() && checked && (await ownYes)) letListGoFirst(machine.id);
   else endListFirst(machine.id);
   return {
     entries,
