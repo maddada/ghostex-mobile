@@ -305,7 +305,7 @@ async function takeOver(own: MachineRecord, { serverId, online, reach }: GroupCo
   if (!(await goOn(own.id, reach.deviceId, { key }))) return;
   if (key) {
     const host = own.host === reach.tailscale ? reach.tailscale : null;
-    (await groupEntries()).set(serverId, { machineId: own.id, deviceId: reach.deviceId, host, toldBy: [] });
+    (await groupEntries()).set(serverId, { machineId: own.id, deviceId: reach.deviceId, host, toldBy: [], own: true });
   }
   logAppEvent(`Your computers: ${own.id} goes on with the approval for all`);
 }

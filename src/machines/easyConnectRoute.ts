@@ -19,6 +19,8 @@ import {
   setEasyConnectSshKey,
   type MachineConnectionTarget,
 } from './credentials';
+import { yesFromKey, type YesFrom } from './easyConnectAdopt';
+import { onlyNamedByOthers } from './groupEntries';
 import { RACED_TAILSCALE_TIMEOUT_SEC, type MachineRoute } from './routeChoice';
 import { tailcatSyntheticHost, useMachinesStore } from './store';
 
@@ -178,10 +180,36 @@ export async function fallbackChoice(machineId: string): Promise<FallbackChoice 
   return saved;
 }
 
-/** Saves the person's answer for this computer. */
-export function setFallbackChoice(machineId: string, choice: FallbackChoice): void {
+/** Where each answer given in this run came from. */
+const answersFrom = new Map<string, YesFrom>();
+
+/**
+ * Whether the yes for this computer is the person's own, given on this phone. Falling back to Easy Connect takes any yes;
+ * loading the list before SSH has checked the computer takes only this one (CDXC:RemotePairing 2026-12-27 in
+ * remote/gxserverPort.ts). False when that can't be told.
+ */
+export async function personSaidYes(machineId: string): Promise<boolean> {
+  try {
+    if ((await fallbackChoice(machineId)) !== 'yes') return false;
+    const from = answersFrom.get(machineId) ?? (await AsyncStorage.getItem(yesFromKey(machineId)));
+    if (from !== null) return from === 'person';
+    // Saved before 15.2, which didn't keep where it came from. It came with an entry another computer had named if that
+    // entry is this one now, or if this one took its Easy Connect over (`adoptEasyConnectRoute`).
+    const { machines } = useMachinesStore.getState();
+    const pairedAt = machines.find(({ id }) => id === machineId)?.easyConnectPairedAt;
+    const named = (await onlyNamedByOthers()).filter(({ host }) => host === null).map((entry) => entry.machineId);
+    return !named.some((id) => id === machineId || machines.some((other) => other.id === id && other.pairedAt === pairedAt));
+  } catch {
+    return false;
+  }
+}
+
+/** Saves the answer for this computer, and where it came from. */
+export function setFallbackChoice(machineId: string, choice: FallbackChoice, from: YesFrom): void {
   fallbackRead.add(machineId);
   if (choice === 'no') forgetEarlyFallback(machineId);
+  answersFrom.set(machineId, from);
+  void AsyncStorage.setItem(yesFromKey(machineId), from).catch(() => undefined);
   useEasyConnectFallback.setState((state) => ({ choices: { ...state.choices, [machineId]: choice } }));
   void AsyncStorage.setItem(FALLBACK_KEY(machineId), choice).catch(() => undefined);
 }
@@ -189,6 +217,8 @@ export function setFallbackChoice(machineId: string, choice: FallbackChoice): vo
 /** Forgets the answer (the computer was removed from this phone). */
 export function forgetFallbackChoice(machineId: string): void {
   fallbackRead.delete(machineId);
+  answersFrom.delete(machineId);
+  void AsyncStorage.removeItem(yesFromKey(machineId)).catch(() => undefined);
   useEasyConnectFallback.setState((state) => {
     const { [machineId]: _was, ...rest } = state.choices;
     return { choices: rest };

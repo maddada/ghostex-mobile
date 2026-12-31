@@ -21,9 +21,19 @@ import {
   setEasyConnectSshKey,
 } from './credentials';
 import { decodeSavedAddresses, encodeSavedAddresses } from './easyConnectAddresses';
+import { onlyNamedByOthers } from './groupEntries';
 import type { MachineRecord } from './store';
 
+/**
+ * Where a yes to "Fall back to Easy Connect?" came from: the person tapped it or scanned that computer's Easy Connect
+ * code (`person`), or it came with an entry that another computer had named (`other`).
+ */
+export type YesFrom = 'person' | 'other';
+
+export const yesFromKey = (machineId: string) => `easyConnect.fallbackFrom.${machineId}`;
+
 export type AdoptedEasyConnectRoute = {
+  yesFrom: YesFrom;
   easyConnectPairedAt: string;
   deviceId?: string;
 };
@@ -99,12 +109,17 @@ export async function adoptEasyConnectRoute(
       JSON.stringify({ on: true, pairing: easyConnectPairedAt }),
     ).catch(() => undefined);
     const existingFallback = await AsyncStorage.getItem(`easyConnect.fallback.${survivor.id}`).catch(() => null);
+    const yesFrom = await onlyNamedByOthers().then(
+      (named): YesFrom => (named.some(({ machineId }) => machineId === stale.id) ? 'other' : 'person'),
+      (): YesFrom => 'other',
+    );
     if (existingFallback === null) {
+      await AsyncStorage.setItem(yesFromKey(survivor.id), yesFrom).catch(() => undefined);
       await AsyncStorage.setItem(`easyConnect.fallback.${survivor.id}`, 'yes').catch(() => undefined);
     }
     return adoptedDeviceId !== undefined
-      ? { easyConnectPairedAt, deviceId: adoptedDeviceId }
-      : { easyConnectPairedAt };
+      ? { yesFrom, easyConnectPairedAt, deviceId: adoptedDeviceId }
+      : { yesFrom, easyConnectPairedAt };
   }
   return null;
 }
