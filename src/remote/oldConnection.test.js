@@ -3,6 +3,8 @@ import { afterAll, afterEach, beforeEach, describe, expect, jest, mock, test } f
 import { currentSlot, setCurrentSlot } from '../../modules/ghostex-native/src/connectionSlots';
 
 /** How long ago the old connection last brought a byte; null on an app build that can't say. */
+/** How often the speed of the new connection was measured. */
+let measured = 0;
 let silentMs = null;
 /** Whether the old connection answers something small. */
 let oldAnswers = false;
@@ -28,6 +30,7 @@ mock.module('../../modules/ghostex-native/src', () => ({
     exec: async (id, command, timeoutMs) => {
       if (isOld(id) ? !oldAnswers : fetchMs === null) await timedOut(timeoutMs);
       if (isOld(id)) return answerOf(command);
+      if (command !== 'echo x') measured += 1;
       if (command !== 'echo x' && fetchMs > 0) await new Promise((resolve) => setTimeout(resolve, fetchMs));
       return answerOf(command);
     },
@@ -42,7 +45,7 @@ afterAll(() => {
   mock.module('./netFeatures', () => real.features);
 });
 const { endOldConnections, letOldFinish, oldConnections, readAlsoOverNew, whenOldGone } = await import('./oldConnection');
-const { noteAsked } = await import('./linkActivity');
+const { beginLinkTransfer, noteAsked } = await import('./linkActivity');
 
 let nth = 0;
 function reading(options) {
@@ -135,6 +138,26 @@ test('a file is asked for only once more, and not while the old connection answe
   expect(asks.length).toBe(2);
   asks[0].resolve('file');
   expect(await result).toEqual({ answer: 'file', overOld: true });
+  end(false);
+});
+
+test('a file whose pieces still arrive over the old connection is not asked for again, though nothing else is answered', async () => {
+  const { asks, change, end, result } = reading({ file: true });
+  const file = beginLinkTransfer(`reads${nth}`, 60_000, 'file');
+  oldAnswers = false;
+  measured = 0;
+  file.came(16_000);
+  change();
+  for (let piece = 0; piece < 8; piece += 1) {
+    await settle(400);
+    file.came(16_000);
+  }
+  expect(asks.length).toBe(1);
+  // Measuring would take its share of the line the file comes over.
+  expect(measured).toBe(0);
+  asks[0].resolve('file');
+  expect(await result).toEqual({ answer: 'file', overOld: true });
+  file(true);
   end(false);
 });
 

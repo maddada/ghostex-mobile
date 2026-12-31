@@ -13,6 +13,7 @@ import { currentSlot, slotId } from '../../modules/ghostex-native/src/connection
 import { logAppEvent } from '../app/appLog';
 import {
   connectionOwes,
+  connectionPieceAt,
   connectionSends,
   connectionSpokeAt,
   onLinkProgress,
@@ -171,6 +172,8 @@ const MAX_ASK_MS = 30_000;
 const UNMEASURED_ASK_MS = 15_000;
 const MIN_DEAD_MS = 3_000;
 const LONGEST_ASK_MS = 3 * 60_000;
+/** A picture's pieces come at least this often, also at 100 kbit/s shared by two connections: SSH hands over 32 KB at a time. */
+const PIECES_MS = 6_000;
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
 
@@ -184,9 +187,17 @@ async function watchOld(machineId: string, old: Old, silent: () => void, { stuck
   // An upload holds up the question itself, and has its own limit.
   const mayBeDead = (): boolean => !stuck && !connectionSends(old.slot);
   if (hasNetFeature('linkPing')) return watchBytes(machineId, old, silent, runs, mayBeDead);
-  const fetched = measureLink(currentSlot(machineId));
+  let fetched: Promise<number | null> | null = null;
   while (runs()) {
     const askedAt = Date.now();
+    // Its pieces are seen to arrive: no question, and no measuring on the line they share.
+    if (askedAt - connectionPieceAt(old.slot) < PIECES_MS) {
+      old.wordAt = askedAt;
+      await pause(LOOK_MS);
+      continue;
+    }
+    fetched ??= measureLink(currentSlot(machineId));
+    const measured = fetched;
     const answer = GhostexNative.exec(slotId(old.slot), 'echo x', LONGEST_ASK_MS).then(
       () => true,
       (error: unknown) => {
@@ -199,10 +210,11 @@ async function watchOld(machineId: string, old: Old, silent: () => void, { stuck
         answer.then((came) => came || pause(askedAt + ms - Date.now()).then(() => false)),
         pause(askedAt + ms - Date.now()).then(() => false),
       ]);
-    const ms = await Promise.race([fetched, answer.then((came) => (came ? 0 : fetched))]);
+    const ms = await Promise.race([measured, answer.then((came) => (came ? 0 : measured))]);
     if (!runs()) return;
     const queued = ms === null ? UNMEASURED_ASK_MS : ms * QUEUED_PARTS;
     if (!(await within(Math.min(MAX_ASK_MS, Math.max(MIN_ASK_MS, queued))))) {
+      if (connectionSpokeAt(old.slot) >= askedAt) continue;
       silent();
       // How fast another way is says nothing about this one, nor does a line nobody could measure: what waits has its own limit.
       if (ms === null || !sameWay) {

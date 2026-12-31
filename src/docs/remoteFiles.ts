@@ -19,7 +19,8 @@ export type RemoteFileRead =
 
 /** Printed before the answers, so a login shell's banner never reads as one. */
 const ANSWER_MARKER = '__GHOSTEX_DOCS_READ__';
-const READ_EXEC_TIMEOUT_MS = 60_000;
+/** 3 MB, a third more as base64, take 160 s at 200 kbit/s. A dead connection is noticed long before (oldConnection.ts). */
+const READ_EXEC_TIMEOUT_MS = 180_000;
 
 /*
  * CDXC:Docs 2026-11-05 WHY:
