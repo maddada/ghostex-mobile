@@ -16,12 +16,15 @@ import { AppState, Platform } from 'react-native';
 import { GhostexNative, type ConnectionStateEvent } from '../../modules/ghostex-native/src';
 import type { FailureReasonCode } from '../inventory/client';
 import { useInventoryStore } from '../inventory/store';
+import { endPushedListPause } from '../inventory/summaryStream';
 import {
   chatLinkKeptInBackground,
+  chatMachineLink,
   onChatLinkCutOff,
   onChatLinkStuck,
   onChatLinkSuspect,
 } from '../chat/rust/machine-link';
+import { computerAnswers } from '../chat/rust/computer';
 import { hasEasyConnectRoute, tailscaleOnPhone, useMachineRoutes } from '../machines/easyConnectRoute';
 import { enabledMachines, useMachinesStore } from '../machines/store';
 import { earlyOutcomes } from '../remote/earlyConnect';
@@ -38,7 +41,13 @@ import {
   startStuckCloseChecks,
 } from '../remote/channelPressure';
 import { installStallWatch, plainShellsOpen, resetStallWatch } from '../remote/stallWatch';
-import { clearDialBackoff, dialWaitMs } from '../remote/dialBackoff';
+import {
+  clearDialBackoff,
+  dialWaitMs,
+  noteNobodyWaits,
+  noteSomeoneWaits,
+  someoneWaits,
+} from '../remote/dialBackoff';
 import { noteConnectionEnded, startChannelSnapshots } from '../remote/connectionTrace';
 import {
   isTailscaleOffError,
@@ -68,6 +77,8 @@ const RECONNECT_DELAYS_MS = [0, 250, 1_000, 1_000, 2_000, 2_000, 5_000, 15_000, 
 const STEADY_MS = 3_000;
 /** The first step after one that ended sooner: a computer that drops the phone after its sign-in is not dialled in a loop. */
 const UNSTEADY_STEP = 4;
+/** The longest step while someone looks at a chat of the computer that is cut off (remote/dialBackoff.ts). */
+const WAITED_FOR_STEP_MS = 2_000;
 /** When each computer that is connected came up. */
 const connectedAt = new Map<string, number>();
 
@@ -118,6 +129,7 @@ function foreground(): boolean {
 
 export function markManualDisconnect(machineId: string): void {
   manualDisconnects.add(machineId);
+  noteNobodyWaits(machineId);
   endConnection(machineId);
   resetStallWatch(machineId);
   cancelRetry(machineId);
@@ -156,7 +168,8 @@ function scheduleReconnect(machineId: string): void {
   const attempt = attemptsByMachineId.get(machineId) ?? 0;
   attemptsByMachineId.set(machineId, attempt + 1);
   // A computer that did not answer its last dials is tried again when its wait ends (dialBackoff.ts), not before.
-  const step = RECONNECT_DELAYS_MS[Math.min(attempt, RECONNECT_DELAYS_MS.length - 1)]!;
+  const usual = RECONNECT_DELAYS_MS[Math.min(attempt, RECONNECT_DELAYS_MS.length - 1)]!;
+  const step = someoneWaits(machineId) ? Math.min(usual, WAITED_FOR_STEP_MS) : usual;
   const delay = Math.max(step * (1 + RETRY_JITTER * (Math.random() * 2 - 1)), dialWaitMs(machineId));
   retryTimers.set(
     machineId,
@@ -171,7 +184,8 @@ function recoverMachine(
   machineId: string,
   verify = false,
   reason = 'retry',
-  networkChanged = false,
+  /** What told the phone that the computer may answer again. */
+  sign: 'network' | 'front' | null = null,
 ): Promise<void> {
   const existing = recovering.get(machineId);
   if (existing) return existing;
@@ -188,8 +202,9 @@ function recoverMachine(
   }
   const request = (async () => {
     try {
-      await ensureConnected(target, { verify, reason, networkChanged });
+      await ensureConnected(target, { verify, reason, networkChanged: sign === 'network' });
       if (!canRecover(machineId)) return;
+      if (sign !== null) endPauses(target);
       if (!foreground()) {
         // Voice mode: the chat link reconnects on `connected`; the rest waits for the foreground.
         attemptsByMachineId.delete(machineId);
@@ -222,6 +237,27 @@ function recoverMachine(
   };
   void request.then(clear, clear);
   return request;
+}
+
+/**
+ * The computer answered after a sign that it may (another network, back in front, a fresh dial): what waited out a pause of
+ * its own before asking it again, the sessions list, the open chat and a message that did not get through, asks now.
+ */
+function endPauses(target: NonNullable<ReturnType<typeof machineTarget>>): void {
+  endPushedListPause(target.id);
+  chatMachineLink(target).serverAnswers();
+  computerAnswers(target.id);
+}
+
+/**
+ * A connection was made or replaced: a message that waits for its next try goes at once, but not before requests can use
+ * it. The app hears `connected` while the connection before is still being put away (`putInUse`, remote/connection.ts).
+ */
+function sendWaitingMessages(target: NonNullable<ReturnType<typeof machineTarget>>): void {
+  void ensureConnected(target).then(
+    () => computerAnswers(target.id),
+    () => undefined,
+  );
 }
 
 /** How often the phone looks whether Tailscale is on again while a computer waits for it. */
@@ -351,6 +387,7 @@ export function redialFresh(machineId: string, reason: string, asked = false): P
     try {
       await ensureConnected(target, { reset: true, reason });
       attemptsByMachineId.delete(machineId);
+      endPauses(target);
       // A recovery begun on the old connection may still wait on it: this one does not wait for it.
       if (stale !== undefined && recovering.get(machineId) === stale) recovering.delete(machineId);
       await recoverMachine(machineId, false, reason);
@@ -428,7 +465,9 @@ export function recoverConnections(
       void redialFresh(machine.id, reason);
       continue;
     }
-    void recoverMachine(machine.id, true, reason, replaceDials);
+    // A recovery begun on the network before may still wait for answers that went with it: this one does not wait for it.
+    if (replaceDials) recovering.delete(machine.id);
+    void recoverMachine(machine.id, true, reason, replaceDials ? 'network' : awayMs === null ? null : 'front');
   }
 }
 
@@ -529,7 +568,10 @@ export function initAutoReconnect(): void {
       permanentFailures.delete(event.machineId);
       signedInThisRun.add(event.machineId);
       signInRefusals.delete(event.machineId);
-      if (canRecover(event.machineId)) void recoverMachine(event.machineId, false, 'connected');
+      const target = machineTarget(event.machineId);
+      if (target === undefined || !canRecover(event.machineId)) return;
+      void recoverMachine(event.machineId, false, 'connected');
+      sendWaitingMessages(target);
       return;
     }
     if (event.state !== 'disconnected' && event.state !== 'failed') return;
@@ -555,6 +597,7 @@ export function initAutoReconnect(): void {
   earlyOutcomes().forEach(onConnectionState);
   AppState.addEventListener('change', () => {
     if (foreground()) return;
+    noteNobodyWaits();
     for (const machineId of retryTimers.keys()) if (!chatLinkKeptInBackground(machineId)) cancelRetry(machineId);
   });
   /**
@@ -582,12 +625,17 @@ export function initAutoReconnect(): void {
   });
   // An open chat still reconnecting after a while: give up on the old connection and dial again from nothing
   // (`onChatLinkStuck`). A plain terminal over Tailscale or SSH would end with it, so that one keeps its Retry.
-  onChatLinkStuck((machineId) => {
-    const target = machineTarget(machineId);
-    if (target === undefined || !canRecover(machineId) || restarting.has(machineId)) return;
-    if (!onTunnel(target) && plainShellsOpen(machineId) > 0) return;
-    void redialFresh(machineId, 'the chat kept reconnecting');
-  });
+  onChatLinkStuck(chatStaysCutOff);
+}
+
+/** The chat of `machineId` that someone looks at is still cut off (`onChatLinkStuck`). */
+export function chatStaysCutOff(machineId: string): void {
+  const target = machineTarget(machineId);
+  if (target === undefined || !canRecover(machineId)) return;
+  noteSomeoneWaits(machineId);
+  if (restarting.has(machineId)) return;
+  if (!onTunnel(target) && plainShellsOpen(machineId) > 0) return;
+  void redialFresh(machineId, 'the chat kept reconnecting');
 }
 
 /**

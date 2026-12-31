@@ -102,6 +102,8 @@ export async function isGxserverAddress(
 /** One open forward to the computer. */
 export type ComputerForward = {
   localPort: number;
+  /** The port that goes on when the connection is replaced, where that is another one: for what stays open (a page). */
+  lastingPort?: number;
   /** gxserver's own forward, which the chat link owns: nothing else ever stops it. */
   gxserver: boolean;
 };
@@ -119,7 +121,11 @@ export async function passiveVisualPageForward(
 ): Promise<ComputerForward | null> {
   if (isDemoMachine(machine) || !VISUAL_PAGE_PATH.test(address.path)) return null;
   const linkPort = await chatMachineLink(machine).passiveGxserverLocalPort();
-  if (linkPort !== null) return { localPort: linkPort, gxserver: true };
+  if (linkPort !== null) {
+    if (isCloudBoxMachineId(machine.id)) return { localPort: linkPort, gxserver: true };
+    const own = (await GhostexNative.listPortForwards(machine.id).catch(() => [])).find((f) => f.localPort === linkPort);
+    return { localPort: linkPort, ...lasting(own), gxserver: true };
+  }
   // Never dial or probe a Cloud Box that isn't already live on its warm link.
   if (isCloudBoxMachineId(machine.id)) return null;
   // Backward compatibility for older `gxserver` (`v11.2.1+`) or legacy routes: reuse an existing
@@ -131,7 +137,27 @@ export async function passiveVisualPageForward(
   if (existing === undefined) return null;
   // Passive lookup only handles published Live pages (`/visual/<id>`) and only borrows an
   // already-open forward it did not create, so callers must never tear it down on unmount.
-  return { localPort: existing.localPort, gxserver: true };
+  return { localPort: existing.localPort, ...lasting(existing), gxserver: true };
+}
+
+const lasting = (forward: object | undefined): { lastingPort?: number } => {
+  const port = (forward as { lastingPort?: number } | undefined)?.lastingPort;
+  return port === undefined ? {} : { lastingPort: port };
+};
+
+/** The way to an open page's computer as it is now; null without a connection. Never dials. */
+export async function currentPageForward(
+  machine: MachineConnectionTarget,
+  address: Pick<ComputerAddress, 'remotePort' | 'path'>,
+): Promise<ComputerForward | null> {
+  const open = await passiveVisualPageForward(machine, address);
+  if (open !== null || isDemoMachine(machine) || isCloudBoxMachineId(machine.id)) return open;
+  if (!VISUAL_PAGE_PATH.test(address.path)) return null;
+  if (!(await GhostexNative.isConnected(machine.id).catch(() => false))) return null;
+  const port = knownGxserverPort(machine.id);
+  if (port === null) return null;
+  const forward = await GhostexNative.startPortForward(machine.id, port, GXSERVER_FORWARD_HOST).catch(() => null);
+  return forward === null ? null : { localPort: forward.localPort, ...lasting(forward), gxserver: true };
 }
 
 /**
@@ -158,8 +184,8 @@ export async function openComputerForward(
   await ensureConnected(machine, { dialNow: true, reason: 'opening a web preview link' });
   if (VISUAL_PAGE_PATH.test(address.path)) {
     const port = await gxserverComputerPort(machine);
-    const { localPort } = await GhostexNative.startPortForward(machine.id, port, GXSERVER_FORWARD_HOST);
-    return { localPort, gxserver: true };
+    const forward = await GhostexNative.startPortForward(machine.id, port, GXSERVER_FORWARD_HOST);
+    return { localPort: forward.localPort, ...lasting(forward), gxserver: true };
   }
   const gxserver = await isGxserverAddress(machine, address.remotePort, address.path);
   const host = gxserver ? GXSERVER_FORWARD_HOST : computerDialHost(address.host);
