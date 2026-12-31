@@ -972,7 +972,8 @@ class GhostexSshConnection(
       for (forward in moved) {
         forward.moveTo(keepOpen = keepAs != null) { client }
         val own = portForwards[forward.remotePort]
-        if (own == null || own.remoteHost == forward.remoteHost) {
+        // [previous]'s main ones come first and stay the ones given out: a page keeps its address however often this happens.
+        if (own == null || own !in moved && own.remoteHost == forward.remoteHost) {
           portForwards[forward.remotePort] = forward
           // The dial's own listener for the port may carry a connection already, opened before the switch.
           own?.let(furtherForwards::add)
