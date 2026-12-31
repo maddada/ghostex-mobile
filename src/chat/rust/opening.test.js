@@ -76,13 +76,18 @@ mock.module('./storage', () => ({
   ...real.storage,
   readRecords: async (keys) => keys.map(() => null),
   readRetainedSnapshot: async () => null,
-  writeRetainedSnapshot: async (_key, value) => void copies.push(value),
+  writeRetainedSnapshot: async (_key, value, _now, wanted) => void copies.push([value, wanted()]),
+  writeLastSnapshot: async (_key, copy, _now, wanted) => {
+    const last = await copy;
+    if (last !== null) copies.push([last.value, wanted()]);
+  },
   writeRecord: async (key) => {
     await writing;
     // The phone's own marks of a first start are written too.
     if (key.store === 'sessionOptions') written.push(key.store);
   },
 }));
+const { notePairingChanged } = await import('../../machines/pairingEpoch');
 const { acquireRustChatHost, busyChatHostReason, openRustChatAhead } = await import('./host');
 afterAll(() => {
   mock.module('../../../modules/ghostex-native/src', () => real.native);
@@ -499,14 +504,53 @@ test('a change that fits nothing the chat has starts its core over', async () =>
   }
 });
 
-test('a chat that is left hands over what its core had not saved yet, before the core goes', async () => {
+/** A chat that runs, before anything was saved. */
+async function running() {
+  copies.length = 0;
   answer = () => ({ frame: { revision: 5, snapshot: { status: 'ready' } } });
-  const screen = acquireRustChatHost(target());
+  const chat = target();
+  const screen = acquireRustChatHost(chat);
   await pause();
   log.length = 0;
-  answer = (types) => (types.includes('visibility') ? { effects: [{ type: 'writeRetainedSnapshot', value: 'last' }] } : {});
+  return { chat, screen };
+}
+const copyOf = (value) => ({ effects: [{ type: 'writeRetainedSnapshot', value }] });
+
+test('a chat that is left hands over what its core had not saved yet, before the core goes', async () => {
+  const { screen } = await running();
+  answer = (types) => (types.includes('visibility') ? copyOf('last') : {});
   screen.release();
   await pause();
   expect(log).toEqual([['visibility'], 'disposed']);
-  expect(copies).toEqual(['last']);
+  expect(copies).toEqual([['last', true]]);
+});
+
+test('a copy that is on its way when the chat is left is stored, though the core counts it as saved', async () => {
+  const { screen } = await running();
+  let give;
+  held = new Promise((resolve) => (give = resolve));
+  answer = (types) => (types.includes('frame') ? copyOf('on its way') : {});
+  stream.onFrame({ type: 'sessionChatSnapshot' });
+  await pause();
+  // The frame made the host ask for its chat box again, after which a chat that is left stays for five seconds.
+  screen.host.actedAt = 0;
+  screen.release();
+  await pause();
+  expect(log.at(-1)).toBe('disposed');
+  expect(copies).toEqual([]);
+  give();
+  await pause();
+  expect(copies).toEqual([['on its way', true]]);
+});
+
+test('a copy is not wanted once its computer was paired again, however the chat ends', async () => {
+  const { chat, screen } = await running();
+  answer = (types) => (types.includes('visibility') || types.includes('frame') ? copyOf('old computer') : {});
+  notePairingChanged(chat.machine.id);
+  stream.onFrame({ type: 'sessionChatSnapshot' });
+  await pause();
+  screen.release();
+  await pause();
+  expect(copies.length).toBe(2);
+  expect(copies.map(([, wanted]) => wanted)).toEqual([false, false]);
 });

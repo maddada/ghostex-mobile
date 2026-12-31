@@ -1,10 +1,12 @@
-// The saved copy of a chat in the phone's files: whose is newer, what is read for that, and a chat opened again at once.
-import { afterAll, beforeEach, expect, mock, test } from 'bun:test';
+// The saved copy of a chat in the phone's files: whose is newer, what is read for that, and what happens in the middle of a write.
+import { afterAll, beforeEach, expect, mock, spyOn, test } from 'bun:test';
 
 const real = { ...(await import('expo-file-system')) };
 const contents = new Map();
 let reads = 0;
 let refuses = false;
+/** Holds a write in its middle, with half of it in the file. */
+let half = null;
 class Directory {
   exists = true;
   create() {}
@@ -34,39 +36,53 @@ class File {
     return contents.get(this.name);
   }
   async write(value) {
+    contents.set(this.name, value.slice(0, value.length / 2));
     if (refuses) throw new Error('no space');
+    await half;
     contents.set(this.name, value);
+  }
+  moveSync(to) {
+    contents.set(to.name, contents.get(this.name));
+    contents.delete(this.name);
+  }
+  async move(to, { overwrite }) {
+    if (contents.has(to.name) && !overwrite) throw new Error('there already');
+    this.moveSync(to);
   }
 }
 mock.module('expo-file-system', () => ({ ...real, Directory, File, Paths: { document: '/' } }));
 afterAll(() => mock.module('expo-file-system', () => real));
-const { readRetainedSnapshot, savedAsLeft, writeRetainedSnapshot } = await import('./storage');
+const { forgetRetainedSnapshots, readRetainedSnapshot, writeLastSnapshot, writeRetainedSnapshot } = await import('./storage');
 
+const pause = () => new Promise((resolve) => setTimeout(resolve, 2));
 let last = 0;
 let key = '';
 const copy = (savedAt, words = '') => JSON.stringify({ key, savedAt, words });
 const stored = () => readRetainedSnapshot(key, 2_000);
+const write = (savedAt, wanted) => writeRetainedSnapshot(key, copy(savedAt), 2_000, wanted);
 beforeEach(() => {
   contents.clear();
   key = JSON.stringify(['one', 'p', `s${++last}`]);
   reads = 0;
   refuses = false;
+  half = null;
 });
 
-test('writing again and again reads nothing back', async () => {
-  for (const savedAt of [1, 2, 3]) await writeRetainedSnapshot(key, copy(savedAt), 2_000);
+test('writing again and again reads nothing back, and leaves one file', async () => {
+  for (const savedAt of [1, 2, 3]) await write(savedAt);
   expect(reads).toBe(0);
+  expect(contents.size).toBe(1);
   expect(await stored()).toBe(copy(3));
 });
 
-test('a copy that is older than the one in the file stays out, known or not', async () => {
-  await writeRetainedSnapshot(key, copy(5), 2_000);
-  await writeRetainedSnapshot(key, copy(4), 2_000);
+test('a copy that is older than the one in the file stays out', async () => {
+  await write(5);
+  await write(4);
   expect(await stored()).toBe(copy(5));
 });
 
 test('one that an earlier run of the app left there is read, once', async () => {
-  await writeRetainedSnapshot(key, copy(1), 2_000);
+  await write(1);
   const [name] = contents.keys();
   const { writeRetainedSnapshot: nextRun } = await import(`./storage?again=${name}`);
   contents.set(name, copy(8));
@@ -77,27 +93,78 @@ test('one that an earlier run of the app left there is read, once', async () => 
   expect(reads).toBe(1);
 });
 
-test('after a write that failed the file is read again', async () => {
-  await writeRetainedSnapshot(key, copy(5), 2_000);
-  refuses = true;
-  await expect(writeRetainedSnapshot(key, copy(9), 2_000)).rejects.toThrow('no space');
-  refuses = false;
-  await writeRetainedSnapshot(key, copy(7), 2_000);
-  expect(reads).toBe(1);
-  expect(await stored()).toBe(copy(7));
+test('a copy from before the clock was set back is not newer', async () => {
+  await writeRetainedSnapshot(key, copy(9_000), 9_000);
+  await write(1_500);
+  expect(await stored()).toBe(copy(1_500));
 });
 
-test('a chat that is opened again at once waits for the copy it was left with', async () => {
-  await writeRetainedSnapshot(key, copy(1), 2_000);
-  let hand;
-  savedAsLeft(
-    key,
-    new Promise((resolve) => (hand = resolve)).then(() => writeRetainedSnapshot(key, copy(2), 2_000)),
-  );
+test('a write that fails or is cut off in the middle leaves the good copy', async () => {
+  await write(5);
+  refuses = true;
+  await expect(write(9)).rejects.toThrow('no space');
+  expect(await stored()).toBe(copy(5));
+  refuses = false;
+  await write(7);
+  expect(await stored()).toBe(copy(7));
+  // The iPhone takes the old file away first: ended right then, the next one is there under its other name.
+  const [name] = contents.keys();
+  contents.set(`${name}.next`, contents.get(name));
+  contents.delete(name);
+  expect(await stored()).toBe(copy(7));
+  expect([...contents.keys()]).toEqual([name]);
+});
+
+test('a chat opened again in the middle of a write reads the whole copy', async () => {
+  await write(1);
+  let finish;
+  half = new Promise((resolve) => (finish = resolve));
+  const writes = [write(2), write(3)];
   const read = stored();
-  hand();
+  await pause();
+  finish();
+  expect(await read).toBe(copy(3));
+  await Promise.all(writes);
+});
+
+test('a chat opened again at once waits for the copy it was left with, but not for a core that says nothing', async () => {
+  await write(1);
+  let hand;
+  void writeLastSnapshot(key, new Promise((resolve) => (hand = resolve)), 2_000, () => true);
+  const read = stored();
+  hand({ value: copy(2) });
   expect(await read).toBe(copy(2));
-  // One whose core went away meanwhile doesn't hold the opening up.
-  savedAsLeft(key, Promise.reject(new Error('lost')));
+  await writeLastSnapshot(key, Promise.resolve(null), 2_000, () => true);
   expect(await stored()).toBe(copy(2));
+  // Too late for the reader, it is stored all the same.
+  const timers = [];
+  const timer = spyOn(globalThis, 'setTimeout').mockImplementation((run) => (timers.push(run), 0));
+  void writeLastSnapshot(key, new Promise((resolve) => (hand = resolve)), 2_000, () => true);
+  timer.mockRestore();
+  const waiting = stored();
+  timers[0]();
+  expect(await waiting).toBe(copy(2));
+  hand({ value: copy(3) });
+  await pause();
+  expect(await stored()).toBe(copy(3));
+});
+
+test('nothing of a computer that was removed or paired again is stored behind its clean-up', async () => {
+  let there = true;
+  await write(1);
+  let finish;
+  half = new Promise((resolve) => (finish = resolve));
+  // One in the middle, one still waiting, and a new chat that has no file yet.
+  const writes = [write(2, () => there), write(3, () => there)];
+  key = JSON.stringify(['one', 'p', 'new']);
+  writes.push(write(1, () => there));
+  key = JSON.stringify(['two', 'p', 'other']);
+  half = null;
+  await write(1);
+  there = false;
+  const forgotten = forgetRetainedSnapshots('one');
+  finish();
+  await Promise.all([...writes, forgotten]);
+  expect(await stored()).toBe(copy(1));
+  expect(contents.size).toBe(1);
 });

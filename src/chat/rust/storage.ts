@@ -462,91 +462,142 @@ function savedAtOf(raw: string | null): number | null {
 
 /** When the record in each file was saved, once this run of the app has read or written it: reading a long chat's back only for that costs as much as writing it. */
 const savedAtByFile = new Map<string, number | null>();
-/** Chats that were just left, by their file, while their last copy is on its way (`savedAsLeft`). */
-const lastSaves = new Map<string, Promise<unknown>>();
+/** The last of what is done with each file: one thing at a time, in the order it was asked for. */
+const turns = new Map<string, Promise<unknown>>();
+/** Added to a file's name while its next record is written. */
+const NEXT = '.next';
+/** A chat that is left hands in its last copy within this time, or whoever waits for the file goes on without it. */
+const LAST_COPY_MS = 3_000;
 
-/** A chat that is left hands in its last copy a moment later: opened again meanwhile, it waits for that one and not for an older. */
-export function savedAsLeft(retainedKey: string, saved: Promise<unknown>): void {
-  const name = snapshotFileName(retainedKey);
-  const done = saved
+/** Two writes, or a write and a read, would meet in the middle of the file: the phone does each on a thread of its own. */
+function inTurn<T>(name: string, work: () => Promise<T>): Promise<T> {
+  const before = turns.get(name);
+  const turn = before === undefined ? work() : before.then(work);
+  const over = turn
     .catch(() => undefined)
     .then(() => {
-      if (lastSaves.get(name) === done) lastSaves.delete(name);
+      if (turns.get(name) === over) turns.delete(name);
     });
-  lastSaves.set(name, done);
+  turns.set(name, over);
+  return turn;
+}
+
+/** The file of `name`, or null. The app may have ended when the old one was gone and the next not in its place yet. */
+function snapshotFile(directory: Directory, name: string): File | null {
+  const file = new File(directory, name);
+  if (file.exists) return file;
+  const next = new File(directory, name + NEXT);
+  if (!next.exists) return null;
+  next.moveSync(file);
+  return new File(directory, name);
 }
 
 /** `readPersistedSessionChat`: this chat's retained transcript, or null. */
 export async function readRetainedSnapshot(retainedKey: string, nowMs: number): Promise<string | null> {
   if (retainedKey.length === 0) return null;
-  await lastSaves.get(snapshotFileName(retainedKey));
-  const file = new File(snapshotDirectory(), snapshotFileName(retainedKey));
-  if (!file.exists) return null;
-  const modified = file.modificationTime;
-  if (typeof modified === 'number' && modified > 0 && nowMs - modified > SNAPSHOT_MAX_AGE_MS) {
-    file.delete();
-    return null;
-  }
-  const raw = await file.text();
-  // A hash collision is another chat's record, which must not be adopted.
-  if (!snapshotKeyMatches(raw, retainedKey)) return null;
-  return raw;
+  const name = snapshotFileName(retainedKey);
+  return inTurn(name, async () => {
+    const file = snapshotFile(snapshotDirectory(), name);
+    if (file === null) return null;
+    const modified = file.modificationTime;
+    if (typeof modified === 'number' && modified > 0 && nowMs - modified > SNAPSHOT_MAX_AGE_MS) {
+      file.delete();
+      return null;
+    }
+    const raw = await file.text();
+    savedAtByFile.set(name, savedAtOf(raw));
+    // A hash collision is another chat's record, which must not be adopted.
+    return snapshotKeyMatches(raw, retainedKey) ? raw : null;
+  });
 }
 
 /**
  * `persistSessionChat`: write the record back, keeping the stored one when ITS `savedAt` is newer,
  * so two writers cannot roll the tail backwards. `null` deletes. Nothing answers this effect. The
  * 2 MiB record bound is the core's own (it asks for a delete instead of an oversized write).
+ * `wanted` says until the end whether the chat's computer is still the one the record came from.
  */
-export async function writeRetainedSnapshot(retainedKey: string, value: string | null, nowMs: number): Promise<void> {
+export async function writeRetainedSnapshot(
+  retainedKey: string,
+  value: string | null,
+  nowMs: number,
+  wanted: () => boolean = () => true,
+): Promise<void> {
   if (retainedKey.length === 0) return;
-  const directory = snapshotDirectory();
   const name = snapshotFileName(retainedKey);
-  const file = new File(directory, name);
-  if (value === null) {
-    if (file.exists) file.delete();
-    return;
-  }
-  const incoming = savedAtOf(value);
-  if (file.exists) {
-    const known = savedAtByFile.get(name);
-    const stored = known === undefined ? savedAtOf(await file.text()) : known;
-    if (stored !== null && incoming !== null && stored > incoming) {
-      savedAtByFile.set(name, stored);
-      return;
-    }
-    await writeSnapshot(file, name, value, incoming);
-    return;
-  }
-  file.create({ intermediates: true, overwrite: true });
-  await writeSnapshot(file, name, value, incoming);
-  // Only for a chat that is new here: this asks the phone about every saved chat, and an open one is written again
-  // each second its agent works. `sweepChatStorage` prunes at every start.
-  pruneSnapshots(directory, nowMs);
+  await inTurn(name, () => writeSnapshot(name, value, nowMs, wanted));
 }
 
-async function writeSnapshot(file: File, name: string, value: string, savedAt: number | null): Promise<void> {
-  savedAtByFile.set(name, savedAt);
-  try {
-    await file.write(value);
-  } catch (error) {
-    // Nobody knows what is in it now.
-    savedAtByFile.delete(name);
-    throw error;
+/**
+ * The last copy of a chat that was left, which its core still has to hand over (null when there is nothing to write). The
+ * chat opened again meanwhile reads that one and not an older.
+ */
+export async function writeLastSnapshot(
+  retainedKey: string,
+  copy: Promise<{ value: string | null } | null>,
+  nowMs: number,
+  wanted: () => boolean,
+): Promise<void> {
+  if (retainedKey.length === 0) return;
+  const name = snapshotFileName(retainedKey);
+  await inTurn(name, async () => {
+    let limit: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<'late'>((resolve) => {
+      limit = setTimeout(() => resolve('late'), LAST_COPY_MS);
+    });
+    const last = await Promise.race([copy, late]).finally(() => clearTimeout(limit));
+    if (last === 'late') {
+      void copy.then((then) => then && writeRetainedSnapshot(retainedKey, then.value, nowMs, wanted)).catch(() => undefined);
+    } else if (last !== null) await writeSnapshot(name, last.value, nowMs, wanted);
+  });
+}
+
+/**
+ * CDXC:SessionChat 2026-12-31 WHY: a record was written into its own file, so an app that ended in the middle of it, which
+ * happens most as it goes to the background, had lost the good one too, and with it the messages the agent had not recorded.
+ */
+async function writeSnapshot(name: string, value: string | null, nowMs: number, wanted: () => boolean): Promise<void> {
+  const directory = snapshotDirectory();
+  const file = snapshotFile(directory, name);
+  if (value === null) {
+    file?.delete();
+    return;
   }
+  const savedAt = savedAtOf(value);
+  if (file !== null) {
+    const known = savedAtByFile.get(name);
+    const stored = known === undefined ? savedAtOf(await file.text()) : known;
+    savedAtByFile.set(name, stored);
+    // One from the future was saved before the clock was set back, and isn't newer.
+    if (stored !== null && savedAt !== null && stored > savedAt && stored <= nowMs) return;
+  }
+  if (!wanted()) return;
+  const next = new File(directory, name + NEXT);
+  next.create({ intermediates: true, overwrite: true });
+  await next.write(value);
+  if (!wanted()) {
+    next.delete();
+    return;
+  }
+  await next.move(new File(directory, name), { overwrite: true });
+  savedAtByFile.set(name, savedAt);
+  // Only for a chat that is new here: this asks the phone about every saved chat, and an open one is written again
+  // and again while its agent works. `sweepChatStorage` prunes at every start.
+  if (file === null) pruneSnapshots(directory, nowMs);
 }
 
 /** Drops the retained transcripts of a computer removed from this phone. */
 export async function forgetRetainedSnapshots(machineId: string): Promise<void> {
   // `RustChatHost.retainedKey` starts with the computer's id.
   const head = `{"key":${JSON.stringify(`[${JSON.stringify(machineId)},`).slice(0, -1)}`;
-  for (const file of snapshotDirectory().list()) {
-    if (!(file instanceof File)) continue;
-    try {
-      if ((await file.text()).startsWith(head)) file.delete();
-    } catch {
-      // Unreadable: its age takes it.
-    }
+  const directory = snapshotDirectory();
+  const names = directory.list().flatMap((entry) => (entry instanceof File ? [entry.name.replace(NEXT, '')] : []));
+  // Also the ones just being written, which may have no file yet.
+  for (const name of new Set([...names, ...turns.keys()])) {
+    await inTurn(name, async () => {
+      const file = snapshotFile(directory, name);
+      if (file !== null && (await file.text()).startsWith(head)) file.delete();
+    }).catch(() => undefined); // Unreadable: its age takes it.
   }
 }
 

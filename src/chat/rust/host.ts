@@ -92,7 +92,7 @@ import {
   readRecord,
   readRecords,
   readRetainedSnapshot,
-  savedAsLeft,
+  writeLastSnapshot,
   writeRecord,
   writeRetainedSnapshot,
 } from './storage';
@@ -633,6 +633,7 @@ export class RustChatHost {
     if (this.core !== null || this.disposed || this.state.status === 'failed') return;
     const core = createChatCoreBackend();
     this.core = core;
+    this.startedUnder = pairingEpoch(this.target.machine.id);
     this.unsubscribeCoreLost = core.onLost(() => this.restartCore(core));
     const link = chatMachineLink(this.target.machine);
     // Nothing brings a page's box the transcript but the seed read itself.
@@ -895,25 +896,43 @@ export class RustChatHost {
     writePaintedChat(this.target.machine.id, this.retainedKey, document, items);
   }
 
-  /** Stops everything `start` began and frees the core; the host can `start` again. */
-  /** The core keeps a working agent's rows only now and then: told that the chat is left, it hands over what is missing. */
+  /**
+   * The core keeps a working agent's rows only now and then: told that the chat is left, it hands over what is missing.
+   * What it handed out before counts as saved for it, so a copy on its way through `drive` is waited for here.
+   */
   private saveAsLeft(): void {
-    const { core, retainedKey, lastRevision } = this;
-    const machineId = this.target.machine.id;
+    const { core, lastRevision } = this;
     if (core === null || this.state.status !== 'running') return;
     const context = coreContext();
     const left = [JSON.stringify({ type: 'visibility', shown: false })];
-    const save = async () => {
-      const { handled } = await core.settle(left, JSON.stringify(context), {}, lastRevision, context.nowMs, false);
-      for (const effect of handled.flatMap((answer) => (answer.ok ? answer.effects : []))) {
-        if (effect.type === 'writeRetainedSnapshot' && !chatsForgotten(machineId)) {
-          await writeRetainedSnapshot(retainedKey, effect.value, context.nowMs);
-        }
-      }
-    };
-    savedAsLeft(retainedKey, save());
+    const last = core.settle(left, JSON.stringify(context), {}, lastRevision, context.nowMs, false);
+    const rounds = [...this.roundsOut, last.then(({ handled }) => this.noteCopies(handled))];
+    const copy = Promise.all(rounds.map((round) => round.catch(() => undefined))).then(() => this.unsaved);
+    void writeLastSnapshot(this.retainedKey, copy, context.nowMs, this.keepsCopies()).catch(() => undefined);
   }
 
+  /** The rounds the core has not answered yet, until `noteCopies` read their answer. */
+  private readonly roundsOut = new Set<Promise<unknown>>();
+  /** The newest copy of the chat the core handed out that isn't with the storage yet. */
+  private unsaved: { value: string | null } | null = null;
+
+  private noteCopies(handled: readonly HandledEvent[]): void {
+    for (const effect of handled.flatMap((answer) => (answer.ok ? answer.effects : []))) {
+      if (effect.type === 'writeRetainedSnapshot') this.unsaved = { value: effect.value };
+    }
+  }
+
+  /** The pairing the running core started under: its rows are that computer's. */
+  private startedUnder = 0;
+
+  /** Whether the chat's computer is still there, and still the one the running core reads. */
+  private keepsCopies(): () => boolean {
+    const { id } = this.target.machine;
+    const epoch = this.startedUnder;
+    return () => !chatsForgotten(id) && samePairing(id, epoch);
+  }
+
+  /** Stops everything `start` began and frees the core; the host can `start` again. */
   private teardownCore(): void {
     this.appStateSubscription?.remove();
     this.appStateSubscription = null;
@@ -1912,14 +1931,18 @@ export class RustChatHost {
     try {
       const context = coreContext();
       const stored = this.takeStored(events, along);
-      ({ handled, frame, lead, left } = await core.settle(
+      const round = core.settle(
         events.map((entry) => entry.rawEventJson ?? JSON.stringify(entry.event)),
         JSON.stringify(context),
         stored,
         this.lastRevision,
         context.nowMs,
         along,
-      ));
+      );
+      const noted = round.then((answer) => this.noteCopies(answer.handled));
+      this.roundsOut.add(noted);
+      void noted.catch(() => undefined).then(() => this.roundsOut.delete(noted));
+      ({ handled, frame, lead, left } = await round);
     } catch (error) {
       if (this.core !== core) return null;
       this.coreFailed(error);
@@ -2104,8 +2127,8 @@ export class RustChatHost {
         return;
       }
       case 'writeRetainedSnapshot':
-        if (chatsForgotten(this.target.machine.id)) return;
-        await writeRetainedSnapshot(this.retainedKey, effect.value, nowMs).catch(() => {
+        this.unsaved = null;
+        await writeRetainedSnapshot(this.retainedKey, effect.value, nowMs, this.keepsCopies()).catch(() => {
           stats.storageRefused += 1;
         });
         return;
