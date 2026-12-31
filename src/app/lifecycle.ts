@@ -27,6 +27,7 @@ import { startConnectionHealth } from '../machines/connectionHealth';
 import { recoverConnections } from './autoReconnect';
 import { networkChangesHeard, reportsNetworkAtStart, START_REPORT_MS } from './networkChanges';
 import { formatDuration, noteAppState } from './foregroundClock';
+import { hasNetFeature } from '../remote/netFeatures';
 import { appBuildLine, scrubLogText } from '../feedback/logExport';
 
 let installed = false;
@@ -61,7 +62,7 @@ export function initAppLifecycle(): void {
     if (next === 'active' && cameFromBackground) handleAppBecameActive(away);
   });
   if (networkChangesHeard(Platform.OS, GhostexNative)) {
-    let starting = reportsNetworkAtStart(Platform.OS);
+    let starting = reportsNetworkAtStart(Platform.OS, hasNetFeature('networkKind'));
     setTimeout(() => {
       starting = false;
     }, START_REPORT_MS);

@@ -10,14 +10,19 @@
  * held while it is offline waits on the gxserver of another of the phone's computers that has been
  * connected to it (`knowsComputer`, server/src/connected_computers/held_sends.rs): the page's "a
  * message held from the phone would go to whichever computer the phone is connected to". With no
- * such computer the hold is refused and the text goes back to the box.
+ * such computer the hold is refused and the message stays in the chat as "Not sent".
  */
 
 import type { MachineConnectionTarget } from '../../machines/credentials';
 import type { FailureReasonCode } from '../../inventory/client';
 import { useInventoryStore } from '../../inventory/store';
 import { useMachinesStore, type MachineRecord } from '../../machines/store';
-import { sessionChatRpc, type RpcAnswer } from './transport';
+import { isCloudBoxMachineId } from '../../cloudBoxes/types';
+import { onPairingChanged } from '../../machines/pairingEpoch';
+import { linkProgressAt } from '../../remote/linkActivity';
+import { giveUpSend } from './sendsOut';
+import { knownCapabilities } from './serverEndpoint';
+import { RPC_EXEC_TIMEOUT_MS, sessionChatRpc, type RpcAnswer } from './transport';
 
 /** What the core reads (`SessionComputer` in gx-chat-core). */
 export type ChatSessionComputer = {
@@ -30,6 +35,8 @@ export type ChatSessionComputer = {
   lastSeenMs?: number;
   serverId?: string;
   answeredAtMs?: number;
+  /** How long a message keeps going to the computer itself before it is held (gx-chat-core `send_wait_ms`). */
+  sendWaitMs?: number;
 };
 
 /** The three calls that go to the computer holding the message, never the session's own. */
@@ -89,7 +96,50 @@ export function sessionComputer(machineId: string, projectId: string, sessionId:
   const serverId = serverIdOf(machineId, projectId, sessionId);
   if (serverId !== undefined) computer.serverId = serverId;
   if (check?.answeredAtMs !== undefined) computer.answeredAtMs = check.answeredAtMs;
+  const waitMs = sendWaitMs(machineId);
+  if (waitMs !== null) computer.sendWaitMs = waitMs;
   return computer;
+}
+
+/** With one of the phone's computers at hand to hold the message: there it goes out by itself, also with the app closed. */
+const SEND_WAIT_BEFORE_HOLD_MS = 15_000;
+/** Computers whose gxserver delivers a send at most once per its id; still known while their endpoint is asked for again. */
+const sendsOnce = new Set<string>();
+/** The computer of the phone's that said it can hold messages for this one. */
+const holderOf = new Map<string, string>();
+onPairingChanged((machineId) => {
+  sendsOnce.delete(machineId);
+  holderOf.delete(machineId);
+});
+
+/** As long as a change of network takes, or else the time a request has anyway. */
+function sendWaitMs(machineId: string): number | null {
+  if (isCloudBoxMachineId(machineId)) return null;
+  const capabilities = knownCapabilities(machineId);
+  if (capabilities.includes('sendRequestLedger')) sendsOnce.add(machineId);
+  // Its Ghostex went back to a version that can't.
+  else if (capabilities.length > 0) sendsOnce.delete(machineId);
+  // Sent again to an older gxserver, the message could be typed twice.
+  if (!sendsOnce.has(machineId)) return null;
+  const holder = holderOf.get(machineId);
+  return holder !== undefined && reachableBeside(machineId).some((machine) => machine.id === holder)
+    ? SEND_WAIT_BEFORE_HOLD_MS
+    : // Read here, not as this file loads: transport.ts loads it, and is not done itself by then.
+      RPC_EXEC_TIMEOUT_MS;
+}
+
+/** The phone's other computers whose last sessions read worked. */
+function reachableBeside(machineId: string): MachineRecord[] {
+  const inventories = useInventoryStore.getState().inventoriesByMachineId;
+  return useMachinesStore
+    .getState()
+    .machines.filter(
+      (machine) =>
+        machine.id !== machineId &&
+        machine.disabled !== true &&
+        inventories[machine.id]?.hasLoaded === true &&
+        inventories[machine.id]?.lastError === null,
+    );
 }
 
 /** Calls `listener` whenever what the chat's computer looks like changes. */
@@ -143,14 +193,17 @@ export function subscribeSessionComputer(
 
 /**
  * A message to the chat's computer got no answer for 10 s (Q1838 "check fast"): ask it directly
- * instead of waiting for the next poll to fail.
+ * instead of waiting for the next poll to fail. On a slow link both answers wait behind a picture that is loading:
+ * whatever came from the computer meanwhile shows that it is there.
  */
 export async function checkComputer(machine: MachineConnectionTarget): Promise<void> {
+  const askedAt = Date.now();
   const answer = await Promise.race([
     sessionChatRpc(machine, 'listHeldSessionChatSends', {}, CHECK_TIMEOUT_MS),
     new Promise<null>((resolve) => setTimeout(() => resolve(null), CHECK_TIMEOUT_MS + 500)),
   ]);
-  const answered = answer !== null && answer.error?.code !== 'unreachable';
+  const answered =
+    (answer !== null && answer.error?.code !== 'unreachable') || linkProgressAt(machine.id) > askedAt;
   checks.set(machine.id, answered ? { silent: false, answeredAtMs: Date.now() } : { silent: true });
   for (const listener of [...checkListeners]) listener();
 }
@@ -171,17 +224,19 @@ export async function heldSendRpc(
 ): Promise<RpcAnswer> {
   const endpoint = `/api/${method}`;
   const serverId = typeof fields.serverId === 'string' ? fields.serverId : '';
-  const machines = useMachinesStore.getState().machines;
-  const inventories = useInventoryStore.getState().inventoriesByMachineId;
-  const reachable = machines.filter(
-    (machine) =>
-      machine.id !== chatMachineId &&
-      machine.disabled !== true &&
-      inventories[machine.id]?.hasLoaded === true &&
-      inventories[machine.id]?.lastError === null,
-  );
+  if (method === 'holdSessionChatSend') giveUpSend(chatMachineId, fields);
+  const reachable = reachableBeside(chatMachineId);
   const known = holders.get(chatKey);
   let holder = reachable.find((machine) => machine.id === known);
+  if (holder === undefined && known !== undefined && method !== 'holdSessionChatSend') {
+    // The computer that took a message is away for the moment: what it holds is unknown then, not nothing, and no
+    // other computer can say. One the user removed or switched off here is not waited for.
+    const machine = useMachinesStore.getState().machines.find((candidate) => candidate.id === known);
+    if (machine !== undefined && machine.disabled !== true) {
+      return { error: { code: 'unreachable', message: `${machine.name} can’t be reached.`, endpoint } };
+    }
+    holders.delete(chatKey);
+  }
   if (holder === undefined && serverId.length > 0) {
     for (const machine of reachable) {
       const asked = await sessionChatRpc(machine, 'listHeldSessionChatSends', { serverId }, CHECK_TIMEOUT_MS * 2);
@@ -189,12 +244,14 @@ export async function heldSendRpc(
       if (result?.knowsComputer === true) {
         holder = machine;
         holders.set(chatKey, machine.id);
+        holderOf.set(chatMachineId, machine.id);
+        for (const listener of [...checkListeners]) listener();
         break;
       }
     }
   }
   if (holder === undefined) {
-    // Nothing holds anything for this chat: an empty list, and a hold that goes back to the box.
+    // Nothing holds anything for this chat: an empty list, and a hold that is refused.
     if (method === 'listHeldSessionChatSends') return { result: { sends: [] }, error: null };
     return {
       error: {

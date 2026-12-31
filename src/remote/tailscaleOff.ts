@@ -7,7 +7,7 @@
  * reconnect ladder and the dial back-off (30 s, 60 s, 120 s) kept it going, and the phone only ever said the computer
  * "did not answer". A 100.x address goes nowhere without the VPN, so a dial can't work; the phone knows Tailscale is
  * off (`isTailscaleConnected`), and says that instead. Plain SSH computers (a home-network address) are dialled as
- * before; a computer that also has Easy Connect still dials Easy Connect (remote/connection.ts `connectEitherRoute`).
+ * before; a computer that also has Easy Connect still dials Easy Connect (remote/connection.ts `planDial`).
  * SEE-ALSO: src/app/autoReconnect.ts (waits for Tailscale instead of the ladder), src/inventory/client.ts (the
  * computer's line), src/machines/store.ts (`isTailscaleSshMachine`, the address decides).
  */
