@@ -239,9 +239,11 @@ test('after a change nothing is asked through a phone port whose open connection
       void ensureConnected(machine, { verify: true, reason: 'back in front' });
       await advance(3_000);
       expect(calls.filter((call) => call.startsWith('switch')).at(-1)).toContain('the old one as');
-      const { localPort } = await facade.startPortForward(machine.id, 58744, '127.0.0.1');
+      const { localPort, lastingPort } = await facade.startPortForward(machine.id, 58744, '127.0.0.1');
       expect(ports).not.toContain(localPort);
-      expect(await facade.listPortForwards(machine.id)).toEqual([{ remotePort: 58744, localPort }]);
+      // Native's own one is named beside it, for a page that stays open longer than this connection.
+      expect(lastingPort).not.toBe(localPort);
+      expect(await facade.listPortForwards(machine.id)).toEqual([{ remotePort: 58744, localPort, lastingPort }]);
       ports.push(localPort);
       await advance(15_000);
     }

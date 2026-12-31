@@ -159,6 +159,7 @@ export type OwnPort = { remotePort: number; host: string; localPort: number };
  * The phone's HTTP keeps its connections open and asks over them again: after a return with a dead connection the new one
  * was ready in 0.4 s, and the message still waited 10 s, until the old one was given up (15.2 network lab, case 4a). A port
  * of its own has none of them.
+ * Only until the next one, though: what stays open longer, a page, takes `lastingPort`, the one that goes on.
  */
 export function useOwnPorts(slot: string, ports: readonly OwnPort[]): () => void {
   const before = ownPorts.get(slot);
@@ -293,13 +294,14 @@ export function withConnectionSlots(native: Native): Native {
         const own = ownPorts.get(slot);
         if (own === undefined) return answer;
         if (key === 'listPortForwards') {
-          return (answer as { remotePort: number }[]).map((forward) => {
+          return (answer as { remotePort: number; localPort: number }[]).map((forward) => {
             const port = own.get(forward.remotePort);
-            return port === undefined ? forward : { ...forward, localPort: port.localPort };
+            return port === undefined ? forward : { ...forward, localPort: port.localPort, lastingPort: forward.localPort };
           });
         }
         const port = own.get(remotePort as number);
-        return key === 'startPortForward' && port !== undefined && port.host === rest[0] ? { localPort: port.localPort } : answer;
+        if (key !== 'startPortForward' || port === undefined || port.host !== rest[0]) return answer;
+        return { localPort: port.localPort, lastingPort: (answer as { localPort: number }).localPort };
       };
     }
     if (BY_COMPUTER.has(key)) {
