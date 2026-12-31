@@ -211,20 +211,21 @@ function theirs(method: string, params: unknown): boolean {
   return method !== 'cloudBoxes' || (params as { action?: unknown } | null)?.action !== 'list';
 }
 
-/** The requests with something of the person in them that are not over yet, by computer, and when the last one was. */
+/** How many requests with something of the person in them are not over yet, by computer, and who waits for that. */
 const openWrites = new Map<string, number>();
-const wroteAt = new Map<string, number>();
+const whenWritten = new Map<string, (() => void)[]>();
 
 /**
- * When something the person wrote or did, a message among them, was last on its way to `machineId`: now while it is, 0
- * when never. A time, because a message saves its draft first and leaves after that, with nothing open in between. What
- * goes to a Cloud Box counts for its own computer too, whose connection carries it.
+ * Resolves once nothing the person wrote or did, a message among them, is on its way to `machineId` any more; null when
+ * nothing is. Between a message and the save of its draft before it nothing is open for a moment. What goes to a Cloud Box
+ * counts for its own computer too, whose connection carries it.
  */
-export function chatWroteAt(machineId: string): number {
-  return openWrites.has(machineId) ? Date.now() : (wroteAt.get(machineId) ?? 0);
+export function chatWritesEnd(machineId: string): Promise<void> | null {
+  if (!openWrites.has(machineId)) return null;
+  return new Promise((resolve) => whenWritten.set(machineId, [...(whenWritten.get(machineId) ?? []), resolve]));
 }
 
-/** Runs `work`, which carries this request to `machineId`; `chatWroteAt` is now until it ended. */
+/** Runs `work`, which carries this request to `machineId`, and counts it for `chatWritesEnd` until it ended. */
 export async function whileWriting<T>(
   machineId: string,
   method: string,
@@ -240,9 +241,14 @@ export async function whileWriting<T>(
   } finally {
     for (const id of ids) {
       const left = (openWrites.get(id) ?? 1) - 1;
-      if (left > 0) openWrites.set(id, left);
-      else openWrites.delete(id);
-      wroteAt.set(id, Date.now());
+      if (left > 0) {
+        openWrites.set(id, left);
+        continue;
+      }
+      openWrites.delete(id);
+      const waiting = whenWritten.get(id) ?? [];
+      whenWritten.delete(id);
+      for (const resolve of waiting) resolve();
     }
   }
 }

@@ -3,7 +3,7 @@
 // dialling code.
 import { afterAll, afterEach, beforeEach, expect, jest, mock, test } from 'bun:test';
 import { reactNative } from '../../test/setup';
-import { currentSlot, occupySlot, setCurrentSlot, withConnectionSlots } from '../../modules/ghostex-native/src/connectionSlots';
+import { currentSlot, occupySlot, setCurrentSlot, slotBusy, withConnectionSlots } from '../../modules/ghostex-native/src/connectionSlots';
 
 const links = new Map();
 /** What the computer accepts, and which key each slot's tunnel dials with (the phone's shared one without an entry). */
@@ -17,9 +17,14 @@ const failure = (code) => Object.assign(new Error(code), { code });
 const answered = (id, ms) =>
   new Promise((resolve, reject) => {
     calledOff.set(id, [...(calledOff.get(id) ?? []), () => reject(failure('E_CANCELLED'))]);
-    if (accepted.has(keyOf.get(id) ?? 'nodekey:shared')) setTimeout(resolve, ms);
-    // As the bridge gives up a computer that says nothing.
-    else setTimeout(() => reject(failure('E_TIMEOUT')), 20_000);
+    // As the bridge: it goes on asking, and gives up a computer that says nothing.
+    let asked = 0;
+    const ask = () => {
+      if (accepted.has(keyOf.get(id) ?? 'nodekey:shared')) setTimeout(resolve, ms);
+      else if ((asked += 500) < 20_000) setTimeout(ask, 500);
+      else reject(failure('E_TIMEOUT'));
+    };
+    ask();
   });
 const end = async (id) => {
   for (const stop of calledOff.get(id) ?? []) stop();
@@ -59,8 +64,12 @@ const native = {
 /** The computer's side: what it has this phone paired with, and what it was asked. */
 let pairedKey = '';
 const asked = [];
+/** What happens while the computer is asked. */
+let whileAsked = () => undefined;
 const rpc = async (endpoint, params) => {
   asked.push(endpoint);
+  whileAsked();
+  whileAsked = () => undefined;
   if (endpoint === 'pairedDevices') {
     return { error: null, result: { devices: [{ id: 'd', name: 'phone', status: 'paired', tailcatClientKey: pairedKey }] } };
   }
@@ -103,8 +112,10 @@ afterAll(() => {
 });
 
 const { ensureConnected } = await import('../remote/connection');
-const { beginLinkTransfer, noteLinkAnswer, noteLinkProgress } = await import('../remote/linkActivity');
-const { emptySlot, freeTunnelKey } = await import('../remote/slotDial');
+const { beginLinkTransfer, noteAsked, noteLinkAnswer, noteLinkProgress } = await import('../remote/linkActivity');
+const { emptySlot, freeTunnelKey, noteInheritedTunnel, takeBackSharedKey } = await import(
+  '../remote/slotDial'
+);
 const { useMachinesStore } = await import('./store');
 const { noteEasyConnectOn, setActiveRoute, setFallbackChoice } = await import('./easyConnectRoute');
 const { forgetEasyConnectLinkKey, loadRegistered, saveRegistered } = await import('./easyConnectLinkKeyState');
@@ -329,6 +340,18 @@ test('a new pairing registers both keys at once, over Tailscale', async () => {
   expect(await saved(machine)).toBeDefined();
 });
 
+test('a pairing beside an old connection registers no second key yet', async () => {
+  const { endOldConnections, letOldFinish } = await import('../remote/oldConnection');
+  const machine = await computer({ spare: false });
+  setActiveRoute(machine.id, 'tailscale');
+  letOldFinish(machine.id, `${machine.id}#3`, () => undefined, () => undefined);
+  noteNewEasyConnectPairing(machine.id);
+  registerSpareKeyWhenQuiet(machine, register, () => undefined);
+  await advance(500);
+  expect(asked).toEqual([]);
+  endOldConnections(machine.id, 'the test is over');
+});
+
 test('a pairing over Easy Connect waits until the person leaves the app', async () => {
   const machine = await connected({ spare: false });
   noteNewEasyConnectPairing(machine.id);
@@ -350,17 +373,64 @@ test('the key in use is never replaced by the second one', async () => {
   expect(await saved(machine)).toBeUndefined();
 });
 
-test('while an answer is on its way nothing is registered; the next time the person leaves it is', async () => {
+test('the key waits for what is on its way as the person leaves, and for a message that follows its draft', async () => {
+  const machine = await connected({ spare: false });
+  const [note, draft, message] = [Promise.withResolvers(), Promise.withResolvers(), Promise.withResolvers()];
+  const sends = (method, { promise }) => realLink.whileWriting(machine.id, method, {}, () => promise);
+  void noteLinkAnswer(machine.id, note.promise);
+  void sends('setSessionChatDraft', draft);
+  registerSpareKeyWhenQuiet(machine, register, () => undefined);
+  appGoes('background');
+  await advance(500);
+  expect(asked).not.toContain('pairedDevices');
+  note.resolve({ exitCode: 0, stdout: '', stderr: '' });
+  await advance(100);
+  expect(asked).not.toContain('pairedDevices');
+  whileAsked = () => void sends('sendSessionChatMessage', message);
+  draft.resolve();
+  await advance(500);
+  expect(asked).toContain('pairedDevices');
+  expect(asked).not.toContain(register);
+  message.resolve();
+  await advance(500);
+  expect(await saved(machine)).toBeDefined();
+});
+
+test('a chat that is still loading as the person leaves is not waited for', async () => {
+  const machine = await connected({ spare: false });
+  const loading = beginLinkTransfer(machine.id, 25_000);
+  registerSpareKeyWhenQuiet(machine, register, () => undefined);
+  await leave();
+  expect(await saved(machine)).toBeDefined();
+  loading(true);
+});
+
+test('what waited while the phone slept is not registered as the person comes back; the next time they leave it is', async () => {
   const machine = await connected({ spare: false });
   const answer = Promise.withResolvers();
   void noteLinkAnswer(machine.id, answer.promise);
   registerSpareKeyWhenQuiet(machine, register, () => undefined);
-  await leave();
-  expect(asked).not.toContain('pairedDevices');
+  appGoes('background');
+  await advance(7_000);
+  // Its answer is heard before the app hears that it is in front again.
   answer.resolve({ exitCode: 0, stdout: '', stderr: '' });
-  await advance(100);
+  await advance(500);
+  expect(asked).not.toContain('pairedDevices');
+  appGoes('active');
   await leave();
   expect(await saved(machine)).toBeDefined();
+});
+
+test('a wait that never ends does not hold up the next time the person leaves', async () => {
+  const machine = await connected({ spare: false });
+  const end = noteAsked(machine.id);
+  registerSpareKeyWhenQuiet(machine, register, () => undefined);
+  await leave();
+  expect(asked).not.toContain('pairedDevices');
+  end(false);
+  await leave();
+  expect(await saved(machine)).toBeDefined();
+  expect(asked.filter((endpoint) => endpoint === register).length).toBe(1);
 });
 
 test('nothing is registered once the person is back before the computer was asked', async () => {
@@ -372,7 +442,7 @@ test('nothing is registered once the person is back before the computer was aske
   expect(asked).not.toContain(register);
 });
 
-test('a tunnel from before the script restarted keeps the shared key for itself', async () => {
+test('a tunnel from before the script restarted keeps the shared key for itself, in use or not', async () => {
   const machine = { id: 'inherited', name: 'pc', host: 'tailcat-x', username: 'me', port: 22, transport: 'tailcat' };
   useMachinesStore.setState({ machines: [...before, machine] });
   occupySlot('inherited#2');
@@ -384,6 +454,15 @@ test('a tunnel from before the script restarted keeps the shared key for itself'
   expect(freeTunnelKey('inherited', { own: false, spare: false, sharedIdle: true })).toBeNull();
   await emptySlot('inherited#2');
   setCurrentSlot('inherited', 'inherited');
+});
+
+test('the shared key of such a tunnel is taken back when another computer needs it', async () => {
+  occupySlot('lends#2');
+  setCurrentSlot('lends', 'lends#2');
+  noteInheritedTunnel('lends', true);
+  await takeBackSharedKey();
+  expect(slotBusy('lends#2')).toBe(false);
+  setCurrentSlot('lends', 'lends');
 });
 
 test('a computer paired again takes the second key anew', async () => {
@@ -398,6 +477,24 @@ test('only a device still paired with this very key counts', () => {
   expect(pairedWith(row({ tailcatClientKey: 'k', status: 'legacy' }), 'k')).toBe(false);
   expect(pairedWith(row({ tailcatClientKey: null, status: 'paired' }), 'k')).toBe(false);
   expect(pairedWith({}, 'k')).toBe(false);
+});
+
+/** The second key's dial has given up by itself when the first one, begun later, gets through: it said nothing about the key. */
+test('an outage that ends between the two dials does not cost the second key, however often', async () => {
+  const machine = await connected({ spare: true });
+  const both = accepted;
+  for (let time = 0; time < 3; time += 1) {
+    linkOf(machine).dead = true;
+    accepted = new Set();
+    connect(machine, moved);
+    await advance(21_500);
+    expect(linkOf(machine)).toBeUndefined();
+    accepted = both;
+    await advance(4_000);
+    // The first key's dial of the same attempt got through.
+    expect([currentSlot(machine.id), linkOf(machine)?.dead]).toEqual([machine.id, false]);
+  }
+  expect(await saved(machine)).toBeDefined();
 });
 
 /** Nothing got through for a while, with either key. That says nothing about the second one. */

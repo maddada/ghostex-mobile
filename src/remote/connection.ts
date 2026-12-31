@@ -130,7 +130,7 @@ import {
   keepTunnelForRedial,
   noteNativeSteps,
   noteTunnel,
-  noteUnknownTunnel,
+  noteInheritedTunnel,
   onSharedKeyNeeded,
   sideDials,
   slotEmptied,
@@ -401,11 +401,7 @@ export function ensureConnected(
     };
     const keys = await tunnelKeysOf(machine);
     assertCurrent();
-    // One taken over from before a restart of the script: its tunnel has the key of its slot.
-    if (inUse && machine.transport === 'tailcat') {
-      const slot = currentSlot(machine.id);
-      noteUnknownTunnel(slot, keys.own && slot === machine.id ? 'own' : 'shared');
-    }
+    if (machine.transport === 'tailcat') noteInheritedTunnel(machine.id, keys.own);
     const noTunnelKey = (): boolean => freeTunnelKey(machine.id, keys) === null;
     const onEasyConnect = (): boolean => machine.transport === 'tailcat' || getActiveRoute(machine.id) === 'easyConnect';
     let check: Promise<Verdict> | null = null;
@@ -1416,13 +1412,14 @@ function tunnelEntries(
     if (dials[index - 1]?.tunnelUp() === true) return free ? REACHED_ADDRESS_TURN_MS : MAX_ADDRESS_TURN_MS;
     return Math.max(0, (free ? ADDRESS_HEAD_START_MS : turnMs()) - (index === 1 ? headStartUsedMs : 0));
   };
-  /** The dial with the second key that still waits for the address `index` connected through, after all the time it needs. */
+  /** The dial with the second key that still waits at the address `index` connected through, after all the time it needs. */
   const otherDialAt = (index: number): SlotDial | undefined =>
     dials.find(
       (dial, other) =>
         other !== index &&
         ways[other]?.address === ways[index]?.address &&
         dial.slot === spareKeySlot(machine.id) &&
+        dial.runs() &&
         !dial.tunnelUp() &&
         Date.now() - beganAt[other]! >= OTHER_KEY_TURN_MS,
     );

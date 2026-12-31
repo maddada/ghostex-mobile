@@ -110,6 +110,12 @@ export function connectionOwes(slot: string): boolean {
   return commandsOn(machineId, slot) > 0 || transfersOn(machineId, slot).length > 0;
 }
 
+/** The same, for what would be lost with the connection: a chat that is loading is simply read again. */
+export function connectionWouldLose(slot: string): boolean {
+  const machineId = machineOfSlot(slot);
+  return commandsOn(machineId, slot) > 0 || transfersOn(machineId, slot).some(({ brings }) => brings !== 'answer');
+}
+
 /** Whether an upload, or a terminal that is opening, is under way on the connection in `slot`: a small question waits behind it. */
 export function connectionSends(slot: string): boolean {
   return transfersOn(machineOfSlot(slot), slot).some(({ brings }) => brings === 'nothing');

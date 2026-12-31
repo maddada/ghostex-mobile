@@ -24,6 +24,7 @@
 
 import { GhostexNative, type SshConfig } from '../../modules/ghostex-native/src';
 import {
+  currentSlot,
   expectSwitch,
   freeSlot,
   hasSideDials,
@@ -65,6 +66,8 @@ export type SlotDial = {
   up: Promise<void>;
   /** Whether its Easy Connect tunnel has reached the computer: what is left is the sign-in. */
   tunnelUp(): boolean;
+  /** Whether it is still under way: not connected, failed or ended yet. */
+  runs(): boolean;
   /** Ends it, connected or not, and frees its slot. */
   end(): void;
 };
@@ -166,9 +169,16 @@ export function noteTunnel(slot: string, key: TunnelKey): void {
   if (!sideDials()) tunnelKeys.set(slot, key);
 }
 
-/** The same for a connection from before the script restarted, unless its key is known. */
-export function noteUnknownTunnel(slot: string, key: TunnelKey): void {
-  if (slotBusy(slot) && !tunnelKeys.has(slot)) noteTunnel(slot, key);
+/**
+ * The same for the connection `machineId` had before the script restarted, unless its key is known: the first slot dials
+ * with the computer's own key once it has one. Only where a tunnel can have the shared key.
+ */
+export function noteInheritedTunnel(machineId: string, hasOwnKey: boolean): void {
+  const slot = currentSlot(machineId);
+  if (sideDials() || !slotBusy(slot) || tunnelKeys.has(slot)) return;
+  const own = hasOwnKey && slot === machineId;
+  tunnelKeys.set(slot, own ? 'own' : 'shared');
+  if (hasOwnKey && !own) lent.add(slot);
 }
 
 /**
@@ -200,6 +210,7 @@ export async function noteNativeSteps(machineId: string, slot: string, from: num
 /** Connects in `slot`, which the caller has taken; its native events are held back until the slot is put in use. */
 export function dialInSlot(machineId: string, slot: string, config: SshConfig, span: NetSpan | null = null): SlotDial {
   let ended = false;
+  let settledYet = false;
   let tunnelUp = false;
   const from = netNow();
   holdSlot(slot);
@@ -225,15 +236,17 @@ export function dialInSlot(machineId: string, slot: string, config: SshConfig, s
     }
     await GhostexNative.connect(slotId(slot), config);
   });
-  const settled = up.then(
-    () => void connecting.delete(slot),
-    () => void connecting.delete(slot),
-  );
+  const settle = (): void => {
+    settledYet = true;
+    connecting.delete(slot);
+  };
+  const settled = up.then(settle, settle);
   return {
     slot,
     from,
     up,
     tunnelUp: () => tunnelUp,
+    runs: () => !ended && !settledYet,
     end: () => {
       if (ended) return;
       ended = true;
