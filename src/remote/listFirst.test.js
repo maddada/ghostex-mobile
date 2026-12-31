@@ -8,7 +8,7 @@ import { withConnectionSlots } from '../../modules/ghostex-native/src/connection
 const GXSERVER = 58744;
 const features = ['dialReport', 'cancelDial', 'sideDial', 'tunnelRace', 'openForward', 'linkPing', 'linkSilent', 'tunnelRepair', 'networkKind', 'keepOld'];
 const listeners = new Set();
-const say = (machineId, state) => setTimeout(() => listeners.forEach((listener) => listener({ machineId, state })), 0);
+const say = (machineId, state) => listeners.forEach((listener) => listener({ machineId, state }));
 const after = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const failure = (code) => Object.assign(new Error(code), { code });
 
@@ -49,6 +49,7 @@ const native = {
       if (refuses !== null) throw failure(refuses);
     } else await Promise.race([after(600), off]);
     links.set(id, { route });
+    // As both apps do: said before the call is answered.
     if (dialFor === undefined) say(id, 'connected');
   },
   switchConnection: async (dial, id) => {
@@ -80,7 +81,15 @@ const native = {
   dialReport: async () => ({ steps: [], totalMs: 1, tunnelAddress: 0 }),
   pingConnection: async () => 50,
   linkStats: async () => ({ rttMs: 50, silentMs: 0, bytesIn: 0, bytesOut: 0 }),
-  exec: async () => ({ exitCode: 0, stdout: '__GHOSTEX_CONNECTED__', stderr: '' }),
+  exec: async (_id, command) => ({
+    exitCode: 0,
+    stdout: command.includes('server endpoint')
+      ? JSON.stringify(endpoint)
+      : command.includes('__GHOSTEX_POSIX__')
+        ? '__GHOSTEX_POSIX__Linux'
+        : '__GHOSTEX_CONNECTED__',
+    stderr: '',
+  }),
 };
 
 const [realNative, realCredentials, realNetFeatures, realStorage] = [
@@ -98,7 +107,8 @@ const list = (checked) =>
     ...(checked ? { checked: true } : {}),
   });
 let saved = list(true);
-const endpoint = { port: GXSERVER, protocolVersion: 1, capabilities: [], version: '15.2.0' };
+let pairedAddress = null;
+const endpoint = { port: GXSERVER, protocolVersion: 1, capabilities: ['sessionsListStream'], version: '15.2.0' };
 const kept = Object.fromEntries(Array.from({ length: 40 }, (_, index) => [`first${index}`, endpoint]));
 mock.module('react-native', () => ({ ...reactNative, AppState: { currentState: 'active', addEventListener: () => ({}) } }));
 mock.module('../../modules/ghostex-native/src', () => ({ ...realNative, GhostexNative: withConnectionSlots(native) }));
@@ -107,14 +117,34 @@ mock.module('../machines/credentials', () => ({
   ...realCredentials,
   resolveSshConfig: async ({ host }) => ({ host, port: 22, username: 'me', password: 'x' }),
   getEasyConnectSshKey: async () => 'key',
-  getTailcatToken: async () => null,
+  getTailcatToken: async () => pairedAddress,
   getEasyConnectAddresses: async () => saved,
   setEasyConnectAddresses: async (_id, text) => void (saved = text),
   getDeviceApiToken: async () => 'token',
   getDeviceTokenExpiresAt: async () => null,
 }));
 const realFetch = globalThis.fetch;
-globalThis.fetch = async () => new Response(JSON.stringify({ ok: true, product: 'gxserver', port: GXSERVER, protocolVersion: 1, version: '15.2.0' }));
+/** What gxserver was asked, by phone port. */
+let requests = [];
+globalThis.fetch = async (url) => {
+  const { port: phonePort, pathname } = new URL(url);
+  requests.push({ port: Number(phonePort), path: pathname });
+  return new Response(JSON.stringify({ ok: true, product: 'gxserver', port: GXSERVER, protocolVersion: 1, version: '15.2.0', result: { addresses: [] } }));
+};
+const realWebSocket = globalThis.WebSocket;
+let sockets = [];
+globalThis.WebSocket = class {
+  constructor(url) {
+    this.port = Number(new URL(url).port);
+    this.stream = new URL(url).searchParams.get('stream');
+    sockets.push(this);
+    setTimeout(() => this.closed || this.onopen?.(), 10);
+  }
+  send() {}
+  close() {
+    this.closed = true;
+  }
+};
 afterAll(() => {
   mock.module('react-native', () => reactNative);
   mock.module('../../modules/ghostex-native/src', () => realNative);
@@ -122,6 +152,9 @@ afterAll(() => {
   mock.module('./netFeatures', () => realNetFeatures);
   mock.module('@react-native-async-storage/async-storage', () => realStorage);
   globalThis.fetch = realFetch;
+  globalThis.WebSocket = realWebSocket;
+  mock.module('../chat/rust/serverEndpoint', () => realEndpoint);
+  mock.module('../chat/rust/machine-link', () => realLink);
 });
 
 const { ensureConnected } = await import('./connection');
@@ -134,7 +167,14 @@ const { saveRegistered } = await import('../machines/easyConnectLinkKeyState');
 // An instance of its own, which reads the endpoints kept from the last run.
 const storage = { getItem: async (key) => (key === 'serverEndpoint.cache.v1' ? JSON.stringify(kept) : null), setItem: async () => undefined, removeItem: async () => undefined, multiGet: async (keys) => keys.map((key) => [key, key === 'serverEndpoint.cache.v1' ? JSON.stringify(kept) : null]) };
 mock.module('@react-native-async-storage/async-storage', () => ({ ...realStorage, ...storage, default: { ...realStorage.default, ...storage } }));
-const { tryFastPathServerEndpoint } = await import('../chat/rust/serverEndpoint?listFirst');
+const realEndpoint = { ...(await import('../chat/rust/serverEndpoint')) };
+const realLink = { ...(await import('../chat/rust/machine-link')) };
+const ownEndpoint = { ...(await import('../chat/rust/serverEndpoint?listFirst')) };
+const { tryFastPathServerEndpoint } = ownEndpoint;
+mock.module('../chat/rust/serverEndpoint', () => ownEndpoint);
+const ownLink = { ...(await import('../chat/rust/machine-link?listFirst')) };
+mock.module('../chat/rust/machine-link', () => ownLink);
+const { closePushedList, pushedSummary } = await import('../inventory/summaryStream?listFirst');
 const flush = globalThis.setImmediate;
 const before = useMachinesStore.getState().machines;
 
@@ -154,6 +194,9 @@ beforeEach(() => {
   tunnels = new Map();
   calls = [];
   saved = list(true);
+  pairedAddress = null;
+  requests = [];
+  sockets = [];
 });
 afterEach(() => {
   jest.useRealTimers();
@@ -214,6 +257,11 @@ async function sshFirst(machine) {
 
 test('a key that did not come from the computer itself goes no further than SSH', async () => {
   saved = list(false);
+  expect((await sshFirst(await computer())).port).toBe(1);
+});
+
+test('an address the computer was paired with, which the marked list leaves out, keeps SSH first', async () => {
+  pairedAddress = 'tc9';
   expect((await sshFirst(await computer())).port).toBe(1);
 });
 
@@ -365,4 +413,84 @@ test('a dial that replaces the connection does not let the list go first either'
   await advance(5_000);
   expect(calls).not.toContain('through the tunnel');
   expect(asked.port).toBe(1);
+});
+
+test('a computer that was connected before this attempt keeps SSH first', async () => {
+  const machine = await computer();
+  // As after a restart of the script on the iPhone: nobody has heard it connect.
+  links.set(machine.id, { route: 'easyConnect' });
+  void ensureConnected(machine);
+  await advance(100);
+  void ensureConnected(machine, { reset: true });
+  const asked = ask(machine);
+  await advance(5_000);
+  expect(calls).not.toContain('through the tunnel');
+  expect(asked.port).toBe(1);
+});
+
+/** The list's stream and an open chat, as the app has them, both through the tunnel before SSH is there. */
+async function listAndChat(machine) {
+  const chats = ownLink.chatMachineLink(machine);
+  pushedSummary(machine);
+  chats.follow('P', 'S', 300, () => undefined);
+  await advance(1_200);
+  const ahead = sockets.map(({ port: phonePort }) => phonePort);
+  expect(ahead.length).toBe(2);
+  for (const phonePort of ahead) expect(isDirectPort(machine.id, phonePort)).toBe(true);
+  return {
+    before: [...sockets],
+    end: () => {
+      chats.unfollow('P', 'S');
+      closePushedList(machine.id);
+    },
+  };
+}
+
+test('the list and the open chat move to SSH that came another way, and nothing more is asked through the tunnel', async () => {
+  sshMs = 9_000;
+  // Due for its usual refresh: what the computer answers then gets the mark, so it has to be the checked one.
+  saved = JSON.stringify({ ...JSON.parse(saved), fetchedAt: 0 });
+  const machine = await computer({ host: '192.168.1.5' });
+  // Allowed by hand once the attempt has decided otherwise.
+  void ensureConnected(machine);
+  await advance(50);
+  letListGoFirst(machine.id);
+  const { before, end } = await listAndChat(machine);
+  await advance(1_300);
+  expect(getActiveRoute(machine.id)).not.toBe('tailscale');
+  requests = [];
+  await advance(500);
+  expect(getActiveRoute(machine.id)).toBe('tailscale');
+  expect(before.map(({ closed }) => closed)).toEqual([true, true]);
+  expect(sockets.filter(({ closed }) => !closed).map(({ port: phonePort }) => phonePort)).toEqual([1, 1]);
+  await advance(8_000);
+  expect(requests.map(({ path }) => path)).toContain('/api/easyConnectAddresses');
+  expect(requests.filter(({ port: phonePort }) => phonePort !== 1)).toEqual([]);
+  end();
+});
+
+test('the list and the open chat stay on the tunnel once SSH came through it', async () => {
+  const machine = await computer();
+  const { before, end } = await listAndChat(machine);
+  await advance(6_000);
+  expect(getActiveRoute(machine.id)).toBe('easyConnect');
+  expect(before.map(({ closed }) => closed === true)).toEqual([false, false]);
+  expect(sockets.length).toBe(2);
+  end();
+});
+
+test('what is not the list or a chat waits until SSH has checked the computer', async () => {
+  const machine = await computer();
+  const { end } = await listAndChat(machine);
+  requests = [];
+  const link = ownLink.chatMachineLink(machine);
+  void link.rpc('easyConnectAddresses', {}, 5_000);
+  let port = null;
+  void link.gxserverLink().then((answer) => (port = answer?.localPort));
+  await advance(500);
+  expect([requests, port]).toEqual([[], null]);
+  await advance(2_000);
+  expect(requests.map(({ path }) => path)).toContain('/api/easyConnectAddresses');
+  expect(port).toBeGreaterThan(50_000);
+  end();
 });

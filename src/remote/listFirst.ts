@@ -32,6 +32,11 @@ export function untilListGoesFirst(machineId: string): { may: Promise<void>; for
   return { may, forget: () => void waits.delete(go) };
 }
 
+/** The computer has a connection this attempt did not make: one from before the script restarted, or from an attempt before. */
+export function noteConnectedBefore(machineId: string): void {
+  connected.add(machineId);
+}
+
 /**
  * The computer is connected. Where SSH came through the tunnel, it has checked the computer behind it: what is open stays.
  * Where it came another way (`throughTunnel` is false), it has not, so that ends.
