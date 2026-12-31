@@ -39,7 +39,12 @@ mock.module('../../remote/connectionTrace', () => ({
   readGxserverVersion() {},
   routeLabel: () => 'SSH',
 }));
-mock.module('../../remote/inflate', () => ({ FrameInflater: class {} }));
+// Each socket has a reader of its own, and only that one can read its compressed frames.
+mock.module('../../remote/inflate', () => ({
+  FrameInflater: class {
+    frame = (data) => new TextDecoder().decode(data);
+  },
+}));
 mock.module('../../cloudBoxes/boxLink', () => ({ boxForward() {}, boxHandshake() {}, closeBoxForward() {} }));
 mock.module('../../cloudBoxes/store', () => ({ cloudBoxEntryOfMachine: () => null, homeMachineOf: () => null }));
 mock.module('../../cloudBoxes/types', () => ({ isCloudBoxMachineId: () => false, isReachable: () => true }));
@@ -303,6 +308,34 @@ test('two changes: the chat nearly here over the middle connection counts, and t
   await until(() => sockets.length === 4);
   expect(sockets.map(({ port, closed }) => [port, closed === true])).toEqual([[1001, true], [1002, true], [1003, true], [1003, false]]);
   await until(() => middle.closed);
+});
+
+test('what still comes over the old connection is no sign that the new one lives', async () => {
+  const { id, frames } = await openChat(['firstMessages'], false);
+  const { linkProgressAt } = await import('../../remote/linkActivity');
+  change(id, 2);
+  await until(() => sockets.length === 2);
+  const before = linkProgressAt(id);
+  await settle(20);
+  sockets[0].onmessage({ data: JSON.stringify({ type: 'eventStreamReady' }) });
+  expect(linkProgressAt(id)).toBe(before);
+  sockets[1].onmessage(chat(3));
+  expect(frames).toEqual([3]);
+  expect(linkProgressAt(id)).toBeGreaterThan(before);
+});
+
+test('a second socket from a return to the app still brings its compressed chat after a change of connection', async () => {
+  const { id, chats, frames } = await openChat(['firstMessages', 'linkCompression'], false);
+  chats.checkResumedSocket();
+  await until(() => sockets.length === 2);
+  expect(sockets[1].port).toBe(1001);
+  change(id, 2);
+  await until(() => sockets.length === 3);
+  sockets[1].onmessage({ data: new TextEncoder().encode(chat(4).data).buffer });
+  expect(frames).toEqual([4]);
+  // Then it moves on to the new connection.
+  await until(() => sockets.length === 4);
+  expect(sockets[3].port).toBe(1002);
 });
 
 test('a computer that takes no first messages has its socket replaced at once, as before', async () => {
