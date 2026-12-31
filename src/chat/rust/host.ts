@@ -101,7 +101,7 @@ import { AttachmentCarrier } from './carryAttachments';
 import { useInventoryStore } from '../../inventory/store';
 import { jsonValuesEqual } from '../../inventory/keepUnchanged';
 import { SessionChatStream, sessionChatRpc, type RpcAnswer } from './transport';
-import { netEvent, netSpan, type NetSpan } from '../../netlog/netlog';
+import { netSpan } from '../../netlog/netlog';
 import { markSessionOpen } from '../../terminal/openTiming';
 import { arr, asJson, obj, str } from '../native/cards/json';
 import { dictationInserted } from '../native/composer/dictationTarget';
@@ -482,13 +482,6 @@ export class RustChatHost {
     this.unsubscribeCoreLost = core.onLost(() => this.restartCore(core));
     const initialPresentation = presentationCache.get(this.retainedKey);
     const link = chatMachineLink(this.target.machine);
-    this.cancelOpening();
-    const span = netSpan(this.target.machine.id, 'chat.open', {
-      socket: link.socketUp(),
-      route: link.current() ?? 'none',
-    });
-    const answer = netSpan(this.target.machine.id, 'core.answer', undefined, span);
-    this.opening = { span, answer, painted: false };
     // Nothing brings a page's box the transcript but the seed read itself.
     const socketRouteReady =
       this.target.pageBox === undefined && (link.socketUp() || link.current() === 'socket');
@@ -718,7 +711,6 @@ export class RustChatHost {
     if (this.disposed) return;
     this.keepPainted();
     this.disposed = true;
-    this.cancelOpening();
     // The failed pictures are nowhere but in this chat box: its next host puts them back (`readComposerBoot`).
     if (this.composer.state.ready) {
       const left = this.composer.leftPictures();
@@ -1623,7 +1615,7 @@ export class RustChatHost {
       return null;
     }
     if (this.core !== core) return null;
-    this.opening?.answer.end();
+    markSessionOpen(this.openTraceKey, 'coreAnswer');
     const out: ChatCoreEffect[][] = [];
     for (const answer of handled) {
       if (answer.ok) {
@@ -2226,7 +2218,7 @@ export class RustChatHost {
     const liveRead = method === 'readSessionChat' && fields.beforeOffset === undefined && fields.subagent === undefined;
     const ahead = liveRead ? this.takePrefetchedRead(fields) : null;
     const pending = ahead?.answer ?? sessionChatRpc(this.target.machine, method, fields);
-    if (method === 'sendSessionChatMessage' || method === 'queueSessionChatPrompt') {
+    if (method === 'sendSessionChatMessage') {
       const step = netSpan(this.target.machine.id, 'chat.sendAccepted');
       void pending.then((answer) => step.end(answer.error === null ? 'ok' : 'failed'));
     }
@@ -2465,37 +2457,12 @@ export class RustChatHost {
     const stale = held || this.masksHeld();
     if (stale !== (this.state.masksStale === true)) next.masksStale = stale;
     if (Object.keys(next).length === 0) return;
-    this.markOpening((next.items?.length ?? 0) > 0);
     if (this.liveReadArrived) markSessionOpen(this.openTraceKey, 'livePaint');
     else if (this.retainedTranscriptLoaded && (next.items?.length ?? 0) > 0)
       markSessionOpen(this.openTraceKey, 'cachedPaint');
     this.state.stats.framesPublished += 1;
     this.update({ ...next, revision: frame.revision });
     if (next.document) this.showKeptPlace();
-  }
-
-  /** `answer`: how long the core itself took to answer this chat for the first time. */
-  private opening: { span: NetSpan; answer: NetSpan; painted: boolean } | null = null;
-
-  private cancelOpening(): void {
-    this.opening?.answer.end('cancelled');
-    this.opening?.span.end('cancelled');
-    this.opening = null;
-  }
-
-  /** Marks the opening's two moments for the timings: the core's first rows, and the computer's own answer drawn. */
-  private markOpening(rows: boolean): void {
-    const { opening } = this;
-    if (opening === null) return;
-    const machineId = this.target.machine.id;
-    if (rows && !opening.painted) {
-      opening.painted = true;
-      netEvent(machineId, 'chat.painted', { from: this.liveReadArrived ? 'live' : 'saved', open: opening.span.id });
-    }
-    if (!this.liveReadArrived) return;
-    this.opening = null;
-    netEvent(machineId, 'chat.live', { open: opening.span.id });
-    opening.span.end('ok');
   }
 
   /** Draws the document again after `holdAnsweredApproval`. */

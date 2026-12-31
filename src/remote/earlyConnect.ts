@@ -19,7 +19,8 @@ import type GhostexNativeModule from '../../modules/ghostex-native/src/GhostexNa
 import type { ConnectionStateEvent, GhostexErrorCode, SshConfig } from '../../modules/ghostex-native/src/GhostexNative.types';
 import { isSignInRefusal } from './signInRefusal';
 import { jsonValuesEqual } from '../inventory/keepUnchanged';
-import { netEvent } from '../netlog/netlog';
+import { addDialSteps } from '../netlog/dialSteps';
+import { netEvent, netNow, netSpan, timed } from '../netlog/netlog';
 import { credentialKey, type CredentialKind } from '../machines/credentialKeys';
 import { ADDRESS_HEAD_START_MS, decodeSavedAddresses, easyConnectDialOrder } from '../machines/easyConnectAddresses';
 import {
@@ -231,7 +232,6 @@ function dialKept(): void {
   const appState = reactNative().TurboModuleRegistry.get('AppState') as AppStateModule | null;
   if (appState?.getConstants().initialAppState === 'background') return;
   dialled = true;
-  netEvent(null, 'app.start', { early: kept.computers.length });
   for (const computer of kept.computers) {
     if (process.env.EXPO_OS !== 'ios') {
       dialComputer(computer);
@@ -347,9 +347,10 @@ function startEarly(
   const beside = sideDials && slot !== machineId;
   // The tunnel first, on its own: the connect loads its sign-in code for about half a second, then joins the tunnel.
   if (config.tailcatToken !== undefined && !sideDials) {
-    void nativeModules()
-      .GhostexNative.startTailcatForward(slot, config.tailcatToken, config.port)
-      .catch(() => undefined);
+    const { tailcatToken, port } = config;
+    void timed(machineId, 'tunnel.start', () => nativeModules().GhostexNative.startTailcatForward(slot, tailcatToken, port), {
+      early: true,
+    }).catch(() => undefined);
   }
   const connect: EarlyConnect = {
     machineId,
@@ -357,6 +358,7 @@ function startEarly(
     ownKey,
     startedAt: Date.now(),
     done: dialOnce(
+      machineId,
       slot,
       { ...config, ...(beside ? { dialFor: machineId } : {}), ...lastForward(machineId) },
       tailscale,
@@ -378,10 +380,22 @@ function lastForward(machineId: string): Pick<SshConfig, 'openForwards'> {
   return { openForwards: [{ ...forward, channels: READY_CHANNELS }] };
 }
 
-async function dialOnce(slot: string, config: SshConfig, tailscale: boolean): Promise<void> {
+async function dialOnce(machineId: string, slot: string, config: SshConfig, tailscale: boolean): Promise<void> {
   const { GhostexNative } = nativeModules();
   if (tailscale && !(await GhostexNative.isTailscaleConnected())) throw new Error('Tailscale is off on this phone.');
-  await GhostexNative.connect(slot, config);
+  const route = config.tailcatToken !== undefined ? 'easyConnect' : tailscale ? 'tailscale' : 'ssh';
+  const span = netSpan(machineId, `dial.${route}`, { early: true });
+  const from = netNow();
+  try {
+    await GhostexNative.connect(slot, config);
+    span.end('ok');
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    span.end(code === 'E_TIMEOUT' ? 'timeout' : 'failed', { code: typeof code === 'string' ? code : 'error' });
+    throw error;
+  } finally {
+    void addDialSteps(GhostexNative, slot, from, span, machineId);
+  }
 }
 
 /** How the early connects that ended by now ended: their events came before most of the app listened. */
@@ -554,4 +568,5 @@ export function forgetEarlyConnect(machineId: string): void {
   save({ computers: kept.computers.filter(({ id }) => id !== machineId) });
 }
 
+netEvent(null, 'app.start');
 dialKeptComputers();

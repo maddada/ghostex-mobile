@@ -36,6 +36,7 @@ import {
   spareKeySlot,
   takeSlot,
 } from '../../modules/ghostex-native/src/connectionSlots';
+import { stepName } from '../netlog/dialSteps';
 import { netNow, netStep, timed, type NetAttrs, type NetSpan } from '../netlog/netlog';
 import { connectOrTakeEarly } from './earlyConnect';
 import { hasNetFeature } from './netFeatures';
@@ -61,7 +62,9 @@ export type AcceptedKeys = { own: boolean; spare: boolean; sharedIdle: boolean }
 export type SlotDial = {
   slot: string;
   /** When native was asked to connect (`netNow`). */
-  from: number;
+  from(): number;
+  /** Taken over from the app's start, which told native's own steps itself. */
+  early(): boolean;
   /** Resolves once connected; rejects with the connect's failure. */
   up: Promise<void>;
   /** Whether its Easy Connect tunnel has reached the computer: what is left is the sign-in. */
@@ -215,16 +218,15 @@ export function keepTunnelForRedial(slot: string): void {
 }
 
 /**
- * Adds the steps native timed for the last connect in `slot` to the timings; `from` is `netNow()` just before it. Answers
- * what the dial's own record ends with: how the tunnel was made and what SSH agreed on.
+ * Adds the steps native timed for `dial`, the last connect in its slot, to the timings. Answers what the dial's own record ends with: how the tunnel was made and what SSH agreed on.
  */
-export async function noteNativeSteps(machineId: string, slot: string, from: number, span: NetSpan): Promise<NetAttrs> {
+export async function noteNativeSteps(machineId: string, dial: SlotDial, span: NetSpan): Promise<NetAttrs> {
   if (!hasNetFeature('dialReport')) return {};
-  const report = await GhostexNative.dialReport?.(slotId(slot)).catch(() => null);
+  const report = await GhostexNative.dialReport?.(slotId(dial.slot)).catch(() => null);
   if (report === null || report === undefined) return {};
   for (const step of report.steps) {
     if (step.ms === null || step.outcome === null) continue;
-    netStep(machineId, step.name, from + step.startMs, step.ms, step.outcome, undefined, span);
+    if (!dial.early()) netStep(machineId, stepName(step.name), dial.from() + step.startMs, step.ms, step.outcome, undefined, span);
   }
   const { tunnelReused, tunnelAddress, kex, cipher } = report;
   return { tunnelReused, tunnelAddress, kex, cipher };
@@ -234,11 +236,14 @@ export async function noteNativeSteps(machineId: string, slot: string, from: num
 export function dialInSlot(machineId: string, slot: string, config: SshConfig, span: NetSpan | null = null): SlotDial {
   let ended = false;
   let tunnelUp = false;
-  const from = netNow();
+  let from = netNow();
+  let early = true;
   holdSlot(slot);
   connecting.add(slot);
   const up = connectOrTakeEarly(slot, config, async () => {
     if (ended) throw Object.assign(new Error('Another way to the computer was used.'), { code: 'E_CANCELLED' });
+    from = netNow();
+    early = false;
     if (sideDials()) {
       await GhostexNative.connect(slotId(slot), slot === machineId ? config : { ...config, dialFor: machineId });
       return;
@@ -264,7 +269,8 @@ export function dialInSlot(machineId: string, slot: string, config: SshConfig, s
   const settled = up.then(settle, settle);
   return {
     slot,
-    from,
+    from: () => from,
+    early: () => early,
     up,
     tunnelUp: () => tunnelUp,
     end: () => {

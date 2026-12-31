@@ -146,7 +146,8 @@ import {
   type WarmTunnel,
 } from './slotDial';
 import { reachedOverTailscale, refuseWhileTailscaleOff, tailscaleOffFor, tailscaleOffNote } from './tailscaleOff';
-import { netEvent, netSpan, type NetAttrs, type NetOutcome, type NetSpan } from '../netlog/netlog';
+import { connectionReplaced } from '../netlog/moments';
+import { netNow, netSpan, type NetAttrs, type NetOutcome, type NetSpan } from '../netlog/netlog';
 import { hasNetFeature } from './netFeatures';
 import { whereTheAppIs } from '../app/foregroundClock';
 
@@ -370,7 +371,8 @@ export function ensureConnected(
       callOffStandby?.(why);
     },
   };
-  const span = netSpan(machine.id, 'dial.attempt', { reset: attempt.reset, verify: attempt.verify, why: options.reason });
+  // Begun with the dial itself, as before 15.2: a check that was answered is `link.check` and no dial.
+  let span: NetSpan | null = null;
   let result: { outcome: NetOutcome; did: string } = { outcome: 'cancelled', did: 'replaced' };
   let keptAfterAll = (): void => undefined;
   let keysFound = (): void => undefined;
@@ -455,7 +457,6 @@ export function ensureConnected(
       if (options.stuck !== true) keptAfterAll = noteRouteSilent(machine.id);
       because = `its check ${verdict === 'dead' ? 'failed' : 'was not answered'}${options.reason ? `, asked by ${options.reason}` : ''}`;
       if (verdict === 'dead') {
-        netEvent(machine.id, 'drop.detected', { ms: Date.now() - checkedAt, why: options.reason });
         check = null;
         ended();
       }
@@ -475,6 +476,8 @@ export function ensureConnected(
       throw waiting;
     }
     const dialStartedAt = Date.now();
+    const dialledFrom = netNow();
+    span = netSpan(machine.id, 'dial.attempt', { reset: attempt.reset, verify: attempt.verify, why: options.reason });
     if (!inUse) {
       const old = currentSlot(machine.id);
       if (slotBusy(old) && !earlyConnectWaits(machine.id)) {
@@ -588,7 +591,7 @@ export function ensureConnected(
         logAppEvent(
           `Connection: ${machine.id} replaced by the phone (${because}; app ${whereTheAppIs()}). ${channelSnapshot(machine.id)}`,
         );
-        if (check !== null) netEvent(machine.id, 'drop.detected', { ms: Date.now() - dialStartedAt, why: options.reason });
+        connectionReplaced(machine.id, dialledFrom, options.reason);
       }
       const wasTailscale = getActiveRoute(machine.id) === 'tailscale';
       const takeBack = keptAfterAll;
@@ -656,7 +659,7 @@ export function ensureConnected(
   attempt.promise = promise;
   attempts.set(machine.id, attempt);
   const clear = (): void => {
-    span.end(result.outcome, { did: result.did });
+    span?.end(result.outcome, { did: result.did });
     if (attempts.get(machine.id) !== attempt) return;
     attempts.delete(machine.id);
     // With Easy Connect only, the next dial goes over the tunnel there is; after a restart of the script the route of the
@@ -883,7 +886,9 @@ async function checkInUse(
 ): Promise<Verdict> {
   const startedAt = Date.now();
   const ask = hasNetFeature('linkPing') ? pingProbe : echoProbe;
+  const step = netSpan(machineId, 'link.check');
   const checked = await probeConnection(machineId, startedAt, PROBE_TIMEOUT_MS, ask, beside);
+  step.end('ok', { answer: String(checked) });
   // A late check of an attempt that was replaced meanwhile says nothing about the current connection.
   if (!isCurrent()) return 'unsure';
   const probe = judgeUnanswered(machineId, checked);
@@ -1251,7 +1256,7 @@ function entryOf(
     if (ending === null) return;
     if (dialled === null || !hasNetFeature('dialReport')) ending.end(outcome, attrs);
     else
-      void noteNativeSteps(machine.id, dialled.slot, dialled.from, ending).then(
+      void noteNativeSteps(machine.id, dialled, ending).then(
         (told) => ending.end(outcome, { ...attrs, ...told }),
         () => ending.end(outcome, attrs),
       );
