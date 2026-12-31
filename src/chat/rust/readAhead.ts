@@ -52,7 +52,11 @@ const AWAY_MS = 60_000;
 const TEXTS = 24;
 /** The rows of one chat are read again at most this often, however much its agent writes. */
 const TEXT_AGAIN_MS = 5 * 60_000;
-const TEXT_QUIET_MS = 1_000;
+/** With news in it, a chat is the one to be tapped, and its agent has stopped writing. */
+const NEWS_AGAIN_MS = 20_000;
+const TEXT_QUIET_MS = 300;
+/** A chat that was opened is kept this soon, even when it is left again at once. */
+const SEEN_MS = 100;
 
 /** A chat of the list, as far as the choice depends on it. */
 export type ListedChat = {
@@ -96,13 +100,16 @@ export function likelyFirst<Chat extends ListedChat>(
 /** `release` is null for a chat that could not run: it only holds its place, so that it isn't tried again and again. */
 type Kept = { since: number; release: (() => void) | null };
 
+/** `open`: a screen has the chat to start, so that keeping it costs nothing and can't wait: the screen may leave it at once. */
+type Step = { end: string; swap?: true } | { start: string; open?: true } | { waitMs: number };
+
 /** What to do next about the chats that run (`kept`), of `wanted` in the order of `likelyFirst`: end one, start one, or nothing. */
 export function nextStep(
   wanted: readonly Pick<ListedChat, 'key' | 'reachable' | 'running'>[],
   kept: ReadonlyMap<string, Kept>,
   nowMs: number,
   swappedAt: number,
-): { end: string; swap?: true } | { start: string } | { waitMs: number } | null {
+): Step | null {
   const place = (key: string): number => wanted.findIndex((chat) => chat.key === key);
   for (const [key, { since, release }] of kept) {
     // Gone or asleep, or it could not run and is tried again.
@@ -110,8 +117,11 @@ export function nextStep(
   }
   // One that runs stays when its computer is out of reach for a while; one is started only where it can answer.
   const start = wanted.slice(0, CHATS).find((chat) => chat.reachable && !kept.has(chat.key));
-  if (start === undefined) return null;
-  if (kept.size < CHATS) return { start: start.key };
+  if (start === undefined) {
+    const again = [...kept.values()].filter(({ release }) => release === null).map(({ since }) => since + AGAIN_MS - nowMs);
+    return again.length > 0 ? { waitMs: Math.min(...again) } : null;
+  }
+  if (kept.size < CHATS) return start.running ? { start: start.key, open: true } : { start: start.key };
   const waitMs = start.running ? 0 : swappedAt + SWAP_MS - nowMs;
   if (waitMs > 0) return { waitMs };
   const last = [...kept.keys()].reduce((least, key) => (place(key) > place(least) ? key : least));
@@ -123,16 +133,24 @@ export function nextStep(
  * they were kept (`textOf`: the activity they show), and it was not read (`readAt`) just before.
  */
 export function nextText(
-  wanted: readonly Pick<ListedChat, 'key' | 'reachable' | 'running' | 'activity'>[],
+  wanted: readonly Pick<ListedChat, 'key' | 'reachable' | 'running' | 'activity' | 'news'>[],
   textOf: ReadonlyMap<string, string>,
   readAt: ReadonlyMap<string, number>,
   nowMs: number,
 ): string | null {
-  const due = (key: string): boolean => nowMs - (readAt.get(key) ?? -Infinity) >= TEXT_AGAIN_MS;
+  const due = ({ key, news }: Pick<ListedChat, 'key' | 'news'>): boolean =>
+    nowMs - (readAt.get(key) ?? -Infinity) >= (news ? NEWS_AGAIN_MS : TEXT_AGAIN_MS);
   const next = wanted
     .slice(0, TEXTS)
-    .find((chat) => chat.reachable && !chat.running && textOf.get(chat.key) !== chat.activity && due(chat.key));
+    .find((chat) => chat.reachable && !chat.running && textOf.get(chat.key) !== chat.activity && due(chat));
   return next?.key ?? null;
+}
+
+/** The likeliest chat starts first. Then come the rows of all that need them, which take a moment each, then the others that run. */
+export function nextWork(step: Step | null, text: string | null, running: number): Step | { text: string } | null {
+  if (text === null || (step !== null && 'end' in step)) return step;
+  if (step !== null && 'start' in step && (running === 0 || step.open === true)) return step;
+  return { text };
 }
 
 /**
@@ -204,12 +222,20 @@ function saveNoted(): void {
 const kept = new Map<string, Kept>();
 const readAt = new Map<string, number>();
 let timer: ReturnType<typeof setTimeout> | null = null;
+let dueAt = 0;
 let awayTimer: ReturnType<typeof setTimeout> | null = null;
 let busy = false;
 let swappedAt = -Infinity;
 
 function later(ms = QUIET_MS): void {
-  if (busy || timer !== null || AppState.currentState !== 'active') return;
+  if (busy || AppState.currentState !== 'active') return;
+  const at = Date.now() + ms;
+  if (timer !== null) {
+    // What is due sooner doesn't wait for what is due later (`SWAP_MS`).
+    if (dueAt <= at) return;
+    clearTimeout(timer);
+  }
+  dueAt = at;
   timer = setTimeout(() => {
     timer = null;
     void step();
@@ -218,26 +244,32 @@ function later(ms = QUIET_MS): void {
 
 async function step(): Promise<void> {
   if (AppState.currentState !== 'active') return;
-  if (wasmCoreBridge.currentPage() === null || anyRustChatStarting()) return later();
+  if (wasmCoreBridge.currentPage() === null) return later();
   const chats = chatsNow();
   const targetOf = (key: string): RustChatTarget => chats.find((chat) => chat.key === key)!.target;
-  const next = nextStep(chats.filter((chat) => !chat.asleep), kept, Date.now(), swappedAt);
-  if (next !== null && 'end' in next) {
+  const now = Date.now();
+  const awake = nextStep(chats.filter((chat) => !chat.asleep), kept, now, swappedAt);
+  // One that starts brings its own rows.
+  const others = awake !== null && 'start' in awake ? chats.filter((chat) => chat.key !== awake.start) : chats;
+  const next = nextWork(awake, nextText(others, noted.textOf, readAt, now), kept.size);
+  if (next === null) return;
+  if ('waitMs' in next) return later(Math.max(next.waitMs, QUIET_MS));
+  // A chat of a screen that opens comes first.
+  const works = 'text' in next || ('start' in next && next.open !== true);
+  if (works && anyRustChatStarting()) return later();
+  if ('end' in next) {
     if (next.swap) swappedAt = Date.now();
     end(next.end);
-    return later();
+    return later(SEEN_MS);
   }
-  if (next !== null && 'start' in next) {
+  if ('start' in next) {
     await alone(() => start(next.start, targetOf(next.start)));
-    return later();
+    // The first one is followed by the rows of the others.
+    return later(kept.size === 1 ? TEXT_QUIET_MS : QUIET_MS);
   }
-  const text = nextText(chats, noted.textOf, readAt, Date.now());
-  if (text !== null) {
-    readAt.set(text, Date.now());
-    await alone(() => keepChatText(targetOf(text)));
-    return later(TEXT_QUIET_MS);
-  }
-  if (next !== null) later(Math.max(next.waitMs, QUIET_MS));
+  readAt.set(next.text, now);
+  await alone(() => keepChatText(targetOf(next.text)));
+  later(TEXT_QUIET_MS);
 }
 
 /** One thing at a time: a change of the list meanwhile starts nothing beside it. */
@@ -285,10 +317,10 @@ async function start(key: string, target: RustChatTarget): Promise<void> {
 
 export function initChatReadAhead(): void {
   onRustChatSeen((key) => {
+    later(SEEN_MS);
     if (noted.opened[0] === key) return;
     noted.opened = [key, ...noted.opened.filter((other) => other !== key)].slice(0, MAX_OPENED);
     saveNoted();
-    later();
   });
   onPaintedChatKept((key) => {
     const chat = chatsNow().find((listed) => listed.key === key);
@@ -309,6 +341,7 @@ export function initChatReadAhead(): void {
       entry.release?.();
       Object.assign(entry, { since: Date.now(), release: null });
     }
+    later();
   });
   void loadNoted().then(() => {
     useInventoryStore.subscribe(() => later());

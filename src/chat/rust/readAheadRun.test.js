@@ -1,0 +1,174 @@
+// The order in which the phone does things about chats before they are opened (`readAhead.ts`), on a clock of its own.
+import { afterAll, beforeAll, expect, jest, mock, test } from 'bun:test';
+import { reactNative } from '../../../test/setup';
+
+const real = {
+  host: { ...(await import('./host')) },
+  textAhead: { ...(await import('./textAhead')) },
+  painted: { ...(await import('./paintedChat')) },
+  link: { ...(await import('./machine-link')) },
+  bridge: { ...(await import('./wasm-core/bridge')) },
+  lookups: { ...(await import('../../screens/terminal-screen/session-lookups')) },
+};
+const log = [];
+/** The chats that run, by session, with what holds them. */
+const hosts = new Map();
+let seen;
+/** A chat's newest rows were kept: by a read, or by the chat itself when it ended. */
+let kept;
+let grown;
+let appState;
+let opening = false;
+const hold = (target, ahead) => {
+  const id = target.sessionId;
+  if (!hosts.has(id)) log.push(`start ${id}`);
+  hosts.set(id, (hosts.get(id) ?? 0) + 1);
+  const host = { live: () => true, getState: () => ({ status: 'running' }), subscribe: () => () => undefined };
+  if (!ahead) seen(real.host.rustChatKey(target));
+  const release = () => {
+    const left = hosts.get(id) - 1;
+    if (left > 0) return void hosts.set(id, left);
+    hosts.delete(id);
+    kept(real.host.rustChatKey(target));
+    log.push(`end ${id}`);
+  };
+  return { host, release, rest: () => undefined };
+};
+mock.module('react-native', () => ({
+  ...reactNative,
+  AppState: { currentState: 'active', addEventListener: (_name, listener) => ((appState = listener), { remove() {} }) },
+}));
+mock.module('./host', () => ({
+  ...real.host,
+  acquireRustChatHost: hold,
+  anyRustChatStarting: () => opening,
+  onRustChatSeen: (listener) => void (seen = listener),
+  runningRustChatHost: ({ sessionId }) => (hosts.has(sessionId) ? {} : null),
+}));
+mock.module('./textAhead', () => ({
+  ...real.textAhead,
+  keepChatText: async (target) => {
+    log.push(`text ${target.sessionId}`);
+    kept(real.host.rustChatKey(target));
+    return true;
+  },
+}));
+mock.module('./paintedChat', () => ({ ...real.painted, onPaintedChatKept: (listener) => void (kept = listener) }));
+mock.module('./machine-link', () => ({ ...real.link, chatMachineLink: () => ({ current: () => 'socket' }) }));
+mock.module('./wasm-core/bridge', () => ({
+  ...real.bridge,
+  wasmCoreBridge: { currentPage: () => 1, onGrown: (listener) => void (grown = listener) },
+}));
+mock.module('../../screens/terminal-screen/session-lookups', () => ({ ...real.lookups, sessionOpensInChatView: () => true }));
+const { initChatReadAhead } = await import('./readAhead');
+const { useInventoryStore } = await import('../../inventory/store');
+const { useMachinesStore } = await import('../../machines/store');
+
+const machine = { id: 'one', name: 'One' };
+const list = {};
+const publish = () => {
+  const sessions = Object.entries(list).map(([sessionId, more]) => ({ projectId: 'p', sessionId, isSleeping: false, isLive: true, activity: 'idle', status: 'idle', lastActiveAt: '1', ...more }));
+  useInventoryStore.setState({ inventoriesByMachineId: { one: { fromCache: false, summary: { sessions } } } });
+};
+const { immediate } = { immediate: setImmediate };
+const pass = async (ms) => {
+  for (let left = ms; left > 0; left -= 100) {
+    jest.advanceTimersByTime(100);
+    await new Promise((resolve) => immediate(resolve));
+  }
+};
+const did = () => log.splice(0);
+const visit = (sessionId) => hold({ machine, projectId: 'p', sessionId }).release;
+
+const before = [useInventoryStore.getState().inventoriesByMachineId, useMachinesStore.getState().machines];
+beforeAll(() => jest.useFakeTimers());
+afterAll(() => {
+  jest.useRealTimers();
+  useInventoryStore.setState({ inventoriesByMachineId: before[0] });
+  useMachinesStore.setState({ machines: before[1] });
+  mock.module('./host', () => real.host);
+  mock.module('./textAhead', () => real.textAhead);
+  mock.module('./paintedChat', () => real.painted);
+  mock.module('./machine-link', () => real.link);
+  mock.module('./wasm-core/bridge', () => real.bridge);
+  mock.module('../../screens/terminal-screen/session-lookups', () => real.lookups);
+  mock.module('react-native', () => reactNative);
+});
+
+test('a day with chats that run ahead', async () => {
+  useMachinesStore.setState({ machines: [machine] });
+  for (const [index, id] of ['a', 'b', 'c', 'd', 'e'].entries()) list[id] = { lastActiveAt: String(9 - index) };
+  initChatReadAhead();
+  await pass(100);
+  publish();
+  await pass(2_400);
+  // Not while the app still draws its first screens.
+  expect(did()).toEqual([]);
+  await pass(3_000);
+  // The likeliest one, the rows of the others at once after it, then two more.
+  expect(did()).toEqual(['start a', 'text c', 'text d', 'text e', 'start b']);
+  await pass(6_000);
+  expect(did()).toEqual(['start c']);
+  await pass(120_000);
+  expect(did()).toEqual([]);
+
+  // A short visit: the chat stays, and the one furthest back makes room at once.
+  const leave = visit('e');
+  await pass(400);
+  leave();
+  await pass(20_000);
+  expect(did()).toEqual(['start e', 'end c']);
+  expect([...hosts.keys()].sort()).toEqual(['a', 'b', 'e']);
+
+  // News takes a place, at most one a minute; the chat opened last keeps its own.
+  list.d = { lastActiveAt: '20', activity: 'attention' };
+  publish();
+  await pass(5_000);
+  expect(did()).toEqual(['end b', 'start d']);
+  list.c = { lastActiveAt: '21', activity: 'attention' };
+  publish();
+  await pass(5_000);
+  // A place was given away within this minute, so its rows have to do.
+  expect(did()).toEqual(['text c']);
+  await pass(60_000);
+  expect(did()).toEqual(['end a', 'start c']);
+  expect([...hosts.keys()].sort()).toEqual(['c', 'd', 'e']);
+
+  // While a chat of a screen opens, nothing else starts.
+  opening = true;
+  list.f = { lastActiveAt: '30' };
+  publish();
+  await pass(5_000);
+  expect(did()).toEqual([]);
+  opening = false;
+  await pass(3_000);
+  expect(did()).toEqual(['text f']);
+
+  // Switched off in the app: its chats end, and it is asked nothing more.
+  useMachinesStore.setState({ machines: [{ ...machine, disabled: true }] });
+  await pass(5_000);
+  expect(did().every((entry) => entry.startsWith('end'))).toBe(true);
+  expect(hosts.size).toBe(0);
+  useMachinesStore.setState({ machines: [machine] });
+  await pass(20_000);
+  expect(hosts.size).toBe(3);
+
+  // The page gives its memory back once no chat runs.
+  grown();
+  expect(hosts.size).toBe(0);
+  did();
+  await pass(5_000);
+  expect(did()).toEqual([]);
+  await pass(190_000);
+  expect(hosts.size).toBe(3);
+
+  // Out of sight: a short look at another app keeps them.
+  appState('background');
+  await pass(30_000);
+  appState('active');
+  await pass(60_000);
+  expect(hosts.size).toBe(3);
+  appState('background');
+  await pass(61_000);
+  expect(hosts.size).toBe(0);
+});

@@ -1,7 +1,7 @@
 // Which of the last chats run before they are opened (`readAhead.ts`).
 import { expect, test } from 'bun:test';
 
-import { likelyFirst, nextStep, nextText } from './readAhead';
+import { likelyFirst, nextStep, nextText, nextWork } from './readAhead';
 
 const MINUTE = 60_000;
 const chats = (...keys) => keys.map((key) => ({ key, reachable: true }));
@@ -39,7 +39,7 @@ test('while its computer is out of reach a chat runs on, and none starts there',
 
 test('a chat that could not run is tried again after three minutes', () => {
   const kept = new Map([['a', { since: 0, release: null }]]);
-  expect(nextStep(chats('a'), kept, MINUTE, -Infinity)).toBeNull();
+  expect(nextStep(chats('a'), kept, MINUTE, -Infinity)).toEqual({ waitMs: 2 * MINUTE });
   expect(nextStep(chats('a'), kept, 3 * MINUTE, -Infinity)).toEqual({ end: 'a' });
 });
 
@@ -86,4 +86,18 @@ test("a chat's rows are read when something happened since, at most every five m
   const old = new Map([['a', '1'], ['c', '1']]);
   expect(nextText(list, old, new Map([['a', 0]]), 4 * MINUTE)).toBeNull();
   expect(nextText(list, old, new Map([['a', 0]]), 5 * MINUTE)).toBe('a');
+  // Its agent is done.
+  list[1].news = true;
+  expect(nextText(list, old, new Map([['a', 0]]), 19_000)).toBeNull();
+  expect(nextText(list, old, new Map([['a', 0]]), 20_000)).toBe('a');
+});
+
+test('the likeliest chat starts, then the rows of the others are read, then two more start', () => {
+  expect(nextWork({ start: 'a' }, 'b', 0)).toEqual({ start: 'a' });
+  expect(nextWork({ start: 'c' }, 'b', 1)).toEqual({ text: 'b' });
+  expect(nextWork({ start: 'c' }, null, 1)).toEqual({ start: 'c' });
+  expect(nextWork({ start: 'c', open: true }, 'b', 1)).toEqual({ start: 'c', open: true });
+  expect(nextWork({ end: 'a' }, 'b', 3)).toEqual({ end: 'a' });
+  expect(nextWork({ waitMs: 5 }, 'b', 3)).toEqual({ text: 'b' });
+  expect(nextWork(null, null, 3)).toBeNull();
 });
