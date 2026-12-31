@@ -58,7 +58,13 @@ import {
   tailscaleOnPhone,
   withRacedTailscaleTimeout,
 } from '../machines/easyConnectRoute';
-import { routeDialOrder, TAILSCALE_HEAD_START_MS, triesOtherRoute, type MachineRoute } from '../machines/routeChoice';
+import {
+  EASY_CONNECT_HEAD_START_MS,
+  routeDialOrder,
+  TAILSCALE_HEAD_START_MS,
+  triesOtherRoute,
+  type MachineRoute,
+} from '../machines/routeChoice';
 import { logAppEvent } from '../app/appLog';
 import { GXSERVER_FORWARD_HOST, knownGxserverPort } from '../chat/rust/serverEndpoint';
 import {
@@ -554,12 +560,11 @@ export function ensureConnected(
       const mayBeBusy =
         options.suspicion !== undefined || connectionOwes(currentSlot(machine.id)) || plainShellsOnLink(machine.id) > 0;
       // Where the old one runs on under the new one's id, its late answer still counts, so only an open terminal, which
-      // the change would end, is worth the wait.
+      // the change would end, is worth the wait. So it is where Easy Connect was ready before Tailscale has followed.
       const answersBy =
         options.networkChanged === true &&
-        up.route === 'tailscale' &&
         reachedOverTailscale(machine) &&
-        (!hasNetFeature('keepOld') || terminalsOpen(machine.id) > 0)
+        (terminalsOpen(machine.id) > 0 || (up.route === 'tailscale' && !hasNetFeature('keepOld')))
           ? oldAnswersBy(checkedAt)
           : 0;
       // Which way the old one goes isn't known after a restart of the script.
@@ -1155,7 +1160,7 @@ async function planDial(
   const direct = directEntry(
     machine,
     directConfig,
-    tailscaleFirst ? () => 0 : () => TAILSCALE_HEAD_START_MS,
+    tailscaleFirst ? () => 0 : () => EASY_CONNECT_HEAD_START_MS,
     tailscaleFirst,
     parent,
     true,
