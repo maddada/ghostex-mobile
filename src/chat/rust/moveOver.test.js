@@ -312,6 +312,33 @@ test('two changes: the chat nearly here over the middle connection counts, and t
   await until(() => middle.closed);
 });
 
+test('a picture whose pieces keep coming may take longer than its limit, one that brings nothing may not', async () => {
+  const { chats } = await openChat(['firstMessages'], true);
+  const text = JSON.stringify({ ok: true, result: { base64: 'x'.repeat(1_000), name: '€'.repeat(23_000) } });
+  const bytes = new TextEncoder().encode(text);
+  const reply = (piecesEvery) => (_url, { signal }) => {
+    const body = new ReadableStream({
+      async start(controller) {
+        signal.addEventListener('abort', () => controller.error(new Error('aborted')));
+        // Three bytes a character, so most pieces end inside one.
+        const size = 10_000;
+        for (let at = 0; at < bytes.length && !signal.aborted; at += size) {
+          await settle(piecesEvery);
+          if (!signal.aborted) controller.enqueue(bytes.slice(at, at + size));
+        }
+        if (!signal.aborted) controller.close();
+      },
+    });
+    return Promise.resolve(new Response(body));
+  };
+  globalThis.fetch = reply(30);
+  const slow = await chats.rpc('readSessionChatImage', { path: '/a.png' }, 60);
+  expect(slow.error).toBeNull();
+  expect(slow.result).toEqual(JSON.parse(text).result);
+  globalThis.fetch = reply(500);
+  expect((await chats.rpc('readSessionChatImage', { path: '/a.png' }, 60)).error).not.toBeNull();
+});
+
 test('the second socket of a return to the app, opened before the change, may bring the chat compressed', async () => {
   const { id, chats, frames } = await openChat(['firstMessages', 'linkCompression'], false);
   chats.checkResumedSocket();

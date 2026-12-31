@@ -458,7 +458,8 @@ export function ensureConnected(
       check === null &&
       keys.any &&
       options.moveToTailscale !== true &&
-      freeTunnelKey(machine.id, keys.own, keys.sharedIdle) === null
+      onEasyConnect() &&
+      noTunnelKey()
     ) {
       // The new tunnel needs the key the old one holds.
       ended();
