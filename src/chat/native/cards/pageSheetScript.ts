@@ -146,7 +146,7 @@ export const PAGE_SCRIPT = `(() => {
   Object.defineProperty(window, '__gxCarried', {
     value: (key, status, body) => { const answered = carried.get(key); if (answered) answered(status, body); },
   });
-  const carry = (url, init, failure) => new Promise((resolve, reject) => {
+  const carry = (url, init, failure, at) => new Promise((resolve, reject) => {
     const key = ++carries;
     const signal = init && init.signal;
     const over = () => {
@@ -164,15 +164,15 @@ export const PAGE_SCRIPT = `(() => {
       resolve(new Response(empty ? null : body, { status, headers: { 'Content-Type': 'application/json' } }));
     });
     const method = String((init && init.method) || 'GET').toUpperCase();
-    send({ type: 'carry', key, method, path: url.pathname + url.search, body: init && typeof init.body === 'string' ? init.body : null });
+    send({ type: 'carry', key, method, at, path: url.pathname + url.search, body: init && typeof init.body === 'string' ? init.body : null });
   });
   const ownFetch = window.fetch && window.fetch.bind(window);
-  const pageFetch = ownFetch && ((input, init) => ownFetch(input, init).catch((failure) => {
+  const pageFetch = ownFetch && ((input, init, at = Date.now()) => ownFetch(input, init).catch((failure) => {
     if (window.__gxWaiting || (failure && failure.name === 'AbortError')) throw failure;
     const url = ownAddress(typeof input === 'string' ? input : (input && (input.href || input.url)) || '');
     if (!url) throw failure;
     const plain = !(input && input.method) && (!init || init.body == null || typeof init.body === 'string');
-    if (plain && CARRIED.test(url.pathname)) return carry(url, init, failure);
+    if (plain && CARRIED.test(url.pathname)) return carry(url, init, failure, at);
     unreached();
     throw failure;
   }));
@@ -356,7 +356,7 @@ export type PageMessage =
   /** gxserver refused the answers (anything but stored, already stored, or a 5xx). */
   | { type: 'sendEnded' }
   /** The page got no answer from one of its own routes at its address, and the app asks for it ({@link carriedScript}). */
-  | { type: 'carry'; key: number; method: string; path: string; body: string | null }
+  | { type: 'carry'; key: number; method: string; path: string; body: string | null; at: number }
   /** Something else the page needs from its address got no answer. */
   | { type: 'unreached' }
   /** What the page had not saved yet ({@link PENDING_DRAFT_SCRIPT}), `null` when nothing. */
@@ -551,9 +551,9 @@ export function readPageMessage(payload: string): PageMessage | null {
   if (message.type === 'sendEnded') return { type: 'sendEnded' };
   if (message.type === 'unreached') return { type: 'unreached' };
   if (message.type === 'carry') {
-    const { key, method, path, body } = message;
+    const { key, method, path, body, at } = message;
     if (typeof key !== 'number' || !Number.isSafeInteger(key) || typeof method !== 'string' || typeof path !== 'string') return null;
-    return { type: 'carry', key, method, path, body: typeof body === 'string' ? body : null };
+    return { type: 'carry', key, method, path, body: typeof body === 'string' ? body : null, at: typeof at === 'number' ? at : 0 };
   }
   if (message.type === 'submit') {
     if (typeof message.path !== 'string' || typeof message.body !== 'string') return null;

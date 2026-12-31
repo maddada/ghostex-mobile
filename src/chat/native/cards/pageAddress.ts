@@ -17,18 +17,21 @@ import { LOOPBACK_HOST, localPreviewUrl } from '../../../webPreview/urls';
 
 /** The page itself gives up after 30 s and tries again. */
 const CARRY_TIMEOUT_MS = 25_000;
+/** A phone port nobody listens at refuses at once; one of a connection that says nothing is not gone. */
+const LOOK_MS = 1_000;
 /** What "Ask for changes" may bring, with a few pictures (`__ghostexHostChange`). */
 const MAX_CARRIED_CHARS = 24 * 1024 * 1024;
-/** All of them can be sent twice: the page repeats them itself when no answer came. */
+/** What may be sent twice, except for one case: `repeatable`. */
 const CARRIED_ROUTES = new Map([
   ['GET', /^\/(?:draft|scroll|people)$/u],
   ['POST', /^\/(?:draft|scroll|people|notice|answers|request-changes)$/u],
 ]);
 
-export type PageAsk = { method: string; path: string; body: string | null };
+/** `at`: when the page asked at its own address. */
+export type PageAsk = { method: string; path: string; body: string | null; at: number };
 
 /** Whether `ask` is one of the page's own routes that the app carries for it: nothing of another page, nor of gxserver. */
-export function carriesAsk(pageId: string, { method, path, body }: PageAsk): boolean {
+export function carriesAsk(pageId: string, { method, path, body }: Omit<PageAsk, 'at'>): boolean {
   const at = path.indexOf('?');
   const route = at < 0 ? path : path.slice(0, at);
   const query = at < 0 ? '' : path.slice(at);
@@ -38,11 +41,27 @@ export function carriesAsk(pageId: string, { method, path, body }: PageAsk): boo
   return method === 'GET' ? body === null : body === null || body.length <= MAX_CARRIED_CHARS;
 }
 
+/**
+ * Whether `ask` does no harm when it had arrived already and only its answer was lost. A request for a change without a
+ * `changeId` (pages of Ghostex 14.0 and 14.1) would reach the agent a second time.
+ */
+export function repeatable({ path, body }: Pick<PageAsk, 'path' | 'body'>): boolean {
+  if (!path.endsWith('/request-changes')) return true;
+  try {
+    const asked = JSON.parse(body ?? '') as { changeId?: unknown; discard?: unknown; showAgain?: unknown } | null;
+    return (typeof asked?.changeId === 'string' && asked.changeId !== '') || asked?.discard === true || asked?.showAgain === true;
+  } catch {
+    return false;
+  }
+}
+
 export class PageAddress {
   /** The phone port the page is open on. */
   private port: number | null = null;
   /** The one its computer is reached on now. */
   private now: number | null = null;
+  /** Since when nothing listens at the page's address any more, once the app has looked. */
+  private goneAt: number | null = null;
   /** It is on screen, so somebody may be reading it. */
   private there = false;
   private moving: Promise<boolean> | null = null;
@@ -58,6 +77,7 @@ export class PageAddress {
   opened(port: number): void {
     this.port = port;
     this.now = port;
+    this.goneAt = null;
     this.there = false;
   }
 
@@ -86,6 +106,8 @@ export class PageAddress {
    * phone gives it back. An open page stays; one that is not there yet is loaded from the new address.
    */
   async connected(): Promise<void> {
+    // The phone may give the port back.
+    this.goneAt = null;
     const { localPort, lastingPort } = await openComputerForward(this.machine(), this.page);
     if (this.port === null) return;
     this.now = lastingPort ?? localPort;
@@ -99,6 +121,10 @@ export class PageAddress {
     const forward = await currentPageForward(this.machine(), this.page);
     if (forward === null || forward.localPort === this.port) return null;
     this.now = forward.lastingPort ?? forward.localPort;
+    // Asked after the address was gone, it cannot have arrived there.
+    const cannotHaveArrived = this.goneAt !== null && ask.at > this.goneAt;
+    if (this.goneAt === null) void this.look();
+    if (!cannotHaveArrived && !repeatable(ask)) return null;
     const late = new AbortController();
     const timer = setTimeout(() => late.abort(), CARRY_TIMEOUT_MS);
     try {
@@ -116,6 +142,20 @@ export class PageAddress {
     }
   }
 
+  /** Notes when nothing listens at the page's address any more. */
+  private async look(): Promise<void> {
+    const { port } = this;
+    if (port === null) return;
+    const late = new AbortController();
+    const timer = setTimeout(() => late.abort(), LOOK_MS);
+    const gone = await fetch(localPreviewUrl(this.page.scheme, port, '/api/health'), { signal: late.signal }).then(
+      () => false,
+      () => !late.signal.aborted,
+    );
+    clearTimeout(timer);
+    if (gone && this.port === port && this.left()) this.goneAt = Date.now();
+  }
+
   /** The page cannot go on at its address: loads it from the one its computer is reached on. False when that is the same. */
   move(): Promise<boolean> {
     this.moving ??= this.moveNow()
@@ -129,9 +169,13 @@ export class PageAddress {
   private async moveNow(): Promise<boolean> {
     const forward = await currentPageForward(this.machine(), this.page);
     if (forward === null || this.port === null) return false;
+    // One of the ways there still is the page's own.
+    if (forward.localPort === this.port || forward.lastingPort === this.port) {
+      this.now = this.port;
+      return false;
+    }
     const port = forward.lastingPort ?? forward.localPort;
     this.now = port;
-    if (port === this.port) return false;
     this.port = port;
     await this.load(port, () => this.port === port);
     return true;
