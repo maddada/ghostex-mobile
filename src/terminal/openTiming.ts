@@ -9,7 +9,7 @@
  * mounted) prints nothing.
  */
 
-export type SessionOpenStage = 'navigate' | 'bootRead' | 'cachedPaint' | 'livePaint' | 'terminalOpen';
+export type SessionOpenStage = 'navigate' | 'mounted' | 'bootRead' | 'coreAnswer' | 'cachedPaint' | 'livePaint' | 'terminalOpen';
 
 type OpenTrace = { startedAt: number; seen: Set<SessionOpenStage> };
 

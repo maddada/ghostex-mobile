@@ -529,6 +529,9 @@ class ChatMachineLink {
   private stuckStep = 0;
   /** When the app last came to the front: a silence counts toward `STUCK_AFTER_MS` only from then. */
   private frontSince = Date.now();
+  /** From when a silence counts for whoever looks at a chat of this computer, and when the last one stopped looking. */
+  private watchedSince = 0;
+  private unwatchedAt = 0;
   private connectedAt: number | null = null;
   /** Whether the socket was opened straight through the tunnel before the SSH connection was up. */
   private besideSsh = false;
@@ -706,7 +709,7 @@ class ChatMachineLink {
    * follows no socket and is never silent here.
    */
   silentSince(): number | null {
-    return this.silence;
+    return this.silence === null ? null : Math.max(this.silence, this.watchedSince);
   }
 
   /**
@@ -721,16 +724,38 @@ class ChatMachineLink {
    * version answers without a token.
    */
   watchSilence(listener: () => void): () => void {
+    if (this.silenceListeners.size === 0) this.watchedAgain();
     this.silenceListeners.add(listener);
     if (this.quietTimer === null) this.armQuiet();
     this.armStuck();
     return () => {
       this.silenceListeners.delete(listener);
+      if (this.silenceListeners.size === 0) this.unwatchedAt = Date.now();
       this.armStuck();
       if (this.silenceListeners.size > 0 || this.quietTimer === null) return;
       clearTimeout(this.quietTimer);
       this.quietTimer = null;
     };
+  }
+
+  /**
+   * Somebody opens a chat of this computer, and nobody had one open.
+   *
+   * CDXC:SessionChat 2026-12-31 WHY: chats that run ahead (`readAhead.ts`) keep a computer's silence going without anyone
+   * waiting for it. After a minute of that, a tap showed "Reconnecting to …" at once and gave up a dial that was almost
+   * through. So only the time somebody looks counts. Going from one chat to the next only stops the count for that long:
+   * whoever keeps looking for one that works would otherwise never get a new connection.
+   */
+  private watchedAgain(): void {
+    const now = Date.now();
+    const gone = now - this.unwatchedAt;
+    if (gone >= STUCK_AFTER_MS[0]) {
+      this.watchedSince = now;
+      this.stuckStep = 0;
+      return;
+    }
+    const from = Math.max(this.silence ?? 0, this.frontSince, this.watchedSince);
+    this.watchedSince = Math.min(now, from + gone);
   }
 
   private setSilence(since: number | null): void {
@@ -749,7 +774,7 @@ class ChatMachineLink {
     const step = STUCK_AFTER_MS[this.stuckStep];
     if (since === null || step === undefined || this.silenceListeners.size === 0 || !foreground()) return;
     // Time in the background does not count: the return to the front checks or dials first (`recoverConnections`).
-    const from = Math.max(since, this.frontSince);
+    const from = Math.max(since, this.frontSince, this.watchedSince);
     // The foreground dial can take most of the first step. Give the new link one endpoint
     // timeout, without delaying recovery when no connection came up.
     const due = this.connectedAt === null ? from + step : Math.max(from + step, this.connectedAt + ENDPOINT_TIMEOUT_MS);
@@ -1515,6 +1540,7 @@ class ChatMachineLink {
     sessionId: string,
     limit: number,
     onFrame: (frame: Record<string, unknown>, rawJson?: string) => void,
+    unseen = false,
   ): void {
     const key = followerKey(projectId, sessionId);
     const existing = this.followers.get(key);
@@ -1524,7 +1550,7 @@ class ChatMachineLink {
       return;
     }
     this.followers.set(key, { projectId, sessionId, limit, onFrame });
-    noteChatAttention();
+    if (!unseen) noteChatAttention();
     // The chat is not live until the socket opens (`silentSince`).
     if (!this.socketOpen) this.setSilence(this.silence ?? Date.now());
     if (this.idleTimer !== null) {

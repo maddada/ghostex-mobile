@@ -412,3 +412,67 @@ test('a message taken back while its connection is being made does not go out', 
   native.startPortForward = before;
   expect(sent.length).toBe(0);
 });
+
+/** A computer that is out of reach for 70 s, with a chat running ahead or none, before somebody opens a chat of it. */
+async function openedLate(id, ranAhead) {
+  jest.useFakeTimers();
+  app.currentState = 'active';
+  handshake = Promise.withResolvers();
+  const replacements = [];
+  // The computers of the tests above are still silent too.
+  const unheard = onChatLinkStuck((machine) => machine === id && replacements.push(machine));
+  const link = chatMachineLink({ id, transport: 'tailcat' });
+  if (ranAhead) link.follow('project', 'ahead', 10, () => {}, true);
+  await advance(70_000);
+  let unwatch = link.watchSilence(() => {});
+  link.follow('project', 'opened', 10, () => {});
+  const look = () => (unwatch = link.watchSilence(() => {}));
+  stop = () => {
+    unheard();
+    unwatch();
+    link.unfollow('project', 'opened');
+    link.unfollow('project', 'ahead');
+  };
+  return { link, replacements, look, leave: () => unwatch() };
+}
+
+test('a computer that was silent while nobody looked is given up as late as any other', async () => {
+  for (const [id, ranAhead] of [
+    ['late', false],
+    ['late-ahead', true],
+  ]) {
+    const { link, replacements } = await openedLate(id, ranAhead);
+    // The card that says so counts from the same moment.
+    expect(Date.now() - link.silentSince()).toBeLessThan(100);
+    await pass(14_000);
+    expect(replacements).toEqual([]);
+    await pass(2_000);
+    expect(replacements).toEqual([id]);
+    await pass(28_000);
+    expect(replacements).toEqual([id]);
+    await pass(2_000);
+    expect(replacements).toEqual([id, id]);
+    stop();
+  }
+});
+
+test('going from one silent chat to the next only stops the count, a longer break starts it over', async () => {
+  const { link, replacements, look, leave } = await openedLate('hop', true);
+  await pass(10_000);
+  leave();
+  await pass(4_000);
+  look();
+  expect(Date.now() - link.silentSince()).toBeGreaterThan(9_500);
+  await pass(4_000);
+  expect(replacements).toEqual([]);
+  await pass(2_000);
+  expect(replacements).toEqual(['hop']);
+  leave();
+  await pass(60_000);
+  expect(replacements).toEqual(['hop']);
+  look();
+  await pass(14_000);
+  expect(replacements).toEqual(['hop']);
+  await pass(2_000);
+  expect(replacements).toEqual(['hop', 'hop']);
+});

@@ -27,8 +27,8 @@ import { startConnectionHealth } from '../machines/connectionHealth';
 import { recoverConnections } from './autoReconnect';
 import { networkChangesHeard, reportsNetworkAtStart, START_REPORT_MS } from './networkChanges';
 import { formatDuration, noteAppState } from './foregroundClock';
-import { hasNetFeature } from '../remote/netFeatures';
 import { sendWaitingReports } from '../feedback/feedbackOutbox';
+import { hasNetFeature } from '../remote/netFeatures';
 import { appBuildLine, scrubLogText } from '../feedback/logExport';
 
 let installed = false;

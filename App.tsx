@@ -74,6 +74,7 @@ import CrashReportPrompt from './src/components/common/CrashReportPrompt';
 import { useBarGeometryStore } from './src/components/common/verticalBar/barGeometry';
 import { useStackHeaderOptions } from './src/components/common/verticalBar/StackHeader';
 import VerticalBarArea, { useTwoColumns } from './src/components/common/verticalBar/VerticalBarArea';
+import { initChatReadAhead } from './src/chat/rust/readAhead';
 import { ChatCoreWebViewHost } from './src/chat/rust/wasm-core/ChatCoreWebView';
 import ExtraKeysEditorScreen from './src/screens/ExtraKeysEditorScreen';
 import FeedbackScreen from './src/screens/FeedbackScreen';
@@ -318,6 +319,7 @@ function AppContent() {
     initTerminalKeepAwake();
     initChatGridClaim();
     initMobileAnalytics();
+    initChatReadAhead();
     initPaneLayouts();
     initAppUpdates();
     // 11.8.0 is the last TestFlight build: a TestFlight install is asked once to switch to the App Store.
