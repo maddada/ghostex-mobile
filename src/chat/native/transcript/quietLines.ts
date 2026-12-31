@@ -70,6 +70,11 @@ export function quietLinesOf(document: ChatDocument | null): QuietLines | null {
   };
 }
 
+/** Whether `line` draws nothing for row `index` (`useQuietRow`). */
+export function hiddenByLine(line: QuietStretch, index: number, open: boolean): boolean {
+  return !open && (index !== line.start || line.hidden === true) && line.tail?.row !== index;
+}
+
 /** `index` without the reply-anchored work item lines a quiet line holds (desktop `quiet_holds_card`). */
 export function withoutHeldCards(index: WorkCardIndex, document: ChatDocument | null): WorkCardIndex {
   const lines = quietLinesOf(document);

@@ -458,3 +458,60 @@ test('a chat of a screen counts as opening until it is live or ten seconds went 
   await pause();
   expect(anyRustChatOpening()).toBe(false);
 });
+
+test('a frame with only what changed in the document leaves the rest as it was', async () => {
+  const dock = { rows: [{ id: 'one' }] };
+  const frames = [
+    { revision: 10, snapshot: { status: 'ready', title: 'Old', workDock: dock, prompt: { id: 'p' } } },
+    // Only rows changed here: the next change still counts from 10.
+    { revision: 11, itemsSplice: { start: 0, deleteCount: 0, items: [{ kind: 'message', message: { id: 'm' } }] } },
+    { revision: 12, documentPatch: { base: 10, keys: { title: { to: 'New' } }, gone: ['prompt'] } },
+    { revision: 13, documentPatch: { base: 12, keys: { title: { to: 'Newer' } }, gone: [] } },
+  ];
+  const screen = acquireRustChatHost(target());
+  releases.push(screen.release);
+  await pause();
+  const next = async () => {
+    // One frame a step: showing the chat sends an action of its own, which changes nothing.
+    let frame = frames.shift();
+    const { revision } = frame;
+    answer = (types) => {
+      const made = types.includes('action') ? frame : undefined;
+      if (made !== undefined) frame = undefined;
+      return { frame: made ?? { revision } };
+    };
+    screen.host.dispatch({ type: 'anything' });
+    await pause();
+    return screen.host.getState();
+  };
+  const whole = (await next()).document;
+  await next();
+  const changed = (await next()).document;
+  expect(changed).toEqual({ status: 'ready', title: 'New', workDock: dock });
+  expect(changed.workDock).toBe(whole.workDock);
+  // The one before is still what it was, for whoever draws from it.
+  expect(whole.title).toBe('Old');
+  expect((await next()).document.title).toBe('Newer');
+  expect(screen.host.getState().items.length).toBe(1);
+});
+
+test('a change that fits nothing the chat has starts its core over', async () => {
+  const screen = acquireRustChatHost(target());
+  releases.push(screen.release);
+  await pause();
+  const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+  try {
+    answer = (types) =>
+      types.includes('action')
+        ? { frame: { revision: 9, documentPatch: { base: 7, keys: { title: { to: 'Lost' } }, gone: [] } } }
+        : { frame: { revision: 1, snapshot: { status: 'ready', title: 'Whole' } } };
+    log.length = 0;
+    screen.host.dispatch({ type: 'anything' });
+    await pause(20);
+    expect(log).toContain('disposed');
+    expect(log.filter((entry) => entry[0] === 'start').length).toBe(1);
+    expect(screen.host.getState().document.title).toBe('Whole');
+  } finally {
+    warn.mockRestore();
+  }
+});
