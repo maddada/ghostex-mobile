@@ -114,9 +114,70 @@ export const PAGE_SCRIPT = `(() => {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(sendTheme, 0), { once: true });
   else setTimeout(sendTheme, 0);
   window.addEventListener('load', sendTheme);
+  // The page stays at the address it was loaded from, also when the phone reaches the computer at another one since
+  // (pageAddress.ts). What it asks its own routes there and gets no answer to, the app asks for it. Anything else that
+  // gets none makes the sheet load the page from the new address, but not while the reader is writing.
+  const CARRIED = /^\\/visual\\/[0-9a-f]{32}\\/(?:draft|scroll|people|notice|answers|request-changes)$/;
+  const ownAddress = (raw) => {
+    try {
+      const url = new URL(raw, document.baseURI);
+      return url.protocol === location.protocol && url.host === location.host ? url : null;
+    } catch (_) { return null; }
+  };
+  const writing = () => {
+    const at = document.activeElement;
+    if (!at) return false;
+    return at.isContentEditable === true || at.tagName === 'TEXTAREA' || (at.tagName === 'INPUT' && !/^(?:radio|checkbox|button|submit|range)$/.test(at.type));
+  };
+  let unanswered = false;
+  const unreached = () => {
+    unanswered = writing();
+    if (!unanswered && !window.__gxWaiting) send({ type: 'unreached' });
+  };
+  document.addEventListener('focusout', () => setTimeout(() => { if (unanswered) unreached(); }, 0));
+  document.addEventListener('error', (event) => {
+    const failed = event.target;
+    if (!failed || !/^(?:IMG|VIDEO|AUDIO|SOURCE)$/.test(failed.tagName || '')) return;
+    const src = failed.currentSrc || failed.src;
+    if (src && ownAddress(src)) unreached();
+  }, true);
+  const carried = new Map();
+  let carries = 0;
+  Object.defineProperty(window, '__gxCarried', {
+    value: (key, status, body) => { const answered = carried.get(key); if (answered) answered(status, body); },
+  });
+  const carry = (url, init, failure, at) => new Promise((resolve, reject) => {
+    const key = ++carries;
+    const signal = init && init.signal;
+    const over = () => {
+      clearTimeout(timer);
+      carried.delete(key);
+      if (signal) signal.removeEventListener('abort', none);
+    };
+    const none = () => { over(); reject(failure); };
+    const timer = setTimeout(none, 30000);
+    if (signal) signal.addEventListener('abort', none);
+    carried.set(key, (status, body) => {
+      if (!status) return none();
+      over();
+      const empty = status === 204 || status === 205 || status === 304;
+      resolve(new Response(empty ? null : body, { status, headers: { 'Content-Type': 'application/json' } }));
+    });
+    const method = String((init && init.method) || 'GET').toUpperCase();
+    send({ type: 'carry', key, method, at, path: url.pathname + url.search, body: init && typeof init.body === 'string' ? init.body : null });
+  });
+  const ownFetch = window.fetch && window.fetch.bind(window);
+  const pageFetch = ownFetch && ((input, init, at = Date.now()) => ownFetch(input, init).catch((failure) => {
+    if (window.__gxWaiting || (failure && failure.name === 'AbortError')) throw failure;
+    const url = ownAddress(typeof input === 'string' ? input : (input && (input.href || input.url)) || '');
+    if (!url) throw failure;
+    const plain = !(input && input.method) && (!init || init.body == null || typeof init.body === 'string');
+    if (plain && CARRIED.test(url.pathname)) return carry(url, init, failure, at);
+    unreached();
+    throw failure;
+  }));
   // The page's Send (server/src/visual_pages/theme.rs \`ghostex.submit\`) posts to its \`/answers\`:
   // the app keeps the answers until the page closes, or gxserver refused them for good.
-  const pageFetch = window.fetch && window.fetch.bind(window);
   if (pageFetch) {
     window.fetch = (input, init) => {
       if (window.__gxWaiting) return pageFetch(input, init);
@@ -294,6 +355,10 @@ export type PageMessage =
   | { type: 'sending'; body: string }
   /** gxserver refused the answers (anything but stored, already stored, or a 5xx). */
   | { type: 'sendEnded' }
+  /** The page got no answer from one of its own routes at its address, and the app asks for it ({@link carriedScript}). */
+  | { type: 'carry'; key: number; method: string; path: string; body: string | null; at: number }
+  /** Something else the page needs from its address got no answer. */
+  | { type: 'unreached' }
   /** What the page had not saved yet ({@link PENDING_DRAFT_SCRIPT}), `null` when nothing. */
   | { type: 'draft'; draft: Record<string, unknown> | null; editedAt: number | null }
   /** A box's microphone was pressed, Escape cancelled it, or Restore was pressed (`pageDictation.ts`). */
@@ -366,6 +431,11 @@ export function resendScript(body: string): string {
   } catch (_) {}
 })();
 true;`;
+}
+
+/** The answer to what the app asked for the page (`carry` in {@link PAGE_SCRIPT}); null when nothing answered. */
+export function carriedScript(key: number, answer: { status: number; body: string } | null): string {
+  return `window.__gxCarried&&window.__gxCarried(${key},${answer?.status ?? 0},${JSON.stringify(answer?.body ?? '')});true;`;
 }
 
 /**
@@ -479,6 +549,12 @@ export function readPageMessage(payload: string): PageMessage | null {
   }
   if (message.type === 'sending') return typeof message.body === 'string' ? { type: 'sending', body: message.body } : null;
   if (message.type === 'sendEnded') return { type: 'sendEnded' };
+  if (message.type === 'unreached') return { type: 'unreached' };
+  if (message.type === 'carry') {
+    const { key, method, path, body, at } = message;
+    if (typeof key !== 'number' || !Number.isSafeInteger(key) || typeof method !== 'string' || typeof path !== 'string') return null;
+    return { type: 'carry', key, method, path, body: typeof body === 'string' ? body : null, at: typeof at === 'number' ? at : 0 };
+  }
   if (message.type === 'submit') {
     if (typeof message.path !== 'string' || typeof message.body !== 'string') return null;
     return {

@@ -89,6 +89,18 @@ test('the next start asks for the gxserver port with the sign-in, where the app 
   expect(dials[0].openForwards).toEqual([{ ...gxserver, channels: 3 }]);
 });
 
+test('a dial of the start is taken over by one that only asks more often, and by none that differs otherwise', async () => {
+  const first = await start();
+  first.keepEarlyConnect('early6', config, options);
+  let again = 0;
+  const dial = async () => void (again += 1);
+  const second = await start();
+  expect(second.earlyConnectWith('early6', { ...config, askAgainMs: 500 })).not.toBe(null);
+  expect(second.earlyConnectWith('early6', { ...config, username: 'you', askAgainMs: 500 })).toBe(null);
+  await second.connectOrTakeEarly('early6', { ...config, askAgainMs: 500 }, dial);
+  expect([dials.length, again]).toEqual([1, 0]);
+});
+
 test('a connect over Tailscale leaves the computer\'s own slot when Easy Connect needs the key that is there', async () => {
   const first = await start();
   first.keepEarlyConnect('early2', config, options);

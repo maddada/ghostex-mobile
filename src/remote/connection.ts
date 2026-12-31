@@ -58,7 +58,13 @@ import {
   tailscaleOnPhone,
   withRacedTailscaleTimeout,
 } from '../machines/easyConnectRoute';
-import { routeDialOrder, TAILSCALE_HEAD_START_MS, triesOtherRoute, type MachineRoute } from '../machines/routeChoice';
+import {
+  EASY_CONNECT_HEAD_START_MS,
+  routeDialOrder,
+  TAILSCALE_HEAD_START_MS,
+  triesOtherRoute,
+  type MachineRoute,
+} from '../machines/routeChoice';
 import { logAppEvent } from '../app/appLog';
 import { GXSERVER_FORWARD_HOST, knownGxserverPort } from '../chat/rust/serverEndpoint';
 import {
@@ -84,6 +90,7 @@ import {
   dialWaitMs,
   noteDialFailure,
   noteDialSuccess,
+  tailscaleRests,
   unansweredDialCode,
 } from './dialBackoff';
 import { noteConnected } from './connectionTrace';
@@ -389,7 +396,10 @@ export function ensureConnected(
       result = { outcome: 'ok', did: 'busy' };
       return;
     }
-    if (options.networkChanged === true) noteRouteDisturbed(machine.id);
+    if (options.networkChanged === true) {
+      noteRouteDisturbed(machine.id);
+      networkChangedAt.set(machine.id, Date.now());
+    }
     const checkedAt = Date.now();
     let inUse = connected !== false;
     let because = options.reason ?? 'reset';
@@ -500,6 +510,7 @@ export function ensureConnected(
     let watching: (() => void) | null = null;
     let entries: readonly Entry[] = [];
     let raceOver: (() => void) | undefined;
+    let tailscaleLeftOut = false;
     try {
       const config = await resolveSshConfig(machine);
       assertCurrent();
@@ -509,6 +520,7 @@ export function ensureConnected(
       if (!inUse && !earlyConnectWaits(machine.id)) announceConnection(machine.id, { state: 'connecting' });
       const plan = await planDial(machine, config, keys, options.moveToTailscale === true, span);
       raceOver = plan.over;
+      tailscaleLeftOut = plan.tailscaleLeftOut === true;
       assertCurrent();
       entries = plan.entries;
       const running = startRace(entries, {
@@ -530,7 +542,7 @@ export function ensureConnected(
           else if (verdict === 'dead' && isCurrent() && race === running) ended();
         });
       }
-      const { value: up } = await running.outcome.finally(raceOver);
+      const { value: up } = await running.outcome.finally(() => raceOver?.());
       try {
         assertCurrent();
       } catch (error) {
@@ -548,12 +560,11 @@ export function ensureConnected(
       const mayBeBusy =
         options.suspicion !== undefined || connectionOwes(currentSlot(machine.id)) || plainShellsOnLink(machine.id) > 0;
       // Where the old one runs on under the new one's id, its late answer still counts, so only an open terminal, which
-      // the change would end, is worth the wait.
+      // the change would end, is worth the wait. So it is where Easy Connect was ready before Tailscale has followed.
       const answersBy =
         options.networkChanged === true &&
-        up.route === 'tailscale' &&
         reachedOverTailscale(machine) &&
-        (!hasNetFeature('keepOld') || terminalsOpen(machine.id) > 0)
+        (terminalsOpen(machine.id) > 0 || (up.route === 'tailscale' && !hasNetFeature('keepOld')))
           ? oldAnswersBy(checkedAt)
           : 0;
       // Which way the old one goes isn't known after a restart of the script.
@@ -647,6 +658,12 @@ export function ensureConnected(
           error instanceof Error ? error.message : String(error),
           tailscaleOffNote(machine),
           Date.now() - dialStartedAt,
+          Date.now(),
+          {
+            tailscaleLeftOut,
+            onlyTailscale:
+              Platform.OS === 'ios' && reachedOverTailscale(machine) && entries.every(({ route }) => route === 'tailscale'),
+          },
         );
       }
       const said = { state: 'failed', errorCode: codeOf(error) as GhostexErrorCode } as const;
@@ -1023,6 +1040,8 @@ type Entry = RaceEntry<Up> & { route: MachineRoute };
 type Plan = {
   /** The ways to the computer, best first (dialRace.ts). */
   entries: Entry[];
+  /** Tailscale is not among them: it has its own wait (`tailscaleRests`). */
+  tailscaleLeftOut?: boolean;
   /** What follows once one of them is in use. */
   won(up: Up): void;
   /** The race ended, whichever way: what was only made ready for it goes. */
@@ -1130,7 +1149,9 @@ async function planDial(
     await refuseWhileTailscaleOff(machine);
     return { entries: [directEntry(machine, config, () => 0, false, parent, onlyTailscale)], won: wonDirectly };
   }
-  const order = routeDialOrder(await tailscaleOnPhone());
+  // Tailscale was asked a moment ago and did not answer.
+  const tailscaleLeftOut = tailscale && tailscaleRests(machine.id);
+  const order = tailscaleLeftOut ? (['easyConnect'] as const) : routeDialOrder(await tailscaleOnPhone());
   const directConfig = withRacedTailscaleTimeout(config);
   // A connect made as the script started has used part of the head start already.
   const early = earlyConnectWith(machine.id, directConfig);
@@ -1139,7 +1160,7 @@ async function planDial(
   const direct = directEntry(
     machine,
     directConfig,
-    tailscaleFirst ? () => 0 : () => TAILSCALE_HEAD_START_MS,
+    tailscaleFirst ? () => 0 : () => EASY_CONNECT_HEAD_START_MS,
     tailscaleFirst,
     parent,
     true,
@@ -1162,9 +1183,10 @@ async function planDial(
   const entries = tailscaleFirst
     ? [direct, ...tunnels]
     : // Off on this phone, Tailscale would only run out its time; an address on the same network still can answer.
-      [...tunnels, ...((await tailscaleOffFor(machine)) ? [] : [direct])];
+      [...tunnels, ...(tailscaleLeftOut || (await tailscaleOffFor(machine)) ? [] : [direct])];
   return {
     entries,
+    tailscaleLeftOut,
     over: () => warm?.end(),
     won: (up) => {
       const { privateKey: _key, password: _password, passphrase: _passphrase, tailcatToken: _token, ...fallback } = second.config;
@@ -1234,6 +1256,30 @@ function noteReached(machineId: string, provenBy: string | null, up: Up): void {
   if (up.candidate !== null) noteConnectedThrough(machineId, provenBy, up.candidate.address, endConnection);
 }
 
+/** When the network last changed under a computer's connection. */
+const networkChangedAt = new Map<string, number>();
+/** Dials begun this long after a change of network ask again and again. */
+const FRESH_REQUESTS_MS = 5_000;
+const ASK_AGAIN_MS = 500;
+
+/**
+ * `config` that sends a fresh TCP request every `ASK_AGAIN_MS` until one gets through, where the app build can.
+ *
+ * CDXC:RemoteMachines 2026-12-31 WHY:
+ * Tailscale follows the phone to another network only after a second or two. Every request before that is lost, and the
+ * system repeats a lost one after 1 s and then, on many phones, only after 3 and 7 s: the way was there again long before
+ * the phone asked. The iPhone keeps its own pace over Tailscale, where requests in quick succession stall it.
+ */
+function withFreshRequests(machine: MachineConnectionTarget, config: SshConfig): SshConfig {
+  if (!hasNetFeature('askAgain')) return config;
+  const changedAt = networkChangedAt.get(machine.id);
+  if (changedAt === undefined || Date.now() - changedAt > FRESH_REQUESTS_MS) return config;
+  // Through a tunnel the request goes only to the phone itself.
+  if (config.tailcatToken !== undefined) return config;
+  if (Platform.OS === 'ios' && reachedOverTailscale(machine)) return config;
+  return { ...config, askAgainMs: ASK_AGAIN_MS };
+}
+
 /** `config` that also opens the port the chat uses, when it is known and the app build can do both at once. */
 function withKnownForward(machineId: string, config: SshConfig): SshConfig {
   const port = hasNetFeature('openForward') ? knownGxserverPort(machineId) : null;
@@ -1289,7 +1335,7 @@ function entryOf(
       span = netSpan(machine.id, `dial.${route}`, { index }, parent);
       try {
         const slot = await way.slot(() => over);
-        dial = dialInSlot(machine.id, slot, withKnownForward(machine.id, config), span);
+        dial = dialInSlot(machine.id, slot, withFreshRequests(machine, withKnownForward(machine.id, config)), span);
         way.began?.(dial);
         if (over) dial.end();
         await dial.up;
