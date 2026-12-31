@@ -69,6 +69,7 @@ import {
   recordDeliveries,
   type ParkResult,
 } from './host-records';
+import { giveUpSend } from './sendsOut';
 import { subscribeSessionDirectory } from './sessionDirectory';
 import { SHARED_DIRECTORY } from './wasm-core/bridgeEncoding';
 import { projectOrigin, subscribeProjectOrigin } from './projectOrigin';
@@ -1873,6 +1874,10 @@ export class RustChatHost {
       // The offline-computer card: a message got no answer for 10 s, or its Retry (`computer.ts`).
       case 'checkComputer':
         void checkComputer(this.target.machine);
+        return;
+      // Stop on a message that waits for a connection.
+      case 'giveUpSend':
+        giveUpSend(this.target.machine.id, fields);
         return;
       case 'reconnectComputer': {
         if (this.target.pageBox === undefined) this.poll.restart();

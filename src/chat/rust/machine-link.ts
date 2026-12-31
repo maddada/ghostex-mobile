@@ -623,7 +623,7 @@ class ChatMachineLink {
   private setSocketOpen(open: boolean): void {
     if (this.socketOpen === open) return;
     this.socketOpen = open;
-    if (open) this.heard(this.moving);
+    if (open) this.heard();
     else if (this.followers.size > 0) this.setSilence(this.silence ?? Date.now());
     for (const listener of this.socketListeners) listener(open);
   }
@@ -709,10 +709,9 @@ class ChatMachineLink {
   }
 
   /** gxserver answered something. Until the socket is open the chat is not live, so it stays silent. */
-  private heard(overOld = false): void {
+  private heard(): void {
     this.lastHeardAt = Date.now();
-    // What the socket still brings over the connection before says nothing about the one in use.
-    if (!overOld) noteLinkProgress(this.machine.id);
+    noteLinkProgress(this.machine.id);
     if (this.socketOpen) this.setSilence(null);
   }
 
@@ -734,10 +733,9 @@ class ChatMachineLink {
     owed?.(delivered);
   }
 
-  /** When anything last came back over this computer's connection: on this socket, unless it is still on the one before, or any other call. */
+  /** When anything last came back from this computer: on this socket or any other call over its connection. */
   private lastProgressAt(): number {
-    const progress = linkProgressAt(this.machine.id);
-    return this.moving ? progress : Math.max(this.lastHeardAt, progress);
+    return Math.max(this.lastHeardAt, linkProgressAt(this.machine.id));
   }
 
   private quietLimit(): number {
@@ -1643,7 +1641,7 @@ class ChatMachineLink {
     const { moves } = this;
     const owed = this.moving ? beginLinkTransfer(this.machine.id, SNAPSHOT_TRANSFER_MAX_MS) : () => undefined;
     this.rivals.set(socket, () => owed(false));
-    // Also where nothing moves yet: SSH may get a new connection while this one is still silent.
+    // Also outside a move: one may begin before this socket has said anything.
     const inflater = endpoint.capabilities.includes(LINK_COMPRESSION_CAPABILITY) ? new FrameInflater() : null;
     const came: WebSocketMessageEvent[] = [];
     const lost = () => {
@@ -1665,10 +1663,12 @@ class ChatMachineLink {
       logAppEvent(`Chat link: ${this.machine.id} moved to a new socket, the old one said nothing`);
       this.closeSocket();
       this.adopt(socket, carried, localPort, endpoint);
-      // Its own connection was replaced as well meanwhile: it moves on once it has brought its chat.
-      this.moving = moves !== this.moves;
       socket.onopen?.(event as unknown as Event);
       for (const each of came) socket.onmessage?.(each as unknown as MessageEvent);
+      if (moves === this.moves) return;
+      // Its own connection was replaced as well meanwhile.
+      this.moving = true;
+      if (this.owedSnapshot === null) this.replaceSocket();
     };
   }
 
@@ -1832,7 +1832,7 @@ class ChatMachineLink {
         this.resumeTimer = null;
       }
       if (!this.moving) this.dropRivals();
-      this.heard(this.moving);
+      this.heard();
       this.receive(text);
       // It brought its chat. The next one resumes from there over the new connection.
       if (this.moving && this.owedSnapshot === null) this.replaceSocket();
