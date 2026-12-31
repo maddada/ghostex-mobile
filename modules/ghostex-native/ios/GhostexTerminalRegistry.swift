@@ -20,8 +20,84 @@ final class GhostexConnectionStore: @unchecked Sendable {
 
     private let lock = NSLock()
     private var connections: [String: SSHConnection] = [:]
+    private var dials: [String: GhostexDial] = [:]
+    /// Ids last dialled for another computer (`SshConfig.dialFor`): they send no connection states.
+    private var sideDialIds: Set<String> = []
 
     private init() {}
+
+    /// Registers a dial; returns the one under the same id it replaces, for the caller to call off.
+    func begin(_ dial: GhostexDial, for id: String, isSideDial: Bool) -> GhostexDial? {
+        lock.lock()
+        defer { lock.unlock() }
+        if isSideDial { sideDialIds.insert(id) } else { sideDialIds.remove(id) }
+        let previous = dials[id]
+        dials[id] = dial
+        return previous
+    }
+
+    func isSideDial(_ id: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return sideDialIds.contains(id)
+    }
+
+    /// Takes the running dial away, for the caller to call off.
+    func takeDial(for id: String) -> GhostexDial? {
+        lock.lock()
+        defer { lock.unlock() }
+        return dials.removeValue(forKey: id)
+    }
+
+    /// The dial failed. False when it was called off or replaced meanwhile.
+    func drop(_ dial: GhostexDial, for id: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard dials[id] === dial else { return false }
+        dials[id] = nil
+        return true
+    }
+
+    /// The dial's connection is up and in use now. Not when it was called off or replaced meanwhile.
+    func finish(_ dial: GhostexDial, for id: String) -> (finished: Bool, previous: SSHConnection?) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard dials[id] === dial else { return (false, nil) }
+        dials[id] = nil
+        let previous = connections[id]
+        connections[id] = dial.connection
+        return (true, previous)
+    }
+
+    /// Puts `next` in use as `id`'s connection, unless `dialId` has another one by now. The one before is found under
+    /// `keptId` from then on, when there is one; `displaced` is what that id still had.
+    func switchOver(
+        _ next: SSHConnection, from dialId: String, to id: String, keepingAs keptId: String?
+    ) -> (switched: Bool, previous: SSHConnection?, displaced: SSHConnection?) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard connections[dialId] === next else { return (false, nil, nil) }
+        connections[dialId] = nil
+        let previous = connections[id]
+        connections[id] = next
+        guard let keptId, let previous else { return (true, previous, nil) }
+        // It may have been a dial's id, whose connection states nobody hears.
+        sideDialIds.remove(keptId)
+        return (true, previous, connections.updateValue(previous, forKey: keptId))
+    }
+
+    /// The id a connection is in use under, or nil once it was replaced or closed.
+    func id(of connection: SSHConnection) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return connections.first { $0.value === connection }?.key
+    }
+
+    func all() -> [SSHConnection] {
+        lock.lock()
+        defer { lock.unlock() }
+        return Array(connections.values)
+    }
 
     func connection(for machineId: String) -> SSHConnection? {
         lock.lock()
@@ -187,7 +263,7 @@ final class GhostexTerminalRegistry {
         Array(entries.keys)
     }
 
-    func entries(forMachineId machineId: String) -> [TerminalSessionEntry] {
-        entries.values.filter { $0.machineId == machineId }
+    func entries(where belongs: (TerminalSessionEntry) -> Bool) -> [TerminalSessionEntry] {
+        entries.values.filter(belongs)
     }
 }
