@@ -545,7 +545,7 @@ export function ensureConnected(
           else if (verdict === 'dead' && isCurrent() && race === running) ended();
         });
       }
-      const { value: up } = await running.outcome.finally(raceOver);
+      const { value: up } = await running.outcome.finally(() => raceOver?.());
       try {
         assertCurrent();
       } catch (error) {
