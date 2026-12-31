@@ -74,7 +74,8 @@ import {
   gxserverPortStands,
   isDirectPort,
 } from '../../remote/gxserverPort';
-import { netSpan, timed } from '../../netlog/netlog';
+import { netLinkQuery } from '../../netlog/netLink';
+import { netEvent, netSpan } from '../../netlog/netlog';
 
 /** `GXSERVER_PROTOCOL_VERSION`: the only wire this client speaks. */
 const PROTOCOL_VERSION = 1;
@@ -818,6 +819,10 @@ class ChatMachineLink {
         this.followers.size > 0
       ) {
         const wasHeard = this.silence === null;
+        if (wasHeard) {
+          const silentMs = Date.now() - this.lastHeardAt;
+          netEvent(this.machine.id, 'drop.detected', { cause: 'chatSilent', silentMs });
+        }
         this.setSilence(this.silence ?? this.lastHeardAt);
         if (wasHeard) for (const listener of cutOffListeners) listener(this.machine.id);
       }
@@ -936,7 +941,6 @@ class ChatMachineLink {
     // An answer read over the connection of a pairing the entry no longer has is that computer's
     // endpoint and token, not this entry's (machines/pairingEpoch.ts).
     const epoch = pairingEpoch(this.machine.id);
-    const step = netSpan(this.machine.id, 'link.endpoint');
     try {
       // Fast path: when gxserverPort and token are already known, open the forward directly instead of spawning a
       // remote shell; one authenticated `/api/health/server` call confirms them meanwhile.
@@ -944,7 +948,6 @@ class ChatMachineLink {
       this.unconfirmed = false;
       if (!samePairing(this.machine.id, epoch)) return { route: 'unavailable' };
       if (fast !== null) {
-        step.end('ok', { kept: true });
         const sendLedger = fast.capabilities.includes('sendRequestLedger');
         const machine = this.machine;
         setTimeout(() => handshakeListeners.forEach((listener) => listener(machine, fast.capabilities)), 0);
@@ -968,7 +971,6 @@ class ChatMachineLink {
       // A computer on another wire protocol keeps the exec path, whose CLI speaks its own daemon's.
       if (answer.protocolVersion !== PROTOCOL_VERSION) return { route: 'legacy' };
       const localPort = await gxserverPort(this.machine, answer.port);
-      step.end('ok', { kept: false });
       // Record the daemon's version & build identity (for logs and future cold-launch fast-path verification).
       void probeServerHealth(localPort, answer.authToken).then((health) => {
         if (health !== null && health.status === 200 && health.version !== null) {
@@ -998,9 +1000,6 @@ class ChatMachineLink {
       if (code === 'E_FORWARDING_PROHIBITED') return { route: 'legacy' };
       // Out of channels, or the phone's own slots full: the computer is there, just busy (src/remote/channelBudget.ts).
       return { route: 'unavailable', busy: isChannelRefusal(error) || code === 'E_BUSY' };
-    } finally {
-      // Every way out that brought no endpoint.
-      step.end('failed');
     }
   }
 
@@ -1136,7 +1135,7 @@ class ChatMachineLink {
       }
     }
     try {
-      const localPort = await timed(this.machine.id, 'forward.open', () => gxserverPort(this.machine, endpoint.port));
+      const localPort = await gxserverPort(this.machine, endpoint.port);
       endpoint.localPort = localPort;
       return localPort;
     } catch (error) {
@@ -1780,7 +1779,7 @@ class ChatMachineLink {
     const cutOutputs = endpoint.capabilities.includes(TOOL_OUTPUT_CUT_CAPABILITY) ? '&toolOutputs=cut' : '';
     const carried = this.carriedSubscribes(endpoint);
     const first = carried.size > 0 ? `&first=${encodeURIComponent(`[${[...carried.values()].join(',')}]`)}` : '';
-    const url = `ws://127.0.0.1:${localPort}/api/events?protocolVersion=${PROTOCOL_VERSION}&stream=sessionChat${deflate ? '&encoding=deflate' : ''}${knownCatalog}${cutOutputs}${first}`;
+    const url = `ws://127.0.0.1:${localPort}/api/events?protocolVersion=${PROTOCOL_VERSION}&stream=sessionChat${deflate ? '&encoding=deflate' : ''}${knownCatalog}${cutOutputs}${first}${netLinkQuery(this.machine.id, 'sessionChat', endpoint.capabilities)}`;
     // React Native's WebSocket takes headers, so the token never travels in the URL.
     const socket = new (WebSocket as unknown as HeaderWebSocket)(url, undefined, {
       headers: { Authorization: `Bearer ${endpoint.authToken}`, [PROTOCOL_HEADER]: String(PROTOCOL_VERSION) },
@@ -1792,11 +1791,12 @@ class ChatMachineLink {
   /** Makes `socket` this computer's chat socket. */
   private adopt(socket: WebSocket, carried: Map<string, string>, localPort: number, endpoint: Endpoint): void {
     const generation = ++this.socketGeneration;
+    const adoptedAt = Date.now();
     const inflater = endpoint.capabilities.includes(LINK_COMPRESSION_CAPABILITY) ? new FrameInflater() : null;
     this.socket = socket;
     this.besideSsh = isDirectPort(this.machine.id, localPort);
     const step = netSpan(this.machine.id, 'link.socketOpen', {
-      stream: 'chat',
+      stream: 'sessionChat',
       direct: this.besideSsh,
       chats: this.followers.size,
       carried: carried.size,
@@ -1853,6 +1853,10 @@ class ChatMachineLink {
       step.end(generation === this.socketGeneration ? 'failed' : 'cancelled');
       if (generation !== this.socketGeneration) return;
       const wasOpen = this.socketOpen;
+      // One that ended with a connection the phone replaced is that drop, which is told already.
+      if (wasOpen && this.followers.size > 0 && !replacedByPhoneSince(this.machine.id, adoptedAt)) {
+        netEvent(this.machine.id, 'drop.detected', { cause: 'socketClosed' });
+      }
       this.socket = null;
       this.settleOwedSnapshot(false);
       this.setSocketOpen(false);

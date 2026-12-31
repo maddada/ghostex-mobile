@@ -21,6 +21,8 @@ import { ensureConnected } from '../../inventory/client';
 import { gxserverPort, gxserverPortFailed, isDirectPort, leaveToSsh } from '../../remote/gxserverPort';
 import { linkProgressAt } from '../../remote/linkActivity';
 import { getDeviceApiToken, type MachineConnectionTarget } from '../../machines/credentials';
+import { netLinkFlag, netLinkParam } from '../../netlog/netLink';
+import { netSpan, timed } from '../../netlog/netlog';
 import { freshDeviceToken } from '../../machines/deviceToken';
 import { onPairingChanged } from '../../machines/pairingEpoch';
 import { onPhonePaired } from '../../machines/phonePaired';
@@ -204,6 +206,7 @@ export async function probeServerHealth(
   localPort: number,
   authToken: string,
   timeoutMs = FAST_PATH_PROBE_TIMEOUT_MS,
+  netLink = '',
 ): Promise<{
   status: number;
   port: number | null;
@@ -214,7 +217,7 @@ export async function probeServerHealth(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(`http://127.0.0.1:${localPort}/api/health/server`, {
+    const response = await fetch(`http://127.0.0.1:${localPort}/api/health/server${netLink && `?${netLink}`}`, {
       method: 'GET',
       headers: {
         Authorization: `Bearer ${authToken}`,
@@ -259,6 +262,18 @@ export async function probeServerHealth(
 export async function tryFastPathServerEndpoint(
   machine: MachineConnectionTarget,
 ): Promise<FastPathEndpointResult | null> {
+  const span = netSpan(machine.id, 'link.endpoint', { cached: true });
+  try {
+    const found = await fastPathServerEndpoint(machine);
+    span.end('ok', { found: found !== null });
+    return found;
+  } catch (error) {
+    span.end('failed');
+    throw error;
+  }
+}
+
+async function fastPathServerEndpoint(machine: MachineConnectionTarget): Promise<FastPathEndpointResult | null> {
   const startGen = endpointForgetGen.get(machine.id) ?? 0;
   await loadPersistedEndpointMeta();
   if ((endpointForgetGen.get(machine.id) ?? 0) !== startGen) return null;
@@ -351,7 +366,12 @@ async function confirmEndpoint(
     );
   });
   for (const timeoutMs of CONFIRM_TIMEOUTS_MS) {
-    health ??= await Promise.race([probeServerHealth(localPort, authToken, timeoutMs), silent]);
+    health ??= await timed(machineId, 'link.confirm', () =>
+      Promise.race([
+        probeServerHealth(localPort, authToken, timeoutMs, netLinkParam(machineId, 'confirm', cached.capabilities)),
+        silent,
+      ]),
+    );
   }
   if (health === null) gxserverPortFailed(machineId, localPort);
   try {
@@ -388,7 +408,11 @@ async function confirmEndpoint(
  * Asks the computer where its gxserver is, over one SSH exec. Throws only when SSH itself fails;
  * the phone's chat link (`machine-link.ts`) uses the answer as its handshake.
  */
-export async function readServerEndpoint(machine: MachineConnectionTarget): Promise<ServerEndpointAnswer> {
+export function readServerEndpoint(machine: MachineConnectionTarget): Promise<ServerEndpointAnswer> {
+  return timed(machine.id, 'link.endpoint', () => askServerEndpoint(machine), { cached: false });
+}
+
+async function askServerEndpoint(machine: MachineConnectionTarget): Promise<ServerEndpointAnswer> {
   const startGen = endpointForgetGen.get(machine.id) ?? 0;
   await ensureConnected(machine);
   /*
@@ -401,7 +425,8 @@ export async function readServerEndpoint(machine: MachineConnectionTarget): Prom
   */
   const storedDeviceToken = await getDeviceApiToken(machine.id);
   const command = storedDeviceToken ? 'ghostex server endpoint --no-token' : 'ghostex server endpoint';
-  const exec = await execRemoteCommand(machine.id, command, ENDPOINT_TIMEOUT_MS, 'handshake');
+  const asked = `${command}${netLinkFlag(machine.id)}`;
+  const exec = await execRemoteCommand(machine.id, asked, ENDPOINT_TIMEOUT_MS, 'handshake');
   const answer = lastJsonObjectLine(exec.stdout);
   const port = typeof answer?.port === 'number' ? answer.port : null;
   // A pairing v2 token is renewed with the device key before it lapses (`deviceToken.ts`).

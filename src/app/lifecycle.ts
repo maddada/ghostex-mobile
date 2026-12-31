@@ -28,12 +28,16 @@ import { recoverConnections } from './autoReconnect';
 import { networkChangesHeard, reportsNetworkAtStart, START_REPORT_MS } from './networkChanges';
 import { formatDuration, noteAppState } from './foregroundClock';
 import { hasNetFeature } from '../remote/netFeatures';
+import { newMoment } from '../netlog/moments';
+import { netEvent } from '../netlog/netlog';
 import { appBuildLine, scrubLogText } from '../feedback/logExport';
 
 let installed = false;
 
 /** Back in front after `awayMs` in the background (null when unknown). */
 export function handleAppBecameActive(awayMs: number | null = null): void {
+  newMoment();
+  netEvent(null, 'app.resume', { awayMs });
   recoverConnections('back in front', undefined, awayMs);
 }
 
@@ -77,6 +81,8 @@ export function initAppLifecycle(): void {
         return;
       }
       logAppEvent('App: the network changed');
+      newMoment();
+      netEvent(null, 'net.changed');
       recoverConnections('the network changed', undefined, null, true);
     });
   }
