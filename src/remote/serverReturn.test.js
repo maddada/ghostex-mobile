@@ -85,8 +85,10 @@ async function advance(ms) {
   }
 }
 
+/** Each test begins long after the one before: what the phone tried there is over. */
+let clock = Date.now();
 beforeEach(() => {
-  jest.useFakeTimers();
+  jest.useFakeTimers({ now: (clock += 60 * 60_000) });
   up = true;
   starting = false;
   slowly = null;
@@ -151,6 +153,60 @@ test('a chat whose handshake asked before the server was back, and hears no only
   answers();
   await advance(1_000);
   expect(chat.socketUp()).toBe(true);
+});
+
+for (const how of ['away already', 'away for longer', 'going away just then', 'starting']) {
+  test(`opening the app while the server is ${how}: list and chat are there within a second of its return`, async () => {
+    const chat = await open(6_000);
+    chat.unfollow('p', 's');
+    closePushedLists();
+    await advance(40_000);
+    const end = () => {
+      up = false;
+      for (const socket of sockets) socket.close();
+    };
+    if (how.startsWith('away')) end();
+    if (how === 'away for longer') {
+      // The chat looked for it meanwhile, and found nothing.
+      chat.follow('p', 's', 300, () => undefined);
+      await advance(12_000);
+    }
+    starting = how === 'starting';
+    void pushedSummaryOrWait(machine);
+    chat.follow('p', 's', 300, () => undefined);
+    await advance(400);
+    if (how === 'going away just then') end();
+    await advance(1_500);
+    expect(pushedSummary(machine)).toBe(null);
+    up = true;
+    starting = false;
+    await advance(1_000);
+    expect(pushedSummary(machine)).not.toBe(null);
+    expect(chat.socketUp()).toBe(true);
+  });
+}
+
+test('a server that is away twice shortly after the app opened gets one early try, then the usual pause', async () => {
+  await open(6_000);
+  closePushedLists();
+  await advance(40_000);
+  void pushedSummaryOrWait(machine);
+  await advance(400);
+  const restart = async () => {
+    up = false;
+    for (const socket of sockets) socket.close();
+    await advance(1_000);
+    up = true;
+    await advance(1_000);
+  };
+  await restart();
+  expect(pushedSummary(machine)).not.toBe(null);
+  await restart();
+  expect(pushedSummary(machine)).toBe(null);
+  await advance(3_500);
+  void pushedSummary(machine);
+  await advance(500);
+  expect(pushedSummary(machine)).not.toBe(null);
 });
 
 test('a list that ends while its server is there opens again at once after a long life, and after the usual pause otherwise', async () => {

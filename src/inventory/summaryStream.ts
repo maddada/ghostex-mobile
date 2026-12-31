@@ -14,6 +14,7 @@
  * SEE-ALSO: server/src/server/sessions_list_stream.rs, src/inventory/summaryPatch.ts
  */
 
+import { GhostexNative } from '../../modules/ghostex-native/src';
 import { chatMachineLink, frameText, LINK_COMPRESSION_CAPABILITY } from '../chat/rust/machine-link';
 import { knownGxserverPort } from '../chat/rust/serverEndpoint';
 import { FrameInflater } from '../remote/inflate';
@@ -359,9 +360,13 @@ export function closePushedList(machineId: string): void {
   stopAskingForServer(machineId);
   for (const stream of [streams.get(machineId), leftBehind.get(machineId)]) if (stream !== undefined) close(machineId, stream);
   lastLists.delete(machineId);
+  lastPorts.delete(machineId);
 }
 
-onPairingChanged((machineId) => lastLists.delete(machineId));
+onPairingChanged((machineId) => {
+  lastLists.delete(machineId);
+  lastPorts.delete(machineId);
+});
 
 // A list it already sent must not cover what the refusal shows.
 onSignInRefused(closePushedList);
@@ -370,6 +375,13 @@ function ensureStream(machine: MachineConnectionTarget): void {
   if (!streamsAllowed || streams.has(machine.id) || isCloudBoxMachineId(machine.id) || isDemoMachine(machine)) return;
   if (Date.now() - (closedAt.get(machine.id) ?? 0) < REOPEN_AFTER_MS) return;
   const link = chatMachineLink(machine);
+  const port = knownGxserverPort(machine.id);
+  if (port !== null) lastPorts.set(machine.id, port);
+  /** No stream came about though the computer is connected: its server may just be restarting. */
+  const noStream = async (): Promise<void> => {
+    if (link.routeBusy() || !(await GhostexNative.isConnected(machine.id).catch(() => false))) return;
+    reopenWithServer(machine.id, { opened: false, startedAt: Date.now() }, false);
+  };
   const capabilities = link.capabilities();
   if (capabilities === null) {
     // The handshake (one `ghostex server endpoint`, shared with chats and the notification feed) has not run yet.
@@ -379,6 +391,7 @@ function ensureStream(machine: MachineConnectionTarget): void {
         .route()
         .then((route) => {
           if (route === 'socket' && streamsAllowed) ensureStream(machine);
+          else if (route === 'unavailable') return noStream();
         })
         .catch(() => undefined)
         .finally(() => pendingHandshakes.delete(machine.id));
@@ -426,7 +439,7 @@ function ensureStream(machine: MachineConnectionTarget): void {
       if (stream.closed) return;
       if (gxserver === null) {
         close(machine.id, stream);
-        return;
+        return noStream();
       }
       open(
         machine.id,
@@ -437,7 +450,11 @@ function ensureStream(machine: MachineConnectionTarget): void {
         gxserver.capabilities.includes(SESSIONS_LIST_RESUME_CAPABILITY),
       );
     })
-    .catch(() => close(machine.id, stream));
+    .catch(() => {
+      if (stream.closed) return;
+      close(machine.id, stream);
+      return noStream();
+    });
 }
 
 function open(
@@ -526,20 +543,34 @@ function open(
   socket.onclose = () => {
     step.end(stream.closed ? 'cancelled' : 'failed');
     if (!stream.opened && !stream.closed) gxserverPortFailed(machineId, localPort);
-    const lost = stream.opened && !stream.closed;
+    const lost = !stream.closed;
     close(machineId, stream);
     if (lost) reopenWithServer(machineId, stream, false);
   };
 }
 
+/** Where each computer's server was last: the link forgets that when it finds no server there. */
+const lastPorts = new Map<string, number>();
+/** When a computer's server was last asked for though its stream had ended soon. */
+const triedEarlyAt = new Map<string, number>();
+
 /**
  * The computer's server went away, or may have: once it answers, the list and the open chat are opened again at once.
- * Not for a stream that ended soon after it began: that one waits `REOPEN_AFTER_MS`, as before.
+ * A stream that ended soon after it began, or never opened, gets this once in `STEADY_STREAM_MS` (someone opens the app just
+ * as Ghostex restarts), and only from a server that was seen away; the next one waits `REOPEN_AFTER_MS`, as before.
  */
-function reopenWithServer(machineId: string, stream: Stream, saidStopping: boolean): void {
-  const port = knownGxserverPort(machineId);
+function reopenWithServer(
+  machineId: string,
+  stream: Pick<Stream, 'opened' | 'startedAt'>,
+  saidStopping: boolean,
+): void {
+  const port = knownGxserverPort(machineId) ?? lastPorts.get(machineId);
   const lasted = Date.now() - stream.startedAt;
-  if (port === null || !streamsAllowed || lasted < REOPEN_AFTER_MS) return;
+  if (port === undefined || !streamsAllowed) return;
+  if (!stream.opened || lasted < REOPEN_AFTER_MS) {
+    if (Date.now() - (triedEarlyAt.get(machineId) ?? 0) < STEADY_STREAM_MS) return;
+    triedEarlyAt.set(machineId, Date.now());
+  }
   const epoch = pairingEpoch(machineId);
   const machine = (): MachineConnectionTarget | null =>
     (streamsAllowed && samePairing(machineId, epoch) && !live(streams.get(machineId))
@@ -548,7 +579,7 @@ function reopenWithServer(machineId: string, stream: Stream, saidStopping: boole
   askForServer(machineId, port, {
     machine,
     saidStopping,
-    neverAway: lasted >= STEADY_STREAM_MS,
+    neverAway: stream.opened && lasted >= STEADY_STREAM_MS,
     back: (wasAway) => {
       const target = machine();
       if (target === null) return true;
