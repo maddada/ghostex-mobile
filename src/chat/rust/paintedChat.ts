@@ -14,6 +14,7 @@
 import { Directory, File, Paths } from 'expo-file-system';
 
 import { isBroadcastModeOn } from '../../settingsSync/broadcastMode';
+import { STRIP } from '../native/cards/pillsStripHeight';
 import { quietLinesOf } from '../native/transcript/quietLines';
 import type { ChatDocument, TranscriptItem } from './document';
 
@@ -70,7 +71,7 @@ export type PaintedChat = {
   room: number;
 };
 
-type Stored = { v: number; key: string; from: number; room: number; document: Record<string, unknown>; items: TranscriptItem[] };
+type Stored = { v: number; key: string; from: number; room: number | null; document: Record<string, unknown>; items: TranscriptItem[] };
 
 function hashed(text: string): string {
   let hash = 0x811c9dc5;
@@ -101,7 +102,7 @@ export function readPaintedChat(machineId: string, chatKey: string, nowMs = Date
     // Another chat's on a name collision, or another version's.
     if (stored?.v !== VERSION || stored.key !== chatKey) return null;
     if (!Array.isArray(stored.items) || stored.items.length === 0 || typeof stored.from !== 'number') return null;
-    const room = typeof stored.room === 'number' ? Math.min(Math.max(0, stored.room), MAX_ROOM) : 0;
+    const room = typeof stored.room === 'number' ? Math.min(Math.max(0, stored.room), MAX_ROOM) : STRIP;
     return { document: (stored.document ?? {}) as unknown as ChatDocument, items: stored.items, from: stored.from, room };
   } catch {
     // Damaged: the chat opens as one never seen here.
@@ -111,30 +112,20 @@ export function readPaintedChat(machineId: string, chatKey: string, nowMs = Date
 
 const MAX_ROOM = 400;
 const rooms = new Map<string, number>();
-/** The last one measured since the app started. */
-let usualRoom: number | null = null;
 /** What stands under the transcript before the core is there, as last measured. */
 let bareUnder: number | null = null;
 
 /** What stands under the transcript now (`PaintedChat.room`). */
 export function notePaintedRoom(chatKey: string, under: number, coreThere: boolean): void {
   if (!coreThere) bareUnder = under;
-  else if (bareUnder !== null) rooms.set(chatKey, (usualRoom = Math.max(0, under - bareUnder)));
+  else if (bareUnder !== null) rooms.set(chatKey, Math.max(0, under - bareUnder));
 }
 
 /**
- * The room to keep with a chat's rows. One that was read ahead (`readAhead.ts`) was not on screen since the app started:
- * it keeps the room it had, or has the last measured one, so its text doesn't move when the core comes.
+ * The room measured when the chat was on screen in an earlier run. Null for one that was only read ahead (`readAhead.ts`):
+ * it gets the strip of pills, which every chat with a message has. A guess kept like a measured one stayed: 0, when none
+ * had been on screen yet, and the text of such a chat moved up when the core came.
  */
-function roomOf(chatKey: string, file: File): number {
-  const measured = rooms.get(chatKey);
-  if (measured !== undefined) return measured;
-  const kept = keptRoom(file) ?? usualRoom;
-  if (kept !== null) return kept;
-  const newest = paintedFiles().sort((left, right) => (right.modificationTime ?? 0) - (left.modificationTime ?? 0))[0];
-  return (usualRoom = newest === undefined ? null : keptRoom(newest)) ?? 0;
-}
-
 function keptRoom(file: File): number | null {
   try {
     const stored = file.exists ? (JSON.parse(file.textSync()) as Partial<Stored> | null) : null;
@@ -175,7 +166,7 @@ export function writePaintedChat(
     const fields: Record<string, unknown> = {};
     for (const field of ROW_FIELDS) if (document[field] !== undefined) fields[field] = document[field];
     const quiet = quietLinesOf(document);
-    const room = roomOf(chatKey, file);
+    const room = rooms.get(chatKey) ?? keptRoom(file);
     const text = (rows: number): string => {
       const first = Math.max(0, items.length - rows);
       // A shut Quiet View line is drawn by its first row: without it, all it holds would be blank.
