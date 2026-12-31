@@ -397,7 +397,8 @@ class WasmCoreBridge {
     page: number;
     answers: Promise<{ ok: true; value: unknown } | { ok: false; error: ChatCoreError }>[];
   } | null> {
-    await this.ready();
+    // A page that is ready gets the request before this returns: no other work of the app comes in between.
+    if (this.phase !== 'ready') await this.ready();
     if (abandoned()) return null;
     const page = this.pageGeneration;
     const tag = this.viewTag;
@@ -418,7 +419,7 @@ class WasmCoreBridge {
         ? { id: ids[0], ...requests[0] }
         : { batch: requests.map((request, index) => ({ id: ids[index], ...request })) };
     const script = formatBridgeScript(message);
-    const directory = requests.some((request) => request.args?.[0] === SHARED_DIRECTORY.event);
+    const directory = requests.some(({ args }) => Array.isArray(args?.[0]) && args[0].includes(SHARED_DIRECTORY.event));
     GhostexNative.postToWebView(tag, directory ? withSharedDirectory(script) : script);
     return { ids, page, answers };
   }

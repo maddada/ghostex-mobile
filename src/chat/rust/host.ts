@@ -44,7 +44,14 @@ import { queueWhileWorking, useSyncedEntriesStore } from '../../settingsSync/syn
 import { answerUndoMs } from '../../settingsSync/unsend';
 import { readComposerBoot, type ComposerBootRead } from './boot';
 import { ComposerModel, type ComposerModelState, type LeftPicture, type SubmitMode, type SubmitOptions } from './composer';
-import { createChatCoreBackend, retryChatCoreBackend, type ChatCoreBackend } from './core-backend';
+import {
+  createChatCoreBackend,
+  recordName,
+  retryChatCoreBackend,
+  type ChatCoreBackend,
+  type HandledEvent,
+  type StoredAnswers,
+} from './core-backend';
 import { formatFrameEventJson } from './wasm-core/bridgeEncoding';
 import {
   applyItemsSplice,
@@ -77,7 +84,7 @@ import { projectOrigin, subscribeProjectOrigin } from './projectOrigin';
 import { machineChatExtensions, subscribeChatExtensions } from './chatExtensions';
 import { chatsForgotten } from './forgetChats';
 import { writePaintedChat } from './paintedChat';
-import { readRecord, readRetainedSnapshot, writeRecord, writeRetainedSnapshot } from './storage';
+import { readRecord, readRecords, readRetainedSnapshot, writeRecord, writeRetainedSnapshot } from './storage';
 import { recordOnboardingStep } from '../../analytics/onboarding';
 import { isDemoMachine } from '../../demo/identity';
 import { chatMachineLink, TOOL_OUTPUT_CUT_CAPABILITY } from './machine-link';
@@ -206,8 +213,31 @@ let longPasteCount = 0;
 const BOOT_READ_FAILURE = 'Chat could not read its saved drafts and settings on this phone.';
 /** How deep an immediate answer may feed back into the core in one burst (desktop's cap). */
 const MAX_SETTLE_ROUNDS = 12;
+/**
+ * The first effect of a round that takes the phone's storage its time while nothing after it changes the screen or sends
+ * the user's words: the round's frame shows before it, so rows don't wait for a write. Otherwise, the end of the round.
+ */
+function framePlace(effects: readonly ChatCoreEffect[]): number {
+  let place = effects.length;
+  for (let index = effects.length - 1; index >= 0; index -= 1) {
+    const effect = effects[index]!;
+    if (STORING_EFFECTS.has(effect.type)) place = index;
+    else if (effect.type === 'sendRpc' ? !/^(read|list|agentAccounts$)/.test(effect.method) : !SILENT_EFFECTS.has(effect.type)) break;
+  }
+  return place;
+}
+const SILENT_EFFECTS: ReadonlySet<EffectType> = new Set(['setTimer', 'updatePresentation']);
 /** The rows of a chat's first read (`INITIAL_LIMIT` in gx-chat-core `session/constants.rs`). */
 const FIRST_READ_LIMIT = 300;
+/** The records the core asks for while a chat opens; one that is missing here costs a trip to the page. */
+const openingRecords = (sessionKey: string): ChatStorageKey[] => [
+  { store: 'tasksCollapsed', suffix: '' },
+  { store: 'questionDrafts', suffix: JSON.stringify([sessionKey, 'async']) },
+  { store: 'retiredQuestions', suffix: sessionKey },
+  { store: 'unsend', suffix: sessionKey },
+  { store: 'unsend', suffix: `${sessionKey}:answers` },
+  { store: 'notices', suffix: `compactCard:${sessionKey}` },
+];
 /** View requests kept for a screen that has not subscribed yet. */
 const MAX_HELD_VIEW_REQUESTS = 128;
 /**
@@ -410,10 +440,14 @@ export class RustChatHost {
   /** Session-open timing (`terminal/openTiming.ts`): the phone tab's `${machineId}:${sessionId}`. */
   private openTraceKey: string;
   private retainedTranscriptLoaded = false;
+  /** The core took what the computer said since this chat opened, not only what this phone kept (`liveEvents`). */
   private liveReadArrived = false;
+  private liveEvents = new WeakSet<ChatCoreEvent>();
   /** Boot + retained snapshot reads kicked off in parallel with `start` so disk/AsyncStorage overlap WASM IPC. */
   private prefetchedBoot: Promise<ComposerBootRead | null> | null = null;
   private prefetchedSnapshot: Promise<string | null> | null = null;
+  /** What of the two is here, and the records an opening asks for: they go along with the first messages to the page. */
+  private readAhead: { boot?: ComposerBootRead | null; snapshot?: string | null; records?: Record<string, string | null> } = {};
   /** The chat's first read, sent as it opened (`start`); the core asks for it once it has started. */
   private prefetchedRead: PrefetchedRead | null = null;
   /** Backfills `theme` / `transparent` / `format` when running against an older bundled `gx-chat-wasm` core. */
@@ -425,7 +459,7 @@ export class RustChatHost {
 
   constructor(private target: RustChatTarget) {
     this.carrier = new AttachmentCarrier(target, (name, args) => this.queryAsync(name, args));
-    const { machine, projectId, sessionId } = target;
+    const { machine, sessionId } = target;
     this.retainedKey = rustChatKey(target);
     this.sessionKey = storageKeyOf(target);
     this.openTraceKey = `${machine.id}:${sessionId}`;
@@ -453,7 +487,11 @@ export class RustChatHost {
       queryRevision: 0,
       masksStale: false,
     };
-    this.poll = new SessionChatStream(machine, projectId, sessionId, {
+    this.poll = this.streamOf(target);
+  }
+
+  private streamOf({ machine, projectId, sessionId }: RustChatTarget): SessionChatStream {
+    return new SessionChatStream(machine, projectId, sessionId, {
       onFrame: (frame, rawJson) => {
         // Not a frame: the chat's view pick, which another device changed (`machine-link.ts`).
         if (frame.type === 'sessionChatViewChanged') {
@@ -462,11 +500,9 @@ export class RustChatHost {
           }
           return;
         }
-        this.liveReadArrived = true;
-        this.enqueue(
-          { type: 'frame', frame },
-          rawJson !== undefined ? formatFrameEventJson(rawJson) : undefined,
-        );
+        const event: ChatCoreEvent = { type: 'frame', frame };
+        this.liveEvents.add(event);
+        this.enqueue(event, rawJson !== undefined ? formatFrameEventJson(rawJson) : undefined);
       },
       onConnection: (update) => this.enqueue({ type: 'connection', update }),
     });
@@ -485,9 +521,6 @@ export class RustChatHost {
     // Nothing brings a page's box the transcript but the seed read itself.
     const socketRouteReady =
       this.target.pageBox === undefined && (link.socketUp() || link.current() === 'socket');
-    // Warm the chat WebSocket in parallel with boot storage + WASM start so the WS snapshot arrives
-    // immediately and `lightSeed` avoids a duplicate 300-row HTTP `readSessionChat` on first open.
-    if (link.current() === 'socket' && !link.socketUp()) link.warmSocket();
     /*
      * CDXC:SessionChat 2026-12-27 WHY: gxserver streams only chats whose session is up
      * (`is_session_chat_followable_session`). A sleeping one opened with `lightSeed` waited 2.5 s for a snapshot that
@@ -515,6 +548,14 @@ export class RustChatHost {
     const bootNowMs = Date.now();
     this.prefetchedBoot = readComposerBoot(this.sessionKey, bootNowMs).catch(() => null);
     this.prefetchedSnapshot = readRetainedSnapshot(this.retainedKey, bootNowMs).catch(() => null);
+    const ahead: typeof this.readAhead = (this.readAhead = {});
+    void this.prefetchedBoot.then((boot) => (ahead.boot = boot));
+    void this.prefetchedSnapshot.then((snapshot) => (ahead.snapshot = snapshot));
+    const asked = openingRecords(this.sessionKey);
+    void readRecords(asked, bootNowMs).then(
+      (values) => (ahead.records = Object.fromEntries(asked.map((key, index) => [recordName(key), values[index] ?? null]))),
+      () => undefined,
+    );
     this.enqueue({
       type: 'start',
       config: {
@@ -539,6 +580,9 @@ export class RustChatHost {
         ...(initialPresentation !== undefined ? { initialPresentation } : {}),
       },
     });
+    // The computer is asked for the chat now, not when the core asks for the stream (its first effect, for as many rows):
+    // the core's answer comes back once the chat's screen is mounted. A page's box has no stream (`subscribe` in `perform`).
+    if (this.target.pageBox === undefined) this.poll.start(FIRST_READ_LIMIT);
     // The computer the session runs on: the offline card and the held messages (`computer.ts`).
     const { id: machineId } = this.target.machine;
     this.enqueue({
@@ -705,6 +749,8 @@ export class RustChatHost {
       if (next === 'active' && this.dictationDeadline === null) this.resumeDictationWatch();
       else this.watchDictations();
     });
+    // Not a microtask later: the tap that opens a chat goes on to draw its screen, and that would come first.
+    void this.drive();
   }
 
   dispose(): void {
@@ -788,6 +834,7 @@ export class RustChatHost {
     this.pageThumbnailRpcMeta.clear();
     this.prefetchedBoot = null;
     this.prefetchedSnapshot = null;
+    this.readAhead = {};
     this.prefetchedRead = null;
     // Last: what this core still answers is applied by nobody now (`drive`), so its recordings
     // can be asked for again.
@@ -885,27 +932,12 @@ export class RustChatHost {
     this.teardownCore();
     this.target = next;
     this.carrier = new AttachmentCarrier(next, (name, args) => this.queryAsync(name, args));
-    const { machine, projectId, sessionId } = next;
+    const { machine, sessionId } = next;
     this.retainedKey = rustChatKey(next);
     this.paintedItems = null;
     this.sessionKey = storageKeyOf(next);
     this.openTraceKey = `${machine.id}:${sessionId}`;
-    this.poll = new SessionChatStream(machine, projectId, sessionId, {
-      onFrame: (frame, rawJson) => {
-        if (frame.type === 'sessionChatViewChanged') {
-          if (typeof frame.chatView === 'object' && frame.chatView !== null) {
-            this.enqueue({ type: 'chatViewChanged', chatView: frame.chatView as Record<string, unknown> });
-          }
-          return;
-        }
-        this.liveReadArrived = true;
-        this.enqueue(
-          { type: 'frame', frame },
-          rawJson !== undefined ? formatFrameEventJson(rawJson) : undefined,
-        );
-      },
-      onConnection: (update) => this.enqueue({ type: 'connection', update }),
-    });
+    this.poll = this.streamOf(next);
     this.lastRevision = null;
     this.retainedTranscriptLoaded = false;
     this.liveReadArrived = false;
@@ -1539,21 +1571,46 @@ export class RustChatHost {
     try {
       while (this.queue.length > 0 && !this.disposed && this.core !== null) {
         const core: ChatCoreBackend = this.core;
+        // While the page starts, everything a chat opens with gathers here and goes to it together.
+        const starting = core.starting();
+        if (starting !== null) {
+          try {
+            await starting;
+          } catch (error) {
+            if (this.core !== core) continue;
+            this.queue = [];
+            this.coreFailed(error);
+            return;
+          }
+          if (this.core !== core || this.disposed) continue;
+        }
         let pending = this.queue.splice(0);
         let rounds = 0;
+        /** The last round's frame while it is not shown yet, and whether that round showed one. */
+        let frame: ChatFrame | null = null;
+        let shown = false;
         while (pending.length > 0 && rounds < MAX_SETTLE_ROUNDS && this.core === core) {
           rounds += 1;
+          shown = false;
           const answers: ChatCoreEvent[] = [];
-          // A round's events go to the core together (one message to the page); the
-          // events are already built, so the effects are performed in the same order as before.
-          const handled = await this.handleRound(core, pending);
-          if (handled === null) return;
-          for (const entry of pending) this.maskHandled(entry.event);
+          // A round's events go to the core together (one message to the page, whose answer has the frame after them);
+          // the events are already built, so the effects are performed in the same order as before.
+          const settled = await this.settleRound(core, pending);
+          if (settled === null) return;
+          const { handled } = settled;
+          frame = settled.frame;
+          for (const { event } of pending) {
+            this.maskHandled(event);
+            if (this.liveEvents.has(event)) this.liveReadArrived = true;
+          }
           if (this.core !== core) break;
           // Every request the round answered is settled now, before any effect is performed: a
           // stored write can take its time, and a chat that ends meanwhile ends the requests it
           // still has open.
-          for (const [index, effects] of handled.entries()) this.dictationAnswered(pending[index]!.event, effects);
+          for (const [index, { event }] of pending.entries()) this.dictationAnswered(event, handled[index] ?? []);
+          // Shown before the phone's storage takes its time, unless something still to come belongs on screen with it.
+          const place = framePlace(handled.flat());
+          let performed = 0;
           performing: for (const effects of handled) {
             // If this round asks for both `readComposerBoot` and `readRetainedSnapshot` without an
             // active start prefetch (e.g. a retry), kick off both reads in parallel while preserving
@@ -1574,10 +1631,19 @@ export class RustChatHost {
               // round still says reaches the chat, and what it decided to store is stored
               // (`STORING_EFFECTS`).
               if (this.disposed) break performing;
+              if (performed === place && frame !== null && this.core === core) {
+                this.showFrame(frame);
+                frame = null;
+                shown = true;
+              }
+              performed += 1;
               if (this.core !== core && !STORING_EFFECTS.has(effect.type)) continue;
               await this.perform(effect, answers);
             }
           }
+          if (this.core !== core || this.disposed) break;
+          if (frame !== null) this.showFrame(frame);
+          shown ||= frame !== null;
           pending = answers.map((event) => ({ event }));
         }
         if (this.core !== core) continue;
@@ -1586,7 +1652,8 @@ export class RustChatHost {
           // Left unsettled: a chat box that kept changing never took these words.
           for (const entry of pending) this.endDictationRequest(dictationRequest(entry.event));
         }
-        await this.publish(core);
+        // The rounds ran out with a read still open, so the last one made no frame.
+        if (!shown) await this.publish(core);
       }
     } finally {
       this.driving = false;
@@ -1595,20 +1662,26 @@ export class RustChatHost {
     }
   }
 
-  /** One settle round through the core; null when the chat stopped (failed, or rebuilt meanwhile). */
-  private async handleRound(
+  /**
+   * One settle round through the core, and the frame after it (null while a read is open); null when the chat stopped
+   * (failed, or rebuilt meanwhile). The effects of `events` come first, one list each; rounds the page settled follow.
+   */
+  private async settleRound(
     core: ChatCoreBackend,
     events: readonly { event: ChatCoreEvent; rawEventJson?: string }[],
-  ): Promise<ChatCoreEffect[][] | null> {
-    let handled;
+  ): Promise<{ handled: ChatCoreEffect[][]; frame: ChatFrame | null } | null> {
+    let handled: HandledEvent[];
+    let frame: ChatFrame | null;
     try {
-      const contextJson = JSON.stringify(this.context());
-      handled = await core.handleBatch(
-        events.map((entry) => ({
-          eventJson: entry.rawEventJson ?? JSON.stringify(entry.event),
-          contextJson,
-        })),
-      );
+      const context = this.context();
+      const stored = this.takeStored(events);
+      ({ handled, frame } = await core.settle(
+        events.map((entry) => entry.rawEventJson ?? JSON.stringify(entry.event)),
+        JSON.stringify(context),
+        stored,
+        this.lastRevision,
+        context.nowMs,
+      ));
     } catch (error) {
       if (this.core !== core) return null;
       this.coreFailed(error);
@@ -1635,7 +1708,7 @@ export class RustChatHost {
       this.coreFailed(answer.error);
       return null;
     }
-    return out;
+    return { handled: out, frame };
   }
 
   /** Reloads a failed chat engine and starts this chat over in place. */
@@ -1691,6 +1764,54 @@ export class RustChatHost {
     };
   }
 
+  /** What the core hears of the boot read, which fills the chat box here. */
+  private bootAnswers(read: ComposerBootRead | null): ChatCoreEvent[] {
+    if (read === null) return [{ type: 'composerBootFailed', error: BOOT_READ_FAILURE }];
+    // Whether this computer has its Chat Status Line on: the boot read is this phone's storage,
+    // so the computer's answer joins it here (`statusLineSwitch.ts`).
+    read.chatSettings.statusLine = chatStatusLineOnFor(this.target.machine.id);
+    read.chatSettings.composerRow = composerRowSettings(useSettingsStore.getState().settings, this.target.machine.id);
+    this.composer.init(read, this.target.sessionId, leftPictures.get(this.retainedKey));
+    this.draftRead = true;
+    markSessionOpen(this.openTraceKey, 'bootRead');
+    const answers: ChatCoreEvent[] = [{ type: 'composerBootRead', read }];
+    // The boot read clears the core's title, and a retried read comes after `setTitle` already
+    // pushed it, so the known title goes back in behind every read.
+    if (this.title !== null) {
+      const broadcastMode = isBroadcastModeOn();
+      answers.push({
+        type: 'settingsChanged',
+        settings: { hideAccountEmails: broadcastMode, screenshotMode: broadcastMode, title: this.title },
+      });
+    }
+    return answers;
+  }
+
+  private snapshotAnswer(value: string | null): ChatCoreEvent {
+    this.retainedTranscriptLoaded = value !== null;
+    return { type: 'retainedSnapshotLoaded', value };
+  }
+
+  /**
+   * What the core may ask for on the way and is here already (`StoredAnswers`). The two reads of an opening go along with
+   * its `start` alone: later the core asks for them through `perform`. The records go along until the chat is live, and
+   * one that was written meanwhile is read again (`perform`).
+   */
+  private takeStored(events: readonly { event: ChatCoreEvent }[]): StoredAnswers {
+    const { boot, snapshot, records } = this.readAhead;
+    const stored: StoredAnswers = records === undefined || this.liveReadArrived ? {} : { records };
+    if (!events.some(({ event }) => event.type === 'start')) return stored;
+    if (boot !== undefined && this.prefetchedBoot !== null) {
+      this.prefetchedBoot = null;
+      stored.readComposerBoot = this.bootAnswers(boot).map((event) => JSON.stringify(event));
+    }
+    if (snapshot !== undefined && this.prefetchedSnapshot !== null) {
+      this.prefetchedSnapshot = null;
+      stored.readRetainedSnapshot = [JSON.stringify(this.snapshotAnswer(snapshot))];
+    }
+    return stored;
+  }
+
   // ---- effects -----------------------------------------------------------------------------------
 
   private async perform(effect: ChatCoreEffect, answers: ChatCoreEvent[]): Promise<void> {
@@ -1725,6 +1846,7 @@ export class RustChatHost {
         return;
       }
       case 'writeStorage':
+        delete this.readAhead.records?.[recordName(effect.key)];
         answers.push({
           type: 'storageWritten',
           key: effect.key,
@@ -1734,6 +1856,7 @@ export class RustChatHost {
       case 'writeStorageBatch': {
         let error: string | null = null;
         for (const write of effect.writes) {
+          delete this.readAhead.records?.[recordName(write.key)];
           const refused = await this.write(write.key, write.value, nowMs);
           error ??= refused;
         }
@@ -1749,39 +1872,14 @@ export class RustChatHost {
       case 'readComposerBoot': {
         const prefetched = this.prefetchedBoot;
         this.prefetchedBoot = null;
-        const read = await (prefetched ?? readComposerBoot(this.sessionKey, nowMs));
-        if (read === null) {
-          answers.push({ type: 'composerBootFailed', error: BOOT_READ_FAILURE });
-          return;
-        }
-        // Whether this computer has its Chat Status Line on: the boot read is this phone's storage,
-        // so the computer's answer joins it here (`statusLineSwitch.ts`).
-        read.chatSettings.statusLine = chatStatusLineOnFor(this.target.machine.id);
-        read.chatSettings.composerRow = composerRowSettings(
-          useSettingsStore.getState().settings,
-          this.target.machine.id,
-        );
-        this.composer.init(read, this.target.sessionId, leftPictures.get(this.retainedKey));
-        answers.push({ type: 'composerBootRead', read });
-        this.draftRead = true;
-        markSessionOpen(this.openTraceKey, 'bootRead');
-        // The boot read clears the core's title, and a retried read comes after `setTitle` already
-        // pushed it, so the known title goes back in behind every read.
-        if (this.title !== null) {
-          const broadcastMode = isBroadcastModeOn();
-          answers.push({
-            type: 'settingsChanged',
-            settings: { hideAccountEmails: broadcastMode, screenshotMode: broadcastMode, title: this.title },
-          });
-        }
+        answers.push(...this.bootAnswers(await (prefetched ?? readComposerBoot(this.sessionKey, nowMs))));
         return;
       }
       case 'readRetainedSnapshot': {
         const prefetched = this.prefetchedSnapshot;
         this.prefetchedSnapshot = null;
         const value = await (prefetched ?? readRetainedSnapshot(this.retainedKey, nowMs).catch(() => null));
-        this.retainedTranscriptLoaded = value !== null;
-        answers.push({ type: 'retainedSnapshotLoaded', value });
+        answers.push(this.snapshotAnswer(value));
         return;
       }
       case 'writeRetainedSnapshot':
@@ -2226,12 +2324,12 @@ export class RustChatHost {
     if (liveRead) this.poll.seed(pending);
     if (ahead?.arrived) {
       // Here already: settled in this same round, so the chat is drawn with its messages at once, not empty first.
-      if (ahead.arrived.error === null) this.liveReadArrived = true;
-      answers.push(this.settled(requestId, ahead.arrived));
+      const event = this.settled(requestId, ahead.arrived);
+      if (ahead.arrived.error === null) this.liveEvents.add(event);
+      answers.push(event);
       return;
     }
     void pending.then((answer) => {
-      if (liveRead && answer.error === null) this.liveReadArrived = true;
       if (
         method === 'readVisualPageThumbnail' &&
         thumbnailPageId.length > 0 &&
@@ -2256,7 +2354,9 @@ export class RustChatHost {
         recordOnboardingStep('first_prompt', this.target.machine);
       }
       if (method === 'setSessionChatDraft') this.settleDraftSave(requestId, answer);
-      this.settle(requestId, answer);
+      const event = this.settled(requestId, answer);
+      if (liveRead && answer.error === null) this.liveEvents.add(event);
+      this.enqueue(event);
     });
   }
 
@@ -2427,7 +2527,7 @@ export class RustChatHost {
     );
   }
 
-  /** Drains one frame and publishes whatever it changed. */
+  /** Asks for a frame of its own and shows it. */
   private async publish(core: ChatCoreBackend): Promise<void> {
     // Judged before the frame is asked for: a frame asked for after the core's re-mask is masked with those values.
     const held = this.masksHeld();
@@ -2438,7 +2538,14 @@ export class RustChatHost {
       if (this.core === core) this.coreFailed(error);
       return;
     }
-    if (this.core !== core) return;
+    if (this.core === core) this.showFrame(frame, held);
+  }
+
+  /**
+   * Shows whatever a frame changed. Every frame the core made has to come through here, in order: it counts them as
+   * shown. A round's own frame is masked as the round's events left the core (`maskHandled`), so `held` is judged now.
+   */
+  private showFrame(frame: ChatFrame, held = false): void {
     this.lastRevision = frame.revision;
     // Answers that read the core's state may have changed with it; argument-only ones stay.
     for (const key of [...this.queryCache.keys()]) {
@@ -2457,7 +2564,9 @@ export class RustChatHost {
     const stale = held || this.masksHeld();
     if (stale !== (this.state.masksStale === true)) next.masksStale = stale;
     if (Object.keys(next).length === 0) return;
-    if (this.liveReadArrived) markSessionOpen(this.openTraceKey, 'livePaint');
+    const { loadingStage, status } = next.document ?? this.state.document ?? {};
+    const there = (next.items ?? this.state.items).length > 0 || (status === 'ready' && (loadingStage ?? null) === null);
+    if (this.liveReadArrived && there) markSessionOpen(this.openTraceKey, 'livePaint');
     else if (this.retainedTranscriptLoaded && (next.items?.length ?? 0) > 0)
       markSessionOpen(this.openTraceKey, 'cachedPaint');
     this.state.stats.framesPublished += 1;
@@ -2643,6 +2752,8 @@ type HostEntry = {
   closing?: boolean;
   /** Its key in `hosts`; another one once its chat moved (`retargetRustChatHost`). */
   key: string;
+  /** Ends the hold of `openRustChatAhead`, while no screen has the chat yet. */
+  ahead?: () => void;
 };
 
 const hosts = new Map<string, HostEntry>();
@@ -2721,6 +2832,7 @@ export function acquireRustChatHost(target: RustChatTarget): { host: RustChatHos
   }
   entry.references += 1;
   if (entry.closing) entry.host.setShown(true);
+  entry.ahead?.();
   const held = entry;
   let released = false;
   return {
@@ -2741,6 +2853,30 @@ export function acquireRustChatHost(target: RustChatTarget): { host: RustChatHos
         held.host.dispose();
       });
     },
+  };
+}
+
+/** Longer than a screen takes to mount after a tap; a chat whose screen never came ends then. */
+const AHEAD_HOLD_MS = 10_000;
+
+/**
+ * Starts a chat at the tap that opens it; its screen takes the host over once it is mounted.
+ *
+ * CDXC:SessionChat 2026-12-31 WHY: a chat asked for nothing until its screen was mounted (0.2 s on an emulator), and its
+ * first question to the page then waited behind Android's main thread, which was busy with that screen. Asked in the
+ * tap, the computer and the page answer while the screen is made.
+ */
+export function openRustChatAhead(target: RustChatTarget): void {
+  const key = rustChatKey(target);
+  if (target.projectId.length === 0 || target.sessionId.length === 0 || hosts.has(key)) return;
+  const { release } = acquireRustChatHost(target);
+  const entry = hosts.get(key);
+  if (entry === undefined) return;
+  const timer = setTimeout(() => entry.ahead?.(), AHEAD_HOLD_MS);
+  entry.ahead = () => {
+    clearTimeout(timer);
+    entry.ahead = undefined;
+    release();
   };
 }
 

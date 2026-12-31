@@ -45,6 +45,7 @@ import { isSlowOpenFailure, noteSlowOpenFailure } from '../remote/stallWatch';
 import { clearDialBackoff } from '../remote/dialBackoff';
 import { beginLinkTransfer } from '../remote/linkActivity';
 import { dismissUntouchedDraft } from '../chat/native/untouchedDrafts';
+import { openRustChatAhead } from '../chat/rust/host';
 import { isShellWarningTitle } from '../sessions/sessionSearch';
 import { onlyChatView } from '../sessions/agentsInTerminalSwitch';
 
@@ -717,6 +718,10 @@ export const useTerminalStore = create<TerminalState>()((set, get) => {
       const sessionKey = attachSessionKey(machine.id, session.sessionId);
       const existing = get().tabs.find((tab) => tab.sessionKey === sessionKey);
       const projectId = session.projectId !== undefined && session.projectId.length > 0 ? session.projectId : undefined;
+      // Before the tab, and with it the screen, comes: `openRustChatAhead`.
+      if (projectId !== undefined && !isDemoMachineId(machine.id)) {
+        openRustChatAhead({ machine, projectId, sessionId: session.sessionId });
+      }
       if (existing !== undefined) {
         if (projectId !== undefined) patchTab(sessionKey, { ghostexProjectId: projectId });
         if (
