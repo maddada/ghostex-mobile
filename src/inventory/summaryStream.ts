@@ -355,6 +355,12 @@ function pushedBy(stream: Stream & { state: ListState; fingerprint: string }): P
   return { summary: state.summary, fingerprint, heardAt, ...(overOld ? { overOld } : {}) };
 }
 
+/** The computer answers again: its list's next read opens a stream at once, however lately the last one ended. */
+export function endPushedListPause(machineId: string): void {
+  closedAt.delete(machineId);
+  triedEarlyAt.delete(machineId);
+}
+
 /** Closes one computer's stream (removed, re-paired). */
 export function closePushedList(machineId: string): void {
   stopAskingForServer(machineId);

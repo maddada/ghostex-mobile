@@ -16,8 +16,10 @@ import { AppState, Platform } from 'react-native';
 import { GhostexNative, type ConnectionStateEvent } from '../../modules/ghostex-native/src';
 import type { FailureReasonCode } from '../inventory/client';
 import { useInventoryStore } from '../inventory/store';
+import { endPushedListPause } from '../inventory/summaryStream';
 import {
   chatLinkKeptInBackground,
+  chatMachineLink,
   onChatLinkCutOff,
   onChatLinkStuck,
   onChatLinkSuspect,
@@ -181,7 +183,8 @@ function recoverMachine(
   machineId: string,
   verify = false,
   reason = 'retry',
-  networkChanged = false,
+  /** What told the phone that the computer may answer again. */
+  sign: 'network' | 'front' | null = null,
 ): Promise<void> {
   const existing = recovering.get(machineId);
   if (existing) return existing;
@@ -198,8 +201,9 @@ function recoverMachine(
   }
   const request = (async () => {
     try {
-      await ensureConnected(target, { verify, reason, networkChanged });
+      await ensureConnected(target, { verify, reason, networkChanged: sign === 'network' });
       if (!canRecover(machineId)) return;
+      if (sign !== null) endPauses(target);
       if (!foreground()) {
         // Voice mode: the chat link reconnects on `connected`; the rest waits for the foreground.
         attemptsByMachineId.delete(machineId);
@@ -232,6 +236,15 @@ function recoverMachine(
   };
   void request.then(clear, clear);
   return request;
+}
+
+/**
+ * The computer answered after a sign that it may (another network, back in front, a fresh dial): what waited out a pause of
+ * its own before asking it again, the sessions list and the open chat, asks now.
+ */
+function endPauses(target: NonNullable<ReturnType<typeof machineTarget>>): void {
+  endPushedListPause(target.id);
+  chatMachineLink(target).serverAnswers();
 }
 
 /** How often the phone looks whether Tailscale is on again while a computer waits for it. */
@@ -361,6 +374,7 @@ export function redialFresh(machineId: string, reason: string, asked = false): P
     try {
       await ensureConnected(target, { reset: true, reason });
       attemptsByMachineId.delete(machineId);
+      endPauses(target);
       // A recovery begun on the old connection may still wait on it: this one does not wait for it.
       if (stale !== undefined && recovering.get(machineId) === stale) recovering.delete(machineId);
       await recoverMachine(machineId, false, reason);
@@ -440,7 +454,9 @@ export function recoverConnections(
       void redialFresh(machine.id, reason);
       continue;
     }
-    void recoverMachine(machine.id, true, reason, replaceDials);
+    // A recovery begun on the network before may still wait for answers that went with it: this one does not wait for it.
+    if (replaceDials) recovering.delete(machine.id);
+    void recoverMachine(machine.id, true, reason, replaceDials ? 'network' : awayMs === null ? null : 'front');
   }
 }
 
