@@ -1631,8 +1631,8 @@ class ChatMachineLink {
     const { moves } = this;
     const owed = this.moving ? beginLinkTransfer(this.machine.id, SNAPSHOT_TRANSFER_MAX_MS) : () => undefined;
     this.rivals.set(socket, () => owed(false));
-    const inflater =
-      this.moving && endpoint.capabilities.includes(LINK_COMPRESSION_CAPABILITY) ? new FrameInflater() : null;
+    // Also outside a move: one may begin before this socket has said anything.
+    const inflater = endpoint.capabilities.includes(LINK_COMPRESSION_CAPABILITY) ? new FrameInflater() : null;
     const came: WebSocketMessageEvent[] = [];
     const lost = () => {
       this.rivals.delete(socket);
