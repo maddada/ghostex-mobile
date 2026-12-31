@@ -3,7 +3,7 @@
 // real dialling code.
 import { afterAll, afterEach, beforeEach, expect, jest, mock, test } from 'bun:test';
 import { reactNative } from '../../test/setup';
-import { currentSlot, withConnectionSlots } from '../../modules/ghostex-native/src/connectionSlots';
+import { currentSlot, slotBusy, withConnectionSlots } from '../../modules/ghostex-native/src/connectionSlots';
 
 const links = new Map();
 /** What Tailscale does: `off` on this phone, `no sign-in` once it connected, `small only` (large packets vanish), `on`. */
@@ -28,6 +28,9 @@ const end = async (id) => {
   calledOff.delete(id);
 };
 
+/** The tunnels native has, and how long after it was asked it begins one: what is ended before that has not been there yet. */
+const live = new Set();
+let beginsAfterMs = 0;
 const native = {
   addListener: () => ({ remove: () => undefined }),
   probeLane: () => true,
@@ -47,10 +50,20 @@ const native = {
   },
   startTailcatForward: async (id, address) => {
     tunnels.push(id);
-    await answered(id, address, 300);
+    if (beginsAfterMs > 0) await new Promise((resolve) => setTimeout(resolve, beginsAfterMs));
+    live.add(id);
+    // As the bridge: a relay that says nothing is given up after 20 s.
+    const givenUp = new Promise((_, reject) => setTimeout(() => reject(failure('E_TIMEOUT')), 20_000));
+    await Promise.race([answered(id, address, 300), givenUp]).catch((error) => {
+      live.delete(id);
+      throw error;
+    });
     return { localPort: 1 };
   },
-  stopTailcatForward: end,
+  stopTailcatForward: async (id) => {
+    live.delete(id);
+    await end(id);
+  },
   exec: async (id, command, timeoutMs) => {
     const link = links.get(id);
     const large = command.startsWith('yes ');
@@ -107,6 +120,8 @@ async function advance(ms) {
 beforeEach(() => {
   jest.useFakeTimers();
   tunnels.length = 0;
+  live.clear();
+  beginsAfterMs = 0;
   linkMs = 0;
 });
 afterEach(() => {
@@ -136,6 +151,23 @@ test('with its first relay down, a computer that accepts only its own key is rea
   await advance(12_000);
   expect(new Set(tunnels)).toEqual(new Set([machine.id]));
   expect(linkOf(machine)?.route).toBe('easyConnect');
+});
+
+test('a tunnel made ready while Tailscale was still connecting is ended, also when native begins it only after that', async () => {
+  tailscale = 'on';
+  beginsAfterMs = 200;
+  const machine = await computer();
+  connect(machine);
+  // Asked for after 500 ms; Tailscale is there after 600.
+  await advance(650);
+  expect(linkOf(machine)?.route).toBe('tailscale');
+  expect(tunnels.length).toBe(1);
+  await advance(100);
+  // Not begun, or not over yet: nothing else gets its slot and its key.
+  expect(slotBusy(tunnels[0])).toBe(true);
+  await advance(21_000);
+  expect([...live]).toEqual([]);
+  expect(slotBusy(tunnels[0])).toBe(false);
 });
 
 test('Easy Connect takes over after the head start while Tailscale has connected but does not finish the sign-in', async () => {

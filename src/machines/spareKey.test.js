@@ -33,6 +33,14 @@ const end = async (id) => {
   for (const stop of calledOff.get(id) ?? []) stop();
   calledOff.delete(id);
 };
+/** The tunnels native has, by id. */
+const live = new Set();
+/** On a busy phone native begins what it was asked a moment later; what is ended before that has not been there yet. */
+let beginsAfterMs = 0;
+const begins = () => new Promise((resolve) => (beginsAfterMs === 0 ? resolve() : setTimeout(resolve, beginsAfterMs)));
+/** A tunnel that fails on the phone itself, as without a free port. */
+let failsAtOnce = false;
+let disconnectMs = 0;
 const native = {
   addListener: () => ({ remove: () => undefined }),
   probeLane: () => true,
@@ -42,19 +50,30 @@ const native = {
   useTailcatMachineClientKey: async (id, own) => void (own ? keyOf.set(id, `nodekey:${id}`) : keyOf.delete(id)),
   connect: async (id, { tailcatToken }) => {
     if (tailcatToken === undefined) return new Promise(() => undefined);
+    await begins();
     await answered(id, 900);
     links.set(id, { dead: false, at: Date.now() });
   },
   disconnect: async (id) => {
     if (links.delete(id)) ended.push({ id, at: Date.now() });
     await end(id);
+    await new Promise((resolve) => (disconnectMs === 0 ? resolve() : setTimeout(resolve, disconnectMs)));
   },
   startTailcatForward: async (id) => {
     tunnels.push({ id, at: Date.now() });
-    await answered(id, 300);
+    if (failsAtOnce) throw failure('E_TAILCAT_FAILED');
+    await begins();
+    live.add(id);
+    await answered(id, 300).catch((error) => {
+      live.delete(id);
+      throw error;
+    });
     return { localPort: 1 };
   },
-  stopTailcatForward: end,
+  stopTailcatForward: async (id) => {
+    live.delete(id);
+    await end(id);
+  },
   exec: async (id, command, timeoutMs) => {
     const link = links.get(id);
     await new Promise((resolve) => setTimeout(resolve, link.dead ? timeoutMs : (link.answersMs ?? 50)));
@@ -153,7 +172,7 @@ afterAll(() => {
 
 const { ensureConnected } = await import('../remote/connection');
 const { beginLinkTransfer, noteAsked, noteLinkAnswer, noteLinkProgress } = await import('../remote/linkActivity');
-const { emptySlot, noteInheritedTunnel, takeBackSharedKey } = await import(
+const { connectsUnderWay, dialInSlot, emptySlot, noteInheritedTunnel, takeBackSharedKey } = await import(
   '../remote/slotDial'
 );
 const { adoptInherited, dialKeptComputers, earlyConnectWaits, keepEarlyConnect } = await import('../remote/earlyConnect');
@@ -175,6 +194,8 @@ beforeEach(() => {
   jest.useFakeTimers();
   appState.currentState = 'active';
   for (const list of [tunnels, ended, asked]) list.length = 0;
+  live.clear();
+  [beginsAfterMs, disconnectMs, failsAtOnce] = [0, 0, false];
   addresses = ['tc1'];
 });
 afterEach(() => {
@@ -397,6 +418,100 @@ test('the question about the second key gives way to a dial that may need it', a
   await advance(28_000);
   expect(linkOf(machine)?.dead).toBe(false);
   expect(await saved(machine)).toBeDefined();
+});
+
+/** A change of network with a refused second key, until the phone asks about it. `then` as the first key got through. */
+async function asksAboutKey(then) {
+  const machine = await connected({ spare: true });
+  accepted.delete(`nodekey:${machine.id}#2`);
+  const old = linkOf(machine);
+  old.dead = true;
+  network += 1;
+  connect(machine, moved);
+  for (let waited = 0; waited < 9_000 && (linkOf(machine) ?? old) === old; waited += 25) await advance(25);
+  then(machine);
+  tunnels.length = 0;
+  for (let waited = 0; waited < 1_000 && tunnels.length === 0; waited += 25) await advance(25);
+  expect(tunnels.map(({ id }) => id)).toEqual([`${machine.id}#2`]);
+  return machine;
+}
+
+for (const hangs of [0, 3_000]) {
+  test(`a question that is ended before native has begun its tunnel leaves none behind, a disconnect takes ${hangs} ms`, async () => {
+    const machine = await asksAboutKey(({ id }) => {
+      accepted.add(`nodekey:${id}#2`);
+      [beginsAfterMs, disconnectMs] = [100, hangs];
+    });
+    const slot = `${machine.id}#2`;
+    appGoes('background');
+    await advance(50);
+    // Its key may still come into use, so nothing else gets it.
+    expect(slotBusy(slot)).toBe(true);
+    await advance(1_000 + 2 * hangs);
+    expect(live.has(slot)).toBe(false);
+    expect(slotBusy(slot)).toBe(false);
+    appGoes('active');
+  });
+}
+
+test('a second key that is answered late, but answered, stays', async () => {
+  const machine = await asksAboutKey(() => undefined);
+  // It counts among the connects, of which the iPhone gets few at once.
+  await advance(500);
+  expect(connectsUnderWay()).toBe(1);
+  await advance(16_500);
+  accepted.add(`nodekey:${machine.id}#2`);
+  await advance(8_000);
+  expect(connectsUnderWay()).toBe(0);
+  expect(await saved(machine)).toBeDefined();
+  expect(slotBusy(`${machine.id}#2`)).toBe(false);
+});
+
+test('a tunnel that fails on the phone itself says nothing about the second key', async () => {
+  const machine = await asksAboutKey(() => {
+    failsAtOnce = true;
+  });
+  await advance(5_000);
+  expect(await saved(machine)).toBeDefined();
+  expect(slotBusy(`${machine.id}#2`)).toBe(false);
+});
+
+test('two computers whose second keys are refused are asked one after the other', async () => {
+  const machines = [await connected({ spare: true }), await connected({ spare: true })];
+  accepted = new Set(machines.map(({ id }) => `nodekey:${id}`));
+  useMachinesStore.setState({ machines: [...before, ...machines] });
+  let most = 0;
+  const change = async () => {
+    for (const machine of machines) linkOf(machine).dead = true;
+    network += 1;
+    for (const machine of machines) connect(machine, moved);
+    await advance(9_000);
+    for (let waited = 0; waited < 28_000; waited += 100) {
+      await advance(100);
+      most = Math.max(most, machines.filter(({ id }) => live.has(`${id}#2`)).length);
+    }
+    return (await Promise.all(machines.map(saved))).filter((key) => key === undefined).length;
+  };
+  expect(await change()).toBe(1);
+  expect(await change()).toBe(2);
+  expect(most).toBe(1);
+});
+
+test('a connection that comes up while its end still hangs is ended as well', async () => {
+  const machine = await computer({ spare: true });
+  const slot = `${machine.id}#3`;
+  occupySlot(slot);
+  accepted.add('nodekey:shared');
+  beginsAfterMs = 100;
+  disconnectMs = 3_000;
+  const dial = dialInSlot(machine.id, slot, { host: 'h', port: 22, username: 'me', tailcatToken: 'tc1' });
+  dial.up.catch(() => undefined);
+  await advance(50);
+  dial.end();
+  await advance(10_000);
+  expect(links.has(slot)).toBe(false);
+  expect(live.has(slot)).toBe(false);
+  expect(slotBusy(slot)).toBe(false);
 });
 
 const register = 'registerEasyConnectClientKey';

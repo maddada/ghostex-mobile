@@ -168,13 +168,42 @@ export function tunnelWithSpareKey(
   occupySlot(slot);
   tunnelKeys.set(slot, 'spare');
   asking.add(slot);
+  // It holds one of the iPhone's few threads, as a connect does.
+  connecting.add(slot);
+  const tunnel = startTunnel(slot, address, port);
   return {
-    answered: GhostexNative.startTailcatForward(slotId(slot), address, port).then(
-      () => true,
-      () => false,
-    ),
+    answered: tunnel.answered,
     end: () => {
-      if (asking.has(slot)) void emptySlot(slot);
+      if (asking.has(slot)) tunnel.end();
+    },
+  };
+}
+
+/**
+ * Starts a tunnel in `slot`, which the caller has taken, without a connect. Native can only end what it has begun, and on a
+ * busy phone it begins a moment after it was asked. So `end` keeps the slot until the start is over, and one that came up
+ * all the same is ended once more.
+ */
+function startTunnel(slot: string, address: string, port: number): { answered: Promise<boolean>; end(): void } {
+  let over = false;
+  const answered = GhostexNative.startTailcatForward(slotId(slot), address, port).then(
+    () => true,
+    () => false,
+  );
+  void answered.then(() => {
+    over = true;
+  });
+  return {
+    answered,
+    end: () => {
+      if (over) return void emptySlot(slot);
+      connecting.add(slot);
+      void emptySlot(
+        slot,
+        answered.then((up) => {
+          if (!up) connecting.delete(slot);
+        }),
+      );
     },
   };
 }
@@ -263,10 +292,11 @@ export function dialInSlot(machineId: string, slot: string, config: SshConfig, s
     }
     await GhostexNative.connect(slotId(slot), config);
   });
-  const settle = (): void => {
-    connecting.delete(slot);
-  };
-  const settled = up.then(settle, settle);
+  const settle = (): void => void connecting.delete(slot);
+  const settled = up.then(() => {
+    // One that came up after it was told to end is ended once more (`emptySlot`).
+    if (!ended) settle();
+  }, settle);
   return {
     slot,
     from: () => from,
@@ -371,6 +401,7 @@ export function warmTunnel(
   take: () => string | null,
 ): WarmTunnel {
   let slot: string | null = null;
+  let tunnel: { end(): void } | null = null;
   const timer = setTimeout(() => {
     if (sideDials()) {
       // The dial that follows joins it; without one it ends with the attempt (`dropUnusedTunnels`).
@@ -380,7 +411,7 @@ export function warmTunnel(
     slot = take();
     if (slot === null || config.tailcatToken === undefined) return;
     holdSlot(slot);
-    GhostexNative.startTailcatForward(slotId(slot), config.tailcatToken, config.port).catch(() => undefined);
+    tunnel = startTunnel(slot, config.tailcatToken, config.port);
   }, afterMs);
   const takeOver = (): string | null => {
     clearTimeout(timer);
@@ -392,7 +423,7 @@ export function warmTunnel(
     takeOver,
     end: () => {
       const unused = takeOver();
-      if (unused !== null) void emptySlot(unused);
+      if (unused !== null) tunnel?.end();
     },
   };
 }
