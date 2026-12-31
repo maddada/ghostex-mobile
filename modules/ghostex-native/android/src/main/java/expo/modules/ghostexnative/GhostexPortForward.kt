@@ -63,7 +63,9 @@ internal class GhostexPortForward(
     Collections.newSetFromMap(ConcurrentHashMap<ForwardedConnection, Boolean>())
 
   /** One accept thread plus two pump threads per in-flight connection. */
-  private val workers: ExecutorService = Executors.newCachedThreadPool { runnable ->
+  @Volatile private var workers = newWorkers()
+
+  private fun newWorkers(): ExecutorService = Executors.newCachedThreadPool { runnable ->
     Thread(runnable, "GhostexPortForward-$machineId-$remotePort").apply { isDaemon = true }
   }
 
@@ -107,13 +109,22 @@ internal class GhostexPortForward(
   /** Whether a connection runs through it now. */
   val inUse: Boolean get() = liveConnections.isNotEmpty()
 
-  /** From now on connections go through another SSH client; the ones through the old one end. */
-  fun moveTo(provider: () -> SSHClient?) {
+  /**
+   * From now on connections go through another SSH client. The ones through the old one end, or with [keepOpen] go on
+   * until they or that client end: they are no longer this forward's then, and stopping it leaves them alone.
+   */
+  fun moveTo(keepOpen: Boolean, provider: () -> SSHClient?) {
     clientProvider = provider
-    submit { closeReadyChannels() }
-    // Off this thread: closing a channel of a client that no longer answers waits for it.
+    val ready = generateSequence { readyChannels.poll() }.toList()
     val old = ArrayList(liveConnections)
-    submit { for (connection in old) connection.close() }
+    if (keepOpen) {
+      liveConnections.removeAll(old.toSet())
+      // Their pumps stay in the pool they run in, which [close] interrupts no more; it goes once they have ended.
+      workers = newWorkers()
+    }
+    // Off this thread: closing a channel of a client that no longer answers waits for it.
+    submit { ready.forEach(::closeOnceOpen) }
+    if (!keepOpen) submit { for (connection in old) connection.close() }
   }
 
   /** Close the listener and every in-flight connection. Safe to call repeatedly. */

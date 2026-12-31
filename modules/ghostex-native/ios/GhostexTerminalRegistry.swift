@@ -69,15 +69,21 @@ final class GhostexConnectionStore: @unchecked Sendable {
         return (true, previous)
     }
 
-    /// Puts `next` in use as `id`'s connection, unless `dialId` has another one by now.
-    func switchOver(_ next: SSHConnection, from dialId: String, to id: String) -> (switched: Bool, previous: SSHConnection?) {
+    /// Puts `next` in use as `id`'s connection, unless `dialId` has another one by now. The one before is found under
+    /// `keptId` from then on, when there is one; `displaced` is what that id still had.
+    func switchOver(
+        _ next: SSHConnection, from dialId: String, to id: String, keepingAs keptId: String?
+    ) -> (switched: Bool, previous: SSHConnection?, displaced: SSHConnection?) {
         lock.lock()
         defer { lock.unlock() }
-        guard connections[dialId] === next else { return (false, nil) }
+        guard connections[dialId] === next else { return (false, nil, nil) }
         connections[dialId] = nil
         let previous = connections[id]
         connections[id] = next
-        return (true, previous)
+        guard let keptId, let previous else { return (true, previous, nil) }
+        // It may have been a dial's id, whose connection states nobody hears.
+        sideDialIds.remove(keptId)
+        return (true, previous, connections.updateValue(previous, forKey: keptId))
     }
 
     /// The id a connection is in use under, or nil once it was replaced or closed.
