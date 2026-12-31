@@ -1615,6 +1615,7 @@ export class RustChatHost {
       return null;
     }
     if (this.core !== core) return null;
+    markSessionOpen(this.openTraceKey, 'coreAnswer');
     const out: ChatCoreEffect[][] = [];
     for (const answer of handled) {
       if (answer.ok) {

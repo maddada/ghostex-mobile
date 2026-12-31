@@ -11,9 +11,9 @@
 
 import { netEvent, netSpan, type NetSpan } from '../netlog/netlog';
 
-export type SessionOpenStage = 'navigate' | 'bootRead' | 'cachedPaint' | 'livePaint' | 'terminalOpen';
+export type SessionOpenStage = 'navigate' | 'bootRead' | 'coreAnswer' | 'cachedPaint' | 'livePaint' | 'terminalOpen';
 
-type OpenTrace = { startedAt: number; seen: Set<SessionOpenStage>; painted: NetSpan; live: NetSpan };
+type OpenTrace = { startedAt: number; seen: Set<SessionOpenStage>; answer: NetSpan; painted: NetSpan; live: NetSpan };
 
 const traces = new Map<string, OpenTrace>();
 
@@ -21,12 +21,14 @@ const traces = new Map<string, OpenTrace>();
 export function markSessionOpenTap(sessionKey: string): void {
   const machineId = sessionKey.slice(0, sessionKey.indexOf(':'));
   const left = traces.get(sessionKey);
+  left?.answer.end('cancelled');
   left?.painted.end('cancelled');
   left?.live.end('cancelled');
   netEvent(machineId, 'chat.open');
   traces.set(sessionKey, {
     startedAt: Date.now(),
     seen: new Set(),
+    answer: netSpan(machineId, 'core.answer'),
     painted: netSpan(machineId, 'chat.painted'),
     live: netSpan(machineId, 'chat.live'),
   });
@@ -37,6 +39,7 @@ export function markSessionOpen(sessionKey: string, stage: SessionOpenStage): vo
   const trace = traces.get(sessionKey);
   if (trace === undefined || trace.seen.has(stage)) return;
   trace.seen.add(stage);
+  if (stage === 'coreAnswer') trace.answer.end('ok');
   // The rows are on screen with the frame after this one.
   if (stage === 'cachedPaint' || stage === 'livePaint') requestAnimationFrame(() => trace.painted.end('ok'));
   if (stage === 'livePaint') requestAnimationFrame(() => trace.live.end('ok'));
