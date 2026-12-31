@@ -70,10 +70,13 @@ mock.module('./transport', () => ({
 }));
 const written = [];
 let writing = Promise.resolve();
+/** The last copies of chats that were left. */
+const copies = [];
 mock.module('./storage', () => ({
   ...real.storage,
   readRecords: async (keys) => keys.map(() => null),
   readRetainedSnapshot: async () => null,
+  writeRetainedSnapshot: async (_key, value) => void copies.push(value),
   writeRecord: async (key) => {
     await writing;
     // The phone's own marks of a first start are written too.
@@ -276,7 +279,12 @@ test('while the first answer is held up, what the phone kept and what the comput
   expect(host.getState().items.length).toBe(1);
   // Nothing went twice: neither the kept settings nor the computer's message.
   for (const type of ['start', 'composerBootRead', 'retainedSnapshotLoaded', 'frame']) {
-    expect(log.filter(Array.isArray).flat().filter((entry) => entry === type).length).toBe(1);
+    expect(
+      log
+        .filter(Array.isArray)
+        .flat()
+        .filter((entry) => entry === type).length
+    ).toBe(1);
   }
 });
 
@@ -285,14 +293,28 @@ test('a read that what came along did not answer is answered by the phone, once'
   held = new Promise((resolve) => (go = resolve));
   const record = { type: 'readStorage', key: { store: 'sessionOptions', suffix: 'not asked ahead' } };
   answer = (types) =>
-    types.includes('start') ? { ...opens, effects: [...opens.effects, record] } : types.includes('storageLoaded') ? { frame: rows } : {};
+    types.includes('start')
+      ? { ...opens, effects: [...opens.effects, record] }
+      : types.includes('storageLoaded')
+        ? { frame: rows }
+        : {};
   const { host, release } = acquireRustChatHost(target());
   releases.push(release);
   await pause();
   go();
   await pause(20);
-  expect(log.filter(Array.isArray).flat().filter((type) => type === 'storageLoaded').length).toBe(1);
-  expect(log.filter(Array.isArray).flat().filter((type) => type === 'composerBootRead').length).toBe(1);
+  expect(
+    log
+      .filter(Array.isArray)
+      .flat()
+      .filter((type) => type === 'storageLoaded').length
+  ).toBe(1);
+  expect(
+    log
+      .filter(Array.isArray)
+      .flat()
+      .filter((type) => type === 'composerBootRead').length
+  ).toBe(1);
   expect(host.getState().items.length).toBe(1);
 });
 
@@ -343,7 +365,10 @@ async function leftChat() {
 test('a chat that was left blocks an update as long as a picture is on its way', async () => {
   const { ahead, screen, host } = await leftChat();
   const busy = spyOn(host, 'uploading').mockReturnValue(true);
-  spyOn(host, 'getState').mockReturnValue({ composer: { pendingSend: false, heldSend: null, text: '', failedPictures: [], uploadTokens: { a: 'uploading' } }, document: null });
+  spyOn(host, 'getState').mockReturnValue({
+    composer: { pendingSend: false, heldSend: null, text: '', failedPictures: [], uploadTokens: { a: 'uploading' } },
+    document: null,
+  });
   screen.release();
   await pause();
   expect(busyChatHostReason()).toBe('uploading');
@@ -425,7 +450,8 @@ test('a message in its undo time is stored before it shows; a record that may be
     await pause();
     let done;
     writing = new Promise((resolve) => (done = resolve));
-    answer = (types) => (types.includes('action') ? { effects: [write(durable)], frame: { revision: 500, minimap: [] } } : {});
+    answer = (types) =>
+      types.includes('action') ? { effects: [write(durable)], frame: { revision: 500, minimap: [] } } : {};
     screen.host.dispatch({ type: 'anything' });
     await pause();
     expect(screen.host.getState().revision === 500).toBe(!durable);
@@ -494,4 +520,17 @@ test('a change that fits nothing the chat has starts its core over', async () =>
   } finally {
     warn.mockRestore();
   }
+});
+
+test('a chat that is left hands over what its core had not saved yet, before the core goes', async () => {
+  answer = () => ({ frame: { revision: 5, snapshot: { status: 'ready' } } });
+  const screen = acquireRustChatHost(target());
+  await pause();
+  log.length = 0;
+  answer = (types) =>
+    types.includes('visibility') ? { effects: [{ type: 'writeRetainedSnapshot', value: 'last' }] } : {};
+  screen.release();
+  await pause();
+  expect(log).toEqual([['visibility'], 'disposed']);
+  expect(copies).toEqual(['last']);
 });

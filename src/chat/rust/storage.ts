@@ -340,7 +340,7 @@ export async function scanRecords(storeId: string, suffixPrefix: string, nowMs: 
 export async function scanMultipleStores(
   storeIds: readonly string[],
   suffixPrefix: string,
-  nowMs: number,
+  nowMs: number
 ): Promise<Record<string, [string, string][]>> {
   const descriptors: { id: string; store: CatalogStore; prefix: string }[] = [];
   const out: Record<string, [string, string][]> = {};
@@ -376,8 +376,7 @@ export async function scanMultipleStores(
   for (let i = 0; i < matched.length; i += 1) {
     const stored = rows[i]?.[1] ?? null;
     const { key, descriptor } = matched[i]!;
-    const raw =
-      descriptor.store.backend.kind === 'local' ? stored : unwrap(stored, descriptor.store.backend, nowMs);
+    const raw = descriptor.store.backend.kind === 'local' ? stored : unwrap(stored, descriptor.store.backend, nowMs);
     if (raw !== null) out[descriptor.id]!.push([key.slice(descriptor.store.prefix.length), raw]);
   }
   return out;
@@ -460,9 +459,26 @@ function savedAtOf(raw: string | null): number | null {
   }
 }
 
+/** When the record in each file was saved, once this run of the app has read or written it: reading a long chat's back only for that costs as much as writing it. */
+const savedAtByFile = new Map<string, number | null>();
+/** Chats that were just left, by their file, while their last copy is on its way (`savedAsLeft`). */
+const lastSaves = new Map<string, Promise<unknown>>();
+
+/** A chat that is left hands in its last copy a moment later: opened again meanwhile, it waits for that one and not for an older. */
+export function savedAsLeft(retainedKey: string, saved: Promise<unknown>): void {
+  const name = snapshotFileName(retainedKey);
+  const done = saved
+    .catch(() => undefined)
+    .then(() => {
+      if (lastSaves.get(name) === done) lastSaves.delete(name);
+    });
+  lastSaves.set(name, done);
+}
+
 /** `readPersistedSessionChat`: this chat's retained transcript, or null. */
 export async function readRetainedSnapshot(retainedKey: string, nowMs: number): Promise<string | null> {
   if (retainedKey.length === 0) return null;
+  await lastSaves.get(snapshotFileName(retainedKey));
   const file = new File(snapshotDirectory(), snapshotFileName(retainedKey));
   if (!file.exists) return null;
   const modified = file.modificationTime;
@@ -484,23 +500,39 @@ export async function readRetainedSnapshot(retainedKey: string, nowMs: number): 
 export async function writeRetainedSnapshot(retainedKey: string, value: string | null, nowMs: number): Promise<void> {
   if (retainedKey.length === 0) return;
   const directory = snapshotDirectory();
-  const file = new File(directory, snapshotFileName(retainedKey));
+  const name = snapshotFileName(retainedKey);
+  const file = new File(directory, name);
   if (value === null) {
     if (file.exists) file.delete();
     return;
   }
+  const incoming = savedAtOf(value);
   if (file.exists) {
-    const stored = savedAtOf(await file.text());
-    const incoming = savedAtOf(value);
-    if (stored !== null && incoming !== null && stored > incoming) return;
-    await file.write(value);
+    const known = savedAtByFile.get(name);
+    const stored = known === undefined ? savedAtOf(await file.text()) : known;
+    if (stored !== null && incoming !== null && stored > incoming) {
+      savedAtByFile.set(name, stored);
+      return;
+    }
+    await writeSnapshot(file, name, value, incoming);
     return;
   }
   file.create({ intermediates: true, overwrite: true });
-  await file.write(value);
+  await writeSnapshot(file, name, value, incoming);
   // Only for a chat that is new here: this asks the phone about every saved chat, and an open one is written again
   // each second its agent works. `sweepChatStorage` prunes at every start.
   pruneSnapshots(directory, nowMs);
+}
+
+async function writeSnapshot(file: File, name: string, value: string, savedAt: number | null): Promise<void> {
+  savedAtByFile.set(name, savedAt);
+  try {
+    await file.write(value);
+  } catch (error) {
+    // Nobody knows what is in it now.
+    savedAtByFile.delete(name);
+    throw error;
+  }
 }
 
 /** Drops the retained transcripts of a computer removed from this phone. */
