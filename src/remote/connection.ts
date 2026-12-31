@@ -95,7 +95,7 @@ import {
 } from './dialBackoff';
 import { noteConnected } from './connectionTrace';
 import { GaveWay, RaceLost, startRace, type Race, type RaceEntry } from './dialRace';
-import { endListFirst, letListGoFirst, noteConnectedOnce } from './listFirst';
+import { endListFirst, letListGoFirst, noteConnectedBefore, noteConnectedOnce } from './listFirst';
 import {
   adoptInherited,
   clearEarlySlot,
@@ -403,6 +403,7 @@ export function ensureConnected(
     }
     const checkedAt = Date.now();
     let inUse = connected !== false;
+    if (inUse) noteConnectedBefore(machine.id);
     let because = options.reason ?? 'reset';
     const ended = (): void => {
       if (!inUse) return;

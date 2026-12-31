@@ -46,8 +46,8 @@ export type SavedEasyConnectAddresses = {
   pairedKey?: string;
   /**
    * The list came by pairing, or from the computer itself once SSH had checked it. Absent when another computer named it,
-   * and in lists saved before 15.2. Only what is marked may be asked before SSH has checked the computer behind it
-   * (CDXC:RemotePairing 2026-12-27 in remote/gxserverPort.ts).
+   * and in lists saved before 15.2. For a computer that has Tailscale as well, only what is marked may be asked before SSH
+   * has checked the computer behind it (CDXC:RemotePairing 2026-12-27 in remote/gxserverPort.ts).
    */
   checked?: true;
 };
