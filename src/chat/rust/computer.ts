@@ -213,6 +213,9 @@ export async function checkComputer(machine: MachineConnectionTarget): Promise<v
  * This computer is there: its connection was just made, or checked and kept after a change of network. A message in an
  * open chat that waits for its next try goes at once, under its same id (gx-chat-core `session/computer.rs`, `is_there`),
  * also when the list never noticed that the computer was gone. Call it once the connection can carry requests again.
+ *
+ * Not for a connection that was only checked because a request over it failed, and kept (`repair` in machine-link.ts):
+ * with the computer there and its Ghostex away, the waiting message would cause its own next try each time.
  */
 export function computerAnswers(machineId: string): void {
   checks.set(machineId, { silent: false, answeredAtMs: Date.now() });
