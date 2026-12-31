@@ -303,8 +303,12 @@ public class GhostexNativeModule: Module {
         Function("netFeatures") { () -> [String] in
             [
                 "dialReport", "cancelDial", "sideDial", "tunnelRace", "openForward", "linkPing", "linkSilent",
-                "tunnelRepair", "networkKind", "keepOld",
+                "tunnelRepair", "networkKind", "keepOld", "inFront",
             ]
+        }
+
+        Function("inFrontSince") { () -> Double? in
+            GhostexFront.since().map { ($0.timeIntervalSince1970 * 1_000).rounded() }
         }
 
         AsyncFunction("dialReport") { (id: String) -> [String: Any]? in

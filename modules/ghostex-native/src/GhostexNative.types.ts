@@ -73,6 +73,7 @@ export type SshConfig = {
  * - `networkKind`: `networkKind()`.
  * - `keepOld`: the `keepAs` of `switchConnection`.
  * - `askAgain`: `SshConfig.askAgainMs`.
+ * - `inFront`: `inFrontSince()`.
  */
 export type NetFeature =
   | 'dialReport'
@@ -85,7 +86,8 @@ export type NetFeature =
   | 'tunnelRepair'
   | 'networkKind'
   | 'keepOld'
-  | 'askAgain';
+  | 'askAgain'
+  | 'inFront';
 
 /** `networkKind()`: what the phone's default network runs over (under the VPN, when one is up). */
 export type NetworkKind = {

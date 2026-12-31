@@ -274,9 +274,11 @@ class GhostexNativeModule : Module() {
     Function("netFeatures") {
       listOf(
         "dialReport", "cancelDial", "sideDial", "tunnelRace", "openForward", "linkPing", "linkSilent", "tunnelRepair",
-        "networkKind", "keepOld", "askAgain"
+        "networkKind", "keepOld", "askAgain", "inFront"
       )
     }
+
+    Function("inFrontSince") { GhostexFront.since()?.toDouble() }
 
     AsyncFunction("dialReport") { id: String ->
       synchronized(dialReports) { dialReports[id] }?.report()

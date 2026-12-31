@@ -459,11 +459,12 @@ private func ghostexHandleUncaughtException(_ exception: NSException) {
   GhostexCrashReports.previousHandler?(exception)
 }
 
-/// Installs the exception handler before the app delegate's own launch code runs, and subscribes to MetricKit once the
-/// app has finished launching.
+/// Installs the exception handler and `GhostexFront` before the app delegate's own launch code runs, and subscribes to
+/// MetricKit once the app has finished launching.
 public class GhostexCrashReportsAppDelegate: ExpoAppDelegateSubscriber {
   public func subscriberDidRegister() {
     GhostexCrashReports.install()
+    GhostexFront.watch()
   }
 
   public func application(

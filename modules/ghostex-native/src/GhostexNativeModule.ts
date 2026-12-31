@@ -43,6 +43,12 @@ declare class GhostexNativeModule extends NativeModule<GhostexNativeEvents> {
    */
   netFeatures?(): NetFeature[];
 
+  /**
+   * When the app's screen was opened or came back to the front, in ms since 1970; null while there is none, as after a
+   * start for a notification. Right from the script's first line on, when `AppState` may still say `background`. `inFront`.
+   */
+  inFrontSince?(): number | null;
+
   /** The steps of the last `connect` under `id`, for netlog; null when there was none in this run. `dialReport`. */
   dialReport?(id: string): Promise<DialReport | null>;
 
