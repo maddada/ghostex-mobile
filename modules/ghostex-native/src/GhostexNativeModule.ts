@@ -390,6 +390,12 @@ declare class GhostexNativeModule extends NativeModule<GhostexNativeEvents> {
   isTailscaleConnected(): Promise<boolean>;
 
   /**
+   * The same answer at once, for the dial at the start of the app: a promise answers only once the whole script has
+   * loaded. Absent in older builds.
+   */
+  tailscaleOnNow?(): boolean;
+
+  /**
    * Evaluates `script` in the react-native-webview WebView whose view tag is `viewTag`, on the UI
    * thread right away (the chat core's hidden WebView; `src/chat/rust/wasm-core/bridge.ts`).
    * react-native-webview's own `postMessage` waits for the next frame, about 16 ms a call.
