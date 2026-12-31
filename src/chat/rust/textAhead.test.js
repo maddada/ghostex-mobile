@@ -169,7 +169,7 @@ test("the rows are drawn with the tool call lines the chat's computer has switch
 });
 
 test('rows are kept with the document as its last change left it', async () => {
-  const change = { revision: 3, documentPatch: { base: 2, set: { status: 'empty' }, gone: [] } };
+  const change = { revision: 3, documentPatch: { base: 2, keys: { status: { to: 'empty' } }, gone: [] } };
   rounds = {
     ...opening,
     rpcSettled: { frame: rows, effects: [{ type: 'readStorage', key: { store: 'late', suffix: 's' } }] },
