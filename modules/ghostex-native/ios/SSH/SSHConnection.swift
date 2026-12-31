@@ -244,7 +244,26 @@ nonisolated(unsafe) private let kbdintCallback: @convention(c) (
 
 // MARK: - SSH Connection (one per machineId)
 
+/// Runs a connection's work on a queue of its own.
+///
+/// CDXC:RemoteMachines 2026-12-31 WHY:
+/// libssh2's handshake and sign-in wait for the computer inside the actor, up to 20 s each, and Swift has only about as
+/// many shared threads as the phone has cores. Dials over links that had died could hold them all, and then nothing else
+/// ran, the `disconnect` included that would have ended one of them.
+final class SSHConnectionExecutor: SerialExecutor {
+    private let queue = DispatchQueue(label: "app.ghostex.mobile.ssh", qos: .userInitiated)
+
+    func enqueue(_ job: UnownedJob) {
+        queue.async { job.runSynchronously(on: self.asUnownedSerialExecutor()) }
+    }
+
+    func asUnownedSerialExecutor() -> UnownedSerialExecutor { UnownedSerialExecutor(ordinary: self) }
+}
+
 actor SSHConnection {
+    private let executor = SSHConnectionExecutor()
+    nonisolated var unownedExecutor: UnownedSerialExecutor { executor.asUnownedSerialExecutor() }
+
     private final class ExecRequest {
         let id: UUID
         let command: String
