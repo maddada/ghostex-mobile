@@ -271,6 +271,7 @@ class GhostexSshConnection(
 
   /** What a dial needs and no network can speed up: the crypto library, the SSH client, the unlocked key. */
   private fun prepare(): Prepared {
+    GhostexSshWarmUp.needed()
     ensureBundledBouncyCastleProvider()
     val ssh = SSHClient(createSshConfig())
     // Bound the SSH greeting as well as TCP connect. Idle reads become unlimited after auth.
@@ -1245,6 +1246,14 @@ class GhostexSshConnection(
     /** POSIX single-quote escaping for the Darwin exec-upload path. */
     private fun shellQuote(value: String): String =
       "'" + value.replace("'", "'\"'\"'") + "'"
+
+    /** Loads the code every dial needs before it can greet the computer. No key, no file, no network. */
+    fun load() {
+      ensureBundledBouncyCastleProvider()
+      val config = createSshConfig()
+      SSHClient(config)
+      config.fileKeyProviderFactories.forEach { it.create() }
+    }
 
     /**
      * Ported from the fork's GhostexSshTransport: replace Android's stale platform "BC"

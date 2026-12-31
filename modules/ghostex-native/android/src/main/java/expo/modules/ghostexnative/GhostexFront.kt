@@ -17,8 +17,9 @@ internal object GhostexFront {
   /** The app's screens in front and when each came there; for a moment there are two, when one takes the other's place. */
   private val screens = HashMap<Any, Long>()
 
-  /** From `Application.onCreate`, so that no screen opens before it. */
-  fun watch(application: Application) {
+  /** From `Application.onCreate`, so that no screen opens before it. [onFirst] runs as the first one opens. */
+  fun watch(application: Application, onFirst: () -> Unit) {
+    var first: (() -> Unit)? = onFirst
     application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
       override fun onActivityCreated(activity: Activity, state: Bundle?) = shown(activity)
       override fun onActivityStarted(activity: Activity) = shown(activity)
@@ -30,7 +31,10 @@ internal object GhostexFront {
 
       // A tapped notification passes through a screen of its own that shows nothing.
       private fun shown(activity: Activity) {
-        if (activity is ReactActivity) opened(activity, System.currentTimeMillis())
+        if (activity !is ReactActivity) return
+        opened(activity, System.currentTimeMillis())
+        first?.invoke()
+        first = null
       }
 
       private fun gone(activity: Activity) = closed(activity)
