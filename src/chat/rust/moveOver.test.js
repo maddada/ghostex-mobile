@@ -426,3 +426,24 @@ test('an answer given from a notification counts until its word is there', async
   expect(await answered).toBe('noReply');
   expect([await onItsWay('asks'), chatWroteAt('asks') > 0]).toEqual([false, true]);
 });
+
+test('what the app asks on its own is never something of the person on its way', async () => {
+  await openChat(['firstMessages', 'sendRequestLedger'], true);
+  const link = chatMachineLink({ id: 'own', transport: 'ssh' });
+  await link.route();
+  const own = [
+    ['pairedDevices', {}],
+    ['holdSessionChatGrid', { release: true }],
+    ['readInbox', {}],
+    ['listApprovalRequests', {}],
+    ['cloudBoxes', { action: 'list' }],
+  ];
+  const asked = own.map(([method, params]) => link.rpc(method, params, 1_000));
+  await until(() => requests.length === own.length);
+  expect(chatWroteAt('own')).toBe(0);
+  const stopped = link.rpc('cloudBoxes', { action: 'stop' }, 1_000);
+  await until(() => requests.length === own.length + 1);
+  expect(await onItsWay('own')).toBe(true);
+  for (const request of requests) request.answer({});
+  await Promise.all([...asked, stopped]);
+});

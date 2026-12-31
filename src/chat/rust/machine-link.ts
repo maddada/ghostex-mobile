@@ -195,12 +195,28 @@ function mayChange(method: string, params: unknown): boolean {
   return method === 'agentAccounts' || !onlyReads(method, params);
 }
 
-/** The requests that may change something and are not over yet, by computer, and when the last one was. */
+/** What the app sends on its own again and again or as the person leaves it. Nothing the person did is in it. */
+const ON_ITS_OWN = new Set([
+  'computerIcon',
+  'computerPhones',
+  'boosts',
+  'easyConnectAddresses',
+  'holdSessionChatGrid',
+  'pairedDevices',
+]);
+
+/** Whether something the person wrote or did may be in a request: what must not be cut off on its way. */
+function theirs(method: string, params: unknown): boolean {
+  if (ON_ITS_OWN.has(method) || /^(read|list)[A-Z]/.test(method) || !mayChange(method, params)) return false;
+  return method !== 'cloudBoxes' || (params as { action?: unknown } | null)?.action !== 'list';
+}
+
+/** The requests with something of the person in them that are not over yet, by computer, and when the last one was. */
 const openWrites = new Map<string, number>();
 const wroteAt = new Map<string, number>();
 
 /**
- * When something that may change something, a message among them, was last on its way to `machineId`: now while it is, 0
+ * When something the person wrote or did, a message among them, was last on its way to `machineId`: now while it is, 0
  * when never. A time, because a message saves its draft first and leaves after that, with nothing open in between. What
  * goes to a Cloud Box counts for its own computer too, whose connection carries it.
  */
@@ -215,7 +231,7 @@ export async function whileWriting<T>(
   params: unknown,
   work: () => Promise<T>,
 ): Promise<T> {
-  if (!mayChange(method, params)) return work();
+  if (!theirs(method, params)) return work();
   const home = cloudBoxEntryOfMachine(machineId)?.homeMachineId;
   const ids = home === undefined ? [machineId] : [machineId, home];
   for (const id of ids) openWrites.set(id, (openWrites.get(id) ?? 0) + 1);
