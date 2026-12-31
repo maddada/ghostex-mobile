@@ -92,7 +92,7 @@ test('a chat that is opened again at once waits for the copy it was left with', 
   let hand;
   savedAsLeft(
     key,
-    new Promise((resolve) => (hand = resolve)).then(() => writeRetainedSnapshot(key, copy(2), 2_000))
+    new Promise((resolve) => (hand = resolve)).then(() => writeRetainedSnapshot(key, copy(2), 2_000)),
   );
   const read = stored();
   hand();

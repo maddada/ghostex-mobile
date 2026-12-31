@@ -45,13 +45,7 @@ import { useSettingsStore } from '../../settings/store';
 import { queueWhileWorking, useSyncedEntriesStore } from '../../settingsSync/syncedEntries';
 import { answerUndoMs } from '../../settingsSync/unsend';
 import { readComposerBoot, type ComposerBootRead } from './boot';
-import {
-  ComposerModel,
-  type ComposerModelState,
-  type LeftPicture,
-  type SubmitMode,
-  type SubmitOptions,
-} from './composer';
+import { ComposerModel, type ComposerModelState, type LeftPicture, type SubmitMode, type SubmitOptions } from './composer';
 import {
   createChatCoreBackend,
   recordName,
@@ -166,8 +160,7 @@ export function storageKeyOf({ machine, projectId, sessionId, pageBox }: RustCha
 
 /** One image the transcript asked for (`loadImage`), as the viewer and thumbnails read it. */
 export type ChatImageState =
-  | { status: 'loaded'; base64Data: string; mediaType: string }
-  | { status: 'failed'; error: string; reason: string };
+  { status: 'loaded'; base64Data: string; mediaType: string } | { status: 'failed'; error: string; reason: string };
 
 /** Counters for the dev log and the tester. Names only, never chat content. */
 export type RustChatStats = {
@@ -273,10 +266,7 @@ function framePlace(effects: readonly ChatCoreEffect[]): number {
     if (effect.type === 'writeStorage' && effect.durable) break;
     if (effect.type === 'writeStorageBatch' && effect.writes.some((write) => write.durable)) break;
     if (STORING_EFFECTS.has(effect.type)) place = index;
-    else if (
-      effect.type === 'sendRpc' ? !/^(read|list|agentAccounts$)/.test(effect.method) : !SILENT_EFFECTS.has(effect.type)
-    )
-      break;
+    else if (effect.type === 'sendRpc' ? !/^(read|list|agentAccounts$)/.test(effect.method) : !SILENT_EFFECTS.has(effect.type)) break;
   }
   return place;
 }
@@ -289,12 +279,7 @@ const cutsToolOutputs = (machine: RustChatTarget['machine']): boolean =>
 
 /** What a chat that opens asks its computer for: the core asks for the same in its seed read. */
 export function firstRead({ machine, projectId, sessionId }: RustChatTarget): Record<string, unknown> {
-  return {
-    projectId,
-    sessionId,
-    limit: FIRST_READ_LIMIT,
-    ...(cutsToolOutputs(machine) ? { cutToolOutputs: true } : {}),
-  };
+  return { projectId, sessionId, limit: FIRST_READ_LIMIT, ...(cutsToolOutputs(machine) ? { cutToolOutputs: true } : {}) };
 }
 
 /**
@@ -311,7 +296,7 @@ export function addComputerSettings(read: ComposerBootRead, machineId: string): 
 /** The core's `start`. */
 export function chatStartConfig(
   target: RustChatTarget,
-  { lightSeed = false, cutToolOutputs }: { lightSeed?: boolean; cutToolOutputs: boolean }
+  { lightSeed = false, cutToolOutputs }: { lightSeed?: boolean; cutToolOutputs: boolean },
 ): Record<string, unknown> {
   const initialPresentation = presentationCache.get(rustChatKey(target));
   return {
@@ -403,7 +388,7 @@ export function seedInitialPresentation(
   machineId: string,
   projectId: string,
   sessionId: string,
-  presentation: Record<string, unknown>
+  presentation: Record<string, unknown>,
 ): void {
   const key = JSON.stringify([machineId, projectId, sessionId]);
   if (!presentationCache.has(key)) {
@@ -512,13 +497,8 @@ export class RustChatHost {
    * The last long paste that went in as a file, for its toast's Keep inline (`attachLongPaste`): its upload's
    * stand-in token, the file's path once it landed, the text, and the spaces its reference added.
    */
-  private longPaste: {
-    token: number | null;
-    path: string | null;
-    text: string;
-    spaced: boolean;
-    trailed: boolean;
-  } | null = null;
+  private longPaste: { token: number | null; path: string | null; text: string; spaced: boolean; trailed: boolean } | null =
+    null;
   /**
    * The recordings this chat's core is asked to type and has not answered for (`dictate`): this
    * chat owns their requests (`voice/dictation.ts`, `wordsAsked`) and ends each one, with the
@@ -579,11 +559,7 @@ export class RustChatHost {
   private prefetchedBoot: Promise<ComposerBootRead | null> | null = null;
   private prefetchedSnapshot: Promise<string | null> | null = null;
   /** What of the two is here, and the records an opening asks for: they go along with the first messages to the page. */
-  private readAhead: {
-    boot?: ComposerBootRead | null;
-    snapshot?: string | null;
-    records?: Record<string, string | null>;
-  } = {};
+  private readAhead: { boot?: ComposerBootRead | null; snapshot?: string | null; records?: Record<string, string | null> } = {};
   /** The chat's first read, sent as it opened (`start`); the core asks for it once it has started. */
   private prefetchedRead: PrefetchedRead | null = null;
   /** Backfills `theme` / `transparent` / `format` when running against an older bundled `gx-chat-wasm` core. */
@@ -596,7 +572,7 @@ export class RustChatHost {
   /** `unseen`: it is read ahead, nobody looks at it (`readAhead.ts`). */
   constructor(
     private target: RustChatTarget,
-    unseen = false
+    unseen = false,
   ) {
     this.attended = !unseen;
     this.carrier = new AttachmentCarrier(target, (name, args) => this.queryAsync(name, args));
@@ -660,7 +636,8 @@ export class RustChatHost {
     this.unsubscribeCoreLost = core.onLost(() => this.restartCore(core));
     const link = chatMachineLink(this.target.machine);
     // Nothing brings a page's box the transcript but the seed read itself.
-    const socketRouteReady = this.target.pageBox === undefined && (link.socketUp() || link.current() === 'socket');
+    const socketRouteReady =
+      this.target.pageBox === undefined && (link.socketUp() || link.current() === 'socket');
     /*
      * CDXC:SessionChat 2026-12-27 WHY: gxserver streams only chats whose session is up
      * (`is_session_chat_followable_session`). A sleeping one opened with `lightSeed` waited 2.5 s for a snapshot that
@@ -693,7 +670,7 @@ export class RustChatHost {
         ahead.records = Object.fromEntries(asked.map((key, index) => [recordName(key), values[index] ?? null]));
         this.somethingCame?.();
       },
-      () => undefined
+      () => undefined,
     );
     this.enqueue({
       type: 'start',
@@ -712,17 +689,17 @@ export class RustChatHost {
       machineId,
       this.target.projectId,
       this.target.sessionId,
-      (computer) => this.enqueue({ type: 'computerChanged', computer })
+      (computer) => this.enqueue({ type: 'computerChanged', computer }),
     );
     // Where the transcript's `#123` links go: the project's GitHub repository (`projectOrigin.ts`).
     this.enqueue({ type: 'projectOriginChanged', origin: projectOrigin(machineId, this.target.projectId) });
     this.unsubscribeProjectOrigin = subscribeProjectOrigin(machineId, this.target.projectId, (origin) =>
-      this.enqueue({ type: 'projectOriginChanged', origin })
+      this.enqueue({ type: 'projectOriginChanged', origin }),
     );
     // Script extensions' Extensions pill and slots (`chatExtensions.ts`); a computer without them sends none.
     this.enqueue({ type: 'chatExtensionsChanged', extensions: machineChatExtensions(machineId), origin: '' });
     this.unsubscribeChatExtensions = subscribeChatExtensions(machineId, (extensions) =>
-      this.enqueue({ type: 'chatExtensionsChanged', extensions, origin: '' })
+      this.enqueue({ type: 'chatExtensionsChanged', extensions, origin: '' }),
     );
     // The other session on a message between agents is named from the inventory's session list.
     this.sendDirectory();
@@ -739,7 +716,10 @@ export class RustChatHost {
     this.unsubscribeViewSettings = useSettingsStore.subscribe((store) => {
       const nextOpensIn = store.settings.sessionChatDetailedView;
       const nextRow = JSON.stringify(composerRowSettings(store.settings, machineId));
-      if (nextOpensIn === opensIn && nextRow === composerRow) {
+      if (
+        nextOpensIn === opensIn &&
+        nextRow === composerRow
+      ) {
         return;
       }
       opensIn = nextOpensIn;
@@ -826,7 +806,7 @@ export class RustChatHost {
     // This computer's model lineup, pushed on its chat socket; the `subscribe` effect hands over
     // the one already known.
     this.unsubscribeModelCatalog = chatMachineLink(this.target.machine).onModelCatalog((catalog) =>
-      this.enqueue({ type: 'modelCatalogChanged', catalog })
+      this.enqueue({ type: 'modelCatalogChanged', catalog }),
     );
     // Read aloud: what only the app knows (Auto-read, the chat on screen, the voice call), and
     // the one speaker every chat shares (`src/voice/readAloud.ts`).
@@ -1158,13 +1138,11 @@ export class RustChatHost {
 
   /** One user gesture, as desktop's view sends it. */
   dispatch(action: UserAction): void {
-    if (['setDraftWorktree', 'setDraftCloudBox', 'switchDraftRunLocation'].includes(action.type))
-      this.composer.startIn(null);
+    if (['setDraftWorktree', 'setDraftCloudBox', 'switchDraftRunLocation'].includes(action.type)) this.composer.startIn(null);
     this.actedAt = Date.now();
     // The core's own command, which `UserAction` does not list.
     const { type, op } = action as { type: string; op?: unknown };
-    if (type === 'inboxPings' && (op === 'dismissAll' || op === 'mergeAll'))
-      this.dismissesAt = this.actedAt + DISMISS_ALL_MS;
+    if (type === 'inboxPings' && (op === 'dismissAll' || op === 'mergeAll')) this.dismissesAt = this.actedAt + DISMISS_ALL_MS;
     if (action.type === 'insertDictation') this.dictate(action);
     else if (action.type === 'dictationAnchor')
       this.dictationAnchor = action.clear === true ? null : this.composer.dictationPoint();
@@ -1359,7 +1337,8 @@ export class RustChatHost {
     selected: (selection: { start: number; end: number }) => this.composer.selected(selection),
     focused: () => this.composer.focused(),
     blurred: () => this.composer.blurred(),
-    submit: (mode: SubmitMode, options?: SubmitOptions) => (this.held ? false : this.submitCarrying(mode, options)),
+    submit: (mode: SubmitMode, options?: SubmitOptions) =>
+      this.held ? false : this.submitCarrying(mode, options),
     /** Send was pressed on a chat that moves first; false when that message is still waiting. */
     holdText: (): boolean => {
       if (this.held) return false;
@@ -1636,12 +1615,7 @@ export class RustChatHost {
     if (paste === null) return;
     const path = paste.path ?? (paste.token !== null ? uploadPath(paste.token) : null);
     if (path === null) return;
-    const edit = keepInline(this.composer.state.text, {
-      path,
-      text: paste.text,
-      spaced: paste.spaced,
-      trailed: paste.trailed,
-    });
+    const edit = keepInline(this.composer.state.text, { path, text: paste.text, spaced: paste.spaced, trailed: paste.trailed });
     if (edit === null) return;
     this.composer.replace(edit.text, edit.caret, false);
   }
@@ -1656,7 +1630,7 @@ export class RustChatHost {
     id: number,
     file: { uri: string; name?: string },
     token: number | undefined,
-    epochNow: () => number
+    epochNow: () => number,
   ): Promise<void> {
     let failure: unknown = null;
     for (let attempt = 0; attempt < UPLOAD_ATTEMPTS; attempt += 1) {
@@ -1668,11 +1642,7 @@ export class RustChatHost {
       try {
         // Each failed attempt is one app log entry; one that is tried again says so (`uploadSessionChatLocalFile`).
         const retry = attempt + 1 < UPLOAD_ATTEMPTS ? 'retried' : attempt > 0 ? 'retry' : undefined;
-        const paths = await this.uploadLocalFiles(
-          [file],
-          { origin: 'chat box', ...(retry ? { retry } : {}) },
-          epochNow()
-        );
+        const paths = await this.uploadLocalFiles([file], { origin: 'chat box', ...(retry ? { retry } : {}) }, epochNow());
         if (token === undefined) {
           this.composer.uploadFinished(id, paths.length > 0);
           this.dispatch({ type: 'attachmentsFinished', id, paths });
@@ -1728,7 +1698,7 @@ export class RustChatHost {
         uri: picture.uri,
         ...(picture.name !== undefined ? { name: picture.name } : {}),
         ...(picture.token !== undefined ? { token: picture.token } : {}),
-      }))
+      })),
     );
   }
 
@@ -1795,13 +1765,7 @@ export class RustChatHost {
       answered = true;
       this.somethingCame?.();
     });
-    while (
-      !answered &&
-      !this.liveReadArrived &&
-      trips.length < MAX_TRIPS_ALONG &&
-      this.core === core &&
-      !this.disposed
-    ) {
+    while (!answered && !this.liveReadArrived && trips.length < MAX_TRIPS_ALONG && this.core === core && !this.disposed) {
       const { boot, snapshot, records } = this.readAhead;
       const goes =
         this.prefetchedBoot === null
@@ -1939,7 +1903,7 @@ export class RustChatHost {
   private async settleRound(
     core: ChatCoreBackend,
     events: readonly QueuedEvent[],
-    along = false
+    along = false,
   ): Promise<Settled | null> {
     let handled: HandledEvent[];
     let frame: ChatFrame | null;
@@ -1954,7 +1918,7 @@ export class RustChatHost {
         stored,
         this.lastRevision,
         context.nowMs,
-        along
+        along,
       ));
     } catch (error) {
       if (this.core !== core) return null;
@@ -2018,10 +1982,10 @@ export class RustChatHost {
     const unavailable = code === 'unavailable' || code === PAGE_COPY_FAILED_CODE;
     const detail = unavailable && error instanceof ChatCoreError ? error.message.trim() || null : null;
     const restartApp = code === PAGE_COPY_FAILED_CODE;
-    this.fail(unavailable ? coreUnavailableMessage(detail, { restartApp }) : CORE_FAILURE_MESSAGE, {
-      detail,
-      restartApp,
-    });
+    this.fail(
+      unavailable ? coreUnavailableMessage(detail, { restartApp }) : CORE_FAILURE_MESSAGE,
+      { detail, restartApp },
+    );
   }
 
   /** What the core hears of the boot read, which fills the chat box here. */
@@ -2244,7 +2208,7 @@ export class RustChatHost {
       // What only the user may allow (gx-chat-core `extras/owner_asks.rs`), answered in the chat's Inbox.
       case 'answerOwnerAsk':
         void answerOwnerAsk(this.target.machine, fields).then((settled) =>
-          this.enqueue({ type: 'action', action: { type: 'ownerAskSettled', ...settled } })
+          this.enqueue({ type: 'action', action: { type: 'ownerAskSettled', ...settled } }),
         );
         return;
       // "In all chats" on an approval card: the core sends its request once the computer was raised.
@@ -2259,7 +2223,7 @@ export class RustChatHost {
                 message === null
                   ? { type: 'stopAsking', op: 'raised', id }
                   : { type: 'stopAsking', op: 'notRaised', id, message },
-            })
+            }),
           );
         return;
       }
@@ -2320,8 +2284,7 @@ export class RustChatHost {
       }
       case 'submissionFailed':
         this.composer.failed(typeof fields.text === 'string' ? fields.text : '');
-        if (this.target.pageBox !== undefined)
-          this.view({ kind: 'hostAction', action: 'pageChangeFailed', params: {} });
+        if (this.target.pageBox !== undefined) this.view({ kind: 'hostAction', action: 'pageChangeFailed', params: {} });
         return;
       case 'draftReceived':
         this.composer.received(fields);
@@ -2342,7 +2305,7 @@ export class RustChatHost {
                 source: 'chat:compactBeforeSend',
               },
             },
-            15_000
+            15_000,
           )
           .catch(() => undefined);
         return;
@@ -2363,7 +2326,7 @@ export class RustChatHost {
                 source: 'chat:compactBeforeSend',
               },
             },
-            15_000
+            15_000,
           )
           .catch(() => undefined);
         return;
@@ -2408,7 +2371,7 @@ export class RustChatHost {
     if (id === undefined) return;
     const answer = effects
       .map((effect) =>
-        effect.type === 'hostAction' && effect.action === 'dictationInserted' ? dictationInserted(effect.params) : null
+        effect.type === 'hostAction' && effect.action === 'dictationInserted' ? dictationInserted(effect.params) : null,
       )
       .find((result) => result?.id === id);
     if (answer === undefined || answer === null) this.endDictationRequest(id);
@@ -2455,7 +2418,7 @@ export class RustChatHost {
         // Still open when the page was only starting (it has its own wait): they wait anew.
         this.resumeDictationWatch();
       },
-      Math.max(0, oldest + DICTATION_ANSWER_MS - elapsedMs())
+      Math.max(0, oldest + DICTATION_ANSWER_MS - elapsedMs()),
     );
   }
 
@@ -2552,7 +2515,7 @@ export class RustChatHost {
     // A message held while the computer is offline waits on another computer (`computer.ts`).
     if (HELD_SEND_METHODS.has(method)) {
       void heldSendRpc(this.target.machine.id, this.retainedKey, method, fields).then((answer) =>
-        this.settle(requestId, answer)
+        this.settle(requestId, answer),
       );
       return;
     }
@@ -2638,7 +2601,7 @@ export class RustChatHost {
   private async uploadLocalFiles(
     files: readonly { uri: string; name?: string }[],
     log: { origin: UploadOrigin; retry?: 'retried' | 'retry' } = { origin: 'chat' },
-    epoch: number
+    epoch: number,
   ): Promise<string[]> {
     const uploaded: string[] = [];
     for (const file of files) {
@@ -2650,8 +2613,8 @@ export class RustChatHost {
           name,
           isImagePath(name) ? 'image' : 'file',
           log,
-          epoch
-        )
+          epoch,
+        ),
       );
     }
     this.carrier.noteOnSessionComputer(uploaded);
@@ -2675,7 +2638,7 @@ export class RustChatHost {
         version: { draftId: version.draftId, revision: version.revision },
         updatedAt: Date.now(),
       },
-      Date.now()
+      Date.now(),
     ).catch(() => {
       this.state.stats.storageRefused += 1;
     });
@@ -2781,7 +2744,7 @@ export class RustChatHost {
         this.timer = null;
         this.enqueue({ type: 'tick' });
       },
-      Math.max(1, delayMs)
+      Math.max(1, delayMs),
     );
   }
 
@@ -2890,12 +2853,7 @@ export class RustChatHost {
   flushDraftToStorage(): Promise<void> {
     const doc = this.state.document;
     const composer = this.composer.state;
-    if (
-      !composer.ready ||
-      composer.text.length === 0 ||
-      doc?.draftKeptOnDevice === true ||
-      looksLikeSecret(composer.text)
-    ) {
+    if (!composer.ready || composer.text.length === 0 || doc?.draftKeptOnDevice === true || looksLikeSecret(composer.text)) {
       return Promise.resolve();
     }
     const nowMs = Date.now();
@@ -2911,7 +2869,7 @@ export class RustChatHost {
 
   private fail(
     message: string,
-    { detail = null, restartApp = false }: { detail?: string | null; restartApp?: boolean } = {}
+    { detail = null, restartApp = false }: { detail?: string | null; restartApp?: boolean } = {},
   ): void {
     this.poll.stop();
     if (this.timer !== null) clearTimeout(this.timer);
@@ -2996,7 +2954,7 @@ export function holdAnsweredApproval(
   machineId: string,
   projectId: string,
   sessionId: string,
-  answered: AnsweredApproval
+  answered: AnsweredApproval,
 ): void {
   const key = hostKey(machineId, projectId, sessionId);
   answeredOutside.set(key, answered);
@@ -3098,20 +3056,13 @@ function hostKey(machineId: string, projectId: string, sessionId: string): strin
  */
 export function acquireRustChatHost(
   target: RustChatTarget,
-  unseen = false
+  unseen = false,
 ): { host: RustChatHost; release: () => void; rest: () => void } {
   const key = rustChatKey(target);
   let entry = hosts.get(key);
   if (entry === undefined) {
     const pageBox = target.pageBox !== undefined;
-    entry = {
-      host: new RustChatHost(target, unseen),
-      references: 0,
-      seen: 0,
-      machineId: target.machine.id,
-      pageBox,
-      key,
-    };
+    entry = { host: new RustChatHost(target, unseen), references: 0, seen: 0, machineId: target.machine.id, pageBox, key };
     hosts.set(key, entry);
     entry.host.start();
     for (const listener of pageBox ? [] : hostStartedListeners) {

@@ -340,7 +340,7 @@ export async function scanRecords(storeId: string, suffixPrefix: string, nowMs: 
 export async function scanMultipleStores(
   storeIds: readonly string[],
   suffixPrefix: string,
-  nowMs: number
+  nowMs: number,
 ): Promise<Record<string, [string, string][]>> {
   const descriptors: { id: string; store: CatalogStore; prefix: string }[] = [];
   const out: Record<string, [string, string][]> = {};
@@ -376,7 +376,8 @@ export async function scanMultipleStores(
   for (let i = 0; i < matched.length; i += 1) {
     const stored = rows[i]?.[1] ?? null;
     const { key, descriptor } = matched[i]!;
-    const raw = descriptor.store.backend.kind === 'local' ? stored : unwrap(stored, descriptor.store.backend, nowMs);
+    const raw =
+      descriptor.store.backend.kind === 'local' ? stored : unwrap(stored, descriptor.store.backend, nowMs);
     if (raw !== null) out[descriptor.id]!.push([key.slice(descriptor.store.prefix.length), raw]);
   }
   return out;
