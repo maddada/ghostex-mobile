@@ -66,8 +66,6 @@ export type SlotDial = {
   up: Promise<void>;
   /** Whether its Easy Connect tunnel has reached the computer: what is left is the sign-in. */
   tunnelUp(): boolean;
-  /** Whether it is still under way: not connected, failed or ended yet. */
-  runs(): boolean;
   /** Ends it, connected or not, and frees its slot. */
   end(): void;
 };
@@ -153,6 +151,31 @@ export function takeTunnelSlot(machineId: string, keys: AcceptedKeys): string | 
   return slot;
 }
 
+/** Slots with a tunnel that only asks whether the computer takes the second key; not once somebody else ended it. */
+const asking = new Set<string>();
+
+/** Makes a tunnel to `machineId` at `address` with its second key, without signing in; null while that key is in use. */
+export function tunnelWithSpareKey(
+  machineId: string,
+  address: string,
+  port: number,
+): { answered: Promise<boolean>; end(): void } | null {
+  const slot = spareKeySlot(machineId);
+  if (sideDials() || slotBusy(slot) || standing.has(slot)) return null;
+  occupySlot(slot);
+  tunnelKeys.set(slot, 'spare');
+  asking.add(slot);
+  return {
+    answered: GhostexNative.startTailcatForward(slotId(slot), address, port).then(
+      () => true,
+      () => false,
+    ),
+    end: () => {
+      if (asking.has(slot)) void emptySlot(slot);
+    },
+  };
+}
+
 /** Whether a tunnel was left standing in `slot`: a dial that needs none takes another. */
 export function tunnelStands(slot: string): boolean {
   return standing.has(slot);
@@ -210,7 +233,6 @@ export async function noteNativeSteps(machineId: string, slot: string, from: num
 /** Connects in `slot`, which the caller has taken; its native events are held back until the slot is put in use. */
 export function dialInSlot(machineId: string, slot: string, config: SshConfig, span: NetSpan | null = null): SlotDial {
   let ended = false;
-  let settledYet = false;
   let tunnelUp = false;
   const from = netNow();
   holdSlot(slot);
@@ -237,7 +259,6 @@ export function dialInSlot(machineId: string, slot: string, config: SshConfig, s
     await GhostexNative.connect(slotId(slot), config);
   });
   const settle = (): void => {
-    settledYet = true;
     connecting.delete(slot);
   };
   const settled = up.then(settle, settle);
@@ -246,7 +267,6 @@ export function dialInSlot(machineId: string, slot: string, config: SshConfig, s
     from,
     up,
     tunnelUp: () => tunnelUp,
-    runs: () => !ended && !settledYet,
     end: () => {
       if (ended) return;
       ended = true;
@@ -263,6 +283,7 @@ export function emptySlot(slot: string, settled?: Promise<void>): Promise<void> 
   const under = emptying.get(slot);
   if (under !== undefined) return under;
   standing.delete(slot);
+  asking.delete(slot);
   occupySlot(slot);
   holdSlot(slot);
   const endTunnel = async (): Promise<void> => {

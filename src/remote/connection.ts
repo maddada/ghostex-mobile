@@ -32,7 +32,6 @@ import {
   allHaveOwnKeys,
   applyEasyConnectLinkKey,
   applySpareKey,
-  forgetSpareKey,
 } from '../machines/easyConnectLinkKeyState';
 import {
   connectionOwes,
@@ -121,6 +120,7 @@ import {
   routeIsOnlySlow,
 } from './routeProof';
 import { isSignInRefusal, noteAttemptEnded, noteAttemptFailed } from './signInRefusal';
+import { checkSpareKey, endSpareKeyCheck } from './spareKeyCheck';
 import {
   connectsUnderWay,
   dialInSlot,
@@ -406,11 +406,13 @@ export function ensureConnected(
     const noTunnelKey = (): boolean => freeTunnelKey(machine.id, keys) === null;
     const onEasyConnect = (): boolean => machine.transport === 'tailcat' || getActiveRoute(machine.id) === 'easyConnect';
     let check: Promise<Verdict> | null = null;
+    if (inUse && !attempt.reset && !attempt.verify && connected === true) {
+      result = { outcome: 'ok', did: 'connected' };
+      return;
+    }
+    await endSpareKeyCheck(machine.id);
+    assertCurrent();
     if (inUse && !attempt.reset) {
-      if (!attempt.verify && connected === true) {
-        result = { outcome: 'ok', did: 'connected' };
-        return;
-      }
       // No new one beside it while a terminal opens or a plain shell is open, whose program ends with the connection, nor
       // when the new tunnel would need the key of the one in use: these wait for the check's own answer. An upload waits as
       // well where the old connection can't run on; elsewhere nobody has to wait for an upload whose connection may be dead.
@@ -1348,25 +1350,6 @@ function directEntry(
  * than a dial that arrives takes, also over a poor link.
  */
 const OTHER_KEY_TURN_MS = 5_000;
-/** How often in a row the computer answered only the first key at an address, beside a dial there with the second. */
-const spareRefused = new Map<string, number>();
-const SPARE_REFUSED_OFTEN = 2;
-
-/**
- * `won` connected, and `waiting` with the second key got no answer beside it. Twice in a row, and the computer no longer
- * takes that key: it is registered again. While nothing gets through, as without a network, neither key says anything.
- */
-function noteSpareKey(machineId: string, won: SlotDial, waiting: SlotDial | undefined): void {
-  if (won.slot === spareKeySlot(machineId)) spareRefused.delete(machineId);
-  else if (waiting !== undefined) {
-    const times = (spareRefused.get(machineId) ?? 0) + 1;
-    spareRefused.set(machineId, times);
-    if (times < SPARE_REFUSED_OFTEN) return;
-    spareRefused.delete(machineId);
-    void forgetSpareKey(machineId);
-  }
-}
-
 /** How often in a row the last address of a computer failed too, for how long each one is given (`ADDRESS_TURN_MS`). */
 const addressRounds = new Map<string, number>();
 
@@ -1416,17 +1399,11 @@ function tunnelEntries(
     if (dials[index - 1]?.tunnelUp() === true) return free ? REACHED_ADDRESS_TURN_MS : MAX_ADDRESS_TURN_MS;
     return Math.max(0, (free ? ADDRESS_HEAD_START_MS : turnMs()) - (index === 1 ? headStartUsedMs : 0));
   };
-  /** The dial with the second key that still waits at the address `index` connected through, after all the time it needs. */
-  const otherDialAt = (index: number): SlotDial | undefined =>
-    dials.find(
-      (dial, other) =>
-        other !== index &&
-        ways[other]?.address === ways[index]?.address &&
-        dial.slot === spareKeySlot(machine.id) &&
-        dial.runs() &&
-        !dial.tunnelUp() &&
-        Date.now() - beganAt[other]! >= OTHER_KEY_TURN_MS,
-    );
+  /** Whether the second key was dialled with, and reached the computer nowhere, when `index` connected with the first. */
+  const spareSilent = (index: number): boolean =>
+    keys.spare &&
+    dials[index]?.slot === machine.id &&
+    dials.some((dial) => dial?.slot === spareKeySlot(machine.id) && !dial.tunnelUp());
   return ways.map((candidate, index) => {
     const dialled = candidate === null ? config : { ...config, tailcatToken: candidate.address };
     return entryOf(machine, 'easyConnect', parent, {
@@ -1455,7 +1432,7 @@ function tunnelEntries(
       ended: (how, elapsedMs, error) => {
         if (how === 'connected') {
           through = candidate?.address ?? null;
-          if (keys.spare) noteSpareKey(machine.id, dials[index]!, otherDialAt(index));
+          if (candidate !== null && spareSilent(index)) void checkSpareKey(machine.id, candidate.address, dialled.port);
         }
         // The address is fine: only the key was not answered, or later.
         if (how === 'silent' && candidate !== null && candidate.address === through) return;

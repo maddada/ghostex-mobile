@@ -14,13 +14,16 @@ const ended = [];
 const calledOff = new Map();
 const failure = (code) => Object.assign(new Error(code), { code });
 
+/** The phone's network: what was dialled on another one gets no answer any more. */
+let network = 0;
 const answered = (id, ms) =>
   new Promise((resolve, reject) => {
+    const on = network;
     calledOff.set(id, [...(calledOff.get(id) ?? []), () => reject(failure('E_CANCELLED'))]);
     // As the bridge: it goes on asking, and gives up a computer that says nothing.
     let asked = 0;
     const ask = () => {
-      if (accepted.has(keyOf.get(id) ?? 'nodekey:shared')) setTimeout(resolve, ms);
+      if (on === network && accepted.has(keyOf.get(id) ?? 'nodekey:shared')) setTimeout(resolve, ms);
       else if ((asked += 500) < 20_000) setTimeout(ask, 500);
       else reject(failure('E_TIMEOUT'));
     };
@@ -61,6 +64,7 @@ const native = {
   },
 };
 
+let addresses = ['tc1'];
 /** The computer's side: what it has this phone paired with, and what it was asked. */
 let pairedKey = '';
 const asked = [];
@@ -134,7 +138,10 @@ mock.module('./credentials', () => ({
   getEasyConnectSshKey: async () => 'key',
   getTailcatToken: async () => null,
   getEasyConnectAddresses: async () =>
-    encodeSavedAddresses({ fetchedAt: Date.now(), addresses: [{ address: 'tc1', relay: 'tc1.example', kind: 'ghostex' }] }),
+    encodeSavedAddresses({
+      fetchedAt: Date.now(),
+      addresses: addresses.map((address, i) => ({ address, relay: `${address}.example`, kind: i === 0 ? 'ghostex' : 'public' })),
+    }),
 }));
 afterAll(() => {
   Object.assign(globalThis, realGlobals);
@@ -168,6 +175,7 @@ beforeEach(() => {
   jest.useFakeTimers();
   appState.currentState = 'active';
   for (const list of [tunnels, ended, asked]) list.length = 0;
+  addresses = ['tc1'];
 });
 afterEach(() => {
   jest.useRealTimers();
@@ -313,20 +321,82 @@ test('without a second key there is never a second tunnel beside the one in use'
   expect(tunnels.map(({ id }) => id)).toEqual([machine.id]);
 });
 
-test('a second key the computer no longer takes costs no more than having none, and is forgotten the second time', async () => {
+/** The computer no longer takes the second key, and the phone changes the network. */
+async function secondKeyRefused(more = {}) {
   const machine = await connected({ spare: true });
   accepted.delete(`nodekey:${machine.id}#2`);
-  for (const known of [true, false]) {
-    const old = linkOf(machine);
-    old.dead = true;
-    connect(machine, moved);
-    // 5 s until the old one is known to be dead, as without a second key, and the dial.
-    await advance(7_500);
-    expect(linkOf(machine)).toBeDefined();
-    expect(linkOf(machine)).not.toBe(old);
+  await networkChange(machine, more);
+  return machine;
+}
+
+async function networkChange(machine, { waits = 9_000 } = {}) {
+  const old = linkOf(machine);
+  old.dead = true;
+  network += 1;
+  connect(machine, moved);
+  await advance(waits);
+  expect(linkOf(machine)).toBeDefined();
+  expect(linkOf(machine)).not.toBe(old);
+  noteLinkProgress(machine.id);
+}
+
+for (const all of [['tc1'], ['tc1', 'tc2'], ['tc1', 'tc2', 'tc3']]) {
+  test(`a second key the computer no longer takes is forgotten after one change of network, with ${all.length} addresses`, async () => {
+    addresses = all;
+    const machine = await secondKeyRefused();
     expect(currentSlot(machine.id)).toBe(machine.id);
-    expect((await loadRegistered())[`${machine.id}#2`] !== undefined).toBe(known);
-  }
+    const inUse = linkOf(machine);
+    await advance(28_000);
+    expect(await saved(machine)).toBeUndefined();
+    // Asked beside the connection in use, which went on.
+    expect(linkOf(machine)).toBe(inUse);
+    expect(slotBusy(`${machine.id}#2`)).toBe(false);
+  });
+}
+
+test('with one address the first key waits no longer for a refused second one than without it', async () => {
+  // 5 s until the old one is known to be dead, and the dial.
+  await secondKeyRefused({ waits: 7_500 });
+});
+
+test('a second key that only got no answer in time stays, and its question leaves no tunnel', async () => {
+  const machine = await secondKeyRefused();
+  accepted.add(`nodekey:${machine.id}#2`);
+  await advance(28_000);
+  expect(await saved(machine)).toBeDefined();
+  expect(slotBusy(`${machine.id}#2`)).toBe(false);
+  // The next change of network uses it.
+  tunnels.length = 0;
+  await networkChange(machine, { waits: 3_000 });
+  expect(currentSlot(machine.id)).toBe(`${machine.id}#2`);
+});
+
+test('silence says nothing about the second key while the phone sleeps, or the connection in use is silent as well', async () => {
+  const machine = await secondKeyRefused();
+  await advance(3_000);
+  appGoes('background');
+  await advance(28_000);
+  appGoes('active');
+  expect(await saved(machine)).toBeDefined();
+  await networkChange(machine);
+  await advance(3_000);
+  linkOf(machine).dead = true;
+  await advance(28_000);
+  expect(await saved(machine)).toBeDefined();
+});
+
+test('the question about the second key gives way to a dial that may need it', async () => {
+  const machine = await secondKeyRefused();
+  await advance(3_000);
+  expect(slotBusy(`${machine.id}#2`)).toBe(true);
+  accepted.add(`nodekey:${machine.id}#2`);
+  tunnels.length = 0;
+  await networkChange(machine, { waits: 3_000 });
+  expect(tunnels[0].id).toBe(`${machine.id}#2`);
+  expect(currentSlot(machine.id)).toBe(`${machine.id}#2`);
+  await advance(28_000);
+  expect(linkOf(machine)?.dead).toBe(false);
+  expect(await saved(machine)).toBeDefined();
 });
 
 const register = 'registerEasyConnectClientKey';
