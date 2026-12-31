@@ -19,6 +19,7 @@ import { isCloudBoxMachineId } from '../../cloudBoxes/types';
 import { displayStatus } from '../../contract/mobileSummary';
 import { isDemoMachineId } from '../../demo/identity';
 import { useInventoryStore } from '../../inventory/store';
+import { roundTrip } from '../../machines/connectionHealth';
 import { enabledMachines, useMachinesStore } from '../../machines/store';
 import { sessionOpensInChatView } from '../../screens/terminal-screen/session-lookups';
 import { isBroadcastModeOn } from '../../settingsSync/broadcastMode';
@@ -67,11 +68,34 @@ const TEXT_QUIET_MS = 300;
 const REST = 4;
 const MAX_REST_MS = 60_000;
 /**
- * When the rows of one chat take this long to come, the line is slow, and the next piece waits for `MAX_REST_MS`: what is
- * on its way can't be taken back, so the chat somebody taps would wait behind it. The rows are the smaller piece, so they
- * are what tries a line nothing is known of.
+ * What is on its way can't be taken back, so the chat somebody taps waits behind it. A line that would take longer than
+ * this for a whole chat brings none ahead, and the rows of one chat a minute. The rows are the smaller piece (3 to 9 KB),
+ * so they are what tries a line nothing is known of.
  */
-const SLOW_LINE_MS = 1_000;
+const WHOLE_CHAT_MS = 500;
+const WHOLE_CHAT_BYTES = 30_000;
+/** An answer's text is about this many times larger than what travels. */
+const PACKED = 4;
+/** Below this size an answer's time says more about the computer than about the line. */
+const LEAST_BYTES = 3_000;
+/** A line that was fast is taken for that so long; a slow one is tried again after its rest. */
+const FAST_FOR_MS = 5 * 60_000;
+
+type Line = 'fast' | 'slow' | 'unknown';
+/** How a computer's line did last. `slow`: how many times in a row, as the first may have been the computer reading a long chat. */
+const lines = new Map<string, { at: number; slow: number }>();
+
+function lineOf(machineId: string, nowMs: number): Line {
+  const line = lines.get(machineId);
+  if (line === undefined || nowMs - line.at >= (line.slow > 0 ? MAX_REST_MS : FAST_FOR_MS)) return 'unknown';
+  return line.slow === 0 ? 'fast' : line.slow === 1 ? 'unknown' : 'slow';
+}
+
+/** Whether a line brings a whole chat in time, by an answer of `size` characters that took `tookMs`, `roundTripMs` of it the way there and back. */
+export function fastLine(size: number, tookMs: number, roundTripMs: number): boolean {
+  if (size === 0) return false;
+  return (Math.max(0, tookMs - roundTripMs) * WHOLE_CHAT_BYTES) / Math.max(size / PACKED, LEAST_BYTES) <= WHOLE_CHAT_MS;
+}
 /** A chat that was opened is kept this soon, even when it is left again at once. */
 const SEEN_MS = 100;
 
@@ -174,15 +198,24 @@ export function nextText(
   return old.length > 0 ? { waitMs: Math.min(...old.map(dueIn)) } : null;
 }
 
-/** The likeliest chat starts first. Then come the rows of all that need them, which take a moment each, then the others that run. */
+/**
+ * The likeliest chat starts first. Then come the rows of all that need them, which take a moment each, then the others that
+ * run. `line` is that of `starts`, the chat a start or a swap is for, whose own rows try it when no others are due.
+ */
 export function nextWork(
   step: Step | null,
   text: ReturnType<typeof nextText>,
   running: number,
-  lineKnown = true,
+  line: Line = 'fast',
+  starts: string | null = null,
 ): Step | { text: string } | null {
+  const costly = step !== null && ('start' in step ? step.open !== true : 'end' in step && step.swap === true);
+  if (costly && line !== 'fast') {
+    if (text !== null && 'text' in text) return text;
+    return line === 'slow' || starts === null ? { waitMs: MAX_REST_MS } : { text: starts };
+  }
   if (text === null || (step !== null && 'end' in step)) return step;
-  if (step !== null && 'start' in step && ('waitMs' in text || (running === 0 && lineKnown) || step.open === true)) return step;
+  if (step !== null && 'start' in step && ('waitMs' in text || running === 0 || step.open === true)) return step;
   if (step !== null && 'waitMs' in step && 'waitMs' in text) return { waitMs: Math.min(step.waitMs, text.waitMs) };
   return text;
 }
@@ -265,8 +298,6 @@ let awayTimer: ReturnType<typeof setTimeout> | null = null;
 let busy = false;
 let swappedAt = -Infinity;
 let restUntil = 0;
-/** When the rows of a chat last came, and how long that took. */
-let lineTried = { at: -Infinity, tookMs: 0 };
 /** Ends the start of a chat that only runs ahead, unless it is the one to be opened. */
 let giveWay: ((opened: string) => void) | null = null;
 
@@ -296,7 +327,10 @@ async function step(): Promise<void> {
   const others = awake !== null && 'start' in awake ? chats.filter((chat) => chat.key !== awake.start) : chats;
   // Broadcast mode keeps no rows (`paintedChat.ts`).
   const text = isBroadcastModeOn() ? null : nextText(others, noted.textOf, asked, now);
-  const next = nextWork(awake, text, kept.size, now - lineTried.at < MAX_REST_MS);
+  const starts = chats.slice(0, CHATS).find((chat) => chat.reachable && !chat.asleep && !kept.has(chat.key)) ?? null;
+  // In Broadcast mode no rows are read that could try a line.
+  const line = starts === null || isBroadcastModeOn() ? 'fast' : lineOf(starts.target.machine.id, now);
+  const next = nextWork(awake, text, kept.size, line, starts?.key);
   if (next === null) return;
   if ('waitMs' in next) return later(Math.max(next.waitMs, QUIET_MS));
   // A chat of a screen that opens comes first.
@@ -320,12 +354,25 @@ async function step(): Promise<void> {
   reading = { key: next.text, activity: chats.find((chat) => chat.key === next.text)!.activity };
   let gaveWay = false;
   const stopped = (): boolean => (gaveWay ||= anyRustChatOpening());
-  const answered = (): void => void (lineTried = { at: Date.now(), tookMs: Date.now() - now });
-  await alone(async () => (question.kept = await keepChatText(targetOf(next.text), { answered, stopped })));
+  const target = targetOf(next.text);
+  const { id } = target.machine;
+  const way = roundTrip(target.machine).catch(() => null);
+  let judged: Promise<unknown> | null = null;
+  const answered = (size: number): void => {
+    const at = Date.now();
+    judged = way.then((roundTripMs) => {
+      const slow = fastLine(size, at - now, roundTripMs ?? 0) ? 0 : (lines.get(id)?.slow ?? 0) + 1;
+      lines.set(id, { at, slow });
+    });
+  };
+  await alone(async () => {
+    question.kept = await keepChatText(target, { answered, stopped });
+    await judged;
+  });
   // It was not the computer's fault, so it doesn't wait as after one that is too slow.
   if (gaveWay) asked.delete(next.text);
   reading = null;
-  rested(lineTried.tookMs >= SLOW_LINE_MS ? -Infinity : now);
+  rested(lineOf(id, Date.now()) === 'slow' ? -Infinity : now);
   later(TEXT_QUIET_MS);
 }
 

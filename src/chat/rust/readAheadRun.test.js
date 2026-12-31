@@ -8,6 +8,7 @@ const real = {
   painted: { ...(await import('./paintedChat')) },
   link: { ...(await import('./machine-link')) },
   bridge: { ...(await import('./wasm-core/bridge')) },
+  health: { ...(await import('../../machines/connectionHealth')) },
   lookups: { ...(await import('../../screens/terminal-screen/session-lookups')) },
 };
 const log = [];
@@ -49,9 +50,19 @@ const hold = (target, ahead) => {
   };
   return { host, release, rest: () => undefined };
 };
+const app = {
+  currentState: 'active',
+  addEventListener: (_name, listener) => {
+    appState = (state) => {
+      app.currentState = state;
+      listener(state);
+    };
+    return { remove() {} };
+  },
+};
 mock.module('react-native', () => ({
   ...reactNative,
-  AppState: { currentState: 'active', addEventListener: (_name, listener) => ((appState = listener), { remove() {} }) },
+  AppState: app,
 }));
 mock.module('./host', () => ({
   ...real.host,
@@ -65,7 +76,7 @@ mock.module('./textAhead', () => ({
   keepChatText: async (target, { answered, stopped }) => {
     log.push(`text ${target.sessionId}`);
     if (line > 0) await new Promise((resolve) => setTimeout(resolve, line));
-    answered();
+    answered(12_000);
     if (takes > 0) await new Promise((resolve) => setTimeout(resolve, takes));
     if (stopped()) return (log.push('stopped'), false);
     if (during?.[0] === target.sessionId) {
@@ -79,6 +90,7 @@ mock.module('./textAhead', () => ({
 }));
 mock.module('./paintedChat', () => ({ ...real.painted, onPaintedChatKept: (listener) => void (kept = listener), onPaintedChatsForgotten: (listener) => void (forgotten = listener) }));
 mock.module('./machine-link', () => ({ ...real.link, chatMachineLink: () => ({ current: () => 'socket' }) }));
+mock.module('../../machines/connectionHealth', () => ({ ...real.health, roundTrip: async () => 0 }));
 mock.module('./wasm-core/bridge', () => ({
   ...real.bridge,
   wasmCoreBridge: { currentPage: () => 1, onGrown: (listener) => void (grown = listener) },
@@ -124,6 +136,7 @@ afterAll(() => {
   mock.module('./paintedChat', () => real.painted);
   mock.module('./machine-link', () => real.link);
   mock.module('./wasm-core/bridge', () => real.bridge);
+  mock.module('../../machines/connectionHealth', () => real.health);
   mock.module('../../screens/terminal-screen/session-lookups', () => real.lookups);
   mock.module('react-native', () => reactNative);
 });
@@ -290,24 +303,26 @@ test('a day with chats that run ahead', async () => {
     did();
   }
 
-  // A slow line: one chat's rows a minute, and nothing larger before it is known.
+  // A slow line: after two tries one chat's rows a minute, and no whole chat, also when no rows are due.
   appState('background');
   await pass(61_000);
   takes = 0;
   line = 1_200;
-  forgotten('one');
+  // What was known of the line is too old then.
+  await pass(300_000);
   did();
   appState('active');
   const pieces = [];
-  for (let second = 0; second < 150; second += 1) {
+  for (let second = 0; second < 180; second += 1) {
     if (second % 3 === 0) publish();
     await pass(1_000);
     for (const entry of did()) pieces.push([second, entry.split(' ')[0]]);
   }
-  expect(pieces.map(([, what]) => what)).toEqual(['text', 'text', 'text']);
-  for (const [index, [at]] of pieces.slice(1).entries()) expect(at - pieces[index][0]).toBeGreaterThanOrEqual(60);
+  // Two tries, then one a minute.
+  expect(pieces.map(([, what]) => what)).toEqual(['text', 'text', 'text', 'text']);
+  for (const [index, [at]] of pieces.slice(2).entries()) expect(at - pieces[index + 1][0]).toBeGreaterThanOrEqual(60);
   // It got faster.
-  line = 100;
+  line = 0;
   await pass(70_000);
   expect(hosts.size).toBe(3);
 });
