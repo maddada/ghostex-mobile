@@ -14,10 +14,14 @@ const realMachinesStore = { ...(await import('../../machines/store')) };
 mock.module('react-native', () => ({ ...reactNative, AppState: app, Platform: { ...reactNative.Platform, OS: 'ios' } }));
 mock.module('../../../modules/ghostex-native/src', () => ({ GhostexNative: native }));
 mock.module('../../inventory/client', () => ({ ensureConnected: async () => {} }));
+const realConnection = { ...(await import('../../remote/connection')) };
+let replacedByPhone = false;
+mock.module('../../remote/connection', () => ({ ...realConnection, replacedByPhoneSince: () => replacedByPhone }));
 mock.module('../../machines/store', () => ({ ...realMachinesStore, machineNameById: String }));
 afterAll(() => {
   mock.module('react-native', () => reactNative);
   mock.module('../../machines/store', () => realMachinesStore);
+  mock.module('../../remote/connection', () => realConnection);
 });
 mock.module('../../app/appLog', () => ({ logAppEvent: () => {} }));
 mock.module('../../remote/connectionTrace', () => ({
@@ -34,16 +38,17 @@ mock.module('./serverEndpoint', () => ({
   ENDPOINT_TIMEOUT_MS: 20000,
   forgetCachedServerEndpoint() {},
   GXSERVER_FORWARD_HOST: '',
+  knownCapabilities: () => [],
   noteServerEndpointIdentity() {},
   probeServerHealth() {},
   readServerEndpoint() {},
   tryFastPathServerEndpoint: () => handshake.promise,
 }));
 
-const { chatMachineLink, onChatLinkStuck } = await import('./machine-link');
+const { chatMachineLink, noteChatAttention, onChatLinkStuck, onChatLinkSuspect } = await import('./machine-link');
 const { withCommandChannel, commandsWaiting } = await import('../../remote/channelBudget');
 const { installStallWatch } = await import('../../remote/stallWatch');
-const { noteLinkProgress } = await import('../../remote/linkActivity');
+const { linkTransferring, noteLinkProgress } = await import('../../remote/linkActivity');
 const original = globalThis.WebSocket;
 const flush = globalThis.setImmediate;
 const sockets = [];
@@ -107,6 +112,7 @@ test('a slow first list and another read can finish before the stall watch repla
   installStallWatch({
     mayRecover: () => true,
     plainShells: () => 0,
+    suspect: () => {},
     check: async () => {
       await new Promise((resolve) => setTimeout(resolve, 8000));
       return 'stalled';
@@ -189,6 +195,7 @@ test('a confirmed outage during the first list read still replaces the connectio
   installStallWatch({
     mayRecover: () => true,
     plainShells: () => 0,
+    suspect: () => {},
     check: async () => 'lost',
     replace: async () => {
       replacements.push('closed');
@@ -200,4 +207,208 @@ test('a confirmed outage during the first list read still replaces the connectio
   expect(replacements).toEqual(['closed']);
   list.resolve();
   await read;
+});
+
+/** An open chat on `id` whose computer answers an HTTP request after `answersAfterMs`, or never. */
+async function openChat(id, answersAfterMs = null, capabilities = []) {
+  jest.useFakeTimers();
+  // A test may open a second chat: that one's own socket is waited for below.
+  sockets.length = 0;
+  handshake = Promise.withResolvers();
+  handshake.resolve({ capabilities, port: 1234, confirmed: Promise.resolve(true) });
+  globalThis.WebSocket = class {
+    constructor() {
+      sockets.push(this);
+    }
+    send() {}
+    close() {}
+  };
+  const asked = { count: 0 };
+  globalThis.fetch = (_, { signal }) =>
+    new Promise((resolve, reject) => {
+      asked.count += 1;
+      const answer = { ok: true, status: 200, text: async () => '{"ok":true,"result":1}' };
+      if (answersAfterMs !== null) setTimeout(() => resolve(answer), answersAfterMs);
+      signal.addEventListener('abort', () => reject(new Error('aborted')));
+    });
+  const suspected = [];
+  const heard = onChatLinkSuspect((machine, reason) => suspected.push([machine, reason]));
+  const link = chatMachineLink({ id, transport: 'ssh' });
+  const unwatch = link.watchSilence(() => {});
+  link.follow('project', 'session', 10, () => {});
+  for (let turn = 0; turn < 5 && sockets.length === 0; turn += 1) await advance(0);
+  expect(link.current()).toBe('socket');
+  const frame = { protocolVersion: 1, serverId: 's', projectId: 'project', sessionId: 'session', epoch: 1, seq: 1 };
+  sockets[0].onopen();
+  sockets[0].onmessage({ data: JSON.stringify({ type: 'sessionChatSnapshot', ...frame }) });
+  stop = () => {
+    heard();
+    unwatch();
+    link.unfollow('project', 'session');
+    globalThis.fetch = realFetch;
+  };
+  return { link, suspected, asked };
+}
+const realFetch = globalThis.fetch;
+async function pass(ms) {
+  for (let gone = 0; gone < ms; gone += 50) await advance(50);
+}
+
+test('a chat whose connection died has it checked after three seconds, not ten', async () => {
+  const { suspected } = await openChat('quiet-dead');
+  await pass(2900);
+  expect(suspected).toEqual([]);
+  await pass(400);
+  expect(suspected).toEqual([['quiet-dead', 'a quiet chat got no answer']]);
+});
+
+test('a quiet chat whose computer answers is left alone', async () => {
+  const { suspected } = await openChat('quiet-fine', 800);
+  await pass(15000);
+  expect(suspected).toEqual([]);
+});
+
+/** Whether the link counts as loading a chat opened after a sleeping one, which never gets a frame, had its time. */
+async function loadingAfterSleeping(id, answers) {
+  const { link, suspected } = await openChat(id, answers ? 100 : null);
+  await pass(100);
+  link.follow('project', 'asleep', 10, () => {});
+  const asleep = linkTransferring(id);
+  await pass(1000);
+  if (answers) noteLinkProgress(id);
+  await pass(27000);
+  const between = linkTransferring(id);
+  link.follow('project', 'large', 10, () => {});
+  const large = linkTransferring(id);
+  // `stop` leaves only the chat of `openChat`.
+  link.unfollow('project', 'asleep');
+  link.unfollow('project', 'large');
+  return { asleep, between, large, suspected };
+}
+
+test('a chat opened after a sleeping one counts as loading', async () => {
+  const { asleep, between, large } = await loadingAfterSleeping('after-sleeping', true);
+  expect({ asleep, between, large }).toEqual({ asleep: true, between: false, large: true });
+});
+
+test('a chat opened on a link that brought nothing does not hold off its check', async () => {
+  const { asleep, between, large, suspected } = await loadingAfterSleeping('after-sleeping-dead', false);
+  expect({ asleep, between, large }).toEqual({ asleep: true, between: false, large: false });
+  expect(suspected.length).toBeGreaterThan(0);
+});
+
+test('a chat request without an answer has the connection checked, unless anything else came back', async () => {
+  const { link, suspected } = await openChat('request');
+  await pass(100);
+  void link.rpc('setSessionTitle', {}, 20000).catch(() => {});
+  await pass(600);
+  noteLinkProgress('request');
+  await pass(700);
+  expect(suspected).toEqual([]);
+  void link.rpc('setSessionTitle', {}, 20000).catch(() => {});
+  await pass(1100);
+  expect(suspected).toEqual([['request', 'a chat request got no answer']]);
+});
+
+test('a chat left alone is asked every ten seconds after the first half minute, and at once on a touch', async () => {
+  const { asked, suspected } = await openChat('calm', 100);
+  await pass(35000);
+  const first = asked.count;
+  expect(first).toBeGreaterThan(10);
+  await pass(60000);
+  expect(asked.count - first).toBeLessThanOrEqual(6);
+  expect(asked.count - first).toBeGreaterThanOrEqual(5);
+  // Halfway between two questions.
+  const last = asked.count;
+  while (asked.count === last) await pass(50);
+  await pass(5000);
+  const before = asked.count;
+  expect(before).toBe(last + 1);
+  noteChatAttention();
+  await pass(400);
+  expect(asked.count).toBe(before + 1);
+  expect(suspected).toEqual([]);
+});
+
+/** Calls `method` on a connection that is lost under it; the next one answers. What was asked, and the answer. */
+async function lostUnder(id, method, params) {
+  const { link } = await openChat(id, 100, ['sendRequestLedger']);
+  let closedForwards = 0;
+  native.stopPortForward = async () => void (closedForwards += 1);
+  const sent = [];
+  globalThis.fetch = async (url, { body }) => {
+    if (!String(url).endsWith(`/api/${method}`)) return { ok: true, status: 200, text: async () => '{"ok":true}' };
+    sent.push(JSON.parse(body));
+    if (sent.length === 1) throw new Error('the connection was lost');
+    return { ok: true, status: 200, text: async () => '{"ok":true,"result":{"saved":true}}' };
+  };
+  let answer = null;
+  void link.rpc(method, params, 20000).then((settled) => (answer = settled));
+  for (let gone = 0; gone < 5000 && answer === null; gone += 50) await advance(50);
+  return { sent, answer, closedForwards };
+}
+
+test('the save of a message that loses its connection goes again on the new one, as the same version', async () => {
+  const draft = { content: 'Hello', draftVersion: { draftId: 'd', revision: 3 } };
+  const { sent, answer } = await lostUnder('save', 'setSessionChatDraft', draft);
+  expect(answer.error).toBeNull();
+  expect(sent.length).toBe(2);
+  expect(sent[1]).toEqual(sent[0]);
+});
+
+test('a save without a version and any other change are not sent twice', async () => {
+  for (const [id, method, params] of [
+    ['old-save', 'setSessionChatDraft', { content: 'Hello' }],
+    ['title', 'setSessionTitle', { title: 'New' }],
+  ]) {
+    const { sent, answer } = await lostUnder(id, method, params);
+    expect(answer.error.code).toBe('unreachable');
+    expect(sent.length).toBe(1);
+    stop();
+  }
+});
+
+test('the request to hold a message goes again under the same id when its answer is lost', async () => {
+  const held = { text: 'Hello', sendRequestId: 'id-held' };
+  const { sent, answer } = await lostUnder('holder', 'holdSessionChatSend', held);
+  expect(sent.map(({ params }) => params)).toEqual([held, held]);
+  expect(answer.error).toBeNull();
+});
+
+test('a request cut off by the phone moving to a new connection goes again there and leaves its forward open', async () => {
+  const message = { text: 'Hello', sendRequestId: 'id-1' };
+  replacedByPhone = true;
+  const moved = await lostUnder('moved', 'sendSessionChatMessage', message);
+  replacedByPhone = false;
+  expect(moved.answer.error).toBeNull();
+  expect(moved.sent).toEqual([moved.sent[0], moved.sent[0]]);
+  expect(moved.closedForwards).toBe(0);
+  stop();
+  // Lost on the connection still in use, that one is repaired first, as before.
+  const lost = await lostUnder('repaired', 'sendSessionChatMessage', message);
+  expect(lost.answer.error).toBeNull();
+  expect(lost.closedForwards).toBe(1);
+});
+
+test('a message taken back while its connection is being made does not go out', async () => {
+  const { giveUpSend, whileOut } = await import('./sendsOut');
+  const { link } = await openChat('taken', 100, ['sendRequestLedger']);
+  const message = { text: 'Hello', sendRequestId: 'id-back' };
+  const dial = Promise.withResolvers();
+  const before = native.startPortForward;
+  native.startPortForward = () => dial.promise;
+  const sent = [];
+  globalThis.fetch = async (url, { body }) => {
+    if (String(url).endsWith('/api/sendSessionChatMessage')) sent.push(JSON.parse(body));
+    return { ok: true, status: 200, text: async () => '{"ok":true,"result":{}}' };
+  };
+  const going = whileOut(message, (out) => link.request('sendSessionChatMessage', message, 20000, out));
+  await pass(200);
+  expect(sent.length).toBe(0);
+  giveUpSend('taken', message);
+  dial.resolve({ localPort: 1234 });
+  await pass(500);
+  await going;
+  native.startPortForward = before;
+  expect(sent.length).toBe(0);
 });
