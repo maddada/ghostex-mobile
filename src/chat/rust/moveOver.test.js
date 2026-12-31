@@ -77,7 +77,7 @@ afterAll(() => {
   mock.module('../../../modules/ghostex-native/src', () => real.native);
 });
 
-const { chatMachineLink, openChatWrites } = await import('./machine-link');
+const { chatMachineLink, chatWroteAt } = await import('./machine-link');
 const { sessionChatRpc } = await import('./transport');
 const { readComputerChat } = await import('../../notifications/answerDirect');
 const { letOldFinish, oldConnectionRuns } = await import('../../remote/oldConnection');
@@ -371,23 +371,34 @@ test('a computer that takes no first messages has its socket replaced at once, a
   expect(sockets[1].port).toBe(1002);
 });
 
-test('a message counts as on its way from the first moment until it is answered, and a read never does', async () => {
+/** Whether something is on its way to this computer: then the time given for it goes on with the clock. */
+async function onItsWay(id) {
+  const at = chatWroteAt(id);
+  await settle(5);
+  return chatWroteAt(id) > at;
+}
+
+test('a message is on its way from the first moment until it is answered, its time stays, and a read has none', async () => {
   const way = Promise.withResolvers();
   wayKnown = way.promise;
   const machine = { id: 'writes', transport: 'ssh' };
   const read = sessionChatRpc(machine, 'readSessionChatSkills', {});
-  expect(openChatWrites('writes')).toBe(0);
+  expect(chatWroteAt('writes')).toBe(0);
   const sent = sessionChatRpc(machine, 'sendSessionChatMessage', { text: 'Hello', sendRequestId: 'id-9' });
   // Still waiting to hear where gxserver is: no request is out yet.
-  expect([requests.length, openChatWrites('writes') > 0]).toEqual([0, true]);
+  expect([await onItsWay('writes'), requests.length]).toEqual([true, 0]);
   way.resolve();
   await until(() => requests.length === 2);
-  expect(openChatWrites('writes')).toBeGreaterThan(0);
+  expect(await onItsWay('writes')).toBe(true);
   requests.find(({ method }) => method === 'sendSessionChatMessage').answer({ queued: true });
   expect((await sent).error).toBe(null);
-  expect(openChatWrites('writes')).toBe(0);
+  const ended = Date.now();
+  expect(await onItsWay('writes')).toBe(false);
+  expect(ended - chatWroteAt('writes')).toBeLessThan(50);
   requests.find(({ method }) => method === 'readSessionChatSkills').answer({});
+  const before = chatWroteAt('writes');
   await read;
+  expect(chatWroteAt('writes')).toBe(before);
 });
 
 test("a Cloud Box's message counts for the computer whose connection carries it, also when it fails", async () => {
@@ -396,9 +407,10 @@ test("a Cloud Box's message counts for the computer whose connection carries it,
   await box.route();
   const sent = box.rpc('sendSessionChatMessage', { text: 'Hello', sendRequestId: 'id-10' }, 50);
   await until(() => requests.length === 1);
-  expect([openChatWrites('box-1'), openChatWrites('home'), openChatWrites(chats.machine.id)]).toEqual([1, 1, 0]);
+  expect([await onItsWay('box-1'), await onItsWay('home'), chatWroteAt(chats.machine.id)]).toEqual([true, true, 0]);
   expect((await sent).error.code).toBe('unreachable');
-  expect([openChatWrites('box-1'), openChatWrites('home')]).toEqual([0, 0]);
+  expect([await onItsWay('box-1'), await onItsWay('home')]).toEqual([false, false]);
+  expect(chatWroteAt('home')).toBeGreaterThan(0);
 });
 
 test('an answer given from a notification counts until its word is there', async () => {
@@ -409,8 +421,29 @@ test('an answer given from a notification counts until its word is there', async
   const wait = { machine: { id: 'asks' }, projectId: 'P', sessionId: 'S' };
   const { send } = await readComputerChat(link, wait, 1_000);
   const answered = send({ kind: 'approve' }, 40);
-  expect([requests.length, openChatWrites('asks')]).toEqual([1, 1]);
+  expect([requests.length, await onItsWay('asks')]).toEqual([1, true]);
   // Nobody answers it in time.
   expect(await answered).toBe('noReply');
-  expect(openChatWrites('asks')).toBe(0);
+  expect([await onItsWay('asks'), chatWroteAt('asks') > 0]).toEqual([false, true]);
+});
+
+test('what the app asks on its own is never something of the person on its way', async () => {
+  await openChat(['firstMessages', 'sendRequestLedger'], true);
+  const link = chatMachineLink({ id: 'own', transport: 'ssh' });
+  await link.route();
+  const own = [
+    ['pairedDevices', {}],
+    ['holdSessionChatGrid', { release: true }],
+    ['readInbox', {}],
+    ['listApprovalRequests', {}],
+    ['cloudBoxes', { action: 'list' }],
+  ];
+  const asked = own.map(([method, params]) => link.rpc(method, params, 1_000));
+  await until(() => requests.length === own.length);
+  expect(chatWroteAt('own')).toBe(0);
+  const stopped = link.rpc('cloudBoxes', { action: 'stop' }, 1_000);
+  await until(() => requests.length === own.length + 1);
+  expect(await onItsWay('own')).toBe(true);
+  for (const request of requests) request.answer({});
+  await Promise.all([...asked, stopped]);
 });
