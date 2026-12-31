@@ -157,7 +157,7 @@ import {
 } from './slotDial';
 import { reachedOverTailscale, refuseWhileTailscaleOff, tailscaleOffFor, tailscaleOffNote } from './tailscaleOff';
 import { connectionReplaced } from '../netlog/moments';
-import { netNow, netSpan, type NetAttrs, type NetOutcome, type NetSpan } from '../netlog/netlog';
+import { netEvent, netNow, netSpan, type NetAttrs, type NetOutcome, type NetSpan } from '../netlog/netlog';
 import { hasNetFeature } from './netFeatures';
 import { whereTheAppIs } from '../app/foregroundClock';
 
@@ -278,6 +278,23 @@ async function connectedNow(machineId: string): Promise<boolean | 'late'> {
 }
 
 /**
+ * Whether the script or native held up a dial after a change of network. From its beginning: `ms` until native had said
+ * whether the old connection is there, `turnMs` until an answered promise went on, `taskMs` until a timer of 0 ms ran
+ * (null: not yet). `nativeMs`: that question alone. Only `ms` and `nativeMs` late: native. The others too: the script.
+ */
+function whoWaited(machineId: string): (askedAt: number) => void {
+  const beganAt = Date.now();
+  let turnMs: number | null = null;
+  let taskMs: number | null = null;
+  void Promise.resolve().then(() => (turnMs = Date.now() - beganAt));
+  setTimeout(() => (taskMs = Date.now() - beganAt), 0);
+  return (askedAt) => {
+    const now = Date.now();
+    netEvent(machineId, 'dial.asked', { ms: now - beganAt, nativeMs: now - askedAt, turnMs, taskMs });
+  };
+}
+
+/**
  * CDXC:RemoteMachines 2026-09-14 WHY:
  * Inventory, chat and terminal opens share one connection attempt per computer.
  * Explicit Retry supersedes old work so a hung request cannot hold the recovery path hostage.
@@ -388,11 +405,14 @@ export function ensureConnected(
   let keysFound = (): void => undefined;
   const dialing = (async () => {
     usualAttemptBegan(machine.id);
+    const told = options.networkChanged === true ? whoWaited(machine.id) : null;
     const inherited = await adoptInherited(machine.id);
     assertCurrent();
     if (attempt.reset) void dropEarlyConnect(machine.id);
     // A connect made as the script started is taken over by the dial below, even when it is up already.
+    const askedAt = Date.now();
     const connected = earlyConnectWaits(machine.id) ? false : await connectedNow(machine.id);
+    told?.(askedAt);
     assertCurrent();
     if (options.suspicion !== undefined && Date.now() < (busyLinkUntil.get(machine.id) ?? 0)) {
       result = { outcome: 'ok', did: 'busy' };
