@@ -276,7 +276,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
   const painted = main && items === undefined ? chat.painted : null;
   const document = painted?.document ?? state?.document ?? null;
   const rows = items ?? painted?.items ?? state?.items ?? NO_ROWS;
-  const firstRow = painted?.from ?? 0;
+  const places = painted?.places ?? null;
   const inert = painted !== null;
   const { dispatch } = chat;
 
@@ -302,7 +302,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
   );
   const { disclosures } = useNativeChatUi();
   // Newest first, without the rows a shut line holds (`drawnRows.ts`).
-  const data = useDrawnRows(rows, firstRow, quietLines, disclosures);
+  const data = useDrawnRows(rows, places, quietLines, disclosures);
   const dataRef = useRef(data);
   dataRef.current = data;
   const linesRef = useRef(quietLines);

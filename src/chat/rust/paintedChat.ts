@@ -14,7 +14,7 @@
 import { Directory, File, Paths } from 'expo-file-system';
 
 import { isBroadcastModeOn } from '../../settingsSync/broadcastMode';
-import { quietLinesOf } from '../native/transcript/quietLines';
+import { hiddenByLine, quietLinesOf } from '../native/transcript/quietLines';
 import type { ChatDocument, TranscriptItem } from './document';
 
 const FOLDER = 'gx-chat-painted';
@@ -23,7 +23,6 @@ const VERSION = 1;
 export const MAX_ROWS = 24;
 /** Fewer rows when they are long: what is read at a tap stays a few milliseconds. */
 const MAX_CHARS = 256 * 1024;
-const FEW_ROWS = 6;
 /** As many chats as keep a retained transcript (`storage.ts`), as long as they are small together. */
 const MAX_CHATS = 200;
 const MAX_BYTES = 16 * 1024 * 1024;
@@ -64,13 +63,22 @@ const ROW_FIELDS = [
 export type PaintedChat = {
   document: ChatDocument;
   items: TranscriptItem[];
-  /** How many of the transcript's rows stand before the first one kept: rows are named by their place in all of them. */
-  from: number;
+  /** Each row's place in the whole transcript, by which rows are named there (`rowsToKeep`). */
+  places: number[];
   /** The room the chat box and the cards over it took more than they do before the core is there; kept free meanwhile. */
   room: number;
 };
 
-type Stored = { v: number; key: string; from: number; room: number; document: Record<string, unknown>; items: TranscriptItem[] };
+type Stored = {
+  v: number;
+  key: string;
+  places: number[];
+  /** What an older app wrote instead of `places`: the first row's place, the others right after it. */
+  from?: number;
+  room: number;
+  document: Record<string, unknown>;
+  items: TranscriptItem[];
+};
 
 function hashed(text: string): string {
   let hash = 0x811c9dc5;
@@ -100,9 +108,12 @@ export function readPaintedChat(machineId: string, chatKey: string, nowMs = Date
     const stored = JSON.parse(file.textSync()) as Partial<Stored> | null;
     // Another chat's on a name collision, or another version's.
     if (stored?.v !== VERSION || stored.key !== chatKey) return null;
-    if (!Array.isArray(stored.items) || stored.items.length === 0 || typeof stored.from !== 'number') return null;
+    const { items, from } = stored;
+    if (!Array.isArray(items) || items.length === 0) return null;
+    const places = stored.places ?? (typeof from === 'number' ? items.map((_, at) => from + at) : null);
+    if (places?.length !== items.length) return null;
     const room = typeof stored.room === 'number' ? Math.min(Math.max(0, stored.room), MAX_ROOM) : 0;
-    return { document: (stored.document ?? {}) as unknown as ChatDocument, items: stored.items, from: stored.from, room };
+    return { document: (stored.document ?? {}) as unknown as ChatDocument, items, places, room };
   } catch {
     // Damaged: the chat opens as one never seen here.
     return null;
@@ -157,50 +168,68 @@ export function onPaintedChatsForgotten(listener: (machineId: string) => void): 
   onForgotten = listener;
 }
 
-/** Keeps the chat's newest rows; its last ones went when there are none (a cleared chat). */
+/**
+ * The places of the rows to keep, oldest first: the newest `MAX_ROWS` that draw something. What a shut line of Quiet View
+ * holds is left out, the row the line is drawn from is not.
+ *
+ * CDXC:SessionChat 2026-12-31 WHY: it was the newest rows of all, back to the first of the line they are in. A line of a
+ * coordinator's chat can hold thousands. Those went past `MAX_CHARS`, the file was deleted, and the chat had nothing to
+ * show at the tap.
+ */
+export function rowsToKeep(document: ChatDocument, items: readonly TranscriptItem[]): number[] {
+  const lines = quietLinesOf(document)?.rows;
+  const places: number[] = [];
+  for (let at = items.length - 1; at >= 0 && places.length < MAX_ROWS; at -= 1) {
+    const line = lines?.get(at);
+    if (line === undefined || !hiddenByLine(line, at, line.open === true && line.empty !== true)) places.push(at);
+  }
+  return places.reverse();
+}
+
+/**
+ * Keeps the chat's newest rows; its last ones went when there are none (a cleared chat). False when what is kept now is
+ * not what the chat shows: none could be written.
+ */
 export function writePaintedChat(
   machineId: string,
   chatKey: string,
   document: ChatDocument,
   items: readonly TranscriptItem[],
-): void {
-  if (isBroadcastModeOn()) return;
+): boolean {
+  if (isBroadcastModeOn()) return false;
   try {
     const file = fileOf(machineId, chatKey);
     if (items.length === 0) {
       if (file.exists) file.delete();
       onKept?.(chatKey);
-      return;
+      return true;
     }
     const fields: Record<string, unknown> = {};
     for (const field of ROW_FIELDS) if (document[field] !== undefined) fields[field] = document[field];
-    const quiet = quietLinesOf(document);
-    const room = roomOf(chatKey, file);
-    const text = (rows: number): string => {
-      const first = Math.max(0, items.length - rows);
-      // A shut Quiet View line is drawn by its first row: without it, all it holds would be blank.
-      const from = Math.min(first, quiet?.rows.get(first)?.start ?? first);
-      return JSON.stringify({
-        v: VERSION,
-        key: chatKey,
-        from,
-        room,
-        document: fields,
-        items: items.slice(from),
-      } satisfies Stored);
-    };
-    let value = text(MAX_ROWS);
-    if (value.length > MAX_CHARS) value = text(FEW_ROWS);
-    if (value.length > MAX_CHARS) {
-      if (file.exists) file.delete();
-      onKept?.(chatKey);
-      return;
+    const places = rowsToKeep(document, items);
+    const parts = { v: VERSION, key: chatKey, room: roomOf(chatKey, file), document: fields };
+    let chars = JSON.stringify(parts).length;
+    const rows: string[] = [];
+    for (let at = places.length - 1; at >= 0; at -= 1) {
+      const row = JSON.stringify(items[places[at]!]);
+      chars += row.length;
+      if (chars > MAX_CHARS) break;
+      rows.unshift(row);
     }
+    if (rows.length === 0) {
+      // Not even the newest row fits. `onKept` is not told, or the chat would count as one with rows to show.
+      if (file.exists) file.delete();
+      return false;
+    }
+    const head = JSON.stringify({ ...parts, places: places.slice(-rows.length) } satisfies Omit<Stored, 'items'>);
+    const value = `${head.slice(0, -1)},"items":[${rows.join(',')}]}`;
     if (!file.exists) file.create({ intermediates: true, overwrite: true });
     file.write(value);
     onKept?.(chatKey);
+    return true;
   } catch {
     // Not kept: the chat opens as it did before.
+    return false;
   }
 }
 
