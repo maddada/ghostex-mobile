@@ -1,7 +1,7 @@
 // Which of the last chats run before they are opened (`readAhead.ts`).
 import { expect, test } from 'bun:test';
 
-import { likelyFirst, nextStep, nextText, nextWork } from './readAhead';
+import { fastLine, likelyFirst, nextStep, nextText, nextWork } from './readAhead';
 
 const MINUTE = 60_000;
 const chats = (...keys) => keys.map((key) => ({ key, reachable: true }));
@@ -109,4 +109,36 @@ test('the likeliest chat starts, then the rows of the others are read, then two 
   expect(nextWork(null, { waitMs: 9 }, 3)).toEqual({ waitMs: 9 });
   expect(nextWork({ waitMs: 5 }, { waitMs: 9 }, 3)).toEqual({ waitMs: 5 });
   expect(nextWork({ start: 'c' }, { waitMs: 9 }, 1)).toEqual({ start: 'c' });
+});
+
+test('no whole chat comes over a line that is slow or not tried yet, and rows try it', () => {
+  // Others are due.
+  for (const line of ['unknown', 'slow']) {
+    expect(nextWork({ start: 'a' }, { text: 'b' }, 0, line, 'a')).toEqual({ text: 'b' });
+    expect(nextWork({ end: 'c', swap: true }, { text: 'b' }, 3, line, 'a')).toEqual({ text: 'b' });
+    // It costs nothing, or goes anyway.
+    expect(nextWork({ start: 'a', open: true }, { text: 'b' }, 0, line, 'a')).toEqual({ start: 'a', open: true });
+    expect(nextWork({ end: 'c' }, { text: 'b' }, 3, line, 'a')).toEqual({ end: 'c' });
+  }
+  // None are, as at the second start of the app: its own.
+  for (const text of [null, { waitMs: 9 }]) {
+    expect(nextWork({ start: 'a' }, text, 0, 'unknown', 'a')).toEqual({ text: 'a' });
+    expect(nextWork({ end: 'c', swap: true }, text, 3, 'unknown', 'a')).toEqual({ text: 'a' });
+    expect(nextWork({ start: 'a' }, text, 0, 'slow', 'a')).toEqual({ waitMs: 60_000 });
+  }
+});
+
+test('a line is fast when a whole chat would take half a second, however large the rows that tried it', () => {
+  const kbits = (rate, kilobytes, roundTripMs) => fastLine(kilobytes * 4_000, roundTripMs + (kilobytes * 8_000) / rate, roundTripMs);
+  for (const kilobytes of [3, 9]) {
+    for (const roundTripMs of [5, 150, 600]) {
+      expect(kbits(30, kilobytes, roundTripMs)).toBe(false);
+      expect(kbits(100, kilobytes, roundTripMs)).toBe(false);
+      expect(kbits(400, kilobytes, roundTripMs)).toBe(false);
+      expect(kbits(1_000, kilobytes, roundTripMs)).toBe(true);
+    }
+  }
+  // Hardly any rows, and the computer took a moment.
+  expect(fastLine(200, 40, 5)).toBe(true);
+  expect(fastLine(0, 40, 5)).toBe(false);
 });

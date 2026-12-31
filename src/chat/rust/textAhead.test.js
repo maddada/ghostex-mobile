@@ -131,13 +131,14 @@ test('rows of a computer that is paired anew while they are asked for are not ke
 });
 
 test('a question without an answer is given up after eight seconds', async () => {
+  const sizes = [];
   rounds = opening;
   const answer = Promise.withResolvers();
   meanwhile = () => answer.promise;
   jest.useFakeTimers();
   try {
     let kept;
-    void keepChatText(target).then((value) => (kept = value));
+    void keepChatText(target, { answered: (size) => sizes.push(size) }).then((value) => (kept = value));
     jest.advanceTimersByTime(7_900);
     for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
     expect(kept).toBeUndefined();
@@ -150,6 +151,19 @@ test('a question without an answer is given up after eight seconds', async () =>
   } finally {
     jest.useRealTimers();
   }
+  expect(sizes).toEqual([0]);
+});
+
+test('once a chat is tapped nothing more of it is worked out', async () => {
+  rounds = opening;
+  let asked = 0;
+  expect(await keepChatText(target, { stopped: () => (asked += 1) > 0 })).toBe(false);
+  expect(asked).toBe(1);
+  // Also in the middle of it.
+  asked = 0;
+  expect(await keepChatText(target, { stopped: () => (asked += 1) > 2 })).toBe(false);
+  expect(asked).toBe(3);
+  expect(painted).toEqual([]);
 });
 
 test("the rows are drawn with the tool call lines the chat's computer has switched on", async () => {

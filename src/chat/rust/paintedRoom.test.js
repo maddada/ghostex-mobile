@@ -1,6 +1,8 @@
 // The room kept free under a chat's kept rows, so that its text stands still when the chat core comes.
 import { afterAll, expect, mock, test } from 'bun:test';
 
+import { STRIP } from '../native/cards/pillsStripHeight';
+
 const real = { ...(await import('expo-file-system')) };
 const contents = new Map();
 let clock = 0;
@@ -34,18 +36,26 @@ afterAll(() => mock.module('expo-file-system', () => real));
 const started = (run) => import(`./paintedChat?run=${run}`);
 const write = (painted, chat) => painted.writePaintedChat('one', chat, {}, [{ id: 'a' }]);
 
-test('a chat read ahead keeps the room it had, a new one takes that of the chat kept last', async () => {
+test('a chat read ahead keeps the room it had, one never on screen gets the strip of pills', async () => {
   const first = await started(1);
+  // Before any chat was on screen.
+  write(first, 'new');
+  expect(first.readPaintedChat('one', 'new').room).toBe(STRIP);
   first.notePaintedRoom('shown', 100, false);
-  first.notePaintedRoom('shown', 124, true);
+  first.notePaintedRoom('shown', 224, true);
   write(first, 'shown');
-  expect(first.readPaintedChat('one', 'shown').room).toBe(24);
+  expect(first.readPaintedChat('one', 'shown').room).toBe(124);
+  // What stands over one chat's box says nothing about another's.
+  write(first, 'new');
+  expect(first.readPaintedChat('one', 'new').room).toBe(STRIP);
 
   const second = await started(2);
   write(second, 'shown');
+  expect(second.readPaintedChat('one', 'shown').room).toBe(124);
+  second.notePaintedRoom('new', 100, false);
+  second.notePaintedRoom('new', 100, true);
   write(second, 'new');
-  expect(second.readPaintedChat('one', 'shown').room).toBe(24);
-  expect(second.readPaintedChat('one', 'new').room).toBe(24);
+  expect(second.readPaintedChat('one', 'new').room).toBe(0);
 });
 
 test('what was measured on screen goes first', async () => {

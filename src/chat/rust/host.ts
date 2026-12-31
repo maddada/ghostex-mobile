@@ -2951,6 +2951,8 @@ type HostEntry = {
   ahead?: () => void;
   /** How many of `references` are somebody who looks at it, not `readAhead.ts`. */
   seen: number;
+  /** When the first of them came. */
+  seenAt?: number;
   /** Somebody looked at it at least once. */
   used?: true;
 };
@@ -3044,6 +3046,7 @@ export function acquireRustChatHost(
     if (entry.closing || entry.seen === 0) entry.host.setShown(true);
     entry.host.setAttended(true);
     entry.used = true;
+    if (entry.seen === 0) entry.seenAt = Date.now();
     entry.seen += 1;
     if (!entry.pageBox) for (const listener of seenListeners) listener(key);
   }
@@ -3092,9 +3095,18 @@ export function runningRustChatHost(target: RustChatTarget): RustChatHost | null
   return entry === undefined || entry.closing === true ? null : entry.host;
 }
 
-/** Whether a chat runs that shows nothing yet. */
-export function anyRustChatStarting(): boolean {
-  return [...hosts.values()].some(({ host }) => host.getState().status === 'starting');
+/** A chat of a screen that isn't live by then waits for its computer, and holds up nothing else on the phone. */
+const OPENING_MS = 10_000;
+
+/** Whether a chat opens now: it shows nothing yet, or somebody looks at it and its first text of the computer is still to come. */
+export function anyRustChatOpening(): boolean {
+  return [...hosts.values()].some(({ host, seen, seenAt = 0, closing }) => {
+    const { status } = host.getState();
+    // Left already: nobody waits for it.
+    if (closing === true) return false;
+    if (status === 'starting') return true;
+    return seen > 0 && status !== 'failed' && !host.live() && Date.now() - seenAt < OPENING_MS;
+  });
 }
 
 /** Longer than a screen takes to mount after a tap; a chat whose screen never came ends then. */

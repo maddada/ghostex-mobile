@@ -70,18 +70,28 @@ function inTime<T>(work: Promise<T>): Promise<T | null> {
   return Promise.race([work, late]).finally(() => clearTimeout(limit));
 }
 
+/** `answered`: its computer's answer is there, this many characters long (0: it won't come). `stopped`: whether to leave it at that. */
+export type TextWatch = { answered?: (size: number) => void; stopped?: () => boolean };
+
 /** Whether the chat's rows are kept now. Never throws. */
-export async function keepChatText(target: RustChatTarget): Promise<boolean> {
+export async function keepChatText(
+  target: RustChatTarget,
+  { answered, stopped = () => false }: TextWatch = {},
+): Promise<boolean> {
   // Kept rows are not masked, so none are kept then.
   if (isBroadcastModeOn()) return false;
   const { machine, projectId } = target;
   const read = firstRead(target);
   const epoch = pairingEpoch(machine.id);
   const [chat, boot] = await Promise.all([
-    inTime(sessionChatRpc(machine, 'readSessionChat', read)),
+    inTime(sessionChatRpc(machine, 'readSessionChat', read)).then((answer) => {
+      const came = answer !== null && answer.error?.code !== 'unreachable';
+      answered?.(came ? JSON.stringify(answer).length : 0);
+      return answer;
+    }),
     readComposerBoot(storageKeyOf(target), Date.now()).catch(() => null),
   ]);
-  if (chat === null || chat.error !== null || boot === null) return false;
+  if (chat === null || chat.error !== null || boot === null || stopped()) return false;
   addComputerSettings(boot, machine.id);
   const core = createChatCoreBackend();
   try {
@@ -97,7 +107,7 @@ export async function keepChatText(target: RustChatTarget): Promise<boolean> {
     let revision: number | null = null;
     let timer: number | null = null;
     for (let round = 0; events.length > 0; round += 1) {
-      if (round === MAX_ROUNDS) return false;
+      if (round === MAX_ROUNDS || stopped()) return false;
       const context = coreContext();
       const { handled, frame } = await core.settle(events, JSON.stringify(context), {}, revision, context.nowMs, false);
       events = [];

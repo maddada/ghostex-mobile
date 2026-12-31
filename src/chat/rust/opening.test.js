@@ -80,7 +80,7 @@ mock.module('./storage', () => ({
     if (key.store === 'sessionOptions') written.push(key.store);
   },
 }));
-const { acquireRustChatHost, busyChatHostReason, openRustChatAhead } = await import('./host');
+const { acquireRustChatHost, anyRustChatOpening, busyChatHostReason, openRustChatAhead } = await import('./host');
 afterAll(() => {
   mock.module('../../../modules/ghostex-native/src', () => real.native);
   mock.module('./core-backend', () => real.backend);
@@ -437,4 +437,24 @@ test('a message in its undo time is stored before it shows; a record that may be
     await pause();
   }
   answer = () => ({});
+});
+
+test('a chat of a screen counts as opening until it is live or ten seconds went by, one that only runs ahead does not', async () => {
+  answer = () => ({ frame: { revision: 1, snapshot: { status: 'ready' } } });
+  const ahead = acquireRustChatHost(target(), true);
+  expect(anyRustChatOpening()).toBe(true);
+  await pause();
+  expect(anyRustChatOpening()).toBe(false);
+  const screen = acquireRustChatHost(target());
+  await pause();
+  expect(screen.host.live()).toBe(false);
+  expect(anyRustChatOpening()).toBe(true);
+  const now = Date.now();
+  const clock = spyOn(Date, 'now').mockImplementation(() => now + 10_001);
+  expect(anyRustChatOpening()).toBe(false);
+  clock.mockRestore();
+  screen.release();
+  ahead.release();
+  await pause();
+  expect(anyRustChatOpening()).toBe(false);
 });
