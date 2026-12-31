@@ -2,13 +2,13 @@ import { expect, test } from 'bun:test';
 
 import { nextToRead } from './readAhead';
 
-const chat = (key: string, activity: string, working = false) => ({ key, activity, working });
+const chat = (key, activity, working = false) => ({ key, activity, working });
 const MINUTE = 60_000;
 
 test('the three newest chats are read once, one after the other', () => {
   const chats = ['a', 'b', 'c', 'd'].map((key) => chat(key, '1'));
-  const read = new Map<string, { activity: string; at: number }>();
-  const order: string[] = [];
+  const read = new Map();
+  const order = [];
   for (let next = nextToRead(chats, read, 0); next !== null; next = nextToRead(chats, read, 0)) {
     order.push(next.key);
     read.set(next.key, { activity: next.activity, at: 0 });
