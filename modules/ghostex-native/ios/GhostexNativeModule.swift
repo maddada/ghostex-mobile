@@ -496,6 +496,10 @@ public class GhostexNativeModule: Module {
             try GhostexApproverKey.sign(payload, reason: reason)
         }
 
+        Function("tailscaleOnNow") { () -> Bool in
+            self.hasTailscaleNetworkAddress()
+        }
+
         AsyncFunction("isTailscaleConnected") { () -> Bool in
             self.hasTailscaleNetworkAddress()
         }

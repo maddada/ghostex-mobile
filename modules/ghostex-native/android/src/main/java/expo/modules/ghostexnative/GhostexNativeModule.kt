@@ -841,6 +841,8 @@ class GhostexNativeModule : Module() {
       true
     }
 
+    Function("tailscaleOnNow") { hasTailscaleNetworkAddress() }
+
     AsyncFunction("isTailscaleConnected") {
       hasTailscaleNetworkAddress()
     }
