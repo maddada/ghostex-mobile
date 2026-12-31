@@ -452,10 +452,14 @@ export function ensureConnected(
             // other one didn't answer when this one was dialled.
             Promise.resolve<Verdict>(keyless || (onEasyConnect() && noTunnelKey()) ? 'dead' : 'unsure')
           : checkInUse(machine.id, isCurrent, { suspicion: options.suspicion !== undefined, beside: !waits });
-      // A tunnel seldom follows the phone to another network, so nothing waits for its check. Tailscale and the network's
-      // own way mostly do, within the head start.
-      const moved = options.networkChanged === true && onEasyConnect() && !noTunnelKey();
-      let verdict: Verdict | 'late' = await withinDeadline(check, moved ? 0 : checkHeadStartMs(machine.id));
+      /**
+       * CDXC:RemoteMachines 2026-12-31 WHY:
+       * On another network, or on any after a time without one, the old connection seldom answers at once: a tunnel does not
+       * follow the phone, Tailscale takes a second or two. Its check used to have a head start all the same, so every return
+       * of the network cost that much more. The new one is dialled beside it, and called off as soon as the old one answers.
+       */
+      const headStart = options.networkChanged === true ? 0 : checkHeadStartMs(machine.id);
+      let verdict: Verdict | 'late' = headStart === 0 ? 'late' : await withinDeadline(check, headStart);
       assertCurrent();
       if (verdict === 'late' && waits) {
         verdict = await check;
@@ -880,9 +884,12 @@ async function oldSpeaksUp(
   }
 }
 
-/** The longest gap between two sends that is waited for, and what the answer then needs. */
+/**
+ * The longest gap between two sends that is waited for, and what the answer then needs: generous, as an open terminal is
+ * lost without it and the new connection was dialled right at the change.
+ */
 const LONGEST_RESEND_GAP_MS = 3_000;
-const RESENT_ANSWER_MS = 500;
+const RESENT_ANSWER_MS = 800;
 
 /**
  * Until when the connection in use may still answer what was asked at `askedAt`, now that a new one got through.

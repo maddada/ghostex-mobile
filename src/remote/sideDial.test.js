@@ -386,6 +386,47 @@ test('a terminal that is open keeps the old connection over Tailscale, which ans
   expect(await movesOverTailscale({ asked: false })).toEqual({ usedAtOnce: false, kept: true });
 });
 
+/** How long after `sign` the phone dials beside a connection that says nothing, and what is left of the old one once it answers. */
+async function dialsBeside({ sign, answers = null }) {
+  const machine = { id: `beside${(nth += 1)}`, host: '100.64.0.5', username: 'me', port: 22 };
+  direct = true;
+  try {
+    void ensureConnected(machine);
+    await advance(20_000);
+    const old = links.get(machine.id);
+    // Without a network, so nobody has given it up.
+    if (answers === null) old.dead = true;
+    else answersAfterMs = answers;
+    asked.length = 0;
+    const from = Date.now();
+    let dialledAfter = null;
+    void ensureConnected(machine, { verify: true, ...sign, reason: 'asked' }).catch(() => undefined);
+    for (let ms = 0; ms < 3_000; ms += 10) {
+      await advance(10);
+      if (dialledAfter === null && asked.length > 0) dialledAfter = Date.now() - from;
+    }
+    return { dialledAfter, kept: links.get(machine.id) === old, dials: asked.length };
+  } finally {
+    direct = false;
+  }
+}
+
+test('the network is back: a new connection is dialled at once beside the old one, which nobody waits for', async () => {
+  const { dialledAfter, kept } = await dialsBeside({ sign: { networkChanged: true } });
+  // One step of the test's clock is 25 ms.
+  expect(dialledAfter).toBeLessThan(50);
+  expect(kept).toBe(false);
+});
+
+test('and an old one that answers a moment later stays, with that dial called off', async () => {
+  expect(await dialsBeside({ sign: { networkChanged: true }, answers: 200 })).toMatchObject({ kept: true, dials: 1 });
+});
+
+test('without a change of network the old one has its head start', async () => {
+  expect((await dialsBeside({ sign: {} })).dialledAfter).toBeGreaterThanOrEqual(150);
+  expect(await dialsBeside({ sign: {}, answers: 100 })).toMatchObject({ kept: true, dials: 0 });
+});
+
 /** Whether the dial after `sign` sends its request again and again. */
 async function asksAgain({ host = '100.64.0.5', sign = { networkChanged: true }, later = 0, os = 'android', easyConnect = false, can = true }) {
   if (can) features.push('askAgain');
