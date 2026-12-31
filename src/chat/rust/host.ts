@@ -2858,6 +2858,12 @@ export function acquireRustChatHost(target: RustChatTarget): { host: RustChatHos
   };
 }
 
+/** The chat's host when it runs already, for a screen's first render; the screen still acquires it to keep it. */
+export function runningRustChatHost(target: RustChatTarget): RustChatHost | null {
+  const entry = hosts.get(rustChatKey(target));
+  return entry === undefined || entry.closing === true ? null : entry.host;
+}
+
 /** Longer than a screen takes to mount after a tap; a chat whose screen never came ends then. */
 const AHEAD_HOLD_MS = 10_000;
 
