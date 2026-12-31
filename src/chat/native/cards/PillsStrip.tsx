@@ -45,6 +45,7 @@ import { MessageGlyph } from '../../../components/sessions/icons';
 import { Glyph as ComposerGlyph } from '../composer/icons';
 import { Glyph as BackGlyph } from './icons';
 import { sessionLinksChatPill } from '../sessionLinks';
+import { BAND, STRIP } from './pillsStripHeight';
 import { SessionDetailsPill, sessionDetailsRingOf } from './SessionDetailsSheet';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { LinksPill, PagePill, Pill, QUALITY_PILL, QualityPill, QuestionPill } from './ChatPills';
@@ -77,9 +78,6 @@ export type PillsStripLinks = {
   onOpen: () => void;
 };
 
-/** The strip's band: a pill's 25 with 5 above and below; its hairline under it (desktop `STRIP_HEIGHT`). */
-const BAND = 25 + 5 * 2;
-const STRIP = BAND + 1;
 /** The gap between two pills (desktop `PILL_GAP`). */
 const PILL_GAP = 6;
 /** The band's tint over the box's fill (desktop `STRIP_TINT`). */

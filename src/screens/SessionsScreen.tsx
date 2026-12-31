@@ -49,7 +49,7 @@ import { RefreshControl } from 'react-native-gesture-handler';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as Haptics from 'expo-haptics';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GhostexNative } from '../../modules/ghostex-native/src';
 import { reportMissingAgentError } from '../agents/missingAgent';
@@ -2346,16 +2346,16 @@ export default function SessionsScreen({ navigation }: Props) {
   const hasScreenArt = useHasScreenArtBackdrop(sidebarAppearance.light);
 
   return (
-    <SafeAreaView
-      style={[
-        styles.container,
-        { backgroundColor: sidebarAppearance.background, overflow: 'hidden' },
-        // In the side bar's poses the title row starts below the system's top margin.
-        inRail ? { paddingTop: contentTop } : null,
-      ]}
+    <View
+      // CDXC:Sidebar 2026-12-31 WHY: a `SafeAreaView` is drawn without its padding first and gets it through the script,
+      // which is busiest right after the app opened. Until then the list stood one status bar higher, about a row, and a
+      // tap opened the chat below the one it was meant for. This value is there with the first drawing.
       // The bottom safe area belongs to the floating bottom bar on both platforms: the artwork and the list run to
       // the bottom screen edge, and the bar floats just above the gesture handle or home indicator.
-      edges={inRail ? [] : ['top']}
+      style={[
+        styles.container,
+        { backgroundColor: sidebarAppearance.background, overflow: 'hidden', paddingTop: inRail ? contentTop : contentTop + styles.container.padding },
+      ]}
     >
       <ScreenArtBackdrop baseColor={sidebarAppearance.background} area="sidebar" lightOverride={sidebarAppearance.light} />
       {oneTitle && machine !== null ? (
@@ -3019,6 +3019,6 @@ export default function SessionsScreen({ navigation }: Props) {
           setTransientStatus(message, { title: 'Coordinators v2', error: true })
         }
       />
-    </SafeAreaView>
+    </View>
   );
 }
