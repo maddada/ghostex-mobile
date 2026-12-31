@@ -26,6 +26,8 @@ import java.util.concurrent.TimeUnit
  * and the system repeats a lost first packet only after 1, 3 and 7 s. With [askAgainMs] an address that stays silent is
  * asked again that often for [ASK_AGAIN_FOR_MS], with at most [MAX_OPEN] tries open. The first at each address always
  * stays, as on a slow link its answer may be on the way; the oldest of the others makes room.
+ * At 500 ms the third try fell on the moment the system repeats the first one's packet, 1 s after it, and brought
+ * nothing. It leaves [LATER_MS] later now: Tailscale has often just followed then, and the next try came at 1.5 s.
  */
 internal class GhostexTcpDial(
   private val newSocket: () -> Socket,
@@ -70,6 +72,7 @@ internal class GhostexTcpDial(
       var asked = 0
       var running = 0
       var nextTryAt = from
+      val later = if (askAgainMs * 2 == SYSTEM_REPEATS_AFTER_MS) LATER_MS else 0
       var failure: IOException? = null
       // Each address once, then each once more: only a try whose first packet got lost is still open by then. An address
       // that refused is not asked again; one that only stays silent is.
@@ -86,7 +89,13 @@ internal class GhostexTcpDial(
           val address = nextAddress() ?: break
           val again = asked >= addresses.size
           asked++
-          nextTryAt = now() + if (asked < addresses.size) STAGGER_MS else if (askAgainMs > 0) askAgainMs else RETRY_MS
+          nextTryAt = now() + when {
+            asked < addresses.size -> STAGGER_MS
+            askAgainMs <= 0 -> RETRY_MS
+            asked == addresses.size + 1 -> askAgainMs + later
+            asked == addresses.size + 2 -> askAgainMs - later
+            else -> askAgainMs
+          }
           running++
           if (again && askAgainMs > 0) makeRoom()
           start(address, again, port, (deadline - now()).coerceAtLeast(1).toInt())
@@ -180,6 +189,10 @@ internal class GhostexTcpDial(
 
     /** Before an address that stays silent is asked a second time; the system itself waits a second. */
     private const val RETRY_MS = 400L
+
+    /** When the system sends a first packet that got no answer once more. */
+    private const val SYSTEM_REPEATS_AFTER_MS = 1_000L
+    private const val LATER_MS = 200L
 
     private const val ASK_AGAIN_FOR_MS = 5_000L
     private const val MAX_OPEN = 4
