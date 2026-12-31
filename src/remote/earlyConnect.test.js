@@ -175,11 +175,20 @@ test('a start for the screen dials while the app still loads, where the app buil
   expect(await startsBeforeReactNative('early20', false, {})).toEqual({ whileLoading: 0, thenAtOnce: 1 });
 });
 
-test('a start for a notification dials nothing, whatever React Native says', async () => {
+test('a start for a notification dials nothing', async () => {
   (await start()).keepEarlyConnect('early21', config, options);
   globalThis.expo.modules.GhostexNative.inFrontSince = () => null;
+  appStateAtStart = 'background';
   await start();
   expect(dials).toEqual([]);
+});
+
+test('a screen the app build does not know yet, but React Native does, is dialled for as before', async () => {
+  (await start()).keepEarlyConnect('early24', config, options);
+  globalThis.expo.modules.GhostexNative.inFrontSince = () => null;
+  appStateAtStart = 'inactive';
+  await start();
+  expect(dials).toHaveLength(1);
 });
 
 test('over Tailscale the dial waits for no promise where the app build answers at once', async () => {
