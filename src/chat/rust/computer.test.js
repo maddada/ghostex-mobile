@@ -5,12 +5,18 @@ const real = { transport: { ...(await import('./transport')) }, endpoint: { ...(
 let capabilities = {};
 let holders = [];
 const asked = [];
+/** What the link does while a call to a computer goes unanswered. */
+let unanswered = null;
 mock.module('./serverEndpoint', () => ({ ...real.endpoint, knownCapabilities: (id) => capabilities[id] ?? [] }));
 mock.module('./transport', () => ({
   ...real.transport,
   RPC_EXEC_TIMEOUT_MS: 75_000,
   sessionChatRpc: async (machine, method) => {
     asked.push(`${machine.id} ${method}`);
+    if (unanswered !== null) {
+      await unanswered(machine.id);
+      return { error: { code: 'unreachable', message: 'no answer' } };
+    }
     return { result: { knowsComputer: holders.includes(machine.id), sends: [] }, error: null };
   },
 }));
@@ -18,7 +24,8 @@ afterAll(() => {
   mock.module('./serverEndpoint', () => real.endpoint);
   mock.module('./transport', () => real.transport);
 });
-const { heldSendRpc, sessionComputer } = await import('./computer');
+const { checkComputer, heldSendRpc, sessionComputer } = await import('./computer');
+const { beginLinkTransfer } = await import('../../remote/linkActivity');
 const { whileOut } = await import('./sendsOut');
 const { useMachinesStore } = await import('../../machines/store');
 const { useInventoryStore } = await import('../../inventory/store');
@@ -38,6 +45,7 @@ afterAll(() => {
 beforeEach(() => {
   asked.length = 0;
   holders = [];
+  unanswered = null;
 });
 
 test('a message is sent again only to a computer that delivers it once', () => {
@@ -96,4 +104,27 @@ test('the held messages of a computer that is away are unknown, not none', async
   // Taken off the phone, it is not waited for any more.
   computers(['chat']);
   expect((await heldSendRpc('chat', 'P:S', 'listHeldSessionChatSends', { serverId: 'server' })).error).toBeNull();
+});
+
+test('a computer that brings a picture meanwhile is not away, however long its small answer takes', async () => {
+  computers(['busy', 'gone']);
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 5));
+  const picture = beginLinkTransfer('busy', 60_000, 'file');
+  picture.came(16_000);
+  unanswered = async () => {
+    await pause();
+    picture.came(16_000);
+  };
+  await pause();
+  await checkComputer({ id: 'busy' });
+  expect(sessionComputer('busy', 'P', 'S').offline).toBe(false);
+  expect(sessionComputer('busy', 'P', 'S').answeredAtMs).toBeGreaterThan(0);
+  // One that brought something before it was asked, and nothing since.
+  unanswered = pause;
+  await pause();
+  await checkComputer({ id: 'busy' });
+  expect(sessionComputer('busy', 'P', 'S').offline).toBe(true);
+  picture(true);
+  await checkComputer({ id: 'gone' });
+  expect(sessionComputer('gone', 'P', 'S').offline).toBe(true);
 });

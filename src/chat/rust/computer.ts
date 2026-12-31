@@ -19,6 +19,7 @@ import { useInventoryStore } from '../../inventory/store';
 import { useMachinesStore, type MachineRecord } from '../../machines/store';
 import { isCloudBoxMachineId } from '../../cloudBoxes/types';
 import { onPairingChanged } from '../../machines/pairingEpoch';
+import { linkProgressAt } from '../../remote/linkActivity';
 import { giveUpSend } from './sendsOut';
 import { knownCapabilities } from './serverEndpoint';
 import { RPC_EXEC_TIMEOUT_MS, sessionChatRpc, type RpcAnswer } from './transport';
@@ -192,14 +193,17 @@ export function subscribeSessionComputer(
 
 /**
  * A message to the chat's computer got no answer for 10 s (Q1838 "check fast"): ask it directly
- * instead of waiting for the next poll to fail.
+ * instead of waiting for the next poll to fail. On a slow link both answers wait behind a picture that is loading:
+ * whatever came from the computer meanwhile shows that it is there.
  */
 export async function checkComputer(machine: MachineConnectionTarget): Promise<void> {
+  const askedAt = Date.now();
   const answer = await Promise.race([
     sessionChatRpc(machine, 'listHeldSessionChatSends', {}, CHECK_TIMEOUT_MS),
     new Promise<null>((resolve) => setTimeout(() => resolve(null), CHECK_TIMEOUT_MS + 500)),
   ]);
-  const answered = answer !== null && answer.error?.code !== 'unreachable';
+  const answered =
+    (answer !== null && answer.error?.code !== 'unreachable') || linkProgressAt(machine.id) > askedAt;
   checks.set(machine.id, answered ? { silent: false, answeredAtMs: Date.now() } : { silent: true });
   for (const listener of [...checkListeners]) listener();
 }
