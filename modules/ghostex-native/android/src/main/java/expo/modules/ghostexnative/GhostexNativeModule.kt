@@ -274,7 +274,7 @@ class GhostexNativeModule : Module() {
     Function("netFeatures") {
       listOf(
         "dialReport", "cancelDial", "sideDial", "tunnelRace", "openForward", "linkPing", "linkSilent", "tunnelRepair",
-        "networkKind", "keepOld"
+        "networkKind", "keepOld", "askAgain"
       )
     }
 

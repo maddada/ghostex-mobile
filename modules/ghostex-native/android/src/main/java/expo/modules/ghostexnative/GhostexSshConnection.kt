@@ -203,7 +203,8 @@ class GhostexSshConnection(
       // A shorter TCP connect when asked (a Tailscale head start before Easy Connect); never longer.
       val timeoutMs =
         if (config.dialTimeoutSec > 0) minOf(config.dialTimeoutSec * 1_000, CONNECT_TIMEOUT_MS) else CONNECT_TIMEOUT_MS
-      val tcp = GhostexTcpDial(liveness::newSocket)
+      val askAgainMs = config.askAgainMs.takeIf { it > 0 }?.coerceAtLeast(MIN_ASK_AGAIN_MS) ?: 0
+      val tcp = GhostexTcpDial(liveness::newSocket, askAgainMs = askAgainMs.toLong())
       socket = dialSteps.run("ssh.tcp") {
         stoppable(tcp::cancel) { tcp.connect(dialHost, dialPort, timeoutMs) }
       }
@@ -1185,6 +1186,7 @@ class GhostexSshConnection(
     /** Connection diagnostics land in logcat under this tag, next to "GhostexTerminal". */
     private const val LOG_TAG = "GhostexSsh"
     const val CONNECT_TIMEOUT_MS = 8_000
+    private const val MIN_ASK_AGAIN_MS = 200
     const val DEFAULT_EXEC_TIMEOUT_MS = 20_000L
     private const val REMOTE_PLATFORM_DETECTION_TIMEOUT_MS = 5_000L
     private const val UPLOAD_TIMEOUT_MS = 120_000L

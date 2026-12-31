@@ -26,6 +26,8 @@ class SshConfigRecord : Record {
    * connect: the SSH greeting and login keep their own time (`supportsDialTimeout`).
    */
   @Field var dialTimeoutSec: Int = 0
+  /** Ask a computer that stays silent again this often in the first seconds of the TCP connect; 0 asks twice (`askAgain`). */
+  @Field var askAgainMs: Int = 0
   /** The computer this connect is for when it runs under an id of its own (`sideDial`). */
   @Field var dialFor: String = ""
   /** More Easy Connect addresses of the computer, in order after [tailcatToken] (`tunnelRace`). */
