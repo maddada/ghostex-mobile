@@ -190,6 +190,43 @@ function onlyReads(method: string, params: unknown): boolean {
   return false;
 }
 
+/** Whether a request may change something. One of the Accounts screen's can carry a sign-in code. */
+function mayChange(method: string, params: unknown): boolean {
+  return method === 'agentAccounts' || !onlyReads(method, params);
+}
+
+const openWrites = new Map<string, number>();
+
+/**
+ * Whether anything that changes something is still on its way to `machineId`, a message among them: 0 when not. One
+ * message can count more than once. A Cloud Box's count for its own computer too, whose connection carries them.
+ */
+export function openChatWrites(machineId: string): number {
+  return openWrites.get(machineId) ?? 0;
+}
+
+/** Runs `work`, which carries this request to `machineId`, and counts it in `openChatWrites` until it ended. */
+export async function whileWriting<T>(
+  machineId: string,
+  method: string,
+  params: unknown,
+  work: () => Promise<T>,
+): Promise<T> {
+  if (!mayChange(method, params)) return work();
+  const home = cloudBoxEntryOfMachine(machineId)?.homeMachineId;
+  const ids = home === undefined ? [machineId] : [machineId, home];
+  for (const id of ids) openWrites.set(id, openChatWrites(id) + 1);
+  try {
+    return await work();
+  } finally {
+    for (const id of ids) {
+      const left = openChatWrites(id) - 1;
+      if (left > 0) openWrites.set(id, left);
+      else openWrites.delete(id);
+    }
+  }
+}
+
 /**
  * The sends gxserver delivers at most once per `sendRequestId` (`session_chat_send_requests.rs`), and the request to
  * hold one for another computer: held under the same id it is one message (`connected_computers/held_sends.rs`), and
@@ -1150,13 +1187,16 @@ class ChatMachineLink {
    * command (a read retries quietly, a send returns to the composer under the same
    * `sendRequestId`).
    */
-  async request(method: string, params: unknown, timeoutMs: number, out?: SendOut): Promise<LinkAnswer> {
+  request(method: string, params: unknown, timeoutMs: number, out?: SendOut): Promise<LinkAnswer> {
+    return whileWriting(this.machine.id, method, params, () => this.carry(method, params, timeoutMs, out));
+  }
+
+  private async carry(method: string, params: unknown, timeoutMs: number, out?: SendOut): Promise<LinkAnswer> {
     const endpoint = `/api/${method}`;
     // What the person wrote or changed goes only to a gxserver that confirmed it is the one paired with.
     // While SSH has not checked the computer yet, only a chat is loaded (remote/gxserverPort.ts).
     const waits =
-      !onlyReads(method, params) ||
-      method === 'agentAccounts' ||
+      mayChange(method, params) ||
       (aheadOfSsh(this.machine.id) && !method.startsWith('readSession'));
     if (waits) await this.confirmed();
     if (out?.givenUp) return unreachable(endpoint, unreachableMessage(machineNameById(this.machine.id)));

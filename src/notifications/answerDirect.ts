@@ -10,7 +10,7 @@
  */
 
 import { arr, num, obj, str, type JsonRecord } from '../chat/native/cards/json';
-import type { ChatMachineLink } from '../chat/rust/machine-link';
+import { whileWriting, type ChatMachineLink } from '../chat/rust/machine-link';
 import type { ApprovalDocument, ApprovalWait } from './approvalSource';
 
 const PROTOCOL_VERSION = 1;
@@ -77,7 +77,7 @@ export function documentOf(chat: JsonRecord): ApprovalDocument {
 /** What the computer has for the session now; null without a route to it or an answer within `ms`. */
 export async function readComputerChat(
   link: Pick<ChatMachineLink, 'gxserverLink' | 'rpc'>,
-  { projectId, sessionId }: Pick<ApprovalWait, 'projectId' | 'sessionId'>,
+  { machine, projectId, sessionId }: Pick<ApprovalWait, 'machine' | 'projectId' | 'sessionId'>,
   ms: number,
 ): Promise<ComputerChat | null> {
   if ((await link.gxserverLink()) === null) return null;
@@ -95,17 +95,21 @@ export async function readComputerChat(
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), waitMs);
       try {
-        const response = await fetch(`http://127.0.0.1:${route.localPort}/api/answerSessionChatPrompt`, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${route.authToken}`,
-            'Content-Type': 'application/json',
-            [PROTOCOL_HEADER]: String(PROTOCOL_VERSION),
-          },
-          body: JSON.stringify({ protocolVersion: PROTOCOL_VERSION, params: { ...answer, projectId, sessionId } }),
-          signal: controller.signal,
+        const params = { ...answer, projectId, sessionId };
+        const answered = await whileWriting(machine.id, 'answerSessionChatPrompt', params, async () => {
+          const response = await fetch(`http://127.0.0.1:${route.localPort}/api/answerSessionChatPrompt`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${route.authToken}`,
+              'Content-Type': 'application/json',
+              [PROTOCOL_HEADER]: String(PROTOCOL_VERSION),
+            },
+            body: JSON.stringify({ protocolVersion: PROTOCOL_VERSION, params }),
+            signal: controller.signal,
+          });
+          return response.json();
         });
-        const ok = obj(await response.json())?.ok;
+        const ok = obj(answered)?.ok;
         return ok === true ? 'taken' : ok === false ? 'refused' : 'noReply';
       } catch {
         // Lost on the way or out of time: it may have arrived.

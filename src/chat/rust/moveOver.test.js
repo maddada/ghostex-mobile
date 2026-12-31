@@ -48,10 +48,15 @@ mock.module('../../remote/inflate', () => ({
   },
 }));
 mock.module('../../cloudBoxes/boxLink', () => ({ boxForward() {}, boxHandshake() {}, closeBoxForward() {} }));
-mock.module('../../cloudBoxes/store', () => ({ cloudBoxEntryOfMachine: () => null, homeMachineOf: () => null }));
+mock.module('../../cloudBoxes/store', () => ({
+  cloudBoxEntryOfMachine: (id) => (id.startsWith('box-') ? { homeMachineId: 'home' } : null),
+  homeMachineOf: () => null,
+}));
 mock.module('../../cloudBoxes/types', () => ({ isCloudBoxMachineId: () => false, isReachable: () => true }));
 mock.module('../../demo/identity', () => ({ isDemoMachine: () => false }));
 let capabilities = [];
+/** What asking for the way to gxserver waits for. */
+let wayKnown = Promise.resolve();
 mock.module('./serverEndpoint', () => ({
   ENDPOINT_TIMEOUT_MS: 20000,
   forgetCachedServerEndpoint() {},
@@ -60,7 +65,10 @@ mock.module('./serverEndpoint', () => ({
   noteServerEndpointIdentity() {},
   probeServerHealth() {},
   readServerEndpoint() {},
-  tryFastPathServerEndpoint: async () => ({ capabilities, port: 1234, authToken: 't', confirmed: Promise.resolve(true) }),
+  tryFastPathServerEndpoint: async () => {
+    await wayKnown;
+    return { capabilities, port: 1234, authToken: 't', confirmed: Promise.resolve(true) };
+  },
 }));
 afterAll(() => {
   mock.module('react-native', () => reactNative);
@@ -69,7 +77,9 @@ afterAll(() => {
   mock.module('../../../modules/ghostex-native/src', () => real.native);
 });
 
-const { chatMachineLink } = await import('./machine-link');
+const { chatMachineLink, openChatWrites } = await import('./machine-link');
+const { sessionChatRpc } = await import('./transport');
+const { readComputerChat } = await import('../../notifications/answerDirect');
 const { letOldFinish, oldConnectionRuns } = await import('../../remote/oldConnection');
 const original = { WebSocket: globalThis.WebSocket, fetch: globalThis.fetch };
 let sockets = [];
@@ -359,4 +369,48 @@ test('a computer that takes no first messages has its socket replaced at once, a
   await until(() => sockets.length === 2);
   expect(sockets[0].closed).toBe(true);
   expect(sockets[1].port).toBe(1002);
+});
+
+test('a message counts as on its way from the first moment until it is answered, and a read never does', async () => {
+  const way = Promise.withResolvers();
+  wayKnown = way.promise;
+  const machine = { id: 'writes', transport: 'ssh' };
+  const read = sessionChatRpc(machine, 'readSessionChatSkills', {});
+  expect(openChatWrites('writes')).toBe(0);
+  const sent = sessionChatRpc(machine, 'sendSessionChatMessage', { text: 'Hello', sendRequestId: 'id-9' });
+  // Still waiting to hear where gxserver is: no request is out yet.
+  expect([requests.length, openChatWrites('writes') > 0]).toEqual([0, true]);
+  way.resolve();
+  await until(() => requests.length === 2);
+  expect(openChatWrites('writes')).toBeGreaterThan(0);
+  requests.find(({ method }) => method === 'sendSessionChatMessage').answer({ queued: true });
+  expect((await sent).error).toBe(null);
+  expect(openChatWrites('writes')).toBe(0);
+  requests.find(({ method }) => method === 'readSessionChatSkills').answer({});
+  await read;
+});
+
+test("a Cloud Box's message counts for the computer whose connection carries it, also when it fails", async () => {
+  const { chats } = await openChat(['firstMessages', 'sendRequestLedger'], true);
+  const box = chatMachineLink({ id: 'box-1', transport: 'ssh' });
+  await box.route();
+  const sent = box.rpc('sendSessionChatMessage', { text: 'Hello', sendRequestId: 'id-10' }, 50);
+  await until(() => requests.length === 1);
+  expect([openChatWrites('box-1'), openChatWrites('home'), openChatWrites(chats.machine.id)]).toEqual([1, 1, 0]);
+  expect((await sent).error.code).toBe('unreachable');
+  expect([openChatWrites('box-1'), openChatWrites('home')]).toEqual([0, 0]);
+});
+
+test('an answer given from a notification counts until its word is there', async () => {
+  const link = {
+    gxserverLink: async () => ({ localPort: 1001, authToken: 't' }),
+    rpc: async () => ({ error: null, result: {} }),
+  };
+  const wait = { machine: { id: 'asks' }, projectId: 'P', sessionId: 'S' };
+  const { send } = await readComputerChat(link, wait, 1_000);
+  const answered = send({ kind: 'approve' }, 40);
+  expect([requests.length, openChatWrites('asks')]).toEqual([1, 1]);
+  // Nobody answers it in time.
+  expect(await answered).toBe('noReply');
+  expect(openChatWrites('asks')).toBe(0);
 });
