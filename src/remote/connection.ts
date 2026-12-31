@@ -556,6 +556,7 @@ export function ensureConnected(
             answersBy,
             sameWay,
             stuck: attempt.stuck,
+            moved: options.networkChanged === true,
             otherWay: entries.some(({ route }) => route !== up.route),
           },
         ).catch((error: unknown) => {
@@ -780,8 +781,9 @@ async function oldSpeaksUp(
     answersBy,
     sameWay,
     stuck,
+    moved,
     otherWay,
-  }: { mayBeBusy: boolean; answersBy: number; sameWay: boolean; stuck: boolean; otherWay: boolean },
+  }: { mayBeBusy: boolean; answersBy: number; sameWay: boolean; stuck: boolean; moved: boolean; otherWay: boolean },
 ): Promise<boolean> {
   if (stuck) {
     await carriesAnswer(machineId, slotId(slot), otherWay);
@@ -811,8 +813,9 @@ async function oldSpeaksUp(
           return (stats ? Date.now() - stats.silentMs : since) + NO_BYTES_MS;
         }
         // Easy Connect can be fast where Tailscale is slow, and the other way round: measuring one says nothing about both.
-        // The old one's answers still count when they come (`letOldFinish`), so nobody has to wait for them here.
-        if (!sameWay) {
+        // The old one's answers still count when they come (`letOldFinish`), so nobody has to wait for them here. Nor on
+        // another network, where the old one is most likely dead and what waits on it is small.
+        if (!sameWay || (moved && oldRunsOn() && !linkTransferring(machineId))) {
           await carriesAnswer(machineId, slotId(slot), otherWay);
           return oldRunsOn() && !routeIsOnlySlow(machineId) ? 0 : since + TRANSFER_SILENCE_MS;
         }

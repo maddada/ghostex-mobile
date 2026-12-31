@@ -60,7 +60,7 @@ afterAll(() => {
 
 const { ensureConnected, replacedByPhoneSince } = await import('./connection');
 const { GhostexNative } = await import('../../modules/ghostex-native/src');
-const { beginLinkTransfer, noteLinkProgress } = await import('./linkActivity');
+const { beginLinkTransfer, noteAsked, noteLinkProgress } = await import('./linkActivity');
 const { emptySlot, freeTunnelKey, keepTunnelForRedial, takeTunnelSlot } = await import('./slotDial');
 const { installStallWatch } = await import('./stallWatch');
 const flush = globalThis.setImmediate;
@@ -136,6 +136,36 @@ test('what waits on a replaced connection fails only once the new one is up, and
   listener.remove();
   expect(heard).toEqual(['disconnected', 'connected', 'closed']);
   expect(replacedByPhoneSince(machine.id, sentAt)).toBe(true);
+});
+
+test('on a new network the new connection is used once it carried an answer, and a message still owed on the old one counts', async () => {
+  const { machine, link } = await connected();
+  measureMs = 5_000;
+  link.dead = true;
+  const answered = noteAsked(machine.id);
+  void ensureConnected(machine, { verify: true, reason: 'network changed', networkChanged: true });
+  await advance(1_200);
+  const now = currentSlot(machine.id);
+  expect(links.get(now)).not.toBe(link);
+  // The old one runs on until its message is answered or given up.
+  expect([...links.values()]).toContain(link);
+  answered(true);
+  await advance(100);
+  expect([...links.values()]).toEqual([links.get(now)]);
+});
+
+test('on a new network a chat that is still loading over a slow link is waited for as before', async () => {
+  const { machine, link } = await connected();
+  measureMs = 500;
+  link.answersAt = Date.now() + 2_000;
+  const end = beginLinkTransfer(machine.id, 30_000);
+  void ensureConnected(machine, { verify: true, reason: 'network changed', networkChanged: true });
+  await advance(1_200);
+  expect(links.get(currentSlot(machine.id))).toBe(link);
+  end(true);
+  await advance(3_000);
+  expect(links.get(currentSlot(machine.id))).toBe(link);
+  expect(links.size).toBe(1);
 });
 
 test('a slow link that is loading a long chat keeps its connection, however fast a new one connects', async () => {
