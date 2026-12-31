@@ -28,6 +28,7 @@
 import { logAppEvent } from '../../../app/appLog';
 import { ChatCoreError } from '../core-types';
 import { GhostexNative } from '../../../../modules/ghostex-native/src';
+import { netSpan, type NetSpan } from '../../../netlog/netlog';
 import { formatBridgeScript, SHARED_DIRECTORY, withSharedDirectory } from './bridgeEncoding';
 import { PAGE_COPY_FAILED_CODE, PageRestarts } from './pageLoad';
 
@@ -77,11 +78,15 @@ class WasmCoreBridge {
   /** Goes up each time a page becomes ready: every page that answers has its own number, also one after a death. */
   private pageGeneration = 0;
   private liveHandles = 0;
+  /** The page's start in the network log: a chat without saved rows shows nothing before it ended. */
+  private starting: NetSpan | null = null;
 
   // ---- the WebView's side (ChatCoreWebView.tsx) ----------------------------------------------
 
   /** The WebView mounted (or remounted after a reload) and starts loading the page. */
   mounted(): void {
+    this.starting?.end('cancelled');
+    this.starting = netSpan(null, 'chat.core', { reload: this.reloadSequence > 0 });
     this.phase = 'loading';
     this.failure = null;
     this.viewTag = null;
@@ -90,6 +95,7 @@ class WasmCoreBridge {
 
   /** The WebView unmounted (a reload remounts it): every core in it is gone. */
   unmounted(): void {
+    this.starting?.end('cancelled');
     this.phase = 'unmounted';
     this.viewTag = null;
     this.lose('The chat core page was closed.');
@@ -133,6 +139,7 @@ class WasmCoreBridge {
    * forever and the chat never learned why.
    */
   died(reason: string): void {
+    this.starting?.end('failed');
     this.lastError = reason;
     // A reload is already on its way: another report of the same failure (the content process
     // ending after the load error) doesn't spend another try.
@@ -165,6 +172,7 @@ class WasmCoreBridge {
    * app restart rather than reopening the chat.
    */
   fail(reason: string, { retryable = false, restartApp = false }: { retryable?: boolean; restartApp?: boolean } = {}): void {
+    this.starting?.end('failed');
     this.phase = 'failed';
     this.failure = reason;
     this.failureRetryable = retryable;
@@ -474,6 +482,7 @@ class WasmCoreBridge {
    */
   private becomeReady(): void {
     if (this.phase !== 'loading' || !this.pageReady || this.viewTag === null) return;
+    this.starting?.end('ok');
     this.phase = 'ready';
     this.pageGeneration += 1;
     this.restarts.onReady();
