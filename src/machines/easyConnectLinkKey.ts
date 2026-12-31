@@ -11,7 +11,7 @@ import { chatMachineLink, onChatLinkHandshake } from '../chat/rust/machine-link'
 import type { MachineConnectionTarget } from './credentials';
 import { loadRegistered, nativeHasMachineKeys, saveRegistered } from './easyConnectLinkKeyState';
 import { hasEasyConnectRoute, useMachineRoutes } from './easyConnectRoute';
-import { spareKeySoon } from './easyConnectSpareKey';
+import { registerSpareKeyWhenQuiet } from './easyConnectSpareKey';
 import { pairingEpoch, samePairing } from './pairingEpoch';
 import { enabledMachines, useMachinesStore } from './store';
 
@@ -73,7 +73,9 @@ export function installEasyConnectLinkKeys(redial: (machineId: string) => void):
   installed = true;
   onChatLinkHandshake((machine, capabilities) => {
     void registerLinkKey(machine, capabilities, redial);
-    if (capabilities.includes(EASY_CONNECT_CLIENT_KEYS_CAPABILITY)) spareKeySoon(machine, REGISTER_ENDPOINT, redial);
+    if (capabilities.includes(EASY_CONNECT_CLIENT_KEYS_CAPABILITY)) {
+      registerSpareKeyWhenQuiet(machine, REGISTER_ENDPOINT, redial);
+    }
   });
   if (!nativeHasMachineKeys()) return;
   // The handshake runs when a chat or Voice first needs the computer; one that is only listed would never

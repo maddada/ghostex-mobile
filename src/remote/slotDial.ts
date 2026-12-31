@@ -166,6 +166,11 @@ export function noteTunnel(slot: string, key: TunnelKey): void {
   if (!sideDials()) tunnelKeys.set(slot, key);
 }
 
+/** The same for a connection from before the script restarted, unless its key is known. */
+export function noteUnknownTunnel(slot: string, key: TunnelKey): void {
+  if (slotBusy(slot) && !tunnelKeys.has(slot)) noteTunnel(slot, key);
+}
+
 /**
  * The connection in `slot` is gone, but its tunnel may still stand: the slot can be dialled again, and the bridge uses
  * the tunnel once more after a check of its own.

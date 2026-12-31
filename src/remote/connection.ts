@@ -101,7 +101,14 @@ import {
   usualAttemptBegan,
   type KeptFallback,
 } from './earlyConnect';
-import { endOldConnections, endSilentConnections, type Finish, letOldFinish, oldConnections, whenOldGone } from './oldConnection';
+import {
+  endOldConnections,
+  type Finish,
+  letOldFinish,
+  needOldKeys,
+  oldConnections,
+  whenOldGone,
+} from './oldConnection';
 import {
   carriesAnswer,
   noteRouteDisturbed,
@@ -123,6 +130,7 @@ import {
   keepTunnelForRedial,
   noteNativeSteps,
   noteTunnel,
+  noteUnknownTunnel,
   onSharedKeyNeeded,
   sideDials,
   slotEmptied,
@@ -365,6 +373,7 @@ export function ensureConnected(
   const span = netSpan(machine.id, 'dial.attempt', { reset: attempt.reset, verify: attempt.verify, why: options.reason });
   let result: { outcome: NetOutcome; did: string } = { outcome: 'cancelled', did: 'replaced' };
   let keptAfterAll = (): void => undefined;
+  let keysFound = (): void => undefined;
   const dialing = (async () => {
     usualAttemptBegan(machine.id);
     await adoptInherited(machine.id);
@@ -392,6 +401,11 @@ export function ensureConnected(
     };
     const keys = await tunnelKeysOf(machine);
     assertCurrent();
+    // One taken over from before a restart of the script: its tunnel has the key of its slot.
+    if (inUse && machine.transport === 'tailcat') {
+      const slot = currentSlot(machine.id);
+      noteUnknownTunnel(slot, keys.own && slot === machine.id ? 'own' : 'shared');
+    }
     const noTunnelKey = (): boolean => freeTunnelKey(machine.id, keys) === null;
     const onEasyConnect = (): boolean => machine.transport === 'tailcat' || getActiveRoute(machine.id) === 'easyConnect';
     let check: Promise<Verdict> | null = null;
@@ -412,7 +426,9 @@ export function ensureConnected(
         assertCurrent();
       }
       if (options.networkChanged === true && onEasyConnect() && noTunnelKey()) {
-        await Promise.all(endSilentConnections(machine.id).map((slot) => slotEmptied(slot, OLD_KEY_WAIT_MS)));
+        const { ended: holders, stop } = needOldKeys(machine.id);
+        keysFound = stop;
+        await Promise.all(holders.map((slot) => slotEmptied(slot, OLD_KEY_WAIT_MS)));
         assertCurrent();
       }
       const keyless = noKeyFree();
@@ -632,7 +648,10 @@ export function ensureConnected(
     noteDialSuccess(machine.id);
     unansweredChecks.delete(machine.id);
     noteConnected(machine, Date.now() - dialStartedAt);
-  })().finally(() => keptAfterAll());
+  })().finally(() => {
+    keptAfterAll();
+    keysFound();
+  });
   const promise = withAttemptDeadline(machine.id, revision, dialing);
   attempt.promise = promise;
   attempts.set(machine.id, attempt);
@@ -1324,22 +1343,28 @@ function directEntry(
   });
 }
 
-/** The address at which a tunnel with the second key last got no answer, by computer. */
-const spareUnanswered = new Map<string, string>();
+/**
+ * How long a dial with the second key runs before the first key, free by then, is tried at the same address as well: longer
+ * than a dial that arrives takes, also over a poor link.
+ */
+const OTHER_KEY_TURN_MS = 5_000;
+/** How often in a row the computer answered only the first key at an address, beside a dial there with the second. */
+const spareRefused = new Map<string, number>();
+const SPARE_REFUSED_OFTEN = 2;
 
 /**
- * What came of a tunnel to `address` in `slot`. One with the second key that got no answer, while the next one there with
- * the computer's own key does, means that the computer no longer takes that key: it is registered again after a handshake.
+ * `won` connected, and `waiting` with the second key got no answer beside it. Twice in a row, and the computer no longer
+ * takes that key: it is registered again. While nothing gets through, as without a network, neither key says anything.
  */
-function noteKeyAnswer(machineId: string, slot: string, address: string, reached: boolean): void {
-  const spare = slot === spareKeySlot(machineId);
-  if (!reached) {
-    if (spare) spareUnanswered.set(machineId, address);
-    return;
+function noteSpareKey(machineId: string, won: SlotDial, waiting: SlotDial | undefined): void {
+  if (won.slot === spareKeySlot(machineId)) spareRefused.delete(machineId);
+  else if (waiting !== undefined) {
+    const times = (spareRefused.get(machineId) ?? 0) + 1;
+    spareRefused.set(machineId, times);
+    if (times < SPARE_REFUSED_OFTEN) return;
+    spareRefused.delete(machineId);
+    void forgetSpareKey(machineId);
   }
-  if (spareUnanswered.get(machineId) !== address) return;
-  spareUnanswered.delete(machineId);
-  if (!spare) void forgetSpareKey(machineId);
 }
 
 /** How often in a row the last address of a computer failed too, for how long each one is given (`ADDRESS_TURN_MS`). */
@@ -1371,7 +1396,12 @@ function tunnelEntries(
   );
   if (early !== undefined) candidates = [early, ...candidates.filter((candidate) => candidate !== early)];
   const ways: (DialCandidate | null)[] = candidates.length === 0 ? [null] : [...candidates];
+  // The first key belongs to the connection in use, so the first address is dialled with the second one. Should the
+  // computer no longer take that, the first key gets its turn there too once it is free.
+  const otherKey = keys.spare && slotBusy(machine.id) && candidates.length > 0 ? ways.push(candidates[0]!) - 1 : -1;
   const dials: SlotDial[] = [];
+  const beganAt: number[] = [];
+  let through: string | null = null;
   /** How long the first address had been dialled when this attempt began: since the app started, or not at all. */
   const begun = ways[0] === null ? null : earlyConnectWith(machine.id, { ...config, tailcatToken: ways[0]!.address });
   const headStartUsedMs = begun === null ? 0 : Date.now() - begun.startedAt;
@@ -1379,9 +1409,23 @@ function tunnelEntries(
   const gapMs = (index: number): number => {
     if (index === 0) return firstGapMs;
     const free = keyFree();
+    if (index === otherKey) {
+      const since = Date.now() - (beganAt[index - 1] ?? Date.now());
+      return free && dials[index - 1]?.tunnelUp() !== true ? OTHER_KEY_TURN_MS : Math.max(OTHER_KEY_TURN_MS, since + 500);
+    }
     if (dials[index - 1]?.tunnelUp() === true) return free ? REACHED_ADDRESS_TURN_MS : MAX_ADDRESS_TURN_MS;
     return Math.max(0, (free ? ADDRESS_HEAD_START_MS : turnMs()) - (index === 1 ? headStartUsedMs : 0));
   };
+  /** The dial with the second key that still waits for the address `index` connected through, after all the time it needs. */
+  const otherDialAt = (index: number): SlotDial | undefined =>
+    dials.find(
+      (dial, other) =>
+        other !== index &&
+        ways[other]?.address === ways[index]?.address &&
+        dial.slot === spareKeySlot(machine.id) &&
+        !dial.tunnelUp() &&
+        Date.now() - beganAt[other]! >= OTHER_KEY_TURN_MS,
+    );
   return ways.map((candidate, index) => {
     const dialled = candidate === null ? config : { ...config, tailcatToken: candidate.address };
     return entryOf(machine, 'easyConnect', parent, {
@@ -1390,8 +1434,11 @@ function tunnelEntries(
       candidate,
       lane: 'easyConnect',
       gapMs: () => gapMs(index),
-      began: (dial) => (dials[index] = dial),
-      alone: () => !keyFree(),
+      began: (dial) => {
+        dials[index] = dial;
+        beganAt[index] = Date.now();
+      },
+      alone: () => index !== otherKey && !keyFree(),
       slot: async (cancelled) => {
         const early = earlyConnectWith(machine.id, dialled);
         if (early !== null) {
@@ -1405,10 +1452,12 @@ function tunnelEntries(
         return waitForSlot(() => takeTunnelSlot(machine.id, keys), cancelled);
       },
       ended: (how, elapsedMs, error) => {
-        const dial = dials[index];
-        if (keys.spare && dial !== undefined && candidate !== null) {
-          noteKeyAnswer(machine.id, dial.slot, candidate.address, how === 'connected' || dial.tunnelUp());
+        if (how === 'connected') {
+          through = candidate?.address ?? null;
+          if (keys.spare) noteSpareKey(machine.id, dials[index]!, otherDialAt(index));
         }
+        // The address is fine: only the key was not answered, or later.
+        if (how === 'silent' && candidate !== null && candidate.address === through) return;
         if (how === 'connected') addressRounds.delete(machine.id);
         else if (index === ways.length - 1) addressRounds.set(machine.id, (addressRounds.get(machine.id) ?? 0) + 1);
         if (candidate === null) return;

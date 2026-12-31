@@ -47,6 +47,7 @@ import {
 } from './credentials';
 import { saveEasyConnectAddresses } from './easyConnectDial';
 import { forgetSpareKey, nativeHasMachineKeys, saveRegistered } from './easyConnectLinkKeyState';
+import { noteNewEasyConnectPairing } from './easyConnectSpareKey';
 import { forgetEasyConnectRoute, hasEasyConnectRoute, saveEasyConnectRoute } from './easyConnectRoute';
 import { DEVICE_KEY_ALGORITHM, deviceKeyPublic, deviceKeySign, hasDeviceKey } from './deviceKey';
 import { pairingDeviceName } from './pairing';
@@ -426,6 +427,8 @@ export async function startSshPairing(
         if (easyConnect) await saveSecondRoute(machine.id, status.easyConnectAddresses);
         // The next request shakes hands again, now with this phone's own token.
         link.forgetEndpoint();
+        // Now rather than with that request: the computer takes the second key best while its helper starts again anyway.
+        if (easyConnect) void link.route();
         // Without a click there was no card that said what else this phone may use.
         if (!autoApproved) notePhonePaired(machine.id);
         setHidden(machine.id, false);
@@ -547,6 +550,7 @@ async function saveSecondRoute(machineId: string, addresses: unknown): Promise<v
     const accepted = await GhostexNative.tailcatMachineClientKey!(machineId);
     await saveRegistered((current) => ({ ...current, [machineId]: accepted }));
     await forgetSpareKey(machineId);
+    noteNewEasyConnectPairing(machineId);
   }
   await saveEasyConnectRoute(machineId, { privateKey, publicKey }, () =>
     saveEasyConnectAddresses(machineId, addresses, null),
