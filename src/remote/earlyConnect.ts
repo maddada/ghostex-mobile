@@ -424,14 +424,16 @@ export function earlyConnectWaits(machineId: string): boolean {
 }
 
 /**
- * Whether two connects reach the same computer the same way. Which ports open with them makes no difference, nor does the
- * order of its addresses where they are raced.
+ * Whether two connects reach the same computer the same way. Which ports open with them makes no difference, nor does how
+ * often they ask, nor the order of its addresses where they are raced.
  */
 function sameDial(left: SshConfig, right: SshConfig): boolean {
   const { openForwards: _a, tailcatToken: firstLeft = '', tailcatMore: moreLeft = [], ...a } = left;
   const { openForwards: _b, tailcatToken: firstRight = '', tailcatMore: moreRight = [], ...b } = right;
+  const asked = { askAgainMs: undefined };
   return (
-    jsonValuesEqual(a, b) && jsonValuesEqual([firstLeft, ...moreLeft].sort(), [firstRight, ...moreRight].sort())
+    jsonValuesEqual({ ...a, ...asked }, { ...b, ...asked }) &&
+    jsonValuesEqual([firstLeft, ...moreLeft].sort(), [firstRight, ...moreRight].sort())
   );
 }
 

@@ -392,7 +392,10 @@ export function ensureConnected(
       result = { outcome: 'ok', did: 'busy' };
       return;
     }
-    if (options.networkChanged === true) noteRouteDisturbed(machine.id);
+    if (options.networkChanged === true) {
+      noteRouteDisturbed(machine.id);
+      networkChangedAt.set(machine.id, Date.now());
+    }
     const checkedAt = Date.now();
     let inUse = connected !== false;
     let because = options.reason ?? 'reset';
@@ -1253,6 +1256,31 @@ function noteReached(machineId: string, provenBy: string | null, up: Up): void {
   if (up.candidate !== null) noteConnectedThrough(machineId, provenBy, up.candidate.address, endConnection);
 }
 
+/** When the network last changed under a computer's connection. */
+const networkChangedAt = new Map<string, number>();
+/** Dials begun this long after a change of network ask again and again. */
+const FRESH_REQUESTS_MS = 5_000;
+const ASK_AGAIN_MS = 500;
+
+/**
+ * `config` that sends a fresh TCP request every `ASK_AGAIN_MS` until one gets through (15.2 app builds; older ones ignore
+ * it).
+ *
+ * CDXC:RemoteMachines 2026-12-31 WHY:
+ * Tailscale follows the phone to another network only after a second or two. Every request before that is lost, and the
+ * system repeats a lost one after 1 s and then, on many phones, only after 3 and 7 s: the way was there again long before
+ * the phone asked. The iPhone keeps its own pace over Tailscale, where requests in quick succession stall it.
+ */
+function withFreshRequests(machine: MachineConnectionTarget, config: SshConfig): SshConfig {
+  const changedAt = networkChangedAt.get(machine.id);
+  if (changedAt === undefined || Date.now() - changedAt > FRESH_REQUESTS_MS) return config;
+  // Through a tunnel the request goes only to the phone itself.
+  if (config.tailcatToken !== undefined) return config;
+  if (Platform.OS === 'ios' && reachedOverTailscale(machine)) return config;
+  const asking: SshConfig & { askAgainMs: number } = { ...config, askAgainMs: ASK_AGAIN_MS };
+  return asking;
+}
+
 /** `config` that also opens the port the chat uses, when it is known and the app build can do both at once. */
 function withKnownForward(machineId: string, config: SshConfig): SshConfig {
   const port = hasNetFeature('openForward') ? knownGxserverPort(machineId) : null;
@@ -1308,7 +1336,7 @@ function entryOf(
       span = netSpan(machine.id, `dial.${route}`, { index }, parent);
       try {
         const slot = await way.slot(() => over);
-        dial = dialInSlot(machine.id, slot, withKnownForward(machine.id, config), span);
+        dial = dialInSlot(machine.id, slot, withFreshRequests(machine, withKnownForward(machine.id, config)), span);
         way.began?.(dial);
         if (over) dial.end();
         await dial.up;

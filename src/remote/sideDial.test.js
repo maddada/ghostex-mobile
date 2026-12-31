@@ -10,6 +10,10 @@ const links = new Map();
 const forwards = new Map();
 let lastPort = 40_000;
 const calls = [];
+/** Dials go to the computer's address, not through Easy Connect. */
+let direct = false;
+/** Every connect: how often its request was to be sent again, and whether it goes through Easy Connect. */
+const asked = [];
 const listeners = new Set();
 const say = (machineId, state) => setTimeout(() => listeners.forEach((listener) => listener({ machineId, state })), 0);
 const after = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -30,6 +34,7 @@ const native = {
   },
   isConnected: async (id) => links.has(id),
   connect: async (id, config) => {
+    asked.push({ id, ms: config.askAgainMs ?? null, through: config.tailcatToken !== undefined });
     calls.push(`connect ${id}${config.dialFor === undefined ? '' : ` for ${config.dialFor}`} ${[config.tailcatToken, ...(config.tailcatMore ?? [])].join('+')}`);
     await after(600);
     links.set(id, { dead: false });
@@ -95,7 +100,7 @@ mock.module('../chat/rust/serverEndpoint', () => ({ ...serverEndpoint, knownGxse
 mock.module('./netFeatures', () => ({ hasNetFeature: (feature) => features.includes(feature) }));
 mock.module('../machines/credentials', () => ({
   ...credentials,
-  resolveSshConfig: async () => ({ host: 'pc', port: 22, username: 'me', privateKey: 'k', tailcatToken: 'tc1' }),
+  resolveSshConfig: async () => ({ host: 'pc', port: 22, username: 'me', privateKey: 'k', ...(direct ? {} : { tailcatToken: 'tc1' }) }),
 }));
 mock.module('../machines/easyConnectDial', () => ({
   ...dialOrder,
@@ -142,6 +147,7 @@ beforeEach(() => {
   terminals = 0;
   lastByteAt = null;
   forwards.clear();
+  asked.length = 0;
 });
 
 test('a dead connection is replaced over the computer\'s own tunnel, which is never stopped', async () => {
@@ -330,4 +336,53 @@ test('and also with something small still unanswered on the old one', async () =
 test('a terminal that is open keeps the old connection over Tailscale, which answers a little later', async () => {
   terminals = 1;
   expect(await movesOverTailscale({ asked: false })).toEqual({ usedAtOnce: false, kept: true });
+});
+
+/** Whether the dial after `sign` sends its request again and again. */
+async function asksAgain({ host = '100.64.0.5', sign = { networkChanged: true }, later = 0, os = 'android', easyConnect = false }) {
+  const before = reactNative.Platform.OS;
+  direct = !easyConnect;
+  reactNative.Platform.OS = os;
+  try {
+    const machine = { id: `asks${(nth += 1)}`, host, username: 'me', port: 22 };
+    void ensureConnected(machine).catch(() => undefined);
+    await advance(20_000);
+    expect(asked.map(({ ms }) => ms).filter((ms) => ms !== null)).toEqual([]);
+    links.get(machine.id).dead = true;
+    if (later > 0) {
+      // The network changed a while ago, and the connection only went silent now.
+      links.get(machine.id).dead = false;
+      void ensureConnected(machine, { verify: true, ...sign, reason: 'another network' }).catch(() => undefined);
+      await advance(later);
+      links.get(machine.id).dead = true;
+      sign = {};
+    }
+    asked.length = 0;
+    void ensureConnected(machine, { verify: true, ...sign, reason: 'asked' }).catch(() => undefined);
+    await advance(3_000);
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.map(({ through }) => through)).toEqual(asked.map(() => easyConnect));
+    return asked.map(({ ms }) => ms);
+  } finally {
+    direct = false;
+    reactNative.Platform.OS = before;
+  }
+}
+
+test('after a change of network the request is sent again every half second, until Tailscale has followed', async () => {
+  for (const ms of await asksAgain({})) expect(ms).toBe(500);
+});
+
+test('without a change of network, or long after one, it is sent as always', async () => {
+  for (const ms of await asksAgain({ sign: {} })) expect(ms).toBe(null);
+  for (const ms of await asksAgain({ later: 8_000 })) expect(ms).toBe(null);
+});
+
+test('through Easy Connect there is nothing to ask again: the tunnel answers on the phone itself', async () => {
+  for (const ms of await asksAgain({ easyConnect: true })) expect(ms).toBe(null);
+});
+
+test('an iPhone keeps its own pace over Tailscale, but not to an address of the same network', async () => {
+  for (const ms of await asksAgain({ os: 'ios' })) expect(ms).toBe(null);
+  for (const ms of await asksAgain({ os: 'ios', host: '192.168.1.5' })) expect(ms).toBe(500);
 });
