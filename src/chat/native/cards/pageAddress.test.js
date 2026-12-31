@@ -142,7 +142,7 @@ async function open({ easyConnect = false, ahead = false } = {}) {
   // The page names its routes without the address.
   const own = window.fetch;
   window.fetch = (path, init) => own(new URL(path, document.baseURI).href, init);
-  return { machine, address, port, loads, told, heard, document, window, ask };
+  return { machine, address, port, loads, told, heard, document, location, window, ask };
 }
 const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
 
@@ -317,6 +317,24 @@ test('a request for a change is carried a second time only when the computer can
   await page.address.connected();
   await expect(page.ask('/request-changes', { note: 'other' })).rejects.toThrow('Failed to fetch');
   expect(changes()).toBe(1);
+});
+
+test('what the app knew of the address before a move does not count for the one after it', async () => {
+  const page = await open({ easyConnect: true });
+  await changesSlot(page);
+  expect((await page.ask('/draft', { draft: {} })).ok).toBe(true);
+  await settled();
+  await pictureFails(page);
+  expect(page.loads.length).toBe(1);
+  // The page is loaded from there now, and asks there.
+  page.document.baseURI = `http://127.0.0.1:${page.loads[0]}${ROUTE}`;
+  page.location.host = `127.0.0.1:${page.loads[0]}`;
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  asked = [];
+  losesAnswer = true;
+  await expect(page.ask('/request-changes', { note: 'shorter' })).rejects.toThrow('Failed to fetch');
+  await settled();
+  expect(asked.map(({ port, path }) => [port, path])).toEqual([[page.loads[0], `${ROUTE}/request-changes`]]);
 });
 
 test('a page that is not there yet is loaded from the new address', async () => {

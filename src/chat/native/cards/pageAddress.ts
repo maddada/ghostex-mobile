@@ -122,7 +122,7 @@ export class PageAddress {
     if (forward === null || forward.localPort === this.port) return null;
     this.now = forward.lastingPort ?? forward.localPort;
     // Asked after the address was gone, it cannot have arrived there.
-    const cannotHaveArrived = this.goneAt !== null && ask.at > this.goneAt;
+    const cannotHaveArrived = this.left() && this.goneAt !== null && ask.at > this.goneAt;
     if (this.goneAt === null) void this.look();
     if (!cannotHaveArrived && !repeatable(ask)) return null;
     const late = new AbortController();
@@ -177,6 +177,7 @@ export class PageAddress {
     const port = forward.lastingPort ?? forward.localPort;
     this.now = port;
     this.port = port;
+    this.goneAt = null;
     await this.load(port, () => this.port === port);
     return true;
   }
