@@ -38,6 +38,12 @@ declare class GhostexNativeModule extends NativeModule<GhostexNativeEvents> {
   isConnected(machineId: string): Promise<boolean>;
 
   /**
+   * iPhone: whether any connection is up or still being dialled, answered at once. Connections outlive a restart of the
+   * script there; with none, the start dials without asking for each. Absent on Android and in older builds.
+   */
+  holdsConnections?(): boolean;
+
+  /**
    * What this build's connection code can do beyond the 14.3.0 one (`NetFeature`). Absent in older builds. Ask through
    * `src/remote/netFeatures.ts`.
    */
