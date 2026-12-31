@@ -23,6 +23,7 @@ const silence = (id, ms) =>
     calledOff.set(id, [...(calledOff.get(id) ?? []), () => reject(failure('E_CANCELLED'))]);
     setTimeout(() => reject(failure('E_TIMEOUT')), ms);
   });
+const portOf = (slot) => 41000 + Number(/#(\d)$/.exec(slot)?.[1] ?? 1);
 const native = {
   addListener: (name, listener) => {
     if (name === 'onConnectionState') listeners.add(listener);
@@ -53,9 +54,10 @@ const native = {
   },
   listPortForwards: async () => [],
   stopPortForward: async () => undefined,
-  startPortForward: async () => {
+  // Each connection has a phone port of its own.
+  startPortForward: async (id) => {
     if (!serverUp) throw failure('E_PORT_NOT_LISTENING');
-    return { localPort: 41000 };
+    return { localPort: portOf(id) };
   },
   exec: async (id, command, timeoutMs) => {
     await sleep(20);
@@ -112,6 +114,21 @@ afterAll(() => {
   Object.assign(globalThis, before);
 });
 
+/** Each time a waiting message was told to go: the phone port its request would have taken then. */
+let told = [];
+/** Which connection everybody has heard of, the chat's link too. */
+let heardOf = null;
+const realComputer = { ...(await import('../chat/rust/computer')) };
+mock.module('../chat/rust/computer', () => ({
+  ...realComputer,
+  computerAnswers: (id) => {
+    const slot = currentSlot(id);
+    told.push({ id, port: links.has(slot) && heardOf === slot ? portOf(slot) : null });
+    realComputer.computerAnswers(id);
+  },
+}));
+afterAll(() => mock.module('../chat/rust/computer', () => realComputer));
+const { ensureConnected } = await import('../remote/connection');
 const { useMachinesStore } = await import('../machines/store');
 const { useInventoryStore } = await import('../inventory/store');
 const { chatMachineLink } = await import('../chat/rust/machine-link');
@@ -129,6 +146,10 @@ const realRefresh = useInventoryStore.getState().refreshMachine;
 const refreshMachine = async (asked) => void pushedSummaryOrWait(asked).catch(() => undefined);
 const known = useMachinesStore.getState().machines;
 initAutoReconnect();
+// The last one to hear it.
+(await import('../../modules/ghostex-native/src')).GhostexNative.addListener('onConnectionState', ({ machineId, state }) => {
+  heardOf = state === 'connected' ? currentSlot(machineId) : null;
+});
 
 let clock = Date.now();
 const random = Math.random;
@@ -286,3 +307,53 @@ for (const { name, lasts, machine: other, begins, staysSilent, reads, over } of 
     });
   }
 }
+
+/** Connected for a while, and nothing told since. */
+async function connectedFor() {
+  nth += 1;
+  machine = { id: `back${nth}`, name: 'pc', host: '10.0.0.5', username: 'me', port: 22 };
+  useMachinesStore.setState({ machines: [...known, machine], selectedMachineId: machine.id });
+  recoverConnections('app started', [machine.id]);
+  await advance(4_000);
+  expect(connected()).toBe(true);
+  // The first connection is news too.
+  expect(told.filter(({ id }) => id === machine.id).length).toBeGreaterThan(0);
+  told = [];
+}
+
+test('a waiting message goes once the network is back and the connection was kept', async () => {
+  await connectedFor();
+  recoverConnections('the network changed', undefined, null, true);
+  await advance(500);
+  expect(told).toEqual([{ id: machine.id, port: portOf(currentSlot(machine.id)) }]);
+});
+
+test('a waiting message goes over the new connection, never before that one is in use', async () => {
+  await connectedFor();
+  const before = portOf(currentSlot(machine.id));
+  // The old one is there and says nothing; the new one gets through.
+  const old = currentSlot(machine.id);
+  const { exec } = native;
+  native.exec = (id, ...rest) => (id === old ? silence(id, 30_000) : exec(id, ...rest));
+  try {
+    recoverConnections('the network changed', undefined, null, true);
+    await advance(15_000);
+  } finally {
+    native.exec = exec;
+  }
+  const now = portOf(currentSlot(machine.id));
+  expect(now).not.toBe(before);
+  expect(told.length).toBeGreaterThan(0);
+  for (const { port } of told) expect(port).toBe(now);
+});
+
+test('a check because a request failed tells no message to go when the connection stays', async () => {
+  await connectedFor();
+  void ensureConnected(machine, { verify: true, reason: 'chat link: request failed' });
+  await advance(2_000);
+  // Nor one that only looks, without a sign that anything changed.
+  recoverConnections('looked again', [machine.id]);
+  await advance(2_000);
+  expect(connected()).toBe(true);
+  expect(told).toEqual([]);
+});

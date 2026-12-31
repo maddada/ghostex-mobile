@@ -24,6 +24,7 @@ import {
   onChatLinkStuck,
   onChatLinkSuspect,
 } from '../chat/rust/machine-link';
+import { computerAnswers } from '../chat/rust/computer';
 import { hasEasyConnectRoute, tailscaleOnPhone, useMachineRoutes } from '../machines/easyConnectRoute';
 import { enabledMachines, useMachinesStore } from '../machines/store';
 import { earlyOutcomes } from '../remote/earlyConnect';
@@ -240,11 +241,23 @@ function recoverMachine(
 
 /**
  * The computer answered after a sign that it may (another network, back in front, a fresh dial): what waited out a pause of
- * its own before asking it again, the sessions list and the open chat, asks now.
+ * its own before asking it again, the sessions list, the open chat and a message that did not get through, asks now.
  */
 function endPauses(target: NonNullable<ReturnType<typeof machineTarget>>): void {
   endPushedListPause(target.id);
   chatMachineLink(target).serverAnswers();
+  computerAnswers(target.id);
+}
+
+/**
+ * A connection was made or replaced: a message that waits for its next try goes at once, but not before requests can use
+ * it. The app hears `connected` while the connection before is still being put away (`putInUse`, remote/connection.ts).
+ */
+function sendWaitingMessages(target: NonNullable<ReturnType<typeof machineTarget>>): void {
+  void ensureConnected(target).then(
+    () => computerAnswers(target.id),
+    () => undefined,
+  );
 }
 
 /** How often the phone looks whether Tailscale is on again while a computer waits for it. */
@@ -554,7 +567,10 @@ export function initAutoReconnect(): void {
       permanentFailures.delete(event.machineId);
       signedInThisRun.add(event.machineId);
       signInRefusals.delete(event.machineId);
-      if (canRecover(event.machineId)) void recoverMachine(event.machineId, false, 'connected');
+      const target = machineTarget(event.machineId);
+      if (target === undefined || !canRecover(event.machineId)) return;
+      void recoverMachine(event.machineId, false, 'connected');
+      sendWaitingMessages(target);
       return;
     }
     if (event.state !== 'disconnected' && event.state !== 'failed') return;
