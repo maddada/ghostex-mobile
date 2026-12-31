@@ -473,6 +473,12 @@ export function initAutoReconnect(): void {
       await reconnectMachine(target, reason);
       if (canRecover(machineId)) await restoreAttachTabs(machineId);
     },
+    replaceBeside: async (machineId, reason) => {
+      const target = machineTarget(machineId);
+      if (target === undefined || !canRecover(machineId)) return;
+      await ensureConnected(target, { verify: true, stuck: true, reason });
+      if (canRecover(machineId)) await restoreAttachTabs(machineId);
+    },
     mayRecover: canRecover,
     plainShells: (machineId) =>
       useTerminalStore

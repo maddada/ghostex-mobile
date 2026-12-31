@@ -24,6 +24,8 @@ import { netLinkQuery } from '../netlog/netLink';
 import { netSpan } from '../netlog/netlog';
 import { gxserverPortFailed } from '../remote/gxserverPort';
 import { askForServer, stopAskingForServer } from '../remote/serverReturn';
+import { noteAsked } from '../remote/linkActivity';
+import { onConnectionReplaced } from '../remote/oldConnection';
 import { onSignInRefused } from '../remote/signInRefusal';
 import { isCloudBoxMachineId } from '../cloudBoxes/types';
 import { isDemoMachine } from '../demo/identity';
@@ -83,6 +85,8 @@ export type PushedSummary = {
   fingerprint: string;
   /** Epoch ms when the stream last heard from the computer (change or alive frame). */
   heardAt: number;
+  /** Set when it came over the connection before the one in use (`moveStream`). */
+  overOld?: true;
 };
 
 type Stream = {
@@ -103,8 +107,14 @@ type Stream = {
   /** The latest `cloudBoxesList` answer, when the computer pushes it. */
   cloudBoxes: unknown;
   pushesCloudBoxes: boolean;
+  /** Ends what it still owes on its connection: its first list. */
+  owes: ((delivered: boolean, bytes?: number) => void) | null;
+  /** It is on the connection before the one in use. */
+  overOld: boolean;
 };
 
+/** Streams still waiting for their first list on the connection before the one in use, beside the next one (`moveStream`). */
+const leftBehind = new Map<string, Stream>();
 const streams = new Map<string, Stream>();
 /**
  * The last list of each computer whose stream closed, for the next stream to go on from. Kept only while the app runs.
@@ -146,6 +156,8 @@ function close(machineId: string, stream: Stream): void {
   if (stream.closed) return;
   stream.closed = true;
   if (streams.get(machineId) === stream) streams.delete(machineId);
+  if (leftBehind.get(machineId) === stream) leftBehind.delete(machineId);
+  stream.owes?.(false);
   if (stream.state?.position !== undefined) lastLists.set(machineId, stream.state);
   closedAt.set(machineId, Date.now());
   stream.resolveFirstReady(false);
@@ -165,7 +177,7 @@ function close(machineId: string, stream: Stream): void {
 export function pushedSummary(machine: MachineConnectionTarget): PushedSummary | null {
   const stream = streams.get(machine.id);
   if (live(stream)) {
-    return { summary: stream.state.summary, fingerprint: stream.fingerprint, heardAt: stream.heardAt };
+    return pushedBy(stream);
   }
   if (stream !== undefined && stream.socket !== null && stream.fingerprint !== null) close(machine.id, stream);
   ensureStream(machine);
@@ -203,7 +215,7 @@ export async function pushedSummaryOrWait(machine: MachineConnectionTarget): Pro
   }
   const latest = streams.get(machine.id);
   if (!live(latest)) return null;
-  return { summary: latest.state.summary, fingerprint: latest.fingerprint, heardAt: latest.heardAt };
+  return pushedBy(latest);
 }
 
 /** The first list of the computer's stream that is still opening, whenever it comes; never settles when none does. */
@@ -212,7 +224,8 @@ export function firstPushedSummary(machineId: string): Promise<PushedSummary> {
     const stream = streams.get(machineId);
     if (stream === undefined || stream.state !== null) return;
     void stream.firstReady.then(() => {
-      if (live(stream)) resolve({ summary: stream.state.summary, fingerprint: stream.fingerprint, heardAt: stream.heardAt });
+      const latest = live(stream) ? stream : streams.get(machineId);
+      if (live(latest)) resolve(pushedBy(latest));
     });
   });
 }
@@ -265,9 +278,7 @@ export async function pushedSummaryFresh(machine: MachineConnectionTarget): Prom
       resolve(false);
     }
   });
-  return answered && live(stream)
-    ? { summary: stream.state.summary, fingerprint: stream.fingerprint, heardAt: stream.heardAt }
-    : null;
+  return answered && live(stream) ? pushedBy(stream) : null;
 }
 
 /**
@@ -286,17 +297,68 @@ export function pushedCloudBoxes(machineId: string): unknown {
  */
 export function closePushedLists(): void {
   stopAskingForServer();
-  for (const [machineId, stream] of [...streams.entries()]) {
+  for (const [machineId, stream] of [...streams.entries(), ...leftBehind.entries()]) {
     close(machineId, stream);
     closedAt.delete(machineId);
   }
 }
 
+/**
+ * The phone moved to a new connection. A stream that has its list opens again over that one and goes on from there. One
+ * whose first list is still on its way stays for it beside the next stream: on a slow link the list may be nearly here.
+ */
+function moveStream(machineId: string): void {
+  const stream = streams.get(machineId);
+  if (stream === undefined || stream.socket === null) return;
+  const machine = enabledMachines(useMachinesStore.getState()).find(({ id }) => id === machineId);
+  if (stream.state === null && stream.opened) {
+    const before = leftBehind.get(machineId);
+    if (before !== undefined) close(machineId, before);
+    stream.overOld = true;
+    streams.delete(machineId);
+    leftBehind.set(machineId, stream);
+  } else close(machineId, stream);
+  closedAt.delete(machineId);
+  if (machine !== undefined) ensureStream(machine);
+}
+
+/** `stream` brought its first list: the other one of the two that ran beside each other is not needed any more. */
+function firstOfTwo(machineId: string, stream: Stream): void {
+  const old = leftBehind.get(machineId);
+  if (old === undefined) return;
+  if (old !== stream) {
+    // Whoever waited for its list finds it on the new one.
+    close(machineId, old);
+    closedAt.delete(machineId);
+    return;
+  }
+  leftBehind.delete(machineId);
+  const next = streams.get(machineId);
+  streams.set(machineId, stream);
+  if (next !== undefined) {
+    next.closed = true;
+    next.owes?.(false);
+    next.socket?.close();
+    void stream.firstReady.then(() => next.resolveFirstReady(true));
+  }
+  // Read by those who waited for it first; then the next stream goes on from this list over the new connection.
+  setTimeout(() => {
+    if (streams.get(machineId) === stream) moveStream(machineId);
+  }, 0);
+}
+
+onConnectionReplaced(moveStream);
+
+/** What `stream` holds, for a reader. */
+function pushedBy(stream: Stream & { state: ListState; fingerprint: string }): PushedSummary {
+  const { state, fingerprint, heardAt, overOld } = stream;
+  return { summary: state.summary, fingerprint, heardAt, ...(overOld ? { overOld } : {}) };
+}
+
 /** Closes one computer's stream (removed, re-paired). */
 export function closePushedList(machineId: string): void {
   stopAskingForServer(machineId);
-  const stream = streams.get(machineId);
-  if (stream !== undefined) close(machineId, stream);
+  for (const stream of [streams.get(machineId), leftBehind.get(machineId)]) if (stream !== undefined) close(machineId, stream);
   lastLists.delete(machineId);
 }
 
@@ -344,6 +406,8 @@ function ensureStream(machine: MachineConnectionTarget): void {
     startedAt: Date.now(),
     cloudBoxes: undefined,
     pushesCloudBoxes: capabilities.includes(CLOUD_BOXES_PUSH_CAPABILITY),
+    owes: null,
+    overOld: false,
   };
   streams.set(machine.id, stream);
   const epoch = pairingEpoch(machine.id);
@@ -400,6 +464,7 @@ function open(
   const inflater = deflate ? new FrameInflater() : null;
   if (deflate) socket.binaryType = 'arraybuffer';
   stream.socket = socket;
+  stream.owes = noteAsked(machineId);
   const step = netSpan(machineId, 'link.socketOpen', { stream: 'sessionsList', resumed: listPosition !== '' });
   socket.onopen = () => {
     step.end('ok');
@@ -444,6 +509,8 @@ function open(
     if (result.kind === 'changed') stream.fingerprint = `stream:${stream.id}:${result.state.seq}`;
     if (stream.fingerprint !== null) {
       silent.delete(machineId);
+      stream.owes?.(true, text.length);
+      firstOfTwo(machineId, stream);
       stream.resolveFirstReady(true);
     }
     const requestId = (frame as { requestId?: unknown }).requestId;

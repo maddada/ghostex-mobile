@@ -273,9 +273,9 @@ export function emptySlot(slot: string, settled?: Promise<void>): Promise<void> 
 
 /**
  * Puts the connection dialled in `slot` in use as the computer's own, in the place of the one before (`sideDials`): only
- * there does native say when it ends.
+ * there does native say when it ends. With `keepOld` that one goes on in `slot`, which stays taken until it is emptied.
  */
-export async function switchToDial(machineId: string, slot: string): Promise<void> {
+export async function switchToDial(machineId: string, slot: string, keepOld: boolean): Promise<void> {
   // A late end of what the computer's own id had would take the new connection with it.
   await slotEmptied(machineId, END_STEP_MS);
   // Taken before native is asked: a dial begun there meanwhile would be called off by the switch.
@@ -283,13 +283,16 @@ export async function switchToDial(machineId: string, slot: string): Promise<voi
   occupySlot(machineId);
   expectSwitch(machineId, true);
   try {
-    await withinDeadline(GhostexNative.switchConnection!(slot, machineId), SWITCH_WAIT_MS);
+    const switched = keepOld
+      ? GhostexNative.switchConnection!(slot, machineId, slot)
+      : GhostexNative.switchConnection!(slot, machineId);
+    await withinDeadline(switched, SWITCH_WAIT_MS);
   } catch (error) {
     expectSwitch(machineId, false);
     if (!wasBusy) freeSlot(machineId);
     throw error;
   }
-  freeSlot(slot);
+  if (!keepOld) freeSlot(slot);
 }
 
 /** Whether the last dial in `slot` got through its Easy Connect tunnel, as native's own record says. */

@@ -274,7 +274,7 @@ class GhostexNativeModule : Module() {
     Function("netFeatures") {
       listOf(
         "dialReport", "cancelDial", "sideDial", "tunnelRace", "openForward", "linkPing", "linkSilent", "tunnelRepair",
-        "networkKind"
+        "networkKind", "keepOld"
       )
     }
 
@@ -282,8 +282,8 @@ class GhostexNativeModule : Module() {
       synchronized(dialReports) { dialReports[id] }?.report()
     }
 
-    AsyncFunction("switchConnection") { dialId: String, machineId: String, promise: Promise ->
-      switchConnection(dialId, machineId, promise)
+    AsyncFunction("switchConnection") { dialId: String, machineId: String, keepAs: String?, promise: Promise ->
+      switchConnection(dialId, machineId, keepAs, promise)
     }
 
     AsyncFunction("pingConnection") { machineId: String, timeoutMs: Int, promise: Promise ->
@@ -1181,25 +1181,28 @@ class GhostexNativeModule : Module() {
   }
 
   /** `switchConnection`: whoever asks for the computer's connection finds the old one or the new one, never none. */
-  private fun switchConnection(dialId: String, machineId: String, promise: Promise) {
-    val previous = synchronized(connectionLock) {
+  private fun switchConnection(dialId: String, machineId: String, keepAs: String?, promise: Promise) {
+    val ended = synchronized(connectionLock) {
       val next = connections[dialId]
       if (next == null || !next.isConnected()) {
         promise.reject(notConnectedException(dialId))
         return
       }
       val previous = connections[machineId]
-      next.takeOver(machineId, previous)
+      // One that is gone already has nothing to finish.
+      val keptId = keepAs?.takeIf { it.isNotEmpty() && it != machineId && previous?.isConnected() == true }
+      next.takeOver(machineId, previous, keptId)
       connections[machineId] = next
       connections.remove(dialId, next)
       if (previous != null) retireTerminals(previous)
       emitConnectionState(machineId, "connected", null, null)
-      previous
+      // What the id still had ends, as with `connect`.
+      if (keptId != null && previous != null) connections.put(keptId, previous) else previous
     }
     promise.resolve(null)
-    if (previous != null) {
-      previous.cancel()
-      backgroundExecutor.execute { previous.closeQuietly() }
+    if (ended != null) {
+      ended.cancel()
+      backgroundExecutor.execute { ended.closeQuietly() }
     }
   }
 

@@ -30,12 +30,14 @@ const native = {
     links.set(id, { dead: false });
     if (config.dialFor === undefined) say(id, 'connected');
   },
-  switchConnection: async (dial, id) => {
-    calls.push(`switch ${dial} to ${id}`);
+  switchConnection: async (dial, id, keepAs) => {
+    calls.push(`switch ${dial} to ${id}${keepAs === undefined ? '' : `, the old one as ${keepAs}`}`);
     if (!links.has(dial)) throw gone();
     await after(switchMs);
+    const old = links.get(id);
     links.set(id, links.get(dial));
     links.delete(dial);
+    if (keepAs !== undefined && old !== undefined) links.set(keepAs, old);
     say(id, 'connected');
     await after(5);
   },
@@ -88,6 +90,7 @@ afterAll(() => {
 
 const { ensureConnected } = await import('./connection');
 const { switchToDial, takeTunnelSlot } = await import('./slotDial');
+const { noteLinkAnswer } = await import('./linkActivity');
 const flush = globalThis.setImmediate;
 async function advance(ms) {
   for (let passed = 0; passed < ms; passed += 25) {
@@ -144,7 +147,7 @@ test('a dial beside a link that answers after all is called off and leaves conne
 test('a dial that begins while the one that won moves to the computer\'s own id gets another slot', async () => {
   switchMs = 200;
   links.set('mid#2', { dead: false });
-  void switchToDial('mid', 'mid#2');
+  void switchToDial('mid', 'mid#2', false);
   await advance(50);
   expect(takeTunnelSlot('mid', true, true)).not.toBe('mid');
   await advance(1_000);
@@ -159,4 +162,37 @@ test('a link that brought bytes just before the check gets its time, though a co
   void ensureConnected(machine, { verify: true, suspicion: 2_000, reason: 'a command got no answer' });
   await advance(6_000);
   expect(links.get(machine.id)).toBe(link);
+});
+
+test('a list on its way over the old connection arrives where the app build lets that one run on', async () => {
+  features.push('keepOld');
+  try {
+    const machine = await connected();
+    const old = links.get(machine.id);
+    const kept = `${machine.id}#2`;
+    const list = Promise.withResolvers();
+    let arrived = false;
+    void noteLinkAnswer(machine.id, list.promise).then(() => (arrived = true));
+    old.dead = true;
+    lastByteAt = Date.now();
+    calls.length = 0;
+    await advance(2_000);
+    void ensureConnected(machine, { verify: true, suspicion: 2_000, reason: 'a command got no answer' });
+    await advance(6_000);
+    expect(calls).toContain(`switch ${kept} to ${machine.id}, the old one as ${kept}`);
+    expect(links.get(kept)).toBe(old);
+    expect(links.get(machine.id)).not.toBe(old);
+    // Its slot is not dialled in meanwhile.
+    expect(takeTunnelSlot(machine.id, true, true)).toBe(`${machine.id}#3`);
+    list.resolve({ exitCode: 0, stdout: 'list', stderr: '' });
+    await advance(100);
+    expect(arrived).toBe(true);
+    // What the phone asked by itself after connecting is still open there, until a ping brought no byte for 10 s.
+    expect(links.has(kept)).toBe(true);
+    await advance(6_000);
+    expect(links.has(kept)).toBe(false);
+    expect(calls.filter((call) => call.includes('disconnect') || call.includes('stop tunnel'))).toEqual([`disconnect ${kept}`]);
+  } finally {
+    features.pop();
+  }
 });

@@ -66,6 +66,7 @@ export type SshConfig = {
  *   itself and repair their relay connection in place, so what runs through them goes on. `stopTailcatForward` before a
  *   redial throws that away: ask `checkTunnel` first.
  * - `networkKind`: `networkKind()`.
+ * - `keepOld`: the `keepAs` of `switchConnection`.
  */
 export type NetFeature =
   | 'dialReport'
@@ -76,7 +77,8 @@ export type NetFeature =
   | 'linkPing'
   | 'linkSilent'
   | 'tunnelRepair'
-  | 'networkKind';
+  | 'networkKind'
+  | 'keepOld';
 
 /** `networkKind()`: what the phone's default network runs over (under the VPN, when one is up). */
 export type NetworkKind = {
