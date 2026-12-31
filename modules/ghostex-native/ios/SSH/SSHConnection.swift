@@ -57,7 +57,7 @@ struct SSHConnectionConfig: Sendable {
     var port: Int
     var username: String
     var credentials: SSHCredentials
-    /// Bounds the TCP connect and every blocking libssh2 call (handshake, login, opening a shell).
+    /// Bounds the TCP connect, every blocking libssh2 call (handshake, login) and each step of opening a terminal.
     var connectionTimeout: TimeInterval = 20
     /// Probe an idle connection with TCP keep-alives, so a dead link is noticed.
     var keepAliveEnabled: Bool = true
@@ -492,8 +492,8 @@ actor SSHConnection {
     /// Flag the whole connection dead on socket-level libssh2 errors so
     /// callers (ensureConnected / reopen flows) actually reconnect.
     func noteTransportError(_ code: Int) {
-        // LIBSSH2_ERROR_TIMEOUT only comes from a blocking call that ran past the session
-        // timeout set in `connect`: the transport stopped answering.
+        // LIBSSH2_ERROR_TIMEOUT only comes from a blocking call that ran past the session timeout
+        // set in `connect`, or a terminal's step past the same time: the transport stopped answering.
         guard code == Int(LIBSSH2_ERROR_SOCKET_SEND) || code == Int(LIBSSH2_ERROR_SOCKET_RECV)
             || code == Int(LIBSSH2_ERROR_SOCKET_DISCONNECT)
             || code == Int(LIBSSH2_ERROR_SOCKET_TIMEOUT)
@@ -726,6 +726,7 @@ actor SSHConnection {
          * force-quit. Every blocking call now gives up after
          * `connectionTimeout`, and a timed-out call marks the transport dead
          * (`noteTransportError`) so the reconnect path replaces it.
+         * Since 2026-12-31 only the handshake and the login block; a terminal opens without (`answer`).
          */
         libssh2_session_set_timeout(session, Int(config.connectionTimeout * 1000))
 
@@ -1139,89 +1140,57 @@ actor SSHConnection {
             throw SSHError.notConnected
         }
 
-        // Claim the session's channel-open state BEFORE switching to blocking mode, so a
-        // non-blocking exec/forward open parked on EAGAIN cannot have its state taken over
-        // here, and so the io loop never runs while the session is blocking.
         let opener = try await awaitChannelOpenClaim(timeout: config.connectionTimeout)
-        defer { releaseChannelOpen(opener) }
-        // The wait for the claim can outlive the session (a disconnect frees it).
-        let session = try liveSession(since: generation)
-
-        // Set blocking for channel setup. The send queue drains itself while blocking, earlier bytes first
-        // (forward data queued before this), so libssh2's wait for each reply never waits on unsent bytes.
-        setSessionBlocking(session, true)
-        defer {
-            setSessionBlocking(session, false)
-            noteSendQueueFailure()
-        }
-
-        // Open channel (use _ex variant since macros not available in Swift)
-        guard let channel = libssh2_channel_open_ex(
-            session,
-            "session",
-            UInt32("session".utf8.count),
-            2 * 1024 * 1024,  // window size
-            32768,             // packet size
-            nil,
-            0
-        ) else {
-            let lastError = libssh2_session_last_errno(session)
-            noteTransportError(Int(lastError))
-            if lastError == LIBSSH2_ERROR_TIMEOUT { throw SSHError.openTimedOut(Self.lastErrorText(session)) }
-            throw SSHError.channelOpenFailed
-        }
+        let channel = try await openShellChannel(opener, since: generation)
 
         // Advertise 24-bit color support; many servers gate env forwarding via
         // AcceptEnv, so ignore rejections.
         let envVars: [(String, String)] = [("COLORTERM", "truecolor")]
         for (name, value) in envVars {
-            let result = libssh2_channel_setenv_ex(
-                channel,
-                name,
-                UInt32(name.utf8.count),
-                value,
-                UInt32(value.utf8.count)
-            )
+            let result = try await answer(since: generation) {
+                libssh2_channel_setenv_ex(
+                    channel,
+                    name,
+                    UInt32(name.utf8.count),
+                    value,
+                    UInt32(value.utf8.count)
+                )
+            }
             if result != 0 {
                 logger.debug("Remote SSH server rejected env \(name, privacy: .public): \(result)")
             }
         }
 
         // Request PTY
-        let ptyResult = libssh2_channel_request_pty_ex(
-            channel,
-            terminalType,
-            UInt32(terminalType.utf8.count),
-            nil,
-            0,
-            Int32(cols),
-            Int32(rows),
-            0,
-            0
-        )
+        let ptyResult = try await answer(since: generation) {
+            libssh2_channel_request_pty_ex(
+                channel,
+                terminalType,
+                UInt32(terminalType.utf8.count),
+                nil,
+                0,
+                Int32(cols),
+                Int32(rows),
+                0,
+                0
+            )
+        }
         guard ptyResult == 0 else {
             noteTransportError(Int(ptyResult))
             retireChannel(channel)
             throw SSHError.shellRequestFailed
         }
 
-        if let command = startupCommand, !command.isEmpty {
-            let commandLength = UInt32(command.utf8.count)
-            let execResult: Int32 = command.withCString { ptr in
-                libssh2_channel_process_startup(channel, "exec", 4, ptr, commandLength)
+        let startResult = try await answer(since: generation) {
+            guard let command = startupCommand, !command.isEmpty else {
+                return libssh2_channel_process_startup(channel, "shell", 5, nil, 0)
             }
-            guard execResult == 0 else {
-                noteTransportError(Int(execResult))
-                retireChannel(channel)
-                throw SSHError.shellRequestFailed
-            }
-        } else {
-            let shellResult = libssh2_channel_process_startup(channel, "shell", 5, nil, 0)
-            guard shellResult == 0 else {
-                noteTransportError(Int(shellResult))
-                retireChannel(channel)
-                throw SSHError.shellRequestFailed
-            }
+            return libssh2_channel_process_startup(channel, "exec", 4, command, UInt32(command.utf8.count))
+        }
+        guard startResult == 0 else {
+            noteTransportError(Int(startResult))
+            retireChannel(channel)
+            throw SSHError.shellRequestFailed
         }
 
         logger.info("Shell started (\(cols)x\(rows))")
@@ -1242,6 +1211,44 @@ actor SSHConnection {
         startIOLoop()
 
         return ShellHandle(id: shellId, stream: stream)
+    }
+
+    /// Opens a terminal's channel; the claim of `opener` ends with it.
+    private func openShellChannel(_ opener: UUID, since generation: Int) async throws -> OpaquePointer {
+        defer { releaseChannelOpen(opener) }
+        var channel: OpaquePointer?
+        let result = try await answer(since: generation) {
+            guard let session = libssh2Session else { return LIBSSH2_ERROR_SOCKET_DISCONNECT }
+            channel = Self.openSessionChannel(session)
+            return channel == nil ? libssh2_session_last_errno(session) : 0
+        }
+        if let channel { return channel }
+        noteTransportError(Int(result))
+        if result == LIBSSH2_ERROR_TIMEOUT {
+            throw SSHError.openTimedOut(libssh2Session.map { Self.lastErrorText($0) } ?? "")
+        }
+        throw SSHError.channelOpenFailed
+    }
+
+    /**
+     * Repeats one libssh2 call for a terminal that opens until the computer answered it, or says `LIBSSH2_ERROR_TIMEOUT`
+     * after `connectionTimeout`.
+     *
+     * CDXC:RemoteMachines 2026-12-31 WHY:
+     * These calls used to block, with the connection held for up to 20 s each. A link that died while a terminal opened
+     * kept everything else on it waiting, also the connection that was to take its place: its forwards and the old one's
+     * end came that much later.
+     */
+    private func answer(since generation: Int, to request: () -> Int32) async throws -> Int32 {
+        let deadline = Date().addingTimeInterval(config.connectionTimeout)
+        while true {
+            // Every wait can outlive the session, and its channels with it.
+            _ = try liveSession(since: generation)
+            let result = request()
+            guard result == LIBSSH2_ERROR_EAGAIN else { return result }
+            if Date() >= deadline { return LIBSSH2_ERROR_TIMEOUT }
+            await waitForSocket()
+        }
     }
 
     func startIOLoop() {
