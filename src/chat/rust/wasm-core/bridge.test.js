@@ -11,7 +11,7 @@ const before = netRecords().length;
 const steps = () =>
   netRecords()
     .slice(before)
-    .filter(({ name }) => name === 'chat.core')
+    .filter(({ name }) => name === 'core.start')
     .map(({ kind, outcome }) => outcome ?? kind);
 
 test('the start of the page is one step that ends when it answers', () => {
