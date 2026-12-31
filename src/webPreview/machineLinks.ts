@@ -17,6 +17,7 @@
 import { GhostexNative } from '../../modules/ghostex-native/src';
 import { chatMachineLink } from '../chat/rust/machine-link';
 import { GXSERVER_FORWARD_HOST, knownGxserverPort, readServerEndpoint } from '../chat/rust/serverEndpoint';
+import { isDirectPort } from '../remote/gxserverPort';
 import { isCloudBoxMachineId } from '../cloudBoxes/types';
 import { isDemoMachine } from '../demo/identity';
 import { remotePathFromFileUrl } from '../docs/openDoc';
@@ -123,8 +124,12 @@ export async function passiveVisualPageForward(
   const linkPort = await chatMachineLink(machine).passiveGxserverLocalPort();
   if (linkPort !== null) {
     if (isCloudBoxMachineId(machine.id)) return { localPort: linkPort, gxserver: true };
-    const own = (await GhostexNative.listPortForwards(machine.id).catch(() => [])).find((f) => f.localPort === linkPort);
-    return { localPort: linkPort, ...lasting(own), gxserver: true };
+    // The chat's own may go straight through an Easy Connect tunnel, which ends with it; a page stays on SSH's.
+    const gxserver = knownGxserverPort(machine.id);
+    const forwards = await GhostexNative.listPortForwards(machine.id).catch(() => []);
+    const ssh = forwards.find((forward) => forward.remotePort === gxserver);
+    const lasts = ssh === undefined ? undefined : (lasting(ssh).lastingPort ?? ssh.localPort);
+    return { localPort: linkPort, ...(lasts === undefined || lasts === linkPort ? {} : { lastingPort: lasts }), gxserver: true };
   }
   // Never dial or probe a Cloud Box that isn't already live on its warm link.
   if (isCloudBoxMachineId(machine.id)) return null;
@@ -151,13 +156,16 @@ export async function currentPageForward(
   address: Pick<ComputerAddress, 'remotePort' | 'path'>,
 ): Promise<ComputerForward | null> {
   const open = await passiveVisualPageForward(machine, address);
-  if (open !== null || isDemoMachine(machine) || isCloudBoxMachineId(machine.id)) return open;
+  if (isDemoMachine(machine) || isCloudBoxMachineId(machine.id)) return open;
+  if (open !== null && (open.lastingPort !== undefined || !isDirectPort(machine.id, open.localPort))) return open;
   if (!VISUAL_PAGE_PATH.test(address.path)) return null;
   if (!(await GhostexNative.isConnected(machine.id).catch(() => false))) return null;
   const port = knownGxserverPort(machine.id);
   if (port === null) return null;
   const forward = await GhostexNative.startPortForward(machine.id, port, GXSERVER_FORWARD_HOST).catch(() => null);
-  return forward === null ? null : { localPort: forward.localPort, ...lasting(forward), gxserver: true };
+  if (forward === null) return null;
+  if (open === null) return { localPort: forward.localPort, ...lasting(forward), gxserver: true };
+  return { localPort: open.localPort, lastingPort: lasting(forward).lastingPort ?? forward.localPort, gxserver: true };
 }
 
 /**
