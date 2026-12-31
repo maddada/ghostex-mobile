@@ -28,7 +28,7 @@ import {
   storageKeyOf,
   type RustChatTarget,
 } from './host';
-import { MAX_ROWS, writePaintedChat } from './paintedChat';
+import { rowsToKeep, writePaintedChat } from './paintedChat';
 import { projectOrigin } from './projectOrigin';
 import { sessionChatRpc, type RpcAnswer } from './transport';
 import { SHARED_DIRECTORY } from './wasm-core/bridgeEncoding';
@@ -128,7 +128,8 @@ export async function keepChatText(
           document = patchDocument(document, frame.documentPatch);
         }
       }
-      if (events.length > 0 || !items.slice(-MAX_ROWS).some(bare)) continue;
+      const unfinished = document !== null && rowsToKeep(document, items).some((at) => bare(items[at]!));
+      if (events.length > 0 || !unfinished) continue;
       if (timer === null) return false;
       const wait = timer;
       timer = null;
@@ -141,8 +142,7 @@ export async function keepChatText(
     // Opened meanwhile: what the chat itself keeps is newer. Its computer removed or paired again: these rows are not its own.
     if (runningRustChatHost(target) !== null || isBroadcastModeOn()) return false;
     if (chatsForgotten(machine.id) || !samePairing(machine.id, epoch)) return false;
-    writePaintedChat(machine.id, rustChatKey(target), document, items);
-    return true;
+    return writePaintedChat(machine.id, rustChatKey(target), document, items);
   } catch {
     // The page was started over, for example: the chat opens as it did before.
     return false;

@@ -5,6 +5,8 @@ const asked = [];
 const heard = [];
 const stored = [];
 const painted = [];
+/** Whether the phone keeps what it is given. */
+let fits = true;
 let chat = { result: { status: 'ready' }, error: null };
 let rounds = {};
 /** What happens while the question is out. */
@@ -38,7 +40,7 @@ mock.module('./storage', () => ({ ...real.storage, writeRecord: async (key) => v
 mock.module('./boot', () => ({ ...real.boot, readComposerBoot: async () => ({ entry: {}, chatSettings: {} }) }));
 mock.module('./paintedChat', () => ({
   ...real.paintedChat,
-  writePaintedChat: (_machine, key, document, items) => void painted.push([key, document.status, items.length]),
+  writePaintedChat: (_machine, key, document, items) => (painted.push([key, document.status, items.length]), fits),
 }));
 const { keepChatText } = await import('./textAhead');
 const { notePairingChanged } = await import('../../machines/pairingEpoch');
@@ -53,6 +55,7 @@ afterAll(() => {
 afterEach(() => {
   for (const list of [asked, heard, stored, painted]) list.length = 0;
   chat = { result: { status: 'ready' }, error: null };
+  fits = true;
   rounds = {};
   meanwhile = async () => undefined;
 });
@@ -119,6 +122,25 @@ test('rows that are only bare text so far are filled in before they are kept, by
   rounds = { ...rounds, rpcSettled: { frame: frame(2, true) } };
   expect(await keepChatText(target)).toBe(false);
   expect(painted.length).toBe(1);
+});
+
+test('only rows that are kept have to be filled in: none a shut line holds, but the one before it, however far back', async () => {
+  const chatOf = (pending) => ({
+    revision: 2,
+    itemsSplice: { start: 0, deleteCount: 0, items: Array.from({ length: 40 }, (_, at) => ({ kind: 'message', message: { pending: at === pending } })) },
+    snapshot: { status: 'ready', quietView: { stretches: [{ key: 'quiet:a', start: 1, end: 39, tail: { row: 38 } }] } },
+  });
+  rounds = { ...opening, rpcSettled: { frame: chatOf(30) } };
+  expect(await keepChatText(target)).toBe(true);
+  rounds = { ...opening, rpcSettled: { frame: chatOf(0) } };
+  expect(await keepChatText(target)).toBe(false);
+  expect(painted.length).toBe(1);
+});
+
+test('a chat whose rows the phone could not keep does not count as one with rows', async () => {
+  rounds = opening;
+  fits = false;
+  expect(await keepChatText(target)).toBe(false);
 });
 
 test('rows of a computer that is paired anew while they are asked for are not kept', async () => {
