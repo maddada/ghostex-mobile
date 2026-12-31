@@ -12,6 +12,7 @@ import {
   spareKeySlot,
   takeSlot,
   whenOthersTunnel,
+  type OwnPort,
 } from '../../modules/ghostex-native/src/connectionSlots';
 import { getTailcatToken, resolveSshConfig, type MachineConnectionTarget } from '../machines/credentials';
 import { enabledMachines, machineNameById, useMachinesStore } from '../machines/store';
@@ -76,7 +77,7 @@ import {
   STALL_SUSPECT_MS,
   type StallCheckOutcome,
 } from './stallWatch';
-import { channelSnapshot } from './channelPressure';
+import { channelSnapshot, terminalsOpen } from './channelPressure';
 import {
   clearDialBackoff,
   dialWaitError,
@@ -89,6 +90,7 @@ import { noteConnected } from './connectionTrace';
 import { GaveWay, RaceLost, startRace, type Race, type RaceEntry } from './dialRace';
 import {
   adoptInherited,
+  clearEarlySlot,
   dropEarlyConnect,
   dropEarlyConnectOfOtherKey,
   earlyConnectWaits,
@@ -132,6 +134,7 @@ import {
   noteTunnel,
   noteInheritedTunnel,
   onSharedKeyNeeded,
+  openOwnPorts,
   sideDials,
   slotEmptied,
   switchToDial,
@@ -540,10 +543,20 @@ export function ensureConnected(
       }
       race = null;
       watching?.();
+      // Beside the last check of the old one, so that nothing waits for them.
+      const ports =
+        inUse && sideDials() && oldRunsOn()
+          ? openOwnPorts(up.dial.slot, knownGxserverPort(machine.id), GXSERVER_FORWARD_HOST)
+          : Promise.resolve([]);
       const mayBeBusy =
         options.suspicion !== undefined || connectionOwes(currentSlot(machine.id)) || plainShellsOnLink(machine.id) > 0;
+      // Where the old one runs on under the new one's id, its late answer still counts, so only an open terminal, which
+      // the change would end, is worth the wait.
       const answersBy =
-        options.networkChanged === true && up.route === 'tailscale' && reachedOverTailscale(machine)
+        options.networkChanged === true &&
+        up.route === 'tailscale' &&
+        reachedOverTailscale(machine) &&
+        (!hasNetFeature('keepOld') || terminalsOpen(machine.id) > 0)
           ? oldAnswersBy(checkedAt)
           : 0;
       // Which way the old one goes isn't known after a restart of the script.
@@ -600,7 +613,7 @@ export function ensureConnected(
         if (wasTailscale && up.route !== 'tailscale') noteRouteOnlySlow(machine.id);
       };
       const { stuck } = attempt;
-      await putInUse(machine, up, inUse, assertCurrent, onlySlow, { proven: mayBeBusy || stuck, stuck, sameWay });
+      await putInUse(machine, up, inUse, assertCurrent, onlySlow, { proven: mayBeBusy || stuck, stuck, sameWay }, ports);
       keptAfterAll = () => undefined;
       plan.won(up);
       result = { outcome: 'ok', did: up.route };
@@ -693,6 +706,8 @@ async function putInUse(
   onlySlow: () => void,
   /** How the one before finishes (`letOldFinish`). */
   finish: Finish,
+  /** The ports `up` opened itself. */
+  ports: Promise<readonly OwnPort[]>,
 ): Promise<void> {
   // The slot of the connection that ends now, or runs on.
   let old = currentSlot(machine.id);
@@ -700,7 +715,9 @@ async function putInUse(
     const dialled = up.dial.slot;
     const runsOn = replaces && oldRunsOn();
     try {
-      await switchToDial(machine.id, dialled, runsOn);
+      // The connect made at the start for the route that lost has that id: ended later, it would take this one with it.
+      if (!replaces) await clearEarlySlot(machine.id);
+      await switchToDial(machine.id, dialled, runsOn, runsOn ? await ports : []);
     } catch (error) {
       up.dial.end();
       throw error;
@@ -812,15 +829,20 @@ async function oldSpeaksUp(
           await carriesAnswer(machineId, slotId(slot), otherWay);
           return since + TRANSFER_SILENCE_MS;
         }
+        // On another network the old one is most likely dead, or comes back a second later than the new one is there. What
+        // waits on it is small, and its answers still count when they come (`letOldFinish`): nobody waits for them here.
+        if (moved && oldRunsOn() && !linkTransferring(machineId)) {
+          await carriesAnswer(machineId, slotId(slot), otherWay);
+          return sameWay || !routeIsOnlySlow(machineId) ? 0 : since + TRANSFER_SILENCE_MS;
+        }
         if (hasNetFeature('linkPing')) {
           await carriesAnswer(machineId, slotId(slot), otherWay);
           const stats = await GhostexNative.linkStats?.(machineId).catch(() => null);
           return (stats ? Date.now() - stats.silentMs : since) + NO_BYTES_MS;
         }
         // Easy Connect can be fast where Tailscale is slow, and the other way round: measuring one says nothing about both.
-        // The old one's answers still count when they come (`letOldFinish`), so nobody has to wait for them here. Nor on
-        // another network, where the old one is most likely dead and what waits on it is small.
-        if (!sameWay || (moved && oldRunsOn() && !linkTransferring(machineId))) {
+        // The old one's answers still count when they come (`letOldFinish`), so nobody has to wait for them here.
+        if (!sameWay) {
           await carriesAnswer(machineId, slotId(slot), otherWay);
           return oldRunsOn() && !routeIsOnlySlow(machineId) ? 0 : since + TRANSFER_SILENCE_MS;
         }

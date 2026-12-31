@@ -1,10 +1,13 @@
 // Run with bun test src/remote/earlyConnect.test.js. What the next start of the app dials, from what this one kept.
-import { afterAll, beforeEach, expect, mock, test } from 'bun:test';
+import { afterAll, beforeEach, expect, jest, mock, test } from 'bun:test';
 import { reactNative } from '../../test/setup';
 
 let file = null;
 let features = [];
 let dials = [];
+let ends = [];
+let connects = async () => undefined;
+let tailscaleOn = async () => true;
 const before = { expo: globalThis.expo, dev: globalThis.__DEV__, os: process.env.EXPO_OS };
 // Assigned this way, the made-up modules don't become the app's own type of `expo`.
 Object.assign(globalThis, {
@@ -13,9 +16,13 @@ Object.assign(globalThis, {
     modules: {
       GhostexNative: {
         netFeatures: () => features,
-        connect: async (id, config) => void dials.push({ id, ...config }),
+        connect: (id, config) => {
+          dials.push({ id, ...config });
+          return connects();
+        },
+        isTailscaleConnected: () => tailscaleOn(),
         isConnected: async () => true,
-        disconnect: async () => undefined,
+        disconnect: async (id) => void ends.push(id),
         startTailcatForward: async () => undefined,
         stopTailcatForward: async () => undefined,
       },
@@ -50,6 +57,9 @@ beforeEach(() => {
   file = null;
   features = [];
   dials = [];
+  ends = [];
+  connects = async () => undefined;
+  tailscaleOn = async () => true;
 });
 
 let starts = 0;
@@ -89,4 +99,42 @@ test('a connect over Tailscale leaves the computer\'s own slot when Easy Connect
   expect(next.earlyConnectWaits('early2')).toBe(true);
   await next.dropEarlyConnectOfOtherKey('early2', true);
   expect(next.earlyConnectWaits('early2')).toBe(false);
+});
+
+/** Another connection gets the slot of a dial made at the start that does not end in time. */
+async function slotHandedOver(id, tailscale) {
+  const first = await start();
+  first.keepEarlyConnect(id, config, { ownKey: false, tailscale });
+  const next = await start();
+  jest.useFakeTimers();
+  try {
+    let cleared = false;
+    void next.clearEarlySlot(id).then(() => (cleared = true));
+    await Promise.resolve();
+    jest.advanceTimersByTime(1_000);
+    for (let i = 0; i < 20; i += 1) await Promise.resolve();
+    expect([cleared, next.earlyConnectWaits(id)]).toEqual([true, false]);
+  } finally {
+    jest.useRealTimers();
+  }
+}
+const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+test('a dial of the start that comes up late does not end the connection that has its slot by then', async () => {
+  const late = Promise.withResolvers();
+  connects = () => late.promise;
+  await slotHandedOver('early3', false);
+  expect(ends).toEqual(['early3']);
+  late.resolve();
+  await settle();
+  expect(ends).toEqual(['early3']);
+});
+
+test('a dial of the start that hears late that Tailscale is on no longer begins', async () => {
+  const late = Promise.withResolvers();
+  tailscaleOn = () => late.promise;
+  await slotHandedOver('early4', true);
+  late.resolve(true);
+  await settle();
+  expect(dials).toEqual([]);
 });

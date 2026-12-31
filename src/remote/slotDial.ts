@@ -35,6 +35,8 @@ import {
   slotId,
   spareKeySlot,
   takeSlot,
+  useOwnPorts,
+  type OwnPort,
 } from '../../modules/ghostex-native/src/connectionSlots';
 import { stepName } from '../netlog/dialSteps';
 import { netNow, netStep, timed, type NetAttrs, type NetSpan } from '../netlog/netlog';
@@ -353,23 +355,43 @@ export function emptySlot(slot: string, settled?: Promise<void>): Promise<void> 
   return emptied;
 }
 
+/** How long a connection that is ready waits to be put in use until it has opened its ports. */
+const OWN_PORTS_MS = 1_000;
+
+/** Has the connection dialled in `slot` open `remotePort` for itself, before it takes the place of one that runs on. */
+export async function openOwnPorts(slot: string, remotePort: number | null, host: string): Promise<OwnPort[]> {
+  if (remotePort === null) return [];
+  const opened = GhostexNative.startPortForward(slotId(slot), remotePort, host).catch(() => null);
+  const port = await withinDeadline(opened, OWN_PORTS_MS);
+  return port === null || port === 'late' ? [] : [{ remotePort, host, localPort: port.localPort }];
+}
+
 /**
  * Puts the connection dialled in `slot` in use as the computer's own, in the place of the one before (`sideDials`): only
  * there does native say when it ends. With `keepOld` that one goes on in `slot`, which stays taken until it is emptied.
  */
-export async function switchToDial(machineId: string, slot: string, keepOld: boolean): Promise<void> {
+export async function switchToDial(
+  machineId: string,
+  slot: string,
+  keepOld: boolean,
+  /** The ports it opened itself (`openOwnPorts`). */
+  ports: readonly OwnPort[] = [],
+): Promise<void> {
   // A late end of what the computer's own id had would take the new connection with it.
   await slotEmptied(machineId, END_STEP_MS);
   // Taken before native is asked: a dial begun there meanwhile would be called off by the switch.
   const wasBusy = slotBusy(machineId);
   occupySlot(machineId);
   expectSwitch(machineId, true);
+  // Already before: they work, and nobody asks for the old one's in between.
+  const portsAsBefore = useOwnPorts(machineId, ports);
   try {
     const switched = keepOld
       ? GhostexNative.switchConnection!(slot, machineId, slot)
       : GhostexNative.switchConnection!(slot, machineId);
     await withinDeadline(switched, SWITCH_WAIT_MS);
   } catch (error) {
+    portsAsBefore();
     expectSwitch(machineId, false);
     if (!wasBusy) freeSlot(machineId);
     throw error;
