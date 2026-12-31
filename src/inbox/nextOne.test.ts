@@ -98,3 +98,21 @@ test('Undo is back on its item, or stays when that is gone', () => {
   run.undo();
   expect(titleOn(run)).toBe('d');
 });
+
+test('it goes past a folded section, and the end says so', () => {
+  const run = InboxRun.over(inbox(...LIST));
+  pick(run, 'b');
+  run.toggleFold(run.projects.find(({ name }) => name === 'bikes')?.key ?? '');
+  expect([answer(run), answer(run)]).toEqual(['c', 's']);
+  // The section of what is on screen folds under it: it stays, and the next one is below.
+  run.toggleFold('suggestions');
+  expect(titleOn(run)).toBe('s');
+  run.sync(inbox('bikes new', ...LIST.filter((row) => row !== 'cakes b' && row !== 'cakes c')));
+  expect(answer(run)).toBe('end');
+  expect(run.endWords().kept).toBe('5 more wait, 4 of them in folded sections');
+  run.goOn();
+  expect([titleOn(run), answer(run)]).toEqual(['a', 'end']);
+  expect(run.waitsFolded()).toBe(true);
+  run.goOn();
+  expect(titleOn(run)).toBe('new');
+});

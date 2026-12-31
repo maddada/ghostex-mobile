@@ -1,6 +1,7 @@
 /**
  * Catch up's list as a sheet over the item: what is done, what is left, and where the reader is. A tap opens a row (a
- * done one to look at, with Restore at its end to make it open again), or brings a skipped project back. The computer has it beside the item (apps/desktop/src/app/native_inbox/run/list.rs in
+ * done one to look at, with Restore at its end to make it open again), folds a section by its head as in the Inbox (Catch
+ * up goes past it then, `run.ts`), or brings a skipped project back. The computer has it beside the item (apps/desktop/src/app/native_inbox/run/list.rs in
  * the main repo).
  */
 
@@ -10,16 +11,18 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Glyph } from '../../chat/native/cards/icons';
 import { ageLabel } from '../../chat/native/cards/questionAge';
 import BottomSheet from '../../components/common/BottomSheet';
+import { ChevronDownGlyph, ChevronRightGlyph } from '../../components/sessions/icons';
 import { InboxCopy } from '../../copy';
 import { coreText } from '../../i18n/coreText';
+import { foldAllLook } from '../../inbox/foldAll';
 import { inboxMark } from '../../inbox/mark';
 import { plainTitle } from '../../inbox/list';
 import { ageWidth, RatingMark, RepeatMark } from '../../inbox/RatingMark';
-import { sameStep, type InboxRun, type InboxRunEntry, type InboxRunSection, type InboxStepId } from '../../inbox/run';
+import { InboxRun, sameStep, type InboxRunEntry, type InboxRunSection, type InboxStepId } from '../../inbox/run';
 import { changeInboxRun, restoreInInboxRun, whyNotRestored } from '../../inbox/runStore';
 import { GhostexRadii } from '../../theme/palette';
 import { useAppearance } from '../../theme/useAppearance';
-import { InboxProjectIcon, SuggestionsTile, UrgentTile, useRunMask } from './parts';
+import { InboxCounts, InboxProjectIcon, SuggestionsTile, UrgentTile, useRunMask } from './parts';
 
 export default function RunListSheet({
   run,
@@ -112,9 +115,15 @@ function List({
 
   const section = (one: InboxRunSection) => {
     const { group, project, entries } = one;
-    const key = project?.key ?? group;
+    const key = InboxRun.sectionKey(one);
     const state = run.sectionState(one);
-    const open = state.kind === 'open' || (state.kind === 'done' && unfolded.has(key));
+    const open = state.kind === 'open' ? !run.isFolded(key) : state.kind === 'done' && unfolded.has(key);
+    const Chevron = open ? ChevronDownGlyph : ChevronRightGlyph;
+    const waiting = entries.filter((entry) => !entry.gone && (entry.mark === null || entry.mark === 'later'));
+    const count = (...parts: InboxRunEntry['part'][]): number =>
+      waiting.filter((entry) => parts.includes(entry.part)).length;
+    /** What is on screen is in here, folded away: the head stands in for its row. */
+    const holds = !open && entries.some((entry) => entry.key === run.step()?.entries[0]?.key);
     const name =
       project !== null
         ? masked(project.name)
@@ -122,7 +131,8 @@ function List({
           ? InboxCopy.urgent
           : InboxCopy.suggestions;
     const tap = (): void => {
-      if (state.kind === 'skipped' && project !== null) changeInboxRun((next) => next.unskip(project.key));
+      if (state.kind === 'open') changeInboxRun((next) => next.toggleFold(key));
+      else if (state.kind === 'skipped' && project !== null) changeInboxRun((next) => next.unskip(project.key));
       else if (state.kind === 'done')
         setUnfolded((folds) => {
           const next = new Set(folds);
@@ -137,10 +147,11 @@ function List({
             accessibilityRole="button"
             accessibilityLabel={name}
             accessibilityState={{ expanded: open }}
-            disabled={state.kind === 'open'}
+            testID={`inbox-run-fold-${key}`}
             onPress={tap}
-            style={(press) => [styles.headName, press.pressed && { backgroundColor: pressed }]}
+            style={(press) => [styles.headName, (holds || press.pressed) && { backgroundColor: pressed }]}
           >
+            <Chevron size={16} color={muted} />
             {project === null ? (
               group === 'urgent' ? (
                 <UrgentTile light={light} />
@@ -156,7 +167,24 @@ function List({
             >
               {name}
             </Text>
-            {state.kind === 'open' ? null : (
+            {state.kind === 'open' ? (
+              open ? null : (
+                <>
+                  <InboxCounts
+                    pings={count('quick', 'page')}
+                    review={count('review')}
+                    finished={count('finished')}
+                    light={light}
+                  />
+                  {count('suggestion') > 0 ? (
+                    <Text style={[styles.small, { color: muted }]}>{count('suggestion')}</Text>
+                  ) : null}
+                  {waiting.some((entry) => entry.fresh) ? (
+                    <Text style={[styles.small, { color: foreground }]}>{InboxCopy.newMark}</Text>
+                  ) : null}
+                </>
+              )
+            ) : (
               <Text style={[styles.small, { color: muted }]}>
                 {state.kind === 'done' ? state.words : InboxCopy.skipped}
               </Text>
@@ -178,7 +206,25 @@ function List({
       </View>
     );
   };
-  return run.sections().map(section);
+  const folds = run.foldSections();
+  const { label, icon } = foldAllLook(folds);
+  return (
+    <>
+      {folds.length > 1 ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          testID="inbox-run-fold-all"
+          onPress={() => changeInboxRun((next) => next.toggleFoldAll())}
+          style={(press) => [styles.foldAll, press.pressed && { backgroundColor: pressed }]}
+        >
+          <Glyph name={icon} size={16} color={muted} />
+          <Text style={[styles.small, { color: muted }]}>{label}</Text>
+        </Pressable>
+      ) : null}
+      {run.sections().map(section)}
+    </>
+  );
 }
 
 const styles = StyleSheet.create({
@@ -195,6 +241,15 @@ const styles = StyleSheet.create({
     borderRadius: GhostexRadii.card,
   },
   name: { flexShrink: 1, fontSize: 15, fontWeight: '600' },
+  foldAll: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-end',
+    gap: 7,
+    minHeight: 44,
+    paddingHorizontal: 10,
+    borderRadius: GhostexRadii.card,
+  },
   skip: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 10, borderRadius: GhostexRadii.card },
   row: {
     flexDirection: 'row',

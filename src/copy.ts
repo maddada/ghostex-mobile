@@ -2685,6 +2685,8 @@ export const InboxCopy = localized({
   backToInbox: 'Back to the Inbox',
   done: 'Done',
   goOn: 'Go on',
+  /** The end of Catch up, when only what is in folded sections is left. */
+  openFolded: 'Open what you folded',
   caughtUp: "You're all caught up",
   openChat: 'Open Chat',
   showInChat: 'Show in chat',

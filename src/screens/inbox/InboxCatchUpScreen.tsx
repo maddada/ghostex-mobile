@@ -776,7 +776,7 @@ function EndFoot({
       {more || offers ? (
         <View style={styles.goesOn}>
           <RunButton
-            label={more ? InboxCopy.goOn : InboxCopy.lookAtFinished}
+            label={run.waitsFolded() ? InboxCopy.openFolded : more ? InboxCopy.goOn : InboxCopy.lookAtFinished}
             appearance={appearance}
             testID="inbox-run-go-on"
             onPress={settled(more ? () => changeInboxRun((one) => one.goOn()) : () => void startInboxRun('finished'))}

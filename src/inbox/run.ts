@@ -12,6 +12,7 @@
  */
 
 import { inboxItemKey, itemsOf, secretsFirst, type InboxItem, type InboxList, type InboxProject } from './list';
+import { foldAll, type FoldSection } from './foldAll';
 import { bySuggestionRating } from './rating';
 
 /** What an item asks for, and the parts the start offers alone. */
@@ -132,6 +133,12 @@ export class InboxRun {
   /** The projects tapped off at the start or skipped since. */
   private off = new Set<string>();
   private only: InboxPart | null = null;
+  /**
+   * The sections folded away in the list (`sectionKey`), and those that were open when all were folded. The run goes past
+   * what is in them; their heads keep the number.
+   */
+  private folded = new Set<string>();
+  private openBefore: readonly string[] = [];
   /** It goes on from a row that was tapped, only downwards. */
   private below = false;
   /** It is through with what was below, and back at what came in above. */
@@ -164,6 +171,8 @@ export class InboxRun {
     run.fromList = this.fromList;
     run.off = new Set(this.off);
     run.only = this.only;
+    run.folded = new Set(this.folded);
+    run.openBefore = this.openBefore;
     run.below = this.below;
     run.back = this.back;
     run.known = [...this.known];
@@ -256,7 +265,7 @@ export class InboxRun {
    * staying on the finished screen".
    */
   private showNew(): void {
-    const next = this.steps().find(({ entries }) => entries.some((entry) => entry.fresh && this.isLeft(entry)));
+    const next = this.steps().find(({ entries }) => entries.some((entry) => entry.fresh && this.comes(entry)));
     if (next === undefined) return;
     this.phase = 'item';
     this.current = next.id;
@@ -315,6 +324,56 @@ export class InboxRun {
     return entry.mark === null && !entry.gone && this.inScope(entry);
   }
 
+  /** Whether the run goes on to the entry by itself: not to one in a folded section. */
+  private comes(entry: InboxRunEntry): boolean {
+    return this.isLeft(entry) && !this.isFoldedAway(entry);
+  }
+
+  static sectionKey({ group, project }: Pick<InboxRunSection, 'group' | 'project'>): string {
+    return project?.key ?? group;
+  }
+
+  isFolded(section: string): boolean {
+    return this.folded.has(section);
+  }
+
+  /** Whether the section the entry stands in (`sections`) is folded. */
+  isFoldedAway(entry: InboxRunEntry): boolean {
+    if (this.folded.size === 0) return false;
+    if (this.isOff(entry.project)) return this.folded.has(entry.project);
+    if (entry.urgent && this.entries.length > 1) return this.folded.has('urgent');
+    return this.folded.has(entry.part === 'suggestion' ? 'suggestions' : entry.project);
+  }
+
+  private leftFolded(): number {
+    return this.entries.filter((entry) => this.isLeft(entry) && this.isFoldedAway(entry)).length;
+  }
+
+  /** Whether all that is left is in folded sections, which the end offers to open. */
+  waitsFolded(): boolean {
+    const left = this.left();
+    return left > 0 && this.leftFolded() === left;
+  }
+
+  /** A section's chevron. The item on screen stays, also when its own section folds. */
+  toggleFold(section: string): void {
+    if (!this.folded.delete(section)) this.folded.add(section);
+  }
+
+  /** The sections that have a chevron: one that is done or left out is a line of its own. */
+  foldSections(): FoldSection[] {
+    return this.sections()
+      .filter((section) => this.sectionState(section).kind === 'open')
+      .map((section) => InboxRun.sectionKey(section))
+      .map((key) => ({ key, open: !this.isFolded(key) }));
+  }
+
+  toggleFoldAll(): void {
+    const { flip, previous } = foldAll(this.foldSections(), this.openBefore);
+    this.openBefore = previous;
+    for (const key of flip) this.toggleFold(key);
+  }
+
   /** How many are still to go through. */
   left(): number {
     return this.entries.filter((entry) => this.isLeft(entry)).length;
@@ -345,7 +404,7 @@ export class InboxRun {
       0,
       steps.findIndex((step) => step.entries.some((entry) => on.includes(entry.key))),
     );
-    const left = ({ entries }: InboxRunStep): boolean => entries.some((entry) => this.isLeft(entry));
+    const left = ({ entries }: InboxRunStep): boolean => entries.some((entry) => this.comes(entry));
     const above = steps.slice(0, at).filter(left);
     const under = steps.slice(at).filter(left);
     if (!this.below) return [...under, ...above];
@@ -468,6 +527,7 @@ export class InboxRun {
   goOn(): void {
     this.only = null;
     this.fromTop();
+    if (this.waitsFolded()) this.folded.clear();
     this.advance();
   }
 
@@ -596,6 +656,7 @@ export class InboxRun {
   /** A skipped project's row tapped: it is back in the run. */
   unskip(key: string): void {
     this.off.delete(key);
+    this.folded.delete(key);
     if (this.phase !== 'end') return;
     const first = this.steps().find(({ entries }) =>
       entries.some((entry) => entry.project === key && this.isLeft(entry)),
@@ -771,11 +832,12 @@ export class InboxRun {
     const tally = this.tally();
     const stays = tally.later + tally.skipped;
     const rest = this.rest();
+    const folded = this.leftFolded();
     const title =
       rest > 0
         ? this.only !== null
           ? 'That part is done'
-          : this.below
+          : this.below || folded > 0
             ? 'That was the end of the list'
             : 'Something new came in'
         : stays > 0
@@ -794,7 +856,13 @@ export class InboxRun {
       .map(([count, word]) => `${count} ${word}`)
       .join(', ');
     const kept =
-      rest > 0
+      folded > 0
+        ? folded < rest
+          ? `${rest} more wait, ${folded} of them in folded sections`
+          : folded === 1
+            ? '1 more waits in a folded section'
+            : `${folded} more wait in folded sections`
+        : rest > 0
         ? rest === 1
           ? '1 more waits in your Inbox'
           : `${rest} more wait in your Inbox`
