@@ -15,7 +15,7 @@
  * (with the keyboard up, above it: the keyboard-avoiding layer).
  */
 
-import { useRef, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Animated, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -65,7 +65,17 @@ export type SheetProps = {
   onDismissed?: () => void;
 };
 
+/**
+ * A chat has about thirty sheets and most are never opened, so one costs nothing before its first opening: each used to
+ * be worked out again at every change of the chat and every move of the keyboard.
+ */
 export function Sheet(props: SheetProps) {
+  const [opened, setOpened] = useState(props.visible);
+  if (props.visible && !opened) setOpened(true);
+  return opened || props.visible ? <OpenedSheet {...props} /> : null;
+}
+
+function OpenedSheet(props: SheetProps) {
   const { visible, onClose, onDismissed, nested: nestedSheets } = props;
   const styles = useStyles();
   const P = useTranscriptTheme();
