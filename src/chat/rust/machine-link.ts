@@ -1514,6 +1514,7 @@ class ChatMachineLink {
     sessionId: string,
     limit: number,
     onFrame: (frame: Record<string, unknown>, rawJson?: string) => void,
+    unseen = false,
   ): void {
     const key = followerKey(projectId, sessionId);
     const existing = this.followers.get(key);
@@ -1523,7 +1524,7 @@ class ChatMachineLink {
       return;
     }
     this.followers.set(key, { projectId, sessionId, limit, onFrame });
-    noteChatAttention();
+    if (!unseen) noteChatAttention();
     // The chat is not live until the socket opens (`silentSince`).
     if (!this.socketOpen) this.setSilence(this.silence ?? Date.now());
     if (this.idleTimer !== null) {

@@ -87,7 +87,7 @@ import { writePaintedChat } from './paintedChat';
 import { readRecord, readRecords, readRetainedSnapshot, writeRecord, writeRetainedSnapshot } from './storage';
 import { recordOnboardingStep } from '../../analytics/onboarding';
 import { isDemoMachine } from '../../demo/identity';
-import { chatMachineLink, TOOL_OUTPUT_CUT_CAPABILITY } from './machine-link';
+import { chatMachineLink, noteChatAttention, TOOL_OUTPUT_CUT_CAPABILITY } from './machine-link';
 import { findUploadTokens, uploadPath } from './uploadTokens';
 import {
   KEEP_INLINE_LABEL,
@@ -107,7 +107,7 @@ import { asksToSkipEverywhere, skipPermissionsEverywhere } from '../../settings/
 import { AttachmentCarrier } from './carryAttachments';
 import { useInventoryStore } from '../../inventory/store';
 import { jsonValuesEqual } from '../../inventory/keepUnchanged';
-import { SessionChatStream, sessionChatRpc, type RpcAnswer } from './transport';
+import { SessionChatStream, sessionChatRpc, type LongPollCallbacks, type RpcAnswer } from './transport';
 import { netSpan } from '../../netlog/netlog';
 import { markSessionOpen } from '../../terminal/openTiming';
 import { arr, asJson, obj, str } from '../native/cards/json';
@@ -457,7 +457,11 @@ export class RustChatHost {
     { theme: PageThumbnailTheme | null; transparent: boolean; format: PageThumbnailFormat }
   >();
 
-  constructor(private target: RustChatTarget) {
+  /** `unseen`: it is read ahead, nobody looks at it (`readAhead.ts`). */
+  constructor(
+    private target: RustChatTarget,
+    private readonly unseen = false,
+  ) {
     this.carrier = new AttachmentCarrier(target, (name, args) => this.queryAsync(name, args));
     const { machine, sessionId } = target;
     this.retainedKey = rustChatKey(target);
@@ -491,7 +495,7 @@ export class RustChatHost {
   }
 
   private streamOf({ machine, projectId, sessionId }: RustChatTarget): SessionChatStream {
-    return new SessionChatStream(machine, projectId, sessionId, {
+    const callbacks: LongPollCallbacks = {
       onFrame: (frame, rawJson) => {
         // Not a frame: the chat's view pick, which another device changed (`machine-link.ts`).
         if (frame.type === 'sessionChatViewChanged') {
@@ -505,7 +509,8 @@ export class RustChatHost {
         this.enqueue(event, rawJson !== undefined ? formatFrameEventJson(rawJson) : undefined);
       },
       onConnection: (update) => this.enqueue({ type: 'connection', update }),
-    });
+    };
+    return new SessionChatStream(machine, projectId, sessionId, callbacks, this.unseen);
   }
 
   // ---- lifecycle -------------------------------------------------------------------------------
@@ -774,7 +779,10 @@ export class RustChatHost {
   live(next: Partial<RustChatState> = {}): boolean {
     const { items, document } = { ...this.state, ...next };
     if (!this.liveReadArrived) return false;
-    return items.length > 0 || (document?.status === 'ready' && (document.loadingStage ?? null) === null);
+    if (items.length > 0) return true;
+    // A chat without a message is there too ("empty").
+    const status = document?.status ?? 'loading';
+    return status !== 'loading' && status !== 'starting' && (document?.loadingStage ?? null) === null;
   }
 
   /** The rows `keepPainted` last kept, so a chat nothing changed in is not written again. */
@@ -2821,12 +2829,12 @@ function hostKey(machineId: string, projectId: string, sessionId: string): strin
  * back, `src/panes/`) releases its host and takes it again in the same effects pass, and keeps its
  * transcript, its composer and its live read rather than starting over.
  */
-export function acquireRustChatHost(target: RustChatTarget): { host: RustChatHost; release: () => void } {
+export function acquireRustChatHost(target: RustChatTarget, unseen = false): { host: RustChatHost; release: () => void } {
   const key = rustChatKey(target);
   let entry = hosts.get(key);
   if (entry === undefined) {
     const pageBox = target.pageBox !== undefined;
-    entry = { host: new RustChatHost(target), references: 0, machineId: target.machine.id, pageBox, key };
+    entry = { host: new RustChatHost(target, unseen), references: 0, machineId: target.machine.id, pageBox, key };
     hosts.set(key, entry);
     entry.host.start();
     for (const listener of pageBox ? [] : hostStartedListeners) {
@@ -2837,6 +2845,8 @@ export function acquireRustChatHost(target: RustChatTarget): { host: RustChatHos
       }
     }
   }
+  // A chat that was read ahead is looked at from now on.
+  if (!unseen) noteChatAttention();
   entry.references += 1;
   if (entry.closing) entry.host.setShown(true);
   entry.ahead?.();

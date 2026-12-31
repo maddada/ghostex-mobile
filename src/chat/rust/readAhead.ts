@@ -4,8 +4,8 @@
  * leaves what every chat leaves that was on screen (`paintedChat.ts`, the retained transcript).
  *
  * CDXC:SessionChat 2026-12-31 WHY: rows of a chat never shown on this phone need the chat page, whose start takes seconds
- * right after an app start, and a trip over Android's main thread, which is busy with the new screen. A read costs the
- * computer a few milliseconds and the connection less than 10 KB, so only three are read, one at a time, only over a
+ * right after an app start, and a trip over Android's main thread, which is busy with the new screen. A chat costs
+ * the connection about 30 KB in eleven small questions, so only three are read, one at a time, only over a
  * connection that is up, and again only once a chat has something new.
  */
 
@@ -94,7 +94,7 @@ async function readNext(): Promise<void> {
 }
 
 async function runUntilThere(target: RustChatTarget): Promise<void> {
-  const { host, release } = acquireRustChatHost(target);
+  const { host, release } = acquireRustChatHost(target, true);
   await new Promise<void>((resolve) => {
     let stop = (): void => undefined;
     const done = setTimeout(resolve, GIVE_UP_MS);

@@ -37,8 +37,9 @@ mock.module('./transport', () => ({
   ...real.transport,
   sessionChatRpc: () => new Promise(() => undefined),
   SessionChatStream: class {
-    constructor(_machine, _projectId, _sessionId, callbacks) {
+    constructor(_machine, _projectId, _sessionId, callbacks, unseen) {
       stream = callbacks;
+      if (unseen) log.push('unseen');
     }
     start(limit) {
       log.push(`stream ${limit}`);
@@ -169,4 +170,25 @@ test("a frame that comes with the user's message waits until what the message ne
   done();
   await pause();
   expect(host.getState().items.length).toBe(1);
+});
+
+test('a chat without a message is there as soon as the computer said so', async () => {
+  const { host, release } = acquireRustChatHost(target());
+  releases.push(release);
+  await pause();
+  const says = (status, loadingStage = null) => {
+    answer = () => ({ frame: { revision: log.length + 50, snapshot: { status, loadingStage } } });
+    stream.onFrame({ type: 'sessionChatSnapshot' });
+    return pause();
+  };
+  await says('loading');
+  expect(host.live()).toBe(false);
+  await says('empty');
+  expect(host.getState().items.length).toBe(0);
+  expect(host.live()).toBe(true);
+});
+
+test('a chat read ahead does not make its connection asked more often', () => {
+  releases.push(acquireRustChatHost(target(), true).release, acquireRustChatHost(target()).release);
+  expect(log.filter((entry) => entry === 'unseen').length).toBe(1);
 });
