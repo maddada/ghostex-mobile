@@ -34,7 +34,8 @@ export interface ChatCoreBackend {
     stored: StoredAnswers,
     lastRevision: number | null,
     nowMs: number,
-  ): Promise<{ handled: HandledEvent[]; frame: ChatFrame | null }>;
+    along: boolean,
+  ): Promise<{ handled: HandledEvent[]; frame: ChatFrame | null; lead: number; left: number }>;
   /** Null when the page takes this chat's messages now, else settles once it does. */
   starting(): Promise<unknown> | null;
   /** Drains the frame envelope (`frame` in `core-types.ts`). */

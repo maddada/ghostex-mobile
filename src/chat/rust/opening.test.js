@@ -6,14 +6,27 @@ const log = [];
 /** What the stand-in core answers a round with; it makes a frame unless it says otherwise. */
 let answer = () => ({});
 let starting = null;
+/** Holds the answers back, as Android's main thread does while it draws the chat's screen. */
+let held = null;
+/** The reads the last message left open, which one that comes along behind it answers first (`settle` in chat-core.html). */
+let owed = [];
 const core = {
   starting: () => starting,
-  settle: async (events, _context, stored) => {
+  settle: async (events, _context, stored, _last, _now, along) => {
     // The session list goes as a name for the page's own copy of it (`sharedDirectory.ts`).
-    const types = events.map((json) => (json.startsWith('{') ? JSON.parse(json).type : 'sessionDirectoryChanged'));
+    const typeOf = (json) => (json.startsWith('{') ? JSON.parse(json).type : 'sessionDirectoryChanged');
+    const lead = [];
+    let left = along ? owed : [];
+    while (left.length > 0 && stored[left[0].type] !== undefined) lead.push(...stored[left.shift().type]);
+    const types = [...lead, ...events].map(typeOf);
     log.push(types);
+    if (along) log.push('along');
     const { effects = [], frame = { revision: log.length } } = answer(types, stored) ?? {};
-    return { handled: [{ ok: true, effects }], frame };
+    owed = [...left, ...effects.filter(({ type }) => type.startsWith('read'))];
+    const handled = types.map((_type, index) => ({ ok: true, effects: index === 0 ? effects : [] }));
+    left = left.length;
+    await held;
+    return { handled, frame: left > 0 ? null : frame, lead: lead.length, left };
   },
   frame: async () => (log.push('frame'), { revision: 99 }),
   queryAsync: async () => null,
@@ -85,6 +98,8 @@ afterEach(async () => {
   written.length = 0;
   answer = () => ({});
   starting = null;
+  held = null;
+  owed = [];
 });
 
 test('the computer and the chat page are asked before the tap goes on', () => {
@@ -236,4 +251,62 @@ test('a chat read ahead runs hidden, is shown by the screen that takes it, and r
   ahead.release();
   await pause();
   expect(log).toContain('disposed');
+});
+
+const opens = { effects: [{ type: 'readComposerBoot', requestId: 1 }, { type: 'readRetainedSnapshot' }], frame: null };
+
+test('while the first answer is held up, what the phone kept and what the computer says follow without it', async () => {
+  let go;
+  held = new Promise((resolve) => (go = resolve));
+  answer = (types) => (types.includes('start') ? opens : types.includes('frame') ? { frame: rows } : {});
+  const { host, release } = acquireRustChatHost(target());
+  releases.push(release);
+  await pause();
+  expect(log.filter((entry) => entry === 'along').length).toBe(1);
+  expect(log.filter(Array.isArray)[1]).toEqual(['composerBootRead', 'retainedSnapshotLoaded']);
+  stream.onFrame({ type: 'sessionChatSnapshot' });
+  await pause();
+  expect(log.filter(Array.isArray)[2]).toContain('frame');
+  expect(host.getState().items.length).toBe(0);
+  go();
+  await pause();
+  expect(host.getState().items.length).toBe(1);
+  // Nothing went twice: neither the kept settings nor the computer's message.
+  for (const type of ['start', 'composerBootRead', 'retainedSnapshotLoaded', 'frame']) {
+    expect(log.filter(Array.isArray).flat().filter((entry) => entry === type).length).toBe(1);
+  }
+});
+
+test('a read that what came along did not answer is answered by the phone, once', async () => {
+  let go;
+  held = new Promise((resolve) => (go = resolve));
+  const record = { type: 'readStorage', key: { store: 'sessionOptions', suffix: 'not asked ahead' } };
+  answer = (types) =>
+    types.includes('start') ? { ...opens, effects: [...opens.effects, record] } : types.includes('storageLoaded') ? { frame: rows } : {};
+  const { host, release } = acquireRustChatHost(target());
+  releases.push(release);
+  await pause();
+  go();
+  await pause(20);
+  expect(log.filter(Array.isArray).flat().filter((type) => type === 'storageLoaded').length).toBe(1);
+  expect(log.filter(Array.isArray).flat().filter((type) => type === 'composerBootRead').length).toBe(1);
+  expect(host.getState().items.length).toBe(1);
+});
+
+test('once a chat is live, its next message waits for the answer to the last', async () => {
+  answer = (types) => (types.includes('frame') ? { frame: rows } : {});
+  releases.push(acquireRustChatHost(target()).release);
+  stream.onFrame({ type: 'sessionChatSnapshot' });
+  await pause();
+  let go;
+  held = new Promise((resolve) => (go = resolve));
+  const before = log.filter(Array.isArray).length;
+  stream.onFrame({ type: 'sessionChatSnapshot' });
+  await pause();
+  stream.onFrame({ type: 'sessionChatSnapshot' });
+  await pause();
+  expect(log.filter(Array.isArray).length).toBe(before + 1);
+  go();
+  await pause();
+  expect(log.filter(Array.isArray).length).toBe(before + 2);
 });

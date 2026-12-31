@@ -215,6 +215,19 @@ const BOOT_READ_FAILURE = 'Chat could not read its saved drafts and settings on 
 const MAX_SETTLE_ROUNDS = 12;
 /** Up to this round an opening takes along what came meanwhile, so that this still has rounds of its own to settle in. */
 const TAKE_ALONG_ROUNDS = 3;
+/** How many messages may be on their way to the page behind the one whose answer is awaited (`sendAlong`). */
+const MAX_TRIPS_ALONG = 2;
+/** What the core waits for, which the page answers itself where it has it (`settle` in chat-core.html). */
+const READ_EFFECTS: ReadonlySet<EffectType> = new Set([
+  'readComposerBoot',
+  'readRetainedSnapshot',
+  'readStorage',
+  'readStorageBatch',
+]);
+type QueuedEvent = { event: ChatCoreEvent; rawEventJson?: string };
+type Settled = { handled: ChatCoreEffect[][]; frame: ChatFrame | null; lead: number; left: number };
+/** One message to the page and its answer, null when the chat stopped. */
+type Trip = { events: readonly QueuedEvent[]; settled: Promise<Settled | null> };
 /**
  * The first effect of a round that takes the phone's storage its time while nothing after it changes the screen or sends
  * the user's words: the round's frame shows before it, so rows don't wait for a write. Otherwise, the end of the round.
@@ -376,7 +389,7 @@ export class RustChatHost {
   /** Takes every view request in place of the chat's screens (`takeViewRequests`). */
   private viewTaker: ((request: ChatViewRequest) => void) | null = null;
   private heldViewRequests: ChatViewRequest[] = [];
-  private queue: { event: ChatCoreEvent; rawEventJson?: string }[] = [];
+  private queue: QueuedEvent[] = [];
   private driving = false;
   private driveScheduled = false;
   private disposed = false;
@@ -556,11 +569,14 @@ export class RustChatHost {
     this.prefetchedBoot = readComposerBoot(this.sessionKey, bootNowMs).catch(() => null);
     this.prefetchedSnapshot = readRetainedSnapshot(this.retainedKey, bootNowMs).catch(() => null);
     const ahead: typeof this.readAhead = (this.readAhead = {});
-    void this.prefetchedBoot.then((boot) => (ahead.boot = boot));
-    void this.prefetchedSnapshot.then((snapshot) => (ahead.snapshot = snapshot));
+    void this.prefetchedBoot.then((boot) => ((ahead.boot = boot), this.somethingCame?.()));
+    void this.prefetchedSnapshot.then((snapshot) => ((ahead.snapshot = snapshot), this.somethingCame?.()));
     const asked = openingRecords(this.sessionKey);
     void readRecords(asked, bootNowMs).then(
-      (values) => (ahead.records = Object.fromEntries(asked.map((key, index) => [recordName(key), values[index] ?? null]))),
+      (values) => {
+        ahead.records = Object.fromEntries(asked.map((key, index) => [recordName(key), values[index] ?? null]));
+        this.somethingCame?.();
+      },
       () => undefined,
     );
     this.enqueue({
@@ -1568,6 +1584,7 @@ export class RustChatHost {
   private enqueue(event: ChatCoreEvent, rawEventJson?: string): void {
     if (this.disposed || this.state.status === 'failed') return;
     this.queue.push(rawEventJson === undefined ? { event } : { event, rawEventJson });
+    this.somethingCame?.();
     this.scheduleDrive();
   }
 
@@ -1582,6 +1599,39 @@ export class RustChatHost {
       this.driveScheduled = false;
       void this.drive();
     });
+  }
+
+  /** Wakes `sendAlong`: an event was queued, or a read of the opening is here. */
+  private somethingCame: (() => void) | null = null;
+
+  /**
+   * Until `trip` is answered, sends what comes meanwhile without waiting for that answer, as `trips` behind it. Only
+   * while the chat opens: what the phone kept (all three reads together), then what the computer says.
+   *
+   * CDXC:SessionChat 2026-12-31 WHY: the page has its first answer after 0.1 s, but Android's main thread, which carries it,
+   * draws the chat's new screen first: 0.5 to 0.8 s on an emulator. Sent only then, the next message waited just as long
+   * again. The user's own message is never in here: it waits for the chat to be idle (`sendHeld`).
+   */
+  private async sendAlong(core: ChatCoreBackend, trip: Trip, trips: Trip[]): Promise<void> {
+    let answered = false;
+    void trip.settled.then(() => {
+      answered = true;
+      this.somethingCame?.();
+    });
+    while (!answered && !this.liveReadArrived && trips.length < MAX_TRIPS_ALONG && this.core === core && !this.disposed) {
+      const { boot, snapshot, records } = this.readAhead;
+      const goes =
+        this.prefetchedBoot === null
+          ? this.queue.some(({ event }) => this.liveEvents.has(event))
+          : boot !== undefined && snapshot !== undefined && records !== undefined;
+      if (goes) {
+        const events = this.queue.splice(0);
+        trips.push({ events, settled: this.settleRound(core, events, true) });
+      } else {
+        await new Promise<void>((resolve) => (this.somethingCame = resolve));
+      }
+    }
+    this.somethingCame = null;
   }
 
   private async drive(): Promise<void> {
@@ -1608,17 +1658,22 @@ export class RustChatHost {
         /** The last round's frame while it is not shown yet, and whether that round showed one. */
         let frame: ChatFrame | null = null;
         let shown = false;
-        while (pending.length > 0 && rounds < MAX_SETTLE_ROUNDS && this.core === core) {
+        /** The messages to the page that are out, in order, and the reads they asked for that the one behind may answer. */
+        const trips: Trip[] = [];
+        let asked: ChatCoreEffect[] = [];
+        let answers: ChatCoreEvent[] = [];
+        while ((pending.length > 0 || trips.length > 0) && rounds < MAX_SETTLE_ROUNDS && this.core === core) {
           rounds += 1;
           shown = false;
-          const answers: ChatCoreEvent[] = [];
           // A round's events go to the core together (one message to the page, whose answer has the frame after them);
           // the events are already built, so the effects are performed in the same order as before.
-          const settled = await this.settleRound(core, pending);
+          const trip = trips.shift() ?? { events: pending, settled: this.settleRound(core, pending) };
+          if (rounds <= TAKE_ALONG_ROUNDS) await this.sendAlong(core, trip, trips);
+          const settled = await trip.settled;
           if (settled === null) return;
           const { handled } = settled;
           frame = settled.frame;
-          for (const { event } of pending) {
+          for (const { event } of trip.events) {
             this.maskHandled(event);
             if (this.liveEvents.has(event)) this.liveReadArrived = true;
           }
@@ -1626,7 +1681,12 @@ export class RustChatHost {
           // Every request the round answered is settled now, before any effect is performed: a
           // stored write can take its time, and a chat that ends meanwhile ends the requests it
           // still has open.
-          for (const [index, { event }] of pending.entries()) this.dictationAnswered(event, handled[index] ?? []);
+          for (const [index, { event }] of trip.events.entries()) {
+            this.dictationAnswered(event, handled[settled.lead + index] ?? []);
+          }
+          asked = asked.slice(asked.length - settled.left);
+          // Nothing behind this one can answer them any more.
+          if (trips.length === 0) for (const effect of asked.splice(0)) await this.perform(effect, answers);
           // Shown before the phone's storage takes its time, unless something still to come belongs on screen with it.
           const place = framePlace(handled.flat());
           let performed = 0;
@@ -1635,6 +1695,7 @@ export class RustChatHost {
             // active start prefetch (e.g. a retry), kick off both reads in parallel while preserving
             // exact effect and answer ordering.
             if (
+              trips.length === 0 &&
               this.prefetchedBoot === null &&
               this.prefetchedSnapshot === null &&
               effects.some((e) => e.type === 'readComposerBoot') &&
@@ -1657,13 +1718,16 @@ export class RustChatHost {
               }
               performed += 1;
               if (this.core !== core && !STORING_EFFECTS.has(effect.type)) continue;
-              await this.perform(effect, answers);
+              if (trips.length > 0 && READ_EFFECTS.has(effect.type)) asked.push(effect);
+              else await this.perform(effect, answers);
             }
           }
           if (this.core !== core || this.disposed) break;
           if (frame !== null) this.showFrame(frame);
           shown ||= frame !== null;
-          pending = answers.map((event) => ({ event }));
+          pending = trips.length > 0 ? [] : answers.map((event) => ({ event }));
+          if (trips.length > 0) continue;
+          answers = [];
           // A chat that opens takes along what came meanwhile (the computer's messages), which would need a trip of its own.
           if (pending.length > 0 && !this.liveReadArrived && rounds <= TAKE_ALONG_ROUNDS) {
             pending.push(...this.queue.splice(0));
@@ -1691,19 +1755,23 @@ export class RustChatHost {
    */
   private async settleRound(
     core: ChatCoreBackend,
-    events: readonly { event: ChatCoreEvent; rawEventJson?: string }[],
-  ): Promise<{ handled: ChatCoreEffect[][]; frame: ChatFrame | null } | null> {
+    events: readonly QueuedEvent[],
+    along = false,
+  ): Promise<Settled | null> {
     let handled: HandledEvent[];
     let frame: ChatFrame | null;
+    let lead: number;
+    let left: number;
     try {
       const context = this.context();
-      const stored = this.takeStored(events);
-      ({ handled, frame } = await core.settle(
+      const stored = this.takeStored(events, along);
+      ({ handled, frame, lead, left } = await core.settle(
         events.map((entry) => entry.rawEventJson ?? JSON.stringify(entry.event)),
         JSON.stringify(context),
         stored,
         this.lastRevision,
         context.nowMs,
+        along,
       ));
     } catch (error) {
       if (this.core !== core) return null;
@@ -1731,7 +1799,7 @@ export class RustChatHost {
       this.coreFailed(answer.error);
       return null;
     }
-    return { handled: out, frame };
+    return { handled: out, frame, lead, left };
   }
 
   /** Reloads a failed chat engine and starts this chat over in place. */
@@ -1817,13 +1885,13 @@ export class RustChatHost {
 
   /**
    * What the core may ask for on the way and is here already (`StoredAnswers`). The two reads of an opening go along with
-   * its `start` alone: later the core asks for them through `perform`. The records go along until the chat is live, and
+   * its `start` or right behind it (`sendAlong`): later the core asks for them through `perform`. The records go along until the chat is live, and
    * one that was written meanwhile is read again (`perform`).
    */
-  private takeStored(events: readonly { event: ChatCoreEvent }[]): StoredAnswers {
+  private takeStored(events: readonly QueuedEvent[], along: boolean): StoredAnswers {
     const { boot, snapshot, records } = this.readAhead;
     const stored: StoredAnswers = records === undefined || this.liveReadArrived ? {} : { records };
-    if (!events.some(({ event }) => event.type === 'start')) return stored;
+    if (!along && !events.some(({ event }) => event.type === 'start')) return stored;
     if (boot !== undefined && this.prefetchedBoot !== null) {
       this.prefetchedBoot = null;
       stored.readComposerBoot = this.bootAnswers(boot).map((event) => JSON.stringify(event));

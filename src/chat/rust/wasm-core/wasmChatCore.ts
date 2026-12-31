@@ -93,15 +93,20 @@ export function createWasmChatCore(): ChatCoreBackend {
     starting() {
       return known !== null && !disposed && !lost && wasmCoreBridge.currentPage() !== null ? null : live();
     },
-    async settle(events, contextJson, stored, lastRevision, nowMs) {
+    async settle(events, contextJson, stored, lastRevision, nowMs, along) {
       // Without a wait in between: a chat's first message leaves in the tap, before Android's main thread mounts its screen.
       const id = known !== null && !disposed && !lost ? known : await live();
       if (events.includes(SHARED_DIRECTORY.event)) postSessionDirectory();
       const answer = (await wasmCoreBridge.call({
         op: 'settle',
         handle: id,
-        args: [events, contextJson, stored, lastRevision, nowMs],
-      })) as { effects: (ChatCoreEffect[] | { error: { code: string; message: string } })[]; frame: ChatFrame | null };
+        args: [events, contextJson, stored, lastRevision, nowMs, along],
+      })) as {
+        lead: number;
+        left: number;
+        effects: (ChatCoreEffect[] | { error: { code: string; message: string } })[];
+        frame: ChatFrame | null;
+      };
       return {
         handled: answer.effects.map((effects): HandledEvent =>
           Array.isArray(effects)
@@ -109,6 +114,8 @@ export function createWasmChatCore(): ChatCoreBackend {
             : { ok: false, error: new ChatCoreError(effects.error.code, effects.error.message) },
         ),
         frame: answer.frame,
+        lead: answer.lead,
+        left: answer.left,
       };
     },
     async frame(lastRevision, nowMs) {
