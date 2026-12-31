@@ -605,4 +605,4 @@ export function forgetEarlyConnect(machineId: string): void {
 }
 
 netEvent(null, 'app.start');
-dialKeptComputers();
+// This trial dials only once the app has loaded (index.ts).

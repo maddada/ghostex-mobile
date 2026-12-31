@@ -20,7 +20,11 @@ import { FlatList as GestureFlatList } from 'react-native-gesture-handler';
 import { useHorizontalSwipeGesture } from '../../components/common/HorizontalSwipe';
 import { FoldListFrame } from '../../components/common/foldGap';
 import { useLaptopFold } from '../../components/common/verticalBar/laptopFold';
+import { netEvent } from '../../netlog/netlog';
 import { roomAfter } from './steadyEnd';
+
+/** Whether this start's first list is in the timings (`list.built`). */
+let firstListTimed = false;
 
 export type SessionListProps<ItemT> = Omit<FlatListProps<ItemT>, 'renderScrollComponent' | 'ref'>;
 
@@ -100,6 +104,12 @@ export function SessionList<U, C>({
   classicShows: string;
 }): ReactElement {
   const swipePan = useHorizontalSwipeGesture();
+  const rows = (unified ?? classic).data?.length ?? 0;
+  useLayoutEffect(() => {
+    if (firstListTimed || rows === 0) return;
+    firstListTimed = true;
+    netEvent(null, 'list.built', { rows });
+  }, [rows]);
   const classicList = useRef<ComponentRef<typeof GestureFlatList<C>>>(null);
   const shown = useRef(classicShows);
   useLayoutEffect(() => {
