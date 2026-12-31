@@ -192,6 +192,32 @@ test('C with its route unknown, a fast Easy Connect takes over, and the list on 
   expect(links.get(slot) === link).toBe(false);
 });
 
+test('a Tailscale that was only slow is not in doubt afterwards, nor given up again at its next silence', async () => {
+  const { machine } = await slowLink(8_400, 0);
+  tailscale = 'no sign-in';
+  const list = loadList(machine);
+  const suspicion = { verify: true, suspicion: 2_000, reason: 'a command got no answer' };
+  connect(machine, suspicion);
+  await advance(10_000);
+  expect(linkOf(machine).route).toBe('easyConnect');
+  expect(list.arrived).toBe(true);
+  // The phone goes back as soon as Tailscale reaches the computer (routeMoveBack.ts).
+  tailscale = 'on';
+  largeAsked = 0;
+  connect(machine, { reset: true, moveToTailscale: true, reason: 'moving back to Tailscale' });
+  await advance(3_000);
+  const back = linkOf(machine);
+  expect(back.route).toBe('tailscale');
+  expect(largeAsked).toBe(0);
+  back.answersAt = Date.now() + 8_400;
+  tailscale = 'no sign-in';
+  const next = loadList(machine);
+  connect(machine, suspicion);
+  await advance(12_000);
+  expect(next.arrived).toBe(true);
+  expect(linkOf(machine) === back).toBe(true);
+});
+
 test('D Tailscale that has carried a large answer has nothing to prove after a short outage', async () => {
   const { machine, link } = await slowLink(0, 0);
   beginLinkTransfer(machine.id, 25_000)(true, 40_000);
@@ -200,8 +226,7 @@ test('D Tailscale that has carried a large answer has nothing to prove after a s
   connect(machine, { verify: true, reason: 'a command got no answer' });
   await advance(20_000);
   expect(linkOf(machine) === link).toBe(false);
-  // Only the answer every new connection carries before it takes over, and no proof on top of it.
-  expect(largeAsked).toBe(1);
+  expect(largeAsked).toBe(0);
 });
 
 test('E a file that takes 20 s is not replaced as stuck', async () => {
@@ -235,4 +260,47 @@ test('E what still runs on a connection that opens nothing new arrives after its
   await advance(8_000);
   expect(list.arrived).toBe(true);
   expect(links.get(slot) === link).toBe(false);
+});
+
+test('an upload whose connection may be dead holds up the rest no longer than a silent one may last, and runs on', async () => {
+  const { machine, link: dead } = await slowLink(10_000_000, 0);
+  const slot = currentSlot(machine.id);
+  installStallWatch({
+    mayRecover: () => true,
+    plainShells: () => 0,
+    offerReset: () => undefined,
+    check: () => new Promise(() => undefined),
+    replace: async () => undefined,
+    replaceBeside: async () => undefined,
+    suspect: (_, reason, suspicion) => connect(machine, { verify: true, suspicion, reason }),
+  });
+  const upload = beginLinkTransfer(machine.id, 120_000, 'nothing');
+  noteOperationStarted(machine.id);
+  await advance(14_000);
+  expect(linkOf(machine) === dead).toBe(true);
+  await advance(5_000);
+  expect(linkOf(machine) === dead).toBe(false);
+  // It may be only slow, so the upload keeps its connection until it ends.
+  await advance(5_000);
+  expect(links.get(slot) === dead).toBe(true);
+  upload(true);
+  await advance(1_000);
+  expect(links.has(slot)).toBe(false);
+});
+
+test('a dead connection with the only key ends once it is known to be stuck, though a dial already waits for that key', async () => {
+  tailscale = 'off';
+  const machine = await computer();
+  connect(machine);
+  await advance(30_000);
+  const dead = linkOf(machine);
+  expect(dead.route).toBe('easyConnect');
+  dead.dead = true;
+  connect(machine, { verify: true, suspicion: 2_000, reason: 'a command got no answer' });
+  await advance(12_000);
+  // A suspicion alone doesn't end it: it may only be slow.
+  expect(linkOf(machine) === dead).toBe(true);
+  connect(machine, { verify: true, stuck: true, reason: 'the connection stopped opening channels' });
+  await advance(30_000);
+  expect(linkOf(machine) !== undefined && linkOf(machine) !== dead).toBe(true);
 });

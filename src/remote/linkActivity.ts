@@ -108,6 +108,18 @@ export function connectionOwes(slot: string): boolean {
   return commandsOn(machineId, slot) > 0 || transfersOn(machineId, slot).length > 0;
 }
 
+/** Whether an upload, or a terminal that is opening, is under way on the connection in `slot`: a small question waits behind it. */
+export function connectionSends(slot: string): boolean {
+  return transfersOn(machineOfSlot(slot), slot).some(({ brings }) => brings === 'nothing');
+}
+
+/** The connection in `from` goes on under `to` (`switchConnection` of the 15.2 build), with what is still asked on it. */
+export function moveOpenWork(machineId: string, from: string, to: string): void {
+  for (const asked of [...(commands.get(machineId) ?? []), ...(transfers.get(machineId) ?? [])]) {
+    if (asked.slot === from) asked.slot = to;
+  }
+}
+
 /** When the connection in `slot` last answered something that was asked on it (0 when never). */
 export function connectionSpokeAt(slot: string): number {
   return spokeAt.get(slot) ?? 0;
@@ -143,6 +155,11 @@ export function linkTransferring(machineId: string): boolean {
 /** Whether a heavy transfer that brings nothing to the phone is under way on `machineId`'s connection (`Brings`). */
 export function linkBringsNothing(machineId: string): boolean {
   return liveTransfers(machineId).some(({ brings }) => brings === 'nothing');
+}
+
+/** The same without the uploads, which run on where the old connection does: a terminal that is just opening. */
+export function linkOpensTerminal(machineId: string): boolean {
+  return liveTransfers(machineId).some(({ brings, until }) => brings === 'nothing' && until === Infinity);
 }
 
 /** Whether a file, which can be far larger than any chat, is under way to the phone on `machineId`'s connection. */
@@ -240,16 +257,24 @@ export async function trackLinkUpload<T>(machineId: string, maxMs: number, task:
   }
 }
 
-/** Runs `task` over `machineId`'s connection; an answer counts as progress. */
-export async function noteLinkAnswer<T>(machineId: string, task: Promise<T>): Promise<T> {
+/**
+ * Something small was asked on `machineId`'s connection. Returns its end: `true` when an answer came, and how large it was.
+ * Ending twice does nothing.
+ */
+export function noteAsked(machineId: string): (delivered: boolean, bytes?: number) => void {
   const asked: Asked = { slot: currentSlot(machineId) };
   const open = commands.get(machineId) ?? new Set<Asked>();
   commands.set(machineId, open.add(asked));
-  const end = (delivered: boolean, bytes = 0): void => {
-    open.delete(asked);
+  return (delivered, bytes = 0) => {
+    if (!open.delete(asked)) return;
     if (open.size === 0 && commands.get(machineId) === open) commands.delete(machineId);
     settled(machineId, asked, delivered, bytes);
   };
+}
+
+/** Runs `task` over `machineId`'s connection; an answer counts as progress. */
+export async function noteLinkAnswer<T>(machineId: string, task: Promise<T>): Promise<T> {
+  const end = noteAsked(machineId);
   try {
     const result = await task;
     const text = (result as { stdout?: unknown } | null | undefined)?.stdout;

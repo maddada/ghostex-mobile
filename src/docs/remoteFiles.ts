@@ -110,7 +110,7 @@ export async function readRemoteFiles(
     posix: posixReadScript(paths, maximumBytes, scope),
     powershell: powershellReadScript(paths, maximumBytes, scope),
   };
-  const exec = await readAlsoOverNew(machine.id, async () => {
+  const read = async (): ReturnType<typeof execRemoteScript> => {
     // On a slow link a file holds up everything behind it for many seconds: that is no silence to act on.
     const end = beginLinkTransfer(machine.id, READ_EXEC_TIMEOUT_MS, 'file');
     try {
@@ -121,7 +121,8 @@ export async function readRemoteFiles(
       end(false);
       throw error;
     }
-  });
+  };
+  const { answer: exec } = await readAlsoOverNew(machine.id, read, { file: true });
   const lines = exec.stdout.split(/\r?\n/u);
   const start = lines.findIndex((line) => line.trim().endsWith(ANSWER_MARKER));
   if (start < 0) {

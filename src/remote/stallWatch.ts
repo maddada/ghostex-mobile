@@ -217,13 +217,20 @@ export function noteOperationStarted(machineId: string): number {
     if (watches.get(machineId)?.epoch !== epoch) return;
     evaluate(machineId);
   }, STALL_SUSPECT_MS);
-  const silence = setTimeout(() => {
+  const look = (): void => {
     if (watches.get(machineId)?.epoch !== epoch || linkProgressAt(machineId) > startedAt) return;
     // Its first reads after connecting can be large ones on a slow link (#1924).
-    if (transferDefers(machineId) || Date.now() < (opening.get(machineId)?.until ?? 0)) return;
-    handlers?.suspect(machineId, `a command got no answer for ${SILENT_SUSPECT_MS / 1000} s`, SILENT_SUSPECT_MS);
-  }, SILENT_SUSPECT_MS);
-  watch.operations.set(id, { startedAt, timer, silence });
+    if (Date.now() < (opening.get(machineId)?.until ?? 0)) return;
+    if (transferDefers(machineId)) {
+      // An upload or a chat explains the silence for now, not for as long as it lasts: it may wait on a dead connection.
+      const operation = watch.operations.get(id);
+      if (operation !== undefined) operation.silence = setTimeout(look, SILENT_SUSPECT_MS);
+      return;
+    }
+    const silentMs = Date.now() - startedAt;
+    handlers?.suspect(machineId, `a command got no answer for ${Math.round(silentMs / 1000)} s`, silentMs);
+  };
+  watch.operations.set(id, { startedAt, timer, silence: setTimeout(look, SILENT_SUSPECT_MS) });
   return id;
 }
 
