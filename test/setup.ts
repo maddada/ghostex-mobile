@@ -8,6 +8,7 @@
  * A new native package in package.json gets its stand-in here.
  */
 
+import './appPromise';
 import { createElement, type ReactNode } from 'react';
 
 declare const Bun: { plugin(plugin: { name: string; setup(build: any): void }): void };
