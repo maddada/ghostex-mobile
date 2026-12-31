@@ -33,8 +33,12 @@ import {
 
 type AppStateModule = { getConstants(): { initialAppState: string } };
 type NativeModules = {
-  /** The two that answer at once are only in newer app builds. */
-  GhostexNative: typeof GhostexNativeModule & { inFrontSince?(): number | null; tailscaleOnNow?(): boolean };
+  /** The three that answer at once are only in newer app builds. */
+  GhostexNative: typeof GhostexNativeModule & {
+    inFrontSince?(): number | null;
+    tailscaleOnNow?(): boolean;
+    holdsConnections?(): boolean;
+  };
   ExpoSecureStore: { getValueWithKeySync(key: string, options: object): string | null };
   FileSystem: {
     documentDirectory: string;
@@ -246,12 +250,15 @@ function startedInFront(): boolean {
 
 function dialKept(): void {
   startNativeModules();
+  // Before this run's first dial, or that one would count.
+  noneInherited ||= nativeModules().GhostexNative.holdsConnections?.() === false;
   kept = read();
   if (!startedInFront()) return;
   dialled = true;
   netEvent(null, 'app.start', { early: kept.computers.length });
   for (const computer of kept.computers) {
-    if (process.env.EXPO_OS !== 'ios') {
+    // Not through a promise, not even one that is answered already: those wait until the whole app has loaded.
+    if (process.env.EXPO_OS !== 'ios' || noneInherited) {
       dialComputer(computer);
       continue;
     }
@@ -267,6 +274,8 @@ function dialKept(): void {
 }
 
 const inherited = new Map<string, Promise<boolean>>();
+/** The iPhone held no connection when this script began, so whatever is found later is this run's own. */
+let noneInherited = false;
 /** How long the iPhone may take to say which connections it still has. */
 const INHERITED_WAIT_MS = 1_000;
 
@@ -275,7 +284,7 @@ const INHERITED_WAIT_MS = 1_000;
  * slot it is in; any other one it left behind is ended. Asked once per run.
  */
 export function adoptInherited(machineId: string): Promise<boolean> {
-  if (process.env.EXPO_OS !== 'ios') return Promise.resolve(false);
+  if (process.env.EXPO_OS !== 'ios' || noneInherited) return Promise.resolve(false);
   let asked = inherited.get(machineId);
   if (asked === undefined) {
     asked = lookForInherited(machineId).catch(() => false);

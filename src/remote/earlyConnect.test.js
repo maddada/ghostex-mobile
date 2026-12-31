@@ -64,6 +64,8 @@ beforeEach(() => {
   appStateAtStart = 'active';
   delete globalThis.expo.modules.GhostexNative.inFrontSince;
   delete globalThis.expo.modules.GhostexNative.tailscaleOnNow;
+  delete globalThis.expo.modules.GhostexNative.holdsConnections;
+  process.env.EXPO_OS = 'android';
 });
 
 let starts = 0;
@@ -165,14 +167,19 @@ async function startsBeforeReactNative(id, tailscale, answers) {
   // The app has loaded, and the call in index.ts comes: whatever is dialled in this very step waits for no promise.
   appStateAtStart = 'active';
   next.dialKeptComputers();
-  return { whileLoading, thenAtOnce: dials.length };
+  return { whileLoading, thenAtOnce: dials.length, next };
 }
 
+const dialsBeforeReactNative = async (...start) => {
+  const { whileLoading, thenAtOnce } = await startsBeforeReactNative(...start);
+  return { whileLoading, thenAtOnce };
+};
+
 test('a start for the screen dials while the app still loads, where the app build knows what the start is for', async () => {
-  expect(await startsBeforeReactNative('early20', false, { inFrontSince: () => Date.now() - 200 })).toEqual({ whileLoading: 1, thenAtOnce: 1 });
+  expect(await dialsBeforeReactNative('early20', false, { inFrontSince: () => Date.now() - 200 })).toEqual({ whileLoading: 1, thenAtOnce: 1 });
   // An older build only has React Native's word.
   delete globalThis.expo.modules.GhostexNative.inFrontSince;
-  expect(await startsBeforeReactNative('early20', false, {})).toEqual({ whileLoading: 0, thenAtOnce: 1 });
+  expect(await dialsBeforeReactNative('early20', false, {})).toEqual({ whileLoading: 0, thenAtOnce: 1 });
 });
 
 test('a start for a notification dials nothing', async () => {
@@ -192,9 +199,9 @@ test('a screen the app build does not know yet, but React Native does, is dialle
 });
 
 test('over Tailscale the dial waits for no promise where the app build answers at once', async () => {
-  expect(await startsBeforeReactNative('early22', true, { tailscaleOnNow: () => true })).toEqual({ whileLoading: 0, thenAtOnce: 1 });
+  expect(await dialsBeforeReactNative('early22', true, { tailscaleOnNow: () => true })).toEqual({ whileLoading: 0, thenAtOnce: 1 });
   delete globalThis.expo.modules.GhostexNative.tailscaleOnNow;
-  expect(await startsBeforeReactNative('early22', true, {})).toEqual({ whileLoading: 0, thenAtOnce: 0 });
+  expect(await dialsBeforeReactNative('early22', true, {})).toEqual({ whileLoading: 0, thenAtOnce: 0 });
   await settle();
   expect(dials).toHaveLength(1);
 });
@@ -205,4 +212,26 @@ test('and with Tailscale off it dials nothing', async () => {
   await start();
   await settle();
   expect(dials).toEqual([]);
+});
+
+test('an iPhone that holds no connection dials at once, and never takes its own dial for one left over', async () => {
+  process.env.EXPO_OS = 'ios';
+  const { whileLoading, thenAtOnce, next } = await startsBeforeReactNative('early25', false, { holdsConnections: () => false });
+  expect({ whileLoading, thenAtOnce }).toEqual({ whileLoading: 0, thenAtOnce: 1 });
+  // The dial is up by now, and native says so of its slot (`isConnected`).
+  globalThis.expo.modules.GhostexNative.holdsConnections = () => true;
+  expect(await next.adoptInherited('early25')).toBe(false);
+  expect(next.earlyConnectWaits('early25')).toBe(true);
+  expect(ends).toEqual([]);
+});
+
+test('an iPhone that holds one, or cannot say so at once, is asked first', async () => {
+  process.env.EXPO_OS = 'ios';
+  for (const answers of [{ holdsConnections: () => true }, {}]) {
+    delete globalThis.expo.modules.GhostexNative.holdsConnections;
+    const { thenAtOnce, next } = await startsBeforeReactNative('early26', false, answers);
+    await settle();
+    // Native has one in the computer's slot, so that one stays and nothing is dialled.
+    expect([thenAtOnce, dials.length, await next.adoptInherited('early26')]).toEqual([0, 0, true]);
+  }
 });
