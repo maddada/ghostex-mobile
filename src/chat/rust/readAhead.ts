@@ -131,19 +131,23 @@ export function nextStep(
 
 /** What a chat's kept rows show, by when it last did something, and since when they are kept. */
 type KeptText = { activity: string; at: number };
+/** When a chat's rows were asked for, and whether they could be kept: a computer that is too slow for it isn't asked soon again. */
+type Asked = { at: number; kept: boolean };
 
 /**
  * The next chat whose rows are to be read, of `wanted` in the order of `likelyFirst`: something happened in it since
- * they were kept (`textOf`), or they are about to be cleared away for their age, and it was not read (`readAt`) just before.
+ * they were kept (`textOf`), or they are about to be cleared away for their age, and it was not read (`asked`) just before.
  */
 export function nextText(
   wanted: readonly Pick<ListedChat, 'key' | 'reachable' | 'running' | 'activity' | 'news'>[],
   textOf: ReadonlyMap<string, KeptText>,
-  readAt: ReadonlyMap<string, number>,
+  asked: ReadonlyMap<string, Asked>,
   nowMs: number,
 ): { text: string } | { waitMs: number } | null {
-  const dueIn = ({ key, news }: Pick<ListedChat, 'key' | 'news'>): number =>
-    (readAt.get(key) ?? -Infinity) + (news ? NEWS_AGAIN_MS : TEXT_AGAIN_MS) - nowMs;
+  const dueIn = ({ key, news }: Pick<ListedChat, 'key' | 'news'>): number => {
+    const { at, kept: came } = asked.get(key) ?? { at: -Infinity, kept: false };
+    return at + (news && came ? NEWS_AGAIN_MS : TEXT_AGAIN_MS) - nowMs;
+  };
   const shown = ({ key, activity }: Pick<ListedChat, 'key' | 'activity'>): boolean => {
     const text = textOf.get(key);
     return text?.activity === activity && nowMs - text.at < MAX_AGE_MS / 2;
@@ -231,7 +235,7 @@ function saveNoted(): void {
 }
 
 const kept = new Map<string, Kept>();
-const readAt = new Map<string, number>();
+const asked = new Map<string, Asked>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 let dueAt = 0;
 /** The chat whose rows are being read, and what the list said about it when they were asked for. */
@@ -265,7 +269,7 @@ async function step(): Promise<void> {
   // One that starts brings its own rows.
   const others = awake !== null && 'start' in awake ? chats.filter((chat) => chat.key !== awake.start) : chats;
   // Broadcast mode keeps no rows (`paintedChat.ts`).
-  const text = isBroadcastModeOn() ? null : nextText(others, noted.textOf, readAt, now);
+  const text = isBroadcastModeOn() ? null : nextText(others, noted.textOf, asked, now);
   const next = nextWork(awake, text, kept.size);
   if (next === null) return;
   if ('waitMs' in next) return later(Math.max(next.waitMs, QUIET_MS));
@@ -282,10 +286,11 @@ async function step(): Promise<void> {
     // The first one is followed by the rows of the others.
     return later(kept.size === 1 ? TEXT_QUIET_MS : QUIET_MS);
   }
-  readAt.set(next.text, now);
+  const question = { at: now, kept: false };
+  asked.set(next.text, question);
   // What the agent writes from here on may be missing from the answer.
   reading = { key: next.text, activity: chats.find((chat) => chat.key === next.text)!.activity };
-  await alone(() => keepChatText(targetOf(next.text)));
+  await alone(async () => (question.kept = await keepChatText(targetOf(next.text))));
   reading = null;
   later(TEXT_QUIET_MS);
 }

@@ -87,12 +87,14 @@ test("a chat's rows are read when something happened since, at most every five m
   expect(nextText(list, texts(0, { a: '2', c: '1' }), read, 4 * 24 * 60 * MINUTE)).toEqual({ text: 'a' });
   // Its agent wrote on.
   const old = texts(0, { a: '1', c: '1' });
-  expect(nextText(list, old, new Map([['a', 0]]), 4 * MINUTE)).toEqual({ waitMs: MINUTE });
-  expect(nextText(list, old, new Map([['a', 0]]), 5 * MINUTE)).toEqual({ text: 'a' });
+  expect(nextText(list, old, new Map([['a', { at: 0, kept: true }]]), 4 * MINUTE)).toEqual({ waitMs: MINUTE });
+  expect(nextText(list, old, new Map([['a', { at: 0, kept: true }]]), 5 * MINUTE)).toEqual({ text: 'a' });
   // Its agent is done.
   list[1].news = true;
-  expect(nextText(list, old, new Map([['a', 0]]), 19_000)).toEqual({ waitMs: 1_000 });
-  expect(nextText(list, old, new Map([['a', 0]]), 20_000)).toEqual({ text: 'a' });
+  expect(nextText(list, old, new Map([['a', { at: 0, kept: true }]]), 19_000)).toEqual({ waitMs: 1_000 });
+  expect(nextText(list, old, new Map([['a', { at: 0, kept: true }]]), 20_000)).toEqual({ text: 'a' });
+  // Its computer didn't manage it the last time.
+  expect(nextText(list, old, new Map([['a', { at: 0, kept: false }]]), 20_000)).toEqual({ waitMs: 5 * MINUTE - 20_000 });
 });
 
 test('the likeliest chat starts, then the rows of the others are read, then two more start', () => {

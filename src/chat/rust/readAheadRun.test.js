@@ -19,6 +19,8 @@ let kept;
 let forgotten;
 /** What happens once while the rows of this chat are asked for. */
 let during = null;
+/** The computer doesn't answer in time. */
+let slow = false;
 let grown;
 let appState;
 let opening = false;
@@ -56,6 +58,7 @@ mock.module('./textAhead', () => ({
       during[1]();
       during = null;
     }
+    if (slow) return false;
     kept(real.host.rustChatKey(target));
     return true;
   },
@@ -171,6 +174,17 @@ test('a day with chats that run ahead', async () => {
   publish();
   await pass(400_000);
   expect(did().filter((entry) => entry.endsWith(text))).toEqual([`text ${text}`, `text ${text}`]);
+
+  // A computer that never answers in time isn't asked every 20 seconds, although there is news.
+  slow = true;
+  const late = [...'abcdef'].find((id) => !hosts.has(id));
+  list[late] = { lastActiveAt: '60', activity: 'attention' };
+  // The three that run have newer news, so it gets no place among them.
+  for (const id of hosts.keys()) list[id] = { lastActiveAt: '70', activity: 'attention' };
+  publish();
+  await pass(290_000);
+  expect(did().filter((entry) => entry.endsWith(late))).toEqual([`text ${late}`]);
+  slow = false;
 
   // Paired again: the phone kept nothing of it.
   await pass(300_000);
