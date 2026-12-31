@@ -14,8 +14,8 @@
  * into it and fails when they change; this file must give the same answers. The summary adapter supplies `hasQuestion` through the shared mobile-summary predicate.
  */
 
-import type { GhostexAttentionKind } from '../mobileSummary';
-import { ACTIVE_SPACE_LABEL, activeProjectEnds, ghostexAiRefs } from '../../spaces/activeProjects';
+import type { GhostexAttentionKind, GhostexGbotsBot } from '../mobileSummary';
+import { ACTIVE_SPACE_LABEL, activeBotIds, activeProjectEnds, ghostexAiRefs } from '../../spaces/activeProjects';
 import { isWorker } from '../coordinatorTree';
 import { mergedRepoIdentities, repoIdentity, type RepoIdentity } from './repo';
 import {
@@ -161,6 +161,10 @@ export type UnifiedProjectInput = {
   isHome?: boolean;
   isHelpHome?: boolean;
   isNoProject?: boolean;
+  /** A GBot's folder: its chats are in the list, and no picker offers it for a session of the user's. */
+  isGbot?: boolean;
+  /** What keeps it in Active projects, beside the user's own messages (spaces/activeProjects.ts `activeBotIds`). */
+  gbot?: Pick<GhostexGbotsBot, 'pinned' | 'leftActiveAt'>;
 };
 
 export type UnifiedSpaceInput = {
@@ -475,17 +479,21 @@ export function buildUnifiedList<S>(
     options.machines.push({ key: machineKey, label: machine.label, detail: null });
     // The projects a session keeps active, and a worktree's parent with it (src/spaces/activeProjects.ts).
     const parentById = new Map(machine.projects.map((project) => [project.projectId, project.parentProjectId]));
-    const activeProjectIds = new Set(
-      activeProjectEnds({
+    const bots = new Map(
+      machine.projects.flatMap((project) => (project.gbot === undefined ? [] : [[project.projectId, project.gbot]])),
+    );
+    const activeProjectIds = new Set([
+      ...activeBotIds(bots, machine.sessions, (session) => session, nowMs),
+      ...activeProjectEnds({
         projects: machine.projects.map((project) => ({ ...project, worktreeParentProjectId: project.parentProjectId })),
-        sessions: machine.sessions,
+        sessions: machine.sessions.filter((session) => !bots.has(session.projectId)),
         placeOf: (session) => session.projectId,
         isListed: () => true,
         ruleOf: (session) => session,
         nowMs,
         askedRefs,
       }).keys(),
-    );
+    ]);
     for (const session of machine.sessions) if (session.isFocused === true) activeProjectIds.add(session.projectId);
     for (const projectId of [...activeProjectIds]) {
       const parent = parentById.get(projectId);

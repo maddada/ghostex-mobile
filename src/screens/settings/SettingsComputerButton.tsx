@@ -15,6 +15,7 @@ import { t } from '../../i18n';
 import type { MachineRecord } from '../../machines/store';
 import { useConnectorsComputer } from '../../settings/connectors';
 import { useMacPermissionsComputer } from '../../settings/macPermissions';
+import { useOutsideAppsComputer } from '../../settings/outsideApps';
 import { pickSettingsComputer, useSettingsComputer, useSettingsComputerLocked } from '../../settings/settingsComputer';
 import { useAppearance } from '../../theme/useAppearance';
 
@@ -87,6 +88,11 @@ export function SharedComputerButton() {
 /** Settings › Connectors' button: only the computers that have Connectors on. */
 export function ConnectorsComputerButton() {
   return <SettingsComputerButton {...useConnectorsComputer()} />;
+}
+
+/** Settings › Apps' button: only the computers that know outside apps. */
+export function OutsideAppsComputerButton() {
+  return <SettingsComputerButton {...useOutsideAppsComputer()} />;
 }
 
 /** Settings › Permissions' button: only the Macs with a list. */

@@ -144,7 +144,10 @@ mock.module('@react-native-async-storage/async-storage', () => ({
 }));
 mock.module(
   'expo',
-  stubModule(['NativeModule', 'requireNativeModule', 'requireNativeView'], { requireOptionalNativeModule: () => null }),
+  stubModule(['NativeModule', 'requireNativeModule', 'requireNativeView'], {
+    requireOptionalNativeModule: () => null,
+    uuid: { v4: () => globalThis.crypto.randomUUID() },
+  }),
 );
 mock.module('expo-font', stubModule(['isLoaded', 'loadAsync', 'useFonts']));
 mock.module('expo-constants', stubModule(['default']));

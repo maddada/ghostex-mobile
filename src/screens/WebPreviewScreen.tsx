@@ -85,8 +85,9 @@ import type { RootStackParamList } from '../navigation/types';
 import type { PaneBarInset } from '../panes/geometry';
 import { useBroadcastMode } from '../settingsSync/broadcastMode';
 
+import { pageIdOfPath } from '../chat/native/cards/pageSheetScript';
 import { describeForwardFailure, startWebPreviewForward, type WebPreviewFailure } from '../webPreview/forwards';
-import { holdComputerForward, releaseComputerForward } from '../webPreview/machineLinks';
+import { holdComputerForward, releaseComputerForward, visualPageAddress } from '../webPreview/machineLinks';
 import { DESKTOP_VIEWPORT_SCRIPT, desktopUserAgent, siteKeyForUrl } from '../webPreview/desktopSite';
 import { useWebPreviewStore } from '../webPreview/store';
 import {
@@ -754,6 +755,17 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
     webviewRef.current?.goForward();
   }, []);
 
+  /**
+   * A Live page opened here (from a terminal, the Links sheet, a quick action) and still on screen. Its anchor links
+   * and tabs are steps in the web view's history, which back would walk one by one before it leaves.
+   */
+  const livePage =
+    (page.url !== undefined ? visualPageAddress(page.url) !== null : pageIdOfPath(page.path ?? '') !== null) &&
+    (currentUrl === null || visualPageAddress(currentUrl) !== null);
+  /** The Back arrow: on a Live page it closes at once (CDXC:LivePages 2026-12-31 in chat/native/cards/PageSheet.tsx). */
+  const back = livePage ? onClose : goBack;
+  const backOff = !canGoBack && !livePage;
+
   const reload = useCallback((): void => {
     webviewRef.current?.reload();
   }, []);
@@ -795,16 +807,20 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
     });
   }, [address.kind, currentUrl]);
 
-  // Android's back gesture walks the page's history before leaving the preview.
+  // Android's back gesture walks the page's history before leaving the preview; a Live page closes at once.
   useFocusEffect(
     useCallback(() => {
       const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (livePage) {
+          onClose();
+          return true;
+        }
         if (!canGoBack) return false;
         webviewRef.current?.goBack();
         return true;
       });
       return () => subscription.remove();
-    }, [canGoBack]),
+    }, [canGoBack, livePage, onClose]),
   );
 
   const linkRewriteScript = useMemo(
@@ -863,8 +879,8 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
           key: 'back',
           label: WebPreviewCopy.backLabel,
           icon: (size) => <ArrowIcon direction="left" size={size} color={appearance.foreground} />,
-          onPress: goBack,
-          disabled: !canGoBack,
+          onPress: back,
+          disabled: backOff,
         },
         {
           key: 'reload',
@@ -881,7 +897,7 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
         },
       ],
     }),
-    [canGoBack, goBack, onClose, reload, reloadDisabled, appearance],
+    [back, backOff, onClose, reload, reloadDisabled, appearance],
   );
   useRailButtons(railButtons, appearance.background, inRail);
   const railOverflow = useRailOverflow(railButtons, inRail);
@@ -1056,7 +1072,7 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
           <View style={styles.paneToolbarRow} onLayout={(event) => setPaneWidth(event.nativeEvent.layout.width)}>
             <ToolbarButton
               label={WebPreviewCopy.backLabel}
-              onPress={canGoBack ? goBack : onClose}
+              onPress={canGoBack ? back : onClose}
               icon={<ArrowIcon direction="left" size={18} color={appearance.foreground} />}
             />
             {paneShowsForward ? (
@@ -1131,8 +1147,8 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
               <View style={styles.toolbarNavGroup}>
                 <ToolbarButton
                   label={WebPreviewCopy.backLabel}
-                  disabled={!canGoBack}
-                  onPress={goBack}
+                  disabled={backOff}
+                  onPress={back}
                   icon={<ArrowIcon direction="left" size={18} color={appearance.foreground} />}
                 />
                 <ToolbarButton

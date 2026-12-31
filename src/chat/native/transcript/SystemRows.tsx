@@ -21,8 +21,9 @@ import { Glyph, type GlyphName } from './icons';
 import { arr, obj, str, type JsonRecord } from './json';
 import { useDisclosure } from './state';
 import { SubagentMessageCard, toneColor } from './AgentMessageCards';
-import { CompactionRow } from './CompactionRow';
+import { CompactionLine, CompactionRow } from './CompactionRow';
 import { DeliveryCard } from './DeliveryCard';
+import { InboxDelivery } from './InboxDelivery';
 import { OWNS_HOLD } from './messageSelection';
 import { steadyHold } from './steadyHold';
 import { Markdown } from './markdown/Markdown';
@@ -142,6 +143,8 @@ export const SystemCard = memo(function SystemCard({ message }: { message: Proje
       return <AdvisorCard id={message.id} card={card} />;
     case 'autopilot-run':
       return <AutopilotRunCard id={message.id} card={card} />;
+    case 'inbox-delivery':
+      return <InboxDelivery message={message} card={card} />;
     default:
       return <SystemMarker card={card} />;
   }
@@ -578,8 +581,9 @@ export const SuppressedRow = memo(function SuppressedRow({ message }: { message:
   if (suppressed === null) return null;
   switch (str(suppressed, 'kind')) {
     case 'status': {
-      const compaction = obj(suppressed.compaction);
-      if (compaction !== null) return <CompactionRow id={message.id} suppressed={suppressed} compaction={compaction} />;
+      if (str(suppressed, 'subject') === 'compaction' && suppressed.expandable !== true) {
+        return <CompactionLine id={message.id} suppressed={suppressed} time={str(obj(message.time), 'label')} />;
+      }
       // A model change names both models, so its title may wrap, with the way back under it and, when Claude changed it, why (gx-chat-core `transcript/model_change.rs`).
       if (suppressed.goBack !== undefined || str(suppressed, 'note').length > 0) {
         return (

@@ -5,7 +5,7 @@
 
 import Svg, { Path } from 'react-native-svg';
 
-import { COORDINATOR_CROWN_PATHS } from '../../components/sessions/icons';
+import { COLLAB_ICON_PATHS, COORDINATOR_CROWN_PATHS } from '../../components/sessions/icons';
 
 const ICONS = {
   'adjustments-horizontal': [
@@ -18,6 +18,13 @@ const ICONS = {
     'M17 18m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0',
     'M4 18l11 0',
     'M19 18l1 0',
+  ],
+  apps: [
+    'M4 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z',
+    'M4 15a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z',
+    'M14 15a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z',
+    'M14 7l6 0',
+    'M17 4l0 6',
   ],
   'barrier-block': [
     'M4 8a1 1 0 0 1 1 -1h14a1 1 0 0 1 1 1v7a1 1 0 0 1 -1 1h-14a1 1 0 0 1 -1 -1l0 -7',
@@ -36,6 +43,7 @@ const ICONS = {
     'M9 17v1a3 3 0 0 0 6 0v-1',
   ],
   bolt: ['M13 3l0 7l6 0l-8 11l0 -7l-6 0l8 -11'],
+  collab: COLLAB_ICON_PATHS,
   book: [
     'M3 19a9 9 0 0 1 9 0a9 9 0 0 1 9 0',
     'M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0',
@@ -172,14 +180,6 @@ const ICONS = {
     'M7 13h8',
     'M19 15l1.5 1.6a2 2 0 1 1 -3 0l1.5 -1.6',
     'M15 3l6 6',
-  ],
-  'users-group': [
-    'M10 13a2 2 0 1 0 4 0a2 2 0 0 0 -4 0',
-    'M8 21v-1a2 2 0 0 1 2 -2h4a2 2 0 0 1 2 2v1',
-    'M15 5a2 2 0 1 0 4 0a2 2 0 0 0 -4 0',
-    'M17 10h2a2 2 0 0 1 2 2v1',
-    'M5 5a2 2 0 1 0 4 0a2 2 0 0 0 -4 0',
-    'M3 13v-1a2 2 0 0 1 2 -2h2',
   ],
 } satisfies Record<string, readonly string[]>;
 

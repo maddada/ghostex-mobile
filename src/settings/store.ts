@@ -267,8 +267,6 @@ export type GhostexSettings = ThemeColourSettings & {
   sessionChatFileEditPreviews: boolean;
   /** Grey thinking: the agent's thinking in the muted tone, its replies in the full foreground. */
   sessionChatMutedThinking: boolean;
-  /** Tool call lines (experimental): each run of tool calls as one quiet line with its calls as rows under it (desktop `chatToolCallLines`). */
-  chatToolCallLines: boolean;
   /**
    * The chat box row's switches, on Settings › Chat (desktop
    * `chatComposerTerminalButton`, `chatComposerContextRing`; gx-chat-core `composer/row.rs`). On by default. A
@@ -499,7 +497,6 @@ export function defaultSettings(): GhostexSettings {
     sessionLinksFoldedGroups: ['finished', 'removed'],
     sessionChatFileEditPreviews: false,
     sessionChatMutedThinking: false,
-    chatToolCallLines: false,
     chatComposerTerminalButton: true,
     chatComposerContextRing: true,
     chatComposerMinLines: CHAT_COMPOSER_MIN_LINES_MIN,
@@ -905,7 +902,6 @@ function sanitizeSettings(value: unknown): GhostexSettings {
     sessionChatTranscriptWidthPercent,
     sessionChatFileEditPreviews: bool('sessionChatFileEditPreviews', defaults.sessionChatFileEditPreviews),
     sessionChatMutedThinking: bool('sessionChatMutedThinking', defaults.sessionChatMutedThinking),
-    chatToolCallLines: bool('chatToolCallLines', defaults.chatToolCallLines),
     chatComposerTerminalButton: bool('chatComposerTerminalButton', defaults.chatComposerTerminalButton),
     chatComposerContextRing: bool('chatComposerContextRing', defaults.chatComposerContextRing),
     chatComposerMinLines: normalizeChatComposerMinLines(record.chatComposerMinLines),

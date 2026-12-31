@@ -593,14 +593,6 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     page: 'chat',
     section: 'settings:chat:messages',
     group: 'Messages',
-    title: 'Tool call lines (experimental)',
-    description: "Draw each run of an agent's tool calls as one quiet line that says what it is doing or did.",
-    catalog: 'chatToolCallLines',
-  },
-  {
-    page: 'chat',
-    section: 'settings:chat:messages',
-    group: 'Messages',
     title: 'Unsend',
     catalog: 'chatUnsend',
     description: 'Every message and answer you send waits a few seconds, so you can take it back.',
@@ -1376,6 +1368,22 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: 'Start connectors only when used',
     description: 'Connector programs start when an agent first uses them, so many open chats take less memory.',
     catalog: 'connectorsStartWhenUsed',
+  },
+
+  // Apps outside Ghostex, listed only while a computer knows them
+  {
+    page: 'outsideApps',
+    section: 'settings:outsideApps:apps',
+    title: 'Connect an app',
+    description: 'Use Ghostex in Claude, ChatGPT, Grok Bot and other apps.',
+    keywords: ['mcp', 'claude', 'chatgpt', 'grok', 'poke', 'muse', 'instinct', 'openclaw', 'hermes', 'other apps'],
+  },
+  {
+    page: 'outsideApps',
+    section: 'settings:outsideApps:way',
+    title: 'Let other apps in',
+    description: 'Off closes the address for all of them. On again, they come back by themselves.',
+    keywords: ['mcp', 'tunnel', 'address'],
   },
 
   // Coordinators

@@ -17,7 +17,7 @@ import { AGENT_ICONS } from '../../assets/agentIcons.generated';
 import { useWasmMaskedLines, useWasmMaskedText } from '../../broadcast/wasmMask';
 import { AwayDim, useAway, useAwayValue, withAwayWords } from '../../components/sessions/AwayMark';
 import type { MenuAnchor } from '../../components/sessions/ContextMenu';
-import { CoordinatorGlyph, CrownGlyph } from '../../components/sessions/icons';
+import { CoordinatorGlyph, CrownGlyph, FlowerGlyph } from '../../components/sessions/icons';
 import { STATUS_DOT_SIZE, useSidebarInk } from '../../components/sessions/rows';
 import { useRowLabelClock, WorktreeBadge } from '../../components/sessions/SessionRow';
 import { QuotaCountdownBadge } from '../../components/sessions/QuotaCountdownBadge';
@@ -29,6 +29,7 @@ import {
   shownFoldedStatus,
 } from '../../components/sessions/sessionStatus';
 import { OverlappedDots } from '../../components/sessions/StatusDotStack';
+import { gbotChatSign } from '../../contract/gbots';
 import type { SessionItem } from '../../contract/grouping';
 import { agentIconColor, resolveAgentIconId, type GhostexSession } from '../../contract/mobileSummary';
 import { SessionCopy, WallCopy } from '../../copy';
@@ -159,6 +160,7 @@ function TileFrame({
   );
   const Icon = AGENT_ICONS[iconId] ?? AGENT_ICONS.terminal;
   const ink = useSidebarInk();
+  const gbotSign = gbotChatSign(session);
   const rawTitle = session.displayTitle.length > 0 ? session.displayTitle : SessionCopy.fallbackTitle;
   const title = useWasmMaskedText(rawTitle);
   const shownWorktree = useWasmMaskedText(worktree ?? '');
@@ -184,9 +186,13 @@ function TileFrame({
       >
         <View style={styles.head}>
           {/* A coordinator's crown in place of its agent logo, gold on its project's main one, as its row draws it (SessionRow.tsx, desktop threads.rs `coordinator_icon`). */}
-          {session.isCoordinator && session.isChief ? (
+          {gbotSign === 'byGhostexAi' ? (
+            <View accessible accessibilityLabel="Opened by Ghostex AI">
+              <FlowerGlyph size={18} color={ink.text} />
+            </View>
+          ) : session.isCoordinator && session.isChief ? (
             <CrownGlyph size={16} color={ink.crown} />
-          ) : session.isCoordinator ? (
+          ) : session.isCoordinator && gbotSign === undefined ? (
             <CoordinatorGlyph size={18} color={session.isMainCoordinator ? ink.mainCrown : ink.crown} />
           ) : (
             <Icon size={18} color={agentIconColor(iconId, ink.light, ink.text)} />

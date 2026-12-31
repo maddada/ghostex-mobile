@@ -89,8 +89,74 @@ export function feedbackRequest(
   };
 }
 
-/** Posts the issue and answers its number and URL, or throws an Error the user can read. */
-export async function sendFeedback(request: FeedbackRequest): Promise<{ issueNumber: number; issueUrl: string }> {
+export type FiledIssue = { issueNumber: number; issueUrl: string };
+
+/** What a report waits for: a free place today (everybody's, or this network's), the minute between two, the service. */
+export type RelayHold = 'day' | 'ownDay' | 'minute' | 'service';
+
+/** Whether the same post may go out again, as `Again` in server/src/feedback/relay.rs. */
+export type RelayAgain =
+  | { kind: 'never' }
+  /** Nothing was posted. */
+  | { kind: 'after'; seconds: number; hold: RelayHold }
+  /** The answer got lost: it may have been posted. */
+  | { kind: 'unsure' };
+
+/** A post that did not go through; its message is one the user can read. */
+export class RelayFailure extends Error {
+  readonly again: RelayAgain;
+
+  constructor(message: string, again: RelayAgain) {
+    super(message);
+    this.again = again;
+  }
+}
+
+const OFFLINE_RETRY_SECONDS = 5 * 60;
+const SERVICE_RETRY_SECONDS = 15 * 60;
+const FEEDBACK_RELAY_HEALTH_TIMEOUT_MS = 15_000;
+
+/**
+ * What the relay can do. Asked before each post: a phone can't tell whether a failed post reached the relay, but when
+ * this fails, nothing was posted.
+ */
+async function relayFeatures(): Promise<unknown[]> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FEEDBACK_RELAY_HEALTH_TIMEOUT_MS);
+  try {
+    const response = await fetch(`${FEEDBACK_RELAY_URL}/v1/health`, { signal: controller.signal });
+    const answer = (await response.json()) as { features?: unknown };
+    return Array.isArray(answer.features) ? answer.features : [];
+  } catch (error) {
+    throw unreachable(error, { kind: 'after', seconds: OFFLINE_RETRY_SECONDS, hold: 'service' });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function unreachable(error: unknown, again: RelayAgain): RelayFailure {
+  return new RelayFailure(
+    `Could not reach the feedback service. Check your internet connection and try again. (${
+      error instanceof Error ? error.message : String(error)
+    })`,
+    again,
+  );
+}
+
+/**
+ * Posts the issue and answers its number and URL, or throws a RelayFailure. `submissionId` stays the same for every
+ * try of one report; `retry` says that an earlier try may have arrived, and then it goes only to a relay that posts an
+ * id once. Screens send through feedbackOutbox.ts.
+ */
+export async function postFeedback(
+  request: FeedbackRequest,
+  submissionId: string,
+  retry: boolean,
+): Promise<FiledIssue> {
+  const features = await relayFeatures();
+  if (retry && !features.includes('submissionIds')) {
+    throw new RelayFailure('', { kind: 'after', seconds: SERVICE_RETRY_SECONDS, hold: 'service' });
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FEEDBACK_RELAY_TIMEOUT_MS);
   let response: Response;
@@ -101,15 +167,11 @@ export async function sendFeedback(request: FeedbackRequest): Promise<{ issueNum
         'Content-Type': 'application/json',
         'X-Ghostex-App-Key': FEEDBACK_RELAY_APP_KEY,
       },
-      body: JSON.stringify(request),
+      body: JSON.stringify({ ...request, submissionId }),
       signal: controller.signal,
     });
   } catch (error) {
-    throw new Error(
-      `Could not reach the feedback service. Check your internet connection and try again. (${
-        error instanceof Error ? error.message : String(error)
-      })`,
-    );
+    throw unreachable(error, { kind: 'unsure' });
   } finally {
     clearTimeout(timer);
   }
@@ -123,11 +185,31 @@ export async function sendFeedback(request: FeedbackRequest): Promise<{ issueNum
     ) {
       return { issueNumber: record.issueNumber, issueUrl: record.issueUrl };
     }
-    throw new Error('The feedback service did not say which issue it created.');
+    throw new RelayFailure('The feedback service did not say which issue it created.', { kind: 'unsure' });
   }
   const retryAfter = Number.parseInt(response.headers.get('Retry-After') ?? '', 10);
   const error = ((answer ?? {}) as { error?: RelayError }).error ?? {};
-  throw new Error(relayErrorMessage(response.status, error, Number.isFinite(retryAfter) ? retryAfter : undefined));
+  const seconds = error.retryAfterSeconds ?? (Number.isFinite(retryAfter) ? retryAfter : undefined);
+  throw new RelayFailure(
+    relayErrorMessage(response.status, error, seconds),
+    againAfterRefusal(response.status, error, seconds),
+  );
+}
+
+/** `again_after_refusal` in server/src/feedback/relay.rs. */
+function againAfterRefusal(status: number, error: RelayError, retryAfter?: number): RelayAgain {
+  const later: RelayAgain = { kind: 'after', seconds: SERVICE_RETRY_SECONDS, hold: 'service' };
+  if (status === 429 || error.code === 'rate_limited') {
+    const hold = error.limit === 'daily_global' ? 'day' : error.limit === 'daily_ip' ? 'ownDay' : 'minute';
+    return { kind: 'after', seconds: Math.max(retryAfter ?? 60, 1), hold };
+  }
+  if (error.code === 'not_configured') return later;
+  if (error.code === 'github_error') {
+    const github = error.githubStatus;
+    if (github === 429 || /rate limit|abuse/i.test(error.githubMessage ?? '')) return later;
+    return github !== undefined && github < 500 ? { kind: 'never' } : { kind: 'unsure' };
+  }
+  return status >= 500 ? { kind: 'unsure' } : { kind: 'never' };
 }
 
 interface RelayError {

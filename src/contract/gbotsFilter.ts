@@ -1,8 +1,8 @@
 /**
  * Which projects and sessions of a computer belong to its GBots (server/src/gbots/): a GBot's folder is a project
  * marked `gbotsProject`, and its chats are that project's sessions. None of them is one of the user's projects, so the
- * projects list, the Spaces, the Unified list and every project picker leave them out; Main Hub draws them as its GBots
- * section instead (contract/gbots.ts).
+ * project pickers leave them out; the Project list and the Spaces have each bot as a row of its own
+ * (`withListedGbots`, spaces/homeSpace.ts), and the Unified list its chats.
  *
  * CDXC:GBots 2026-11-09 WHY: `gbotsProject` comes whether GBots are on or off (server/src/gbots/presentation.rs), so a
  * GBot's folder never turns into a plain project when they are switched off: nothing of a bot shows then. A separate
@@ -42,23 +42,21 @@ export function gbotProjectIds(summary: Pick<GhostexMobileSummary, 'projects'>):
   return new Set(summary.projects.filter(isHiddenProject).map((project) => project.projectId));
 }
 
-/** Whether `session` is a GBot's chat (its project is a bot's folder, or the computer marks it). */
-export function isGbotSession(
-  session: Pick<GhostexSession, 'projectId' | 'gbotsChat'>,
-  botProjects: Set<string>,
-): boolean {
-  return session.gbotsChat !== undefined || botProjects.has(session.projectId);
-}
-
-/** The summary as the user's own projects see it: no GBot folder and no GBot chat. */
-export function withoutGbots<T extends Pick<GhostexMobileSummary, 'projects' | 'sessions'>>(summary: T): T {
-  const botProjects = gbotProjectIds(summary);
-  const hasChat = summary.sessions.some((session) => session.gbotsChat !== undefined);
-  if (botProjects.size === 0 && !hasChat) return summary;
+/**
+ * The summary as the lists and the Spaces see it: the user's projects and the GBots, without Autopilot's own
+ * project and, while GBots are off, without the bots' folders.
+ */
+export function withListedGbots<T extends Pick<GhostexMobileSummary, 'projects' | 'sessions'>>(summary: T): T {
+  const unlisted = (project: GhostexProject): boolean => project.gbotsBot === undefined && isHiddenProject(project);
+  const hidden = new Set(summary.projects.filter(unlisted).map((project) => project.projectId));
+  const listed = new Set(summary.projects.flatMap((project) => (project.gbotsBot === undefined ? [] : [project.projectId])));
+  const keeps = (session: GhostexSession): boolean =>
+    !hidden.has(session.projectId) && (session.gbotsChat === undefined || listed.has(session.projectId));
+  if (hidden.size === 0 && summary.sessions.every(keeps)) return summary;
   return {
     ...summary,
-    projects: summary.projects.filter((project) => !botProjects.has(project.projectId)),
-    sessions: summary.sessions.filter((session) => !isGbotSession(session, botProjects)),
+    projects: summary.projects.filter((project) => !hidden.has(project.projectId)),
+    sessions: summary.sessions.filter(keeps),
   };
 }
 

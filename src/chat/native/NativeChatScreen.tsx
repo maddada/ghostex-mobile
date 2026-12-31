@@ -95,6 +95,7 @@ import { undoPage } from './cards/pageAnswers';
 import { onPageReopened } from './cards/pageReopen';
 import { isOwnDraft, keepReplyDraft, SESSION_REPLY_ROW } from './cards/replyDrafts';
 import { PageAnswersWaiting } from './cards/PageAnswersWaiting';
+import { PassingLines, PassingPlaceContext, passingPlace } from './cards/PassingLines';
 import { ConnectionLostNotice, SpinnerNotice, useConnectionLostNoticeShown } from './cards/ConnectionLostNotice';
 import type { BoardFocus } from './cards/CoordinatorBoard';
 import { num, obj, str } from './cards/json';
@@ -651,7 +652,12 @@ export default function NativeChatScreen({
           if (reportMissingAgentError(machine.id, answer.error)) return;
           show(answer.error.message, true, 'Switch Account failed');
         });
-      } else if (action === 'toast') show(String(params.message ?? ''), params.level === 'error');
+      } else if (action === 'toast')
+        show(
+          String(params.message ?? ''),
+          params.level === 'error',
+          typeof params.title === 'string' ? params.title : undefined,
+        );
       else if (action === 'autopilotSettings') {
         // The Autopilot pill's "Autopilot settings…": Settings › Autopilot, on this chat's computer.
         useMachinesStore.getState().selectMachine(machine.id);
@@ -950,13 +956,12 @@ export default function NativeChatScreen({
   const [composerLong, setComposerLong] = useState(false);
   // A tap on the suggested prompt brings the keyboard up over the words it put in the chat box.
   const [promptFocusRequests, setPromptFocusRequests] = useState(0);
+  // Lines that come and go above the Inbox (`PassingLines.tsx`). It gives them room only where there is none left.
+  const [passing] = useState(passingPlace);
+  const [passingHeight, setPassingHeight] = useState(0);
+  const dockSpace = columnFrame.height - columnFrame.transcriptTop - Math.max(0, columnFrame.composerHeight);
   const dockCap =
-    columnFrame.height < 0
-      ? undefined
-      : dockHeightCap(
-          columnFrame.height - columnFrame.transcriptTop - Math.max(0, columnFrame.composerHeight),
-          keyboardUp,
-        );
+    columnFrame.height < 0 ? undefined : Math.min(dockHeightCap(dockSpace, keyboardUp), dockSpace - passingHeight);
   // The working status has a line above the dock while the dock shows (`ActivityLine`; with a dock
   // the status has no card of its own); a finished turn's Worked line goes after its minute.
   const workedLineSpent = useWorkedLineSpent(document?.workingCard);
@@ -973,7 +978,7 @@ export default function NativeChatScreen({
     document.workingCard?.visible === true &&
     document.workingCard?.label !== null;
   const belowErrorsPresent =
-    dockShown || workingBarShown || (document !== null && chatCardsShown(document));
+    dockShown || workingBarShown || (document !== null && chatCardsShown(document, dockShown));
 
   // A prompt's or a reply's Fork from here, where this screen forks (More actions' Fork).
   const forkFromMessage = useMemo(
@@ -1111,6 +1116,18 @@ export default function NativeChatScreen({
                     gapBelow={suggestedPromptGapBelow(dockShown)}
                   />
                 ) : null}
+                {document !== null && dockShown ? (
+                  <PassingLines
+                    place={passing}
+                    chat={chat}
+                    document={document}
+                    switching={
+                      switchingToTerminal ? <SpinnerNotice title="Switching to Terminal-based" gapBelow={0} /> : null
+                    }
+                    onHostAction={hostAction}
+                    onHeight={setPassingHeight}
+                  />
+                ) : null}
                 {/* The dock: what needs the reader, under any error banners and over the working card
                   (`WorkCards.tsx`).
 
@@ -1139,8 +1156,8 @@ export default function NativeChatScreen({
                         ? STACK_GAP - COMPOSER_TOP_PADDING
                         : dockStatus !== null
                           ? // In the working card's place: its gap to what is under it.
-                            cardGap(document)
-                          : chatCardsShown(document)
+                            cardGap(document, true)
+                          : chatCardsShown(document, true)
                             ? 0
                             : STACK_GAP - COMPOSER_TOP_PADDING
                     }
@@ -1148,12 +1165,13 @@ export default function NativeChatScreen({
                 </PageHostContext.Provider>
                 {/* The working card in its own row right above the cards and the composer. */}
                 {document === null ? null : <WorkingCard document={document} hidden={dockShown || workedLineSpent} />}
-                <NativeChatCards chat={chat} onHostAction={hostAction} />
-                {switchingToTerminal ? (
+                <NativeChatCards chat={chat} onHostAction={hostAction} inboxShown={dockShown} />
+                {switchingToTerminal && !dockShown ? (
                   <SpinnerNotice title="Switching to Terminal-based" gapBelow={STACK_GAP - COMPOSER_TOP_PADDING} />
                 ) : null}
                 {!composerShown ? null : (
                   <View ref={composer} onLayout={measureColumn}>
+                    <PassingPlaceContext.Provider value={dockShown ? passing : null}>
                     <NativeComposer
                       projectId={projectId}
                       sessionId={sessionId}
@@ -1225,6 +1243,7 @@ export default function NativeChatScreen({
                           }
                         : {})}
                     />
+                    </PassingPlaceContext.Provider>
                   </View>
                 )}
                 {composerShown || document === null ? null : (

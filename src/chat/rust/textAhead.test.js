@@ -42,6 +42,7 @@ mock.module('./paintedChat', () => ({
 }));
 const { keepChatText } = await import('./textAhead');
 const { notePairingChanged } = await import('../../machines/pairingEpoch');
+const { useInventoryStore } = await import('../../inventory/store');
 afterAll(() => {
   mock.module('./core-backend', () => real.backend);
   mock.module('./transport', () => real.transport);
@@ -148,5 +149,21 @@ test('a question without an answer is given up after eight seconds', async () =>
     expect(painted).toEqual([]);
   } finally {
     jest.useRealTimers();
+  }
+});
+
+test("the rows are drawn with the tool call lines the chat's computer has switched on", async () => {
+  rounds = opening;
+  const toolCards = async (builtInFeatures) => {
+    heard.length = 0;
+    useInventoryStore.setState({ inventoriesByMachineId: { one: { summary: { builtInFeatures } } } });
+    await keepChatText(target);
+    return heard.find(({ type }) => type === 'composerBootRead').read.chatSettings.toolCards;
+  };
+  try {
+    expect(await toolCards(['toolCallLines'])).toBe(true);
+    expect(await toolCards([])).toBe(false);
+  } finally {
+    useInventoryStore.setState({ inventoriesByMachineId: {} });
   }
 });

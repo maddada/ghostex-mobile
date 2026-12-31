@@ -601,7 +601,7 @@ export function CollabShareMenu({
   ).replace(/^https?:\/\//, '');
   return (
     <View style={styles.menu}>
-      <Band icon="users" title="Live" live={connected} subtitle={liveSubtitle(share, connected)} />
+      <Band icon="collab" title="Live" live={connected} subtitle={liveSubtitle(share, connected)} />
       <View style={styles.body}>
         {revealed === undefined ? (
           <>

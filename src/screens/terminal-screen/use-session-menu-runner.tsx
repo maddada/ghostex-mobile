@@ -43,7 +43,6 @@ import {
 import {
   COORDINATOR_UPDATED_NOTICE,
   COPY_NOTICES,
-  bringBackFork,
   copyWithNotice,
   makeMainCoordinator,
   resolveCoordinatorThread,
@@ -165,9 +164,6 @@ export function useSessionMenuRunner({
               return;
             case 'sleepInactiveCoordinatorThreads':
               void sleepInactiveCoordinatorThreads(machine, session, feedback);
-              return;
-            case 'bringBackFork':
-              void bringBackFork(machine, session, feedback);
               return;
             case 'setSessionWorkLinks':
               void runSessionCommand(

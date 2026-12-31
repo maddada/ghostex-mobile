@@ -129,6 +129,7 @@ import {
 import { forgetRecording, requestEnded, wordsAsked, wordsAwaited } from '../../voice/dictation';
 import { readAloudSetAuto, readAloudSpeak, readAloudStopSpeaking, registerReadAloudChat } from '../../voice/readAloud';
 import { chatStatusLineOnFor, subscribeChatStatusLine } from '../statusLineSwitch';
+import { subscribeToolCallLines, toolCallLinesOnFor } from '../toolLinesSwitch';
 import { subscribeAgentsInTerminal } from '../../sessions/agentsInTerminalSwitch';
 import { chatHostsBlockReason, flushAllStrictly, noteAutoReloadEdit } from '../../updates/autoApplyGuard';
 
@@ -277,6 +278,17 @@ const cutsToolOutputs = (machine: RustChatTarget['machine']): boolean =>
 /** What a chat that opens asks its computer for: the core asks for the same in its seed read. */
 export function firstRead({ machine, projectId, sessionId }: RustChatTarget): Record<string, unknown> {
   return { projectId, sessionId, limit: FIRST_READ_LIMIT, ...(cutsToolOutputs(machine) ? { cutToolOutputs: true } : {}) };
+}
+
+/**
+ * What the chat's computer has switched on: the boot read is this phone's storage, so the computer's answers join it here
+ * (`statusLineSwitch.ts`, `toolLinesSwitch.ts`). Rows kept ahead (`textAhead.ts`) are drawn with the same ones, or they
+ * would change when the chat opens.
+ */
+export function addComputerSettings(read: ComposerBootRead, machineId: string): void {
+  read.chatSettings.statusLine = chatStatusLineOnFor(machineId);
+  read.chatSettings.toolCards = toolCallLinesOnFor(machineId);
+  read.chatSettings.composerRow = composerRowSettings(useSettingsStore.getState().settings, machineId);
 }
 
 /** The core's `start`. */
@@ -511,7 +523,8 @@ export class RustChatHost {
   private unsubscribeProjectOrigin: (() => void) | null = null;
   private unsubscribeChatExtensions: (() => void) | null = null;
   private unsubscribeModelCatalog: (() => void) | null = null;
-  private unsubscribeToolCards: (() => void) | null = null;
+  private unsubscribeViewSettings: (() => void) | null = null;
+  private unsubscribeToolLines: (() => void) | null = null;
   private unsubscribeQueuePreference: (() => void) | null = null;
   private unsubscribeStatusLine: (() => void) | null = null;
   private unsubscribeAgentsInTerminal: (() => void) | null = null;
@@ -687,27 +700,21 @@ export class RustChatHost {
       if (this.coreHidden) this.directoryMissed = true;
       else this.sendDirectory();
     });
-    // Tool call lines is a phone setting: the boot read carries it in (`boot.ts`), and a change
-    // while the chat is open goes in here (gx-chat-core `tool_card.rs`). New chats open in
-    // rides along: the level a chat with no level of its own opens in.
+    // New chats open in is a phone setting, the level a chat with no level of its own opens in: the
+    // boot read carries it in (`boot.ts`), and a change while the chat is open goes in here.
     // The chat box row's switches go in the same way
     // (`composerRowSettings.ts`, gx-chat-core `composer/row.rs`).
-    const wantsCards = (settings: { chatToolCallLines: boolean }) => settings.chatToolCallLines;
-    let toolCards = wantsCards(useSettingsStore.getState().settings);
     let opensIn = useSettingsStore.getState().settings.sessionChatDetailedView;
     let composerRow = JSON.stringify(composerRowSettings(useSettingsStore.getState().settings, machineId));
-    this.unsubscribeToolCards = useSettingsStore.subscribe((store) => {
-      const next = wantsCards(store.settings);
+    this.unsubscribeViewSettings = useSettingsStore.subscribe((store) => {
       const nextOpensIn = store.settings.sessionChatDetailedView;
       const nextRow = JSON.stringify(composerRowSettings(store.settings, machineId));
       if (
-        next === toolCards &&
         nextOpensIn === opensIn &&
         nextRow === composerRow
       ) {
         return;
       }
-      toolCards = next;
       opensIn = nextOpensIn;
       composerRow = nextRow;
       const broadcastMode = isBroadcastModeOn();
@@ -717,7 +724,6 @@ export class RustChatHost {
           hideAccountEmails: broadcastMode,
           screenshotMode: broadcastMode,
           title: this.title,
-          toolCards: next,
           defaultView: newChatsView(nextOpensIn),
           composerRow: composerRowSettings(store.settings, machineId),
         },
@@ -744,6 +750,14 @@ export class RustChatHost {
       this.enqueue({
         type: 'settingsChanged',
         settings: { hideAccountEmails: broadcastMode, screenshotMode: broadcastMode, title: this.title, statusLine },
+      });
+    });
+    // The computer's Tool call lines (`toolLinesSwitch.ts`, gx-chat-core `tool_card.rs`), in the same way.
+    this.unsubscribeToolLines = subscribeToolCallLines(machineId, (toolCards) => {
+      const broadcastMode = isBroadcastModeOn();
+      this.enqueue({
+        type: 'settingsChanged',
+        settings: { hideAccountEmails: broadcastMode, screenshotMode: broadcastMode, title: this.title, toolCards },
       });
     });
     // The computer's answer about agents in the terminal (`sessions/agentsInTerminalSwitch.ts`), in the same way.
@@ -887,8 +901,10 @@ export class RustChatHost {
     this.unsubscribeChatExtensions = null;
     this.unsubscribeModelCatalog?.();
     this.unsubscribeModelCatalog = null;
-    this.unsubscribeToolCards?.();
-    this.unsubscribeToolCards = null;
+    this.unsubscribeViewSettings?.();
+    this.unsubscribeViewSettings = null;
+    this.unsubscribeToolLines?.();
+    this.unsubscribeToolLines = null;
     this.unsubscribeQueuePreference?.();
     this.unsubscribeQueuePreference = null;
     this.unsubscribeStatusLine?.();
@@ -1949,10 +1965,7 @@ export class RustChatHost {
   /** What the core hears of the boot read, which fills the chat box here. */
   private bootAnswers(read: ComposerBootRead | null): ChatCoreEvent[] {
     if (read === null) return [{ type: 'composerBootFailed', error: BOOT_READ_FAILURE }];
-    // Whether this computer has its Chat Status Line on: the boot read is this phone's storage,
-    // so the computer's answer joins it here (`statusLineSwitch.ts`).
-    read.chatSettings.statusLine = chatStatusLineOnFor(this.target.machine.id);
-    read.chatSettings.composerRow = composerRowSettings(useSettingsStore.getState().settings, this.target.machine.id);
+    addComputerSettings(read, this.target.machine.id);
     this.composer.init(read, this.target.sessionId, leftPictures.get(this.retainedKey));
     this.draftRead = true;
     markSessionOpen(this.openTraceKey, 'bootRead');

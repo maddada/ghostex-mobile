@@ -19,6 +19,7 @@ import type { ChatCoreEffect, ChatCoreEvent } from './core-types';
 import { applyItemsSplice, type ChatDocument, type ProjectedMessage, type TranscriptItem } from './document';
 import { chatsForgotten } from './forgetChats';
 import {
+  addComputerSettings,
   chatStartConfig,
   coreContext,
   firstRead,
@@ -81,6 +82,7 @@ export async function keepChatText(target: RustChatTarget): Promise<boolean> {
     readComposerBoot(storageKeyOf(target), Date.now()).catch(() => null),
   ]);
   if (chat === null || chat.error !== null || boot === null) return false;
+  addComputerSettings(boot, machine.id);
   const core = createChatCoreBackend();
   try {
     await core.starting();

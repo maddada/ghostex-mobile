@@ -37,8 +37,8 @@ import { dropPosition, foundSpaces, MANY_SPACES, movedTo } from '../../spaces/sp
 import { GhostexRadii } from '../../theme/palette';
 import { useAppearance } from '../../theme/useAppearance';
 import BottomSheet from '../common/BottomSheet';
-import { ReorderHandle } from '../common/ReorderHandle';
-import { ChevronDownGlyph } from './icons';
+import { FixedHandle, ReorderHandle } from '../common/ReorderHandle';
+import { ChevronDownGlyph, EyeGlyph, EyeOffGlyph } from './icons';
 import { useSidebarInk } from './rows';
 import { AutopilotGlyph, SpaceIcon } from './SpaceTabs';
 import { tileStatusColor } from './StatusDotStack';
@@ -74,6 +74,8 @@ export type SpacesTitleProps = {
   /** The names of a Space's projects, for the line under it in the sheet; asked only while the sheet is open. */
   projectsIn: (spaceId: string) => string;
   autopilot?: { shown: boolean; counts: TileStatusCounts; onPress: () => void };
+  /** Show Hidden, while the computer hides a Space or Autopilot; `counts` is what a hidden Autopilot waits on the user for. */
+  hidden?: { shown: boolean; counts: TileStatusCounts | undefined; onPress: () => void };
   /** The workspace's tile (WorkspaceTile.tsx), in the sheet's top corner. */
   workspace?: ReactNode;
   /** What stands under the title: a notice about a computer or a status; null leaves the title alone. */
@@ -85,7 +87,7 @@ export type SpacesTitleProps = {
 };
 
 export default function SpacesTitle(props: SpacesTitleProps): ReactElement {
-  const { spaces, selectedSpaceId, countsBySpaceId, onSelect, autopilot, workspace } = props;
+  const { spaces, selectedSpaceId, countsBySpaceId, onSelect, autopilot, hidden, workspace } = props;
   const appearance = useAppearance();
   const ink = useSidebarInk();
   const [open, setOpen] = useState(false);
@@ -178,6 +180,22 @@ export default function SpacesTitle(props: SpacesTitleProps): ReactElement {
       </Pressable>
     );
   };
+  /**
+   * A row that keeps its place, beside rows with a handle.
+   *
+   * CDXC:Spaces 2026-12-31 DECISION:
+   * User, of the Spaces sheet: "here, please add the handle for active projects, but make it a little bit dimmed so all of them align their dots." So every row that can't be moved has the handle too, dimmed and without a function.
+   */
+  const fixedRow = (key: string, shown: boolean, line: ReactElement): ReactElement =>
+    movable.length === 0 ? (
+      line
+    ) : (
+      <View key={key} style={[styles.movable, shown ? { backgroundColor: appearance.cardActive } : null]}>
+        <View style={styles.words}>{line}</View>
+        <FixedHandle color={ink.muted} />
+      </View>
+    );
+  const hiddenColor = colorOf(hidden?.counts);
   const scale = titleScale(title, titleRoom);
   return (
     <>
@@ -267,15 +285,20 @@ export default function SpacesTitle(props: SpacesTitleProps): ReactElement {
           ) : null}
           {autopilot === undefined || typed.trim().length > 0
             ? null
-            : row(
+            : fixedRow(
                 'autopilot',
                 autopilot.shown,
-                <AutopilotGlyph size={LEAD} color={ink.muted} />,
-                SessionCopy.autopilotKindLabel,
-                '',
-                autopilot.counts,
-                autopilot.onPress,
-                undefined,
+                row(
+                  'autopilot',
+                  autopilot.shown,
+                  <AutopilotGlyph size={LEAD} color={ink.muted} />,
+                  SessionCopy.autopilotKindLabel,
+                  '',
+                  autopilot.counts,
+                  autopilot.onPress,
+                  undefined,
+                  movable.length > 0,
+                ),
               )}
           {found.map((space) => {
             const shown = space.spaceId === selectedSpaceId && autopilot?.shown !== true;
@@ -289,15 +312,17 @@ export default function SpacesTitle(props: SpacesTitleProps): ReactElement {
             const line = row(
               space.spaceId,
               shown,
-              <SpaceIcon item={space} size={LEAD} />,
+              <View style={space.hidden ? styles.dimmed : null}>
+                <SpaceIcon item={space} size={LEAD} />
+              </View>,
               name,
               under,
               countsBySpaceId[space.spaceId],
               () => onSelect(space.spaceId),
               () => props.onSpaceMenu(space),
-              at >= 0,
+              movable.length > 0,
             );
-            if (at < 0) return line;
+            if (at < 0) return fixedRow(space.spaceId, shown, line);
             const dy = drag !== null && drag.id === space.spaceId ? drag.dy : null;
             return (
               // A view of its own from the start: one Android only makes once the row lifts takes the touch away.
@@ -332,6 +357,26 @@ export default function SpacesTitle(props: SpacesTitleProps): ReactElement {
               </View>
             );
           })}
+          {hidden === undefined || typed.trim().length > 0 ? null : (
+            // It stays open: what comes back is in this list.
+            <Pressable
+              accessibilityRole="switch"
+              accessibilityState={{ checked: hidden.shown }}
+              accessibilityLabel={[SessionsPageCopy.showHidden, ...(hidden.counts === undefined ? [] : tileStatusLines(hidden.counts))].join(', ')}
+              onPress={hidden.onPress}
+              style={({ pressed }) => [
+                styles.sheetRow,
+                movable.length > 0 ? styles.besideHandles : null,
+                pressed ? { backgroundColor: appearance.cardActive } : null,
+              ]}
+            >
+              <View style={styles.lead}>
+                {hidden.shown ? <EyeGlyph size={LEAD} color={ink.muted} /> : <EyeOffGlyph size={LEAD} color={ink.muted} />}
+              </View>
+              <Text style={[styles.words, styles.name, { color: ink.muted }]}>{SessionsPageCopy.showHidden}</Text>
+              {hiddenColor === null ? null : <View style={[styles.dot, { backgroundColor: hiddenColor }]} />}
+            </Pressable>
+          )}
         </GestureHandlerRootView>
       </BottomSheet>
     </>
@@ -384,6 +429,9 @@ const styles = StyleSheet.create({
   none: { paddingHorizontal: 20, paddingVertical: 12 },
   movable: { flexDirection: 'row', alignItems: 'center', paddingRight: 8 },
   lifted: { zIndex: 1, opacity: 0.92 },
+  /** Its dot under the others': the handle's 44 and the room beside it. */
+  besideHandles: { paddingRight: 20 + 44 + 8 },
+  dimmed: { opacity: 0.4 },
   lead: { width: LEAD, alignItems: 'center' },
   words: { flex: 1, minWidth: 0 },
   name: { fontSize: 17, lineHeight: 22 },

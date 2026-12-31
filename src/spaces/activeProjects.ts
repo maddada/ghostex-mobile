@@ -1,8 +1,8 @@
 /**
- * Active projects: the star chip first in the Space row, a view that lists the projects being worked on from every
+ * Active projects: the star chip after Home in the Space row, a view that lists the projects being worked on from every
  * Space of every connected computer in one list, as the desktop's star does.
  *
- * CDXC:Spaces 2026-12-30 SEE-ALSO: the three DECISIONs in packages/gx-core/src/sidebar_view/active_projects.rs, which
+ * CDXC:Spaces 2026-12-30 SEE-ALSO: the DECISIONs in packages/gx-core/src/sidebar_view/active_projects.rs, which
  * this mirrors rule for rule. A session keeps its project while it works, or waits for nothing and still runs something
  * in the background, for 24 hours from when it began to wait on the user (approval, question, attention) or was last
  * used, and for 8 hours after it was used. That project is the one the list draws it in, so a project with nothing to
@@ -10,21 +10,25 @@
  * works or once the user wrote in it (`activeProjectEnds`). What Ghostex AI started on any computer counts like the
  * user's own chats, and so does an agent's chat that asks the user something with no coordinator listed. Agents' folders
  * (`isAgentsFolder`) count only for a chat the user wrote in, each chat by the folder it is in. The project of the session open now always stays. The list is flat, in the Space row's order and
- * each Space's own project order, with every session of a project. The computer's `sidebarActiveProjects` switch
+ * each Space's own project order, with every session of a project. A GBot is there through a chat the user wrote in, or
+ * while it is pinned (`activeBotIds`). The computer's `sidebarActiveProjects` switch
  * (Settings > Sidebar, on by default) shows or hides the star; a long press on it turns that
  * switch off on the computer.
  */
 
-import { isAutopilotProject, withoutGbots } from '../contract/gbotsFilter';
+import { isAutopilotProject, withListedGbots } from '../contract/gbotsFilter';
 import { needsUserOnly } from '../contract/coordinatorTree';
 import { showsBackgroundWork } from '../contract/grouping';
 import { homeChatsOf } from '../contract/homeChats';
 import {
   hasQuestion,
   visibleSessions,
+  type GhostexGbotsBot,
   type GhostexMobileSummary,
+  type GhostexProject,
   type GhostexSession,
 } from '../contract/mobileSummary';
+import { amongProjects, placeName, placesOf } from './homeSpace';
 import { isSidebarSpaceProject } from './otherSpace';
 import { orderedSpaces } from './spaceFilter';
 
@@ -111,12 +115,6 @@ export function activeProjectsOn(summary: GhostexMobileSummary | null | undefine
   return summary.sidebarActiveProjects !== false && orderedSpaces(summary.sidebarSpaces).length > 0;
 }
 
-/** gx-core `row_keeps_active`: whether this session keeps its project in the list at `nowMs`. */
-export function sessionKeepsActive(session: ActiveRuleSession, nowMs: number): boolean {
-  const ends = activeUntilMs(session);
-  return ends !== null && ends > nowMs;
-}
-
 /** When this session stops keeping its project with no new summary: `Infinity` while it works, `null` when it keeps none. */
 function activeUntilMs(session: ActiveRuleSession): number | null {
   if (session.isBrowser === true || session.muted === true) return null;
@@ -128,6 +126,44 @@ function activeUntilMs(session: ActiveRuleSession): number | null {
   }
   if (session.hasBackgroundWork) return Infinity;
   return used === null ? null : used + ACTIVE_RECENT_MS;
+}
+
+/**
+ * gx-core `bot_keeps_active`: until when a GBot's chat keeps it in the list, `null` when it doesn't. A bot works for
+ * itself too, so only what the user wrote counts, and nothing from before they took it out of the list.
+ */
+export function botActiveUntilMs(
+  bot: Pick<GhostexGbotsBot, 'leftActiveAt'>,
+  session: ActiveRuleSession,
+  lastUserMessageAt: string | undefined,
+): number | null {
+  const wrote = parseMs(lastUserMessageAt);
+  if (wrote === null || wrote <= (parseMs(bot.leftActiveAt) ?? -Infinity)) return null;
+  const busy =
+    session.activity === 'working' ||
+    session.activity === 'attention' ||
+    session.awaitingApproval ||
+    session.hasQuestion ||
+    session.hasBackgroundWork;
+  return wrote + (busy ? ACTIVE_WAITING_MS : ACTIVE_RECENT_MS);
+}
+
+/** gx-core `active_projects`, its GBots: the ids of `bots`' projects that are active, by a chat the user wrote in or a pin. */
+export function activeBotIds<S extends ActiveRuleLinks>(
+  bots: ReadonlyMap<string, Pick<GhostexGbotsBot, 'leftActiveAt' | 'pinned'>>,
+  sessions: Iterable<S>,
+  ruleOf: (session: S) => ActiveRuleSession,
+  nowMs: number,
+): Set<string> {
+  const active = new Set<string>();
+  for (const [projectId, bot] of bots) if (bot.pinned === true) active.add(projectId);
+  for (const session of sessions) {
+    const projectId = session.projectId ?? '';
+    const bot = bots.get(projectId);
+    if (bot === undefined) continue;
+    if ((botActiveUntilMs(bot, ruleOf(session), session.lastUserMessageAt) ?? 0) > nowMs) active.add(projectId);
+  }
+  return active;
 }
 
 function parseMs(iso: string | undefined): number | null {
@@ -272,17 +308,25 @@ export function activeProjectEnds<S extends ActiveRuleLinks>(input: {
  */
 export function activeProjectIds(summary: GhostexMobileSummary, context: ActiveProjectsContext): Set<string> {
   const { placeOf, onlyInEarlierChats } = homeChatsOf(summary);
+  // Ghostex AI's one row stands for the chats before New Chat too, which no list draws (gx-core `one_ghostex_ai_row`).
+  const ghostexAi = summary.projects.find((project) => project.isHome === true)?.projectId;
+  const standsIn = (session: GhostexSession): string =>
+    ghostexAi !== undefined && onlyInEarlierChats(session) ? ghostexAi : placeOf(session);
   const listed = new Set(visibleSessions(summary.sessions).filter((session) => !onlyInEarlierChats(session)));
+  const bots = new Map(
+    summary.projects.flatMap((project) => (project.gbotsBot === undefined ? [] : [[project.projectId, project.gbotsBot]])),
+  );
+  const ruleOf = (session: GhostexSession) => activeRuleSession(session, summary.capabilities.awaitingAnswer);
   const ends = activeProjectEnds({
     projects: summary.projects,
-    sessions: summary.sessions,
-    placeOf,
+    sessions: summary.sessions.filter((session) => !bots.has(session.projectId)),
+    placeOf: standsIn,
     isListed: (session) => listed.has(session),
-    ruleOf: (session) => activeRuleSession(session, summary.capabilities.awaitingAnswer),
+    ruleOf,
     nowMs: context.nowMs,
     askedRefs: context.askedRefs,
   });
-  const active = new Set(ends.keys());
+  const active = new Set([...ends.keys(), ...activeBotIds(bots, listed, ruleOf, context.nowMs)]);
   const open = summary.sessions.find((session) => session.sessionId === context.focusedSessionId);
   if (open !== undefined) active.add(drawnProjectsOf(summary.sessions, placeOf)(open).projectId);
   const parentOf = new Map(summary.projects.map((project) => [project.projectId, project.worktreeParentProjectId]));
@@ -294,8 +338,8 @@ export function activeProjectIds(summary: GhostexMobileSummary, context: ActiveP
 }
 
 /**
- * Where a project sorts in Space order (gx-core `space_rank_of_project`): its Space's place in the row, Other after
- * every Space. `spaceNames` ranks by name instead, so another computer's copy of a synced Space sorts with this one's.
+ * Where a project sorts in Space order (gx-core `space_rank_of_project`): its Space's place in the row, and after every
+ * Space what is in none of them, a GBot at Home among it. `spaceNames` ranks by name instead, so another computer's copy of a synced Space sorts with this one's.
  */
 export function spaceRankOfProject(
   summary: GhostexMobileSummary,
@@ -314,7 +358,7 @@ export function spaceRankOfProject(
 
 /**
  * The summary the drawer renders for Active projects: the active projects alone, in Space order, with no collection
- * folding them (the list is flat), and their sessions. GBots belong to no Space, so they are left out.
+ * folding them (the list is flat), and their sessions.
  */
 export function filterSummaryForActiveProjects(
   whole: GhostexMobileSummary,
@@ -326,25 +370,18 @@ export function filterSummaryForActiveProjects(
   const autopilotIds = new Set(autopilotProjects.map((project) => project.projectId));
   const autopilotSessions =
     autopilotIds.size > 0 ? whole.sessions.filter((session) => autopilotIds.has(session.projectId)) : [];
-  const summary = withoutGbots(whole);
+  const summary = withListedGbots(whole);
   const active = activeProjectIds(summary, context);
   const homeProject = summary.projects.find((project) => project.isHome === true);
-  if (
-    homeProject !== undefined &&
-    autopilotSessions.some(
-      (session) =>
-        session.sessionId === context.focusedSessionId ||
-        sessionKeepsActive(activeRuleSession(session, whole.capabilities.awaitingAnswer), context.nowMs),
-    )
-  ) {
-    active.add(homeProject.projectId);
-  }
   const kept = summary.projects.filter((project) => active.has(project.projectId));
   // The list's own project order (the desktop's), then stably by Space.
-  const base = [
-    ...(summary.workspaceGroups?.projectOrder ?? []).filter((projectId) => active.has(projectId)),
-    ...kept.map((project) => project.projectId),
-  ].filter((projectId, index, all) => all.indexOf(projectId) === index);
+  const places = placesOf(summary.workspaceGroups?.projectOrder, kept);
+  const placeIn = (project: GhostexProject): number => places.get(project.projectId) ?? Infinity;
+  const projects = kept.filter((project) => project.gbotsBot === undefined);
+  // Infinity - Infinity is no number, so two projects without a place are told apart first.
+  projects.sort((left, right) => (placeIn(left) === placeIn(right) ? 0 : placeIn(left) - placeIn(right)));
+  const bots = kept.filter((project) => project.gbotsBot !== undefined);
+  const base = amongProjects(projects, bots, places).map((project) => project.projectId);
   const projectById = new Map(kept.map((project) => [project.projectId, project]));
   const rank = (projectId: string): number => {
     const project = projectById.get(projectId);
@@ -376,8 +413,11 @@ export function filterSummaryForActiveProjects(
       ...(includeAutopilot ? autopilotProjects : []),
     ],
     projectCollections: [],
-    workspaceGroups:
-      summary.workspaceGroups == null ? summary.workspaceGroups : { ...summary.workspaceGroups, projectOrder: order },
+    workspaceGroups: {
+      projects: {},
+      ...summary.workspaceGroups,
+      projectOrder: order.map((projectId) => placeName(projectById.get(projectId)!)),
+    },
     sessions: [
       // By the project that draws them, so a coordinator keeps its threads that work in a project the list leaves out.
       ...summary.sessions.filter((session) => keptIds.has(drawnIn(session).projectId)),
@@ -397,6 +437,12 @@ export function nextActiveExpiryMs(sessions: readonly GhostexSession[], nowMs: n
     for (const awaitingAnswer of session.awaitingAnswer ? [true, false] : [true]) {
       const ends = activeUntilMs(activeRuleSession(session, awaitingAnswer));
       if (ends === null || ends === Infinity) continue;
+      if (ends > nowMs && (next === null || ends < next)) next = ends;
+    }
+    // A GBot's hours count from the user's last message, and which ones depends on what its chat does then.
+    const wrote = session.gbotsChat === undefined ? null : parseMs(session.lastUserMessageAt);
+    for (const hours of wrote === null ? [] : [ACTIVE_RECENT_MS, ACTIVE_WAITING_MS]) {
+      const ends = wrote! + hours;
       if (ends > nowMs && (next === null || ends < next)) next = ends;
     }
   }

@@ -6,6 +6,7 @@
  * for the user stand on the Inbox card above the bottom bar (`triage/`).
  */
 
+import { isCoordinatorDraft } from '../chat/native/coordinatorDrafts';
 import { SpaceEditorCopy } from '../copy/spaceEditor';
 import { showToast } from '../components/common/appToast';
 import { muteSpace, orderSpaces } from '../spaces/spacesClient';
@@ -234,6 +235,7 @@ import {
   type SpaceRowItem,
 } from '../spaces/spaceFilter';
 import { firstProjectIcons, followsFirstProject } from '../spaces/firstProjectIcon';
+import { HOME_SPACE_ID, rowSpaces } from '../spaces/homeSpace';
 import { OTHER_SIDEBAR_SPACE_ID } from '../spaces/otherSpace';
 import { spaceEditorTarget } from '../spaces/spaceEditorTarget';
 import { withOrder } from '../spaces/spaceOrder';
@@ -306,6 +308,9 @@ const MAIN_HUB_NOTES: ContextMenuItem[] = [
  */
 const SESSION_MENU_DISMISS_LIMIT_MS = 1500;
 
+/** A Space the user made, which can be edited and muted; Home and Other are always there. */
+const isOwnSpace = (spaceId: string): boolean => spaceId !== HOME_SPACE_ID && spaceId !== OTHER_SIDEBAR_SPACE_ID;
+
 export default function SessionsScreen({ navigation }: Props) {
   const headerPlacement = useHeaderPlacement();
   const isFocused = useIsFocused();
@@ -338,6 +343,8 @@ export default function SessionsScreen({ navigation }: Props) {
   const selectSpace = useSpacesStore((state) => state.selectSpace);
   const autopilotShown = useSpacesStore((state) => state.autopilotShown);
   const showAutopilot = useSpacesStore((state) => state.showAutopilot);
+  const hiddenShown = useSpacesStore((state) => state.hiddenShown);
+  const showHidden = useSpacesStore((state) => state.showHidden);
   const selectedWorkspaceIdByMachine = useWorkspacesStore((state) => state.selectedWorkspaceIdByMachine);
   const selectWorkspace = useWorkspacesStore((state) => state.selectWorkspace);
   const recentWorkspaceIdsByMachine = useWorkspacesStore((state) => state.recentWorkspaceIdsByMachine);
@@ -609,7 +616,11 @@ export default function SessionsScreen({ navigation }: Props) {
     [machine, machines, spaceInventories, selectedWorkspaceId, workspaceIdOf],
   );
   const listSummary = everyComputer?.summary ?? selectedSummary;
-  const machineSpaces = listSummary?.sidebarSpaces ?? EMPTY_SIDEBAR_SPACES;
+  const machineSpaces = useMemo(
+    () =>
+      listSummary === null ? EMPTY_SIDEBAR_SPACES : hiddenShown ? listSummary.sidebarSpaces : rowSpaces(listSummary),
+    [listSummary, hiddenShown],
+  );
   /*
    * The workspace tile leads the Space row only while the computer has more than one workspace
    * (desktop `gx_store_workspace_tile`); the row is not drawn over the Unified list or an extension
@@ -638,6 +649,7 @@ export default function SessionsScreen({ navigation }: Props) {
     machineSpaces,
     machine === null ? undefined : selectedSpaceIdByMachine[machine.id],
     activeProjects,
+    hiddenShown,
   );
   /**
    * The tiles that follow their first project (spaces/firstProjectIcon.ts). They read the list as it is with every
@@ -656,10 +668,19 @@ export default function SessionsScreen({ navigation }: Props) {
   }, [machine, machines, machineSpaces, listSummary, selectedSummary, spaceInventories, selectedWorkspaceId, workspaceIdOf]);
   /** The order the user just dragged the Spaces into, until the computer has it. */
   const [draggedSpaceOrder, setDraggedSpaceOrder] = useState<readonly string[] | null>(null);
+  /** The computer has Spaces, so Home and Other stand in the row even while every one of them is left out of it. */
+  const spacesOn = (listSummary?.sidebarSpaces.order.length ?? 0) > 0;
   const spaceItems = useMemo(() => {
     const order = draggedSpaceOrder === null ? machineSpaces.order : withOrder(machineSpaces.order, draggedSpaceOrder);
-    return spaceRowItems({ ...machineSpaces, order }, spaceProjectIcons);
-  }, [machineSpaces, draggedSpaceOrder, spaceProjectIcons]);
+    return spaceRowItems({ ...machineSpaces, order }, spaceProjectIcons, hiddenShown);
+  }, [machineSpaces, draggedSpaceOrder, spaceProjectIcons, hiddenShown]);
+  /** Whether the row leaves out a Space the computer has: a hidden one, or one with only what Home has. */
+  const leavesOutSpaces = useMemo(
+    () =>
+      listSummary !== null &&
+      spaceRowItems(listSummary.sidebarSpaces, {}, true).length > spaceRowItems(rowSpaces(listSummary)).length,
+    [listSummary],
+  );
   const hideProjectIcons = followsFirstProject(listSummary, selectedSpaceId);
   /** The Space row in its order, for the list's swipe between Spaces. */
   const spaceRow = useMemo(() => spaceRowOrder(spaceItems, activeProjects), [spaceItems, activeProjects]);
@@ -775,7 +796,7 @@ export default function SessionsScreen({ navigation }: Props) {
   };
   /** The computer a Space is muted on, as it is edited there; null where none knows muting. */
   const spaceMuteTarget = (() => {
-    if (spaceMenu === null || spaceMenu.spaceId === OTHER_SIDEBAR_SPACE_ID) return null;
+    if (spaceMenu === null || !isOwnSpace(spaceMenu.spaceId)) return null;
     const machineId = spaceEditorFor(spaceMenu.spaceId)?.machineId;
     if (inventoriesByMachineId[machineId ?? '']?.summary?.capabilities.mutes !== true) return null;
     return machines.find((entry) => entry.id === machineId) ?? null;
@@ -829,6 +850,14 @@ export default function SessionsScreen({ navigation }: Props) {
     [machine, machines, inventoriesByMachineId],
   );
   const autopilotOn = autopilotShown && autopilotStatus !== null;
+  /*
+   * CDXC:Autopilot 2026-12-31 DECISION:
+   * User, of Autopilot leading the phone's Spaces: "Autopilot is hidden on my PC, so I need to hide it." So the Spaces have it only while the computer's rail keeps its icon in view (not off, not only in ⋯, not behind the arrow), while its list is on screen, and while Show Hidden is on, the last row of the Spaces sheet. That row has its dot meanwhile, as the rail's arrow does. Where the page has no such sheet the top menu opens it.
+   */
+  const autopilotHidden = selectedSummary?.sidebarAutopilotInView !== true;
+  const pageTop = useSettingsStore((state) => state.settings.sessionsPageTop);
+  /** The page's top can be the open Space's name, whose sheet lists the Spaces. */
+  const titleFits = pageTop === 'title' && spacesOn && headerPlacement.kind !== 'band';
   /** Each computer's picked short name, which its Autopilot row reads (machines/computerShortNames.ts). */
   const pickedShortNames = useMemo(
     () => Object.fromEntries(Object.entries(computerIconFacts).map(([id, facts]) => [id, facts.shortName ?? null])),
@@ -1241,10 +1270,19 @@ export default function SessionsScreen({ navigation }: Props) {
     closeSessionMenuThen,
     setTransientStatus,
     workChipActions,
-    gbotsSpace: { available: gbotsAvailable, shown: gbotsShown, show: setGbotsView },
+    gbotsSpace: {
+      available: gbotsAvailable,
+      shown: gbotsShown,
+      show: setGbotsView,
+      add: (machineId) => gbots.newGbot(machineId),
+    },
+    openAutopilot:
+      autopilotHidden && autopilotStatus !== null && !autopilotOn && !titleFits && !unifiedShown && !gxAir && !gbotsShown
+        ? () => showAutopilot(true)
+        : null,
     airGroupKeys,
   });
-  const { resolvePrimaryAgent, launchAgent, createProjectTerminal, openNewSessionMenu, forgetAgentMenuWork } = menus;
+  const { resolvePrimaryAgent, launchAgent, startCoordinator, createProjectTerminal, openNewSessionMenu, forgetAgentMenuWork } = menus;
   // Wait for PairingLevelSheet to settle and close before asking for notifications, so they never stack.
   useEffect(() => {
     setAskAfterPairingCanPresent(isFocused && overlay.kind === 'none' && !levelSheetBlocking);
@@ -1296,9 +1334,9 @@ export default function SessionsScreen({ navigation }: Props) {
    * project a new session aims at, or, with no project to list, Add computer, Add project, or why
    * the list is empty.
    */
-  const openNewSessionSheet = (): void => {
+  const openNewSessionSheet = (menu = false): void => {
     const currentMachineId = machine?.id ?? '';
-    if (openNewSessionMenu({ currentMachineId, selectedSessionKey, unifiedOn: unified.on })) return;
+    if (openNewSessionMenu({ currentMachineId, selectedSessionKey, unifiedOn: unified.on, menu })) return;
     const empty = newSessionEmptyList(newSessionComputersNow());
     if (empty.kind === 'addComputer') navigation.navigate('ConnectChoose');
     else if (empty.kind === 'addProject') openAddProject(currentMachineId);
@@ -1749,10 +1787,14 @@ export default function SessionsScreen({ navigation }: Props) {
         },
         true,
       ),
+    openGbot: (machineId, header) => gbots.openBotOf(machineId, header.projectId),
+    newGbotChat: (machineId, header) => gbots.newChatWith(machineId, header.projectId),
     projectMenu: (machineId, header) =>
-      withMachine(machineId, (target) =>
-        setOverlay({ kind: 'projectMenu', ctx: { machine: target, header }, menuPath: [] }),
-      ),
+      header.gbot !== undefined
+        ? gbots.openMenuOf(machineId, header.projectId, selectedSpaceId === ACTIVE_SPACE_ID)
+        : withMachine(machineId, (target) =>
+            setOverlay({ kind: 'projectMenu', ctx: { machine: target, header }, menuPath: [] }),
+          ),
     collectionMenu: (machineId, header) =>
       withMachine(machineId, (target) =>
         setOverlay({ kind: 'collectionMenu', ctx: { machine: target, header }, view: 'root' }),
@@ -1832,15 +1874,26 @@ export default function SessionsScreen({ navigation }: Props) {
     },
     openProject: (project) => {
       const chat = airOpens(project);
-      if (chat === null) airActions.addCoordinator(project);
-      else airActions.openChat(chat);
+      if (chat !== null) {
+        airActions.openChat(chat);
+        return;
+      }
+      // A coordinator already begun here and not sent yet opens again, instead of another one each time.
+      const begun = inventoriesByMachineId[project.machineId]?.summary?.sessions.find(
+        (session) =>
+          session.projectId === project.header.projectId &&
+          session.isDraft === true &&
+          isCoordinatorDraft(attachSessionKey(project.machineId, session.sessionId)),
+      );
+      if (begun === undefined) airActions.addCoordinator(project);
+      else withMachine(project.machineId, (target) => void attach(target, begun));
     },
     projectMenu: (project) => blockActions.projectMenu(project.machineId, project.header),
     openChat: (chat) => blockActions.openSession(chat.item.machineId, chat.item),
     chatMenu: (chat, anchor) => blockActions.sessionMenu(chat.item.machineId, chat.item, anchor),
     addCoordinator: (project) =>
       withMachine(project.machineId, (target) =>
-        setOverlay({ kind: 'newCoordinator', ctx: { machine: target, header: project.header } }),
+        startCoordinator({ machine: target, header: project.header }),
       ),
     openBot: ({ machineId, row }) => gbots.openBot(machineId, row),
     botMenu: ({ machineId, row }, anchor) => gbots.openBotMenu(machineId, row, anchor),
@@ -1919,9 +1972,7 @@ export default function SessionsScreen({ navigation }: Props) {
    * line, so both keep the icons' page.
    */
   const classicList = !extensionPanels.active && !gbotsShown && !gxAir && !unified.on;
-  const pageTop = useSettingsStore((state) => state.settings.sessionsPageTop);
-  const oneTitle =
-    pageTop === 'title' && classicList && machine !== null && spaceItems.length > 0 && headerPlacement.kind !== 'band';
+  const oneTitle = titleFits && classicList && machine !== null;
   const projectList = useProjectList({
     blocks: visibleEntries.blocks,
     selectedSessionKey,
@@ -1953,7 +2004,7 @@ export default function SessionsScreen({ navigation }: Props) {
   const aboveBottomBar = useAboveBottomBar();
   const listAreaBottom = useMemo(() => ({ marginBottom: listEnd - 12 }), [listEnd]);
   // Only where the Space row or title shows above the list: the classic list of a computer with Spaces.
-  const spacesSwipe = classicList && machine !== null && spaceItems.length > 0;
+  const spacesSwipe = classicList && machine !== null && spacesOn;
   const swipeTarget = useSpaceSwipeTarget(spacesSwipe ? spaceSwipeOrder : NO_SPACES, selectedSpaceId);
   // While the line about the swipe stands under the list, the list ends above it instead of behind the bars.
   const listBottom = useMemo(
@@ -1974,7 +2025,12 @@ export default function SessionsScreen({ navigation }: Props) {
   // iPhone Duo's inner display the list/tiles switch stands before the bell, in the side bar as two switch entries.
   // The bell opens the attention list with the number of sessions that need the user.
   const newSessionButton = (
-    <NewSessionButton color={sidebarAppearance.foreground} style={styles.headerButton} onPress={openNewSessionSheet} />
+    <NewSessionButton
+      color={sidebarAppearance.foreground}
+      style={styles.headerButton}
+      onPress={() => openNewSessionSheet()}
+      onMenu={() => openNewSessionSheet(true)}
+    />
   );
   // The GBots list's +: New GBot; a long press offers Import Team and Export Team too.
   const newGbotButton = (
@@ -2022,7 +2078,7 @@ export default function SessionsScreen({ navigation }: Props) {
       coordinatorBadge={chat.coordinatorBadge}
       workActions={blockActions.workChipActions(chat.machineId, chat)}
       voiceCall={voiceCallSessionKey === `${chat.machineId}:${chat.session.sessionId}`}
-      openerTag={openedByChief(chat) ? 'Chief' : undefined}
+      gbotChat={openedByChief(chat) ? 'byGhostexAi' : 'own'}
       machineId={chat.machineId}
       onPress={() => blockActions.openSession(chat.machineId, chat)}
       onMenu={(anchor) => blockActions.sessionMenu(chat.machineId, chat, anchor)}
@@ -2210,7 +2266,7 @@ export default function SessionsScreen({ navigation }: Props) {
   }, [bandOverflow]);
   // With less room than its first letter and "…" take, the title's word goes, so no sliver of a letter stands there.
   // Its space stays: the buttons keep their place and its long press works. Not measured yet, the word waits too.
-  const headerTitle = gxAir ? GxAirCopy.name : gbotsShown ? 'GBots' : 'Ghostex';
+  const headerTitle = gxAir ? GxAirCopy.name : gbotsShown ? SessionsPageCopy.allGbots : 'Ghostex';
   const shortTitleRef = useRef<ViewInstance | null>(null);
   const [shortTitleWidth, setShortTitleWidth] = useState(0);
   const onShortTitleLayout = useReportedWidth(shortTitleRef, inBand, 0, setShortTitleWidth);
@@ -2276,7 +2332,7 @@ export default function SessionsScreen({ navigation }: Props) {
       />
     ) : undefined;
   const autopilotTile =
-    autopilotStatus === null
+    autopilotStatus === null || (autopilotHidden && !autopilotOn && !hiddenShown)
       ? undefined
       : { shown: autopilotOn, counts: autopilotStatus, onPress: () => showAutopilot(!autopilotOn) };
   const projectsInSpace = (spaceId: string): string => {
@@ -2316,6 +2372,15 @@ export default function SessionsScreen({ navigation }: Props) {
             onOrder={orderSpacesAs}
             projectsIn={projectsInSpace}
             autopilot={autopilotTile}
+            hidden={
+              leavesOutSpaces || (autopilotHidden && autopilotStatus !== null)
+                ? {
+                    shown: hiddenShown,
+                    counts: autopilotTile === undefined ? (autopilotStatus ?? undefined) : undefined,
+                    onPress: () => showHidden(!hiddenShown),
+                  }
+                : undefined
+            }
             workspace={workspaceTile}
             line={noticeLine}
             onMenu={openMachineMenu}
@@ -2445,7 +2510,7 @@ export default function SessionsScreen({ navigation }: Props) {
       {extensionPanels.active || gbotsShown || gxAir || oneTitle ? null : unified.on ? (
         // The Unified list's header stands where the Workspace and Space tiles stand: its filter narrows by them.
         unified.header
-      ) : machine !== null && (spaceItems.length > 0 || showWorkspaceTile || autopilotStatus !== null) ? (
+      ) : machine !== null && (spacesOn || showWorkspaceTile || autopilotTile !== undefined) ? (
         <SpaceTabs
           spaces={spaceItems}
           // While the Autopilot list shows, no Space is the one shown.
@@ -2455,7 +2520,7 @@ export default function SessionsScreen({ navigation }: Props) {
           onSelect={(spaceId) => selectSpace(machine.id, spaceId)}
           activeProjects={activeProjects}
           onSpaceMenu={openSpaceMenu}
-          spacesShown={spaceItems.length > 0}
+          spacesShown={spacesOn}
           leading={workspaceTile}
         />
       ) : null}
@@ -2476,7 +2541,7 @@ export default function SessionsScreen({ navigation }: Props) {
                 selectSpace(machine.id, spaceMenu.spaceId);
               },
             },
-            ...(spaceMenu.spaceId === OTHER_SIDEBAR_SPACE_ID
+            ...(!isOwnSpace(spaceMenu.spaceId)
               ? []
               : spaceMenuRow('edit-space', 'Edit Space', <EditGlyph size={14} color={listInk.muted} />, spaceMenu.spaceId)),
             ...(spaceMuteTarget === null
@@ -2516,7 +2581,9 @@ export default function SessionsScreen({ navigation }: Props) {
               label:
                 spaceMenu.spaceId === OTHER_SIDEBAR_SPACE_ID
                   ? 'Other shows the projects no Space claims. Sleep Inactive is on the computer.'
-                  : spaceMenu.joinedWorkspaceName === undefined
+                  : spaceMenu.spaceId === HOME_SPACE_ID
+                    ? 'Home has Ghostex AI, Chats and the GBots that are in no other Space.'
+                    : spaceMenu.joinedWorkspaceName === undefined
                     ? 'Sleep Inactive is on the computer.'
                     : 'Hide Here and Sleep Inactive are on the computer.',
             },

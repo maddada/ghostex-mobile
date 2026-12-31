@@ -27,6 +27,7 @@ import { startConnectionHealth } from '../machines/connectionHealth';
 import { recoverConnections } from './autoReconnect';
 import { networkChangesHeard, reportsNetworkAtStart, START_REPORT_MS } from './networkChanges';
 import { formatDuration, noteAppState } from './foregroundClock';
+import { sendWaitingReports } from '../feedback/feedbackOutbox';
 import { hasNetFeature } from '../remote/netFeatures';
 import { newMoment } from '../netlog/moments';
 import { netEvent } from '../netlog/netlog';
@@ -50,6 +51,7 @@ export function initAppLifecycle(): void {
   // Defer cache and AsyncStorage sweeps so startup rendering and connections finish first.
   setTimeout(() => {
     void runStartupStorageCleanup().catch(() => undefined);
+    void sendWaitingReports();
   }, 5_000);
   let last: AppStateStatus = AppState.currentState as AppStateStatus;
   AppState.addEventListener('change', (next) => {
@@ -63,7 +65,10 @@ export function initAppLifecycle(): void {
       );
     last = next;
     if (next === 'background') flushCachedInventories();
-    if (next === 'active' && cameFromBackground) handleAppBecameActive(away);
+    if (next === 'active' && cameFromBackground) {
+      handleAppBecameActive(away);
+      void sendWaitingReports();
+    }
   });
   if (networkChangesHeard(Platform.OS, GhostexNative)) {
     let starting = reportsNetworkAtStart(Platform.OS, hasNetFeature('networkKind'));

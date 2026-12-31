@@ -850,7 +850,6 @@ export const ProgressCopy = localized({
   attached: (alias: string, label: string) => `Opened ${alias} on ${label}.`,
   creatingTerminal: (project: string) => `Creating a terminal in ${project}…`,
   startingAgent: (agent: string, project: string) => `Starting ${agent} in ${project}…`,
-  startingCoordinator: (project: string) => `Starting a coordinator in ${project}…`,
   noStableProjectId: "Can't start a chat in this project here. Reopen it on the computer, then try again.",
   openedInBrowser: (name: string) => `Opened ${name} in the browser.`,
   restoringProject: (title: string) => `Restoring ${title}...`,
@@ -1657,6 +1656,43 @@ export const FeedbackCopy = localized({
   send: 'Send',
   sentTitle: 'Thanks for the feedback',
   sentBody: (number: number) => `Issue #${number} is on GitHub now. You can follow it there.`,
+  /** A report that can't go out now (src/feedback/feedbackOutbox.ts). */
+  savedTitle: 'Your feedback is saved',
+  waitsForDay: (when: string) =>
+    fill(
+      'Ghostex has all the feedback it takes today, so this report waits on this phone and goes out by itself when Ghostex is open after {when}.',
+      { when },
+    ),
+  waitsForOwnDay: (when: string) =>
+    fill(
+      'Your network has sent its most for today, so this report waits on this phone and goes out by itself when Ghostex is open after {when}.',
+      { when },
+    ),
+  waitsForMinute: (when: string) =>
+    fill(
+      'Your last report only just went out, so this one waits on this phone and goes out by itself at {when}.',
+      { when },
+    ),
+  waitsForService:
+    "The feedback service can't be reached right now, so this report waits on this phone and goes out by itself as soon as it can while Ghostex is open.",
+  waitsUnsure:
+    "The answer got lost, so this report may be on GitHub already. Ghostex looks by itself while it is open, and posts it only if it isn't there.",
+  mayBePosted: 'It may be on GitHub already, so please look there before you send it again.',
+  notSentAnyMore: 'Ghostex got no clear answer and stopped trying.',
+  unreadable: "Its text can't be read on this phone any more, so it was not sent.",
+  notKept: "Ghostex couldn't save it on this phone, so it does not wait. Please send it again.",
+  cancelFailed: "That didn't work, so the report still waits. Please try again.",
+  tomorrowAt: (clock: string) => fill('{time} tomorrow', { time: clock }),
+  waitedAndSent: (number: number) => fill('Your feedback is on GitHub as issue #{number}.', { number }),
+  waitedAndRefused: 'Your feedback could not be sent. Open the feedback page to get its text back.',
+  earlierTitle: 'Reports you sent earlier',
+  beingSent: 'Being sent right now.',
+  cancelSending: 'Cancel Sending',
+  copyText: 'Copy Text',
+  textCopied: "It won't be sent. Its text is on your clipboard.",
+  stopped: "It won't be sent any more.",
+  copied: 'Its text is on your clipboard.',
+  remove: 'Remove',
   openIssue: 'Open Issue',
   done: 'Done',
   added: (screenshots: number, footer: string) =>
@@ -2510,7 +2546,7 @@ export const InboxCopy = localized({
       : counted(t('Tells the agents to merge the {count} that wait for your yes. You can undo it.'), count),
   seeAll: 'Mark All in Review as Seen',
   queueSuggestions: 'Queue All',
-  dismissSuggestions: 'Dismiss All',
+  dismissSuggestions: 'Discard All',
   removeAnswers: 'Remove All Answers Not Sent',
   removeAnswer: 'Remove',
   finishedCleared: (count: number) => `${count} finished cleared`,
@@ -2522,19 +2558,19 @@ export const InboxCopy = localized({
   suggestionsQueued: (count: number) => plural(count, 'suggestion queued', 'suggestions queued'),
   suggestionsNotQueued: (count: number) =>
     count === 1 ? '1 suggestion was not queued' : `${count} suggestions were not queued`,
-  suggestionsDismissed: (count: number) => plural(count, 'suggestion dismissed', 'suggestions dismissed'),
+  suggestionsDismissed: (count: number) => plural(count, 'suggestion discarded', 'suggestions discarded'),
   suggestionsNotDismissed: (count: number) =>
-    count === 1 ? '1 suggestion was not dismissed' : `${count} suggestions were not dismissed`,
+    count === 1 ? '1 suggestion was not discarded' : `${count} suggestions were not discarded`,
   answersRemoved: (count: number) => plural(count, 'answer removed', 'answers removed'),
   answersNotRemoved: (count: number) =>
     count === 1 ? '1 answer was not removed' : `${count} answers were not removed`,
   pingsRead: (count: number) => plural(count, 'ping marked as read', 'pings marked as read'),
   pingsNotRead: 'Pings not marked as read',
   snoozed: (count: number) => `${count} snoozed`,
-  /** After Queue it: the suggestion waits at the chat box of `chat`, which is not on the screen. */
+  /** After Handle it: the suggestion waits at the chat box of `chat`, which is not on the screen. */
   queuedIn: (chat: string) => (chat.length > 0 ? `Queued in ${chat}` : 'Queued'),
-  /** Beside Queue it: it goes into the queue with the user's words, and what its box asks. */
-  commentAndQueue: 'Comment + queue',
+  /** Beside Handle it: the suggestion goes into the queue with the user's words, and what its box asks. */
+  replyAndHandle: 'Reply',
   commentHint: 'Your comment goes to the agent with this suggestion…',
   /** Under a suggestion in the queue that has one. */
   yourComment: 'Your comment: {comment}',
@@ -2544,7 +2580,7 @@ export const InboxCopy = localized({
   mutedMark: 'Muted',
   mute: 'Mute Project',
   /** In a project's menu for its own pings, and under the projects for those of every one shown. */
-  dismissAll: 'Dismiss All Pings',
+  dismissAll: 'Discard All Pings',
   /** This note and `readAllPingsNote` are the desktop's hover words (gx-chat-core `inbox_hints`). */
   dismissAllNote: 'They go away without an answer, except permissions and secrets. You can undo it.',
   pingsDismissed: (dismissed: number, permissions: number, secrets: number, others: number) => {
@@ -2552,15 +2588,15 @@ export const InboxCopy = localized({
       permissions > 0 ? plural(permissions, 'permission', 'permissions') : '',
       secrets > 0 ? plural(secrets, 'secret', 'secrets') : '',
     ].filter((part) => part.length > 0);
-    const words = [plural(dismissed, 'ping dismissed', 'pings dismissed')];
+    const words = [plural(dismissed, 'ping discarded', 'pings discarded')];
     if (wait.length > 0) {
       words.push(`${wait.join(' and ')} still ${permissions + secrets === 1 ? 'waits' : 'wait'} for your answer.`);
     }
-    if (others > 0) words.push(`${others} can't be dismissed.`);
+    if (others > 0) words.push(`${others} can't be discarded.`);
     return words.length > 1 ? `${words[0]}. ${words.slice(1).join(' ')}` : words[0];
   },
   pingsNotDismissed: (count: number) =>
-    count === 1 ? '1 ping was not dismissed' : `${count} pings were not dismissed`,
+    count === 1 ? '1 ping was not discarded' : `${count} pings were not discarded`,
   unmute: 'Unmute',
   /** Beside a muted project. */
   notCounted: (pings: number, finished: number, review: number) => {
@@ -2608,7 +2644,6 @@ export const InboxCopy = localized({
   stop: 'Stop Catch Up',
   showList: 'Show the List',
   place: (at: number, of: number) => `${at} of ${of}`,
-  later: 'Later',
   snooze: 'Snooze',
   snoozedMark: 'Snoozed',
   /** A section's clock and the row of its ⋯ (`inbox/snoozeAll.ts`). */
@@ -2627,6 +2662,9 @@ export const InboxCopy = localized({
     ].join('. '),
   notSnoozed: (count: number) => (count === 1 ? '1 item was not snoozed' : `${count} items were not snoozed`),
   reply: 'Reply',
+  /** A suggestion's arrow button (inbox/addToChat.ts). */
+  addToChat: 'Add to Chat',
+  notInChat: "The chat didn't open, so the suggestion isn't in its chat box. Please try again.",
   replied: 'Replied',
   answered: 'Answered',
   replyTo: (name: string) => (name.length > 0 ? `Reply to ${name}` : 'Your reply'),
@@ -2637,6 +2675,8 @@ export const InboxCopy = localized({
   elsewhere: 'This was answered somewhere else.',
   skip: (project: string) => `Skip ${project}`,
   skipShort: 'Skip',
+  /** Last in Snooze's list on finished work. */
+  skipForNow: 'Skip for now',
   skipped: 'Skipped',
   newMark: 'New',
   /** An item with nothing to tap in Catch up: a form of several questions. */
@@ -2650,10 +2690,10 @@ export const InboxCopy = localized({
   goTo: (chat: string) => `Go to ${chat}`,
   /** Also before a finished item's title while it can be taken back, like the two after it. */
   read: 'Seen',
-  dismiss: 'Dismiss',
+  dismiss: 'Discard',
   /** An item's own link, in Catch up's bar. */
   openLink: 'Open',
-  dismissed: 'Dismissed',
+  dismissed: 'Discarded',
   markedAnswered: 'Marked answered',
   /** On work under Review whose pull request is ready, from a computer that doesn't ask it as a ping. */
   merge: 'Merge',

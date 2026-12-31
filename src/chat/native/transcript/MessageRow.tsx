@@ -30,6 +30,7 @@ import {
   useNativeChatUi,
   useTranscriptEnv,
   useTranscriptFlags,
+  useWorkCards,
 } from './context';
 import { WorkCardStack } from '../cards/WorkCards';
 import { Chevron, DisclosureBody, DisclosureHeading, useFoldPlace } from './Disclosure';
@@ -61,6 +62,7 @@ import { InterAgentCard, SentAgentMessageCards } from './AgentMessageCards';
 import { WorkflowCards } from './WorkflowCard';
 import { PlanCards } from './PlanCard';
 import { GbotCards, shownGbotCards } from './GbotCard';
+import { Delivered } from './InboxDelivery';
 import { MediaFiles } from './MediaFiles';
 import { Sounds } from './Sounds';
 import { estimatedLines, StartupDelivery, SuppressedRow, SystemCard } from './SystemRows';
@@ -109,6 +111,15 @@ function thinkingTone(theme: TranscriptTheme, mutedThinking: boolean): string {
 }
 
 export const MessageRow = memo(function MessageRow({ message }: { message: ProjectedMessage }) {
+  if (obj(message.delivered) === null) return <MessageRowBody message={message} />;
+  return (
+    <Delivered message={message}>
+      <MessageRowBody message={message} />
+    </Delivered>
+  );
+});
+
+function MessageRowBody({ message }: { message: ProjectedMessage }) {
   const { theme } = useTranscriptEnv();
   if (message.pending === true) return <PendingRow user={message.role === 'user'} />;
   if (message.role === 'user' && obj(message.interAgentMessage) !== null) return <InterAgentCard message={message} />;
@@ -135,7 +146,7 @@ export const MessageRow = memo(function MessageRow({ message }: { message: Proje
       <AgentMessageWithWork message={message} proseColor={theme.prose} />
     </FoldedReply>
   );
-});
+}
 
 /** Answers with no words of the user's own, and their Unsend; under Quiet View's line that draws it. */
 function AnswersOnly({ message }: { message: ProjectedMessage }) {
@@ -150,11 +161,11 @@ function AnswersOnly({ message }: { message: ProjectedMessage }) {
 
 /**
  * An agent's message, with the coordinator's work item cards that sit under it (`workCards`,
- * `cards/WorkCards.tsx`).
+ * `cards/WorkCards.tsx`). The cards change often, so the message itself keeps its drawing (`memo`).
  */
 function AgentMessageWithWork({ message, proseColor }: { message: ProjectedMessage; proseColor: string }) {
   const { dispatch } = useTranscriptEnv();
-  const { workCards } = useTranscriptFlags();
+  const workCards = useWorkCards();
   const cards = message.role === 'assistant' ? (workCards.byAnchor[message.id] ?? []) : [];
   if (cards.length === 0) return <AgentMessage message={message} proseColor={proseColor} />;
   return (
@@ -344,7 +355,13 @@ function UserMessage({ message }: { message: ProjectedMessage }) {
   );
 }
 
-function AgentMessage({ message, proseColor }: { message: ProjectedMessage; proseColor: string }) {
+const AgentMessage = memo(function AgentMessage({
+  message,
+  proseColor,
+}: {
+  message: ProjectedMessage;
+  proseColor: string;
+}) {
   const { theme, workOpen, mutedThinking, simple } = useTranscriptEnv();
   const broadcastMode = useBroadcastMode();
   const { disclosures } = useNativeChatUi();
@@ -594,7 +611,7 @@ function AgentMessage({ message, proseColor }: { message: ProjectedMessage; pros
       {work !== null && work.open ? work.steps : null}
     </View>
   );
-}
+});
 
 /** A message's file cards; Simple mode folds them behind "Edited N files" (desktop `file_change_card.rs`). */
 function MessageFiles({ message }: { message: ProjectedMessage }) {

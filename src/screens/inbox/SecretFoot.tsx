@@ -1,6 +1,6 @@
 /**
  * What stands under a secret request in Catch up, instead of `RunFoot.tsx`: the private field, where its value goes and
- * how long it is kept, Decline and Save, then the bar's five seats. Reply turns the bar into its own box, apart
+ * how long it is kept, Decline and Save, then the bar's four seats. Reply turns the bar into its own box, apart
  * from the field: words that hold the key stay in it and are not sent.
  *
  * The value lives in this field alone and goes with the item. The desktop's twin is app/native_inbox/run/secret.rs.
@@ -182,7 +182,7 @@ export default function SecretFoot({
                     },
                   }
                 : undefined,
-            next: { label: InboxCopy.next, testID: 'inbox-run-next', onPress: onLater },
+            next: { label: InboxCopy.skipShort, arrow: true, testID: 'inbox-run-next', onPress: onLater },
           }}
         />
         </>

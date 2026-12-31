@@ -36,6 +36,8 @@ import { useModalSafeArea } from '../../components/common/modalSafeArea';
 import { InboxCopy } from '../../copy';
 import { inboxItemKey } from '../../inbox/list';
 import { inboxMenu, menuAnswer } from '../../inbox/menu';
+import { showToast } from '../../components/common/appToast';
+import { addToChatDraftWhenReady } from '../../extensions/coordinatorDraft';
 import { openInboxChat, openInboxItem } from '../../inbox/open';
 import type { PoolSlot } from '../../inbox/pagesAhead';
 import type { InboxRun, InboxRunEntry, InboxRunStep, InboxStepId } from '../../inbox/run';
@@ -396,6 +398,7 @@ function Run({
               onLater={() => move(() => putOffInboxItem(step.id), true)}
               onNext={() => move(() => changeInboxRun((one) => one.advance()), true)}
               onOpenChat={() => openChat(run, entry, true)}
+              onAddToChat={(item, pill) => addToChat(run, entry, item, pill)}
             />
           ) : null}
         </>
@@ -438,6 +441,16 @@ function openChat(run: InboxRun, { project: key, item }: InboxRunEntry, atItem: 
   if (project === undefined) return;
   if (atItem) openInboxItem(project, item);
   else openInboxChat(project, item);
+}
+
+/** The pill waits for the chat's box, which opens on its own: not at the suggestion, whose card would lie over it. */
+function addToChat(run: InboxRun, { project: key }: InboxRunEntry, item: InboxRunEntry['item'], pill: string): void {
+  const project = run.project(key);
+  if (project === undefined) return;
+  openInboxChat(project, item);
+  addToChatDraftWhenReady(project.machineId, project.projectId, item.sessionId, pill, () =>
+    showToast(InboxCopy.notInChat, { error: true }),
+  );
 }
 
 /** Builds the ⋯ menu rows and handler shared by non-page cards and Live pages. */

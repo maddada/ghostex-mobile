@@ -1,9 +1,10 @@
 /** What the Space form offers to put in a Space: the computer's project groups and its projects without a group. */
 
 import type { GhostexMobileSummary, GhostexProject } from '../contract/mobileSummary';
-import { isAutopilotProject, withoutGbots } from '../contract/gbotsFilter';
+import { isAutopilotProject, withListedGbots } from '../contract/gbotsFilter';
 import { projectDisplayName } from '../contract/grouping';
 import { filterSummaryForWorkspace, projectWorkspaceIdOf } from '../workspaces/workspaceFilter';
+import { placeName } from './homeSpace';
 import type { SpaceMemberKey } from './spaceDocument';
 import { orderedSpaces } from './spaceFilter';
 
@@ -20,12 +21,12 @@ export type SpaceChoice = {
 };
 
 /**
- * CDXC:Spaces 2026-12-25 SEE-ALSO: packages/gx-core/src/sidebar_view/home_space.rs. Main Hub, chats without a project,
- * GBots and Autopilot's own folder belong to no Space a person makes, a worktree follows its project, and a project in
- * a group follows the group. A Space only takes projects of its own workspace.
+ * CDXC:Spaces 2026-12-30 SEE-ALSO: packages/gx-core/src/sidebar_view/home_space.rs. Main Hub, chats without a project
+ * and Autopilot's own folder belong to no Space a person makes, a GBot in none is at Home, a worktree follows its
+ * project, and a project in a group follows the group. A Space only takes projects of its own workspace.
  */
 export function spaceChoices(whole: GhostexMobileSummary, workspaceId: string | null): SpaceChoice[] {
-  const all = withoutGbots(whole);
+  const all = withListedGbots(whole);
   const summary = workspaceId === null ? all : filterSummaryForWorkspace(all, workspaceId);
   const spaces = orderedSpaces(all.sidebarSpaces);
   const known = new Set(all.projects.map((project) => project.projectId));
@@ -41,7 +42,7 @@ export function spaceChoices(whole: GhostexMobileSummary, workspaceId: string | 
   // The list's own order: the one set by hand first.
   const order = summary.workspaceGroups?.projectOrder ?? [];
   const place = (project: GhostexProject): number => {
-    const index = order.indexOf(project.projectId);
+    const index = order.indexOf(placeName(project));
     return index < 0 ? order.length : index;
   };
   projects.sort((a, b) => place(a) - place(b));

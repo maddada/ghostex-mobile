@@ -35,7 +35,7 @@ import {
 import { steadyHold } from './steadyHold';
 import { openTranscriptMenu } from './transcriptMenuStore';
 import { FoldChevron } from './foldChevron';
-import { Shimmer } from './ToolCard';
+import { RunningText } from './RunningText';
 import { chatTextSheet } from './chatText';
 
 /** The tool row's horizontal padding, icon tile size, and described label opacity (`ToolRows.tsx`). */
@@ -228,12 +228,9 @@ export function FilesFold({
         >
           <SingleLineTile glyph="pencil" />
           {shimmer ? (
-            <View style={[styles.shimmerBox, styles.fill]}>
-              <Text numberOfLines={1} style={[SINGLE_LINE_TITLE, { color: theme.foreground }]}>
-                {highlightLabel(label, find, foldKey)}
-              </Text>
-              <Shimmer color={theme.light ? '#000000' : '#ffffff'} />
-            </View>
+            <RunningText running boxStyle={styles.fill} style={[SINGLE_LINE_TITLE, { color: theme.foreground }]}>
+              {highlightLabel(label, find, foldKey)}
+            </RunningText>
           ) : (
             <Text
               numberOfLines={1}
@@ -275,12 +272,13 @@ export function FilesFold({
           <Glyph name="pencil" size={13} color={theme.muted} />
         </View>
         {shimmer ? (
-          <View style={[styles.shimmerBox, styles.fill]}>
-            <Text numberOfLines={1} style={[styles.foldLabel, { color: dimmed(theme.prose, DESCRIBED_LABEL_OPACITY) }]}>
-              {highlightLabel(label, find, foldKey)}
-            </Text>
-            <Shimmer color={theme.light ? '#000000' : '#ffffff'} />
-          </View>
+          <RunningText
+            running
+            boxStyle={styles.fill}
+            style={[styles.foldLabel, { color: dimmed(theme.prose, DESCRIBED_LABEL_OPACITY) }]}
+          >
+            {highlightLabel(label, find, foldKey)}
+          </RunningText>
         ) : (
           <Text
             numberOfLines={1}
@@ -402,15 +400,13 @@ const FileFoldEntryRow = memo(function FileFoldEntryRow({
           <Glyph name={statusGlyph(status)} size={13} color={glyphColor} />
         </View>
         {shimmer ? (
-          <View style={styles.shimmerBox}>
-            <Text
-              numberOfLines={1}
-              style={[styles.foldFileName, { color: dimmed(theme.prose, DESCRIBED_LABEL_OPACITY) }]}
-            >
-              {filename}
-            </Text>
-            <Shimmer color={theme.light ? '#000000' : '#ffffff'} />
-          </View>
+          <RunningText
+            running
+            boxStyle={styles.foldFileNameBox}
+            style={[styles.foldFileName, { color: dimmed(theme.prose, DESCRIBED_LABEL_OPACITY) }]}
+          >
+            {filename}
+          </RunningText>
         ) : (
           <Text
             numberOfLines={1}
@@ -664,7 +660,7 @@ const styles = chatTextSheet({
   foldLabel: { flex: 1, minWidth: 0, fontSize: PROSE_SIZE, lineHeight: 20, fontWeight: '400' },
   foldFileName: { fontSize: PROSE_SIZE, lineHeight: 20, fontWeight: '400', flexShrink: 0, maxWidth: '50%' },
   fill: { flex: 1 },
-  shimmerBox: { flexShrink: 1, minWidth: 0, overflow: 'hidden' },
+  foldFileNameBox: { flexShrink: 0, maxWidth: '50%' },
   foldInset: { paddingLeft: ROW_PAD_X + TILE / 2 - 10 },
   // The boxed fold: the "N tool calls" card's header and body (`ToolRows.tsx`).
   cardHeader: {

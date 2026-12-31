@@ -33,9 +33,10 @@ export function hasBusyThreads(session: GhostexSession, all: readonly GhostexSes
   const openers = [session];
   for (const opener of openers) {
     if (isBlocked(opener)) return true;
-    if (opener.coordinatorRemoteThreads.some((thread) => thread.backgroundWork || isBusyState(thread.threadState))) {
-      return true;
-    }
+    const busyElsewhere = opener.coordinatorRemoteThreads.some(
+      (thread) => thread.coordinatorStandsIn !== true && (thread.backgroundWork || isBusyState(thread.threadState)),
+    );
+    if (busyElsewhere) return true;
     if (!opener.isCoordinator && !opener.isLead) continue;
     for (const thread of all) {
       const isSubworker =

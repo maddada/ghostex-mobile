@@ -67,6 +67,7 @@ import { CatchUpSeats, type CatchUpSeat } from './CatchUpSeats';
 import { answerLines, answersPerLine, ReadOn, shortAnswersPerLine, useLowWindow } from './ReadOn';
 import type { SheetSize } from './pageArtBackdrop';
 import { openWorkReply, WorkDescription } from './workItemParts';
+import { toChat } from '../../../inbox/addToChat';
 import { ApprovalSpansText } from './ApprovalText';
 import { RECOMMENDED_STAR_ROOM, RecommendedStar, spokenAnswer } from './askCard';
 import { AutopilotLine, hasAutopilotLine } from './AutopilotLine';
@@ -538,7 +539,7 @@ function Why({ why, oneLine = false }: { why: JsonRecord | null; oneLine?: boole
   );
 }
 
-/** The bar at the bottom: the same five seats on every card (`CatchUpSeats`), as the core gives them, and above them the
+/** The bar at the bottom: the same four seats on every card (`CatchUpSeats`), as the core gives them, and above them the
  * few answers no seat is for. Snooze shows its lengths in the bar itself. */
 function Bar({
   value,
@@ -560,7 +561,8 @@ function Bar({
   // The item on the card: every one can be put off (gx-chat-core `extras::row_snooze`).
   const item = phase === 'status' ? obj(value.card) : phase === 'ask' ? ask : null;
   const itemKey = str(item, 'key');
-  const snooze = arr(item?.snooze);
+  // With Skip for now on finished work, which the seat's own list has.
+  const snooze = arr(obj(obj(value.seats)?.snooze)?.lengths ?? item?.snooze);
   // Snooze's lengths cover the bar, whose buttons wait again after them.
   const guard = useItemGuard(item, phase, snoozing === null);
   if (snooze.length > 0 && itemKey.length > 0 && snoozing === itemKey) {
@@ -572,7 +574,7 @@ function Bar({
           .filter((length): length is JsonRecord => length !== null)
           .map((length, index) =>
             length.separator === true ? (
-              <View key="line" style={styles.barLine} />
+              <View key={index} style={styles.barLine} />
             ) : (
               <FilledButton
                 key={index}
@@ -596,8 +598,8 @@ function Bar({
     if (found === null) return null;
     const command = obj(found.command);
     const hint = str(found, 'hint');
-    // Later, Next and Seen take every tap, however fast they come, but no finger that was down before the card came.
-    // Dismiss waits, and so does the last card, which comes up under a tap meant for the one before it.
+    // Skip, the arrow and Seen take every tap, however fast they come, but no finger that was down before the card came.
+    // Discard waits, and so does the last card, which comes up under a tap meant for the one before it.
     const waits = phase === 'end' || ((name === 'fourth' || name === 'more') && !isTrue(found, 'link'));
     const press = waits ? guard.press : guard.tapThrough;
     return {
@@ -605,17 +607,21 @@ function Bar({
       // A link's own words, of any length.
       says: isTrue(found, 'link') ? hint : undefined,
       main: isTrue(found, 'main'),
+      arrow: str(found, 'icon') === 'arrow-right',
       onPress: command === null ? undefined : press(() => run(command)),
     };
   };
   const snoozeSeat = seat('snooze');
   if (snoozeSeat !== null && snooze.length > 0 && itemKey.length > 0) snoozeSeat.onPress = () => setSnoozing(itemKey);
   const replySeat = seat('reply');
-  const reply = obj(obj(seats?.reply)?.reply);
+  const given = obj(obj(seats?.reply)?.reply);
+  const suggested = given !== null && obj(obj(ask?.row)?.suggestion) !== null;
+  const reply = suggested ? toChat(given) : given;
   const replied = str(obj(seats?.reply), 'replied');
+  if (replySeat !== null && suggested && replied.length === 0) replySeat.label = InboxCopy.addToChat;
   if (replySeat !== null && reply !== null && replied.length === 0) replySeat.onPress = () => onReply(reply);
   if (replySeat !== null && replied.length > 0) replySeat.says = `Replied: ${replied}`;
-  const row = [seat('later'), snoozeSeat, replySeat, seat('fourth'), seat('next')];
+  const row = [seat('later') ?? snoozeSeat, replySeat, seat('fourth'), seat('next')];
   // A notice that floats alone has nothing to go on to: only what it has is there.
   const solo = isTrue(value, 'solo');
   const shown = solo ? row.filter((one) => one?.onPress !== undefined) : row;
