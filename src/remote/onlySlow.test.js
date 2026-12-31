@@ -1,0 +1,238 @@
+// Run on its own: bun test src/remote/onlySlow.test.js. A slow connection must not count as a silent one.
+import { afterAll, afterEach, beforeEach, expect, jest, mock, test } from 'bun:test';
+import { reactNative } from '../../test/setup';
+import { currentSlot, withConnectionSlots } from '../../modules/ghostex-native/src/connectionSlots';
+
+const links = new Map();
+/** What Tailscale does: `off` on this phone, `no sign-in` once it connected, `small only` (large packets vanish), `on`. */
+let tailscale = 'off';
+let largeAsked = 0;
+/** How long 128 KB take over the link. */
+let linkMs = 0;
+/** The slots a tunnel was started in. */
+const tunnels = [];
+/** What ends the calls that got no answer yet, by slot. */
+const calledOff = new Map();
+const failure = (code) => Object.assign(new Error(code), { code });
+
+/** The first relay is down, and the shared key, with which every other slot dials, is not answered. */
+const answered = (id, address, ms) =>
+  new Promise((resolve, reject) => {
+    calledOff.set(id, [...(calledOff.get(id) ?? []), () => reject(failure('E_CANCELLED'))]);
+    if (address === 'tc2' && !id.includes('#')) setTimeout(resolve, ms);
+  });
+const end = async (id) => {
+  for (const stop of calledOff.get(id) ?? []) stop();
+  calledOff.delete(id);
+};
+
+const native = {
+  addListener: () => ({ remove: () => undefined }),
+  probeLane: () => true,
+  isConnected: async (id) => links.has(id),
+  isTailscaleConnected: async () => tailscale !== 'off',
+  tailcatMachineClientKey: async () => 'nodekey:own',
+  useTailcatMachineClientKey: async () => undefined,
+  connect: async (id, { tailcatToken }) => {
+    // Tailscale takes 600 ms, or never finishes.
+    if (tailcatToken !== undefined) await answered(id, tailcatToken, 900);
+    else await answered('', tailscale === 'no sign-in' ? '' : 'tc2', 600);
+    links.set(id, { route: tailcatToken === undefined ? 'tailscale' : 'easyConnect', dead: false });
+  },
+  disconnect: async (id) => {
+    links.delete(id);
+    await end(id);
+  },
+  startTailcatForward: async (id, address) => {
+    tunnels.push(id);
+    await answered(id, address, 300);
+    return { localPort: 1 };
+  },
+  stopTailcatForward: end,
+  exec: async (id, command, timeoutMs) => {
+    const link = links.get(id);
+    const large = command.startsWith('yes ');
+    if (large) largeAsked += 1;
+    if (link.route === 'tailscale' && large && tailscale === 'small only') link.dead = true;
+    const fetches = Number(/head -c (\d+)/.exec(command)?.[1] ?? 0);
+    const answersIn = Math.max(50 + (linkMs * fetches) / (128 * 1024), (link.answersAt ?? 0) - Date.now());
+    await new Promise((resolve) => setTimeout(resolve, link.dead ? timeoutMs : answersIn));
+    if (link.dead) throw failure('E_TIMEOUT');
+    // A closed connection delivers nothing any more.
+    if (links.get(id) !== link) throw failure('E_NOT_CONNECTED');
+    return { exitCode: 0, stdout: large ? 'x'.repeat(128 * 1024) : '__GHOSTEX_CONNECTED__', stderr: '' };
+  },
+};
+
+const realNative = { ...(await import('../../modules/ghostex-native/src')) };
+const realCredentials = { ...(await import('../machines/credentials')) };
+const { encodeSavedAddresses } = await import('../machines/easyConnectAddresses');
+const addresses = ['tc1', 'tc2'].map((address) => ({ address, relay: `${address}.example`, kind: 'ghostex' }));
+mock.module('react-native', () => ({
+  ...reactNative,
+  AppState: { currentState: 'active', addEventListener: () => ({}) },
+}));
+mock.module('../../modules/ghostex-native/src', () => ({ GhostexNative: withConnectionSlots(native) }));
+mock.module('../machines/credentials', () => ({
+  ...realCredentials,
+  resolveSshConfig: async () => ({ host: '100.64.0.5', port: 22, username: 'me', password: 'x' }),
+  getEasyConnectSshKey: async () => 'key',
+  getTailcatToken: async () => null,
+  getEasyConnectAddresses: async () => encodeSavedAddresses({ fetchedAt: Date.now(), addresses }),
+}));
+afterAll(() => {
+  mock.module('react-native', () => reactNative);
+  mock.module('../../modules/ghostex-native/src', () => realNative);
+  mock.module('../machines/credentials', () => realCredentials);
+});
+
+const { ensureConnected } = await import('./connection');
+const { beginLinkTransfer } = await import('./linkActivity');
+const { installStallWatch } = await import('./stallWatch');
+const { useMachinesStore } = await import('../machines/store');
+const { noteEasyConnectOn, setFallbackChoice } = await import('../machines/easyConnectRoute');
+const { saveRegistered } = await import('../machines/easyConnectLinkKeyState');
+const flush = globalThis.setImmediate;
+const before = useMachinesStore.getState().machines;
+
+async function advance(ms) {
+  for (let passed = 0; passed < ms; passed += 25) {
+    jest.advanceTimersByTime(25);
+    await new Promise((resolve) => flush(() => resolve()));
+  }
+}
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  tunnels.length = 0;
+  linkMs = 0;
+});
+afterEach(() => {
+  jest.useRealTimers();
+  useMachinesStore.setState({ machines: before });
+});
+
+let nth = 0;
+/** A computer with both routes that this phone may use. */
+async function computer() {
+  const id = `slow${(nth += 1)}`;
+  const machine = { id, name: 'pc', host: '100.64.0.5', username: 'me', port: 22 };
+  const record = { ...machine, easyConnectPairedAt: '2026-12-01T00:00:00Z' };
+  useMachinesStore.setState({ machines: [...before, record] });
+  noteEasyConnectOn(id, true);
+  setFallbackChoice(id, 'yes');
+  await saveRegistered((all) => ({ ...all, [id]: 'nodekey:own' }));
+  return machine;
+}
+const connect = (machine, options) => void ensureConnected(machine, options).catch(() => undefined);
+const linkOf = ({ id }) => links.get(currentSlot(id));
+
+const { setActiveRoute } = await import('../machines/easyConnectRoute');
+const { noteOperationStarted } = await import('./stallWatch');
+const { withCommandChannel } = await import('./channelBudget');
+const { noteLinkAnswer } = await import('./linkActivity');
+/** The sessions list as the phone asks for it (`execRemoteCommand`). */
+function loadList({ id }) {
+  const list = { arrived: false };
+  withCommandChannel(id, 20_000, () => noteLinkAnswer(id, native.exec(currentSlot(id), 'list', 20_000))).then(
+    () => (list.arrived = true),
+    () => undefined,
+  );
+  return list;
+}
+
+/** Connected over Tailscale, on a link where 128 KB take `fetchMs`; whatever is asked now is answered after `ms`. */
+async function slowLink(ms, fetchMs) {
+  tailscale = 'on';
+  const machine = await computer();
+  connect(machine);
+  await advance(2_000);
+  linkMs = fetchMs;
+  largeAsked = 0;
+  const link = linkOf(machine);
+  link.answersAt = Date.now() + ms;
+  return { machine, link };
+}
+
+test('CONTROL a request without an answer keeps the slow connection', async () => {
+  const { machine, link } = await slowLink(4_000, 2_600);
+  connect(machine, { verify: true, suspicion: 2_000, reason: 'a command got no answer' });
+  await advance(20_000);
+  expect(linkOf(machine)).toBe(link);
+});
+
+test.each([4_000, 8_400])('A opening a terminal while a list loads for %d ms keeps the slow connection', async (ms) => {
+  const { machine, link } = await slowLink(ms, 2_600);
+  loadList(machine);
+  connect(machine, { verify: true, dialNow: true, reason: 'opening an agent terminal' });
+  await advance(20_000);
+  expect(linkOf(machine) === link).toBe(true);
+});
+
+test('B a picture of 3 MB at 2 Mbit/s keeps its connection', async () => {
+  const { machine, link } = await slowLink(12_600, 524);
+  beginLinkTransfer(machine.id, 60_000, 'file');
+  connect(machine, { verify: true, suspicion: 1_000, reason: 'a chat request got no answer' });
+  await advance(20_000);
+  expect(linkOf(machine) === link).toBe(true);
+});
+
+test('C with its route unknown, a fast Easy Connect takes over, and the list on the slow Tailscale still arrives', async () => {
+  const { machine, link } = await slowLink(8_400, 0);
+  setActiveRoute(machine.id, null);
+  tailscale = 'no sign-in';
+  const slot = currentSlot(machine.id);
+  const list = loadList(machine);
+  connect(machine, { verify: true, suspicion: 2_000, reason: 'a command got no answer' });
+  await advance(6_000);
+  expect(linkOf(machine) === link).toBe(false);
+  expect(links.get(slot) === link).toBe(true);
+  await advance(4_000);
+  expect(list.arrived).toBe(true);
+  expect(links.get(slot) === link).toBe(false);
+});
+
+test('D Tailscale that has carried a large answer has nothing to prove after a short outage', async () => {
+  const { machine, link } = await slowLink(0, 0);
+  beginLinkTransfer(machine.id, 25_000)(true, 40_000);
+  await advance(5_000);
+  link.dead = true;
+  connect(machine, { verify: true, reason: 'a command got no answer' });
+  await advance(20_000);
+  expect(linkOf(machine) === link).toBe(false);
+  // Only the answer every new connection carries before it takes over, and no proof on top of it.
+  expect(largeAsked).toBe(1);
+});
+
+test('E a file that takes 20 s is not replaced as stuck', async () => {
+  const id = 'stuck';
+  const replaced = [];
+  const replace = async (machineId) => void replaced.push(machineId);
+  installStallWatch({
+    check: () => new Promise((resolve) => setTimeout(() => resolve('stalled'), 8_000)),
+    replace,
+    replaceBeside: replace,
+    suspect: () => undefined,
+    mayRecover: () => true,
+    plainShells: () => 0,
+    offerReset: () => undefined,
+  });
+  // As `readRemoteFiles` does it.
+  beginLinkTransfer(id, 60_000, 'file');
+  noteOperationStarted(id);
+  await advance(20_000);
+  expect(replaced).toEqual([]);
+});
+
+test('E what still runs on a connection that opens nothing new arrives after its replacement', async () => {
+  const { machine, link } = await slowLink(12_000, 100);
+  const slot = currentSlot(machine.id);
+  const list = loadList(machine);
+  connect(machine, { verify: true, stuck: true, reason: 'the connection stopped opening channels' });
+  await advance(5_000);
+  expect(linkOf(machine) === link).toBe(false);
+  expect(links.get(slot) === link).toBe(true);
+  await advance(8_000);
+  expect(list.arrived).toBe(true);
+  expect(links.get(slot) === link).toBe(false);
+});

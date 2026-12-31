@@ -29,6 +29,8 @@ import { sshProofScope } from '../machines/computerIdentity';
 import { noteConnectedThrough, setDuplicateDisconnectHandler } from '../machines/duplicateComputers';
 import { allHaveOwnKeys, applyEasyConnectLinkKey } from '../machines/easyConnectLinkKeyState';
 import {
+  connectionOwes,
+  linkBringsFile,
   linkBringsNothing,
   linkProgressAt,
   linkTransferring,
@@ -91,7 +93,15 @@ import {
   usualAttemptBegan,
   type KeptFallback,
 } from './earlyConnect';
-import { noteRouteDisturbed, noteRouteInUse, noteRouteSilent, printBytes, proveTailscale } from './routeProof';
+import { endOldConnection, letOldFinish } from './oldConnection';
+import {
+  carriesAnswer,
+  noteRouteDisturbed,
+  noteRouteInUse,
+  noteRouteSilent,
+  printBytes,
+  proveTailscale,
+} from './routeProof';
 import { isSignInRefusal, noteAttemptEnded, noteAttemptFailed } from './signInRefusal';
 import {
   connectsUnderWay,
@@ -170,6 +180,7 @@ export function endConnection(machineId: string): void {
   cancelConnectionAttempt(machineId);
   forgetEarlyConnect(machineId);
   void dropEarlyConnect(machineId);
+  endOldConnection(machineId, 'the computer is no longer connected');
   if (slotBusy(currentSlot(machineId))) endInUse(machineId, { state: 'disconnected' });
   dropUnusedTunnels(machineId);
 }
@@ -269,6 +280,11 @@ export function ensureConnected(
      * (`oldSpeaksUp`).
      */
     suspicion?: number;
+    /**
+     * With `verify`: it opens nothing new any more, though what runs on it may go on. A new one takes its place as soon as
+     * that carried an answer, whatever the old one still brings.
+     */
+    stuck?: boolean;
     /** With `verify`: the phone has just moved to another network, so an answer may only be late (`oldAnswersBy`). */
     networkChanged?: boolean;
   } = {},
@@ -362,11 +378,20 @@ export function ensureConnected(
       }
       // No new one beside it while an upload runs, nor while a plain shell is open, whose program ends with the
       // connection, nor when the new tunnel would need the key of the one in use: these wait for the check's own answer.
-      const waits =
-        linkBringsNothing(machine.id) ||
-        plainShellsOnLink(machine.id) > 0 ||
-        (machine.transport === 'tailcat' && freeTunnelKey(machine.id, keys.own, keys.sharedIdle) === null);
-      check = checkInUse(machine.id, isCurrent, { suspicion: options.suspicion !== undefined, beside: !waits });
+      const noKeyFree = (): boolean =>
+        machine.transport === 'tailcat' && freeTunnelKey(machine.id, keys.own, keys.sharedIdle) === null;
+      if (noKeyFree()) {
+        const holder = endOldConnection(machine.id, 'its Easy Connect key is needed');
+        if (holder !== null) await slotEmptied(holder, OLD_KEY_WAIT_MS);
+        assertCurrent();
+      }
+      const keyless = noKeyFree();
+      const waits = linkBringsNothing(machine.id) || plainShellsOnLink(machine.id) > 0 || keyless;
+      check =
+        options.stuck === true
+          ? // Without a key for a second tunnel the old one has to end first.
+            Promise.resolve<Verdict>(keyless ? 'dead' : 'unsure')
+          : checkInUse(machine.id, isCurrent, { suspicion: options.suspicion !== undefined, beside: !waits });
       let verdict: Verdict | 'late' = await withinDeadline(check, checkHeadStartMs(machine.id));
       assertCurrent();
       if (verdict === 'late' && waits) {
@@ -377,7 +402,7 @@ export function ensureConnected(
         result = { outcome: 'ok', did: 'answered' };
         return;
       }
-      keptAfterAll = noteRouteSilent(machine.id);
+      if (options.stuck !== true) keptAfterAll = noteRouteSilent(machine.id);
       because = `its check ${verdict === 'dead' ? 'failed' : 'was not answered'}${options.reason ? `, asked by ${options.reason}` : ''}`;
       if (verdict === 'dead') {
         netEvent(machine.id, 'drop.detected', { ms: Date.now() - checkedAt, why: options.reason });
@@ -438,7 +463,7 @@ export function ensureConnected(
         mayJoin: () => Platform.OS !== 'ios' || hasNetFeature('cancelDial') || connectsUnderWay() < IOS_CONNECTS_AT_ONCE,
       });
       race = running;
-      if (check !== null) {
+      if (check !== null && options.stuck !== true) {
         // Whatever still comes back over the old connection proves it alive, the check's answer or anything else.
         watching = onLinkProgress(machine.id, () => running.cancel(new StillInUse()));
         void check.then((verdict) => {
@@ -457,12 +482,12 @@ export function ensureConnected(
       race = null;
       watching?.();
       const mayBeBusy =
-        options.suspicion !== undefined || linkTransferring(machine.id) || plainShellsOnLink(machine.id) > 0;
+        options.suspicion !== undefined || connectionOwes(currentSlot(machine.id)) || plainShellsOnLink(machine.id) > 0;
       const answersBy =
         options.networkChanged === true && up.route === 'tailscale' && reachedOverTailscale(machine)
           ? oldAnswersBy(checkedAt)
           : 0;
-      if (inUse && check !== null && (mayBeBusy || answersBy > 0)) {
+      if (inUse && check !== null) {
         const silentSince = checkedAt - (options.suspicion ?? 0);
         const old = await oldSpeaksUp(
           machine.id,
@@ -470,8 +495,18 @@ export function ensureConnected(
           silentSince,
           check,
           (callOff) => (callOffStandby = callOff),
-          { mayBeBusy, answersBy, sameWay: (getActiveRoute(machine.id) ?? up.route) === up.route },
-        );
+          // Which way the old one goes isn't known after a restart of the script.
+          {
+            mayBeBusy,
+            answersBy,
+            sameWay: !hasEasyConnectRoute(machine) || getActiveRoute(machine.id) === up.route,
+            stuck: options.stuck === true,
+            otherWay: entries.some(({ route }) => route !== up.route),
+          },
+        ).catch((error: unknown) => {
+          up.dial.end();
+          throw error;
+        });
         callOffStandby = null;
         if (old || !isCurrent()) up.dial.end();
         assertCurrent();
@@ -497,7 +532,7 @@ export function ensureConnected(
         );
         if (check !== null) netEvent(machine.id, 'drop.detected', { ms: Date.now() - dialStartedAt, why: options.reason });
       }
-      await putInUse(machine, up, inUse, assertCurrent);
+      await putInUse(machine, up, inUse, assertCurrent, keptAfterAll);
       keptAfterAll = () => undefined;
       plan.won(up);
       result = { outcome: 'ok', did: up.route };
@@ -578,6 +613,8 @@ async function putInUse(
   up: Up,
   replaces: boolean,
   assertCurrent: () => void,
+  /** The one before was only slow: an answer still came over it. */
+  onlySlow: () => void,
 ): Promise<void> {
   if (sideDials() && up.dial.slot !== machine.id) {
     try {
@@ -607,13 +644,24 @@ async function putInUse(
     setActiveRoute(machine.id, up.route);
     noteRouteInUse(machine.id, up.route);
   }
-  // Forwards and terminals of the old connection end with it, so everyone hears that it ended first. It is closed last:
-  // what still waits on it fails only once the new one is up, and a chat then sends that again at once
-  // (`replacedByPhoneSince`, chat/rust/machine-link.ts).
+  // Its terminals and what is opened from now on belong to the new one, so everyone hears that the old one ended first. It
+  // runs on for what it still owes (oldConnection.ts); a chat sends the rest again at once (`replacedByPhoneSince`,
+  // chat/rust/machine-link.ts).
+  const left = old !== up.dial.slot && slotBusy(old);
+  const heard = left && replaces ? letOldFinish(machine.id, old, () => void emptySlot(old), onlySlow) : null;
   if (replaces) announceConnection(machine.id, { state: 'disconnected' });
   announceConnection(machine.id, { state: 'connected' });
-  if (old !== up.dial.slot && slotBusy(old)) void emptySlot(old);
+  if (heard !== null) heard();
+  else if (left) void emptySlot(old);
 }
+
+/** Whether the connection before the one in use can run on beside it: the 15.2 build ends it with the switch. */
+function oldRunsOn(): boolean {
+  return !sideDials();
+}
+
+/** How long a dial waits for the key of a connection that ran on beside the one in use. */
+const OLD_KEY_WAIT_MS = 1_000;
 
 /** Until when a computer's link counts as busy: its unanswered requests are left to the stall watch's longer wait. */
 const busyLinkUntil = new Map<string, number>();
@@ -622,6 +670,8 @@ const BUSY_LINK_MS = 15_000;
 /** How much the ready connection fetches to see what the link can carry, and how many times that a loading chat may be. */
 const MEASURE_BYTES = 128 * 1024;
 const LARGEST_ANSWER_PARTS = 4;
+/** The same for a file: 8 MB. */
+const LARGEST_FILE_PARTS = 64;
 /** What the computer may need to put a large answer together before its first byte leaves. */
 const ANSWER_READY_MS = 500;
 /** Where the phone sees the bytes come in (`linkPing`): this long without one, and without a round trip, is no slow link. */
@@ -646,20 +696,33 @@ async function oldSpeaksUp(
   since: number,
   check: Promise<Verdict>,
   callOff: (end: (why: Error) => void) => void,
-  { mayBeBusy, answersBy, sameWay }: { mayBeBusy: boolean; answersBy: number; sameWay: boolean },
+  {
+    mayBeBusy,
+    answersBy,
+    sameWay,
+    stuck,
+    otherWay,
+  }: { mayBeBusy: boolean; answersBy: number; sameWay: boolean; stuck: boolean; otherWay: boolean },
 ): Promise<boolean> {
+  if (stuck) {
+    await carriesAnswer(machineId, slotId(slot), otherWay);
+    return false;
+  }
   if (linkProgressAt(machineId) > since) return true;
   let stop: (() => void) | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await new Promise<boolean>((resolve) => {
+    return await new Promise<boolean>((resolve, reject) => {
       callOff(() => resolve(false));
       stop = onLinkProgress(machineId, () => resolve(true));
       void check.then((verdict) => {
         if (verdict !== 'unsure') resolve(verdict === 'alive');
       });
       const lastChance = async (): Promise<number> => {
-        if (!mayBeBusy) return answersBy;
+        if (!mayBeBusy) {
+          await carriesAnswer(machineId, slotId(slot), otherWay);
+          return answersBy;
+        }
         // An upload or a plain terminal that began meanwhile: the old one gets the whole wait.
         if (linkBringsNothing(machineId) || plainShellsOnLink(machineId) > 0) return since + TRANSFER_SILENCE_MS;
         if (hasNetFeature('linkPing')) {
@@ -667,16 +730,22 @@ async function oldSpeaksUp(
           return (stats ? Date.now() - stats.silentMs : since) + NO_BYTES_MS;
         }
         // Easy Connect can be fast where Tailscale is slow, and the other way round: measuring one says nothing about both.
-        if (!sameWay) return since + TRANSFER_SILENCE_MS;
+        // The old one's answers still count when they come (`letOldFinish`), so nobody has to wait for them here.
+        if (!sameWay) {
+          await carriesAnswer(machineId, slotId(slot), otherWay);
+          return oldRunsOn() ? 0 : since + TRANSFER_SILENCE_MS;
+        }
         const ms = await measureLink(slot);
         // The new one is gone already: nothing to wait with.
         if (ms === null && !(await isUp(slot))) return 0;
-        const longest = ms === null ? TRANSFER_SILENCE_MS : ms * LARGEST_ANSWER_PARTS + ANSWER_READY_MS;
+        const longest = ms === null
+            ? TRANSFER_SILENCE_MS
+            : ms * (linkBringsFile(machineId) ? LARGEST_FILE_PARTS : LARGEST_ANSWER_PARTS) + ANSWER_READY_MS;
         return since + Math.min(TRANSFER_SILENCE_MS, longest);
       };
       void lastChance().then((until) => {
         timer = setTimeout(() => resolve(false), Math.max(0, Math.max(until, answersBy) - Date.now()));
-      });
+      }, reject);
     });
   } finally {
     stop?.();

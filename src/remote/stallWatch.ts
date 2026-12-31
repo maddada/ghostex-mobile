@@ -58,6 +58,11 @@ export type StallWatchHandlers = {
   mayRecover(machineId: string): boolean;
   /** Plain shells this phone holds open on the computer; their programs end with the connection. */
   plainShells(machineId: string): number;
+  /**
+   * The connection opens nothing new, but what runs on it may go on: puts a new one in its place without ending that
+   * first. A check that waited behind a large file on a slow link looks the same.
+   */
+  replaceBeside(machineId: string, reason: string): Promise<void>;
   /** Shows the computer's Reset connection button. */
   offerReset(machineId: string): void;
   /** Asks at once whether the connection is alive, with a new one dialled beside it. */
@@ -346,7 +351,7 @@ function runCheck(machineId: string, watch: Watch, reason: string): Promise<void
       return;
     }
     logAppEvent(`Connection: ${machineId} looks stuck (${reason}); replacing it`);
-    await active.replace(machineId, `the connection stopped opening channels (${reason})`).catch(() => undefined);
+    await active.replaceBeside(machineId, `the connection stopped opening channels (${reason})`).catch(() => undefined);
   })().finally(() => {
     // Only this run's own pointer is cleared: a newer check (after a reset) keeps running.
     if (watch.checking === run) watch.checking = null;

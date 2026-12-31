@@ -22,13 +22,26 @@
  * (`checkQuiet`).
  */
 
-type Transfer = { until: number; startedAt: number; brings: Brings };
+import { currentSlot, machineOfSlot } from '../../modules/ghostex-native/src/connectionSlots';
+
+/** Something asked on one connection: `slot` is the one it was asked on, also after another took its place. */
+type Asked = { slot: string };
+type Transfer = Asked & { until: number; startedAt: number; brings: Brings };
 /**
  * What a heavy transfer brings to the phone: an `answer` (a chat's snapshot), whose bytes show how fast the link must be,
- * or `nothing`: an upload, whose direction a download says nothing about, or a terminal's open that holds the iPhone's
+ * a `file` (a picture, a page's source, a document), which can be many times larger, or `nothing`: an upload, whose direction a download says nothing about, or a terminal's open that holds the iPhone's
  * connection. A connection is never replaced for its silence while one of those runs (`oldSpeaksUp` in connection.ts).
  */
-export type Brings = 'answer' | 'nothing';
+export type Brings = 'answer' | 'file' | 'nothing';
+
+/** An answer this large can't have come in one packet: the way there carries full-sized ones. */
+const SEVERAL_PACKETS_BYTES = 4 * 1024;
+/** Commands without an answer yet, by computer. */
+const commands = new Map<string, Set<Asked>>();
+/** When each connection last answered something that was asked on it. */
+const spokeAt = new Map<string, number>();
+const severalPacketsAt = new Map<string, number>();
+const settledListeners = new Map<string, Set<() => void>>();
 
 const transfers = new Map<string, Set<Transfer>>();
 /** Bumped whenever a heavy transfer starts on a machine, so passive RTT probes can discard overlapped samples. */
@@ -70,23 +83,71 @@ export function linkProgressAt(machineId: string): number {
   return lastProgressAt.get(machineId) ?? 0;
 }
 
-function liveTransfers(machineId: string): Set<Transfer> | undefined {
+/** The transfers under way on `slot`. */
+function transfersOn(machineId: string, slot: string): Transfer[] {
   const set = transfers.get(machineId);
-  if (set === undefined) return undefined;
+  if (set === undefined) return [];
   const now = Date.now();
   for (const transfer of set) if (transfer.until <= now) set.delete(transfer);
   if (set.size === 0) transfers.delete(machineId);
-  return transfers.get(machineId);
+  return [...set].filter((transfer) => transfer.slot === slot);
+}
+
+/** The transfers under way on the connection in use; the one before it may still bring its own (oldConnection.ts). */
+function liveTransfers(machineId: string): Transfer[] {
+  return transfersOn(machineId, currentSlot(machineId));
+}
+
+function commandsOn(machineId: string, slot: string): number {
+  return [...(commands.get(machineId) ?? [])].filter((command) => command.slot === slot).length;
+}
+
+/** Whether something asked on the connection in `slot` has no answer yet, a command or a heavy transfer. */
+export function connectionOwes(slot: string): boolean {
+  const machineId = machineOfSlot(slot);
+  return commandsOn(machineId, slot) > 0 || transfersOn(machineId, slot).length > 0;
+}
+
+/** When the connection in `slot` last answered something that was asked on it (0 when never). */
+export function connectionSpokeAt(slot: string): number {
+  return spokeAt.get(slot) ?? 0;
+}
+
+/** Calls `listener` once, when nothing asked on the connection in `slot` is open any more. Returns how to stop. */
+export function whenConnectionOwesNothing(slot: string, listener: () => void): () => void {
+  return listen(settledListeners, slot, listener);
+}
+
+/** When `machineId`'s connection in use last brought an answer of several packets (0 when never). */
+export function severalPacketsCameAt(machineId: string): number {
+  return severalPacketsAt.get(currentSlot(machineId)) ?? 0;
+}
+
+/** What was asked on `asked`'s connection has settled; `bytes` is how large its answer was, where the caller knows. */
+function settled(machineId: string, asked: Asked, delivered: boolean, bytes: number): void {
+  const { slot } = asked;
+  if (delivered) {
+    spokeAt.set(slot, Date.now());
+    if (bytes >= SEVERAL_PACKETS_BYTES) severalPacketsAt.set(slot, Date.now());
+    // What the connection before it still brings says nothing about the one in use.
+    if (slot === currentSlot(machineId)) noteLinkProgress(machineId);
+  }
+  if (!connectionOwes(slot)) notify(settledListeners, slot);
 }
 
 /** Whether a heavy transfer is under way on `machineId`'s connection. */
 export function linkTransferring(machineId: string): boolean {
-  return liveTransfers(machineId) !== undefined;
+  return liveTransfers(machineId).length > 0;
 }
 
 /** Whether a heavy transfer that brings nothing to the phone is under way on `machineId`'s connection (`Brings`). */
 export function linkBringsNothing(machineId: string): boolean {
-  return [...(liveTransfers(machineId) ?? [])].some(({ brings }) => brings === 'nothing');
+  return liveTransfers(machineId).some(({ brings }) => brings === 'nothing');
+}
+
+/** Whether a file, which can be far larger than any chat, is under way to the phone on `machineId`'s connection. */
+export function linkBringsFile(machineId: string): boolean {
+  return liveTransfers(machineId).some(({ brings }) => brings === 'file');
 }
 
 /** Monotonic count of heavy transfers started on `machineId`; changes if any transfer began during a probe. */
@@ -110,7 +171,7 @@ export const TRANSFER_SILENCE_MS = 15_000;
 /** Whether a heavy transfer still keeps checks waiting: one is under way and the link spoke within the last 15 s. */
 export function transferDefers(machineId: string, now = Date.now()): boolean {
   const set = liveTransfers(machineId);
-  if (set === undefined) return false;
+  if (set.length === 0) return false;
   let newestStart = 0;
   for (const transfer of set) newestStart = Math.max(newestStart, transfer.startedAt);
   return now - Math.max(linkProgressAt(machineId), newestStart) < TRANSFER_SILENCE_MS;
@@ -132,9 +193,9 @@ export function beginLinkTransfer(
   machineId: string,
   maxMs: number,
   brings: Brings = 'answer',
-): (delivered: boolean) => void {
+): (delivered: boolean, bytes?: number) => void {
   transferVersions.set(machineId, (transferVersions.get(machineId) ?? 0) + 1);
-  const transfer: Transfer = { until: Date.now() + maxMs, startedAt: Date.now(), brings };
+  const transfer: Transfer = { slot: currentSlot(machineId), until: Date.now() + maxMs, startedAt: Date.now(), brings };
   let set = transfers.get(machineId);
   if (set === undefined) {
     set = new Set();
@@ -142,25 +203,27 @@ export function beginLinkTransfer(
   }
   set.add(transfer);
   let ended = false;
-  const end = (delivered: boolean): void => {
+  const end = (delivered: boolean, bytes = 0): void => {
     if (ended) return;
     ended = true;
     clearTimeout(timer);
     clearTimeout(silence);
     transfers.get(machineId)?.delete(transfer);
-    if (delivered) noteLinkProgress(machineId);
-    if (liveTransfers(machineId) === undefined) notify(idleListeners, machineId);
+    settled(machineId, transfer, delivered, bytes);
+    if (liveTransfers(machineId).length === 0) notify(idleListeners, machineId);
   };
   const timer = Number.isFinite(maxMs) ? setTimeout(() => end(false), maxMs) : undefined;
   let silence: ReturnType<typeof setTimeout> | undefined;
   const askAfter = (ms: number): void => {
     silence = setTimeout(() => {
+      // Another connection took over: this one's silence says nothing about it.
+      if (transfer.slot !== currentSlot(machineId)) return;
       const left = Math.max(linkProgressAt(machineId), transfer.startedAt) + TRANSFER_SILENCE_MS - Date.now();
       if (left > 0) askAfter(left);
       else onAnswerSilent?.(machineId);
     }, ms);
   };
-  if (brings === 'answer') askAfter(TRANSFER_SILENCE_MS);
+  if (brings !== 'nothing') askAfter(TRANSFER_SILENCE_MS);
   return end;
 }
 
@@ -179,9 +242,23 @@ export async function trackLinkUpload<T>(machineId: string, maxMs: number, task:
 
 /** Runs `task` over `machineId`'s connection; an answer counts as progress. */
 export async function noteLinkAnswer<T>(machineId: string, task: Promise<T>): Promise<T> {
-  const result = await task;
-  noteLinkProgress(machineId);
-  return result;
+  const asked: Asked = { slot: currentSlot(machineId) };
+  const open = commands.get(machineId) ?? new Set<Asked>();
+  commands.set(machineId, open.add(asked));
+  const end = (delivered: boolean, bytes = 0): void => {
+    open.delete(asked);
+    if (open.size === 0 && commands.get(machineId) === open) commands.delete(machineId);
+    settled(machineId, asked, delivered, bytes);
+  };
+  try {
+    const result = await task;
+    const text = (result as { stdout?: unknown } | null | undefined)?.stdout;
+    end(true, typeof text === 'string' ? text.length : 0);
+    return result;
+  } catch (error) {
+    end(false);
+    throw error;
+  }
 }
 
 /**

@@ -14,6 +14,7 @@ import { AppState } from 'react-native';
 
 import { GhostexNative } from '../../modules/ghostex-native/src';
 import { cachedRemoteEnvironment } from './commands';
+import { severalPacketsCameAt } from './linkActivity';
 
 /** A connection that went silent this soon after it came up may never have carried a large answer. */
 const YOUNG_MS = 60_000;
@@ -49,6 +50,8 @@ export function noteRouteDisturbed(machineId: string): void {
 export function noteRouteSilent(machineId: string): () => void {
   const since = upSince.get(machineId);
   if (since === undefined || Date.now() - since >= YOUNG_MS || doubted.has(machineId)) return () => undefined;
+  // It has carried full-sized answers, so something else silenced it.
+  if (severalPacketsCameAt(machineId) >= since) return () => undefined;
   doubted.add(machineId);
   return () => void doubted.delete(machineId);
 }
@@ -59,6 +62,15 @@ export async function proveTailscale(machineId: string, connectionId: string): P
   const { stdout } = await GhostexNative.exec(connectionId, printBytes(machineId, PROOF_BYTES), PROOF_WAIT_MS);
   // Fewer bytes come from a shell that doesn't know the command, and say nothing against the way.
   if (stdout.length >= PROOF_BYTES * 0.9) doubted.delete(machineId);
+}
+
+/**
+ * Resolves once the new connection `connectionId` has carried an answer, before it takes the place of one that may only be
+ * slow: one of several packets where there is another way to the computer (`full`). Where there is none, one that brings
+ * only small answers is still better than one that brings nothing.
+ */
+export async function carriesAnswer(machineId: string, connectionId: string, full: boolean): Promise<void> {
+  await GhostexNative.exec(connectionId, full ? printBytes(machineId, PROOF_BYTES) : 'echo x', PROOF_WAIT_MS);
 }
 
 /** A command that prints about `bytes` bytes on `machineId`. */
