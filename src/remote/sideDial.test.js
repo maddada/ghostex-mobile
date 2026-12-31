@@ -6,6 +6,9 @@ import { currentSlot, withConnectionSlots } from '../../modules/ghostex-native/s
 
 const features = ['dialReport', 'cancelDial', 'sideDial', 'tunnelRace', 'openForward', 'linkPing', 'linkSilent', 'tunnelRepair', 'networkKind'];
 const links = new Map();
+/** The phone ports that lead to a port of the computer, by connection. */
+const forwards = new Map();
+let lastPort = 40_000;
 const calls = [];
 const listeners = new Set();
 const say = (machineId, state) => setTimeout(() => listeners.forEach((listener) => listener({ machineId, state })), 0);
@@ -14,6 +17,7 @@ const never = new Promise(() => undefined);
 const gone = () => Object.assign(new Error('gone'), { code: 'E_NOT_CONNECTED' });
 let answersAfterMs = 0;
 let switchMs = 0;
+let switchFails = false;
 /** When the connection in use last got a byte; null when that was long ago. */
 let lastByteAt = null;
 
@@ -32,19 +36,35 @@ const native = {
   },
   switchConnection: async (dial, id, keepAs) => {
     calls.push(`switch ${dial} to ${id}${keepAs === undefined ? '' : `, the old one as ${keepAs}`}`);
-    if (!links.has(dial)) throw gone();
+    if (!links.has(dial) || switchFails) throw gone();
     await after(switchMs);
     const old = links.get(id);
     links.set(id, links.get(dial));
     links.delete(dial);
     if (keepAs !== undefined && old !== undefined) links.set(keepAs, old);
+    // The old one's ports go on with the new one, also those the new one had opened itself. What is open on them stays with
+    // the connection it was opened on.
+    const [moved, own] = [forwards.get(id) ?? new Map(), forwards.get(dial) ?? new Map()];
+    forwards.set(id, new Map([...own, ...moved]));
+    forwards.delete(dial);
     say(id, 'connected');
     await after(5);
   },
   disconnect: async (id) => {
     calls.push(`disconnect ${id}`);
     links.delete(id);
+    forwards.delete(id);
+
   },
+  startPortForward: async (id, remotePort) => {
+    if (!links.has(id)) throw gone();
+    const own = forwards.get(id) ?? new Map();
+    forwards.set(id, own);
+    if (!own.has(remotePort)) own.set(remotePort, (lastPort += 1));
+    return { localPort: own.get(remotePort) };
+  },
+  listPortForwards: async (id) => [...(forwards.get(id) ?? [])].map(([remotePort, localPort]) => ({ remotePort, localPort })),
+  stopPortForward: async (id, remotePort) => void forwards.get(id)?.delete(remotePort),
   startTailcatForward: async (id) => calls.push(`tunnel ${id}`),
   stopTailcatForward: async (id) => calls.push(`stop tunnel ${id}`),
   dialReport: async () => ({ steps: [{ name: 'tunnel.start', startMs: 0, ms: 1, outcome: 'ok' }], totalMs: 1, tunnelAddress: 0 }),
@@ -58,8 +78,9 @@ const native = {
   exec: async (id) => (links.get(id)?.dead === false ? { exitCode: 0, stdout: '__GHOSTEX_CONNECTED__', stderr: '' } : never),
 };
 
-const [realNative, credentials, dialOrder, netFeatures] = [
+const [realNative, serverEndpoint, credentials, dialOrder, netFeatures] = [
   { ...(await import('../../modules/ghostex-native/src')) },
+  { ...(await import('../chat/rust/serverEndpoint')) },
   { ...(await import('../machines/credentials')) },
   { ...(await import('../machines/easyConnectDial')) },
   { ...(await import('./netFeatures')) },
@@ -67,6 +88,7 @@ const [realNative, credentials, dialOrder, netFeatures] = [
 const facade = withConnectionSlots(native);
 mock.module('react-native', () => ({ ...reactNative, AppState: { currentState: 'active', addEventListener: () => ({}) } }));
 mock.module('../../modules/ghostex-native/src', () => ({ GhostexNative: facade }));
+mock.module('../chat/rust/serverEndpoint', () => ({ ...serverEndpoint, knownGxserverPort: () => 58744 }));
 mock.module('./netFeatures', () => ({ hasNetFeature: (feature) => features.includes(feature) }));
 mock.module('../machines/credentials', () => ({
   ...credentials,
@@ -82,6 +104,7 @@ mock.module('../machines/easyConnectDial', () => ({
 afterAll(() => {
   mock.module('react-native', () => reactNative);
   mock.module('../../modules/ghostex-native/src', () => realNative);
+  mock.module('../chat/rust/serverEndpoint', () => serverEndpoint);
   mock.module('./netFeatures', () => netFeatures);
   mock.module('../machines/credentials', () => credentials);
   mock.module('../machines/easyConnectDial', () => dialOrder);
@@ -89,7 +112,7 @@ afterAll(() => {
 });
 
 const { ensureConnected } = await import('./connection');
-const { switchToDial, takeTunnelSlot } = await import('./slotDial');
+const { openOwnPorts, switchToDial, takeTunnelSlot } = await import('./slotDial');
 const { noteLinkAnswer } = await import('./linkActivity');
 const flush = globalThis.setImmediate;
 async function advance(ms) {
@@ -111,7 +134,9 @@ beforeEach(() => {
   links.clear();
   answersAfterMs = 0;
   switchMs = 0;
+  switchFails = false;
   lastByteAt = null;
+  forwards.clear();
 });
 
 test('a dead connection is replaced over the computer\'s own tunnel, which is never stopped', async () => {
@@ -195,4 +220,73 @@ test('a list on its way over the old connection arrives where the app build lets
   } finally {
     features.pop();
   }
+});
+
+/** The app's HTTP keeps its connections to a phone port open and asks over them again: they stay where they were opened. */
+test('after a change nothing is asked through a phone port whose open connections still hang on the old connection', async () => {
+  features.push('keepOld');
+  try {
+    const machine = await connected();
+    const ports = [(await facade.startPortForward(machine.id, 58744, '127.0.0.1')).localPort];
+    for (let change = 1; change <= 2; change += 1) {
+      void noteLinkAnswer(machine.id, never);
+      links.get(machine.id).dead = true;
+      void ensureConnected(machine, { verify: true, reason: 'back in front' });
+      await advance(3_000);
+      expect(calls.filter((call) => call.startsWith('switch')).at(-1)).toContain('the old one as');
+      const { localPort } = await facade.startPortForward(machine.id, 58744, '127.0.0.1');
+      expect(ports).not.toContain(localPort);
+      expect(await facade.listPortForwards(machine.id)).toEqual([{ remotePort: 58744, localPort }]);
+      ports.push(localPort);
+      await advance(15_000);
+    }
+    // Another port keeps its number: a page opened through it stays right.
+    const page = await facade.startPortForward(machine.id, 3000, 'localhost');
+    expect(page.localPort).toBe(forwards.get(machine.id).get(3000));
+    await facade.stopPortForward(machine.id, 58744);
+    expect((await facade.startPortForward(machine.id, 58744, '127.0.0.1')).localPort).toBe(forwards.get(machine.id).get(58744));
+  } finally {
+    features.pop();
+  }
+});
+
+/** A connection that took over with a phone port of its own, and what native says that port is. */
+async function withOwnPort() {
+  const machine = { id: `side${(nth += 1)}` };
+  links.set(machine.id, { dead: true });
+  links.set(`${machine.id}#2`, { dead: false });
+  await native.startPortForward(machine.id, 58744);
+  const ports = await openOwnPorts(`${machine.id}#2`, 58744, '127.0.0.1');
+  const switched = switchToDial(machine.id, `${machine.id}#2`, true, ports);
+  switched.catch(() => undefined);
+  await advance(100);
+  const port = async (host = '127.0.0.1') => (await facade.startPortForward(machine.id, 58744, host)).localPort;
+  return { ...machine, switched, port, own: ports[0].localPort, first: forwards.get(machine.id).get(58744) };
+}
+
+test('a phone port of its own counts only for the host it leads to', async () => {
+  const { port, own, first } = await withOwnPort();
+  expect(own).not.toBe(first);
+  expect([await port(), await port('localhost')]).toEqual([own, first]);
+});
+
+test('a phone port of its own is forgotten with its connection', async () => {
+  const dropped = await withOwnPort();
+  listeners.forEach((listener) => listener({ machineId: dropped.id, state: 'disconnected' }));
+  expect(await dropped.port()).toBe(dropped.first);
+  const ended = await withOwnPort();
+  await facade.disconnect(ended.id);
+  links.set(ended.id, { dead: false });
+  expect(await ended.port()).not.toBe(ended.own);
+  const again = await withOwnPort();
+  void facade.connect(again.id, {});
+  await advance(700);
+  expect(await again.port()).toBe(again.first);
+});
+
+test('a connection that could not take over leaves the phone ports as they were', async () => {
+  switchFails = true;
+  const { switched, port, own, first } = await withOwnPort();
+  await expect(switched).rejects.toThrow('gone');
+  expect([await port(), own === first]).toEqual([first, false]);
 });

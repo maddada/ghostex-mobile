@@ -145,6 +145,30 @@ function deliver(event: ConnectionStateEvent): void {
   }
 }
 
+/** By slot and port of the computer, the phone port the connection there opened itself (`useOwnPorts`). */
+const ownPorts = new Map<string, Map<number, { host: string; localPort: number }>>();
+
+export type OwnPort = { remotePort: number; host: string; localPort: number };
+
+/**
+ * From now on `slot`'s connection is asked for these ports by the phone ports it opened itself, until it ends. Returns how
+ * to have it as before.
+ *
+ * CDXC:RemoteMachines 2026-12-31 WHY:
+ * With `keepAs` the old connection's phone ports go on with the new one, but what is open on them stays with the old one.
+ * The phone's HTTP keeps its connections open and asks over them again: after a return with a dead connection the new one
+ * was ready in 0.4 s, and the message still waited 10 s, until the old one was given up (15.2 network lab, case 4a). A port
+ * of its own has none of them.
+ */
+export function useOwnPorts(slot: string, ports: readonly OwnPort[]): () => void {
+  const before = ownPorts.get(slot);
+  ownPorts.set(slot, new Map(ports.map(({ remotePort, host, localPort }) => [remotePort, { host, localPort }])));
+  return () => {
+    if (before === undefined) ownPorts.delete(slot);
+    else ownPorts.set(slot, before);
+  };
+}
+
 /** Computers whose next `connected` from native only says that `switchConnection` was done. */
 const switching = new Set<string>();
 
@@ -159,6 +183,7 @@ export function heardFromNative(event: ConnectionStateEvent): void {
   // `announceConnection` tells the app.
   if (event.state === 'connected' && switching.delete(event.machineId)) return;
   heardConnected.delete(event.machineId);
+  if (event.state === 'disconnected' || event.state === 'failed') ownPorts.delete(event.machineId);
   if (held.has(event.machineId) || currentSlot(machineId) !== event.machineId) return;
   if (event.state === 'connected') heardConnected.add(event.machineId);
   deliver({ ...event, machineId });
@@ -192,15 +217,14 @@ const BY_COMPUTER = new Set<PropertyKey>([
   'checkTunnel',
   'exec',
   'execWithInput',
-  'startPortForward',
-  'stopPortForward',
-  'listPortForwards',
   'uploadFile',
   'tailcatMachineClientKey',
   'useTailcatMachineClientKey',
 ]);
 /** The calls that end something of a computer: named by the computer, they end it in each of its slots. */
 const ENDS_ALL = new Set<PropertyKey>(['disconnect', 'stopTailcatForward']);
+/** The calls about a computer's ports, answered with the phone ports of its own (`useOwnPorts`). */
+const PORTS = new Set<PropertyKey>(['startPortForward', 'stopPortForward', 'listPortForwards']);
 /** An Easy Connect key belongs to the computer's own id, whichever slot is in use. */
 const BY_OWN_ID = new Set<PropertyKey>(['tailcatMachineClientKey', 'useTailcatMachineClientKey']);
 
@@ -248,8 +272,10 @@ export function withConnectionSlots(native: Native): Native {
     if (ENDS_ALL.has(key)) {
       return (id, ...rest) => {
         if (typeof id !== 'string') return from.call(native, id, ...rest);
-        if (id.startsWith(EXACT)) return from.call(native, slotOf(id), ...rest);
-        return Promise.all(usedSlots(id).map((slot) => from.call(native, slot, ...rest))).then(() => undefined);
+        const slots = id.startsWith(EXACT) ? [slotOf(id)] : usedSlots(id);
+        if (key === 'disconnect') for (const slot of slots) ownPorts.delete(slot);
+        if (id.startsWith(EXACT)) return from.call(native, slots[0], ...rest);
+        return Promise.all(slots.map((slot) => from.call(native, slot, ...rest))).then(() => undefined);
       };
     }
     if (key === 'startTailcatForward') {
@@ -258,8 +284,27 @@ export function withConnectionSlots(native: Native): Native {
         return from.call(native, typeof id === 'string' ? slotOf(id) : id, ...rest);
       };
     }
+    if (PORTS.has(key)) {
+      return async (id, remotePort, ...rest) => {
+        if (typeof id !== 'string') return from.call(native, id, remotePort, ...rest);
+        const slot = slotOf(id);
+        if (key === 'stopPortForward') ownPorts.get(slot)?.delete(remotePort as number);
+        const answer = await from.call(native, slot, remotePort, ...rest);
+        const own = ownPorts.get(slot);
+        if (own === undefined) return answer;
+        if (key === 'listPortForwards') {
+          return (answer as { remotePort: number }[]).map((forward) => {
+            const port = own.get(forward.remotePort);
+            return port === undefined ? forward : { ...forward, localPort: port.localPort };
+          });
+        }
+        const port = own.get(remotePort as number);
+        return key === 'startPortForward' && port !== undefined && port.host === rest[0] ? { localPort: port.localPort } : answer;
+      };
+    }
     if (BY_COMPUTER.has(key)) {
       return (id, ...rest) => {
+        if (key === 'connect' && typeof id === 'string') ownPorts.delete(slotOf(id));
         const own = BY_OWN_ID.has(key) && typeof id === 'string' && !id.startsWith(EXACT);
         return from.call(native, typeof id === 'string' && !own ? slotOf(id) : id, ...rest);
       };

@@ -12,6 +12,7 @@ import {
   spareKeySlot,
   takeSlot,
   whenOthersTunnel,
+  type OwnPort,
 } from '../../modules/ghostex-native/src/connectionSlots';
 import { getTailcatToken, resolveSshConfig, type MachineConnectionTarget } from '../machines/credentials';
 import { enabledMachines, machineNameById, useMachinesStore } from '../machines/store';
@@ -132,6 +133,7 @@ import {
   noteTunnel,
   noteInheritedTunnel,
   onSharedKeyNeeded,
+  openOwnPorts,
   sideDials,
   slotEmptied,
   switchToDial,
@@ -537,6 +539,11 @@ export function ensureConnected(
       }
       race = null;
       watching?.();
+      // Beside the last check of the old one, so that nothing waits for them.
+      const ports =
+        inUse && sideDials() && oldRunsOn()
+          ? openOwnPorts(up.dial.slot, knownGxserverPort(machine.id), GXSERVER_FORWARD_HOST)
+          : Promise.resolve([]);
       const mayBeBusy =
         options.suspicion !== undefined || connectionOwes(currentSlot(machine.id)) || plainShellsOnLink(machine.id) > 0;
       const answersBy =
@@ -597,7 +604,7 @@ export function ensureConnected(
         if (wasTailscale && up.route !== 'tailscale') noteRouteOnlySlow(machine.id);
       };
       const { stuck } = attempt;
-      await putInUse(machine, up, inUse, assertCurrent, onlySlow, { proven: mayBeBusy || stuck, stuck, sameWay });
+      await putInUse(machine, up, inUse, assertCurrent, onlySlow, { proven: mayBeBusy || stuck, stuck, sameWay }, ports);
       keptAfterAll = () => undefined;
       plan.won(up);
       result = { outcome: 'ok', did: up.route };
@@ -690,6 +697,8 @@ async function putInUse(
   onlySlow: () => void,
   /** How the one before finishes (`letOldFinish`). */
   finish: Finish,
+  /** The ports `up` opened itself. */
+  ports: Promise<readonly OwnPort[]>,
 ): Promise<void> {
   // The slot of the connection that ends now, or runs on.
   let old = currentSlot(machine.id);
@@ -697,7 +706,7 @@ async function putInUse(
     const dialled = up.dial.slot;
     const runsOn = replaces && oldRunsOn();
     try {
-      await switchToDial(machine.id, dialled, runsOn);
+      await switchToDial(machine.id, dialled, runsOn, runsOn ? await ports : []);
     } catch (error) {
       up.dial.end();
       throw error;
