@@ -11,12 +11,14 @@ import { hasPendingSummaryIcons, loadSummaryIcons, summaryIconRefs } from './pro
 import { create } from 'zustand';
 
 import { reportClientHello } from '../analytics/clientHello';
+import { netEvent, netSpan } from '../netlog/netlog';
 import { logAppEvent } from '../app/appLog';
 import { withoutGlobalQuickActions, type GhostexMobileSummary } from '../contract/mobileSummary';
 import { withOneMainCoordinator } from '../contract/oneMainCoordinator';
 import { hasPassword } from '../machines/credentials';
 import { reconnectMachine, replacedByPhoneSince } from '../remote/connection';
 import { connectionGeneration } from '../remote/channelBudget';
+import { oldConnectionRuns } from '../remote/oldConnection';
 import { dialWaitMs } from '../remote/dialBackoff';
 import { restoreAttachTabs } from '../terminal/sessions';
 import { noteSameComputer } from '../machines/sameServerHeal';
@@ -50,6 +52,9 @@ import {
   type OptimisticInventoryChange,
   type PendingInventoryMutation,
 } from './optimistic';
+
+/** An older list that is read again counts as not up to date (`list.fresh` in the timings). */
+const LIST_TIMED_AFTER_MS = 15_000;
 
 export const INVENTORY_POLL_INTERVAL_MS = 5000;
 /**
@@ -310,6 +315,7 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
         };
       }
       if (next !== null) set({ inventoriesByMachineId: next });
+      netEvent(null, 'list.painted', { from: 'saved', computers: cached.length });
     },
 
     pruneCachedMachines: (knownMachineIds) => {
@@ -382,6 +388,10 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
         patchMachine(machine.id, { refreshing: true });
       }
       const startedAt = Date.now();
+      // Only a list that is not up to date is timed, not the poll of one that is.
+      const stale =
+        before?.loadedAt == null || before.lastError !== null || startedAt - before.loadedAt > LIST_TIMED_AFTER_MS;
+      const step = stale ? netSpan(machine.id, 'list.fresh', { shown: before?.summary != null }) : null;
       const meta = { connecting: true, execGeneration: connectionGeneration(machine.id) };
 
       const showRefusal = async (error: unknown): Promise<void> => {
@@ -394,7 +404,7 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
       const refresh = (async (): Promise<void> => {
         try {
           const fresh = freshReads.delete(machine.id);
-          const { summary: serverSummary, fingerprint } = await fetchInventory(machine, {
+          const read = await fetchInventory(machine, {
             fresh,
             onConnected: () => {
               meta.connecting = false;
@@ -405,6 +415,13 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
           });
           if (refreshRevisions.get(machine.id) !== refreshRevision) return;
           if (pairedAgain()) return;
+          // Over the connection before the one in use: its Global Actions don't count (`dropGlobalQuickActions`), and the
+          // next answer is applied even when its text is the same.
+          const serverSummary = read.overOld === true ? withoutGlobalQuickActions(read.summary) : read.summary;
+          const fingerprint = read.overOld === true ? null : read.fingerprint;
+          // Asked again over a connection that came up meanwhile.
+          if (read.overOld === false) meta.execGeneration = connectionGeneration(machine.id);
+          step?.end('ok', { sessions: serverSummary.sessions.length, pushed: read.fingerprint.startsWith('stream:') });
           lastLoadedGeneration.set(machine.id, meta.execGeneration);
           const previous = get().inventoriesByMachineId[machine.id];
           const previousPending = get().pendingMutationsByMachineId[machine.id] ?? [];
@@ -430,6 +447,7 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
           if (
             previous !== undefined &&
             !previous.fromCache &&
+            fingerprint !== null &&
             previous.fingerprint === fingerprint &&
             reconciled.pending === previousPending
           ) {
@@ -475,7 +493,7 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
             },
             pendingMutationsByMachineId: setPendingMutations(machine.id, reconciled.pending),
           });
-          schedulePersistCachedInventory(machine.id, serverSummary, fingerprint);
+          schedulePersistCachedInventory(machine.id, serverSummary, read.fingerprint);
           const inUse = enabledMachines(useMachinesStore.getState()).filter(({ transport }) => transport !== 'demo');
           if (inUse.length > 1) {
             void noteSameComputer(
@@ -556,6 +574,8 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
         }
       };
       void refresh.then(clearRefresh, clearRefresh);
+      // Whatever ended it without a list.
+      void refresh.finally(() => step?.end('failed'));
       return refresh;
     },
 
@@ -613,10 +633,13 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
 
     dropGlobalQuickActions: (machineId, options) => {
       const meta = inFlightMeta.get(machineId);
+      // While the connection before the new one runs on, the list asked over it may still come, and is asked again over the
+      // new one as well.
       const keepCurrent =
-        options?.keepInFlight === true &&
         meta !== undefined &&
-        (meta.connecting || meta.execGeneration === connectionGeneration(machineId));
+        (oldConnectionRuns(machineId) ||
+          (options?.keepInFlight === true &&
+            (meta.connecting || meta.execGeneration === connectionGeneration(machineId))));
       if (!keepCurrent) forgetInFlightRefresh(machineId);
       dropGlobalQuickActions(machineId);
     },

@@ -16,10 +16,14 @@ import { AppState, Platform } from 'react-native';
 import { GhostexNative, type ConnectionStateEvent } from '../../modules/ghostex-native/src';
 import type { FailureReasonCode } from '../inventory/client';
 import { useInventoryStore } from '../inventory/store';
-import { chatLinkKeptInBackground, onChatLinkCutOff, onChatLinkStuck } from '../chat/rust/machine-link';
+import {
+  chatLinkKeptInBackground,
+  onChatLinkCutOff,
+  onChatLinkStuck,
+  onChatLinkSuspect,
+} from '../chat/rust/machine-link';
 import { hasEasyConnectRoute, tailscaleOnPhone, useMachineRoutes } from '../machines/easyConnectRoute';
 import { enabledMachines, useMachinesStore } from '../machines/store';
-import { cancelConnectionAttempt, ensureConnected, isDialling } from '../remote/connection';
 import { earlyOutcomes } from '../remote/earlyConnect';
 import { isDemoMachineId } from '../demo/identity';
 import { useSettingsStore } from '../settings/store';
@@ -42,10 +46,41 @@ import {
   stopWaitingForTailscale,
   tailscaleOffNote,
 } from '../remote/tailscaleOff';
-import { checkStalledConnection, reconnectMachine } from '../remote/connection';
+import {
+  cancelConnectionAttempt,
+  checkStalledConnection,
+  endConnection,
+  diallingForMs,
+  ensureConnected,
+  reconnectMachine,
+  suspectTunnel,
+} from '../remote/connection';
+import { netEvent } from '../netlog/netlog';
+import { hasNetFeature } from '../remote/netFeatures';
 import { logAppEvent } from './appLog';
 
-const RECONNECT_DELAYS_MS = [2_000, 5_000, 15_000, 30_000];
+/**
+ * How long each retry after a lost connection waits. Most losses are a moment without a network or a server that
+ * restarts, so the first ones follow quickly; one that lets its dials run out waits longer (remote/dialBackoff.ts).
+ */
+const RECONNECT_DELAYS_MS = [0, 250, 1_000, 1_000, 2_000, 2_000, 5_000, 15_000, 30_000];
+/** A connection that lasted this long worked, so the first retry after it goes out at once. */
+const STEADY_MS = 3_000;
+/** The first step after one that ended sooner: a computer that drops the phone after its sign-in is not dialled in a loop. */
+const UNSTEADY_STEP = 4;
+/** When each computer that is connected came up. */
+const connectedAt = new Map<string, number>();
+
+/** `machineId`'s connection ended: chooses the step its retries begin at. */
+function startRetriesAfter(machineId: string): void {
+  const up = connectedAt.get(machineId);
+  if (up === undefined) return;
+  connectedAt.delete(machineId);
+  const kept = attemptsByMachineId.get(machineId) ?? 0;
+  attemptsByMachineId.set(machineId, Date.now() - up >= STEADY_MS ? 0 : Math.max(kept, UNSTEADY_STEP));
+}
+/** Each wait varies by up to this much of itself, so several computers that dropped together are not dialled in step. */
+const RETRY_JITTER = 0.2;
 let installed = false;
 const manualDisconnects = new Set<string>();
 const permanentFailures = new Set<string>();
@@ -82,8 +117,8 @@ function foreground(): boolean {
 }
 
 export function markManualDisconnect(machineId: string): void {
-  cancelConnectionAttempt(machineId);
   manualDisconnects.add(machineId);
+  endConnection(machineId);
   resetStallWatch(machineId);
   cancelRetry(machineId);
   attemptsByMachineId.delete(machineId);
@@ -121,10 +156,8 @@ function scheduleReconnect(machineId: string): void {
   const attempt = attemptsByMachineId.get(machineId) ?? 0;
   attemptsByMachineId.set(machineId, attempt + 1);
   // A computer that did not answer its last dials is tried again when its wait ends (dialBackoff.ts), not before.
-  const delay = Math.max(
-    RECONNECT_DELAYS_MS[Math.min(attempt, RECONNECT_DELAYS_MS.length - 1)]!,
-    dialWaitMs(machineId),
-  );
+  const step = RECONNECT_DELAYS_MS[Math.min(attempt, RECONNECT_DELAYS_MS.length - 1)]!;
+  const delay = Math.max(step * (1 + RETRY_JITTER * (Math.random() * 2 - 1)), dialWaitMs(machineId));
   retryTimers.set(
     machineId,
     setTimeout(() => {
@@ -134,7 +167,12 @@ function scheduleReconnect(machineId: string): void {
   );
 }
 
-function recoverMachine(machineId: string, verify = false, reason = 'retry'): Promise<void> {
+function recoverMachine(
+  machineId: string,
+  verify = false,
+  reason = 'retry',
+  networkChanged = false,
+): Promise<void> {
   const existing = recovering.get(machineId);
   if (existing) return existing;
   const target = machineTarget(machineId);
@@ -150,7 +188,7 @@ function recoverMachine(machineId: string, verify = false, reason = 'retry'): Pr
   }
   const request = (async () => {
     try {
-      await ensureConnected(target, { verify, reason });
+      await ensureConnected(target, { verify, reason, networkChanged });
       if (!canRecover(machineId)) return;
       if (!foreground()) {
         // Voice mode: the chat link reconnects on `connected`; the rest waits for the foreground.
@@ -228,7 +266,7 @@ const RESTART_REDIAL_DELAYS_MS = [2_500, 2_000, 2_500, 3_000, 5_000, 8_000];
  * CDXC:RemoteMachines 2026-11-10 WHY: gxserver stops its Easy Connect helpers when it stops, so every phone's
  * tunnel to it dies without closing, and the phone noticed only when its chat went quiet and a probe ran out,
  * about 15 s after the restart, then waited out the reconnect ladder. The computer says so first: an Easy
- * Connect phone drops the dead tunnel and dials again on a short ladder until the new helper answers. Over
+ * Connect phone builds a new tunnel on a short ladder until the new helper answers. Over
  * Tailscale or SSH the connection outlives a gxserver restart, so nothing is done there, except for a
  * Tailscale computer that is on its Easy Connect route at the time.
  */
@@ -259,7 +297,7 @@ export function redialAfterServerStop(machineId: string): void {
         }
         void (async () => {
           try {
-            if (attempt === 0) await GhostexNative.stopTailcatForward(machineId).catch(() => undefined);
+            // A reset builds a tunnel of its own: the one to the helper that stopped is never used again.
             await ensureConnected(current, { reset: true, reason: 'its gxserver said it is stopping' });
             attemptsByMachineId.delete(machineId);
             await recoverMachine(machineId);
@@ -285,8 +323,8 @@ function onTunnel(target: NonNullable<ReturnType<typeof machineTarget>>): boolea
 const freshDials = new Map<string, Promise<void>>();
 
 /**
- * Ends `machineId`'s connection (and its Easy Connect tunnel) and dials it again from nothing, as a cold start does,
- * then restores its tabs and sessions list. `asked` is the person's own Retry: it dials even when the automatic rules
+ * Dials `machineId` again from nothing, as a cold start does, in place of the connection (and Easy Connect tunnel) it
+ * has, then restores its tabs and sessions list. `asked` is the person's own Retry: it dials even when the automatic rules
  * would wait.
  *
  * CDXC:RemoteMachines 2026-12-17 WHY:
@@ -311,7 +349,6 @@ export function redialFresh(machineId: string, reason: string, asked = false): P
   const stale = recovering.get(machineId);
   const request = (async () => {
     try {
-      if (onTunnel(target)) await GhostexNative.stopTailcatForward(machineId).catch(() => undefined);
       await ensureConnected(target, { reset: true, reason });
       attemptsByMachineId.delete(machineId);
       // A recovery begun on the old connection may still wait on it: this one does not wait for it.
@@ -341,6 +378,14 @@ export function redialFresh(machineId: string, reason: string, asked = false): P
  * connection can outlive the background, so those are still checked first.
  */
 const AWAY_FRESH_DIAL_MS = 100_000;
+/** Back in front after this long, or on another network, a tunnel left from before is not used for a new dial. */
+const AWAY_SUSPECT_MS = 10_000;
+
+/**
+ * A dial younger than this began on the new network already: Android reports a change 750 ms after the last thing that
+ * changed (GhostexNetworkObserver.kt), the iPhone and Android's 15.2 build at once.
+ */
+const changeReportedAfterMs = (): number => (Platform.OS === 'android' && !hasNetFeature('networkKind') ? 700 : 0);
 
 /** Validate existing sockets after resume or route changes, then resume bounded retries. */
 export function recoverConnections(
@@ -351,17 +396,22 @@ export function recoverConnections(
   replaceDials = false,
 ): void {
   const filter = machineIds === undefined ? null : new Set(machineIds);
+  if (replaceDials) netEvent(null, 'net.changed');
+  else if (awayMs !== null) netEvent(null, 'app.resume', { awayMs });
   for (const machine of enabledMachines(useMachinesStore.getState())) {
     if (filter !== null && !filter.has(machine.id)) continue;
     // Back in front, a network change or a new start may reach a computer that did not answer before.
     clearDialBackoff(machine.id, reason);
     attemptsByMachineId.delete(machine.id);
+    if (replaceDials || (awayMs !== null && awayMs >= AWAY_SUSPECT_MS)) suspectTunnel(machine.id);
     const target = machineTarget(machine.id);
     if (
       awayMs !== null &&
       awayMs >= AWAY_FRESH_DIAL_MS &&
       target !== undefined &&
       onTunnel(target) &&
+      // Native repaired the tunnel meanwhile: the connection through it is asked, with a new one dialled beside it.
+      !hasNetFeature('tunnelRepair') &&
       // Voice mode kept this one alive in the background.
       !chatLinkKeptInBackground(machine.id)
     ) {
@@ -370,13 +420,17 @@ export function recoverConnections(
     }
     // A dial begun on the network before this one can't arrive any more, and joining it would wait out its time
     // limit (up to half a minute) before the first dial on the new network.
-    if (replaceDials && isDialling(machine.id)) {
+    const diallingFor = diallingForMs(machine.id);
+    // Nor can one from before the app left: the iPhone ends the sockets of an app it suspended, and native time limits
+    // stand still meanwhile.
+    const fromBefore = awayMs !== null && awayMs >= AWAY_SUSPECT_MS && diallingFor !== null && diallingFor >= awayMs;
+    if (fromBefore || (replaceDials && diallingFor !== null && diallingFor >= changeReportedAfterMs())) {
       cancelConnectionAttempt(machine.id);
       freshDials.delete(machine.id);
       void redialFresh(machine.id, reason);
       continue;
     }
-    void recoverMachine(machine.id, true, reason);
+    void recoverMachine(machine.id, true, reason, replaceDials);
   }
 }
 
@@ -421,6 +475,12 @@ export function initAutoReconnect(): void {
       await reconnectMachine(target, reason);
       if (canRecover(machineId)) await restoreAttachTabs(machineId);
     },
+    replaceBeside: async (machineId, reason) => {
+      const target = machineTarget(machineId);
+      if (target === undefined || !canRecover(machineId)) return;
+      await ensureConnected(target, { verify: true, stuck: true, reason });
+      if (canRecover(machineId)) await restoreAttachTabs(machineId);
+    },
     mayRecover: canRecover,
     plainShells: (machineId) =>
       useTerminalStore
@@ -430,6 +490,7 @@ export function initAutoReconnect(): void {
             tab.machineId === machineId && tab.kind !== 'attach' && (tab.state === 'open' || tab.state === 'opening'),
         ).length,
     offerReset: offerConnectionReset,
+    suspect: suspectConnection,
   });
   startChannelSnapshots(
     () =>
@@ -462,7 +523,7 @@ export function initAutoReconnect(): void {
     }
     if (event.state === 'connected') {
       cancelRetry(event.machineId);
-      attemptsByMachineId.delete(event.machineId);
+      connectedAt.set(event.machineId, Date.now());
       manualDisconnects.delete(event.machineId);
       permanentFailures.delete(event.machineId);
       signedInThisRun.add(event.machineId);
@@ -479,9 +540,16 @@ export function initAutoReconnect(): void {
       cancelRetry(event.machineId);
       return;
     }
+    startRetriesAfter(event.machineId);
     scheduleReconnect(event.machineId);
   };
   GhostexNative.addListener('onConnectionState', onConnectionState);
+  // The app build that listens to the link itself says when it fell silent, before any request ran out.
+  if (hasNetFeature('linkSilent')) {
+    GhostexNative.addListener('onLinkSilent', ({ machineId, silent }) => {
+      if (silent) suspectConnection(machineId, 'the link fell silent');
+    });
+  }
   // A connect made as the script started (remote/earlyConnect.ts) can have ended before this listened.
   earlyOutcomes().forEach(onConnectionState);
   AppState.addEventListener('change', () => {
@@ -507,6 +575,7 @@ export function initAutoReconnect(): void {
   });
   // An open chat that went silent is the earliest sign of a stalled tunnel (CDXC:RemoteMachines 2026-11-07 in
   // chat/rust/machine-link.ts): check and replace the connection now, as the Sessions poll's failure would later.
+  onChatLinkSuspect((machineId, reason) => suspectConnection(machineId, reason));
   onChatLinkCutOff((machineId) => {
     if (canRecover(machineId) && !restarting.has(machineId)) void recoverMachine(machineId, true, 'chat went silent');
   });
@@ -518,6 +587,18 @@ export function initAutoReconnect(): void {
     if (!onTunnel(target) && plainShellsOpen(machineId) > 0) return;
     void redialFresh(machineId, 'the chat kept reconnecting');
   });
+}
+
+/**
+ * A request to `machineId` got no answer for `silentMs`: looks at once whether its connection still answers, and dials
+ * beside it. Nothing is lost by asking too early: a connection that answers stays, and so does one that is only busy
+ * (`ensureConnected`).
+ */
+export function suspectConnection(machineId: string, reason: string, silentMs = 1_000): void {
+  const target = machineTarget(machineId);
+  if (target === undefined || !canRecover(machineId) || restarting.has(machineId)) return;
+  // What replaced it is heard as `connected`, which restores its tabs and list; a failure starts the retries.
+  void ensureConnected(target, { verify: true, suspicion: silentMs, reason }).catch(() => undefined);
 }
 
 /** Inventory failures that mean the SSH connection itself may be dead. */

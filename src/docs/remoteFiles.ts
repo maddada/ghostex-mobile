@@ -10,6 +10,8 @@ import { shellQuote } from '../commands/ghostexCli';
 import { ensureConnected } from '../inventory/client';
 import type { MachineConnectionTarget } from '../machines/credentials';
 import { execRemoteScript } from '../remote/commands';
+import { beginLinkTransfer } from '../remote/linkActivity';
+import { readAlsoOverNew } from '../remote/oldConnection';
 import { powershellQuote } from '../remote/powershell';
 
 export type RemoteFileRead =
@@ -104,14 +106,23 @@ export async function readRemoteFiles(
 ): Promise<RemoteFileRead[]> {
   if (paths.length === 0) return [];
   await ensureConnected(machine);
-  const exec = await execRemoteScript(
-    machine.id,
-    {
-      posix: posixReadScript(paths, maximumBytes, scope),
-      powershell: powershellReadScript(paths, maximumBytes, scope),
-    },
-    READ_EXEC_TIMEOUT_MS,
-  );
+  const script = {
+    posix: posixReadScript(paths, maximumBytes, scope),
+    powershell: powershellReadScript(paths, maximumBytes, scope),
+  };
+  const read = async (): ReturnType<typeof execRemoteScript> => {
+    // On a slow link a file holds up everything behind it for many seconds: that is no silence to act on.
+    const end = beginLinkTransfer(machine.id, READ_EXEC_TIMEOUT_MS, 'file');
+    try {
+      const answer = await execRemoteScript(machine.id, script, READ_EXEC_TIMEOUT_MS);
+      end(true, answer.stdout.length);
+      return answer;
+    } catch (error) {
+      end(false);
+      throw error;
+    }
+  };
+  const { answer: exec } = await readAlsoOverNew(machine.id, read, { file: true });
   const lines = exec.stdout.split(/\r?\n/u);
   const start = lines.findIndex((line) => line.trim().endsWith(ANSWER_MARKER));
   if (start < 0) {

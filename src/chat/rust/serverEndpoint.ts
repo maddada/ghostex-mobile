@@ -176,6 +176,11 @@ export function knownGxserverPort(machineId: string): number | null {
   return reportedPorts.get(machineId) ?? null;
 }
 
+/** What the computer's gxserver could do when this phone last heard from it; empty when it never did. */
+export function knownCapabilities(machineId: string): readonly string[] {
+  return (inMemoryEndpoints.get(machineId) ?? persistedMeta[machineId])?.capabilities ?? [];
+}
+
 /**
  * What `ghostex server endpoint` answered: the daemon's port, token and wire protocol; a computer
  * whose Ghostex predates the verb; or a verb that ran but found no daemon to describe.

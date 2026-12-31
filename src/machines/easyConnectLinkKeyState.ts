@@ -78,6 +78,13 @@ export async function applyEasyConnectLinkKey(machineId: string): Promise<boolea
   return accepted;
 }
 
+/** Whether each of these computers dials with a key of its own, so none of them needs the phone's shared one. */
+export async function allHaveOwnKeys(machineIds: readonly string[]): Promise<boolean> {
+  if (!nativeHasMachineKeys()) return machineIds.length === 0;
+  const accepted = await loadRegistered();
+  return machineIds.every((id) => accepted[id] !== undefined);
+}
+
 /** The computer was paired again: its rows may be new, so the key is registered again on the next connect. */
 export async function forgetEasyConnectLinkKey(machineId: string): Promise<void> {
   if ((await loadRegistered())[machineId] === undefined) return;

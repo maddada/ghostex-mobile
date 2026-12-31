@@ -1,33 +1,58 @@
 import { Platform } from 'react-native';
 
-import { GhostexNative, type SshConfig } from '../../modules/ghostex-native/src';
+import { GhostexNative, type GhostexErrorCode, type SshConfig } from '../../modules/ghostex-native/src';
+import {
+  announceConnection,
+  currentSlot,
+  machineOfSlot,
+  releaseSlot,
+  setCurrentSlot,
+  slotBusy,
+  slotId,
+  takeSlot,
+  whenOthersTunnel,
+} from '../../modules/ghostex-native/src/connectionSlots';
 import { getTailcatToken, resolveSshConfig, type MachineConnectionTarget } from '../machines/credentials';
 import { enabledMachines, machineNameById, useMachinesStore } from '../machines/store';
 import { forgetRemoteEnvironment } from './commands';
 import { isCloudBoxMachineId } from '../cloudBoxes/types';
 import { isDemoMachine } from '../demo/identity';
 import {
+  addressHeldUntil,
   checkEasyConnectOn,
   easyConnectDialCandidates,
   noteEasyConnectDial,
   refreshEasyConnectAddressesSoon,
 } from '../machines/easyConnectDial';
-import type { DialCandidate } from '../machines/easyConnectAddresses';
+import { ADDRESS_HEAD_START_MS, type DialCandidate } from '../machines/easyConnectAddresses';
 import { sshProofScope } from '../machines/computerIdentity';
 import { noteConnectedThrough, setDuplicateDisconnectHandler } from '../machines/duplicateComputers';
-import { applyEasyConnectLinkKey } from '../machines/easyConnectLinkKeyState';
-import { linkTransferring, noteLinkProgress, waitForLinkProgressOrIdle } from './linkActivity';
+import { allHaveOwnKeys, applyEasyConnectLinkKey } from '../machines/easyConnectLinkKeyState';
+import {
+  connectionOwes,
+  linkBringsFile,
+  linkBringsNothing,
+  linkOpensTerminal,
+  linkProgressAt,
+  linkTransferring,
+  moveOpenWork,
+  noteLinkProgress,
+  onLinkProgress,
+  TRANSFER_SILENCE_MS,
+  waitForLinkProgressOrIdle,
+} from './linkActivity';
 import { onPairingChanged, pairingEpoch, samePairing } from '../machines/pairingEpoch';
 import {
   easyConnectConfig,
   fallbackChoice,
   hasEasyConnectRoute,
   knownEasyConnectOn,
+  getActiveRoute,
   setActiveRoute,
   tailscaleOnPhone,
-  withTailscaleHeadStart,
+  withRacedTailscaleTimeout,
 } from '../machines/easyConnectRoute';
-import { routeDialOrder, triesOtherRoute } from '../machines/routeChoice';
+import { routeDialOrder, TAILSCALE_HEAD_START_MS, triesOtherRoute, type MachineRoute } from '../machines/routeChoice';
 import { logAppEvent } from '../app/appLog';
 import { GXSERVER_FORWARD_HOST, knownGxserverPort } from '../chat/rust/serverEndpoint';
 import {
@@ -41,6 +66,7 @@ import { nativeProbeLane } from './probeLane';
 import {
   isSlowOpenFailure,
   offerResetInstead,
+  plainShellsOnLink,
   plainShellsOpen,
   STALL_SUSPECT_MS,
   type StallCheckOutcome,
@@ -55,19 +81,74 @@ import {
   unansweredDialCode,
 } from './dialBackoff';
 import { noteConnected } from './connectionTrace';
+import { GaveWay, RaceLost, startRace, type Race, type RaceEntry } from './dialRace';
 import {
-  connectOrTakeEarly,
+  adoptInherited,
   dropEarlyConnect,
   dropEarlyConnectOfOtherKey,
   earlyConnectWaits,
+  earlyConnectWith,
   forgetEarlyConnect,
   keepEarlyConnect,
+  racedConfig,
+  READY_CHANNELS,
+  usualAttemptBegan,
+  type KeptFallback,
 } from './earlyConnect';
+import { endOldConnections, type Finish, letOldFinish, oldConnections, whenOldGone } from './oldConnection';
+import {
+  carriesAnswer,
+  noteRouteDisturbed,
+  noteRouteInUse,
+  noteRouteOnlySlow,
+  noteRouteSilent,
+  printBytes,
+  measureLink,
+  proveTailscale,
+  routeIsOnlySlow,
+} from './routeProof';
 import { isSignInRefusal, noteAttemptEnded, noteAttemptFailed } from './signInRefusal';
+import {
+  connectsUnderWay,
+  dialInSlot,
+  dropUnusedTunnels,
+  emptySlot,
+  freeTunnelKey,
+  keepTunnelForRedial,
+  noteNativeSteps,
+  noteTunnel,
+  onSharedKeyNeeded,
+  sideDials,
+  slotEmptied,
+  switchToDial,
+  takeBackSharedKey,
+  takeTunnelSlot,
+  tunnelReached,
+  tunnelStands,
+  warmTunnel,
+  withinDeadline,
+  type SlotDial,
+  type WarmTunnel,
+} from './slotDial';
 import { reachedOverTailscale, refuseWhileTailscaleOff, tailscaleOffFor, tailscaleOffNote } from './tailscaleOff';
+import { netEvent, netSpan, type NetAttrs, type NetOutcome, type NetSpan } from '../netlog/netlog';
+import { hasNetFeature } from './netFeatures';
 import { whereTheAppIs } from '../app/foregroundClock';
 
-type Attempt = { promise: Promise<void>; reset: boolean; verify: boolean; dialed: boolean; withinWait: boolean };
+type Attempt = {
+  promise: Promise<void>;
+  reset: boolean;
+  verify: boolean;
+  dialed: boolean;
+  dialedAt: number;
+  withinWait: boolean;
+  /** The connection in use opens nothing new any more (`stuck` of `ensureConnected`); someone who joins may know it first. */
+  stuck: boolean;
+  /** Hears that, while this attempt dials. */
+  onStuck: (() => void) | null;
+  /** Ends what this attempt still dials; a newer one began, or nobody wants it any more. */
+  callOff: (why: Error) => void;
+};
 const attempts = new Map<string, Attempt>();
 const revisions = new Map<string, number>();
 /** Machines whose SSH connection this JS run has already initiated a dial for (not inherited from before an OTA reload). */
@@ -80,81 +161,57 @@ export function wasDialedInThisRun(machineId: string): boolean {
 
 export function cancelConnectionAttempt(machineId: string): void {
   revisions.set(machineId, (revisions.get(machineId) ?? 0) + 1);
+  attempts.get(machineId)?.callOff(new Error('Connection attempt was called off.'));
   attempts.delete(machineId);
   unansweredChecks.delete(machineId);
 }
 
-/** Whether an attempt is dialling `machineId` now (its tunnel included), past any check of the old connection. */
-export function isDialling(machineId: string): boolean {
-  return attempts.get(machineId)?.dialed === true;
+/** How long an attempt has been dialling `machineId` (its tunnel included); null when none is. */
+export function diallingForMs(machineId: string): number | null {
+  const attempt = attempts.get(machineId);
+  return attempt?.dialed === true ? Date.now() - attempt.dialedAt : null;
 }
 
-/** Ends a computer's connection and its Easy Connect tunnel; never throws. */
-async function dropConnection(machineId: string): Promise<void> {
+/**
+ * Ends the connection a computer has in use, with its Easy Connect tunnel, and says so. Nothing waits for native to have
+ * ended it: a new dial takes another slot (slotDial.ts).
+ */
+function endInUse(machineId: string, event: Parameters<typeof announceConnection>[1]): void {
   unansweredChecks.delete(machineId);
+  phoneReplacedAt.set(machineId, Date.now());
   endConnectionBudget(machineId);
-  await GhostexNative.disconnect(machineId).catch(() => undefined);
-  await GhostexNative.stopTailcatForward(machineId).catch(() => undefined);
+  void emptySlot(currentSlot(machineId));
+  announceConnection(machineId, event);
 }
 
-/** On iOS: each computer's native connect or disconnect in flight, with its attempt's drop of a result not kept. */
-const changing = new Map<string, Promise<void>>();
+/** Ends whatever `machineId` has or dials: another computer now, replaced by another entry, or removed by the person. */
+export function endConnection(machineId: string): void {
+  cancelConnectionAttempt(machineId);
+  forgetEarlyConnect(machineId);
+  void dropEarlyConnect(machineId);
+  endOldConnections(machineId, 'the computer is no longer connected');
+  if (slotBusy(currentSlot(machineId))) endInUse(machineId, { state: 'disconnected' });
+  dropUnusedTunnels(machineId);
+}
 
-/**
- * How long a newer attempt waits for that; a chosen value, not a measured connect time. A shorter wait lets an
- * explicit retry dial sooner behind a connect that hangs; a longer one lets fewer late connects land on a newer
- * connection. iOS has no deadline over a whole connect, only per stage: the tunnel bridge's 4 s check of a reused Easy
- * Connect tunnel and 20 s rendezvous (a start that waits on another caller's start has none of its own), 30 s for
- * dialling an accepted peer, and 20 s for each TCP connect and each blocking libssh2 call.
+/*
+ * The phone's shared key was lent to a computer that has its own (slotDial.ts), and another one needs it: two tunnels with
+ * one key starve each other. Its next dial, at once, is made with its own key.
  */
-const CHANGE_WAIT_MS = 30_000;
+onSharedKeyNeeded((machineId, slot) => {
+  if (currentSlot(machineId) === slot) endInUse(machineId, { state: 'disconnected' });
+  else void emptySlot(slot);
+});
+whenOthersTunnel(takeBackSharedKey);
 
-/**
- * Runs one native connect or disconnect of a connection attempt, after the computer's change in flight.
- *
- * CDXC:RemoteMachines 2026-11-12 WHY:
- * On iOS a native connect that comes up replaces the computer's connection and closes the one before it, and an attempt replaced meanwhile drops what it connected by the computer's id, so a connect still running when a newer attempt began (Reconnect, a restart redial, the move back to Tailscale, the reset of a computer that kept refusing channels) closed the newer attempt's connection and its terminals.
- * So a newer attempt's connect or disconnect waits for the one in flight and that drop; what an attempt does before or between them (credentials, route checks, the connection check) is not waited for.
- * The wait ends after CHANGE_WAIT_MS because iOS sets no deadline over a whole connect and a direct SSH connect in flight cannot be called off (stopping a registered Easy Connect forward can abort only its tunnel phase): past it the newer attempt goes ahead, and an older connect that lands later still replaces the newer connection, which under today's native registry contract only a native change can prevent.
- * Android registers a connect before it dials and a disconnect aborts it, so there nothing waits.
- */
-async function changeConnection(
-  machineId: string,
-  assertCurrent: () => void,
-  change: () => Promise<void>,
-): Promise<void> {
-  const earlier = changing.get(machineId);
-  if (earlier !== undefined) await settledWithin(earlier, CHANGE_WAIT_MS);
-  assertCurrent();
-  if (Platform.OS !== 'ios') return change();
-  const running = change();
-  const settled = running.then(
-    () => undefined,
-    () => undefined,
-  );
-  changing.set(machineId, settled);
-  try {
-    await running;
-  } finally {
-    if (changing.get(machineId) === settled) changing.delete(machineId);
-  }
+/** Easy Connect computers whose tunnel may have died unseen: a dial builds a new one instead of using it again. */
+const suspectTunnels = new Set<string>();
+
+/** The network changed or the phone was away: `machineId`'s next dial does not trust the tunnel it still has. */
+export function suspectTunnel(machineId: string): void {
+  // One that native repairs in place is worth more than a new one.
+  if (!hasNetFeature('tunnelRepair')) suspectTunnels.add(machineId);
 }
-
-/** Resolves once `promise` settled or `ms` passed, whichever is first. */
-function settledWithin(promise: Promise<void>, ms: number): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const elapsed = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, ms);
-  });
-  return Promise.race([promise, elapsed]).finally(() => clearTimeout(timer));
-}
-
-/** What a connection attempt's dialling helpers use: its currency check and its native changes. */
-type AttemptSteps = {
-  assertCurrent: () => void;
-  connect: (config: SshConfig) => Promise<void>;
-  disconnect: () => Promise<void>;
-};
 
 /*
  * CDXC:RemotePairing 2026-11-11 WHY:
@@ -163,21 +220,14 @@ type AttemptSteps = {
  * the computer before is dialled, reused or saved under the entry (machines/pairingEpoch.ts).
  */
 onPairingChanged((machineId) => {
-  cancelConnectionAttempt(machineId);
   forgetRemoteEnvironment(machineId);
   clearDialBackoff(machineId, 'paired again');
-  forgetEarlyConnect(machineId);
-  void dropEarlyConnect(machineId);
-  void dropConnection(machineId);
+  endConnection(machineId);
 });
 
 setDuplicateDisconnectHandler((staleMachineId) => {
-  cancelConnectionAttempt(staleMachineId);
   forgetRemoteEnvironment(staleMachineId);
-  forgetEarlyConnect(staleMachineId);
-  void dropEarlyConnect(staleMachineId);
-  void GhostexNative.disconnect(staleMachineId).catch(() => undefined);
-  void GhostexNative.stopTailcatForward(staleMachineId).catch(() => undefined);
+  endConnection(staleMachineId);
 });
 
 /** When the phone last ended a computer's connection itself to dial it again (a Retry, a check, a move back). */
@@ -191,10 +241,30 @@ export function replacedByPhoneSince(machineId: string, since: number): boolean 
   return (phoneReplacedAt.get(machineId) ?? -1) >= since;
 }
 
+/** The connection in use answered while a new one was dialled beside it: it stays, and the dial is called off. */
+class StillInUse extends Error {}
+
+/** How long native may take to say whether a computer is connected; past it the connection is checked. */
+const IS_CONNECTED_WAIT_MS = 1_000;
+
+async function connectedNow(machineId: string): Promise<boolean | 'late'> {
+  return withinDeadline(GhostexNative.isConnected(machineId), IS_CONNECTED_WAIT_MS);
+}
+
 /**
  * CDXC:RemoteMachines 2026-09-14 WHY:
  * Inventory, chat and terminal opens share one connection attempt per computer.
  * Explicit Retry supersedes old work so a hung request cannot hold the recovery path hostage.
+ *
+ * CDXC:RemoteMachines 2026-12-30 WHY:
+ * User: "I see it takes ages to connect and load my session chat ... please make networking as instant as it can get".
+ * A connection that might be dead used to be checked for up to 7 s, then ended, and only then was a new one dialled. Now
+ * the check gets `checkHeadStartMs`, and after that a new connection is dialled beside the old one, in a slot of its own
+ * (slotDial.ts): whichever answers first is used. A slow link that lives answers its check in about three round trips and
+ * a new connection takes about twice that, so it keeps its connection. The old one ends when the new one is up, when the
+ * check finds it dead, or when the dial that was to replace it failed; a dead one is never left in place, because native
+ * goes on calling it connected and no later attempt would dial (2026-09-22).
+ * SEE-ALSO: src/remote/dialRace.ts, modules/ghostex-native/src/connectionSlots.ts.
  */
 export function ensureConnected(
   machine: MachineConnectionTarget,
@@ -209,9 +279,23 @@ export function ensureConnected(
      * One dial inside that wait, for an upload that would end before it (`posixUpload.ts`). Without an answer the wait
      * goes on as it was, and other callers meanwhile get the wait's answer. Once the wait is cleared while it runs (the
      * app back in front, a terminal opened), they join this dial, as any other one. A network change or Retry calls it
-     * off, but on iOS the next dial still waits until it has ended, 30 s at most (`changeConnection`).
+     * off.
      */
     withinWait?: boolean;
+    /** With `reset`: only Tailscale is dialled, and the working connection in use stays when that fails (routeMoveBack.ts). */
+    moveToTailscale?: boolean;
+    /**
+     * With `verify`: only a request that has had no answer for this long (ms) asks, so the connection may just be busy
+     * (`oldSpeaksUp`).
+     */
+    suspicion?: number;
+    /**
+     * With `verify`: it opens nothing new any more, though what runs on it may go on. A new one takes its place as soon as
+     * that carried an answer, whatever the old one still brings.
+     */
+    stuck?: boolean;
+    /** With `verify`: the phone has just moved to another network, so an answer may only be late (`oldAnswersBy`). */
+    networkChanged?: boolean;
   } = {},
 ): Promise<void> {
   // A Cloud Box has no SSH: its chat link reaches it through `cloudBoxes/boxLink.ts`.
@@ -229,6 +313,10 @@ export function ensureConnected(
     });
   }
   if (existing && (!options.reset || existing.reset)) {
+    if (options.stuck === true && !existing.stuck) {
+      existing.stuck = true;
+      existing.onStuck?.();
+    }
     return options.verify && !existing.verify && !existing.reset
       ? existing.promise.then(() =>
           // If the in-flight attempt actually dialed a brand new connection, verifying it 1 ms later with `echo` is redundant.
@@ -238,9 +326,11 @@ export function ensureConnected(
         )
       : existing.promise;
   }
+  existing?.callOff(new Error('Connection attempt was replaced by a newer retry.'));
   const revision = (revisions.get(machine.id) ?? 0) + 1;
   revisions.set(machine.id, revision);
   const epoch = pairingEpoch(machine.id);
+  const isCurrent = (): boolean => revisions.get(machine.id) === revision && samePairing(machine.id, epoch);
   const assertCurrent = (): void => {
     if (revisions.get(machine.id) !== revision) {
       throw new Error('Connection attempt was replaced by a newer retry.');
@@ -249,146 +339,546 @@ export function ensureConnected(
       throw new Error('The computer was paired again while this connection attempt ran.');
     }
   };
-  // A connection that came up after its attempt was replaced or the entry paired again is not kept:
-  // the next ensureConnected would otherwise find it connected and use it (pairingEpoch.ts).
-  const assertKept = async (): Promise<void> => {
-    try {
-      assertCurrent();
-    } catch (error) {
-      await dropConnection(machine.id);
-      throw error;
-    }
-  };
-  const steps: AttemptSteps = {
-    assertCurrent,
-    // A connection that comes up after the attempt was replaced is dropped before the next attempt's change.
-    connect: (config) =>
-      changeConnection(machine.id, assertCurrent, async () => {
-        dialedInThisRun.add(machine.id);
-        await connectOrTakeEarly(machine.id, config, () => {
-          assertCurrent();
-          return GhostexNative.connect(machine.id, config);
-        });
-        await assertKept();
-      }),
-    disconnect: () => changeConnection(machine.id, assertCurrent, () => GhostexNative.disconnect(machine.id)),
-  };
+  let race: Race<Up> | null = null;
+  let callOffStandby: ((why: Error) => void) | null = null;
   const attempt: Attempt = {
     promise: Promise.resolve(),
     reset: options.reset === true,
     verify: options.verify === true,
     dialed: false,
+    dialedAt: 0,
     withinWait: options.withinWait === true,
+    stuck: options.stuck === true,
+    onStuck: null,
+    callOff: (why) => {
+      race?.cancel(why);
+      callOffStandby?.(why);
+    },
   };
+  const span = netSpan(machine.id, 'dial.attempt', { reset: attempt.reset, verify: attempt.verify, why: options.reason });
+  let result: { outcome: NetOutcome; did: string } = { outcome: 'cancelled', did: 'replaced' };
+  let keptAfterAll = (): void => undefined;
   const dialing = (async () => {
-    let replaceExisting = options.reset === true;
-    let replacedBecause = options.reason ?? 'reset';
+    usualAttemptBegan(machine.id);
+    await adoptInherited(machine.id);
+    assertCurrent();
+    if (attempt.reset) void dropEarlyConnect(machine.id);
     // A connect made as the script started is taken over by the dial below, even when it is up already.
-    if (!replaceExisting && !earlyConnectWaits(machine.id) && (await GhostexNative.isConnected(machine.id))) {
-      assertCurrent();
-      if (!options.verify) return;
-      const startedAt = Date.now();
-      const checked = await probeConnection(machine.id, startedAt);
-      // A late check of an attempt that was replaced meanwhile says nothing about the current connection.
-      assertCurrent();
-      const probe = judgeUnanswered(machine.id, checked);
-      logAppEvent(`Connection: ${machine.id} check ${probe} in ${Date.now() - startedAt}ms`);
-      // Busy or out of channels is a working connection: replacing it would only end what runs on it
-      // (CDXC:RemoteMachines 2026-11-13 in src/remote/channelBudget.ts).
-      if (probe === 'answered' || probe === 'busy' || probe === 'capacity' || probe === 'unknown') return;
-      assertCurrent();
-      /**
-       * CDXC:RemoteMachines 2026-11-13 WHY:
-       * The check's echo has its own lane now (src/remote/stallWatch.ts), so a stuck iPhone connection reaches
-       * `stalled` here where it used to come back `busy` and be kept. Replacing it ends every plain shell's program,
-       * so an automatic check (resume, network change, a failed read) follows the stall watch's rule: with a plain
-       * shell open the connection is kept and the computer's Reset connection button shows. That holds for Easy
-       * Connect too: it runs the same libssh2 session, and an echo that timed out does not prove its tunnel died. A
-       * check that failed outright (`failed`: the socket is gone) still replaces it, and the user's Retry or Reset
-       * (`reset: true`) never gets here and still replaces it.
-       */
-      const shells = plainShellsOpen(machine.id);
-      if (probe === 'stalled' && shells > 0) {
-        offerResetInstead(machine.id, `check ${probe}; ${shells} plain terminals open would end`);
+    const connected = earlyConnectWaits(machine.id) ? false : await connectedNow(machine.id);
+    assertCurrent();
+    if (options.suspicion !== undefined && Date.now() < (busyLinkUntil.get(machine.id) ?? 0)) {
+      result = { outcome: 'ok', did: 'busy' };
+      return;
+    }
+    if (options.networkChanged === true) noteRouteDisturbed(machine.id);
+    const checkedAt = Date.now();
+    let inUse = connected !== false;
+    let because = options.reason ?? 'reset';
+    const ended = (): void => {
+      if (!inUse) return;
+      inUse = false;
+      keptAfterAll = () => undefined;
+      logAppEvent(
+        `Connection: ${machine.id} ended by the phone (${because}; app ${whereTheAppIs()}). ${channelSnapshot(machine.id)}`,
+      );
+      endInUse(machine.id, { state: 'disconnected' });
+    };
+    const keys = await tunnelKeysOf(machine);
+    assertCurrent();
+    const noTunnelKey = (): boolean => freeTunnelKey(machine.id, keys.own, keys.sharedIdle) === null;
+    const onEasyConnect = (): boolean => machine.transport === 'tailcat' || getActiveRoute(machine.id) === 'easyConnect';
+    let check: Promise<Verdict> | null = null;
+    if (inUse && !attempt.reset) {
+      if (!attempt.verify && connected === true) {
+        result = { outcome: 'ok', did: 'connected' };
         return;
       }
-      if (probe === 'stalled' && machine.transport === 'tailcat') {
-        /**
-         * CDXC:RemotePairing 2026-11-07 WHY:
-         * A probe that got no answer at all means the Easy Connect tunnel under SSH stalled (iOS
-         * suspended the app, the network changed). Kept, the bridge would spend its own reuse check
-         * (a disco ping of up to 4 s) finding the same thing before it builds a new tunnel, so the
-         * phone waited about 9 s before it even began to reconnect (#490). A probe that failed at
-         * once (the SSH socket closed) leaves the tunnel for the bridge to reuse.
-         */
-        await GhostexNative.stopTailcatForward(machine.id).catch(() => undefined);
+      // No new one beside it while a terminal opens or a plain shell is open, whose program ends with the connection, nor
+      // when the new tunnel would need the key of the one in use: these wait for the check's own answer. An upload waits as
+      // well where the old connection can't run on; elsewhere nobody has to wait for an upload whose connection may be dead.
+      const noKeyFree = (): boolean => machine.transport === 'tailcat' && noTunnelKey();
+      if (noKeyFree()) {
+        // On a mere suspicion one that still answers keeps it: the check of the connection in use decides then.
+        const spare = options.suspicion !== undefined && options.stuck !== true;
+        const holders = endOldConnections(machine.id, 'its Easy Connect key is needed', spare);
+        await Promise.all(holders.map((slot) => slotEmptied(slot, OLD_KEY_WAIT_MS)));
         assertCurrent();
       }
-      /**
-       * CDXC:RemoteMachines 2026-09-22 WHY:
-       * A connection that fails the probe is dead and must be torn down before the
-       * replacement is dialed, not left in place until a new one lands. Native
-       * isConnected keeps answering true for it, so if the reconnect fails (an
-       * Easy Connect tunnel that died while iOS had the app suspended, a computer
-       * that is briefly offline) every scheduled retry, which does not probe,
-       * would return here as "connected" and the phone would never reconnect
-       * until the app was killed.
-       */
-      replaceExisting = true;
-      replacedBecause = `its check ${probe}${options.reason ? `, asked by ${options.reason}` : ''}`;
+      const keyless = noKeyFree();
+      const uploads = oldRunsOn() ? linkOpensTerminal(machine.id) : linkBringsNothing(machine.id);
+      const waits = uploads || plainShellsOnLink(machine.id) > 0 || keyless;
+      check =
+        options.stuck === true
+          ? // Without a key for a second tunnel the old one has to end first; also for a computer that has two ways, whose
+            // other one didn't answer when this one was dialled.
+            Promise.resolve<Verdict>(keyless || (onEasyConnect() && noTunnelKey()) ? 'dead' : 'unsure')
+          : checkInUse(machine.id, isCurrent, { suspicion: options.suspicion !== undefined, beside: !waits });
+      let verdict: Verdict | 'late' = await withinDeadline(check, checkHeadStartMs(machine.id));
+      assertCurrent();
+      if (verdict === 'late' && waits) {
+        verdict = await check;
+        assertCurrent();
+      }
+      if (verdict === 'alive' || (verdict === 'unsure' && waits)) {
+        result = { outcome: 'ok', did: 'answered' };
+        return;
+      }
+      if (options.stuck !== true) keptAfterAll = noteRouteSilent(machine.id);
+      because = `its check ${verdict === 'dead' ? 'failed' : 'was not answered'}${options.reason ? `, asked by ${options.reason}` : ''}`;
+      if (verdict === 'dead') {
+        netEvent(machine.id, 'drop.detected', { ms: Date.now() - checkedAt, why: options.reason });
+        check = null;
+        ended();
+      }
     }
+    const oldAnswers = async (): Promise<boolean> => check !== null && (await check) !== 'dead';
     // A computer that did not answer its last dials is not dialled again before its wait ends (dialBackoff.ts).
     const waiting = dialWaitError(machine.id);
-    if (waiting !== null && !attempt.withinWait) throw waiting;
-    const dialStartedAt = Date.now();
-    if (replaceExisting) {
-      if (await GhostexNative.isConnected(machine.id).catch(() => false)) {
-        // Before `endConnectionBudget` below refuses what waits on the old connection.
-        logAppEvent(
-          `Connection: ${machine.id} replaced by the phone (${replacedBecause}; app ${whereTheAppIs()}). ${channelSnapshot(machine.id)}`,
-        );
+    if (waiting !== null && !attempt.withinWait) {
+      if (await oldAnswers()) {
+        result = { outcome: 'ok', did: 'kept' };
+        return;
       }
-      phoneReplacedAt.set(machine.id, Date.now());
-      endConnectionBudget(machine.id);
-      await dropEarlyConnect(machine.id);
-      await steps.disconnect();
+      assertCurrent();
+      ended();
+      if (sideDials()) dropUnusedTunnels(machine.id);
+      result = { outcome: 'failed', did: 'waits' };
+      throw waiting;
     }
-    assertCurrent();
-    const config = await resolveSshConfig(machine);
-    assertCurrent();
-    attempt.dialed = true;
-    dialedInThisRun.add(machine.id);
+    const dialStartedAt = Date.now();
+    if (!inUse) {
+      const old = currentSlot(machine.id);
+      if (slotBusy(old) && !earlyConnectWaits(machine.id)) {
+        // Its connection dropped. The bridge can use the tunnel under it again, unless it may be what died.
+        const reuse = !attempt.reset && !suspectTunnels.has(machine.id) && (!keys.own || old === machine.id);
+        if (reuse) keepTunnelForRedial(old);
+        else void emptySlot(old);
+      }
+    } else if (
+      check === null &&
+      keys.any &&
+      options.moveToTailscale !== true &&
+      freeTunnelKey(machine.id, keys.own, keys.sharedIdle) === null
+    ) {
+      // The new tunnel needs the key the old one holds.
+      ended();
+    }
+    let watching: (() => void) | null = null;
+    let entries: readonly Entry[] = [];
+    let raceOver: (() => void) | undefined;
     try {
-      await dial(machine, config, epoch, steps, assertKept);
-    } catch (error) {
+      const config = await resolveSshConfig(machine);
+      assertCurrent();
+      attempt.dialed = true;
+      attempt.dialedAt = Date.now();
+      dialedInThisRun.add(machine.id);
+      if (!inUse && !earlyConnectWaits(machine.id)) announceConnection(machine.id, { state: 'connecting' });
+      const plan = await planDial(machine, config, keys, options.moveToTailscale === true, span);
+      raceOver = plan.over;
+      assertCurrent();
+      entries = plan.entries;
+      const running = startRace(entries, {
+        graceMs: PREFERRED_GRACE_MS,
+        // A changed host key is a warning the person must see: nothing dials around it.
+        isFatal: (error) => !triesOtherRoute((error as { code?: unknown } | null)?.code),
+        mayJoin: () => Platform.OS !== 'ios' || hasNetFeature('cancelDial') || connectsUnderWay() < IOS_CONNECTS_AT_ONCE,
+      });
+      race = running;
+      attempt.onStuck = (): void => {
+        // The key this dial waits for is held by a connection that is of no use any more.
+        if (isCurrent() && race === running && onEasyConnect() && noTunnelKey()) ended();
+      };
+      if (check !== null && !attempt.stuck) {
+        // Whatever still comes back over the old connection proves it alive, the check's answer or anything else.
+        watching = onLinkProgress(machine.id, () => running.cancel(new StillInUse()));
+        void check.then((verdict) => {
+          if (verdict === 'alive') running.cancel(new StillInUse());
+          else if (verdict === 'dead' && isCurrent() && race === running) ended();
+        });
+      }
+      const { value: up } = await running.outcome.finally(raceOver);
+      try {
+        assertCurrent();
+      } catch (error) {
+        // It came up after the attempt was replaced or the entry paired again (pairingEpoch.ts).
+        up.dial.end();
+        throw error;
+      }
+      race = null;
+      watching?.();
+      const mayBeBusy =
+        options.suspicion !== undefined || connectionOwes(currentSlot(machine.id)) || plainShellsOnLink(machine.id) > 0;
+      const answersBy =
+        options.networkChanged === true && up.route === 'tailscale' && reachedOverTailscale(machine)
+          ? oldAnswersBy(checkedAt)
+          : 0;
+      // Which way the old one goes isn't known after a restart of the script.
+      const sameWay = !hasEasyConnectRoute(machine) || getActiveRoute(machine.id) === up.route;
+      if (inUse && check !== null) {
+        const silentSince = checkedAt - (options.suspicion ?? 0);
+        const old = await oldSpeaksUp(
+          machine.id,
+          up.dial.slot,
+          silentSince,
+          check,
+          (callOff) => (callOffStandby = callOff),
+          {
+            mayBeBusy,
+            answersBy,
+            sameWay,
+            stuck: attempt.stuck,
+            otherWay: entries.some(({ route }) => route !== up.route),
+          },
+        ).catch((error: unknown) => {
+          up.dial.end();
+          throw error;
+        });
+        callOffStandby = null;
+        if (old || !isCurrent()) up.dial.end();
+        assertCurrent();
+        if (old) {
+          if (mayBeBusy) busyLinkUntil.set(machine.id, Date.now() + BUSY_LINK_MS);
+          logAppEvent(
+            `Connection: ${machine.id} answered after ${Date.now() - checkedAt}ms, only ${mayBeBusy ? 'busy' : 'late'}; kept`,
+          );
+          result = { outcome: 'ok', did: mayBeBusy ? 'busy' : 'kept' };
+          return;
+        }
+        // Its end was held back like everything native says of a slot not in use yet.
+        const stillUp = await isUp(up.dial.slot);
+        if (!stillUp || !isCurrent()) up.dial.end();
+        assertCurrent();
+        if (!stillUp) {
+          throw Object.assign(new Error('The new connection ended before it was used.'), { code: 'E_NOT_CONNECTED' });
+        }
+      }
+      if (inUse) {
+        logAppEvent(
+          `Connection: ${machine.id} replaced by the phone (${because}; app ${whereTheAppIs()}). ${channelSnapshot(machine.id)}`,
+        );
+        if (check !== null) netEvent(machine.id, 'drop.detected', { ms: Date.now() - dialStartedAt, why: options.reason });
+      }
+      const wasTailscale = getActiveRoute(machine.id) === 'tailscale';
+      const takeBack = keptAfterAll;
+      const onlySlow = (): void => {
+        takeBack();
+        if (wasTailscale && up.route !== 'tailscale') noteRouteOnlySlow(machine.id);
+      };
+      const { stuck } = attempt;
+      await putInUse(machine, up, inUse, assertCurrent, onlySlow, { proven: mayBeBusy || stuck, stuck, sameWay });
+      keptAfterAll = () => undefined;
+      plan.won(up);
+      result = { outcome: 'ok', did: up.route };
+    } catch (failure) {
+      race = null;
+      raceOver?.();
+      watching?.();
+      if (failure instanceof StillInUse) {
+        logAppEvent(`Connection: ${machine.id} answered after ${Date.now() - dialStartedAt}ms beside a new dial; kept`);
+        result = { outcome: 'ok', did: 'kept' };
+        return;
+      }
+      if (!isCurrent()) throw failure;
+      if (inUse && options.moveToTailscale !== true && (await oldAnswers())) {
+        result = { outcome: 'ok', did: 'kept' };
+        return;
+      }
+      assertCurrent();
+      const error = failureOf(machine.id, failure, entries);
+      result = { outcome: unansweredDialCode(error) === 'E_TIMEOUT' ? 'timeout' : 'failed', did: codeOf(error) };
+      // The Easy Connect link works meanwhile, and goes on.
+      if (inUse && options.moveToTailscale === true) throw error;
       // Refused before it dialled (Tailscale is off): the connect made at the start is not left running.
       void dropEarlyConnect(machine.id);
+      if (hasEasyConnectRoute(machine)) setActiveRoute(machine.id, null);
       const code = unansweredDialCode(error);
-      if (samePairing(machine.id, epoch)) noteAttemptFailed(machine.id, error);
-      if (revisions.get(machine.id) === revision) noteAttemptEnded(machine.id);
+      noteAttemptFailed(machine.id, error);
+      noteAttemptEnded(machine.id);
       const unnoticed = attempt.withinWait && dialWaitMs(machine.id) > 0;
-      if (code !== null && !unnoticed && samePairing(machine.id, epoch)) {
+      if (code !== null && !unnoticed) {
         noteDialFailure(
           machine.id,
           code,
           error instanceof Error ? error.message : String(error),
           tailscaleOffNote(machine),
+          Date.now() - dialStartedAt,
         );
       }
+      const said = { state: 'failed', errorCode: codeOf(error) as GhostexErrorCode } as const;
+      if (inUse) {
+        keptAfterAll = () => undefined;
+        endInUse(machine.id, said);
+      } else announceConnection(machine.id, said);
       throw error;
     }
+    // A connect made at the start that this attempt did not use, such as the other route's.
+    void dropEarlyConnect(machine.id);
     noteDialSuccess(machine.id);
     unansweredChecks.delete(machine.id);
     noteConnected(machine, Date.now() - dialStartedAt);
-  })();
+  })().finally(() => keptAfterAll());
   const promise = withAttemptDeadline(machine.id, revision, dialing);
   attempt.promise = promise;
   attempts.set(machine.id, attempt);
   const clear = (): void => {
-    if (attempts.get(machine.id) === attempt) attempts.delete(machine.id);
+    span.end(result.outcome, { did: result.did });
+    if (attempts.get(machine.id) !== attempt) return;
+    attempts.delete(machine.id);
+    // With Easy Connect only, the next dial goes over the tunnel there is; after a restart of the script the route of the
+    // connection in use isn't known.
+    const route = getActiveRoute(machine.id);
+    const unknown = route === null && result.outcome === 'ok';
+    const tunnelUsed = machine.transport === 'tailcat' || route === 'easyConnect' || unknown;
+    if (tunnelUsed && sideDials()) return;
+    // A connection that runs on beside the new one may go through that tunnel.
+    whenOldGone(machine.id, () => {
+      if (sideDials() && (attempts.has(machine.id) || getActiveRoute(machine.id) === 'easyConnect')) return;
+      dropUnusedTunnels(machine.id);
+    });
   };
   void promise.then(clear, clear);
   return promise;
+}
+
+function codeOf(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === 'string' ? code : 'error';
+}
+
+/** Makes `up` the computer's connection, in place of the one it had. */
+async function putInUse(
+  machine: MachineConnectionTarget,
+  up: Up,
+  replaces: boolean,
+  assertCurrent: () => void,
+  /** The one before was only slow: an answer still came over it. */
+  onlySlow: () => void,
+  /** How the one before finishes (`letOldFinish`). */
+  finish: Finish,
+): Promise<void> {
+  // The slot of the connection that ends now, or runs on.
+  let old = currentSlot(machine.id);
+  if (sideDials() && up.dial.slot !== machine.id) {
+    const dialled = up.dial.slot;
+    const runsOn = replaces && oldRunsOn();
+    try {
+      await switchToDial(machine.id, dialled, runsOn);
+    } catch (error) {
+      up.dial.end();
+      throw error;
+    }
+    if (runsOn) {
+      moveOpenWork(machine.id, machine.id, dialled);
+      old = dialled;
+    }
+    try {
+      assertCurrent();
+    } catch (error) {
+      if (runsOn) void emptySlot(dialled);
+      // It took the old one's place while a newer attempt began or the computer was removed.
+      endInUse(machine.id, { state: 'disconnected' });
+      throw error;
+    }
+    up = { ...up, dial: { ...up.dial, slot: machine.id } };
+  }
+  if (replaces) {
+    phoneReplacedAt.set(machine.id, Date.now());
+    endConnectionBudget(machine.id);
+  }
+  suspectTunnels.delete(machine.id);
+  setCurrentSlot(machine.id, up.dial.slot);
+  releaseSlot(up.dial.slot);
+  if (hasEasyConnectRoute(machine)) {
+    setActiveRoute(machine.id, up.route);
+    noteRouteInUse(machine.id, up.route);
+  }
+  // Its terminals and what is opened from now on belong to the new one, so everyone hears that the old one ended first. It
+  // runs on for what it still owes (oldConnection.ts); a chat sends the rest again at once (`replacedByPhoneSince`,
+  // chat/rust/machine-link.ts).
+  const left = old !== up.dial.slot && slotBusy(old);
+  const heard = left && replaces ? letOldFinish(machine.id, old, () => void emptySlot(old), onlySlow, finish) : null;
+  if (replaces) announceConnection(machine.id, { state: 'disconnected' });
+  announceConnection(machine.id, { state: 'connected' });
+  if (heard !== null) heard();
+  else if (left) void emptySlot(old);
+}
+
+/** Whether the connection before the one in use can run on beside it: a build that dials beside it may end it instead. */
+function oldRunsOn(): boolean {
+  return !sideDials() || hasNetFeature('keepOld');
+}
+
+/** How long a dial waits for the key of a connection that ran on beside the one in use. */
+const OLD_KEY_WAIT_MS = 1_000;
+
+/** Until when a computer's link counts as busy: its unanswered requests are left to the stall watch's longer wait. */
+const busyLinkUntil = new Map<string, number>();
+const BUSY_LINK_MS = 15_000;
+
+/** How many times what `measureLink` fetches a loading chat may be. */
+const LARGEST_ANSWER_PARTS = 4;
+/** The same for a file: 8 MB. */
+const LARGEST_FILE_PARTS = 64;
+/** What the computer may need to put a large answer together before its first byte leaves. */
+const ANSWER_READY_MS = 500;
+/** Where the phone sees the bytes come in (`linkPing`): this long without one, and without a round trip, is no slow link. */
+const NO_BYTES_MS = 2_000;
+
+/**
+ * Whether the connection in use, which says nothing while something large may be on its way, answers after all. A new one
+ * is ready in `slot` meanwhile, and used at once when this comes back false.
+ *
+ * CDXC:RemoteMachines 2026-12-31 WHY:
+ * On a slow link a chat's snapshot or a large list keeps everything behind it waiting for many seconds, the check too, and
+ * older app builds can't see that bytes still come in. Taking that silence for a dead connection threw the answer away and
+ * asked for it again, in a loop (2026-11-10 in linkActivity.ts, #1924), so a check used to wait 15 s for such a transfer,
+ * and someone who came back on a dead connection and opened a chat waited with it. Now the ready connection fetches
+ * 128 KB (`measureLink`) over the same link: a living one would have delivered something in the time four times that takes. How
+ * fast the new one connected says nothing, because a router can let a small new connection past a large transfer.
+ * App builds that see the bytes come in need no measurement.
+ */
+async function oldSpeaksUp(
+  machineId: string,
+  slot: string,
+  since: number,
+  check: Promise<Verdict>,
+  callOff: (end: (why: Error) => void) => void,
+  {
+    mayBeBusy,
+    answersBy,
+    sameWay,
+    stuck,
+    otherWay,
+  }: { mayBeBusy: boolean; answersBy: number; sameWay: boolean; stuck: boolean; otherWay: boolean },
+): Promise<boolean> {
+  if (stuck) {
+    await carriesAnswer(machineId, slotId(slot), otherWay);
+    return false;
+  }
+  if (linkProgressAt(machineId) > since) return true;
+  let stop: (() => void) | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await new Promise<boolean>((resolve, reject) => {
+      callOff(() => resolve(false));
+      stop = onLinkProgress(machineId, () => resolve(true));
+      void check.then((verdict) => {
+        if (verdict !== 'unsure') resolve(verdict === 'alive');
+      });
+      const lastChance = async (): Promise<number> => {
+        // Nothing is on its way over the old one, which stays until the new one has carried an answer (`letOldFinish`).
+        if (!mayBeBusy) return answersBy;
+        // An upload or a plain terminal that began meanwhile: the old one gets the whole wait.
+        if (linkBringsNothing(machineId) || plainShellsOnLink(machineId) > 0) {
+          await carriesAnswer(machineId, slotId(slot), otherWay);
+          return since + TRANSFER_SILENCE_MS;
+        }
+        if (hasNetFeature('linkPing')) {
+          await carriesAnswer(machineId, slotId(slot), otherWay);
+          const stats = await GhostexNative.linkStats?.(machineId).catch(() => null);
+          return (stats ? Date.now() - stats.silentMs : since) + NO_BYTES_MS;
+        }
+        // Easy Connect can be fast where Tailscale is slow, and the other way round: measuring one says nothing about both.
+        // The old one's answers still count when they come (`letOldFinish`), so nobody has to wait for them here.
+        if (!sameWay) {
+          await carriesAnswer(machineId, slotId(slot), otherWay);
+          return oldRunsOn() && !routeIsOnlySlow(machineId) ? 0 : since + TRANSFER_SILENCE_MS;
+        }
+        const ms = await measureLink(slot);
+        // The new one is gone already: nothing to wait with.
+        if (ms === null && !(await isUp(slot))) return 0;
+        const longest = ms === null
+            ? Number.POSITIVE_INFINITY
+            : ms * (linkBringsFile(machineId) ? LARGEST_FILE_PARTS : LARGEST_ANSWER_PARTS) + ANSWER_READY_MS;
+        // A file longer than that keeps every further connection as silent: each one gets twice the time of the one before.
+        const most = TRANSFER_SILENCE_MS * (linkBringsFile(machineId) ? 2 ** oldConnections(machineId) : 1);
+        return since + Math.min(most, longest);
+      };
+      void lastChance().then((until) => {
+        timer = setTimeout(() => resolve(false), Math.max(0, Math.max(until, answersBy) - Date.now()));
+      }, reject);
+    });
+  } finally {
+    stop?.();
+    clearTimeout(timer);
+  }
+}
+
+/** The longest gap between two sends that is waited for, and what the answer then needs. */
+const LONGEST_RESEND_GAP_MS = 3_000;
+const RESENT_ANSWER_MS = 500;
+
+/**
+ * Until when the connection in use may still answer what was asked at `askedAt`, now that a new one got through.
+ *
+ * CDXC:RemoteMachines 2026-12-31 WHY:
+ * Tailscale needs about a second to follow the phone to another network, and then every connection through it goes on.
+ * TCP sends again what was lost in between after gaps that double, so a new connection can be ready up to a second or two
+ * before the old one's answer. The next send comes at the latest when as much time has passed again as until now.
+ */
+function oldAnswersBy(askedAt: number): number {
+  const now = Date.now();
+  return now + Math.min(now - askedAt, LONGEST_RESEND_GAP_MS) + RESENT_ANSWER_MS;
+}
+
+/** Whether the connection in `slot` is there; a build that can't say is taken to have it. */
+function isUp(slot: string): Promise<boolean> {
+  return GhostexNative.isConnected(slotId(slot)).catch(() => true);
+}
+
+type Verdict = 'alive' | 'dead' | 'unsure';
+
+/** How long the last answered check of each computer took: a slow link's next one gets as long. */
+const lastCheckMs = new Map<string, number>();
+const CHECK_HEAD_START_MS = 150;
+const MAX_CHECK_HEAD_START_MS = 1_000;
+
+/** How long a check of the connection in use runs before a new one is dialled beside it. */
+function checkHeadStartMs(machineId: string): number {
+  return Math.min(MAX_CHECK_HEAD_START_MS, Math.max(CHECK_HEAD_START_MS, (lastCheckMs.get(machineId) ?? 0) * 1.5));
+}
+
+/** Checks the connection in use once. `unsure`: nothing says it is dead, so it stays unless a new one gets through first. */
+async function checkInUse(
+  machineId: string,
+  isCurrent: () => boolean,
+  { suspicion, beside }: { suspicion: boolean; beside: boolean },
+): Promise<Verdict> {
+  const startedAt = Date.now();
+  const ask = hasNetFeature('linkPing') ? pingProbe : echoProbe;
+  const checked = await probeConnection(machineId, startedAt, PROBE_TIMEOUT_MS, ask, beside);
+  // A late check of an attempt that was replaced meanwhile says nothing about the current connection.
+  if (!isCurrent()) return 'unsure';
+  const probe = judgeUnanswered(machineId, checked);
+  logAppEvent(`Connection: ${machineId} check ${probe} in ${Date.now() - startedAt}ms`);
+  if (checked === 'answered') lastCheckMs.set(machineId, Date.now() - startedAt);
+  // Out of channels is a working connection: replacing it would only end what runs on it
+  // (CDXC:RemoteMachines 2026-11-13 in src/remote/channelBudget.ts).
+  if (probe === 'answered' || probe === 'capacity') return 'alive';
+  // With a new connection dialled beside it, that one's say decides (`oldSpeaksUp`).
+  if (probe === 'busy' || probe === 'unknown') return linkTransferring(machineId) && !beside ? 'alive' : 'unsure';
+  /**
+   * CDXC:RemoteMachines 2026-11-13 WHY:
+   * The check's echo has its own lane now (src/remote/stallWatch.ts), so a stuck iPhone connection reaches
+   * `stalled` here where it used to come back `busy` and be kept. Replacing it ends every plain shell's program,
+   * so an automatic check (resume, network change, a failed read) follows the stall watch's rule: with a plain
+   * shell open the connection is kept and the computer's Reset connection button shows. That holds for Easy
+   * Connect too: it runs the same libssh2 session, and an echo that timed out does not prove its tunnel died. A
+   * check that failed outright (`failed`: the socket is gone) still replaces it, and the user's Retry or Reset
+   * (`reset: true`) never gets here and still replaces it.
+   */
+  const shells = plainShellsOpen(machineId);
+  if (probe === 'stalled' && shells > 0) {
+    offerResetInstead(machineId, `check ${probe}; ${shells} plain terminals open would end`);
+    return 'alive';
+  }
+  // An echo without an answer looks the same on a dead link and on a busy one. Where only an unanswered request asked,
+  // the new connection beside it decides (`oldSpeaksUp`), and the stall watch's longer wait where there is none.
+  if (probe === 'stalled' && suspicion) return 'unsure';
+  // The tunnel under a connection that stalled is not used again: the bridge would spend up to 4 s finding that it is
+  // dead before it built a new one (#490). One whose socket closed at once leaves its tunnel standing.
+  if (probe === 'stalled') suspectTunnel(machineId);
+  return 'dead';
 }
 
 /** Checks in a row that got no answer (`busy`, `unknown`) over at least this long count as a stalled connection. */
@@ -430,29 +920,20 @@ function judgeUnanswered(machineId: string, outcome: ProbeOutcome): ProbeOutcome
   return 'stalled';
 }
 
-/**
- * The longest one connection attempt may take, past the slowest dial that still ends by itself: every Easy Connect
- * address in turn, each with its rendezvous, dial, TCP and SSH stages (CHANGE_WAIT_MS above lists them).
- */
+/** The longest one connection attempt may take, past the slowest dial that still ends by itself. */
 const ATTEMPT_DEADLINE_MS = 150_000;
-/** How long each native call of a called-off attempt's teardown (disconnect, tunnel stop) may take. */
-const TEARDOWN_STEP_MS = 10_000;
 
 /**
  * `dialing`, or an `E_TIMEOUT` failure once it has run `ATTEMPT_DEADLINE_MS` while still the computer's attempt.
  *
- * CDXC:RemoteMachines 2026-12-04 WHY:
+ * CDXC:RemoteMachines 2026-12-30 WHY:
  * Every chat request, picture upload, retry and return to the app joins the computer's one attempt
  * (`ensureConnected`), and only a Reset replaced it. A native call that never answered (a connect, a disconnect or
  * an `isConnected` with no deadline of its own) left that attempt pending for good: "Reconnecting…" stayed, pictures
  * spun, and only a force-quit started over (issue #1163). Past the deadline the attempt is called off: its revision
- * moves on, so nothing it still does is kept, and its connection and tunnel are ended. The teardown is one more native
- * change (`changeConnection`), and each of its native calls is skipped once a newer attempt began, so it cannot end a
- * newer attempt's connection or tunnel. Each of those calls gets `TEARDOWN_STEP_MS` of its own, apart from the wait
- * for the change already in flight, so a disconnect that hangs too still ends the teardown and frees the computer's
- * change slot, and the tunnel is still stopped after it. Until the teardown has ended the attempt stays the computer's
- * attempt, so a caller that asks meanwhile waits for it, and only then do its callers get `E_TIMEOUT` and the next
- * caller dials again. A Reset during the teardown is the only newer attempt that can begin before it ends.
+ * moves on, so nothing it still does is kept, its dials are ended and so is the connection the computer had. Nothing
+ * waits for those native calls to answer (2026-12-04 had to, up to 20 s, while a computer had a single native id): the
+ * next dial takes another slot, and a slot whose calls hang is not used again until they end (slotDial.ts).
  */
 function withAttemptDeadline(machineId: string, revision: number, dialing: Promise<void>): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -462,77 +943,203 @@ function withAttemptDeadline(machineId: string, revision: number, dialing: Promi
         code: 'E_TIMEOUT',
       });
       // A newer attempt already replaced this one: only the callers still waiting on it are let go.
-      if (revisions.get(machineId) !== revision) {
-        reject(timedOut);
-        return;
+      if (revisions.get(machineId) === revision) {
+        logAppEvent(
+          `Connection: ${machineId} attempt not finished after ${ATTEMPT_DEADLINE_MS / 1000} s (app ${whereTheAppIs()}); called off so the next try dials again`,
+        );
+        cancelConnectionAttempt(machineId);
+        if (slotBusy(currentSlot(machineId))) endInUse(machineId, { state: 'disconnected' });
       }
-      logAppEvent(
-        `Connection: ${machineId} attempt not finished after ${ATTEMPT_DEADLINE_MS / 1000} s (app ${whereTheAppIs()}); called off so the next try dials again`,
-      );
-      const teardownRevision = revision + 1;
-      revisions.set(machineId, teardownRevision);
-      unansweredChecks.delete(machineId);
-      const ours = (): boolean => revisions.get(machineId) === teardownRevision;
-      const teardown = changeConnection(
-        machineId,
-        () => {
-          if (!ours()) throw new Error('A newer connection attempt began before the teardown.');
-        },
-        async () => {
-          endConnectionBudget(machineId);
-          const disconnected = await withinDeadline(
-            GhostexNative.disconnect(machineId).then(
-              () => true,
-              () => true,
-            ),
-            TEARDOWN_STEP_MS,
-          );
-          if (disconnected === 'late') {
-            logAppEvent(`Connection: ${machineId} disconnect still running after ${TEARDOWN_STEP_MS / 1000} s`);
-          }
-          if (!ours()) return;
-          await withinDeadline(
-            GhostexNative.stopTailcatForward(machineId).catch(() => undefined),
-            TEARDOWN_STEP_MS,
-          );
-        },
-      ).catch(() => undefined);
-      void teardown.then(() => reject(timedOut));
+      reject(timedOut);
     }, ATTEMPT_DEADLINE_MS);
   });
+  // What the attempt still ends with after its deadline is nobody's answer any more.
+  dialing.catch(() => undefined);
   return Promise.race([dialing, late]).finally(() => clearTimeout(timer));
 }
 
-/** Dials `machine` over the route it is set up for; throws the dial's failure. */
-async function dial(
+/** A connection that came up, not in use yet. */
+type Up = { dial: SlotDial; route: MachineRoute; config: SshConfig; candidate: DialCandidate | null; index: number };
+type Entry = RaceEntry<Up> & { route: MachineRoute };
+type Plan = {
+  /** The ways to the computer, best first (dialRace.ts). */
+  entries: Entry[];
+  /** What follows once one of them is in use. */
+  won(up: Up): void;
+  /** The race ended, whichever way: what was only made ready for it goes. */
+  over?(): void;
+};
+
+/** How long a computer's second route waits for its first one, which connects a moment later. */
+const PREFERRED_GRACE_MS = 100;
+/**
+ * The iPhone's connect holds a thread of a pool as small as its number of cores until it ends, and every connection's
+ * own work runs on that pool too: with more dials at once, computers that are off would hold up the ones that answer.
+ * App builds that can call a dial off (`cancelDial`) don't need this.
+ */
+const IOS_CONNECTS_AT_ONCE = 3;
+/**
+ * Without a free key the address before it is called off, so it gets this long to answer, about ten round trips over a
+ * slow link, and twice that each time round.
+ */
+const ADDRESS_TURN_MS = 2_500;
+const MAX_ADDRESS_TURN_MS = 20_000;
+/** An address whose tunnel has reached the computer has only the sign-in left: the next one waits this long for it. */
+const REACHED_ADDRESS_TURN_MS = 4_000;
+/** How long a dial waits for the slot that has the computer's own key when that is just being ended. */
+const OWN_SLOT_WAIT_MS = 300;
+const SLOT_WAIT_MS = 30_000;
+/**
+ * A computer with both routes gets its Easy Connect tunnel ready once Tailscale has not connected for this long, while
+ * Tailscale's head start goes on: nothing signs in over it, and it is ended when Tailscale connects.
+ */
+const WARM_TUNNEL_AFTER_MS = 500;
+
+/** Which Easy Connect keys `machine` can use (slotDial.ts). `any` is false for a computer that never uses a tunnel. */
+type TunnelKeys = { any: boolean; own: boolean; sharedIdle: boolean };
+
+async function tunnelKeysOf(machine: MachineConnectionTarget): Promise<TunnelKeys> {
+  if (machine.transport !== 'tailcat' && !hasEasyConnectRoute(machine)) return { any: false, own: false, sharedIdle: false };
+  const others = enabledMachines(useMachinesStore.getState()).filter(
+    (other) => other.id !== machine.id && (other.transport === 'tailcat' || hasEasyConnectRoute(other)),
+  );
+  // A cloud box is reached with the phone's shared key, outside of this file (cloudBoxes/boxLink.ts).
+  const boxes = enabledMachines(useMachinesStore.getState()).some(({ id }) => isCloudBoxMachineId(id));
+  // This computer's own key once it accepted one, the phone's shared key otherwise (easyConnectLinkKeyState.ts).
+  const [own, sharedIdle] = await Promise.all([
+    applyEasyConnectLinkKey(machine.id),
+    allHaveOwnKeys(others.map(({ id }) => id)),
+  ]);
+  // One added over SSH accepted only the key of its own (`easyConnectKeys` in machines/sshPairing.ts), so a tunnel with
+  // the shared one is never answered there; one paired through Easy Connect accepts both.
+  const takesShared = machine.transport === 'tailcat';
+  return { any: true, own, sharedIdle: takesShared && sharedIdle && !boxes };
+}
+
+/** Whether Easy Connect may be used for a Tailscale or SSH computer: the person said yes and the computer says it is on. */
+async function easyConnectAllowed(machine: MachineConnectionTarget): Promise<boolean> {
+  if (!hasEasyConnectRoute(machine)) return false;
+  const [choice, on] = await Promise.all([fallbackChoice(machine.id), knownEasyConnectOn(machine.id)]);
+  return choice === 'yes' && on === true;
+}
+
+/**
+ * The ways to reach `machine` now.
+ *
+ * A Tailscale or SSH computer that also has Easy Connect gets both: Tailscale first, and Easy Connect beside it once
+ * Tailscale's head start is over, or Easy Connect first when Tailscale is off on this phone (routeChoice.ts,
+ * CDXC:RemotePairing 2026-11-13). Easy Connect takes part only where the person chose to fall back to it and the
+ * computer said its switch is on; otherwise only the route the person set up is dialled, with its full time.
+ */
+async function planDial(
   machine: MachineConnectionTarget,
   config: SshConfig,
-  epoch: number,
-  steps: AttemptSteps,
-  assertKept: () => Promise<void>,
-): Promise<void> {
+  keys: TunnelKeys,
+  onlyTailscale: boolean,
+  parent: NetSpan,
+): Promise<Plan> {
+  const epoch = pairingEpoch(machine.id);
   if (machine.transport === 'tailcat') {
-    const pairedAddress = await connectEasyConnect(machine, config, steps);
-    await assertKept();
-    refreshEasyConnectAddressesSoon(machine, { epoch, pairedAddress });
-  } else if (hasEasyConnectRoute(machine)) {
-    await connectEitherRoute(machine, config, steps);
-    await assertKept();
-    refreshEasyConnectAddressesSoon(machine, { epoch, pairedAddress: null, secondRoute: true });
-    // Whether Easy Connect is still on there, so a computer that turned it off is not dialled
-    // through it next time (CDXC:RemotePairing 2026-11-13 in machines/routeChoice.ts).
-    setTimeout(() => {
-      // Paired again or edited meanwhile: the answer would be another computer's.
-      if (samePairing(machine.id, epoch)) void checkEasyConnectOn(machine);
-    }, EASY_CONNECT_CHECK_DELAY_MS);
-  } else {
+    const [pairedAddress, candidates] = await Promise.all([
+      getTailcatToken(machine.id),
+      easyConnectDialCandidates(machine.id),
+    ]);
+    return {
+      entries: tunnelEntries(machine, config, candidates, keys, 0, parent),
+      won: (up) => {
+        if (up.candidate !== null) {
+          keepForNextStart(machine.id, up.config, { ownKey: keys.own, tailscale: false, ...relayFirst(candidates, up) });
+        }
+        // What a connect proves counts for the pairing it began under: here the paired address (machines/provenComputer.ts).
+        noteReached(machine.id, pairedAddress, up);
+        refreshEasyConnectAddressesSoon(machine, { epoch, pairedAddress });
+      },
+    };
+  }
+  const tailscale = reachedOverTailscale(machine);
+  const wonDirectly = (up: Up): void => {
+    keepForNextStart(machine.id, up.config, { ownKey: false, tailscale });
+    if (hasEasyConnectRoute(machine)) afterSecondRoute(machine, epoch);
+  };
+  const second = onlyTailscale || !(await easyConnectAllowed(machine)) ? null : await secondRoute(machine, config);
+  if (second === null) {
     // A Tailscale computer is not dialled while Tailscale is off on this phone (tailscaleOff.ts).
     await refuseWhileTailscaleOff(machine);
-    steps.assertCurrent();
-    await steps.connect(config);
-    keepForNextStart(machine.id, config, { ownKey: false, tailscale: reachedOverTailscale(machine) });
+    return { entries: [directEntry(machine, config, () => 0, false, parent, onlyTailscale)], won: wonDirectly };
   }
-  await assertKept();
+  const order = routeDialOrder(await tailscaleOnPhone());
+  const directConfig = withRacedTailscaleTimeout(config);
+  // A connect made as the script started has used part of the head start already.
+  const early = earlyConnectWith(machine.id, directConfig);
+  const headStartMs = Math.max(0, TAILSCALE_HEAD_START_MS - (early === null ? 0 : Date.now() - early.startedAt));
+  const tailscaleFirst = order[0] === 'tailscale';
+  const direct = directEntry(
+    machine,
+    directConfig,
+    tailscaleFirst ? () => 0 : () => TAILSCALE_HEAD_START_MS,
+    tailscaleFirst,
+    parent,
+    true,
+  );
+  const warm =
+    tailscaleFirst && headStartMs > WARM_TUNNEL_AFTER_MS && earlyConnectWith(machine.id, second.first) === null
+      ? warmTunnel(machine.id, second.first, WARM_TUNNEL_AFTER_MS, () =>
+          takeTunnelSlot(machine.id, keys.own, keys.sharedIdle),
+        )
+      : null;
+  const tunnels = tunnelEntries(
+    machine,
+    second.config,
+    second.candidates,
+    keys,
+    tailscaleFirst ? headStartMs : 0,
+    parent,
+    warm,
+  );
+  const entries = tailscaleFirst
+    ? [direct, ...tunnels]
+    : // Off on this phone, Tailscale would only run out its time; an address on the same network still can answer.
+      [...tunnels, ...((await tailscaleOffFor(machine)) ? [] : [direct])];
+  return {
+    entries,
+    over: () => warm?.end(),
+    won: (up) => {
+      const { privateKey: _key, password: _password, passphrase: _passphrase, tailcatToken: _token, ...fallback } = second.config;
+      const kept: KeptFallback = { config: fallback, ownKey: keys.own, afterMs: TAILSCALE_HEAD_START_MS };
+      keepForNextStart(machine.id, directConfig, {
+        ownKey: false,
+        tailscale,
+        fallback: kept,
+        ...relayFirst(second.candidates, up),
+      });
+      if (up.route === 'easyConnect') noteReached(machine.id, sshProofScope(machine), up);
+      afterSecondRoute(machine, epoch);
+    },
+  };
+}
+
+/** The Easy Connect route of a computer that is set up over Tailscale or SSH; null without its key or an address. */
+async function secondRoute(
+  machine: MachineConnectionTarget,
+  config: SshConfig,
+): Promise<{ config: SshConfig; first: SshConfig; candidates: DialCandidate[] } | null> {
+  const [routeConfig, candidates] = await Promise.all([
+    easyConnectConfig(machine, config),
+    easyConnectDialCandidates(machine.id),
+  ]);
+  const [best] = candidates;
+  if (routeConfig === null || best === undefined) return null;
+  return { config: routeConfig, first: { ...routeConfig, tailcatToken: best.address }, candidates };
+}
+
+/** The relay the next start dials first, while the address that goes first otherwise is held back for having failed. */
+function relayFirst(
+  candidates: readonly DialCandidate[],
+  { candidate }: Up,
+): { relayFirst?: { relay: string; until: number } } {
+  const until = candidates[0] === undefined ? null : addressHeldUntil(candidates[0].address);
+  if (until === null || candidate === null || candidate.address === candidates[0]!.address) return {};
+  return { relayFirst: { relay: candidate.relay, until } };
 }
 
 /** A computer turned off while it was being dialled is not dialled by the next start either. */
@@ -549,157 +1156,318 @@ function keepForNextStart(
 /** Waits after a connect before asking whether Easy Connect is on there, so the connect's own work goes first. */
 const EASY_CONNECT_CHECK_DELAY_MS = 3_000;
 
-/**
- * Dials a Tailscale or SSH computer that also has Easy Connect: Tailscale first, Easy Connect when
- * it doesn't answer, or Easy Connect first when Tailscale is off on this phone (routeChoice.ts,
- * CDXC:RemotePairing 2026-11-12). Throws the first route's failure when neither connects.
- */
-async function connectEitherRoute(
+function afterSecondRoute(machine: MachineConnectionTarget, epoch: number): void {
+  refreshEasyConnectAddressesSoon(machine, { epoch, pairedAddress: null, secondRoute: true });
+  // Whether Easy Connect is still on there, so a computer that turned it off is not dialled
+  // through it next time (CDXC:RemotePairing 2026-11-13 in machines/routeChoice.ts).
+  setTimeout(() => {
+    // Paired again or edited meanwhile: the answer would be another computer's.
+    if (samePairing(machine.id, epoch)) void checkEasyConnectOn(machine);
+  }, EASY_CONNECT_CHECK_DELAY_MS);
+}
+
+/** This record reached the computer behind this address: an older record of the same computer stops now. */
+function noteReached(machineId: string, provenBy: string | null, up: Up): void {
+  if (up.candidate !== null) noteConnectedThrough(machineId, provenBy, up.candidate.address, endConnection);
+}
+
+/** `config` that also opens the port the chat uses, when it is known and the app build can do both at once. */
+function withKnownForward(machineId: string, config: SshConfig): SshConfig {
+  const port = hasNetFeature('openForward') ? knownGxserverPort(machineId) : null;
+  if (port === null) return config;
+  return { ...config, openForwards: [{ port, host: GXSERVER_FORWARD_HOST, channels: READY_CHANNELS }] };
+}
+
+function calledOff(): Error {
+  return Object.assign(new Error('Another way to the computer was used.'), { code: 'E_CANCELLED' });
+}
+
+/** One way to dial: takes a slot, dials there, and says in the log what came of it. */
+function entryOf(
+  machine: MachineConnectionTarget,
+  route: MachineRoute,
+  parent: NetSpan,
+  way: Pick<Entry, 'gapMs' | 'alone' | 'lane' | 'preferred'> & {
+    index: number;
+    config: SshConfig;
+    candidate: DialCandidate | null;
+    slot(cancelled: () => boolean): Promise<string>;
+    began?(dial: SlotDial): void;
+    /** What a dial that came up has to show before it counts as connected. */
+    proven?(dial: SlotDial): Promise<void>;
+    /** Its dial ended: `silent` when a way that began later connected before this one had reached the computer. */
+    ended?(how: 'connected' | 'failed' | 'silent', elapsedMs: number, error?: unknown): void;
+  },
+): Entry {
+  let over = false;
+  let dial: SlotDial | null = null;
+  let span: NetSpan | null = null;
+  let startedAt = 0;
+  const { gapMs, alone, lane, preferred, index, config, candidate } = way;
+  /** Ends the dial's record; the steps native timed inside it are read first, before the slot dials again. */
+  const endSpan = (outcome: NetOutcome, attrs: NetAttrs = {}): void => {
+    const [ending, dialled] = [span, dial];
+    if (ending === null) return;
+    if (dialled === null || !hasNetFeature('dialReport')) ending.end(outcome, attrs);
+    else
+      void noteNativeSteps(machine.id, dialled.slot, dialled.from, ending).then(
+        (told) => ending.end(outcome, { ...attrs, ...told }),
+        () => ending.end(outcome, attrs),
+      );
+  };
+  return {
+    route,
+    gapMs,
+    alone,
+    lane,
+    preferred,
+    run: async () => {
+      startedAt = Date.now();
+      span = netSpan(machine.id, `dial.${route}`, { index }, parent);
+      try {
+        const slot = await way.slot(() => over);
+        dial = dialInSlot(machine.id, slot, withKnownForward(machine.id, config), span);
+        way.began?.(dial);
+        if (over) dial.end();
+        await dial.up;
+        if (over) throw calledOff();
+        await way.proven?.(dial);
+        if (over) throw calledOff();
+      } catch (error) {
+        const elapsedMs = Date.now() - startedAt;
+        endSpan(codeOf(error) === 'E_TIMEOUT' ? 'timeout' : 'failed', { code: codeOf(error) });
+        if (!over) {
+          over = true;
+          dial?.end();
+          logAppEvent(`Connection: ${machine.id} could not connect over ${route} (${codeOf(error)})`);
+          way.ended?.('failed', elapsedMs, error);
+        }
+        throw error;
+      }
+      endSpan('ok');
+      way.ended?.('connected', Date.now() - startedAt);
+      logAppEvent(`Connection: ${machine.id} connected over ${route} in ${Date.now() - startedAt}ms`);
+      return { dial, route, config, candidate, index };
+    },
+    callOff: (why) => {
+      if (over) return;
+      over = true;
+      endSpan('cancelled', { why });
+      dial?.end();
+      if (why !== 'overtaken' || startedAt === 0 || dial?.tunnelUp() === true) return;
+      const elapsedMs = Date.now() - startedAt;
+      const silent = (reached: boolean): void => void (reached || way.ended?.('silent', elapsedMs));
+      if (dial !== null && sideDials()) void tunnelReached(dial.slot).then(silent);
+      else silent(false);
+    },
+  };
+}
+
+/** Takes a slot with `take`, waiting while there is none: called-off dials of this computer still hold them. */
+async function waitForSlot(take: () => string | null, cancelled: () => boolean): Promise<string> {
+  const until = Date.now() + SLOT_WAIT_MS;
+  for (;;) {
+    if (cancelled()) throw calledOff();
+    const slot = take();
+    if (slot !== null) return slot;
+    if (Date.now() >= until) {
+      throw Object.assign(new Error('Earlier connections to the computer have not ended yet.'), { code: 'E_TIMEOUT' });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+/** The route a Tailscale or SSH computer was set up with. */
+function directEntry(
   machine: MachineConnectionTarget,
   config: SshConfig,
-  steps: AttemptSteps,
-): Promise<void> {
-  // Easy Connect only where the person chose to fall back to it (CDXC:RemotePairing 2026-11-13 in
-  // machines/easyConnectRoute.ts) and the computer said its switch is on; otherwise only the route
-  // the person set up, with its full time (CDXC:RemotePairing 2026-11-13 in machines/routeChoice.ts).
-  // Do not read Easy Connect credentials or dial candidates before attempting Tailscale.
-  const [choice, ecOn] = await Promise.all([fallbackChoice(machine.id), knownEasyConnectOn(machine.id)]);
-  steps.assertCurrent();
-  const easyConnectAllowed = choice === 'yes' && ecOn === true;
-  if (!easyConnectAllowed) {
-    await refuseWhileTailscaleOff(machine);
-    steps.assertCurrent();
-    await steps.connect(config);
-    keepForNextStart(machine.id, config, { ownKey: false, tailscale: reachedOverTailscale(machine) });
-    await GhostexNative.stopTailcatForward(machine.id).catch(() => undefined);
-    setActiveRoute(machine.id, 'tailscale');
-    return;
-  }
-  const order = routeDialOrder(await tailscaleOnPhone());
-  steps.assertCurrent();
-  // Which route the next start takes is decided then, so nothing is dialled ahead of it.
-  forgetEarlyConnect(machine.id);
-  let firstError: unknown = null;
-  let fallbackError: { error: unknown } | null = null;
-  for (const [index, route] of order.entries()) {
-    const startedAt = Date.now();
-    // Easy Connect went first and failed; Tailscale, off on this phone, would only run out its time (tailscaleOff.ts).
-    if (route === 'tailscale' && firstError !== null && (await tailscaleOffFor(machine))) continue;
-    try {
-      if (route === 'tailscale') {
-        // A short head start only when Easy Connect is next; as the last try it keeps its full time.
-        await steps.connect(index === 0 ? withTailscaleHeadStart(config) : config);
-        // The Easy Connect tunnel of an earlier connect is not needed on Tailscale.
-        await GhostexNative.stopTailcatForward(machine.id).catch(() => undefined);
-      } else {
-        const [routeConfig, candidates] = await Promise.all([
-          easyConnectConfig(machine, config),
-          easyConnectDialCandidates(machine.id),
-        ]);
-        steps.assertCurrent();
-        if (routeConfig === null || candidates.length === 0) {
-          // No saved Easy Connect key/candidates: fall back to the Tailscale-only path once with its
-          // full connect timeout so Tailscale-first attempts (2s head start) and Easy-Connect-first
-          // attempts both preserve prior Tailscale-only behavior without dialing Tailscale twice.
-          try {
-            await refuseWhileTailscaleOff(machine);
-            steps.assertCurrent();
-            await steps.connect(config);
-            await GhostexNative.stopTailcatForward(machine.id).catch(() => undefined);
-            setActiveRoute(machine.id, 'tailscale');
-            logAppEvent(`Connection: ${machine.id} connected over tailscale in ${Date.now() - startedAt}ms`);
-            return;
-          } catch (error) {
-            steps.assertCurrent();
-            fallbackError = { error };
-            break;
-          }
+  gapMs: () => number,
+  preferred: boolean,
+  parent: NetSpan,
+  /** Easy Connect is there as well, so a Tailscale connection in doubt has to prove itself first (routeProof.ts). */
+  proves: boolean,
+): Entry {
+  // The computer's own slot has its Easy Connect key, so it is left to that route where there is one.
+  const usable = (slot: string): boolean =>
+    sideDials() || ((slot !== machine.id || !hasEasyConnectRoute(machine)) && !tunnelStands(slot));
+  return entryOf(machine, 'tailscale', parent, {
+    index: 0,
+    config,
+    candidate: null,
+    gapMs,
+    preferred,
+    proven: proves ? ({ slot }) => proveTailscale(machine.id, slotId(slot)) : undefined,
+    slot: async (cancelled) => {
+      const early = earlyConnectWith(machine.id, config);
+      return early?.slot ?? waitForSlot(() => takeSlot(machine.id, usable), cancelled);
+    },
+  });
+}
+
+/** How often in a row the last address of a computer failed too, for how long each one is given (`ADDRESS_TURN_MS`). */
+const addressRounds = new Map<string, number>();
+
+/**
+ * The computer's Easy Connect addresses, ours first, then the public relays (CDXC:RemotePairing 2026-11-06 in
+ * machines/easyConnectAddresses.ts). One that has not answered is joined by the next, with the other key; while no key
+ * is free for that, it is called off first.
+ */
+function tunnelEntries(
+  machine: MachineConnectionTarget,
+  config: SshConfig,
+  candidates: readonly DialCandidate[],
+  keys: TunnelKeys,
+  firstGapMs: number,
+  parent: NetSpan,
+  warm: WarmTunnel | null = null,
+): Entry[] {
+  void dropEarlyConnectOfOtherKey(machine.id, keys.own);
+  const keyFree = (): boolean => freeTunnelKey(machine.id, keys.own, keys.sharedIdle) !== null;
+  const turnMs = (): number =>
+    Math.min(MAX_ADDRESS_TURN_MS, ADDRESS_TURN_MS * 2 ** (addressRounds.get(machine.id) ?? 0));
+  if (candidates.length > 1 && sideDials())
+    return [racedTunnelEntry(machine, config, candidates, keys, firstGapMs, parent, warm)];
+  // The one the app's start dials already goes on, whichever it is.
+  const early = candidates.find(
+    ({ address }) => earlyConnectWith(machine.id, { ...config, tailcatToken: address }) !== null,
+  );
+  if (early !== undefined) candidates = [early, ...candidates.filter((candidate) => candidate !== early)];
+  const ways: (DialCandidate | null)[] = candidates.length === 0 ? [null] : [...candidates];
+  const dials: SlotDial[] = [];
+  /** How long the first address had been dialled when this attempt began: since the app started, or not at all. */
+  const begun = ways[0] === null ? null : earlyConnectWith(machine.id, { ...config, tailcatToken: ways[0]!.address });
+  const headStartUsedMs = begun === null ? 0 : Date.now() - begun.startedAt;
+  /** How long the address before `index` is dialled before that one begins. */
+  const gapMs = (index: number): number => {
+    if (index === 0) return firstGapMs;
+    const free = keyFree();
+    if (dials[index - 1]?.tunnelUp() === true) return free ? REACHED_ADDRESS_TURN_MS : MAX_ADDRESS_TURN_MS;
+    return Math.max(0, (free ? ADDRESS_HEAD_START_MS : turnMs()) - (index === 1 ? headStartUsedMs : 0));
+  };
+  return ways.map((candidate, index) => {
+    const dialled = candidate === null ? config : { ...config, tailcatToken: candidate.address };
+    return entryOf(machine, 'easyConnect', parent, {
+      index,
+      config: dialled,
+      candidate,
+      lane: 'easyConnect',
+      gapMs: () => gapMs(index),
+      began: (dial) => (dials[index] = dial),
+      alone: () => !keyFree(),
+      slot: async (cancelled) => {
+        const early = earlyConnectWith(machine.id, dialled);
+        if (early !== null) {
+          noteTunnel(early.slot, keys.own && early.slot === machine.id ? 'own' : 'shared');
+          return early.slot;
         }
-        await connectEasyConnect(machine, routeConfig, steps, candidates);
-      }
-      setActiveRoute(machine.id, route);
-      logAppEvent(`Connection: ${machine.id} connected over ${route} in ${Date.now() - startedAt}ms`);
-      return;
-    } catch (error) {
-      // Replaced or paired again: the attempt ends here, and its failure is not reported as the route's.
-      steps.assertCurrent();
-      firstError ??= error;
-      const code = (error as { code?: unknown } | null)?.code;
-      logAppEvent(
-        `Connection: ${machine.id} could not connect over ${route} (${typeof code === 'string' ? code : 'error'})`,
-      );
-      if (!triesOtherRoute(code)) throw error;
-      // A half-built connection must not be what the other route's connect finds.
-      await steps.disconnect().catch(() => undefined);
-    }
-  }
-  setActiveRoute(machine.id, null);
-  throw fallbackError !== null ? fallbackError.error : firstError;
+        const warmed = index === 0 ? (warm?.use() ?? null) : null;
+        if (warmed !== null) return warmed;
+        // On its way to being free: a moment for it keeps the computer on its own key.
+        if (keys.own) await slotEmptied(machine.id, OWN_SLOT_WAIT_MS);
+        return waitForSlot(() => takeTunnelSlot(machine.id, keys.own, keys.sharedIdle), cancelled);
+      },
+      ended: (how, elapsedMs, error) => {
+        if (how === 'connected') addressRounds.delete(machine.id);
+        else if (index === ways.length - 1) addressRounds.set(machine.id, (addressRounds.get(machine.id) ?? 0) + 1);
+        if (candidate === null) return;
+        if (how === 'connected') {
+          noteEasyConnectDial(machine.id, candidate, { ok: true, elapsedMs });
+          return;
+        }
+        const next = ways[index + 1] ?? null;
+        const reason = how === 'silent' ? 'no answer before another way connected' : error;
+        noteEasyConnectDial(machine.id, candidate, { ok: false, elapsedMs, next, error: reason });
+      },
+    });
+  });
 }
 
 /**
- * Dials an Easy Connect machine at each of its addresses in turn (ours first, then the public
- * relays; CDXC:RemotePairing 2026-11-06 in machines/easyConnectAddresses.ts) until one connects,
- * and throws the last failure when none does.
+ * All of a computer's Easy Connect addresses as one dial, where the app build races them inside one tunnel
+ * (`sideDials`): one key is enough, and only the address that answers gets a sign-in.
  */
-async function connectEasyConnect(
+function racedTunnelEntry(
   machine: MachineConnectionTarget,
   config: SshConfig,
-  steps: AttemptSteps,
-  preloadedCandidates?: DialCandidate[],
-): Promise<string | null> {
-  // What a connect proves counts for the pairing it began under (machines/provenComputer.ts): the
-  // paired tailcat address for Easy Connect, or host:port for a Tailscale/SSH fallback route.
-  const pairedAddress =
-    machine.transport === 'tailcat' ? await getTailcatToken(machine.id) : sshProofScope(machine);
-  const candidates = preloadedCandidates ?? (await easyConnectDialCandidates(machine.id));
-  steps.assertCurrent();
-  // This computer's own key once it accepted one, the phone's shared key otherwise (easyConnectLinkKeyState.ts).
-  const ownKey = await applyEasyConnectLinkKey(machine.id);
-  await dropEarlyConnectOfOtherKey(machine.id, ownKey);
-  steps.assertCurrent();
-  if (candidates.length === 0) {
-    await steps.connect(config);
-    return pairedAddress;
+  candidates: readonly DialCandidate[],
+  keys: TunnelKeys,
+  gapMs: number,
+  parent: NetSpan,
+  warm: WarmTunnel | null,
+): Entry {
+  const raced = racedConfig(
+    config,
+    candidates.map(({ address }) => address),
+  );
+  // The one the app's start dials already goes on, with the addresses in its order.
+  const early = earlyConnectWith(machine.id, raced);
+  if (early !== null) {
+    const { tailcatToken, tailcatMore = [] } = early.config;
+    const at = (candidate: DialCandidate): number => [tailcatToken, ...tailcatMore].indexOf(candidate.address);
+    candidates = [...candidates].sort((a, b) => at(a) - at(b));
   }
-  const epoch = pairingEpoch(machine.id);
-  let refusal: unknown = null;
-  for (let index = 0; ; index += 1) {
-    const candidate = candidates[index]!;
-    const next = candidates[index + 1] ?? null;
-    const startedAt = Date.now();
-    try {
-      // A connection that came up after the computer was paired again is dropped here (`steps.connect`).
-      await steps.connect({ ...config, tailcatToken: candidate.address });
-    } catch (error) {
-      // Replaced or paired again: the attempt ends here, and its failure is not reported as the address's.
-      steps.assertCurrent();
-      noteEasyConnectDial(machine.id, candidate, { ok: false, elapsedMs: Date.now() - startedAt, next, error });
-      if (isSignInRefusal(error)) refusal = error;
-      if (next === null) {
-        // The last address's failure is the one told; one that refused the sign-in still counts as refused.
-        if (samePairing(machine.id, epoch)) noteAttemptFailed(machine.id, refusal);
-        throw error;
-      }
-      // A half-built connection must not be what the next address's connect finds.
-      await steps.disconnect().catch(() => undefined);
-      continue;
-    }
-    noteEasyConnectDial(machine.id, candidate, { ok: true, elapsedMs: Date.now() - startedAt });
-    // Only what the next start's first dial would be too: it knows no failed address yet.
-    if (machine.transport === 'tailcat' && index === 0) {
-      keepForNextStart(machine.id, { ...config, tailcatToken: candidate.address }, { ownKey, tailscale: false });
-    }
-    // This record reached the computer behind this address: an older record of the same computer stops now.
-    noteConnectedThrough(machine.id, pairedAddress, candidate.address, (staleMachineId) => {
-      cancelConnectionAttempt(staleMachineId);
-      forgetEarlyConnect(staleMachineId);
-      void dropEarlyConnect(staleMachineId);
-      void GhostexNative.disconnect(staleMachineId).catch(() => undefined);
-      void GhostexNative.stopTailcatForward(staleMachineId).catch(() => undefined);
-    });
-    return pairedAddress;
-  }
+  let dial: SlotDial | null = null;
+  const entry = entryOf(machine, 'easyConnect', parent, {
+    index: 0,
+    config: raced,
+    candidate: null,
+    gapMs: () => gapMs,
+    began: (began) => (dial = began),
+    slot: async (cancelled) => {
+      warm?.use();
+      if (early !== null) return early.slot;
+      return waitForSlot(() => takeTunnelSlot(machine.id, keys.own, keys.sharedIdle), cancelled);
+    },
+    ended: (how, elapsedMs, error) => {
+      if (how === 'connected') return;
+      const reason = how === 'silent' ? 'no answer before another way connected' : error;
+      candidates.forEach((candidate, index) =>
+        noteEasyConnectDial(machine.id, candidate, {
+          ok: false,
+          elapsedMs,
+          next: candidates[index + 1] ?? null,
+          error: reason,
+        }),
+      );
+    },
+  });
+  return {
+    ...entry,
+    run: async () => {
+      const startedAt = Date.now();
+      const up = await entry.run();
+      const report = await GhostexNative.dialReport?.(slotId(dial!.slot)).catch(() => null);
+      const index = report?.tunnelAddress ?? 0;
+      const candidate = candidates[index] ?? candidates[0]!;
+      const elapsedMs = Date.now() - startedAt;
+      const reason = 'no answer before another address';
+      candidates.slice(0, index).forEach((silent, at) =>
+        noteEasyConnectDial(machine.id, silent, {
+          ok: false,
+          elapsedMs,
+          next: candidates[at + 1] ?? null,
+          error: reason,
+        }),
+      );
+      noteEasyConnectDial(machine.id, candidate, { ok: true, elapsedMs });
+      return { ...up, index, candidate, config: { ...config, tailcatToken: candidate.address } };
+    },
+  };
+}
+
+/**
+ * The failure a caller hears when no way connected: the last one of the route that was tried first. A sign-in the
+ * computer refused at one of its addresses counts as refused, whatever the others said.
+ */
+function failureOf(machineId: string, failure: unknown, entries: readonly Entry[]): unknown {
+  if (!(failure instanceof RaceLost)) return failure;
+  const failed = failure.errors
+    .map((error, index) => ({ error, route: entries[index]!.route }))
+    .filter(({ error }) => error !== undefined && !(error instanceof GaveWay));
+  const refusal = failed.find(({ error, route }) => route === 'easyConnect' && isSignInRefusal(error));
+  if (refusal !== undefined) noteAttemptFailed(machineId, refusal.error);
+  const first = failed.filter(({ route }) => route === entries[0]!.route);
+  return (first[first.length - 1] ?? failed[failed.length - 1])?.error ?? failure;
 }
 
 /**
@@ -735,7 +1503,16 @@ export type ProbeOutcome = 'answered' | 'busy' | 'capacity' | 'stalled' | 'faile
  */
 const PROBE_GRACE_MS = 2_000;
 
-async function probeConnection(machineId: string, since: number, timeoutMs = PROBE_TIMEOUT_MS): Promise<ProbeOutcome> {
+type Ask = (machineId: string, timeoutMs: number) => Promise<ProbeOutcome>;
+
+async function probeConnection(
+  machineId: string,
+  since: number,
+  timeoutMs = PROBE_TIMEOUT_MS,
+  ask: Ask = echoProbe,
+  /** Asks at once, also behind a large transfer: a new connection is dialled beside this one meanwhile. */
+  atOnce = false,
+): Promise<ProbeOutcome> {
   const startedAt = Date.now();
   // Set once the deadline answered: a check still waiting for a transfer then sends no echo, so it cannot take the
   // probe lane of a connection that replaced this one meanwhile.
@@ -747,7 +1524,7 @@ async function probeConnection(machineId: string, since: number, timeoutMs = PRO
       resolve('unknown');
     }, timeoutMs + PROBE_GRACE_MS);
   });
-  const checked = runProbe(machineId, since, timeoutMs, expired);
+  const checked = runProbe(machineId, since, timeoutMs, expired, ask, atOnce);
   // What the abandoned check finds later is no longer anyone's answer.
   checked.catch(() => undefined);
   try {
@@ -768,13 +1545,50 @@ async function runProbe(
   since: number,
   timeoutMs: number,
   expired: { value: boolean },
+  ask: Ask,
+  atOnce: boolean,
 ): Promise<ProbeOutcome> {
   const generation = connectionGeneration(machineId);
-  if ((await waitForLinkProgressOrIdle(machineId, since)) === 'progress') return 'answered';
+  if (!atOnce && (await waitForLinkProgressOrIdle(machineId, since)) === 'progress') return 'answered';
   if (expired.value || connectionGeneration(machineId) !== generation) return 'unknown';
-  const outcome = await echoProbe(machineId, timeoutMs);
+  const outcome = await ask(machineId, timeoutMs);
   // An upload tells JavaScript nothing until it (or its piece) ends, so an echo queued behind one proves nothing stuck.
   return outcome === 'stalled' && linkTransferring(machineId) ? 'unknown' : outcome;
+}
+
+/** How often a check asks whether bytes came in (`linkStats`). */
+const BYTES_POLL_MS = 250;
+
+/**
+ * Whether the link lives, where the app build can tell (`linkPing`): one round trip without a command, or any byte that
+ * came in since, so a large answer that holds up the round trip proves it too. It says nothing of whether new channels
+ * open: that is the stall watch's question, which keeps its echo.
+ */
+async function pingProbe(machineId: string, timeoutMs: number): Promise<ProbeOutcome> {
+  const startedAt = Date.now();
+  let poll: ReturnType<typeof setInterval> | undefined;
+  const bytes = new Promise<ProbeOutcome>((resolve) => {
+    poll = setInterval(() => {
+      const askedAt = Date.now();
+      void GhostexNative.linkStats?.(machineId).then(
+        (stats) => {
+          if (stats !== null && stats.silentMs < askedAt - startedAt) resolve('answered');
+        },
+        () => undefined,
+      );
+    }, BYTES_POLL_MS);
+  });
+  const ping = (GhostexNative.pingConnection?.(machineId, timeoutMs) ?? Promise.reject(new Error('no ping'))).then(
+    (): ProbeOutcome => 'answered',
+    (error: unknown): ProbeOutcome => (codeOf(error) === 'E_TIMEOUT' ? 'stalled' : 'failed'),
+  );
+  try {
+    const outcome = await Promise.race([ping, bytes]);
+    if (outcome === 'answered') noteLinkProgress(machineId);
+    return outcome;
+  } finally {
+    clearInterval(poll);
+  }
 }
 
 async function echoProbe(machineId: string, timeoutMs: number): Promise<ProbeOutcome> {
@@ -865,19 +1679,6 @@ export async function checkStalledConnection(machineId: string): Promise<StallCh
   }
   if (connected !== false || connectionGeneration(machineId) !== generation) return outcome;
   return 'lost';
-}
-
-/** `task`'s answer, or `late` when it has none within `ms` (what it answers later is dropped). */
-async function withinDeadline<T>(task: Promise<T>, ms: number): Promise<T | 'late'> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<'late'>((resolve) => {
-    timer = setTimeout(() => resolve('late'), Math.max(0, ms));
-  });
-  try {
-    return await Promise.race([task, late]);
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 export function reconnectMachine(machine: MachineConnectionTarget, reason = 'Retry'): Promise<void> {

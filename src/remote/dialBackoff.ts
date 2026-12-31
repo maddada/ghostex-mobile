@@ -11,7 +11,9 @@
  * dials at once and starts the count again: Retry, opening a terminal, adding a project, sending a file, opening a
  * web preview link; so do coming back to the front, a network change, pairing the entry again and any connect that
  * worked. Auth and host-key failures keep their own stop; a check or a command failing on a live connection is never
- * a dial failure. One exception: an upload from the iPhone that would end before the wait does dials once inside it,
+ * a dial failure. A dial that failed at once (no network on the phone for a moment, a server just restarting) does not
+ * count during the first `QUICK_RETRIES_MS`: those are tried again within a second or two, and only a computer that lets
+ * its dials run out, or goes on refusing them, waits (2026-12-30). One exception: an upload from the iPhone that would end before the wait does dials once inside it,
  * and only while at least 20 s of the wait are left.
  * SEE-ALSO: src/remote/connection.ts (`ensureConnected`), src/inventory/store.ts (`refreshAll` skips a computer
  * inside its wait), src/app/autoReconnect.ts (the ladder waits for its end), src/remote/posixUpload.ts (the dial inside
@@ -22,6 +24,10 @@ import { logAppEvent } from '../app/appLog';
 
 /** Unanswered dials that start the wait: the first is retried as today, the second starts the 30 s wait. */
 const QUICK_FAILURES = 2;
+/** A dial that failed sooner than this got its answer at once: no computer kept it waiting. */
+const AT_ONCE_MS = 2_000;
+/** How long after the first failure such dials do not count. */
+const QUICK_RETRIES_MS = 15_000;
 /** The wait after each further failure; the last one repeats. */
 export const DIAL_BACKOFF_STEPS_MS = [30_000, 60_000, 120_000, 240_000, 300_000];
 
@@ -29,6 +35,8 @@ export const DIAL_BACKOFF_STEPS_MS = [30_000, 60_000, 120_000, 240_000, 300_000]
 const UNANSWERED_CODES: ReadonlySet<string> = new Set(['E_UNREACHABLE', 'E_TIMEOUT', 'E_REFUSED']);
 
 type Backoff = {
+  /** When the first of these failures was. */
+  since: number;
   failures: number;
   /** When the next dial may go out (0 while the quick retries last). */
   until: number;
@@ -45,11 +53,21 @@ export function unansweredDialCode(error: unknown): string | null {
 }
 
 /** A dial to `machineId` got no answer; `note` ends the log line ("; Tailscale off on this phone"). */
-export function noteDialFailure(machineId: string, code: string, message: string, note = ''): void {
-  const failures = (backoffs.get(machineId)?.failures ?? 0) + 1;
+export function noteDialFailure(
+  machineId: string,
+  code: string,
+  message: string,
+  note = '',
+  elapsedMs = Number.POSITIVE_INFINITY,
+  now = Date.now(),
+): void {
+  const before = backoffs.get(machineId);
+  const since = before?.since ?? now;
+  const counts = elapsedMs >= AT_ONCE_MS || now - since >= QUICK_RETRIES_MS;
+  const failures = (before?.failures ?? 0) + (counts ? 1 : 0);
   const step = failures - QUICK_FAILURES; // 0 at the second failure
   const wait = step < 0 ? 0 : DIAL_BACKOFF_STEPS_MS[Math.min(step, DIAL_BACKOFF_STEPS_MS.length - 1)]!;
-  backoffs.set(machineId, { failures, until: wait === 0 ? 0 : Date.now() + wait, code, message });
+  backoffs.set(machineId, { since, failures, until: wait === 0 ? 0 : now + wait, code, message });
   if (wait > 0) {
     logAppEvent(
       `Connection: ${machineId} did not answer ${failures} dials (${code}${note}); next dial in ${Math.round(wait / 1000)} s`,
