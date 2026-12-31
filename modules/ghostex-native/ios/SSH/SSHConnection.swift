@@ -1654,13 +1654,14 @@ actor SSHConnection {
 
         let direction = libssh2_session_block_directions(session)
         let queued = sendQueue.pendingBytes > 0
-        guard direction != 0 || queued else { return }
 
         var pfd = pollfd()
         pfd.fd = socket
         pfd.events = 0
 
-        if direction & LIBSSH2_SESSION_BLOCK_INBOUND != 0 {
+        // With nothing named, only the computer's next bytes can change anything. This must not return at once: a caller
+        // that asks again and again would hold the connection.
+        if direction & LIBSSH2_SESSION_BLOCK_INBOUND != 0 || (direction == 0 && !queued) {
             pfd.events |= Int16(POLLIN)
         }
         // libssh2 itself never waits to send (the queue takes every byte); the queue does.
