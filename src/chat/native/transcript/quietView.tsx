@@ -23,6 +23,7 @@ import { WorkCardStack } from '../cards/WorkCards';
 import { SentAgentMessageCards } from './AgentMessageCards';
 import { useNativeChatUi, useTranscriptEnv } from './context';
 import { DisclosureBody, FoldPlaceProvider } from './Disclosure';
+import { hiddenByLine } from './drawnRows';
 import { Glyph } from './icons';
 import { MessageRow } from './MessageRow';
 import { PlanCards } from './PlanCard';
@@ -78,7 +79,7 @@ export function useQuietRow(index: number): QuietRowState | null {
     if (open) {
       // The rail runs on through the row gap to the next row of the line (`QuietRow`).
       if (tailRow !== index && index + 1 < line.end) bottom = 0;
-    } else if ((index !== line.start || line.hidden === true) && tailRow !== index) {
+    } else if (hiddenByLine(line, index, open)) {
       hidden = true;
     } else if (index === line.start && tailRow !== undefined && tailRow > index) {
       bottom = LINE_TO_REPLY;
