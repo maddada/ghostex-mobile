@@ -1645,6 +1645,8 @@ export class RustChatHost {
           if (frame !== null) this.showFrame(frame);
           shown ||= frame !== null;
           pending = answers.map((event) => ({ event }));
+          // A chat that opens takes along what came meanwhile (the computer's messages), which would need a trip of its own.
+          if (pending.length > 0 && !this.liveReadArrived) pending.push(...this.queue.splice(0));
         }
         if (this.core !== core) continue;
         if (pending.length > 0) {
