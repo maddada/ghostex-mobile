@@ -24,6 +24,7 @@ import { MOVE_BACK_INTERVAL_MS, shouldTryMoveBack, tailscaleProbeId } from '../m
 import { enabledMachines, useMachinesStore, type MachineRecord } from '../machines/store';
 import { commandsInFlight } from '../remote/channelBudget';
 import { ensureConnected } from '../remote/connection';
+import { proveTailscale } from '../remote/routeProof';
 import { logAppEvent } from './appLog';
 import { networkChangesHeard } from './networkChanges';
 
@@ -38,6 +39,7 @@ async function tailscaleReaches(machine: MachineRecord): Promise<boolean> {
   const probeId = tailscaleProbeId(machine.id);
   try {
     await GhostexNative.connect(probeId, withRacedTailscaleTimeout(await resolveSshConfig(machine), TEST_TIMEOUT_SEC));
+    await proveTailscale(machine.id, probeId);
     return true;
   } catch {
     return false;

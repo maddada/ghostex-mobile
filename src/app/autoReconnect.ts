@@ -16,7 +16,12 @@ import { AppState, Platform } from 'react-native';
 import { GhostexNative, type ConnectionStateEvent } from '../../modules/ghostex-native/src';
 import type { FailureReasonCode } from '../inventory/client';
 import { useInventoryStore } from '../inventory/store';
-import { chatLinkKeptInBackground, onChatLinkCutOff, onChatLinkStuck } from '../chat/rust/machine-link';
+import {
+  chatLinkKeptInBackground,
+  onChatLinkCutOff,
+  onChatLinkStuck,
+  onChatLinkSuspect,
+} from '../chat/rust/machine-link';
 import { hasEasyConnectRoute, tailscaleOnPhone, useMachineRoutes } from '../machines/easyConnectRoute';
 import { enabledMachines, useMachinesStore } from '../machines/store';
 import { earlyOutcomes } from '../remote/earlyConnect';
@@ -162,7 +167,12 @@ function scheduleReconnect(machineId: string): void {
   );
 }
 
-function recoverMachine(machineId: string, verify = false, reason = 'retry'): Promise<void> {
+function recoverMachine(
+  machineId: string,
+  verify = false,
+  reason = 'retry',
+  networkChanged = false,
+): Promise<void> {
   const existing = recovering.get(machineId);
   if (existing) return existing;
   const target = machineTarget(machineId);
@@ -178,7 +188,7 @@ function recoverMachine(machineId: string, verify = false, reason = 'retry'): Pr
   }
   const request = (async () => {
     try {
-      await ensureConnected(target, { verify, reason });
+      await ensureConnected(target, { verify, reason, networkChanged });
       if (!canRecover(machineId)) return;
       if (!foreground()) {
         // Voice mode: the chat link reconnects on `connected`; the rest waits for the foreground.
@@ -373,9 +383,9 @@ const AWAY_SUSPECT_MS = 10_000;
 
 /**
  * A dial younger than this began on the new network already: Android reports a change 750 ms after the last thing that
- * changed (GhostexNetworkObserver.kt), the iPhone at once.
+ * changed (GhostexNetworkObserver.kt), the iPhone and Android's 15.2 build at once.
  */
-const CHANGE_REPORTED_AFTER_MS = Platform.OS === 'android' ? 700 : 0;
+const changeReportedAfterMs = (): number => (Platform.OS === 'android' && !hasNetFeature('networkKind') ? 700 : 0);
 
 /** Validate existing sockets after resume or route changes, then resume bounded retries. */
 export function recoverConnections(
@@ -411,13 +421,16 @@ export function recoverConnections(
     // A dial begun on the network before this one can't arrive any more, and joining it would wait out its time
     // limit (up to half a minute) before the first dial on the new network.
     const diallingFor = diallingForMs(machine.id);
-    if (replaceDials && diallingFor !== null && diallingFor >= CHANGE_REPORTED_AFTER_MS) {
+    // Nor can one from before the app left: the iPhone ends the sockets of an app it suspended, and native time limits
+    // stand still meanwhile.
+    const fromBefore = awayMs !== null && awayMs >= AWAY_SUSPECT_MS && diallingFor !== null && diallingFor >= awayMs;
+    if (fromBefore || (replaceDials && diallingFor !== null && diallingFor >= changeReportedAfterMs())) {
       cancelConnectionAttempt(machine.id);
       freshDials.delete(machine.id);
       void redialFresh(machine.id, reason);
       continue;
     }
-    void recoverMachine(machine.id, true, reason);
+    void recoverMachine(machine.id, true, reason, replaceDials);
   }
 }
 
@@ -460,6 +473,12 @@ export function initAutoReconnect(): void {
       const target = machineTarget(machineId);
       if (target === undefined || !canRecover(machineId)) return;
       await reconnectMachine(target, reason);
+      if (canRecover(machineId)) await restoreAttachTabs(machineId);
+    },
+    replaceBeside: async (machineId, reason) => {
+      const target = machineTarget(machineId);
+      if (target === undefined || !canRecover(machineId)) return;
+      await ensureConnected(target, { verify: true, stuck: true, reason });
       if (canRecover(machineId)) await restoreAttachTabs(machineId);
     },
     mayRecover: canRecover,
@@ -556,6 +575,7 @@ export function initAutoReconnect(): void {
   });
   // An open chat that went silent is the earliest sign of a stalled tunnel (CDXC:RemoteMachines 2026-11-07 in
   // chat/rust/machine-link.ts): check and replace the connection now, as the Sessions poll's failure would later.
+  onChatLinkSuspect((machineId, reason) => suspectConnection(machineId, reason));
   onChatLinkCutOff((machineId) => {
     if (canRecover(machineId) && !restarting.has(machineId)) void recoverMachine(machineId, true, 'chat went silent');
   });
@@ -570,14 +590,15 @@ export function initAutoReconnect(): void {
 }
 
 /**
- * A request to `machineId` got no answer for a while: looks at once whether its connection still answers, and dials
- * beside it. Nothing is lost by asking too early: a connection that answers stays (`ensureConnected`).
+ * A request to `machineId` got no answer for `silentMs`: looks at once whether its connection still answers, and dials
+ * beside it. Nothing is lost by asking too early: a connection that answers stays, and so does one that is only busy
+ * (`ensureConnected`).
  */
-export function suspectConnection(machineId: string, reason: string): void {
+export function suspectConnection(machineId: string, reason: string, silentMs = 1_000): void {
   const target = machineTarget(machineId);
   if (target === undefined || !canRecover(machineId) || restarting.has(machineId)) return;
   // What replaced it is heard as `connected`, which restores its tabs and list; a failure starts the retries.
-  void ensureConnected(target, { verify: true, reason }).catch(() => undefined);
+  void ensureConnected(target, { verify: true, suspicion: silentMs, reason }).catch(() => undefined);
 }
 
 /** Inventory failures that mean the SSH connection itself may be dead. */

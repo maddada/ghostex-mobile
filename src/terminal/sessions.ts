@@ -106,7 +106,7 @@ async function openNativeTerminal(
   open: TabOpen
 ): Promise<void> {
   if (Platform.OS !== 'ios' || open.limitPassed) return GhostexNative.openTerminal(sessionKey, machineId, opts);
-  const end = beginLinkTransfer(machineId, Infinity);
+  const end = beginLinkTransfer(machineId, Infinity, 'nothing');
   open.endTransfer = end;
   try {
     await GhostexNative.openTerminal(sessionKey, machineId, opts);

@@ -31,6 +31,11 @@ type RoutesState = {
 
 export const useMachineRoutes = create<RoutesState>(() => ({ active: {} }));
 
+/** The route a connected computer with both is on now; null when it has one route only, or nothing was dialled yet. */
+export function getActiveRoute(machineId: string): MachineRoute | null {
+  return useMachineRoutes.getState().active[machineId] ?? null;
+}
+
 export function setActiveRoute(machineId: string, route: MachineRoute | null): void {
   if ((useMachineRoutes.getState().active[machineId] ?? null) === route) return;
   useMachineRoutes.setState((state) => {

@@ -44,8 +44,10 @@ export type SshConfig = {
   /**
    * `openForward`: forwards to open together with the sign-in, so a `startPortForward` for the same port and host
    * right after `connect` answers at once. A port that turns out closed fails that `startPortForward`, not the connect.
+   * `channels` (1 when absent, 4 at most): how many connections through the forward find their way open already, in the
+   * order they come; one not used within 5 s of the forward's start is closed.
    */
-  openForwards?: { port: number; host: string }[];
+  openForwards?: { port: number; host: string; channels?: number }[];
 };
 
 /**
@@ -63,6 +65,8 @@ export type SshConfig = {
  * - `tunnelRepair`: Easy Connect tunnels are told of network changes and of the app coming back by the native side
  *   itself and repair their relay connection in place, so what runs through them goes on. `stopTailcatForward` before a
  *   redial throws that away: ask `checkTunnel` first.
+ * - `networkKind`: `networkKind()`.
+ * - `keepOld`: the `keepAs` of `switchConnection`.
  */
 export type NetFeature =
   | 'dialReport'
@@ -72,7 +76,15 @@ export type NetFeature =
   | 'openForward'
   | 'linkPing'
   | 'linkSilent'
-  | 'tunnelRepair';
+  | 'tunnelRepair'
+  | 'networkKind'
+  | 'keepOld';
+
+/** `networkKind()`: what the phone's default network runs over (under the VPN, when one is up). */
+export type NetworkKind = {
+  kind: 'wifi' | 'cellular' | 'ethernet' | 'other' | 'none';
+  vpn: boolean;
+};
 
 /** One step of a dial. Its `name` is the netlog name. */
 export type DialStep = {

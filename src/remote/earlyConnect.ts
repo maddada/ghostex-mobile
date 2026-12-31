@@ -21,9 +21,10 @@ import { isSignInRefusal } from './signInRefusal';
 import { jsonValuesEqual } from '../inventory/keepUnchanged';
 import { netEvent } from '../netlog/netlog';
 import { credentialKey, type CredentialKind } from '../machines/credentialKeys';
-import { decodeSavedAddresses, easyConnectDialOrder } from '../machines/easyConnectAddresses';
+import { ADDRESS_HEAD_START_MS, decodeSavedAddresses, easyConnectDialOrder } from '../machines/easyConnectAddresses';
 import {
   freeSlot,
+  hasSideDials,
   holdSlot,
   occupySlot,
   possibleSlots,
@@ -93,6 +94,10 @@ type KeptConnect = {
   ownKey: boolean;
   /** A computer with both routes: its Easy Connect route, dialled beside Tailscale. */
   fallback?: KeptFallback;
+  /** The relay to meet the computer on while its first address is held back for having failed (easyConnectDial.ts). */
+  relayFirst?: { relay: string; until: number };
+  /** Where its gxserver answered last over SSH: asked for with the sign-in, where the app build can (`openForward`). */
+  forward?: { port: number; host: string };
 };
 /** The Easy Connect route of a computer with both; its key is read from the secure store like any other. */
 export type KeptFallback = {
@@ -160,25 +165,40 @@ function secret(id: string, kind: CredentialKind): string | null {
   return value === null || value.length === 0 ? null : value;
 }
 
-/** The address the first dial of a start goes to: it knows no failed one yet. */
-function firstAddress(id: string): string | null {
+/** `config` that dials all of `addresses`, best first, as one race inside native (`hasSideDials`). */
+export function racedConfig(config: SshConfig, [first, ...more]: readonly string[]): SshConfig {
+  if (more.length === 0) return { ...config, tailcatToken: first };
+  return { ...config, tailcatToken: first, tailcatMore: more, tailcatStaggerMs: ADDRESS_HEAD_START_MS };
+}
+
+/** `config` with the address a start dials first, or all of them where native races them; null when none is saved. */
+function withAddresses(config: SshConfig, computer: KeptConnect): SshConfig | null {
+  const addresses = startAddresses(computer);
+  if (addresses.length === 0) return null;
+  return racedConfig(config, hasSideDials(nativeModules().GhostexNative) ? addresses : addresses.slice(0, 1));
+}
+
+/** The addresses a start dials, best first; of those that failed it knows only what was kept. */
+function startAddresses({ id, relayFirst }: KeptConnect): string[] {
   const paired = secret(id, 'tailcattoken');
-  const [first] = easyConnectDialOrder({
+  const order = easyConnectDialOrder({
     paired,
     saved: decodeSavedAddresses(secret(id, 'easyconnectaddresses'), paired),
     failedRecently: () => false,
     relayDown: () => false,
   });
-  return first?.address ?? null;
+  const held = relayFirst !== undefined && Date.now() < relayFirst.until;
+  const first = held ? order.find(({ relay }) => relay === relayFirst.relay) : undefined;
+  return (first === undefined ? order : [first, ...order.filter((one) => one !== first)]).map(({ address }) => address);
 }
 
-function fallbackConfigOf(id: string, { config }: KeptFallback): SshConfig | null {
-  const privateKey = secret(id, 'ecsshkey');
-  const tailcatToken = firstAddress(id);
-  return privateKey === null || tailcatToken === null ? null : { ...config, privateKey, tailcatToken };
+function fallbackConfigOf(computer: KeptConnect, { config }: KeptFallback): SshConfig | null {
+  const privateKey = secret(computer.id, 'ecsshkey');
+  return privateKey === null ? null : withAddresses({ ...config, privateKey }, computer);
 }
 
-function configOf({ id, config, secrets, easyConnect }: KeptConnect): SshConfig | null {
+function configOf(computer: KeptConnect): SshConfig | null {
+  const { id, config, secrets, easyConnect } = computer;
   const full: SshConfig = { ...config };
   for (const name of secrets) {
     const value = secret(id, SECRETS[name]);
@@ -186,8 +206,7 @@ function configOf({ id, config, secrets, easyConnect }: KeptConnect): SshConfig 
     full[name] = value;
   }
   if (!easyConnect) return full;
-  const tailcatToken = firstAddress(id);
-  return tailcatToken === null ? null : { ...full, tailcatToken };
+  return withAddresses(full, computer);
 }
 
 let dialled = false;
@@ -254,15 +273,20 @@ async function lookForInherited(machineId: string): Promise<boolean> {
   const up = await Promise.all(
     slots.map((slot) => Promise.race([GhostexNative.isConnected(slot).catch(() => false), late])),
   );
-  const [first, ...rest] = slots.filter((_, index) => up[index]);
-  if (first === undefined) return false;
-  occupySlot(first);
-  setCurrentSlot(machineId, first);
+  const left = slots.filter((_, index) => up[index]);
+  // A side dial nobody put in use never says when it ends, so it is not taken over.
+  const first = hasSideDials(GhostexNative) ? left.find((slot) => slot === machineId) : left[0];
+  const rest = left.filter((slot) => slot !== first);
+  if (first === undefined && rest.length === 0) return false;
+  if (first !== undefined) {
+    occupySlot(first);
+    setCurrentSlot(machineId, first);
+  }
   for (const slot of rest) {
     void GhostexNative.disconnect(slot).catch(() => undefined);
     void GhostexNative.stopTailcatForward(slot).catch(() => undefined);
   }
-  return true;
+  return first !== undefined;
 }
 
 function dialComputer(computer: KeptConnect): void {
@@ -288,22 +312,24 @@ function dialComputer(computer: KeptConnect): void {
     }
     // Easy Connect's key belongs to the computer's own slot, so Tailscale takes another. Neither is the computer's
     // connection until its usual attempt chose one, so what they say is held back.
-    const slot = possibleSlots(id)[1]!;
+    // Where native keeps one tunnel and key for all of a computer's dials, Tailscale, the likelier winner, gets that slot.
+    const [own, second] = possibleSlots(id) as [string, string];
+    const [slot, other] = hasSideDials(GhostexNative) ? [own, second] : [second, own];
     holdSlot(slot);
     const first = startEarly(id, slot, config, false, computer.tailscale);
     let begun = false;
-    const second = (): void => {
+    const beginSecond = (): void => {
       clearTimeout(timer);
       // The usual attempt times the second route itself once it began.
       if (begun || settled.has(id)) return;
       begun = true;
-      const other = fallbackConfigOf(id, fallback);
-      if (other === null) return;
-      holdSlot(id);
-      startEarly(id, id, other, fallback.ownKey, false);
+      const dialled = fallbackConfigOf(computer, fallback);
+      if (dialled === null) return;
+      holdSlot(other);
+      startEarly(id, other, dialled, fallback.ownKey, false);
     };
-    const timer = setTimeout(second, fallback.afterMs);
-    first.done.then(() => clearTimeout(timer), second);
+    const timer = setTimeout(beginSecond, fallback.afterMs);
+    first.done.then(() => clearTimeout(timer), beginSecond);
   } catch {
     // A kept entry this build cannot use: the usual attempt dials.
   }
@@ -317,8 +343,10 @@ function startEarly(
   tailscale: boolean,
 ): EarlyConnect {
   occupySlot(slot);
+  const sideDials = hasSideDials(nativeModules().GhostexNative);
+  const beside = sideDials && slot !== machineId;
   // The tunnel first, on its own: the connect loads its sign-in code for about half a second, then joins the tunnel.
-  if (config.tailcatToken !== undefined) {
+  if (config.tailcatToken !== undefined && !sideDials) {
     void nativeModules()
       .GhostexNative.startTailcatForward(slot, config.tailcatToken, config.port)
       .catch(() => undefined);
@@ -328,11 +356,26 @@ function startEarly(
     config,
     ownKey,
     startedAt: Date.now(),
-    done: dialOnce(slot, config, tailscale),
+    done: dialOnce(
+      slot,
+      { ...config, ...(beside ? { dialFor: machineId } : {}), ...lastForward(machineId) },
+      tailscale,
+    ),
   };
   connect.done.catch((error: unknown) => (connect.failure = { error }));
   early.set(slot, connect);
   return connect;
+}
+
+/** The list, the open chat and the health question go through the forward together, right after the sign-in. */
+export const READY_CHANNELS = 3;
+
+/** The port the list and the chats need, asked for with the sign-in: opened after it, that costs another round trip. */
+function lastForward(machineId: string): Pick<SshConfig, 'openForwards'> {
+  const forward = kept.computers.find(({ id }) => id === machineId)?.forward;
+  const { GhostexNative } = nativeModules();
+  if (forward === undefined || GhostexNative.netFeatures?.().includes('openForward') !== true) return {};
+  return { openForwards: [{ ...forward, channels: READY_CHANNELS }] };
 }
 
 async function dialOnce(slot: string, config: SshConfig, tailscale: boolean): Promise<void> {
@@ -356,15 +399,25 @@ export function earlyConnectWaits(machineId: string): boolean {
   return waitingFor(machineId).length > 0;
 }
 
-/** Whether two connects reach the same computer the same way. Which ports open with them makes no difference. */
-function sameDial({ openForwards: _a, ...a }: SshConfig, { openForwards: _b, ...b }: SshConfig): boolean {
-  return jsonValuesEqual(a, b);
+/**
+ * Whether two connects reach the same computer the same way. Which ports open with them makes no difference, nor does the
+ * order of its addresses where they are raced.
+ */
+function sameDial(left: SshConfig, right: SshConfig): boolean {
+  const { openForwards: _a, tailcatToken: firstLeft = '', tailcatMore: moreLeft = [], ...a } = left;
+  const { openForwards: _b, tailcatToken: firstRight = '', tailcatMore: moreRight = [], ...b } = right;
+  return (
+    jsonValuesEqual(a, b) && jsonValuesEqual([firstLeft, ...moreLeft].sort(), [firstRight, ...moreRight].sort())
+  );
 }
 
 /** The slot of the connect made at the start with exactly these details, and when it began; null when there is none. */
-export function earlyConnectWith(machineId: string, config: SshConfig): { slot: string; startedAt: number } | null {
+export function earlyConnectWith(
+  machineId: string,
+  config: SshConfig,
+): Pick<EarlyConnect, 'startedAt' | 'config'> & { slot: string } | null {
   const found = waitingFor(machineId).find(([, connect]) => sameDial(connect.config, config));
-  return found === undefined ? null : { slot: found[0], startedAt: found[1].startedAt };
+  return found === undefined ? null : { slot: found[0], startedAt: found[1].startedAt, config: found[1].config };
 }
 
 /** The computer's usual attempt began: from here on it decides what is dialled. */
@@ -372,10 +425,16 @@ export function usualAttemptBegan(machineId: string): void {
   settled.add(machineId);
 }
 
-/** Ends an early connect made with the other Easy Connect key: choosing the key took its tunnel away. */
+/**
+ * Ends the early connects in the way of the computer's tunnel: one made with the other Easy Connect key, whose tunnel went
+ * when the key was chosen, and one over another route in the computer's own slot, where its own key is. That one was kept
+ * before the computer had a second route, and nothing takes it over any more.
+ */
 export async function dropEarlyConnectOfOtherKey(machineId: string, ownKey: boolean): Promise<void> {
-  const other = waitingFor(machineId).filter(
-    ([, connect]) => connect.config.tailcatToken !== undefined && connect.ownKey !== ownKey,
+  const other = waitingFor(machineId).filter(([slot, connect]) =>
+    connect.config.tailcatToken !== undefined
+      ? connect.ownKey !== ownKey
+      : ownKey && slot === machineId && !hasSideDials(nativeModules().GhostexNative),
   );
   await Promise.all(other.map(([slot]) => endEarly(slot)));
 }
@@ -394,7 +453,7 @@ function endEarly(slot: string): Promise<void> {
   const end = async (): Promise<void> => {
     await GhostexNative.disconnect(slot).catch(() => undefined);
     // Nothing else uses this slot's tunnel yet; ending it also ends a connect that still waits for it.
-    if (connect.config.tailcatToken !== undefined) {
+    if (connect.config.tailcatToken !== undefined && !hasSideDials(GhostexNative)) {
       await GhostexNative.stopTailcatForward(slot).catch(() => undefined);
     }
   };
@@ -425,6 +484,8 @@ export function keepEarlyConnectsOf(machineIds: ReadonlySet<string>): void {
 async function endEarlyConnect(machineId: string): Promise<void> {
   forgetEarlyConnect(machineId);
   await dropEarlyConnect(machineId);
+  const { GhostexNative } = nativeModules();
+  if (hasSideDials(GhostexNative)) await GhostexNative.stopTailcatForward(machineId).catch(() => undefined);
 }
 
 /** Connects in `slot`: takes over the connect made there at the start when it used these details, else dials. */
@@ -453,9 +514,11 @@ export async function connectOrTakeEarly(slot: string, config: SshConfig, dial: 
 export function keepEarlyConnect(
   machineId: string,
   dialled: SshConfig,
-  options: Pick<KeptConnect, 'ownKey' | 'tailscale' | 'fallback'>,
+  options: Pick<KeptConnect, 'ownKey' | 'tailscale' | 'fallback' | 'relayFirst'>,
 ): void {
-  const { password, privateKey, passphrase, tailcatToken, tailcatMore: _more, ...config } = dialled;
+  const forward = kept.computers.find(({ id }) => id === machineId)?.forward;
+  const { password, privateKey, passphrase, tailcatToken, ...rest } = dialled;
+  const { tailcatMore: _more, tailcatStaggerMs: _staggerMs, ...config } = rest;
   const present = { password, privateKey, passphrase };
   const entry: KeptConnect = {
     id: machineId,
@@ -463,9 +526,17 @@ export function keepEarlyConnect(
     secrets: (Object.keys(SECRETS) as Secret[]).filter((name) => present[name] !== undefined),
     easyConnect: tailcatToken !== undefined,
     ...options,
+    ...(forward === undefined ? {} : { forward }),
   };
   const next = { computers: [entry, ...kept.computers.filter(({ id }) => id !== machineId)].slice(0, MAX_COMPUTERS) };
   if (!jsonValuesEqual(kept, next)) save(next);
+}
+
+/** `machineId`'s gxserver was reached there over SSH. */
+export function keepEarlyForward(machineId: string, forward: { port: number; host: string }): void {
+  const computer = kept.computers.find(({ id }) => id === machineId);
+  if (computer === undefined || jsonValuesEqual(computer.forward, forward)) return;
+  save({ computers: kept.computers.map((one) => (one === computer ? { ...one, forward } : one)) });
 }
 
 /** The person took Easy Connect back as this computer's second route, or it is off there: the next start leaves it alone. */

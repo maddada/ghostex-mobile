@@ -15,12 +15,16 @@
  */
 
 import { chatMachineLink, frameText, LINK_COMPRESSION_CAPABILITY } from '../chat/rust/machine-link';
+import { knownGxserverPort } from '../chat/rust/serverEndpoint';
 import { FrameInflater } from '../remote/inflate';
 import type { MachineConnectionTarget } from '../machines/credentials';
 import { onPairingChanged, pairingEpoch, samePairing } from '../machines/pairingEpoch';
 import { enabledMachines, useMachinesStore } from '../machines/store';
 import { netSpan } from '../netlog/netlog';
 import { gxserverPortFailed } from '../remote/gxserverPort';
+import { askForServer, stopAskingForServer } from '../remote/serverReturn';
+import { noteAsked } from '../remote/linkActivity';
+import { onConnectionReplaced } from '../remote/oldConnection';
 import { onSignInRefused } from '../remote/signInRefusal';
 import { isCloudBoxMachineId } from '../cloudBoxes/types';
 import { isDemoMachine } from '../demo/identity';
@@ -59,8 +63,13 @@ const OPENING_STREAM_WAIT_MS = 12_000;
  * stream whose socket is open: the computer is making its list, and a copy over SSH only asks it for the same again.
  */
 const HURRIED_WAIT_MS = 2_000;
-/** After a stream closed, it is opened again no sooner than this (the SSH poll covers the gap). */
+/**
+ * After a stream closed, it is opened again no sooner than this (the SSH poll covers the gap), unless its server answers
+ * before (`reopenWithServer`).
+ */
 const REOPEN_AFTER_MS = 5_000;
+/** A stream that lasted this long and ended with its server still there is opened again at once. */
+const STEADY_STREAM_MS = 30_000;
 
 type HeaderWebSocket = new (
   url: string,
@@ -75,6 +84,8 @@ export type PushedSummary = {
   fingerprint: string;
   /** Epoch ms when the stream last heard from the computer (change or alive frame). */
   heardAt: number;
+  /** Set when it came over the connection before the one in use (`moveStream`). */
+  overOld?: true;
 };
 
 type Stream = {
@@ -90,12 +101,19 @@ type Stream = {
   firstReady: Promise<boolean>;
   /** The computer took the socket, so its first list is on the way. */
   opened: boolean;
+  startedAt: number;
   resolveFirstReady: (ready: boolean) => void;
   /** The latest `cloudBoxesList` answer, when the computer pushes it. */
   cloudBoxes: unknown;
   pushesCloudBoxes: boolean;
+  /** Ends what it still owes on its connection: its first list. */
+  owes: ((delivered: boolean, bytes?: number) => void) | null;
+  /** It is on the connection before the one in use. */
+  overOld: boolean;
 };
 
+/** Streams still waiting for their first list on the connection before the one in use, beside the next one (`moveStream`). */
+const leftBehind = new Map<string, Stream>();
 const streams = new Map<string, Stream>();
 /**
  * The last list of each computer whose stream closed, for the next stream to go on from. Kept only while the app runs.
@@ -137,6 +155,8 @@ function close(machineId: string, stream: Stream): void {
   if (stream.closed) return;
   stream.closed = true;
   if (streams.get(machineId) === stream) streams.delete(machineId);
+  if (leftBehind.get(machineId) === stream) leftBehind.delete(machineId);
+  stream.owes?.(false);
   if (stream.state?.position !== undefined) lastLists.set(machineId, stream.state);
   closedAt.set(machineId, Date.now());
   stream.resolveFirstReady(false);
@@ -156,7 +176,7 @@ function close(machineId: string, stream: Stream): void {
 export function pushedSummary(machine: MachineConnectionTarget): PushedSummary | null {
   const stream = streams.get(machine.id);
   if (live(stream)) {
-    return { summary: stream.state.summary, fingerprint: stream.fingerprint, heardAt: stream.heardAt };
+    return pushedBy(stream);
   }
   if (stream !== undefined && stream.socket !== null && stream.fingerprint !== null) close(machine.id, stream);
   ensureStream(machine);
@@ -194,7 +214,7 @@ export async function pushedSummaryOrWait(machine: MachineConnectionTarget): Pro
   }
   const latest = streams.get(machine.id);
   if (!live(latest)) return null;
-  return { summary: latest.state.summary, fingerprint: latest.fingerprint, heardAt: latest.heardAt };
+  return pushedBy(latest);
 }
 
 /** The first list of the computer's stream that is still opening, whenever it comes; never settles when none does. */
@@ -203,7 +223,8 @@ export function firstPushedSummary(machineId: string): Promise<PushedSummary> {
     const stream = streams.get(machineId);
     if (stream === undefined || stream.state !== null) return;
     void stream.firstReady.then(() => {
-      if (live(stream)) resolve({ summary: stream.state.summary, fingerprint: stream.fingerprint, heardAt: stream.heardAt });
+      const latest = live(stream) ? stream : streams.get(machineId);
+      if (live(latest)) resolve(pushedBy(latest));
     });
   });
 }
@@ -256,9 +277,7 @@ export async function pushedSummaryFresh(machine: MachineConnectionTarget): Prom
       resolve(false);
     }
   });
-  return answered && live(stream)
-    ? { summary: stream.state.summary, fingerprint: stream.fingerprint, heardAt: stream.heardAt }
-    : null;
+  return answered && live(stream) ? pushedBy(stream) : null;
 }
 
 /**
@@ -276,16 +295,69 @@ export function pushedCloudBoxes(machineId: string): unknown {
  * so a quick return to the foreground (< 5 s) reopens the pushed stream instead of falling back to SSH CLI polls.
  */
 export function closePushedLists(): void {
-  for (const [machineId, stream] of [...streams.entries()]) {
+  stopAskingForServer();
+  for (const [machineId, stream] of [...streams.entries(), ...leftBehind.entries()]) {
     close(machineId, stream);
     closedAt.delete(machineId);
   }
 }
 
+/**
+ * The phone moved to a new connection. A stream that has its list opens again over that one and goes on from there. One
+ * whose first list is still on its way stays for it beside the next stream: on a slow link the list may be nearly here.
+ */
+function moveStream(machineId: string): void {
+  const stream = streams.get(machineId);
+  if (stream === undefined || stream.socket === null) return;
+  const machine = enabledMachines(useMachinesStore.getState()).find(({ id }) => id === machineId);
+  if (stream.state === null && stream.opened) {
+    const before = leftBehind.get(machineId);
+    if (before !== undefined) close(machineId, before);
+    stream.overOld = true;
+    streams.delete(machineId);
+    leftBehind.set(machineId, stream);
+  } else close(machineId, stream);
+  closedAt.delete(machineId);
+  if (machine !== undefined) ensureStream(machine);
+}
+
+/** `stream` brought its first list: the other one of the two that ran beside each other is not needed any more. */
+function firstOfTwo(machineId: string, stream: Stream): void {
+  const old = leftBehind.get(machineId);
+  if (old === undefined) return;
+  if (old !== stream) {
+    // Whoever waited for its list finds it on the new one.
+    close(machineId, old);
+    closedAt.delete(machineId);
+    return;
+  }
+  leftBehind.delete(machineId);
+  const next = streams.get(machineId);
+  streams.set(machineId, stream);
+  if (next !== undefined) {
+    next.closed = true;
+    next.owes?.(false);
+    next.socket?.close();
+    void stream.firstReady.then(() => next.resolveFirstReady(true));
+  }
+  // Read by those who waited for it first; then the next stream goes on from this list over the new connection.
+  setTimeout(() => {
+    if (streams.get(machineId) === stream) moveStream(machineId);
+  }, 0);
+}
+
+onConnectionReplaced(moveStream);
+
+/** What `stream` holds, for a reader. */
+function pushedBy(stream: Stream & { state: ListState; fingerprint: string }): PushedSummary {
+  const { state, fingerprint, heardAt, overOld } = stream;
+  return { summary: state.summary, fingerprint, heardAt, ...(overOld ? { overOld } : {}) };
+}
+
 /** Closes one computer's stream (removed, re-paired). */
 export function closePushedList(machineId: string): void {
-  const stream = streams.get(machineId);
-  if (stream !== undefined) close(machineId, stream);
+  stopAskingForServer(machineId);
+  for (const stream of [streams.get(machineId), leftBehind.get(machineId)]) if (stream !== undefined) close(machineId, stream);
   lastLists.delete(machineId);
 }
 
@@ -330,8 +402,11 @@ function ensureStream(machine: MachineConnectionTarget): void {
     firstReady,
     resolveFirstReady,
     opened: false,
+    startedAt: Date.now(),
     cloudBoxes: undefined,
     pushesCloudBoxes: capabilities.includes(CLOUD_BOXES_PUSH_CAPABILITY),
+    owes: null,
+    overOld: false,
   };
   streams.set(machine.id, stream);
   const epoch = pairingEpoch(machine.id);
@@ -388,6 +463,7 @@ function open(
   const inflater = deflate ? new FrameInflater() : null;
   if (deflate) socket.binaryType = 'arraybuffer';
   stream.socket = socket;
+  stream.owes = noteAsked(machineId);
   const step = netSpan(machineId, 'link.socketOpen', { stream: 'list', resumed: listPosition !== '' });
   socket.onopen = () => {
     step.end('ok');
@@ -410,6 +486,7 @@ function open(
     const kind = (frame as { type?: unknown } | null)?.type;
     if (kind === 'serverStopping') {
       close(machineId, stream);
+      reopenWithServer(machineId, stream, true);
       return;
     }
     if (kind === 'cloudBoxesList') {
@@ -431,6 +508,8 @@ function open(
     if (result.kind === 'changed') stream.fingerprint = `stream:${stream.id}:${result.state.seq}`;
     if (stream.fingerprint !== null) {
       silent.delete(machineId);
+      stream.owes?.(true, text.length);
+      firstOfTwo(machineId, stream);
       stream.resolveFirstReady(true);
     }
     const requestId = (frame as { requestId?: unknown }).requestId;
@@ -447,6 +526,41 @@ function open(
   socket.onclose = () => {
     step.end(stream.closed ? 'cancelled' : 'failed');
     if (!stream.opened && !stream.closed) gxserverPortFailed(machineId, localPort);
+    const lost = stream.opened && !stream.closed;
     close(machineId, stream);
+    if (lost) reopenWithServer(machineId, stream, false);
   };
+}
+
+/**
+ * The computer's server went away, or may have: once it answers, the list and the open chat are opened again at once.
+ * Not for a stream that ended soon after it began: that one waits `REOPEN_AFTER_MS`, as before.
+ */
+function reopenWithServer(machineId: string, stream: Stream, saidStopping: boolean): void {
+  const port = knownGxserverPort(machineId);
+  const lasted = Date.now() - stream.startedAt;
+  if (port === null || !streamsAllowed || lasted < REOPEN_AFTER_MS) return;
+  const epoch = pairingEpoch(machineId);
+  const machine = (): MachineConnectionTarget | null =>
+    (streamsAllowed && samePairing(machineId, epoch) && !live(streams.get(machineId))
+      ? enabledMachines(useMachinesStore.getState()).find(({ id }) => id === machineId)
+      : undefined) ?? null;
+  askForServer(machineId, port, {
+    machine,
+    saidStopping,
+    neverAway: lasted >= STEADY_STREAM_MS,
+    back: (wasAway) => {
+      const target = machine();
+      if (target === null) return true;
+      // One that was opening while the server was away: it fails first.
+      if (streams.has(machineId)) return false;
+      closedAt.delete(machineId);
+      const link = chatMachineLink(target);
+      // Asks where the server is before opening the list again.
+      if (wasAway) link.forgetEndpoint();
+      link.serverAnswers();
+      ensureStream(target);
+      return true;
+    },
+  });
 }

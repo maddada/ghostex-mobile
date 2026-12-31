@@ -26,7 +26,7 @@
 import { Platform } from 'react-native';
 
 import { logAppEvent } from '../app/appLog';
-import { linkProgressAt, linkTransferring, transferDefers } from './linkActivity';
+import { linkProgressAt, linkTransferring, transferDefers, TRANSFER_SILENCE_MS, watchSilentAnswers } from './linkActivity';
 import { nativeProbeLane } from './probeLane';
 
 /** How long a command runs, or a channel open takes, before the connection is checked. */
@@ -58,10 +58,15 @@ export type StallWatchHandlers = {
   mayRecover(machineId: string): boolean;
   /** Plain shells this phone holds open on the computer; their programs end with the connection. */
   plainShells(machineId: string): number;
+  /**
+   * The connection opens nothing new, but what runs on it may go on: puts a new one in its place without ending that
+   * first. A check that waited behind a large file on a slow link looks the same.
+   */
+  replaceBeside(machineId: string, reason: string): Promise<void>;
   /** Shows the computer's Reset connection button. */
   offerReset(machineId: string): void;
   /** Asks at once whether the connection is alive, with a new one dialled beside it. */
-  suspect(machineId: string, reason: string): void;
+  suspect(machineId: string, reason: string, silentMs: number): void;
 };
 
 type Operation = {
@@ -104,6 +109,30 @@ let nextOperationId = 1;
 
 export function installStallWatch(next: StallWatchHandlers): void {
   handlers = next;
+  watchSilentAnswers(askAboutSilentAnswer);
+}
+
+/**
+ * CDXC:RemoteMachines 2026-12-31 WHY:
+ * A chat that waits for its answer keeps every check waiting, because a slow link says nothing meanwhile either. With no
+ * command running beside it nothing asked at all, so on a connection whose large answers never arrive the chat waited for
+ * good. A chat of a stopped session waits as well, on a connection that works and with nothing to come, so the connection
+ * is asked first. One that says nothing is suspect as if its silence began now: a link that is only slow gets another
+ * `TRANSFER_SILENCE_MS`.
+ */
+function askAboutSilentAnswer(machineId: string): void {
+  if (!watching() || handlers?.mayRecover(machineId) !== true) return;
+  const askedAt = Date.now();
+  const epoch = watchFor(machineId).epoch;
+  let answered = false;
+  void handlers.check(machineId).then(
+    (outcome) => (answered = outcome === 'answered' || outcome === 'capacity'),
+    () => undefined,
+  );
+  setTimeout(() => {
+    if (answered || linkProgressAt(machineId) > askedAt || watchFor(machineId).epoch !== epoch) return;
+    handlers?.suspect(machineId, `a chat got no answer for ${TRANSFER_SILENCE_MS / 1000} s`, 0);
+  }, SILENT_SUSPECT_MS);
 }
 
 /**
@@ -161,6 +190,11 @@ export function plainShellsOpen(machineId: string): number {
   return watching() ? (handlers?.plainShells(machineId) ?? 0) : 0;
 }
 
+/** The same on every phone, for whoever would replace a connection that may still work: its shells end with it. */
+export function plainShellsOnLink(machineId: string): number {
+  return handlers?.plainShells(machineId) ?? 0;
+}
+
 /** Whether the phone's recovery rules let it dial this computer by itself now (true before the watch is installed). */
 export function mayRecoverConnection(machineId: string): boolean {
   return handlers?.mayRecover(machineId) ?? true;
@@ -183,12 +217,20 @@ export function noteOperationStarted(machineId: string): number {
     if (watches.get(machineId)?.epoch !== epoch) return;
     evaluate(machineId);
   }, STALL_SUSPECT_MS);
-  const silence = setTimeout(() => {
+  const look = (): void => {
     if (watches.get(machineId)?.epoch !== epoch || linkProgressAt(machineId) > startedAt) return;
-    if (transferDefers(machineId)) return;
-    handlers?.suspect(machineId, `a command got no answer for ${SILENT_SUSPECT_MS / 1000} s`);
-  }, SILENT_SUSPECT_MS);
-  watch.operations.set(id, { startedAt, timer, silence });
+    // Its first reads after connecting can be large ones on a slow link (#1924).
+    if (Date.now() < (opening.get(machineId)?.until ?? 0)) return;
+    if (transferDefers(machineId)) {
+      // An upload or a chat explains the silence for now, not for as long as it lasts: it may wait on a dead connection.
+      const operation = watch.operations.get(id);
+      if (operation !== undefined) operation.silence = setTimeout(look, SILENT_SUSPECT_MS);
+      return;
+    }
+    const silentMs = Date.now() - startedAt;
+    handlers?.suspect(machineId, `a command got no answer for ${Math.round(silentMs / 1000)} s`, silentMs);
+  };
+  watch.operations.set(id, { startedAt, timer, silence: setTimeout(look, SILENT_SUSPECT_MS) });
   return id;
 }
 
@@ -316,7 +358,7 @@ function runCheck(machineId: string, watch: Watch, reason: string): Promise<void
       return;
     }
     logAppEvent(`Connection: ${machineId} looks stuck (${reason}); replacing it`);
-    await active.replace(machineId, `the connection stopped opening channels (${reason})`).catch(() => undefined);
+    await active.replaceBeside(machineId, `the connection stopped opening channels (${reason})`).catch(() => undefined);
   })().finally(() => {
     // Only this run's own pointer is cleared: a newer check (after a reset) keeps running.
     if (watch.checking === run) watch.checking = null;

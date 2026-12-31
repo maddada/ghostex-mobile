@@ -20,9 +20,14 @@ export type RaceEntry<T> = {
   /** Worth a short wait when it is still under way as a later one connects (`graceMs`). */
   preferred?: boolean;
   run(): Promise<T>;
-  /** Ends a run that has not settled: `lost` when another one connected, else the whole race was called off. */
-  callOff(why: 'lost' | 'cancelled'): void;
+  /**
+   * Ends a run that has not settled: `overtaken` when one that began later connected first, `lost` when an earlier one
+   * did (which says nothing against this one), else the whole race was called off.
+   */
+  callOff(why: CallOff): void;
 };
+
+export type CallOff = 'overtaken' | 'lost' | 'cancelled';
 
 export type RaceOptions = {
   /** How long a winner waits for a preferred entry still under way. */
@@ -70,11 +75,11 @@ export function startRace<T>(entries: readonly RaceEntry<T>[], options: RaceOpti
     lose = reject;
   });
 
-  const callOffRunning = (why: 'lost' | 'cancelled', except = -1, lane?: string): void => {
+  const callOffRunning = (why: 'lost' | 'cancelled', winner = -1, lane?: string): void => {
     for (const index of [...running.keys()]) {
-      if (index === except || (lane !== undefined && entries[index]!.lane !== lane)) continue;
+      if (index === winner || (lane !== undefined && entries[index]!.lane !== lane)) continue;
       running.delete(index);
-      entries[index]!.callOff(why);
+      entries[index]!.callOff(why === 'lost' && index < winner ? 'overtaken' : why);
     }
   };
   const finish = (settle: () => void, why: 'lost' | 'cancelled', winner = -1): void => {

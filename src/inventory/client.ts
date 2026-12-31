@@ -1,5 +1,6 @@
 import { isChannelRefusal } from '../remote/channelBudget';
 import { WSL_PROBE_FAILED_CODE, execRemoteCommand } from '../remote/commands';
+import { readAlsoOverNew } from '../remote/oldConnection';
 import { ensureConnected } from '../remote/connection';
 import { isSignInRefusal } from '../remote/signInRefusal';
 export { ensureConnected } from '../remote/connection';
@@ -30,6 +31,11 @@ export type InventoryFetchResult = {
   summary: GhostexMobileSummary;
   /** Raw JSON text of the matched summary object; used for change-skip. */
   fingerprint: string;
+  /**
+   * Whether it came over the connection before the one in use now (remote/oldConnection.ts); a pushed list says so only
+   * when it did.
+   */
+  overOld?: boolean;
 };
 
 /**
@@ -71,12 +77,23 @@ export async function fetchInventory(
     const summary = parsePushedSummary(machine.id, pushed);
     if (summary !== null) {
       options.onConnected?.();
-      return { summary, fingerprint: pushed.fingerprint };
+      return { summary, fingerprint: pushed.fingerprint, overOld: pushed.overOld };
     }
   }
   await ensureConnected(machine);
   options.onConnected?.();
-  const reading = execRemoteCommand(machine.id, sessionsListCommand(), INVENTORY_EXEC_TIMEOUT_MS);
+  // When the phone moves to a new connection meanwhile, the first list counts, whichever of the two brings it.
+  let parsed: InventoryFetchResult | null = null;
+  const reading = readAlsoOverNew(
+    machine.id,
+    () => execRemoteCommand(machine.id, sessionsListCommand(), INVENTORY_EXEC_TIMEOUT_MS),
+    {
+      usable: ({ exitCode, stdout }) => {
+        parsed = exitCode === 0 ? parseMobileSummaryWithFingerprint(stdout) : null;
+        return parsed !== null;
+      },
+    },
+  );
   // A slow computer's stream can still bring its list first; the copy over SSH then ends on its own, unused.
   const first =
     options.fresh === true
@@ -84,18 +101,19 @@ export async function fetchInventory(
       : await Promise.race([reading.then(() => null), firstPushedSummary(machine.id)]);
   if (first !== null) {
     const summary = parsePushedSummary(machine.id, first);
-    if (summary !== null) return { summary, fingerprint: first.fingerprint };
+    if (summary !== null) return { summary, fingerprint: first.fingerprint, overOld: first.overOld };
   }
-  const result = await reading;
+  const { answer: result, overOld } = await reading;
   const output = `${result.stdout}\n${result.stderr}`.trim();
   if (result.exitCode !== 0) {
     throw new Error(output.length > 0 ? output : FailureCopy.emptyOutput);
   }
-  const parsed = parseMobileSummaryWithFingerprint(result.stdout);
-  if (parsed === null) {
+  // Set by the read that counted; TypeScript doesn't follow it there.
+  const list = parsed as InventoryFetchResult | null;
+  if (list === null) {
     throw new Error(output.length > 0 ? output : FailureCopy.noJson);
   }
-  return parsed;
+  return { ...list, overOld };
 }
 
 /** Each computer's last pushed list normalized, so an unchanged list is not normalized again on every poll tick. */
