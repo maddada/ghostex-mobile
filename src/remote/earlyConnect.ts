@@ -237,9 +237,9 @@ export function dialKeptComputers(): void {
  * native part knows the screen that was opened, and says so at once.
  */
 function startedInFront(): boolean {
-  // Since when the app's own screen is open; null in a start for a notification.
-  const since = nativeModules().GhostexNative.inFrontSince?.();
-  if (since !== undefined) return since !== null;
+  // Since when the app's own screen is open; null in a start for a notification, and for a moment on an iPhone whose
+  // screen is just coming up, so React Native's word is enough too.
+  if (typeof nativeModules().GhostexNative.inFrontSince?.() === 'number') return true;
   const appState = reactNative().TurboModuleRegistry.get('AppState') as AppStateModule | null;
   return appState?.getConstants().initialAppState !== 'background';
 }
