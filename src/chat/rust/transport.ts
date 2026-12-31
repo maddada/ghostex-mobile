@@ -520,7 +520,7 @@ export class SessionChatStream {
     private readonly sessionId: string,
     callbacks: LongPollCallbacks,
     /** Nobody looks at this chat (`readAhead.ts`), so its connection isn't asked more often for it. */
-    private readonly unseen = false,
+    private unseen = false,
   ) {
     this.link = chatMachineLink(machine);
     this.socketOnly = isCloudBoxMachineId(machine.id);
@@ -541,6 +541,10 @@ export class SessionChatStream {
     void this.link.route().then((route) => {
       if (this.running && this.mode === 'none') this.use(route);
     });
+  }
+
+  setUnseen(unseen: boolean): void {
+    this.unseen = unseen;
   }
 
   /** The core's own tail reads carry its window; the stream must never answer with fewer rows. */

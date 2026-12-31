@@ -1,5 +1,5 @@
 // How a chat opens: what is asked in the tap itself, what goes to the chat page together, and when its rows show.
-import { afterAll, afterEach, expect, mock, test } from 'bun:test';
+import { afterAll, afterEach, expect, mock, spyOn, test } from 'bun:test';
 import { reactNative } from '../../../test/setup';
 
 const log = [];
@@ -63,6 +63,9 @@ mock.module('./transport', () => ({
     seed() {}
     widen() {}
     restart() {}
+    setUnseen(unseen) {
+      log.push(unseen ? 'unseen' : 'seen');
+    }
   },
 }));
 const written = [];
@@ -77,7 +80,7 @@ mock.module('./storage', () => ({
     if (key.store === 'sessionOptions') written.push(key.store);
   },
 }));
-const { acquireRustChatHost, openRustChatAhead } = await import('./host');
+const { acquireRustChatHost, busyChatHostReason, openRustChatAhead } = await import('./host');
 afterAll(() => {
   mock.module('../../../modules/ghostex-native/src', () => real.native);
   mock.module('./core-backend', () => real.backend);
@@ -309,4 +312,129 @@ test('once a chat is live, its next message waits for the answer to the last', a
   go();
   await pause();
   expect(log.filter(Array.isArray).length).toBe(before + 2);
+});
+
+test('a chat that only runs ahead stays for the tap, even when it would end before the screen is there', async () => {
+  const chat = target();
+  const ahead = acquireRustChatHost(chat, true);
+  await pause();
+  openRustChatAhead(chat);
+  ahead.release();
+  await pause();
+  expect(log).not.toContain('disposed');
+  const screen = acquireRustChatHost(chat);
+  expect(screen.host).toBe(ahead.host);
+  screen.release();
+  await pause();
+  expect(log).toContain('disposed');
+});
+
+/** A chat of the last ones that a screen had and left. */
+async function leftChat() {
+  const chat = target();
+  const ahead = acquireRustChatHost(chat, true);
+  await pause();
+  const screen = acquireRustChatHost(chat);
+  stream.onFrame({ seq: 1 });
+  await pause();
+  return { chat, ahead, screen, host: ahead.host };
+}
+
+test('a chat that was left blocks an update as long as a picture is on its way', async () => {
+  const { ahead, screen, host } = await leftChat();
+  const busy = spyOn(host, 'uploading').mockReturnValue(true);
+  spyOn(host, 'getState').mockReturnValue({ composer: { pendingSend: false, heldSend: null, text: '', failedPictures: [], uploadTokens: { a: 'uploading' } }, document: null });
+  screen.release();
+  await pause();
+  expect(busyChatHostReason()).toBe('uploading');
+  busy.mockReturnValue(false);
+  spyOn(host, 'finishing').mockReturnValue(false);
+  expect(busyChatHostReason()).toBeNull();
+  ahead.release();
+  await pause();
+});
+
+test('what a chat asked a screen for while nobody had it does not come up at the next opening', async () => {
+  const { chat, ahead, screen, host } = await leftChat();
+  const ask = (message) => host.view({ kind: 'toast', level: 'info', message });
+  ask('before');
+  screen.release();
+  await pause();
+  ask('after');
+  // The tap has it from here on, its screen comes later.
+  openRustChatAhead(chat);
+  ask('new');
+  const heard = [];
+  host.onViewRequest(({ message }) => heard.push(message));
+  expect(heard).toEqual(['new']);
+  ahead.release();
+  acquireRustChatHost(chat).release();
+  await pause();
+});
+
+test('what the computer writes in a chat nobody has goes to the core together, and before anything that comes after it', async () => {
+  const { chat, ahead, screen, host } = await leftChat();
+  screen.release();
+  await pause();
+  log.length = 0;
+  for (let seq = 2; seq < 12; seq += 1) {
+    stream.onFrame({ seq });
+    await Promise.resolve();
+  }
+  await pause();
+  expect(log).toEqual([]);
+  host.dispatch({ type: 'anything' });
+  await pause();
+  expect(log[0]).toEqual([...Array(10).fill('frame'), 'action']);
+  stream.onFrame({ seq: 12 });
+  await pause();
+  // The tap brings what is held along.
+  const again = acquireRustChatHost(chat);
+  await pause();
+  expect(log.find((entry) => entry.includes('visibility'))[0]).toBe('frame');
+  stream.onFrame({ seq: 13 });
+  await pause();
+  expect(log.at(-1)).toEqual(['frame']);
+  again.release();
+  ahead.release();
+  await pause();
+});
+
+test('a chat that ran on reads again what another chat wrote for all of them, and only then', async () => {
+  const { chat, ahead, screen } = await leftChat();
+  screen.release();
+  await pause();
+  log.length = 0;
+  acquireRustChatHost(chat).release();
+  await pause();
+  expect(log.flat()).not.toContain('storageBatchLoaded');
+  await real.storage.writeRecord({ store: 'tasksCollapsed', suffix: '' }, '1', Date.now());
+  const again = acquireRustChatHost(chat);
+  await pause();
+  expect(log.flat()).toContain('storageBatchLoaded');
+  again.release();
+  ahead.release();
+  await pause();
+});
+
+test('a message in its undo time is stored before it shows; a record that may be lost is not waited for', async () => {
+  const write = (durable) => ({ type: 'writeStorage', key: { store: 'unsend', suffix: 's' }, value: 'x', durable });
+  for (const durable of [true, false]) {
+    answer = () => ({});
+    const screen = acquireRustChatHost(target());
+    await pause();
+    let done;
+    writing = new Promise((resolve) => (done = resolve));
+    answer = (types) => (types.includes('action') ? { effects: [write(durable)], frame: { revision: 500, minimap: [] } } : {});
+    screen.host.dispatch({ type: 'anything' });
+    await pause();
+    expect(screen.host.getState().revision === 500).toBe(!durable);
+    done();
+    writing = Promise.resolve();
+    await pause();
+    expect(screen.host.getState().revision).toBe(500);
+    screen.release();
+    await pause();
+  }
+  answer = () => ({});
 });

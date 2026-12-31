@@ -1,0 +1,103 @@
+// Keeping the newest rows of a chat that is not open (`textAhead.ts`): one question, and nothing the core asks for is carried out.
+import { afterAll, afterEach, expect, mock, test } from 'bun:test';
+
+const asked = [];
+const heard = [];
+const stored = [];
+const painted = [];
+let chat = { result: { status: 'ready' }, error: null };
+let rounds = {};
+const rows = { revision: 2, itemsSplice: { start: 0, deleteCount: 0, items: [{ kind: 'message' }] }, snapshot: { status: 'ready' } };
+const core = {
+  starting: () => null,
+  settle: async (events) => {
+    const list = events.map((json) => (json.startsWith('{') ? JSON.parse(json) : { type: 'sessionDirectoryChanged' }));
+    heard.push(...list);
+    return {
+      handled: list.map(({ type }) => ({ ok: true, effects: rounds[type]?.effects ?? [] })),
+      frame: list.map(({ type }) => rounds[type]?.frame).find((frame) => frame !== undefined) ?? null,
+    };
+  },
+  dispose: () => void stored.push('disposed'),
+};
+const real = {
+  backend: { ...(await import('./core-backend')) },
+  transport: { ...(await import('./transport')) },
+  storage: { ...(await import('./storage')) },
+  boot: { ...(await import('./boot')) },
+  paintedChat: { ...(await import('./paintedChat')) },
+};
+mock.module('./core-backend', () => ({ ...real.backend, createChatCoreBackend: () => core }));
+mock.module('./transport', () => ({
+  ...real.transport,
+  sessionChatRpc: async (_machine, method, params) => (asked.push([method, params.limit]), chat),
+}));
+mock.module('./storage', () => ({ ...real.storage, writeRecord: async (key) => void stored.push(key.store) }));
+mock.module('./boot', () => ({ ...real.boot, readComposerBoot: async () => ({ entry: {}, chatSettings: {} }) }));
+mock.module('./paintedChat', () => ({
+  ...real.paintedChat,
+  writePaintedChat: (_machine, key, document, items) => void painted.push([key, document.status, items.length]),
+}));
+const { keepChatText } = await import('./textAhead');
+afterAll(() => {
+  mock.module('./core-backend', () => real.backend);
+  mock.module('./transport', () => real.transport);
+  mock.module('./storage', () => real.storage);
+  mock.module('./boot', () => real.boot);
+  mock.module('./paintedChat', () => real.paintedChat);
+});
+afterEach(() => {
+  for (const list of [asked, heard, stored, painted]) list.length = 0;
+  chat = { result: { status: 'ready' }, error: null };
+  rounds = {};
+});
+const target = { machine: { id: 'one', name: 'One' }, projectId: 'p', sessionId: 's' };
+const unsend = { store: 'unsend', suffix: 's' };
+const opening = {
+  start: {
+    effects: [
+      { type: 'readComposerBoot', requestId: 1 },
+      { type: 'readRetainedSnapshot' },
+      { type: 'subscribe', limit: 300, catalog: true },
+      { type: 'sendRpc', requestId: 7, method: 'readSessionChat', params: {} },
+    ],
+  },
+  composerBootRead: { effects: [{ type: 'readStorage', key: unsend }, { type: 'readStorageBatch', keys: [unsend] }] },
+  rpcSettled: { frame: rows },
+};
+
+test("one question brings the chat's rows, and they are kept", async () => {
+  rounds = opening;
+  expect(await keepChatText(target)).toBe(true);
+  expect(asked).toEqual([['readSessionChat', 300]]);
+  expect(painted).toEqual([[JSON.stringify(['one', 'p', 's']), 'ready', 1]]);
+  expect(heard.find(({ type }) => type === 'rpcSettled')).toMatchObject({ requestId: 7, result: { status: 'ready' } });
+  expect(stored).toEqual(['disposed']);
+});
+
+test('a message that still waits on the phone stays there: the core hears of none, and nothing it asks for is done', async () => {
+  rounds = {
+    ...opening,
+    storageLoaded: {
+      effects: [
+        { type: 'sendRpc', requestId: 8, method: 'sendSessionChatMessage', params: { text: 'x' } },
+        { type: 'sendRpc', requestId: 9, method: 'setSessionChatDraft', params: {} },
+        { type: 'writeStorage', key: unsend, value: null, durable: true },
+        { type: 'writeRetainedSnapshot', value: '{}' },
+      ],
+    },
+  };
+  await keepChatText(target);
+  expect(heard.filter(({ type }) => type === 'storageLoaded')).toEqual([{ type: 'storageLoaded', key: unsend, value: null }]);
+  expect(heard.find(({ type }) => type === 'storageBatchLoaded').records).toEqual([{ key: unsend, value: null }]);
+  expect(asked.map(([method]) => method)).toEqual(['readSessionChat']);
+  expect(stored).toEqual(['disposed']);
+});
+
+test('nothing is kept of a chat that is still loading or did not answer', async () => {
+  rounds = { ...opening, rpcSettled: { frame: { ...rows, snapshot: { status: 'ready', loadingStage: 'indicator' } } } };
+  expect(await keepChatText(target)).toBe(false);
+  chat = { error: { code: null, message: 'no' } };
+  expect(await keepChatText(target)).toBe(false);
+  expect(painted).toEqual([]);
+});

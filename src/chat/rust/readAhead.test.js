@@ -1,7 +1,7 @@
 // Which of the last chats run before they are opened (`readAhead.ts`).
 import { expect, test } from 'bun:test';
 
-import { nextStep } from './readAhead';
+import { likelyFirst, nextStep, nextText } from './readAhead';
 
 const MINUTE = 60_000;
 const chats = (...keys) => keys.map((key) => ({ key, reachable: true }));
@@ -41,4 +41,49 @@ test('a chat that could not run is tried again after three minutes', () => {
   const kept = new Map([['a', { since: 0, release: null }]]);
   expect(nextStep(chats('a'), kept, MINUTE, -Infinity)).toBeNull();
   expect(nextStep(chats('a'), kept, 3 * MINUTE, -Infinity)).toEqual({ end: 'a' });
+});
+
+const listed = (key, more = {}) => ({ key, reachable: true, asleep: false, news: false, working: false, running: false, activity: '1', ...more });
+const order = (chats, opened = [], kept = new Map()) => likelyFirst(chats, opened, kept).map(({ key }) => key).join('');
+
+test('the two opened last come first, then news, then work, then the others opened before, then the latest', () => {
+  const list = [
+    listed('a', { activity: '9' }),
+    listed('b', { activity: '8' }),
+    listed('w', { working: true, activity: '7' }),
+    listed('n', { news: true, activity: '2' }),
+    listed('x'),
+    listed('y'),
+    listed('z'),
+  ];
+  expect(order(list, ['x', 'y', 'z'])).toBe('xynwzab');
+  expect(order(list)).toBe('nwabxyz');
+});
+
+test('a chat that was opened and is gone or asleep leaves its place to the one opened before it', () => {
+  expect(order([listed('a', { news: true }), listed('y'), listed('z')], ['gone', 'y', 'z'])).toBe('yza');
+});
+
+test('agents at work do not push each other out by taking turns, but news does', () => {
+  const list = [listed('v', { working: true, activity: '9' }), listed('w', { working: true, activity: '3' })];
+  expect(order(list)).toBe('vw');
+  expect(order(list, [], running('w'))).toBe('wv');
+  expect(order([...list, listed('n', { news: true, activity: '1' })], [], running('w'))).toBe('nwv');
+});
+
+test('the chat just opened is kept at once, without using up the swap of that minute', () => {
+  const [first, ...others] = chats('d', 'a', 'b', 'c');
+  expect(nextStep([{ ...first, running: true }, ...others], running('a', 'b', 'c'), 10, 5)).toEqual({ end: 'c' });
+});
+
+test("a chat's rows are read when something happened since, at most every five minutes, and not while it runs", () => {
+  const list = [listed('r', { running: true }), listed('a', { activity: '2' }), listed('b', { reachable: false }), listed('c')];
+  const read = new Map();
+  expect(nextText(list, new Map(), read, 0)).toBe('a');
+  expect(nextText(list, new Map([['a', '2']]), read, 0)).toBe('c');
+  expect(nextText(list, new Map([['a', '2'], ['c', '1']]), read, 0)).toBeNull();
+  // Its agent wrote on.
+  const old = new Map([['a', '1'], ['c', '1']]);
+  expect(nextText(list, old, new Map([['a', 0]]), 4 * MINUTE)).toBeNull();
+  expect(nextText(list, old, new Map([['a', 0]]), 5 * MINUTE)).toBe('a');
 });

@@ -1,0 +1,107 @@
+/**
+ * Keeps the newest rows of a chat that is not open (`paintedChat.ts`), so that a tap on it shows them with its screen
+ * while the chat itself starts.
+ *
+ * CDXC:SessionChat 2026-12-31 WHY: only a chat that was on this phone's screen before had rows to show at the tap, and
+ * those were as old as that visit. Running every chat ahead (`readAhead.ts`) would cost eleven questions and a live read
+ * each. This asks the computer one question, once for what a chat says.
+ *
+ * It only looks: a chat core of its own turns the answer into rows, and nothing that core asks for is carried out. It is
+ * told that nothing is stored, so that a message that still waits on this phone is left to the chat itself, which would
+ * otherwise go out twice.
+ */
+
+import { isBroadcastModeOn } from '../../settingsSync/broadcastMode';
+import { readComposerBoot, type ComposerBootRead } from './boot';
+import { createChatCoreBackend } from './core-backend';
+import type { ChatCoreEffect, ChatCoreEvent } from './core-types';
+import { applyItemsSplice, type ChatDocument, type TranscriptItem } from './document';
+import { chatsForgotten } from './forgetChats';
+import {
+  chatStartConfig,
+  coreContext,
+  firstRead,
+  runningRustChatHost,
+  rustChatKey,
+  storageKeyOf,
+  type RustChatTarget,
+} from './host';
+import { writePaintedChat } from './paintedChat';
+import { projectOrigin } from './projectOrigin';
+import { sessionChatRpc, type RpcAnswer } from './transport';
+import { SHARED_DIRECTORY } from './wasm-core/bridgeEncoding';
+
+/** An opening settles in three or four. */
+const MAX_ROUNDS = 8;
+
+/** The event that answers an effect, or null for everything that is not a question about the chat's text. */
+function answerTo(effect: ChatCoreEffect, boot: ComposerBootRead, chat: RpcAnswer): ChatCoreEvent | null {
+  switch (effect.type) {
+    case 'readComposerBoot':
+      return { type: 'composerBootRead', read: boot };
+    case 'readRetainedSnapshot':
+      return { type: 'retainedSnapshotLoaded', value: null };
+    case 'readStorage':
+      return { type: 'storageLoaded', key: effect.key, value: null };
+    case 'readStorageBatch':
+      return { type: 'storageBatchLoaded', records: effect.keys.map((key) => ({ key, value: null })) };
+    case 'sendRpc':
+      return effect.method === 'readSessionChat' ? { type: 'rpcSettled', requestId: effect.requestId, ...chat } : null;
+    default:
+      return null;
+  }
+}
+
+/** Whether the chat's rows are kept now. Never throws. */
+export async function keepChatText(target: RustChatTarget): Promise<boolean> {
+  // Kept rows are not masked, so none are kept then.
+  if (isBroadcastModeOn()) return false;
+  const { machine, projectId } = target;
+  const read = firstRead(target);
+  const [chat, boot] = await Promise.all([
+    sessionChatRpc(machine, 'readSessionChat', read),
+    readComposerBoot(storageKeyOf(target), Date.now()).catch(() => null),
+  ]);
+  if (chat.error !== null || boot === null) return false;
+  const core = createChatCoreBackend();
+  try {
+    await core.starting();
+    let events = [
+      JSON.stringify({ type: 'start', config: chatStartConfig(target, { cutToolOutputs: 'cutToolOutputs' in read }) }),
+      JSON.stringify({ type: 'projectOriginChanged', origin: projectOrigin(machine.id, projectId) }),
+      // Names the other session on a message between agents.
+      SHARED_DIRECTORY.event,
+    ];
+    let document: ChatDocument | null = null;
+    let items: TranscriptItem[] = [];
+    let revision: number | null = null;
+    for (let round = 0; events.length > 0 && round < MAX_ROUNDS; round += 1) {
+      const context = coreContext();
+      const { handled, frame } = await core.settle(events, JSON.stringify(context), {}, revision, context.nowMs, false);
+      events = [];
+      for (const answer of handled) {
+        if (!answer.ok) return false;
+        for (const effect of answer.effects) {
+          const event = answerTo(effect, boot, chat);
+          if (event !== null) events.push(JSON.stringify(event));
+        }
+      }
+      if (frame === null) continue;
+      revision = frame.revision;
+      if (frame.itemsSplice) items = applyItemsSplice(items, frame.itemsSplice);
+      if (frame.snapshot) document = frame.snapshot;
+    }
+    if (document === null || (document.loadingStage ?? null) !== null) return false;
+    // A chat nobody wrote in yet has no rows, and that is known then.
+    if (document.status !== 'ready' && document.status !== 'empty') return false;
+    // Opened, or its computer removed, meanwhile: what the chat itself keeps is newer.
+    if (runningRustChatHost(target) !== null || chatsForgotten(machine.id) || isBroadcastModeOn()) return false;
+    writePaintedChat(machine.id, rustChatKey(target), document, items);
+    return true;
+  } catch {
+    // The page was started over, for example: the chat opens as it did before.
+    return false;
+  } finally {
+    core.dispose();
+  }
+}

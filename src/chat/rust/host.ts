@@ -11,7 +11,9 @@
  * Event order follows the desktop worker (`gx_chat/worker.rs`, `drive`): a burst of events is
  * handled in rounds, the answers the host can give at once (storage, the boot read, the composer
  * read) join the next round, and one frame is drained and published after the last round. RPCs
- * and timers answer later, each as a burst of its own. Bursts never interleave.
+ * and timers answer later, each as a burst of its own. While a chat opens, the next messages go to
+ * the core behind the one whose answer is awaited (`sendAlong`), so an event can reach it between a
+ * read and that read's answer.
  */
 
 import { composerRowSettings } from '../composerRowSettings';
@@ -84,7 +86,14 @@ import { projectOrigin, subscribeProjectOrigin } from './projectOrigin';
 import { machineChatExtensions, subscribeChatExtensions } from './chatExtensions';
 import { chatsForgotten } from './forgetChats';
 import { writePaintedChat } from './paintedChat';
-import { readRecord, readRecords, readRetainedSnapshot, writeRecord, writeRetainedSnapshot } from './storage';
+import {
+  onStorageStoreWritten,
+  readRecord,
+  readRecords,
+  readRetainedSnapshot,
+  writeRecord,
+  writeRetainedSnapshot,
+} from './storage';
 import { recordOnboardingStep } from '../../analytics/onboarding';
 import { isDemoMachine } from '../../demo/identity';
 import { chatMachineLink, noteChatAttention, TOOL_OUTPUT_CUT_CAPABILITY } from './machine-link';
@@ -142,7 +151,7 @@ export function rustChatKey({ machine, projectId, sessionId, pageBox }: RustChat
 }
 
 /** The key of what the phone keeps for the chat: the desktop's `storage_session_key` (gx_chat/identity.rs). */
-function storageKeyOf({ machine, projectId, sessionId, pageBox }: RustChatTarget): string {
+export function storageKeyOf({ machine, projectId, sessionId, pageBox }: RustChatTarget): string {
   return `remote-${machine.id}:${projectId}:${sessionId}${pageBox === undefined ? '' : `~${pageBox}`}`;
 }
 
@@ -217,25 +226,42 @@ const MAX_SETTLE_ROUNDS = 12;
 const TAKE_ALONG_ROUNDS = 3;
 /** How many messages may be on their way to the page behind the one whose answer is awaited (`sendAlong`). */
 const MAX_TRIPS_ALONG = 2;
-/** What the core waits for, which the page answers itself where it has it (`settle` in chat-core.html). */
-const READ_EFFECTS: ReadonlySet<EffectType> = new Set([
-  'readComposerBoot',
-  'readRetainedSnapshot',
-  'readStorage',
-  'readStorageBatch',
-]);
+/**
+ * What the core waits for, which the page answers itself where it has it. The page goes by the same rule (`settle` in
+ * chat-core.html): both have to name the same open reads.
+ */
+const isRead = ({ type }: ChatCoreEffect): boolean => type.startsWith('read');
+/** What the computer writes in a chat nobody has open goes to the core together, this often (`setAttended`). */
+const UNATTENDED_FRAMES_MS = 1_000;
+/** Stored records that belong to every chat, which one that runs on reads again once a chat wrote any. */
+const SHARED_RECORDS: readonly ChatStorageKey[] = [
+  'tasksCollapsed',
+  'claudeContext',
+  'codexContext',
+  'cursorContext',
+  'hermesContext',
+  'piContext',
+  'basicContext',
+].map((store) => ({ store, suffix: '' }));
+let sharedWrites = 0;
+onStorageStoreWritten((storeId) => {
+  if (SHARED_RECORDS.some(({ store }) => store === storeId)) sharedWrites += 1;
+});
 type QueuedEvent = { event: ChatCoreEvent; rawEventJson?: string };
 type Settled = { handled: ChatCoreEffect[][]; frame: ChatFrame | null; lead: number; left: number };
 /** One message to the page and its answer, null when the chat stopped. */
 type Trip = { events: readonly QueuedEvent[]; settled: Promise<Settled | null> };
 /**
- * The first effect of a round that takes the phone's storage its time while nothing after it changes the screen or sends
- * the user's words: the round's frame shows before it, so rows don't wait for a write. Otherwise, the end of the round.
+ * The first effect of a round that takes the phone's storage its time while nothing after it changes the screen, sends
+ * the user's words or must outlast the app (`durable`: a message in its undo time, say): the round's frame shows before
+ * it, so rows don't wait for a write. Otherwise, the end of the round.
  */
 function framePlace(effects: readonly ChatCoreEffect[]): number {
   let place = effects.length;
   for (let index = effects.length - 1; index >= 0; index -= 1) {
     const effect = effects[index]!;
+    if (effect.type === 'writeStorage' && effect.durable) break;
+    if (effect.type === 'writeStorageBatch' && effect.writes.some((write) => write.durable)) break;
     if (STORING_EFFECTS.has(effect.type)) place = index;
     else if (effect.type === 'sendRpc' ? !/^(read|list|agentAccounts$)/.test(effect.method) : !SILENT_EFFECTS.has(effect.type)) break;
   }
@@ -244,6 +270,57 @@ function framePlace(effects: readonly ChatCoreEffect[]): number {
 const SILENT_EFFECTS: ReadonlySet<EffectType> = new Set(['setTimer', 'updatePresentation']);
 /** The rows of a chat's first read (`INITIAL_LIMIT` in gx-chat-core `session/constants.rs`). */
 const FIRST_READ_LIMIT = 300;
+/** Long tool outputs come cut on this computer's socket; the chat's reads ask for the same cut. */
+const cutsToolOutputs = (machine: RustChatTarget['machine']): boolean =>
+  chatMachineLink(machine).capabilities()?.includes(TOOL_OUTPUT_CUT_CAPABILITY) === true;
+
+/** What a chat that opens asks its computer for: the core asks for the same in its seed read. */
+export function firstRead({ machine, projectId, sessionId }: RustChatTarget): Record<string, unknown> {
+  return { projectId, sessionId, limit: FIRST_READ_LIMIT, ...(cutsToolOutputs(machine) ? { cutToolOutputs: true } : {}) };
+}
+
+/** The core's `start`. */
+export function chatStartConfig(
+  target: RustChatTarget,
+  { lightSeed = false, cutToolOutputs }: { lightSeed?: boolean; cutToolOutputs: boolean },
+): Record<string, unknown> {
+  const initialPresentation = presentationCache.get(rustChatKey(target));
+  return {
+    projectId: target.projectId,
+    sessionId: target.sessionId,
+    retainedKey: rustChatKey(target),
+    ...(target.pageBox !== undefined ? { pageBox: target.pageBox } : {}),
+    // The phone's field has no Enter-to-send; the core then names the tap and hold gestures.
+    touchComposer: true,
+    // For a computer that can't switch a chat's agent in place (`handsOff` in document.ts).
+    handoffSheet: true,
+    // A paired phone answers as its owner (`answerOwnerAsk` below).
+    answersOwnerAsks: true,
+    // It may raise the level of the computer it is paired with (`skipPermissionsEverywhere`).
+    raisesPairedComputers: true,
+    // The warm socket is up (or its socket route is already established and warming in parallel),
+    // so its WS snapshot brings the transcript once and the seed read asks for 1 row for metadata
+    // (with automatic 2.5s core fallback to full seed if no WS frame arrives).
+    ...(lightSeed ? { lightSeed: true } : {}),
+    ...(cutToolOutputs ? { cutToolOutputs: true } : {}),
+    ...(initialPresentation !== undefined ? { initialPresentation } : {}),
+  };
+}
+
+/**
+ * The host's clock and locale for one message to the core. The two random draws and ids are left to the core, which the
+ * page seeds from `crypto.getRandomValues`.
+ */
+export function coreContext(): ChatCoreContext {
+  const nowMs = Date.now();
+  return {
+    nowMs,
+    utcOffsetMinutes: -new Date().getTimezoneOffset(),
+    clockFormat: deviceClockFormat(nowMs),
+    undoMs: answerUndoMs(),
+  };
+}
+
 /** The records the core asks for while a chat opens; one that is missing here costs a trip to the page. */
 const openingRecords = (sessionKey: string): ChatStorageKey[] => [
   { store: 'tasksCollapsed', suffix: '' },
@@ -475,8 +552,9 @@ export class RustChatHost {
   /** `unseen`: it is read ahead, nobody looks at it (`readAhead.ts`). */
   constructor(
     private target: RustChatTarget,
-    private readonly unseen = false,
+    unseen = false,
   ) {
+    this.attended = !unseen;
     this.carrier = new AttachmentCarrier(target, (name, args) => this.queryAsync(name, args));
     const { machine, sessionId } = target;
     this.retainedKey = rustChatKey(target);
@@ -525,7 +603,7 @@ export class RustChatHost {
       },
       onConnection: (update) => this.enqueue({ type: 'connection', update }),
     };
-    return new SessionChatStream(machine, projectId, sessionId, callbacks, this.unseen);
+    return new SessionChatStream(machine, projectId, sessionId, callbacks, !this.attended);
   }
 
   // ---- lifecycle -------------------------------------------------------------------------------
@@ -536,7 +614,6 @@ export class RustChatHost {
     const core = createChatCoreBackend();
     this.core = core;
     this.unsubscribeCoreLost = core.onLost(() => this.restartCore(core));
-    const initialPresentation = presentationCache.get(this.retainedKey);
     const link = chatMachineLink(this.target.machine);
     // Nothing brings a page's box the transcript but the seed read itself.
     const socketRouteReady =
@@ -548,15 +625,10 @@ export class RustChatHost {
      */
     const asleep = sessionAsleep(this.target);
     const lightSeed = socketRouteReady && !asleep;
-    const cutToolOutputs = link.capabilities()?.includes(TOOL_OUTPUT_CUT_CAPABILITY) === true;
+    const cutToolOutputs = cutsToolOutputs(this.target.machine);
     this.prefetchedRead = null;
     if (this.target.pageBox === undefined && !lightSeed && link.current() !== 'legacy') {
-      const params = {
-        projectId: this.target.projectId,
-        sessionId: this.target.sessionId,
-        limit: FIRST_READ_LIMIT,
-        ...(cutToolOutputs ? { cutToolOutputs: true } : {}),
-      };
+      const params = firstRead(this.target);
       const ahead: PrefetchedRead = {
         params,
         answer: sessionChatRpc(this.target.machine, 'readSessionChat', params),
@@ -566,6 +638,7 @@ export class RustChatHost {
       this.prefetchedRead = ahead;
     }
     const bootNowMs = Date.now();
+    this.sharedRead = sharedWrites;
     this.prefetchedBoot = readComposerBoot(this.sessionKey, bootNowMs).catch(() => null);
     this.prefetchedSnapshot = readRetainedSnapshot(this.retainedKey, bootNowMs).catch(() => null);
     const ahead: typeof this.readAhead = (this.readAhead = {});
@@ -581,27 +654,7 @@ export class RustChatHost {
     );
     this.enqueue({
       type: 'start',
-      config: {
-        projectId: this.target.projectId,
-        sessionId: this.target.sessionId,
-        retainedKey: this.retainedKey,
-        ...(this.target.pageBox !== undefined ? { pageBox: this.target.pageBox } : {}),
-        // The phone's field has no Enter-to-send; the core then names the tap and hold gestures.
-        touchComposer: true,
-        // For a computer that can't switch a chat's agent in place (`handsOff` in document.ts).
-        handoffSheet: true,
-        // A paired phone answers as its owner (`answerOwnerAsk` below).
-        answersOwnerAsks: true,
-        // It may raise the level of the computer it is paired with (`skipPermissionsEverywhere`).
-        raisesPairedComputers: true,
-        // The warm socket is up (or its socket route is already established and warming in parallel),
-        // so its WS snapshot brings the transcript once and the seed read asks for 1 row for metadata
-        // (with automatic 2.5s core fallback to full seed if no WS frame arrives).
-        ...(lightSeed ? { lightSeed: true } : {}),
-        // Long tool outputs come cut on this computer's socket; the chat's reads ask for the same cut.
-        ...(cutToolOutputs ? { cutToolOutputs: true } : {}),
-        ...(initialPresentation !== undefined ? { initialPresentation } : {}),
-      },
+      config: chatStartConfig(this.target, { lightSeed, cutToolOutputs }),
     });
     // The computer is asked for the chat now, not when the core asks for the stream (its first effect, for as many rows):
     // the core's answer comes back once the chat's screen is mounted. A page's box has no stream (`subscribe` in `perform`).
@@ -853,6 +906,7 @@ export class RustChatHost {
     this.poll.stop();
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
+    this.takeHeldFrames();
     this.queue = [];
     this.unsubscribeCoreLost?.();
     this.unsubscribeCoreLost = null;
@@ -1108,6 +1162,46 @@ export class RustChatHost {
     if (this.viewHidden === !shown) return;
     this.viewHidden = !shown;
     this.syncVisibility();
+  }
+
+  /**
+   * Whether a screen has this chat, or the tap that opens it (`openRustChatAhead`). One that nobody has only runs on, so
+   * that the next tap finds it (`readAhead.ts`): what it asks a screen for is dropped, as it was when a chat that was
+   * left ended, and what its computer writes goes to the core once a second instead of piece by piece.
+   */
+  setAttended(attended: boolean): void {
+    if (this.attended === attended) return;
+    this.attended = attended;
+    this.poll.setUnseen(!attended);
+    if (!attended) {
+      this.heldViewRequests = [];
+      return;
+    }
+    this.takeHeldFrames();
+    if (this.queue.length > 0) this.scheduleDrive();
+    if (this.sharedRead !== sharedWrites) void this.readShared();
+  }
+
+  private attended: boolean;
+  private heldFrames: QueuedEvent[] = [];
+  private framesTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private takeHeldFrames(): void {
+    if (this.framesTimer !== null) clearTimeout(this.framesTimer);
+    this.framesTimer = null;
+    this.queue.push(...this.heldFrames.splice(0));
+  }
+
+  /** `sharedWrites` when this chat read them. */
+  private sharedRead = 0;
+
+  /** Another chat may have folded the tasks or changed the context meter since this one read them. */
+  private async readShared(): Promise<void> {
+    this.sharedRead = sharedWrites;
+    const values = await readRecords(SHARED_RECORDS, Date.now()).catch(() => null);
+    if (values === null) return;
+    const records = SHARED_RECORDS.map((key, index) => ({ key, value: values[index] ?? null }));
+    this.enqueue({ type: 'storageBatchLoaded', records });
   }
 
   /** The app is in the background (`start`'s AppState listener). */
@@ -1583,7 +1677,18 @@ export class RustChatHost {
 
   private enqueue(event: ChatCoreEvent, rawEventJson?: string): void {
     if (this.disposed || this.state.status === 'failed') return;
-    this.queue.push(rawEventJson === undefined ? { event } : { event, rawEventJson });
+    const queued = rawEventJson === undefined ? { event } : { event, rawEventJson };
+    if (event.type === 'frame' && !this.attended && this.liveReadArrived) {
+      this.heldFrames.push(queued);
+      this.framesTimer ??= setTimeout(() => {
+        this.takeHeldFrames();
+        this.scheduleDrive();
+      }, UNATTENDED_FRAMES_MS);
+      return;
+    }
+    // Everything reaches the core in the order in which it came.
+    this.takeHeldFrames();
+    this.queue.push(queued);
     this.somethingCame?.();
     this.scheduleDrive();
   }
@@ -1718,7 +1823,7 @@ export class RustChatHost {
               }
               performed += 1;
               if (this.core !== core && !STORING_EFFECTS.has(effect.type)) continue;
-              if (trips.length > 0 && READ_EFFECTS.has(effect.type)) asked.push(effect);
+              if (trips.length > 0 && isRead(effect)) asked.push(effect);
               else await this.perform(effect, answers);
             }
           }
@@ -1763,7 +1868,7 @@ export class RustChatHost {
     let lead: number;
     let left: number;
     try {
-      const context = this.context();
+      const context = coreContext();
       const stored = this.takeStored(events, along);
       ({ handled, frame, lead, left } = await core.settle(
         events.map((entry) => entry.rawEventJson ?? JSON.stringify(entry.event)),
@@ -1839,20 +1944,6 @@ export class RustChatHost {
       unavailable ? coreUnavailableMessage(detail, { restartApp }) : CORE_FAILURE_MESSAGE,
       { detail, restartApp },
     );
-  }
-
-  /**
-   * The host's clock and locale for this turn. The two random draws and ids are left to the
-   * core, which the page seeds from `crypto.getRandomValues`.
-   */
-  private context(): ChatCoreContext {
-    const nowMs = Date.now();
-    return {
-      nowMs,
-      utcOffsetMinutes: -new Date().getTimezoneOffset(),
-      clockFormat: deviceClockFormat(nowMs),
-      undoMs: answerUndoMs(),
-    };
   }
 
   /** What the core hears of the boot read, which fills the chat box here. */
@@ -2680,6 +2771,7 @@ export class RustChatHost {
       return;
     }
     if (this.viewListeners.size === 0) {
+      if (!this.attended) return;
       if (this.heldViewRequests.length < MAX_HELD_VIEW_REQUESTS) this.heldViewRequests.push(request);
       return;
     }
@@ -2732,6 +2824,7 @@ export class RustChatHost {
   ): void {
     this.poll.stop();
     if (this.timer !== null) clearTimeout(this.timer);
+    this.takeHeldFrames();
     this.queue = [];
     this.unsubscribeCoreLost?.();
     this.unsubscribeCoreLost = null;
@@ -2845,6 +2938,8 @@ type HostEntry = {
   ahead?: () => void;
   /** How many of `references` are somebody who looks at it, not `readAhead.ts`. */
   seen: number;
+  /** Somebody looked at it at least once. */
+  used?: true;
 };
 
 const hosts = new Map<string, HostEntry>();
@@ -2868,8 +2963,12 @@ export function onRustChatHostStarted(listener: (machineId: string, host: RustCh
  */
 export function busyChatHostReason(): string | null {
   const snapshots = [];
-  // Nobody typed or answered anything in a chat that was only read ahead, and it starts again after the reload.
-  for (const entry of hosts.values()) if (entry.seen > 0 || entry.closing) snapshots.push(entry.host.getState());
+  // One that was left and only runs on counts while something of it is still under way. Nobody typed or answered anything
+  // in a chat that was only read ahead, and it starts again after the reload.
+  for (const { host, seen, closing, used } of hosts.values()) {
+    const underWay = used && (host.uploading() || host.holdingMessage() || host.settlingUpload() || host.finishing());
+    if (seen > 0 || closing || underWay) snapshots.push(host.getState());
+  }
   return chatHostsBlockReason(snapshots);
 }
 
@@ -2930,14 +3029,19 @@ export function acquireRustChatHost(
     noteChatAttention();
     // It was left, or only read ahead so far: it is looked at from now on.
     if (entry.closing || entry.seen === 0) entry.host.setShown(true);
+    entry.host.setAttended(true);
+    entry.used = true;
     entry.seen += 1;
+    if (!entry.pageBox) for (const listener of seenListeners) listener(key);
   }
   entry.ahead?.();
   const held = entry;
   let released = false;
   /** Runs on like a parked chat while nobody looks at it (`WarmChats.tsx`). */
   const rest = (): void => {
-    if (held.seen === 0 && held.references > 0) held.host.setShown(false);
+    if (held.seen > 0 || held.references === 0) return;
+    held.host.setAttended(false);
+    held.host.setShown(false);
   };
   return {
     host: held.host,
@@ -2960,6 +3064,13 @@ export function acquireRustChatHost(
       });
     },
   };
+}
+
+const seenListeners = new Set<(key: string) => void>();
+
+/** Told each time a screen takes a chat (`rustChatKey`); one that is only read ahead is not. */
+export function onRustChatSeen(listener: (key: string) => void): void {
+  seenListeners.add(listener);
 }
 
 /** The chat's host when it runs already, for a screen's first render; the screen still acquires it to keep it. */
@@ -2985,7 +3096,8 @@ const AHEAD_HOLD_MS = 10_000;
  */
 export function openRustChatAhead(target: RustChatTarget): void {
   const key = rustChatKey(target);
-  if (target.projectId.length === 0 || target.sessionId.length === 0 || hosts.has(key)) return;
+  // One that runs already is held too: it may only run ahead (`readAhead.ts`) and end before its screen is there.
+  if (target.projectId.length === 0 || target.sessionId.length === 0 || hosts.get(key)?.ahead !== undefined) return;
   const { release } = acquireRustChatHost(target);
   const entry = hosts.get(key);
   if (entry === undefined) return;

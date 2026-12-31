@@ -144,6 +144,13 @@ function keptRoom(file: File): number | null {
   }
 }
 
+let onKept: ((chatKey: string) => void) | null = null;
+
+/** Told each time a chat's newest rows were kept, or it had none to keep (`readAhead.ts` knows from it whose are old). */
+export function onPaintedChatKept(listener: (chatKey: string) => void): void {
+  onKept = listener;
+}
+
 /** Keeps the chat's newest rows; its last ones went when there are none (a cleared chat). */
 export function writePaintedChat(
   machineId: string,
@@ -156,6 +163,7 @@ export function writePaintedChat(
     const file = fileOf(machineId, chatKey);
     if (items.length === 0) {
       if (file.exists) file.delete();
+      onKept?.(chatKey);
       return;
     }
     const fields: Record<string, unknown> = {};
@@ -179,10 +187,12 @@ export function writePaintedChat(
     if (value.length > MAX_CHARS) value = text(FEW_ROWS);
     if (value.length > MAX_CHARS) {
       if (file.exists) file.delete();
+      onKept?.(chatKey);
       return;
     }
     if (!file.exists) file.create({ intermediates: true, overwrite: true });
     file.write(value);
+    onKept?.(chatKey);
   } catch {
     // Not kept: the chat opens as it did before.
   }
