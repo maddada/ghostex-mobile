@@ -422,10 +422,11 @@ actor SSHConnection {
         atomicSocket.shutdownNow()
     }
 
-    /// The connection is being replaced: it ends, and its forwards' listeners wait for `releaseForwards`.
-    nonisolated func beginHandover() {
+    /// The connection is being replaced: it takes no more forwards, and its listeners wait for `releaseForwards`. It ends,
+    /// unless it `goesOn` beside the new one with what is open on it.
+    nonisolated func beginHandover(goesOn: Bool) {
         handover.cancel()
-        interrupt()
+        if !goesOn { interrupt() }
     }
 
     nonisolated var isHandingOver: Bool { handover.isCancelled }

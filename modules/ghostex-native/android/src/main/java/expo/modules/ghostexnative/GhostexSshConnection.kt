@@ -960,15 +960,17 @@ class GhostexSshConnection(
 
   /**
    * Puts this side dial in use as [id]'s connection. The forwards of [previous] go on here with their phone ports, so a
-   * page or socket address made from one stays right; connections through them reconnect to it.
+   * page or socket address made from one stays right; connections through them reconnect to it. With [keepAs], [previous]
+   * goes on under that id with everything open on it, those connections included, and only new ones come here.
    */
-  fun takeOver(id: String, previous: GhostexSshConnection?) {
+  fun takeOver(id: String, previous: GhostexSshConnection?, keepAs: String? = null) {
     val moved = previous?.releaseForwards().orEmpty()
+    if (keepAs != null) previous?.machineId = keepAs
     synchronized(portForwardLock) {
       machineId = id
       isSideDial = false
       for (forward in moved) {
-        forward.moveTo { client }
+        forward.moveTo(keepOpen = keepAs != null) { client }
         val own = portForwards[forward.remotePort]
         if (own == null || own.remoteHost == forward.remoteHost) {
           portForwards[forward.remotePort] = forward

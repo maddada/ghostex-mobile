@@ -47,7 +47,13 @@ import { isDemoMachine } from '../../demo/identity';
 import type { RpcAnswer } from './transport';
 import type { SendOut } from './sendsOut';
 import type { ChatRpcProblem } from './core-types';
-import { beginLinkTransfer, linkProgressAt, linkTransferring, noteLinkProgress } from '../../remote/linkActivity';
+import {
+  beginLinkTransfer,
+  linkProgressAt,
+  linkTransferring,
+  noteAsked,
+  noteLinkProgress,
+} from '../../remote/linkActivity';
 import { onPairingChanged, pairingEpoch, samePairing } from '../../machines/pairingEpoch';
 import { onPhonePaired } from '../../machines/phonePaired';
 import { FrameInflater } from '../../remote/inflate';
@@ -56,6 +62,7 @@ import { networkChangesHeard } from '../../app/networkChanges';
 import { noteGxserverVersion, readGxserverVersion, routeLabel } from '../../remote/connectionTrace';
 import { protectOpeningHandshake } from '../../remote/stallWatch';
 import { replacedByPhoneSince } from '../../remote/connection';
+import { oldConnectionRuns, readAlsoOverNew } from '../../remote/oldConnection';
 import { earlyOutcomes } from '../../remote/earlyConnect';
 import { isChannelRefusal } from '../../remote/channelBudget';
 import {
@@ -138,6 +145,8 @@ const HEAVY_READ_METHODS = new Set([
   'readSessionTerminalTail',
   'readSessionChatReport',
 ]);
+/** The heavy reads that bring a picture or a page, which can be many times larger than a chat. */
+const FILE_READ_METHODS = new Set(['readSessionChatImage', 'readVisualPageThumbnail', 'readVisualPageSource']);
 /** Requests that only read, so a lost one may simply be asked again. */
 const READ_ONLY_METHODS = new Set([
   'readSessionChat',
@@ -294,6 +303,17 @@ const FIRST_MESSAGES_CAPABILITY = 'firstMessages';
 const MAX_FIRST_MESSAGES = 16;
 const MAX_FIRST_CHARS = 8 * 1024;
 
+/** Whether a socket message is a chat's own: a snapshot, a frame, or the word that it goes on from where it was. */
+function bringsChat(text: string | null): boolean {
+  if (text === null) return false;
+  try {
+    const { type } = JSON.parse(text) as { type?: unknown };
+    return type === 'sessionChatResumed' || (typeof type === 'string' && FRAME_TYPES.has(type));
+  } catch {
+    return false;
+  }
+}
+
 function followerKey(projectId: string, sessionId: string): string {
   return JSON.stringify([projectId, sessionId]);
 }
@@ -447,6 +467,12 @@ class ChatMachineLink {
   private connectedAt: number | null = null;
   /** Whether the socket was opened straight through the tunnel before the SSH connection was up. */
   private besideSsh = false;
+  /** The socket is still on the connection before the one in use, for the chat it is about to bring (`moveOver`). */
+  private moving = false;
+  /** How many times it moved. */
+  private moves = 0;
+  /** Ends each running request that may simply go out again. */
+  private readonly repeatable = new Set<() => void>();
   private probing = false;
   /** Ends the heavy transfer of a snapshot the socket asked for, once its first frame arrives. */
   private owedSnapshot: ((delivered: boolean) => void) | null = null;
@@ -479,7 +505,7 @@ class ChatMachineLink {
       // A new SSH connection means the old forward, and any socket riding it, is gone. One that opened straight
       // through the tunnel while this connection signed in stays.
       if (this.socket === null) this.reconnectNow();
-      else if (!this.besideSsh) this.replaceSocket();
+      else if (!this.besideSsh) this.moveOver();
       this.besideSsh = false;
       // CDXC:RemoteMachines 2026-12-21 WHY: #1924. The first endpoint read shares the iPhone's
       // two slots with the sessions list. A slow echo at 8 + 8 s could kill both before the
@@ -743,7 +769,8 @@ class ChatMachineLink {
   private suspectUnlessAnswered(reason: string): () => void {
     const askedAt = Date.now();
     const timer = setTimeout(() => {
-      if (this.lastProgressAt() > askedAt || !foreground()) return;
+      // What was asked on the connection before says nothing about the one in use.
+      if (this.lastProgressAt() > askedAt || !foreground() || replacedByPhoneSince(this.machine.id, askedAt)) return;
       for (const listener of suspectListeners) listener(this.machine.id, reason);
     }, SUSPECT_AFTER_MS);
     return () => clearTimeout(timer);
@@ -1144,7 +1171,14 @@ class ChatMachineLink {
     if (state.kind !== 'socket') return { kind: 'fallBack' };
     const retrySafe = this.retrySafe(method, params, state.endpoint);
     const askedAt = Date.now();
-    const first = await this.attempt(state.endpoint, method, params, timeoutMs, out);
+    const ask = () => this.attempt(state.endpoint, method, params, timeoutMs, out);
+    // A picture nearly here over the connection before is not thrown away, nor waited for when that one is dead.
+    const first = HEAVY_READ_METHODS.has(method)
+      ? (await readAlsoOverNew(this.machine.id, ask, {
+          usable: ({ kind }) => kind === 'answered',
+          file: FILE_READ_METHODS.has(method),
+        })).answer
+      : await ask();
     if (first.kind === 'answered') return first;
     if (first.kind === 'notSent') return { kind: 'fallBack' };
     // A timed-out request may still be running on the computer; the core decides what follows.
@@ -1307,7 +1341,19 @@ class ChatMachineLink {
     if (out?.givenUp) return { kind: 'notSent' };
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
-    const transfer = HEAVY_READ_METHODS.has(method) ? beginLinkTransfer(this.machine.id, timeoutMs) : null;
+    const askedAt = Date.now();
+    const heavy = HEAVY_READ_METHODS.has(method);
+    const ended = heavy
+      ? beginLinkTransfer(this.machine.id, timeoutMs, FILE_READ_METHODS.has(method) ? 'file' : 'answer')
+      : noteAsked(this.machine.id);
+    let cut = false;
+    const cutOff = (): void => {
+      cut = true;
+      controller.abort();
+    };
+    if (!heavy && observedPort === undefined && this.retrySafe(method, params, endpointInfo)) {
+      this.repeatable.add(cutOff);
+    }
     const settled = this.suspectUnlessAnswered('a chat request got no answer');
     try {
       const response = await fetch(`http://127.0.0.1:${localPort}${endpoint}`, {
@@ -1322,8 +1368,8 @@ class ChatMachineLink {
         signal: controller.signal,
       });
       const text = await response.text();
-      transfer?.(true);
-      if (observedPort === undefined) this.heard();
+      ended(true, text.length);
+      if (observedPort === undefined && !replacedByPhoneSince(this.machine.id, askedAt)) this.heard();
       // A refused token means gxserver issued a new one; the next request asks for it.
       if (response.status === 401 && observedPort === undefined) {
         const machine = this.machine;
@@ -1372,10 +1418,11 @@ class ChatMachineLink {
     } catch (error) {
       // The raw OkHttp text ("unexpected end of stream on http://127.0.0.1:…") is for logcat only.
       console.warn(`[chat-link] ${method} lost: ${errorMessage(error)}`);
-      return { kind: 'lost', timedOut: controller.signal.aborted };
+      return { kind: 'lost', timedOut: controller.signal.aborted && !cut };
     } finally {
       settled();
-      transfer?.(false);
+      ended(false);
+      this.repeatable.delete(cutOff);
       clearTimeout(timer);
     }
   }
@@ -1552,7 +1599,7 @@ class ChatMachineLink {
   }
 
   /** A second socket opened beside one that says nothing after a return to the app (`openRival`). */
-  private rival: WebSocket | null = null;
+  private readonly rivals = new Map<WebSocket, () => void>();
 
   /**
    * Opens a second socket beside the one that has not answered, and keeps whichever gxserver speaks on first. A socket
@@ -1587,16 +1634,27 @@ class ChatMachineLink {
 
   /** The race itself: the second socket takes over at its first frame, and is dropped when the first one speaks. */
   private race(localPort: number, endpoint: Endpoint, generation: number): void {
-    this.dropRival();
+    // While the phone moves, an earlier one may be about to bring the chat as well.
+    if (!this.moving) this.dropRivals();
     const { socket, carried } = this.dial(localPort, endpoint);
-    this.rival = socket;
+    const { moves } = this;
+    const owed = this.moving ? beginLinkTransfer(this.machine.id, SNAPSHOT_TRANSFER_MAX_MS) : () => undefined;
+    this.rivals.set(socket, () => owed(false));
+    const inflater =
+      this.moving && endpoint.capabilities.includes(LINK_COMPRESSION_CAPABILITY) ? new FrameInflater() : null;
+    const came: WebSocketMessageEvent[] = [];
     const lost = () => {
-      if (this.rival === socket) this.rival = null;
+      this.rivals.delete(socket);
+      owed(false);
     };
     socket.onclose = lost;
     socket.onmessage = (event: WebSocketMessageEvent) => {
-      if (this.rival !== socket) return;
-      this.rival = null;
+      if (!this.rivals.has(socket)) return;
+      came.push(event);
+      // The first one may be about to bring its chat: only a chat is worth more than that.
+      if (this.moving && !bringsChat(frameText(event.data, inflater))) return;
+      this.rivals.delete(socket);
+      owed(true);
       if (generation !== this.socketGeneration) {
         socket.close();
         return;
@@ -1605,17 +1663,58 @@ class ChatMachineLink {
       this.closeSocket();
       this.adopt(socket, carried, localPort, endpoint);
       socket.onopen?.(event as unknown as Event);
-      socket.onmessage?.(event as unknown as MessageEvent);
+      for (const each of came) socket.onmessage?.(each as unknown as MessageEvent);
+      if (moves === this.moves) return;
+      // Its own connection was replaced as well meanwhile.
+      this.moving = true;
+      if (this.owedSnapshot === null) this.replaceSocket();
     };
   }
 
-  private dropRival(): void {
-    const { rival } = this;
-    this.rival = null;
-    try {
-      rival?.close();
-    } catch {
-      // Already closed.
+  /**
+   * SSH has a new connection. What may simply go out again does so over it at once. While the connection before runs on
+   * and still owes a chat, its socket stays and a second one opens over the new connection: whichever brings a chat first
+   * counts, so a snapshot that is nearly here is not asked for again on every change, and a dead connection holds up
+   * nothing (src/remote/oldConnection.ts). A gxserver that takes no subscribes with the request would send nothing on the
+   * second one, so there the socket is replaced at once.
+   */
+  private moveOver(): void {
+    const { state } = this;
+    this.moves += 1;
+    if (oldConnectionRuns(this.machine.id)) for (const cutOff of [...this.repeatable]) cutOff();
+    if (
+      !oldConnectionRuns(this.machine.id) ||
+      this.owedSnapshot === null ||
+      !this.socketOpen ||
+      state.kind !== 'socket' ||
+      !state.endpoint.capabilities.includes(FIRST_MESSAGES_CAPABILITY)
+    ) {
+      this.replaceSocket();
+      return;
+    }
+    this.moving = true;
+    const generation = this.socketGeneration;
+    void this.forward(state.endpoint).then(
+      (localPort) => {
+        if (this.moving && generation === this.socketGeneration && this.state === state) {
+          this.race(localPort, state.endpoint, generation);
+        }
+      },
+      // The old socket stays; when it ends, the ordinary reconnect follows.
+      () => undefined,
+    );
+  }
+
+  private dropRivals(): void {
+    const rivals = [...this.rivals];
+    this.rivals.clear();
+    for (const [rival, ended] of rivals) {
+      ended();
+      try {
+        rival.close();
+      } catch {
+        // Already closed.
+      }
     }
   }
 
@@ -1731,9 +1830,11 @@ class ChatMachineLink {
         clearTimeout(this.resumeTimer);
         this.resumeTimer = null;
       }
-      this.dropRival();
+      if (!this.moving) this.dropRivals();
       this.heard();
       this.receive(text);
+      // It brought its chat. The next one resumes from there over the new connection.
+      if (this.moving && this.owedSnapshot === null) this.replaceSocket();
     };
     socket.onerror = () => {
       // `onclose` follows and does the work.
@@ -1745,6 +1846,11 @@ class ChatMachineLink {
       this.socket = null;
       this.settleOwedSnapshot(false);
       this.setSocketOpen(false);
+      if (this.moving) {
+        // The connection before ended without it.
+        this.replaceSocket();
+        return;
+      }
       if (this.followers.size === 0) return;
       if (!wasOpen) gxserverPortFailed(this.machine.id, localPort);
       if (wasOpen) this.scheduleReconnect();
@@ -1778,7 +1884,8 @@ class ChatMachineLink {
   }
 
   private closeSocket(): void {
-    this.dropRival();
+    this.moving = false;
+    this.dropRivals();
     this.socketGeneration += 1;
     const socket = this.socket;
     this.socket = null;

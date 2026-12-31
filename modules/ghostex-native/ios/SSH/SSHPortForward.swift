@@ -305,6 +305,13 @@ extension SSHConnection {
     /// Tear every forward down. Called whenever the session behind them goes away. While another connection takes
     /// over, the listeners stay open for it (`releaseForwards`) and only what runs through them ends.
     func closeAllPortForwards() {
+        endForwards()
+        for id in Array(forwardChannels.keys) {
+            closeForwardChannel(id)
+        }
+    }
+
+    private func endForwards(keepingConnections: Bool = false) {
         // A listener the last switch left beside the port's own is only worth keeping while something uses it.
         let unused = furtherForwards.filter { $0.channelIds.isEmpty }
         let used = Array(portForwards.values) + furtherForwards.filter { !$0.channelIds.isEmpty }
@@ -317,10 +324,11 @@ extension SSHConnection {
         } else {
             for forward in used { forward.close() }
         }
-        for forward in unused + used { endConnections(of: forward) }
-        for id in Array(forwardChannels.keys) {
-            closeForwardChannel(id)
+        if keepingConnections {
+            for state in forwardChannels.values { state.forward = nil }
+            for forward in used { forward.channelIds.removeAll() }
         }
+        for forward in unused + used { endConnections(of: forward) }
     }
 
     private func endConnections(of forward: PortForwardListener) {
@@ -335,9 +343,10 @@ extension SSHConnection {
 
     // MARK: Taking over
 
-    /// The forwards of a connection that is being replaced (after `beginHandover`), without what ran through them.
-    func releaseForwards() -> [PortForwardListener] {
-        closeAllPortForwards()
+    /// The forwards of a connection that is being replaced (after `beginHandover`), without what ran through them: that
+    /// ends, or stays with this connection when it `goesOn`.
+    func releaseForwards(goesOn: Bool) -> [PortForwardListener] {
+        if goesOn { endForwards(keepingConnections: true) } else { closeAllPortForwards() }
         defer { parkedForwards.removeAll() }
         return parkedForwards
     }
@@ -367,6 +376,12 @@ extension SSHConnection {
 
     private func carries(_ forward: PortForwardListener) -> Bool {
         portForwards[forward.remotePort] === forward || furtherForwards.contains { $0 === forward }
+    }
+
+    /// Whether a connection accepted by `forward` is this one's to serve. One that goes on beside its successor
+    /// finishes what it had accepted by the time that one took the forward.
+    private func serves(_ forward: PortForwardListener) -> Bool {
+        isConnected && (carries(forward) || isHandingOver)
     }
 
     // MARK: Channels opened ahead
@@ -643,7 +658,7 @@ extension SSHConnection {
     private func acceptForwardConnection(_ box: PortForwardConnectionBox, through forward: PortForwardListener) async {
         let connection = box.connection
         let remotePort = forward.remotePort
-        guard carries(forward), isConnected else {
+        guard serves(forward) else {
             connection.cancel()
             return
         }
@@ -666,7 +681,7 @@ extension SSHConnection {
         }
 
         // The forward may have been stopped, or the connection replaced, while it opened.
-        guard carries(forward) else {
+        guard serves(forward) else {
             connection.cancel()
             retireChannel(channel)
             return
@@ -679,9 +694,12 @@ extension SSHConnection {
             channel: channel,
             connection: connection
         )
-        state.forward = forward
         forwardChannels[id] = state
-        forward.channelIds.insert(id)
+        // Another connection's by now, when it was taken over meanwhile.
+        if carries(forward) {
+            state.forward = forward
+            forward.channelIds.insert(id)
+        }
         startIOLoop()
         armForwardReceive(id)
     }

@@ -303,7 +303,7 @@ public class GhostexNativeModule: Module {
         Function("netFeatures") { () -> [String] in
             [
                 "dialReport", "cancelDial", "sideDial", "tunnelRace", "openForward", "linkPing", "linkSilent",
-                "tunnelRepair", "networkKind",
+                "tunnelRepair", "networkKind", "keepOld",
             ]
         }
 
@@ -311,8 +311,8 @@ public class GhostexNativeModule: Module {
             self.dialReports.steps(for: id)?.report()
         }
 
-        AsyncFunction("switchConnection") { (dialId: String, machineId: String, promise: Promise) in
-            Task { await self.switchConnection(from: dialId, to: machineId, promise) }
+        AsyncFunction("switchConnection") { (dialId: String, machineId: String, keepAs: String?, promise: Promise) in
+            Task { await self.switchConnection(from: dialId, to: machineId, keepAs: keepAs, promise) }
         }
 
         AsyncFunction("pingConnection") { (machineId: String, timeoutMs: Int, promise: Promise) in
@@ -1692,27 +1692,43 @@ public class GhostexNativeModule: Module {
     }
 
     /// `switchConnection`: whoever asks for the computer's connection finds the old one or the new one, never none.
-    private func switchConnection(from dialId: String, to machineId: String, _ promise: Promise) async {
+    private func switchConnection(
+        from dialId: String, to machineId: String, keepAs: String?, _ promise: Promise
+    ) async {
         let notConnected = GhostexException(code: .notConnected, reason: "No connection for machine \(dialId)")
         guard let next = GhostexConnectionStore.shared.connection(for: dialId), await next.isConnected else {
             promise.reject(notConnected)
             return
         }
-        let (switched, previous) = GhostexConnectionStore.shared.switchOver(next, from: dialId, to: machineId)
+        let keptId = keepAs.flatMap { $0.isEmpty || $0 == machineId ? nil : $0 }
+        let (switched, previous, displaced) = GhostexConnectionStore.shared.switchOver(
+            next, from: dialId, to: machineId, keepingAs: keptId
+        )
         guard switched else {
             promise.reject(notConnected)
             return
         }
         // A dial for the computer under its own id would replace this connection when it ends.
         GhostexConnectionStore.shared.takeDial(for: machineId)?.cancel()
+        var goesOn = false
         if let previous {
-            previous.beginHandover()
+            if let keptId {
+                GhostexConnectionStore.shared.takeDial(for: keptId)?.cancel()
+                goesOn = await previous.isConnected
+                // One that is gone already has nothing to finish.
+                if !goesOn { GhostexConnectionStore.shared.set(nil, for: keptId) }
+            }
+            previous.beginHandover(goesOn: goesOn)
             await closeTerminals { $0.connection === previous }
-            await next.takeOver(await previous.releaseForwards())
+            await next.takeOver(await previous.releaseForwards(goesOn: goesOn))
         }
         sendConnectionState(machineId, state: "connected")
         promise.resolve(nil)
-        await previous?.disconnect()
+        if !goesOn { await previous?.disconnect() }
+        if let displaced {
+            displaced.interrupt()
+            await displaced.disconnect()
+        }
     }
 
     /**

@@ -60,6 +60,8 @@ const native = {
     const answersIn = Math.max(50 + (linkMs * fetches) / (128 * 1024), (link.answersAt ?? 0) - Date.now());
     await new Promise((resolve) => setTimeout(resolve, link.dead ? timeoutMs : answersIn));
     if (link.dead) throw failure('E_TIMEOUT');
+    // A closed connection delivers nothing any more.
+    if (links.get(id) !== link) throw failure('E_NOT_CONNECTED');
     return { exitCode: 0, stdout: large ? 'x'.repeat(128 * 1024) : '__GHOSTEX_CONNECTED__', stderr: '' };
   },
 };
@@ -87,7 +89,7 @@ afterAll(() => {
 });
 
 const { ensureConnected } = await import('./connection');
-const { beginLinkTransfer } = await import('./linkActivity');
+const { beginLinkTransfer, noteLinkAnswer } = await import('./linkActivity');
 const { installStallWatch } = await import('./stallWatch');
 const { useMachinesStore } = await import('../machines/store');
 const { noteEasyConnectOn, setFallbackChoice } = await import('../machines/easyConnectRoute');
@@ -208,7 +210,7 @@ test('where Easy Connect was not allowed, Tailscale has nothing to prove and no 
   expect(tunnels).toEqual([]);
 });
 
-test('a fast Easy Connect does not take the place of a slow Tailscale that is still loading a list', async () => {
+test('a list still loading over a slow Tailscale arrives, also when a fast Easy Connect takes over meanwhile', async () => {
   tailscale = 'on';
   const machine = await computer();
   connect(machine);
@@ -217,9 +219,16 @@ test('a fast Easy Connect does not take the place of a slow Tailscale that is st
   // 418 KB at 400 kbit/s, and a new connection over Tailscale is as slow.
   link.answersAt = Date.now() + 8_400;
   tailscale = 'no sign-in';
+  const slot = currentSlot(machine.id);
+  let arrived = false;
+  void noteLinkAnswer(machine.id, native.exec(slot, 'list', 20_000)).then(() => (arrived = true));
   connect(machine, { verify: true, suspicion: 2_000, reason: 'a command got no answer' });
-  await advance(20_000);
-  expect(linkOf(machine)).toBe(link);
+  await advance(6_000);
+  expect(linkOf(machine).route).toBe('easyConnect');
+  expect(links.get(slot)).toBe(link);
+  await advance(4_000);
+  expect(arrived).toBe(true);
+  expect(links.get(slot)).not.toBe(link);
 });
 
 test('a chat that waits 15 seconds for its answer has the connection asked, and only one that says nothing is suspect', async () => {

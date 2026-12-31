@@ -60,7 +60,7 @@ afterAll(() => {
 
 const { ensureConnected, replacedByPhoneSince } = await import('./connection');
 const { GhostexNative } = await import('../../modules/ghostex-native/src');
-const { beginLinkTransfer } = await import('./linkActivity');
+const { beginLinkTransfer, noteLinkProgress } = await import('./linkActivity');
 const { emptySlot, freeTunnelKey, keepTunnelForRedial, takeTunnelSlot } = await import('./slotDial');
 const { installStallWatch } = await import('./stallWatch');
 const flush = globalThis.setImmediate;
@@ -129,6 +129,10 @@ test('what waits on a replaced connection fails only once the new one is up, and
   link.dead = true;
   void ensureConnected(machine, { verify: true, reason: 'network changed' });
   await advance(3_000);
+  // The old one stays until the new one has carried an answer.
+  expect(heard).toEqual(['disconnected', 'connected']);
+  noteLinkProgress(machine.id);
+  await advance(100);
   listener.remove();
   expect(heard).toEqual(['disconnected', 'connected', 'closed']);
   expect(replacedByPhoneSince(machine.id, sentAt)).toBe(true);
