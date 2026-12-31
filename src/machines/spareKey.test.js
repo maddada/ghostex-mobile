@@ -93,7 +93,39 @@ const appGoes = (next) => {
   appState.currentState = next;
   for (const listener of [...appState.listeners]) listener(next);
 };
-mock.module('react-native', () => ({ ...reactNative, AppState: appState }));
+/** What the dial at the start of the app has: native's modules themselves, and the file it keeps. */
+let keptFile = null;
+const keptSecrets = {};
+const realGlobals = { expo: globalThis.expo, __DEV__: globalThis.__DEV__ };
+Object.assign(globalThis, {
+  expo: {
+    modules: {
+      GhostexNative: native,
+      ExpoSecureStore: { getValueWithKeySync: (key) => keptSecrets[key] ?? null },
+      FileSystem: {
+        documentDirectory: 'file:///d/',
+        FileSystemFile: class {
+          get exists() {
+            return keptFile !== null;
+          }
+          textSync() {
+            return keptFile;
+          }
+          writeSync(text) {
+            keptFile = text;
+          }
+        },
+      },
+    },
+  },
+});
+const turboModule = { getConstants: () => ({ initialAppState: 'active' }), installModules() {} };
+mock.module('react-native', () => ({
+  ...reactNative,
+  AppState: appState,
+  NativeModules: {},
+  TurboModuleRegistry: { get: () => turboModule },
+}));
 mock.module('../../modules/ghostex-native/src', () => ({ GhostexNative: withConnectionSlots(native) }));
 mock.module('../chat/rust/machine-link', () => ({ ...realLink, chatMachineLink: () => ({ rpc }) }));
 mock.module('./credentials', () => ({
@@ -105,6 +137,7 @@ mock.module('./credentials', () => ({
     encodeSavedAddresses({ fetchedAt: Date.now(), addresses: [{ address: 'tc1', relay: 'tc1.example', kind: 'ghostex' }] }),
 }));
 afterAll(() => {
+  Object.assign(globalThis, realGlobals);
   mock.module('react-native', () => reactNative);
   mock.module('../../modules/ghostex-native/src', () => realNative);
   mock.module('../chat/rust/machine-link', () => realLink);
@@ -113,9 +146,11 @@ afterAll(() => {
 
 const { ensureConnected } = await import('../remote/connection');
 const { beginLinkTransfer, noteAsked, noteLinkAnswer, noteLinkProgress } = await import('../remote/linkActivity');
-const { emptySlot, freeTunnelKey, noteInheritedTunnel, takeBackSharedKey } = await import(
+const { emptySlot, noteInheritedTunnel, takeBackSharedKey } = await import(
   '../remote/slotDial'
 );
+const { adoptInherited, dialKeptComputers, earlyConnectWaits, keepEarlyConnect } = await import('../remote/earlyConnect');
+const { credentialKey } = await import('./credentialKeys');
 const { useMachinesStore } = await import('./store');
 const { noteEasyConnectOn, setActiveRoute, setFallbackChoice } = await import('./easyConnectRoute');
 const { forgetEasyConnectLinkKey, loadRegistered, saveRegistered } = await import('./easyConnectLinkKeyState');
@@ -442,18 +477,43 @@ test('nothing is registered once the person is back before the computer was aske
   expect(asked).not.toContain(register);
 });
 
-test('a tunnel from before the script restarted keeps the shared key for itself, in use or not', async () => {
+test('a tunnel from before the script restarted is dialled again in its slot once its connection dropped', async () => {
+  const os = process.env.EXPO_OS;
+  process.env.EXPO_OS = 'ios';
   const machine = { id: 'inherited', name: 'pc', host: 'tailcat-x', username: 'me', port: 22, transport: 'tailcat' };
   useMachinesStore.setState({ machines: [...before, machine] });
-  occupySlot('inherited#2');
-  setCurrentSlot('inherited', 'inherited#2');
   links.set('inherited#2', { dead: false });
+  await adoptInherited('inherited');
+  links.delete('inherited#2');
   connect(machine, { verify: true, reason: 'back in front' });
   await advance(1_000);
-  // The computer's own key is not registered yet, and the shared one has a tunnel already.
-  expect(freeTunnelKey('inherited', { own: false, spare: false, sharedIdle: true })).toBeNull();
+  // The computer's own key is not registered yet, and the tunnel still there has the shared one: not a second one beside it.
+  expect(tunnels.map(({ id }) => id)).toEqual(['inherited#2']);
   await emptySlot('inherited#2');
   setCurrentSlot('inherited', 'inherited');
+  if (os === undefined) delete process.env.EXPO_OS;
+  else process.env.EXPO_OS = os;
+});
+
+/** The keep-alive was changed since: the dial at the start of the app has other details and ends unused. */
+test('a dial at the start of the app that is not taken over does not keep the shared key', async () => {
+  const machine = { id: 'cold', name: 'pc', host: 'tailcat-y', username: 'me', port: 22, transport: 'tailcat' };
+  useMachinesStore.setState({ machines: [...before, machine] });
+  accepted = new Set(['nodekey:shared']);
+  const kept = { host: '100.64.0.5', port: 22, username: 'me', password: 'x', keepAliveIntervalSec: 30, tailcatToken: 'tc1' };
+  Object.assign(keptSecrets, { [credentialKey('cold', 'password')]: 'x', [credentialKey('cold', 'tailcattoken')]: 'tc1' });
+  keepEarlyConnect('cold', kept, { ownKey: false, tailscale: false });
+  globalThis.__DEV__ = false;
+  dialKeptComputers();
+  globalThis.__DEV__ = realGlobals.__DEV__;
+  expect(earlyConnectWaits('cold')).toBe(true);
+  let through = false;
+  void ensureConnected(machine).then(
+    () => (through = true),
+    () => undefined,
+  );
+  await advance(5_000);
+  expect([through, linkOf(machine)?.dead]).toEqual([true, false]);
 });
 
 test('the shared key of such a tunnel is taken back when another computer needs it', async () => {

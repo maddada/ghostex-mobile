@@ -376,7 +376,7 @@ export function ensureConnected(
   let keysFound = (): void => undefined;
   const dialing = (async () => {
     usualAttemptBegan(machine.id);
-    await adoptInherited(machine.id);
+    const inherited = await adoptInherited(machine.id);
     assertCurrent();
     if (attempt.reset) void dropEarlyConnect(machine.id);
     // A connect made as the script started is taken over by the dial below, even when it is up already.
@@ -401,7 +401,8 @@ export function ensureConnected(
     };
     const keys = await tunnelKeysOf(machine);
     assertCurrent();
-    if (machine.transport === 'tailcat') noteInheritedTunnel(machine.id, keys.own);
+    // Only that one: a dial made at the start of the app has its slot too, and gives it back when it isn't taken over.
+    if (inherited && machine.transport === 'tailcat') noteInheritedTunnel(machine.id, keys.own);
     const noTunnelKey = (): boolean => freeTunnelKey(machine.id, keys) === null;
     const onEasyConnect = (): boolean => machine.transport === 'tailcat' || getActiveRoute(machine.id) === 'easyConnect';
     let check: Promise<Verdict> | null = null;
