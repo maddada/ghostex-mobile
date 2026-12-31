@@ -56,8 +56,9 @@ const native = {
     if (link.route === 'tailscale' && large && tailscale === 'small only') link.dead = true;
     const fetches = Number(/head -c (\d+)/.exec(command)?.[1] ?? 0);
     const answersIn = Math.max(50 + (linkMs * fetches) / (128 * 1024), (link.answersAt ?? 0) - Date.now());
-    await new Promise((resolve) => setTimeout(resolve, link.dead ? timeoutMs : answersIn));
-    if (link.dead) throw failure('E_TIMEOUT');
+    // As native: a command without an answer in its time ends, however alive its connection is.
+    await new Promise((resolve) => setTimeout(resolve, link.dead ? timeoutMs : Math.min(timeoutMs, answersIn)));
+    if (link.dead || answersIn > timeoutMs) throw failure('E_TIMEOUT');
     // A closed connection delivers nothing any more.
     if (links.get(id) !== link) throw failure('E_NOT_CONNECTED');
     return { exitCode: 0, stdout: large ? 'x'.repeat(128 * 1024) : '__GHOSTEX_CONNECTED__', stderr: '' };
@@ -161,20 +162,35 @@ test('CONTROL a request without an answer keeps the slow connection', async () =
   expect(linkOf(machine)).toBe(link);
 });
 
-test.each([4_000, 8_400])('A opening a terminal while a list loads for %d ms keeps the slow connection', async (ms) => {
-  const { machine, link } = await slowLink(ms, 2_600);
+test('A opening a terminal while a list loads for 4 s keeps the slow connection', async () => {
+  const { machine, link } = await slowLink(4_000, 2_600);
   loadList(machine);
   connect(machine, { verify: true, dialNow: true, reason: 'opening an agent terminal' });
   await advance(20_000);
   expect(linkOf(machine) === link).toBe(true);
 });
 
-test('B a picture of 3 MB at 2 Mbit/s keeps its connection', async () => {
+test('A one whose check runs out after 5 s gets a second one beside it, and still brings its list', async () => {
+  const { machine, link } = await slowLink(8_400, 2_600);
+  const slot = currentSlot(machine.id);
+  const list = loadList(machine);
+  connect(machine, { verify: true, dialNow: true, reason: 'opening an agent terminal' });
+  await advance(8_000);
+  expect([linkOf(machine) === link, links.get(slot) === link, list.arrived]).toEqual([false, true, false]);
+  await advance(1_000);
+  expect(list.arrived).toBe(true);
+});
+
+test('B a picture of 3 MB at 2 Mbit/s keeps its connection until it is there, whichever is in use by then', async () => {
   const { machine, link } = await slowLink(12_600, 524);
-  beginLinkTransfer(machine.id, 60_000, 'file');
+  const slot = currentSlot(machine.id);
+  const picture = beginLinkTransfer(machine.id, 60_000, 'file');
   connect(machine, { verify: true, suspicion: 1_000, reason: 'a chat request got no answer' });
-  await advance(20_000);
-  expect(linkOf(machine) === link).toBe(true);
+  await advance(40_000);
+  expect(links.get(slot) === link).toBe(true);
+  picture(true);
+  await advance(1_000);
+  expect(links.has(slot)).toBe(linkOf(machine) === link);
 });
 
 test('a picture of 84 s keeps its connection while its pieces are seen to arrive, whatever else waits behind it', async () => {
