@@ -84,7 +84,8 @@ export async function keepChatText(
   const epoch = pairingEpoch(machine.id);
   const [chat, boot] = await Promise.all([
     inTime(sessionChatRpc(machine, 'readSessionChat', read)).then((answer) => {
-      answered?.(answer.error?.code === 'unreachable' ? 0 : JSON.stringify(answer).length);
+      const came = answer !== null && answer.error?.code !== 'unreachable';
+      answered?.(came ? JSON.stringify(answer).length : 0);
       return answer;
     }),
     readComposerBoot(storageKeyOf(target), Date.now()).catch(() => null),

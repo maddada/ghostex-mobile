@@ -82,8 +82,17 @@ const LEAST_BYTES = 3_000;
 const FAST_FOR_MS = 5 * 60_000;
 
 type Line = 'fast' | 'slow' | 'unknown';
-/** How a computer's line did last. `slow`: how many times in a row, as the first may have been the computer reading a long chat. */
-const lines = new Map<string, { at: number; slow: number }>();
+/**
+ * How a computer's line did last. `slow`: how many times in a row, as the first may have been the computer reading a long
+ * chat. `wayMs`: the way there and back when it was tried.
+ */
+const lines = new Map<string, { at: number; slow: number; wayMs: number }>();
+
+/** The way there and back, by the second of two questions: the first may have to open what the second and the rows go over. */
+async function wayOf(machine: RustChatTarget['machine']): Promise<number> {
+  if ((await roundTrip(machine)) === null) return 0;
+  return (await roundTrip(machine)) ?? 0;
+}
 
 function lineOf(machineId: string, nowMs: number): Line {
   const line = lines.get(machineId);
@@ -356,18 +365,16 @@ async function step(): Promise<void> {
   const stopped = (): boolean => (gaveWay ||= anyRustChatOpening());
   const target = targetOf(next.text);
   const { id } = target.machine;
-  const way = roundTrip(target.machine).catch(() => null);
-  let judged: Promise<unknown> | null = null;
-  const answered = (size: number): void => {
-    const at = Date.now();
-    judged = way.then((roundTripMs) => {
-      const slow = fastLine(size, at - now, roundTripMs ?? 0) ? 0 : (lines.get(id)?.slow ?? 0) + 1;
-      lines.set(id, { at, slow });
-    });
-  };
   await alone(async () => {
+    const wayMs = lineOf(id, now) === 'fast' ? lines.get(id)!.wayMs : await wayOf(target.machine);
+    if (stopped()) return;
+    const askedAt = Date.now();
+    const answered = (size: number): void => {
+      const at = Date.now();
+      const slow = fastLine(size, at - askedAt, wayMs) ? 0 : (lines.get(id)?.slow ?? 0) + 1;
+      lines.set(id, { at, slow, wayMs });
+    };
     question.kept = await keepChatText(target, { answered, stopped });
-    await judged;
   });
   // It was not the computer's fault, so it doesn't wait as after one that is too slow.
   if (gaveWay) asked.delete(next.text);

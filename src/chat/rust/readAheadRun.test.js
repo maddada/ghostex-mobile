@@ -26,6 +26,10 @@ let slow = false;
 let takes = 0;
 /** How long its rows are on their way. */
 let line = 0;
+/** Health questions so far: the first of two has to open a connection, which takes much longer. */
+let trips = 0;
+/** What happens at the next one. */
+let onTrip = () => undefined;
 let grown;
 let appState;
 let opening = false;
@@ -90,7 +94,7 @@ mock.module('./textAhead', () => ({
 }));
 mock.module('./paintedChat', () => ({ ...real.painted, onPaintedChatKept: (listener) => void (kept = listener), onPaintedChatsForgotten: (listener) => void (forgotten = listener) }));
 mock.module('./machine-link', () => ({ ...real.link, chatMachineLink: () => ({ current: () => 'socket' }) }));
-mock.module('../../machines/connectionHealth', () => ({ ...real.health, roundTrip: async () => 0 }));
+mock.module('../../machines/connectionHealth', () => ({ ...real.health, roundTrip: async () => (onTrip(), (trips += 1) % 2 === 1 ? 5_000 : 0) }));
 mock.module('./wasm-core/bridge', () => ({
   ...real.bridge,
   wasmCoreBridge: { currentPage: () => 1, onGrown: (listener) => void (grown = listener) },
@@ -325,4 +329,18 @@ test('a day with chats that run ahead', async () => {
   line = 0;
   await pass(70_000);
   expect(hosts.size).toBe(3);
+
+  // A tap while the way is timed: the rows aren't even asked for.
+  appState('background');
+  await pass(361_000);
+  forgotten('one');
+  did();
+  onTrip = () => void (opening = true);
+  appState('active');
+  await pass(10_000);
+  expect(did()).toEqual([]);
+  onTrip = () => undefined;
+  opening = false;
+  await pass(10_000);
+  expect(did()[0]).toStartWith('text');
 });
