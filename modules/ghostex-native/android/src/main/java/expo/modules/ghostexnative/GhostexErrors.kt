@@ -8,6 +8,7 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.concurrent.TimeoutException
 import net.schmizz.sshj.connection.channel.OpenFailException
+import net.schmizz.sshj.transport.TransportException
 import net.schmizz.sshj.userauth.UserAuthException
 
 /** Error codes shared with the TS contract (GhostexNative.types.ts / ARCHITECTURE.md). */
@@ -61,6 +62,13 @@ private fun causeChain(error: Throwable): Sequence<Throwable> = sequence {
     current = current.cause
     hops++
   }
+}
+
+/** Whether the computer itself ended a connection that was up, rather than the network or this phone. */
+internal fun isClosedByServer(error: Throwable): Boolean = causeChain(error).any {
+  val said = it.message.orEmpty()
+  it is SocketException && it !is ConnectException && said.contains("reset", ignoreCase = true) ||
+    it is TransportException && (said.contains("closed connection during identification") || said.contains("encountered EOF"))
 }
 
 /**

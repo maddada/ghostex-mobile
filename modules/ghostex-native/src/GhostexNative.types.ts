@@ -28,8 +28,9 @@ export type SshConfig = {
    */
   dialTimeoutSec?: number;
   /**
-   * `askAgain`: how often the TCP connect asks a computer again that stays silent, in its first 5 seconds and with at
-   * most four tries open; the first that answers wins. Absent or 0: it asks twice.
+   * `askAgain`: how often the TCP connect asks a computer again that stays silent, in its first 5 seconds; the first
+   * try that answers wins. After about 2 s, or for a computer that closed connections before the sign-in, at most every
+   * 500 ms. One computer is asked 12 times in 16 s at most, over all connects together. Absent or 0: it asks twice.
    */
   askAgainMs?: number;
   /**

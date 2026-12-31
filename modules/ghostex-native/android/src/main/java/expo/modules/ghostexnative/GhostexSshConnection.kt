@@ -195,6 +195,7 @@ class GhostexSshConnection(
   private fun dial() {
     var verifier: GhostexPersistedHostKeyVerifier? = null
     var socket: Socket? = null
+    var greeted = false
     try {
       val preparing = workExecutor.submit(Callable { prepare() })
       val (dialHost, dialPort) = resolveDialTarget()
@@ -225,6 +226,7 @@ class GhostexSshConnection(
       verifier = GhostexPersistedHostKeyVerifier(config.host, config.port, hostKeys)
       ssh.addHostKeyVerifier(verifier)
       dialSteps.run("ssh.kex") { ssh.connect(dialHost, dialPort) }
+      greeted = true
       Log.i(
         LOG_TAG,
         "transport up for $machineId in ${System.currentTimeMillis() - connectStartedAt}ms"
@@ -239,6 +241,10 @@ class GhostexSshConnection(
       if (config.keepAliveEnabled) startLiveness(ssh)
       liveness.onWrite = linkWatch::noteWrite
     } catch (error: Exception) {
+      val calledOff = synchronized(lifecycleLock) { closed }
+      if (!greeted && !calledOff && isClosedByServer(error)) {
+        socket?.let { GhostexTries.at(it.inetAddress, it.port).closedEarly() }
+      }
       try {
         socket?.close()
         client?.close()
