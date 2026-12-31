@@ -68,7 +68,7 @@ class GhostexSshConnection(
   /** Notices a path that stopped moving, uploads included (`GhostexSshLiveness`). */
   private val liveness = GhostexSshLiveness(machineId)
   /** The steps of this connection's one connect. */
-  val dialSteps = GhostexDialSteps()
+  internal val dialSteps = GhostexDialSteps()
 
   private val lifecycleLock = Any()
   private val cleanupStarted = AtomicBoolean(false)
