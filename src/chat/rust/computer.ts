@@ -10,7 +10,12 @@
  * held while it is offline waits on the gxserver of another of the phone's computers that has been
  * connected to it (`knowsComputer`, server/src/connected_computers/held_sends.rs): the page's "a
  * message held from the phone would go to whichever computer the phone is connected to". With no
- * such computer the hold is refused and the message stays in the chat as "Not sent".
+ * such computer the hold is refused, and the phone keeps the message itself (next).
+ *
+ * CDXC:RemoteMachines 2026-12-31 DECISION: user, asked whether the phone itself should keep a message sent while its
+ * computer is offline: "Keep it on the phone". It says "Sends when <computer> is back" with Cancel, survives closing the
+ * app, goes exactly once when the phone reaches the computer again, and is the chat box's again after 24 hours
+ * (gx-chat-core `session/computer.rs`; `keptSends.ts` for chats that are not open). Supersedes "Not sent" there.
  */
 
 import type { MachineConnectionTarget } from '../../machines/credentials';
@@ -38,6 +43,8 @@ export type ChatSessionComputer = {
   answeredAtMs?: number;
   /** How long a message keeps going to the computer itself before it is held (gx-chat-core `send_wait_ms`). */
   sendWaitMs?: number;
+  /** The phone keeps a message itself when no other computer can hold it (gx-chat-core `keeps_sends`). */
+  keepsSends?: boolean;
 };
 
 /** The three calls that go to the computer holding the message, never the session's own. */
@@ -99,6 +106,7 @@ export function sessionComputer(machineId: string, projectId: string, sessionId:
   if (check?.answeredAtMs !== undefined) computer.answeredAtMs = check.answeredAtMs;
   const waitMs = sendWaitMs(machineId);
   if (waitMs !== null) computer.sendWaitMs = waitMs;
+  if (keepsSends(machineId)) computer.keepsSends = true;
   return computer;
 }
 
@@ -108,9 +116,16 @@ const SEND_WAIT_BEFORE_HOLD_MS = 15_000;
 const sendsOnce = new Set<string>();
 /** The computer of the phone's that said it can hold messages for this one. */
 const holderOf = new Map<string, string>();
+/** The entry that is being paired with another computer right now. */
+let changingPair: string | null = null;
 onPairingChanged((machineId) => {
   sendsOnce.delete(machineId);
   holderOf.delete(machineId);
+  // An open chat gives up what it keeps: nothing written for the computer before goes to the next one by itself.
+  changingPair = machineId;
+  for (const listener of [...checkListeners]) listener();
+  changingPair = null;
+  for (const listener of [...checkListeners]) listener();
 });
 
 /** As long as a change of network takes, or else the time a request has anyway. */
@@ -127,6 +142,15 @@ function sendWaitMs(machineId: string): number | null {
     ? SEND_WAIT_BEFORE_HOLD_MS
     : // Read here, not as this file loads: transport.ts loads it, and is not done itself by then.
       RPC_EXEC_TIMEOUT_MS;
+}
+
+/**
+ * A message this phone keeps goes by itself later, so only to a gxserver that delivers a send once. Not known yet counts
+ * as yes: the core sends nothing before `sendWaitMs` says so. A sleeping Cloud Box is woken by the message itself.
+ */
+function keepsSends(machineId: string): boolean {
+  if (isCloudBoxMachineId(machineId) || changingPair === machineId) return false;
+  return sendsOnce.has(machineId) || knownCapabilities(machineId).length === 0;
 }
 
 /** The phone's other computers whose last sessions read worked. */
@@ -220,6 +244,15 @@ export async function checkComputer(machine: MachineConnectionTarget): Promise<v
 export function computerAnswers(machineId: string): void {
   checks.set(machineId, { silent: false, answeredAtMs: Date.now() });
   for (const listener of [...checkListeners]) listener();
+  for (const listener of [...answerListeners]) listener(machineId);
+}
+
+const answerListeners = new Set<(machineId: string) => void>();
+
+/** Calls `listener` at every {@link computerAnswers}. */
+export function onComputerAnswers(listener: (machineId: string) => void): () => void {
+  answerListeners.add(listener);
+  return () => answerListeners.delete(listener);
 }
 
 /** The phone's computer whose gxserver holds this chat's messages, once one was found. */

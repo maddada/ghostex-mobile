@@ -2805,6 +2805,11 @@ async function closeOnceSettled(held: HostEntry): Promise<void> {
   held.closing = false;
 }
 
+/** Whether somebody holds this chat, or this page's box, open now. */
+export function rustChatOpen(target: RustChatTarget): boolean {
+  return hosts.has(rustChatKey(target));
+}
+
 /**
  * The host of a chat that is open now (a mounted chat screen holds it), or null; unlike
  * {@link acquireRustChatHost} it never starts one. For text another screen adds to that chat's draft (Files'

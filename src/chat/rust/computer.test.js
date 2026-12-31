@@ -28,6 +28,7 @@ const { checkComputer, computerAnswers, heldSendRpc, sessionComputer, subscribeS
   await import('./computer');
 const { beginLinkTransfer } = await import('../../remote/linkActivity');
 const { whileOut } = await import('./sendsOut');
+const { notePairingChanged } = await import('../../machines/pairingEpoch');
 const { useMachinesStore } = await import('../../machines/store');
 const { useInventoryStore } = await import('../../inventory/store');
 
@@ -155,4 +156,29 @@ test('every sign of the computer reaches its open chats, also when nobody notice
   stop();
   computerAnswers('back');
   expect(told).toHaveLength(1);
+});
+
+test('the phone keeps a message for every computer but one known to type it twice, or a Cloud Box', () => {
+  const keeps = (id) => sessionComputer(id, 'P', 'S').keepsSends === true;
+  computers(['unknown', 'once', 'before']);
+  capabilities = { once: ['sendRequestLedger'], before: ['linkCompression'] };
+  expect([keeps('unknown'), keeps('once'), keeps('before')]).toEqual([true, true, false]);
+  expect(waits('unknown')).toBeUndefined();
+  // Asked for again while the connection is made, and then an older version.
+  capabilities = {};
+  expect(keeps('once')).toBe(true);
+  capabilities = { once: ['linkCompression'] };
+  expect(keeps('once')).toBe(false);
+  capabilities = {};
+});
+
+test('an open chat gives up what it keeps when its entry is paired with another computer', () => {
+  computers(['pc']);
+  capabilities = { pc: ['sendRequestLedger'] };
+  const told = [];
+  const stop = subscribeSessionComputer('pc', 'P', 'S', (computer) => told.push(computer.keepsSends === true));
+  notePairingChanged('pc');
+  stop();
+  expect(told).toEqual([false, true]);
+  capabilities = {};
 });
