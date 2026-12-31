@@ -265,6 +265,7 @@ export async function noteNativeSteps(machineId: string, slot: string, from: num
 export function dialInSlot(machineId: string, slot: string, config: SshConfig, span: NetSpan | null = null): SlotDial {
   let ended = false;
   let tunnelUp = false;
+  let tunnelStart: Promise<unknown> = Promise.resolve();
   const from = netNow();
   holdSlot(slot);
   connecting.add(slot);
@@ -276,7 +277,7 @@ export function dialInSlot(machineId: string, slot: string, config: SshConfig, s
     }
     if (config.tailcatToken !== undefined) {
       // On its own first: the connect loads its sign-in code meanwhile, then joins this tunnel.
-      timed(
+      tunnelStart = timed(
         machineId,
         'tunnel.start',
         () => GhostexNative.startTailcatForward(slotId(slot), config.tailcatToken!, config.port),
@@ -290,10 +291,14 @@ export function dialInSlot(machineId: string, slot: string, config: SshConfig, s
     await GhostexNative.connect(slotId(slot), config);
   });
   const settle = (): void => void connecting.delete(slot);
-  const settled = up.then(() => {
-    // One that came up after it was told to end is ended once more (`emptySlot`).
-    if (!ended) settle();
-  }, settle);
+  const settled = up.then(
+    () => {
+      // One that came up after it was told to end is ended once more (`emptySlot`).
+      if (!ended) settle();
+    },
+    // So is a tunnel native only begins after it was told to end it: until then its key is not free either.
+    () => tunnelStart.then(settle),
+  );
   return {
     slot,
     from,
