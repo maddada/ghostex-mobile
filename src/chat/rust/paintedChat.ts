@@ -27,7 +27,7 @@ const FEW_ROWS = 6;
 /** As many chats as keep a retained transcript (`storage.ts`), as long as they are small together. */
 const MAX_CHATS = 200;
 const MAX_BYTES = 16 * 1024 * 1024;
-const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+export const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** What the transcript's rows read from the document (`TranscriptScope`, `transcriptFlags`, `quietLinesOf`). */
 const ROW_FIELDS = [
@@ -145,10 +145,16 @@ function keptRoom(file: File): number | null {
 }
 
 let onKept: ((chatKey: string) => void) | null = null;
+let onForgotten: ((machineId: string) => void) | null = null;
 
 /** Told each time a chat's newest rows were kept, or it had none to keep (`readAhead.ts` knows from it whose are old). */
 export function onPaintedChatKept(listener: (chatKey: string) => void): void {
   onKept = listener;
+}
+
+/** Told when a computer's chats have no rows kept any more. */
+export function onPaintedChatsForgotten(listener: (machineId: string) => void): void {
+  onForgotten = listener;
 }
 
 /** Keeps the chat's newest rows; its last ones went when there are none (a cleared chat). */
@@ -202,6 +208,7 @@ export function writePaintedChat(
 export function forgetPaintedChats(machineId: string): void {
   const prefix = `${hashed(machineId)}-`;
   for (const file of paintedFiles()) if (file.name.startsWith(prefix)) remove(file);
+  onForgotten?.(machineId);
 }
 
 /** At start, away from the first drawing: old ones go, and the oldest past the limit. */

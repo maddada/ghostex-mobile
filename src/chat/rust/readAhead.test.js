@@ -79,11 +79,14 @@ test('the chat just opened is kept at once, without using up the swap of that mi
 test("a chat's rows are read when something happened since, at most every five minutes, and not while it runs", () => {
   const list = [listed('r', { running: true }), listed('a', { activity: '2' }), listed('b', { reachable: false }), listed('c')];
   const read = new Map();
+  const texts = (at, entries) => new Map(Object.entries(entries).map(([key, activity]) => [key, { activity, at }]));
   expect(nextText(list, new Map(), read, 0)).toBe('a');
-  expect(nextText(list, new Map([['a', '2']]), read, 0)).toBe('c');
-  expect(nextText(list, new Map([['a', '2'], ['c', '1']]), read, 0)).toBeNull();
+  expect(nextText(list, texts(0, { a: '2' }), read, 0)).toBe('c');
+  expect(nextText(list, texts(0, { a: '2', c: '1' }), read, 0)).toBeNull();
+  // The phone clears old rows away after a week.
+  expect(nextText(list, texts(0, { a: '2', c: '1' }), read, 4 * 24 * 60 * MINUTE)).toBe('a');
   // Its agent wrote on.
-  const old = new Map([['a', '1'], ['c', '1']]);
+  const old = texts(0, { a: '1', c: '1' });
   expect(nextText(list, old, new Map([['a', 0]]), 4 * MINUTE)).toBeNull();
   expect(nextText(list, old, new Map([['a', 0]]), 5 * MINUTE)).toBe('a');
   // Its agent is done.

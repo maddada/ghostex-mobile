@@ -16,6 +16,7 @@ const hosts = new Map();
 let seen;
 /** A chat's newest rows were kept: by a read, or by the chat itself when it ended. */
 let kept;
+let forgotten;
 let grown;
 let appState;
 let opening = false;
@@ -53,7 +54,7 @@ mock.module('./textAhead', () => ({
     return true;
   },
 }));
-mock.module('./paintedChat', () => ({ ...real.painted, onPaintedChatKept: (listener) => void (kept = listener) }));
+mock.module('./paintedChat', () => ({ ...real.painted, onPaintedChatKept: (listener) => void (kept = listener), onPaintedChatsForgotten: (listener) => void (forgotten = listener) }));
 mock.module('./machine-link', () => ({ ...real.link, chatMachineLink: () => ({ current: () => 'socket' }) }));
 mock.module('./wasm-core/bridge', () => ({
   ...real.bridge,
@@ -143,6 +144,17 @@ test('a day with chats that run ahead', async () => {
   opening = false;
   await pass(3_000);
   expect(did()).toEqual(['text f']);
+
+  // Paired again: the phone kept nothing of it.
+  await pass(300_000);
+  did();
+  publish();
+  await pass(20_000);
+  expect(did()).toEqual([]);
+  forgotten('one');
+  publish();
+  await pass(20_000);
+  expect(did().sort()).toEqual(Object.keys(list).filter((id) => !hosts.has(id)).map((id) => `text ${id}`));
 
   // Switched off in the app: its chats end, and it is asked nothing more.
   useMachinesStore.setState({ machines: [{ ...machine, disabled: true }] });

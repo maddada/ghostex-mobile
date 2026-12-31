@@ -21,6 +21,7 @@ import { isDemoMachineId } from '../../demo/identity';
 import { useInventoryStore } from '../../inventory/store';
 import { enabledMachines, useMachinesStore } from '../../machines/store';
 import { sessionOpensInChatView } from '../../screens/terminal-screen/session-lookups';
+import { isBroadcastModeOn } from '../../settingsSync/broadcastMode';
 import { attachSessionKey } from '../../terminal/sessions';
 import {
   acquireRustChatHost,
@@ -31,7 +32,7 @@ import {
   type RustChatTarget,
 } from './host';
 import { chatMachineLink } from './machine-link';
-import { onPaintedChatKept } from './paintedChat';
+import { MAX_AGE_MS, onPaintedChatKept, onPaintedChatsForgotten } from './paintedChat';
 import { keepChatText } from './textAhead';
 import { wasmCoreBridge } from './wasm-core/bridge';
 
@@ -128,21 +129,26 @@ export function nextStep(
   return start.running ? { end: last } : { end: last, swap: true };
 }
 
+/** What a chat's kept rows show, by when it last did something, and since when they are kept. */
+type KeptText = { activity: string; at: number };
+
 /**
  * The next chat whose rows are to be read, of `wanted` in the order of `likelyFirst`: something happened in it since
- * they were kept (`textOf`: the activity they show), and it was not read (`readAt`) just before.
+ * they were kept (`textOf`), or they are about to be cleared away for their age, and it was not read (`readAt`) just before.
  */
 export function nextText(
   wanted: readonly Pick<ListedChat, 'key' | 'reachable' | 'running' | 'activity' | 'news'>[],
-  textOf: ReadonlyMap<string, string>,
+  textOf: ReadonlyMap<string, KeptText>,
   readAt: ReadonlyMap<string, number>,
   nowMs: number,
 ): string | null {
   const due = ({ key, news }: Pick<ListedChat, 'key' | 'news'>): boolean =>
     nowMs - (readAt.get(key) ?? -Infinity) >= (news ? NEWS_AGAIN_MS : TEXT_AGAIN_MS);
-  const next = wanted
-    .slice(0, TEXTS)
-    .find((chat) => chat.reachable && !chat.running && textOf.get(chat.key) !== chat.activity && due(chat));
+  const shown = ({ key, activity }: Pick<ListedChat, 'key' | 'activity'>): boolean => {
+    const text = textOf.get(key);
+    return text?.activity === activity && nowMs - text.at < MAX_AGE_MS / 2;
+  };
+  const next = wanted.slice(0, TEXTS).find((chat) => chat.reachable && !chat.running && !shown(chat) && due(chat));
   return next?.key ?? null;
 }
 
@@ -189,7 +195,7 @@ function chatsNow(): (ListedChat & { target: RustChatTarget })[] {
 const NOTED_KEY = 'ghostex.chatsAhead.v1';
 const MAX_OPENED = 8;
 const MAX_TEXTS = 200;
-const noted = { opened: [] as string[], textOf: new Map<string, string>() };
+const noted = { opened: [] as string[], textOf: new Map<string, KeptText>() };
 
 async function loadNoted(): Promise<void> {
   try {
@@ -198,8 +204,8 @@ async function loadNoted(): Promise<void> {
       Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : [];
     // A chat opened while this was read comes first.
     noted.opened = [...new Set([...noted.opened, ...strings(stored.opened)])].slice(0, MAX_OPENED);
-    for (const [key, activity] of Array.isArray(stored.textOf) ? (stored.textOf as unknown[]).map(strings) : []) {
-      if (key !== undefined && activity !== undefined && !noted.textOf.has(key)) noted.textOf.set(key, activity);
+    for (const [key, text] of Array.isArray(stored.textOf) ? (stored.textOf as [string, KeptText][]) : []) {
+      if (typeof text?.activity === 'string' && typeof text.at === 'number' && !noted.textOf.has(key)) noted.textOf.set(key, text);
     }
   } catch {
     // Unreadable: the texts are read once more.
@@ -251,7 +257,9 @@ async function step(): Promise<void> {
   const awake = nextStep(chats.filter((chat) => !chat.asleep), kept, now, swappedAt);
   // One that starts brings its own rows.
   const others = awake !== null && 'start' in awake ? chats.filter((chat) => chat.key !== awake.start) : chats;
-  const next = nextWork(awake, nextText(others, noted.textOf, readAt, now), kept.size);
+  // Broadcast mode keeps no rows (`paintedChat.ts`).
+  const text = isBroadcastModeOn() ? null : nextText(others, noted.textOf, readAt, now);
+  const next = nextWork(awake, text, kept.size);
   if (next === null) return;
   if ('waitMs' in next) return later(Math.max(next.waitMs, QUIET_MS));
   // A chat of a screen that opens comes first.
@@ -327,7 +335,12 @@ export function initChatReadAhead(): void {
     if (chat === undefined) return;
     // The newest last, so that the oldest go first.
     noted.textOf.delete(key);
-    noted.textOf.set(key, chat.activity);
+    noted.textOf.set(key, { activity: chat.activity, at: Date.now() });
+    saveNoted();
+  });
+  // Removed, or paired again and maybe another computer.
+  onPaintedChatsForgotten((machineId) => {
+    for (const key of [...noted.textOf.keys()]) if ((JSON.parse(key) as string[])[0] === machineId) noted.textOf.delete(key);
     saveNoted();
   });
   AppState.addEventListener('change', (state) => {
