@@ -364,7 +364,9 @@ extension SSHConnection {
             forward.owner = self
             watchForwardListener(forward)
             let own = portForwards[forward.remotePort]
-            if let own, own.remoteHost != forward.remoteHost {
+            // The previous connection's main ones come first and stay the ones given out: a page keeps its address however
+            // often this happens.
+            if let own, own.remoteHost != forward.remoteHost || forwards.contains(where: { $0 === own }) {
                 furtherForwards.append(forward)
                 continue
             }
