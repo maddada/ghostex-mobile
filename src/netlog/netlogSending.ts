@@ -66,11 +66,12 @@ function phoneFolder(): NetlogFolder {
 
 function thisRun(): NetRun {
   const random = Math.floor(Math.random() * 36 ** 6).toString(36);
+  const label = process.env.EXPO_PUBLIC_GHOSTEX_NET_TEST_LABEL;
   return {
     id: `${Date.now().toString(36)}-${random}`,
     app: Application.nativeApplicationVersion ?? 'unknown',
     // Which test app this is: they all have the same version (tooling/release-mobile/android-net-test.sh).
-    label: process.env.EXPO_PUBLIC_GHOSTEX_NET_TEST_LABEL ?? 'none',
+    ...(label === undefined ? {} : { label }),
     build: Application.nativeBuildVersion ?? 'unknown',
     runtime: String(Updates.runtimeVersion ?? 'none'),
     update: Updates.updateId ?? 'builtIn',
