@@ -24,7 +24,9 @@ const MAX_ROWS = 24;
 /** Fewer rows when they are long: what is read at a tap stays a few milliseconds. */
 const MAX_CHARS = 256 * 1024;
 const FEW_ROWS = 6;
-const MAX_CHATS = 60;
+/** As many chats as keep a retained transcript (`storage.ts`), as long as they are small together. */
+const MAX_CHATS = 200;
+const MAX_BYTES = 16 * 1024 * 1024;
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** What the transcript's rows read from the document (`TranscriptScope`, `transcriptFlags`, `quietLinesOf`). */
@@ -172,8 +174,10 @@ export function forgetPaintedChats(machineId: string): void {
 export function sweepPaintedChats(nowMs = Date.now()): void {
   const dated = paintedFiles().map((file) => ({ file, written: file.modificationTime ?? 0 }));
   dated.sort((left, right) => right.written - left.written);
+  let bytes = 0;
   dated.forEach(({ file, written }, index) => {
-    if (index >= MAX_CHATS || nowMs - written > MAX_AGE_MS) remove(file);
+    bytes += file.size ?? 0;
+    if (index >= MAX_CHATS || bytes > MAX_BYTES || nowMs - written > MAX_AGE_MS) remove(file);
   });
 }
 
