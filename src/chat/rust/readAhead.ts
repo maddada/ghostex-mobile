@@ -25,7 +25,7 @@ import { isBroadcastModeOn } from '../../settingsSync/broadcastMode';
 import { attachSessionKey } from '../../terminal/sessions';
 import {
   acquireRustChatHost,
-  anyRustChatStarting,
+  anyRustChatOpening,
   onRustChatSeen,
   runningRustChatHost,
   rustChatKey,
@@ -56,6 +56,16 @@ const TEXT_AGAIN_MS = 5 * 60_000;
 /** With news in it, a chat is the one to be tapped, and its agent has stopped writing. */
 const NEWS_AGAIN_MS = 20_000;
 const TEXT_QUIET_MS = 300;
+/**
+ * After each chat or its rows, so many times as long as that took nothing is asked for.
+ *
+ * CDXC:SessionChat 2026-12-31 WHY: on a slow phone the chats one might open took the time of the one that was opened. Ten
+ * seconds after the start they were all being read, and the tapped chat waited 2.5 to 5 seconds for its first answer.
+ * What takes long, for the phone's sake or the line's, now leaves most of the time to whoever uses it, and a tap ends it
+ * (`giveWay`).
+ */
+const REST = 4;
+const MAX_REST_MS = 60_000;
 /** A chat that was opened is kept this soon, even when it is left again at once. */
 const SEEN_MS = 100;
 
@@ -243,6 +253,9 @@ let reading: { key: string; activity: string } | null = null;
 let awayTimer: ReturnType<typeof setTimeout> | null = null;
 let busy = false;
 let swappedAt = -Infinity;
+let restUntil = 0;
+/** Ends the start of a chat that only runs ahead, unless it is the one to be opened. */
+let giveWay: ((opened: string) => void) | null = null;
 
 function later(ms = QUIET_MS): void {
   if (busy || AppState.currentState !== 'active') return;
@@ -275,7 +288,8 @@ async function step(): Promise<void> {
   if ('waitMs' in next) return later(Math.max(next.waitMs, QUIET_MS));
   // A chat of a screen that opens comes first.
   const works = 'text' in next || ('start' in next && next.open !== true);
-  if (works && anyRustChatStarting()) return later();
+  if (works && anyRustChatOpening()) return later();
+  if (works && restUntil > now) return later(restUntil - now);
   if ('end' in next) {
     if (next.swap) swappedAt = Date.now();
     end(next.end);
@@ -283,6 +297,7 @@ async function step(): Promise<void> {
   }
   if ('start' in next) {
     await alone(() => start(next.start, targetOf(next.start)));
+    if (next.open !== true) rested(now);
     // The first one is followed by the rows of the others.
     return later(kept.size === 1 ? TEXT_QUIET_MS : QUIET_MS);
   }
@@ -290,9 +305,19 @@ async function step(): Promise<void> {
   asked.set(next.text, question);
   // What the agent writes from here on may be missing from the answer.
   reading = { key: next.text, activity: chats.find((chat) => chat.key === next.text)!.activity };
-  await alone(async () => (question.kept = await keepChatText(targetOf(next.text))));
+  let gaveWay = false;
+  const stopped = (): boolean => (gaveWay ||= anyRustChatOpening());
+  await alone(async () => (question.kept = await keepChatText(targetOf(next.text), stopped)));
+  // It was not the computer's fault, so it doesn't wait as after one that is too slow.
+  if (gaveWay) asked.delete(next.text);
   reading = null;
+  rested(now);
   later(TEXT_QUIET_MS);
+}
+
+function rested(began: number): void {
+  const now = Date.now();
+  restUntil = now + Math.min((now - began) * REST, MAX_REST_MS);
 }
 
 /** One thing at a time: a change of the list meanwhile starts nothing beside it. */
@@ -318,12 +343,16 @@ async function start(key: string, target: RustChatTarget): Promise<void> {
   const { host, release, rest } = acquireRustChatHost(target, true);
   const entry: Kept = { since: Date.now(), release };
   kept.set(key, entry);
-  const there = await new Promise<boolean>((resolve) => {
+  const there = await new Promise<boolean | null>((resolve) => {
     let stop = (): void => undefined;
-    const done = (value: boolean): void => {
+    const done = (value: boolean | null): void => {
       clearTimeout(limit);
+      giveWay = null;
       stop();
       resolve(value);
+    };
+    giveWay = (opened) => {
+      if (opened !== key) done(null);
     };
     const limit = setTimeout(() => done(false), GIVE_UP_MS);
     const look = (): void => {
@@ -334,12 +363,15 @@ async function start(key: string, target: RustChatTarget): Promise<void> {
     look();
   });
   if (there) return rest();
+  // Without a place of its own (`release` null) it starts again once the other one is open.
+  if (there === null) kept.delete(key);
   entry.release = null;
   release();
 }
 
 export function initChatReadAhead(): void {
   onRustChatSeen((key) => {
+    giveWay?.(key);
     later(SEEN_MS);
     if (noted.opened[0] === key) return;
     noted.opened = [key, ...noted.opened.filter((other) => other !== key)].slice(0, MAX_OPENED);

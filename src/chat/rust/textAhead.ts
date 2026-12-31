@@ -69,8 +69,8 @@ function inTime<T>(work: Promise<T>): Promise<T | null> {
   return Promise.race([work, late]).finally(() => clearTimeout(limit));
 }
 
-/** Whether the chat's rows are kept now. Never throws. */
-export async function keepChatText(target: RustChatTarget): Promise<boolean> {
+/** Whether the chat's rows are kept now. It ends as soon as `stopped` says so. Never throws. */
+export async function keepChatText(target: RustChatTarget, stopped: () => boolean = () => false): Promise<boolean> {
   // Kept rows are not masked, so none are kept then.
   if (isBroadcastModeOn()) return false;
   const { machine, projectId } = target;
@@ -80,7 +80,7 @@ export async function keepChatText(target: RustChatTarget): Promise<boolean> {
     inTime(sessionChatRpc(machine, 'readSessionChat', read)),
     readComposerBoot(storageKeyOf(target), Date.now()).catch(() => null),
   ]);
-  if (chat === null || chat.error !== null || boot === null) return false;
+  if (chat === null || chat.error !== null || boot === null || stopped()) return false;
   const core = createChatCoreBackend();
   try {
     await core.starting();
@@ -95,7 +95,7 @@ export async function keepChatText(target: RustChatTarget): Promise<boolean> {
     let revision: number | null = null;
     let timer: number | null = null;
     for (let round = 0; events.length > 0; round += 1) {
-      if (round === MAX_ROUNDS) return false;
+      if (round === MAX_ROUNDS || stopped()) return false;
       const context = coreContext();
       const { handled, frame } = await core.settle(events, JSON.stringify(context), {}, revision, context.nowMs, false);
       events = [];

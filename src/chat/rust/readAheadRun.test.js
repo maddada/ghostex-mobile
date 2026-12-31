@@ -21,6 +21,8 @@ let forgotten;
 let during = null;
 /** The computer doesn't answer in time. */
 let slow = false;
+/** How long a chat takes to start, and its rows to come. */
+let takes = 0;
 let grown;
 let appState;
 let opening = false;
@@ -28,7 +30,13 @@ const hold = (target, ahead) => {
   const id = target.sessionId;
   if (!hosts.has(id)) log.push(`start ${id}`);
   hosts.set(id, (hosts.get(id) ?? 0) + 1);
-  const host = { live: () => true, getState: () => ({ status: 'running' }), subscribe: () => () => undefined };
+  const liveAt = Date.now() + takes;
+  const live = () => Date.now() >= liveAt;
+  const subscribe = (look) => {
+    const again = setInterval(look, 100);
+    return () => clearInterval(again);
+  };
+  const host = { live, getState: () => ({ status: 'running' }), subscribe };
   if (!ahead) seen(real.host.rustChatKey(target));
   const release = () => {
     const left = hosts.get(id) - 1;
@@ -46,14 +54,16 @@ mock.module('react-native', () => ({
 mock.module('./host', () => ({
   ...real.host,
   acquireRustChatHost: hold,
-  anyRustChatStarting: () => opening,
+  anyRustChatOpening: () => opening,
   onRustChatSeen: (listener) => void (seen = listener),
   runningRustChatHost: ({ sessionId }) => (hosts.has(sessionId) ? {} : null),
 }));
 mock.module('./textAhead', () => ({
   ...real.textAhead,
-  keepChatText: async (target) => {
+  keepChatText: async (target, stopped) => {
     log.push(`text ${target.sessionId}`);
+    if (takes > 0) await new Promise((resolve) => setTimeout(resolve, takes));
+    if (stopped()) return (log.push('stopped'), false);
     if (during?.[0] === target.sessionId) {
       during[1]();
       during = null;
@@ -88,6 +98,15 @@ const pass = async (ms) => {
   }
 };
 const did = () => log.splice(0);
+/** The chat of the next `what`, at the moment it happens. */
+const next = async (what) => {
+  for (let tries = 0; tries < 1_000; tries += 1) {
+    await pass(100);
+    const entry = did().find((done) => done.startsWith(`${what} `));
+    if (entry !== undefined) return entry.slice(what.length + 1);
+  }
+  throw new Error(`no ${what}`);
+};
 const visit = (sessionId) => hold({ machine, projectId: 'p', sessionId }).release;
 
 const before = [useInventoryStore.getState().inventoriesByMachineId, useMachinesStore.getState().machines];
@@ -224,4 +243,46 @@ test('a day with chats that run ahead', async () => {
   appState('background');
   await pass(61_000);
   expect(hosts.size).toBe(0);
+
+  // A slow phone or line: each chat is followed by a rest four times as long, whatever the list says meanwhile.
+  forgotten('one');
+  did();
+  takes = 2_000;
+  appState('active');
+  const times = [];
+  for (let second = 0; second < 60; second += 1) {
+    if (second % 3 === 0) publish();
+    await pass(1_000);
+    if (did().length > 0) times.push(second);
+  }
+  expect(times.length).toBeGreaterThan(4);
+  for (const [index, at] of times.slice(1).entries()) expect(at - times[index]).toBeGreaterThanOrEqual(10);
+
+  // A tap ends what is read ahead, and it is asked for again once that chat is open.
+  forgotten('one');
+  const asked = await next('text');
+  opening = true;
+  await pass(3_000);
+  expect(did()).toEqual(['stopped']);
+  await pass(20_000);
+  expect(did()).toEqual([]);
+  opening = false;
+  await pass(12_000);
+  expect(did()[0]).toBe(`text ${asked}`);
+
+  // So does one that starts to run ahead, unless it is the one that is tapped.
+  appState('background');
+  await pass(61_000);
+  takes = 5_000;
+  appState('active');
+  did();
+  for (const tapped of ['another', 'the same']) {
+    const started = await next('start');
+    const close = visit(tapped === 'another' ? [...'abcdef'].find((id) => !hosts.has(id)) : started);
+    await pass(300);
+    expect(hosts.has(started)).toBe(tapped === 'the same');
+    close();
+    await pass(30_000);
+    did();
+  }
 });
