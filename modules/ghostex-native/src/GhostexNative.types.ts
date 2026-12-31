@@ -28,6 +28,11 @@ export type SshConfig = {
    */
   dialTimeoutSec?: number;
   /**
+   * `askAgain`: how often the TCP connect asks a computer again that stays silent, in its first 5 seconds and with at
+   * most four tries open; the first that answers wins. Absent or 0: it asks twice.
+   */
+  askAgainMs?: number;
+  /**
    * `sideDial` (see `NetFeature`): the computer this connect is for, when `connect` is called with an id of its own.
    * Its Easy Connect key and tunnel are used, the computer's connection in use is left alone, and no
    * `onConnectionState` is sent for the dial's id. `switchConnection` then puts it in use.
@@ -67,6 +72,7 @@ export type SshConfig = {
  *   redial throws that away: ask `checkTunnel` first.
  * - `networkKind`: `networkKind()`.
  * - `keepOld`: the `keepAs` of `switchConnection`.
+ * - `askAgain`: `SshConfig.askAgainMs`.
  */
 export type NetFeature =
   | 'dialReport'
@@ -78,7 +84,8 @@ export type NetFeature =
   | 'linkSilent'
   | 'tunnelRepair'
   | 'networkKind'
-  | 'keepOld';
+  | 'keepOld'
+  | 'askAgain';
 
 /** `networkKind()`: what the phone's default network runs over (under the VPN, when one is up). */
 export type NetworkKind = {

@@ -339,7 +339,8 @@ test('a terminal that is open keeps the old connection over Tailscale, which ans
 });
 
 /** Whether the dial after `sign` sends its request again and again. */
-async function asksAgain({ host = '100.64.0.5', sign = { networkChanged: true }, later = 0, os = 'android', easyConnect = false }) {
+async function asksAgain({ host = '100.64.0.5', sign = { networkChanged: true }, later = 0, os = 'android', easyConnect = false, can = true }) {
+  if (can) features.push('askAgain');
   const before = reactNative.Platform.OS;
   direct = !easyConnect;
   reactNative.Platform.OS = os;
@@ -364,6 +365,7 @@ async function asksAgain({ host = '100.64.0.5', sign = { networkChanged: true },
     expect(asked.map(({ through }) => through)).toEqual(asked.map(() => easyConnect));
     return asked.map(({ ms }) => ms);
   } finally {
+    if (can) features.pop();
     direct = false;
     reactNative.Platform.OS = before;
   }
@@ -371,6 +373,10 @@ async function asksAgain({ host = '100.64.0.5', sign = { networkChanged: true },
 
 test('after a change of network the request is sent again every half second, until Tailscale has followed', async () => {
   for (const ms of await asksAgain({})) expect(ms).toBe(500);
+});
+
+test('an app build that cannot ask again is not told to', async () => {
+  for (const ms of await asksAgain({ can: false })) expect(ms).toBe(null);
 });
 
 test('without a change of network, or long after one, it is sent as always', async () => {

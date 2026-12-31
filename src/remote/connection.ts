@@ -1268,8 +1268,7 @@ const FRESH_REQUESTS_MS = 5_000;
 const ASK_AGAIN_MS = 500;
 
 /**
- * `config` that sends a fresh TCP request every `ASK_AGAIN_MS` until one gets through (15.2 app builds; older ones ignore
- * it).
+ * `config` that sends a fresh TCP request every `ASK_AGAIN_MS` until one gets through, where the app build can.
  *
  * CDXC:RemoteMachines 2026-12-31 WHY:
  * Tailscale follows the phone to another network only after a second or two. Every request before that is lost, and the
@@ -1277,13 +1276,13 @@ const ASK_AGAIN_MS = 500;
  * the phone asked. The iPhone keeps its own pace over Tailscale, where requests in quick succession stall it.
  */
 function withFreshRequests(machine: MachineConnectionTarget, config: SshConfig): SshConfig {
+  if (!hasNetFeature('askAgain')) return config;
   const changedAt = networkChangedAt.get(machine.id);
   if (changedAt === undefined || Date.now() - changedAt > FRESH_REQUESTS_MS) return config;
   // Through a tunnel the request goes only to the phone itself.
   if (config.tailcatToken !== undefined) return config;
   if (Platform.OS === 'ios' && reachedOverTailscale(machine)) return config;
-  const asking: SshConfig & { askAgainMs: number } = { ...config, askAgainMs: ASK_AGAIN_MS };
-  return asking;
+  return { ...config, askAgainMs: ASK_AGAIN_MS };
 }
 
 /** `config` that also opens the port the chat uses, when it is known and the app build can do both at once. */
