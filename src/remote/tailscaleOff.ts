@@ -46,9 +46,13 @@ export function isTailscaleOffError(error: unknown): boolean {
  * Whether a dial to `machine` over Tailscale would go nowhere: it is a Tailscale computer and this phone says
  * Tailscale is off. Unknown (an app build that can't tell) dials as before. Logs the first refusal of each wait.
  */
-export async function tailscaleOffFor(machine: Target): Promise<boolean> {
+export async function tailscaleOffFor(
+  machine: Target,
+  /** What the phone said a moment ago, for a dial that decides more than this by it. */
+  on?: boolean | null,
+): Promise<boolean> {
   if (!reachedOverTailscale(machine)) return false;
-  if ((await tailscaleOnPhone()) !== false) {
+  if ((on === undefined ? await tailscaleOnPhone() : on) !== false) {
     waiting.delete(machine.id);
     return false;
   }

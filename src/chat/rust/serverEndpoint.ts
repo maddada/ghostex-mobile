@@ -19,6 +19,7 @@ import { execRemoteCommand } from '../../remote/commands';
 import { lastJsonObjectLine } from '../../remote/loginText';
 import { ensureConnected } from '../../inventory/client';
 import { gxserverPort, gxserverPortFailed, isDirectPort, leaveToSsh } from '../../remote/gxserverPort';
+import { onListFirstEnded } from '../../remote/listFirst';
 import { linkProgressAt } from '../../remote/linkActivity';
 import { getDeviceApiToken, type MachineConnectionTarget } from '../../machines/credentials';
 import { freshDeviceToken } from '../../machines/deviceToken';
@@ -312,16 +313,26 @@ export async function tryFastPathServerEndpoint(
   };
 }
 
-/** False once SSH failed to check the computer, or took too long to; never settles when it checked it in time. */
+/**
+ * False once SSH failed to check the computer, took too long to, or may no longer be waited for (`endListFirst`); never
+ * settles when it checked it in time.
+ */
 function uncheckedBySsh(machineId: string, connecting: Promise<void>): Promise<false> {
   return new Promise((resolve) => {
-    const giveUp = (): void => {
+    const stop = (): void => {
       clearTimeout(timer);
+      forget();
+    };
+    const giveUp = (): void => {
+      stop();
       leaveToSsh(machineId);
       resolve(false);
     };
     const timer = setTimeout(giveUp, SSH_CHECK_MS);
-    connecting.then(() => clearTimeout(timer), giveUp);
+    const forget = onListFirstEnded((ended) => {
+      if (ended === machineId) giveUp();
+    });
+    connecting.then(stop, giveUp);
   });
 }
 

@@ -258,9 +258,10 @@ async function add(source: MachineConnectionTarget, computer: GroupComputer, pic
   });
   await saveGroupEntries();
   if (way === 'easyConnect') {
-    await saveEasyConnectAddresses(id, reach.easy, reach.easy.find((entry) => entry.door !== true)?.address ?? null);
+    const paired = reach.easy.find((entry) => entry.door !== true)?.address ?? null;
+    await saveEasyConnectAddresses(id, reach.easy, paired, 'other');
   } else if (reach.easy.length > 0) {
-    await saveEasyConnectRoute(id, key, () => saveEasyConnectAddresses(id, reach.easy, null));
+    await saveEasyConnectRoute(id, key, () => saveEasyConnectAddresses(id, reach.easy, null, 'other'));
   }
   logAppEvent(`Your computers: ${id} was added over ${way === 'tailscale' ? 'Tailscale' : 'Easy Connect'}`);
 }

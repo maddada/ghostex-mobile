@@ -553,7 +553,7 @@ async function saveSecondRoute(machineId: string, addresses: unknown): Promise<v
     noteNewEasyConnectPairing(machineId);
   }
   await saveEasyConnectRoute(machineId, { privateKey, publicKey }, () =>
-    saveEasyConnectAddresses(machineId, addresses, null),
+    saveEasyConnectAddresses(machineId, addresses, null, 'computer'),
   );
 }
 

@@ -632,13 +632,19 @@ export async function pairEasyConnect(
           : (useMachinesStore.getState().machines.find((entry) => entry.id === matchedId) ?? null);
       if (rePairMachineId === null && matched !== null && matched.transport !== 'tailcat') {
         await saveEasyConnectRoute(matched.id, key, async () => {
-          const saved = await saveEasyConnectAddresses(matched.id, registration.easyConnectAddresses, null);
+          const saved = await saveEasyConnectAddresses(
+            matched.id,
+            registration.easyConnectAddresses,
+            null,
+            'computer',
+          );
           if (saved) return true;
           await setEasyConnectAddresses(
             matched.id,
             encodeSavedAddresses({
               fetchedAt: Date.now(),
               addresses: [{ address: code.address, relay: 'tailcat.dev', kind: 'public' }],
+              checked: true,
             }),
           );
           return true;
@@ -679,7 +685,8 @@ export async function pairEasyConnect(
       ]);
       // The QR carries one address; the reply names the fallback too. A computer that sends no list
       // leaves the phone dialing the scanned address alone, as before.
-      if (!(await saveEasyConnectAddresses(machine.id, registration.easyConnectAddresses, code.address))) {
+      const { easyConnectAddresses } = registration;
+      if (!(await saveEasyConnectAddresses(machine.id, easyConnectAddresses, code.address, 'computer'))) {
         await setEasyConnectAddresses(machine.id, '');
       }
       notePhonePaired(machine.id);

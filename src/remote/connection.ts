@@ -95,6 +95,7 @@ import {
 } from './dialBackoff';
 import { noteConnected } from './connectionTrace';
 import { GaveWay, RaceLost, startRace, type Race, type RaceEntry } from './dialRace';
+import { endListFirst, letListGoFirst, noteConnectedOnce } from './listFirst';
 import {
   adoptInherited,
   clearEarlySlot,
@@ -758,6 +759,7 @@ async function putInUse(
   setCurrentSlot(machine.id, up.dial.slot);
   releaseSlot(up.dial.slot);
   if (hasEasyConnectRoute(machine)) {
+    noteConnectedOnce(machine.id, up.route === 'easyConnect');
     setActiveRoute(machine.id, up.route);
     noteRouteInUse(machine.id, up.route);
   }
@@ -1145,13 +1147,16 @@ async function planDial(
   };
   const second = onlyTailscale || !(await easyConnectAllowed(machine)) ? null : await secondRoute(machine, config);
   if (second === null) {
+    endListFirst(machine.id);
     // A Tailscale computer is not dialled while Tailscale is off on this phone (tailscaleOff.ts).
     await refuseWhileTailscaleOff(machine);
     return { entries: [directEntry(machine, config, () => 0, false, parent, onlyTailscale)], won: wonDirectly };
   }
   // Tailscale was asked a moment ago and did not answer.
   const tailscaleLeftOut = tailscale && tailscaleRests(machine.id);
-  const order = tailscaleLeftOut ? (['easyConnect'] as const) : routeDialOrder(await tailscaleOnPhone());
+  // Asked once, so that all of this attempt goes by the same answer.
+  const tailscaleOn = tailscaleLeftOut ? null : await tailscaleOnPhone();
+  const order = tailscaleLeftOut ? (['easyConnect'] as const) : routeDialOrder(tailscaleOn);
   const directConfig = withRacedTailscaleTimeout(config);
   // A connect made as the script started has used part of the head start already.
   const early = earlyConnectWith(machine.id, directConfig);
@@ -1183,7 +1188,11 @@ async function planDial(
   const entries = tailscaleFirst
     ? [direct, ...tunnels]
     : // Off on this phone, Tailscale would only run out its time; an address on the same network still can answer.
-      [...tunnels, ...(tailscaleLeftOut || (await tailscaleOffFor(machine)) ? [] : [direct])];
+      [...tunnels, ...(tailscaleLeftOut || (await tailscaleOffFor(machine, tailscaleOn)) ? [] : [direct])];
+  // Only where SSH can't come another way than the list, so that it checks the computer the list is from.
+  const oneWay = tailscale && tailscaleOn === false && entries.every(({ route }) => route === 'easyConnect');
+  if (oneWay && sideDials() && second.candidates.every(({ checked }) => checked === true)) letListGoFirst(machine.id);
+  else endListFirst(machine.id);
   return {
     entries,
     tailscaleLeftOut,

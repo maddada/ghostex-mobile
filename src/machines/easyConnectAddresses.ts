@@ -44,6 +44,12 @@ export type SavedEasyConnectAddresses = {
    * entry's and is read as no list (`decodeSavedAddresses`). Absent in lists saved before 2026-11-11.
    */
   pairedKey?: string;
+  /**
+   * The list came by pairing, or from the computer itself once SSH had checked it. Absent when another computer named it,
+   * and in lists saved before 15.2. Only what is marked may be asked before SSH has checked the computer behind it
+   * (CDXC:RemotePairing 2026-12-27 in remote/gxserverPort.ts).
+   */
+  checked?: true;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -90,9 +96,12 @@ export function decodeSavedAddresses(
     }
     const addresses = readEasyConnectAddresses(parsed.addresses);
     if (addresses.length === 0) return null;
-    return typeof parsed.pairedKey === 'string'
-      ? { fetchedAt: parsed.fetchedAt, addresses, pairedKey: parsed.pairedKey }
-      : { fetchedAt: parsed.fetchedAt, addresses };
+    return {
+      fetchedAt: parsed.fetchedAt,
+      addresses,
+      ...(typeof parsed.pairedKey === 'string' ? { pairedKey: parsed.pairedKey } : {}),
+      ...(parsed.checked === true ? { checked: true } : {}),
+    };
   } catch {
     return null;
   }
@@ -103,6 +112,8 @@ export type DialCandidate = {
   address: string;
   relay: string;
   kind: EasyConnectAddressKind | 'paired';
+  /** From a list that is `checked`. */
+  checked?: true;
 };
 
 export type DialOrderInput = {
@@ -122,6 +133,7 @@ export type DialOrderInput = {
  */
 export function easyConnectDialOrder(input: DialOrderInput): DialCandidate[] {
   const listed = input.saved?.addresses ?? [];
+  const mark = input.saved?.checked === true ? { checked: true as const } : {};
   /*
    * CDXC:RemotePairing 2026-11-11 WHY:
    * A computer on 11.3.1 names its pairing door last in the list, flagged `door`, so the phone can
@@ -132,7 +144,7 @@ export function easyConnectDialOrder(input: DialOrderInput): DialCandidate[] {
    */
   const candidates: DialCandidate[] = listed
     .filter((entry) => entry.door !== true)
-    .map(({ address, relay, kind }) => ({ address, relay, kind }));
+    .map(({ address, relay, kind }) => ({ address, relay, kind, ...mark }));
   const paired = input.paired?.trim() ?? '';
   if (paired.length > 0 && (candidates.length === 0 || !listed.some((entry) => entry.address === paired))) {
     candidates.push({ address: paired, relay: 'paired', kind: 'paired' });
@@ -149,8 +161,13 @@ export const ADDRESS_HEAD_START_MS = 600;
 /** How long the list is trusted before the phone asks again after a connect. */
 export const ADDRESS_REFRESH_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
-export function addressesNeedRefresh(saved: SavedEasyConnectAddresses | null, now: number): boolean {
-  return saved === null || now - saved.fetchedAt >= ADDRESS_REFRESH_INTERVAL_MS;
+export function addressesNeedRefresh(
+  saved: SavedEasyConnectAddresses | null,
+  now: number,
+  /** The computer has Tailscale as well: only a list with its mark may go ahead of SSH there. */
+  wantsMark = false,
+): boolean {
+  return saved === null || (wantsMark && saved.checked !== true) || now - saved.fetchedAt >= ADDRESS_REFRESH_INTERVAL_MS;
 }
 
 /** The longest error text a dial report carries. */

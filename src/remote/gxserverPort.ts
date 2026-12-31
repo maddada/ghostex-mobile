@@ -16,6 +16,10 @@
  * chats (everything else waits in `confirmed`, machine-link.ts), and only for `SSH_CHECK_MS`
  * (chat/rust/serverEndpoint.ts). If SSH fails before it has checked the computer, for any reason, the tunnel ends, and
  * SSH goes first until the computer is connected.
+ * The lead applied that answer on 2026-12-31 to computers saved with Tailscale that also have Easy Connect, without asking
+ * the user again, and with more limits: the person said yes to Easy Connect there, its key came by pairing or from the
+ * computer once SSH had checked it (`checked`, machines/easyConnectAddresses.ts), Tailscale is off on this phone, and
+ * SSH can only come through that same tunnel (`planDial`, connection.ts).
  */
 
 import { AppState, Platform } from 'react-native';
@@ -23,15 +27,19 @@ import { AppState, Platform } from 'react-native';
 import { GhostexNative, type ConnectionStateEvent } from '../../modules/ghostex-native/src';
 import { GXSERVER_FORWARD_HOST } from '../chat/rust/serverEndpoint';
 import type { MachineConnectionTarget } from '../machines/credentials';
+import { hasEasyConnectRoute, tailscaleOnPhone } from '../machines/easyConnectRoute';
 import { pairingEpoch, samePairing } from '../machines/pairingEpoch';
 import { ensureConnected } from '../inventory/client';
 import { earlyOutcomes, keepEarlyForward } from './earlyConnect';
+import { endListFirst, listGoesFirst, onListFirstEnded, untilListGoesFirst } from './listFirst';
 import { onAttemptFailed, onSignInRefused } from './signInRefusal';
 
 /** How often a port on the tunnel is asked for while the connection attempt has not begun the tunnel yet. */
 const TUNNEL_POLL_MS = 100;
 /** How long the tunnel's port is still waited for once SSH is up: it answers in a few ms, or is not there. */
 const AFTER_CONNECT_MS = 300;
+/** How often the phone looks whether Tailscale came on while a list goes first that may only do so without it. */
+const TAILSCALE_LOOK_MS = 500;
 
 type DirectPort = { remotePort: number; localPort: number; epoch: number };
 const direct = new Map<string, DirectPort>();
@@ -77,6 +85,8 @@ function listen(): void {
   onSignInRefused(end);
   // Nor from one whose SSH never got far enough to say who it is.
   onAttemptFailed(endAhead);
+  // The tunnel stays: SSH may still come through it.
+  onListFirstEnded(leaveToSsh);
   AppState.addEventListener('change', (next) => {
     // iOS takes a suspended app's idle listeners away; the port is asked for again after.
     if (next === 'background' && Platform.OS === 'ios') direct.clear();
@@ -99,8 +109,24 @@ export function leaveToSsh(machineId: string): void {
   overSsh.add(machineId);
 }
 
+/** Whether a new port may be opened on the computer's tunnel now. */
+function mayOpen(machine: MachineConnectionTarget): boolean {
+  if (overSsh.has(machine.id)) return false;
+  return machine.transport === 'tailcat' || listGoesFirst(machine.id);
+}
+
+/** Ends what goes first once Tailscale is on, or the phone can't tell any more. */
+function watchTailscale(machineId: string): void {
+  const timer = setInterval(() => {
+    if (!ahead.has(machineId) || !listGoesFirst(machineId)) return clearInterval(timer);
+    void tailscaleOnPhone().then((on) => {
+      if (on !== false && ahead.has(machineId)) endListFirst(machineId);
+    });
+  }, TAILSCALE_LOOK_MS);
+}
+
 async function openDirect(machine: MachineConnectionTarget, remotePort: number): Promise<number | null> {
-  if (machine.transport !== 'tailcat' || overSsh.has(machine.id)) return null;
+  if (!mayOpen(machine)) return null;
   const kept = keptPort(machine.id);
   if (kept?.remotePort === remotePort) return kept.localPort;
   const underWay = opening.get(machine.id);
@@ -108,8 +134,9 @@ async function openDirect(machine: MachineConnectionTarget, remotePort: number):
   const epoch = pairingEpoch(machine.id);
   const port = (async () => {
     const opened = await GhostexNative.openTailcatPort?.(machine.id, remotePort).catch(() => null);
-    if (!opened || overSsh.has(machine.id) || !samePairing(machine.id, epoch)) return null;
+    if (!opened || !mayOpen(machine) || !samePairing(machine.id, epoch)) return null;
     if (!checked.has(machine.id)) ahead.add(machine.id);
+    if (machine.transport !== 'tailcat') watchTailscale(machine.id);
     direct.set(machine.id, { remotePort, localPort: opened.localPort, epoch });
     return opened.localPort;
   })();
@@ -125,6 +152,41 @@ async function openDirect(machine: MachineConnectionTarget, remotePort: number):
 function keptPort(machineId: string): DirectPort | undefined {
   const kept = direct.get(machineId);
   return kept !== undefined && samePairing(machineId, kept.epoch) ? kept : undefined;
+}
+
+/**
+ * The port through the tunnel of a computer that also has Tailscale, while its attempt lets the list go first; null once
+ * SSH is there, or when it doesn't. One opened before stays in use until the connection changes.
+ */
+async function portWithTwoWays(
+  machine: MachineConnectionTarget,
+  remotePort: number,
+  connecting: Promise<void>,
+): Promise<number | null> {
+  listen();
+  let over = false;
+  const ended = connecting.then(
+    () => {
+      over = true;
+      noteChecked(machine.id);
+      return null;
+    },
+    () => {
+      over = true;
+      return null;
+    },
+  );
+  const { may, forget } = untilListGoesFirst(machine.id);
+  await Promise.race([ended, may]);
+  forget();
+  while (!over && mayOpen(machine)) {
+    const port = await Promise.race([openDirect(machine, remotePort), ended]);
+    if (port !== null) return port;
+    if (!over) await Promise.race([ended, new Promise((resolve) => setTimeout(resolve, TUNNEL_POLL_MS))]);
+  }
+  await connecting;
+  const kept = keptPort(machine.id);
+  return kept?.remotePort === remotePort ? kept.localPort : null;
 }
 
 /** The port, over what is up already or comes up first: the computer's tunnel, or its SSH connection. */
@@ -152,6 +214,9 @@ export async function gxserverPort(
       if (port !== null) return port;
       if (attempting) await Promise.race([over, pause(TUNNEL_POLL_MS)]);
     }
+  } else if (hasEasyConnectRoute(machine) && typeof GhostexNative.openTailcatPort === 'function') {
+    const port = await portWithTwoWays(machine, remotePort, connecting);
+    if (port !== null) return port;
   }
   await connecting;
   const { localPort } = await GhostexNative.startPortForward(machine.id, remotePort, GXSERVER_FORWARD_HOST);

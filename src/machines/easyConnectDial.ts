@@ -144,19 +144,26 @@ export function noteEasyConnectDial(
 /**
  * Saves a computer's address list, asked for while the entry was paired with `pairedAddress` (the
  * list is read only while it still is, `decodeSavedAddresses`); returns false (and keeps the old
- * one) when it names none.
+ * one) when it names none. `from` is `computer` when it came by pairing or from the computer itself after SSH had checked
+ * it, and `other` when another computer named it.
  */
 export async function saveEasyConnectAddresses(
   machineId: string,
   value: unknown,
   pairedAddress: string | null,
+  from: 'computer' | 'other',
 ): Promise<boolean> {
   const addresses = readEasyConnectAddresses(value);
   if (addresses.length === 0) return false;
   const pairedKey = pairedAddress === null ? null : tailcatServerKey(pairedAddress);
   await setEasyConnectAddresses(
     machineId,
-    encodeSavedAddresses({ fetchedAt: Date.now(), addresses, ...(pairedKey === null ? {} : { pairedKey }) }),
+    encodeSavedAddresses({
+      fetchedAt: Date.now(),
+      addresses,
+      ...(pairedKey === null ? {} : { pairedKey }),
+      ...(from === 'computer' ? { checked: true } : {}),
+    }),
   );
   console.info(
     `[easy-connect] ${machineId} saved ${plural(addresses.length, 'address', 'addresses')}: ${addresses
@@ -194,7 +201,7 @@ export function refreshEasyConnectAddressesSoon(
         const saved = decodeSavedAddresses(await getEasyConnectAddresses(machine.id), begun.pairedAddress);
         const report = failure === undefined ? null : failedDialParams(failure, Date.now());
         if (report === null && failure !== undefined) unreportedFailures.delete(machine.id);
-        if (report === null && !addressesNeedRefresh(saved, Date.now())) return;
+        if (report === null && !addressesNeedRefresh(saved, Date.now(), begun.secondRoute)) return;
         lastRefreshAttempt.set(machine.id, Date.now());
         const link = chatMachineLink(machine);
         if ((await link.route()) !== 'socket') return;
@@ -214,7 +221,7 @@ export function refreshEasyConnectAddressesSoon(
         if (!samePairing(machine.id, begun.epoch)) return;
         const on = easyConnectOnFromAnswer(result, readEasyConnectAddresses(result?.addresses).length);
         if (on !== undefined) noteEasyConnectOn(machine.id, on);
-        await saveEasyConnectAddresses(machine.id, result?.addresses, begun.pairedAddress);
+        await saveEasyConnectAddresses(machine.id, result?.addresses, begun.pairedAddress, 'computer');
       } catch (error) {
         console.info(
           `[easy-connect] ${machine.id} address list fetch failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -242,7 +249,7 @@ export async function checkEasyConnectOn(machine: MachineConnectionTarget): Prom
     if (on !== undefined) noteEasyConnectOn(machine.id, on);
     // On again after an Off dropped the saved list: keep the list it named, so the next connect
     // can use Easy Connect without waiting for the hourly refresh.
-    if (on === true) await saveEasyConnectAddresses(machine.id, result?.addresses, null);
+    if (on === true) await saveEasyConnectAddresses(machine.id, result?.addresses, null, 'computer');
   } catch {
     // Unknown stays unknown, which never reads as on.
   }

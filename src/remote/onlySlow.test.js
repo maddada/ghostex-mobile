@@ -78,7 +78,7 @@ mock.module('../machines/credentials', () => ({
   resolveSshConfig: async () => ({ host: '100.64.0.5', port: 22, username: 'me', password: 'x' }),
   getEasyConnectSshKey: async () => 'key',
   getTailcatToken: async () => null,
-  getEasyConnectAddresses: async () => encodeSavedAddresses({ fetchedAt: Date.now(), addresses }),
+  getEasyConnectAddresses: async () => encodeSavedAddresses({ fetchedAt: Date.now(), addresses, checked: true }),
 }));
 afterAll(() => {
   mock.module('react-native', () => reactNative);
