@@ -98,10 +98,13 @@ class GhostexSshConnection(
   /** Serializes start so two concurrent starts for one port cannot both bind a listener. */
   private val portForwardLock = Any()
 
-  fun isConnected(): Boolean {
-    val ssh = client ?: return false
-    return !closed && ssh.isConnected && ssh.isAuthenticated
-  }
+  @Volatile private var signedIn = false
+
+  /** sshj says that the connection ends ([installPortForwardTeardownOnTransportDeath]). */
+  @Volatile private var dead = false
+
+  /** By marks of its own, as sshj answers only once it is through with ending a connection. */
+  fun isConnected(): Boolean = signedIn && !dead && !closed
 
   /** Blocking connect + auth with the fork's 8s connect timeout. Throws [GhostexException]. */
   fun connect() {
@@ -142,7 +145,9 @@ class GhostexSshConnection(
       authenticate(ssh)
       ssh.socket.soTimeout = 0
       installPortForwardTeardownOnTransportDeath(ssh)
-      if (!isConnected()) throw notConnectedException(machineId)
+      // sshj itself is asked once: it may have ended before the listener was there.
+      if (closed || !ssh.isConnected || !ssh.isAuthenticated) throw notConnectedException(machineId)
+      signedIn = true
       if (config.keepAliveEnabled) startLiveness(ssh)
     } catch (error: Exception) {
       try {
@@ -742,14 +747,18 @@ class GhostexSshConnection(
    */
   private fun installPortForwardTeardownOnTransportDeath(ssh: SSHClient) {
     ssh.transport.disconnectListener = DisconnectListener { reason, message ->
+      dead = true
       Log.i(LOG_TAG, "transport for $machineId went down ($reason): ${message.orEmpty()}")
-      onTransportDeath(this, message ?: "The SSH connection was lost.")
+      // Whoever is stuck in writing to it ends, and sshj can say its goodbye.
+      abortTransport()
       /*
-       * Never inline: this runs on sshj's reader thread, and the teardown takes
-       * the port-forward lock that an in-flight start holds while it waits for a
+       * Never inline: sshj holds the lock of its connection here, mostly on its reader thread. The module's lock may be
+       * held by somebody who waits for just that (a connect that succeeded asks whether it still stands), and then both
+       * waited for each other. So it is with the port-forward lock, which an in-flight start holds while it waits for a
        * channel-open reply that only this thread can deliver.
        */
       try {
+        workExecutor.execute { onTransportDeath(this, message ?: "The SSH connection was lost.") }
         workExecutor.execute { closeAllPortForwards() }
       } catch (ignored: RejectedExecutionException) {
         // The executor is only shut down by closeQuietly, which closes them itself.
