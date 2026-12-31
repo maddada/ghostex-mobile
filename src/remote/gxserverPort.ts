@@ -25,7 +25,7 @@ import { GXSERVER_FORWARD_HOST } from '../chat/rust/serverEndpoint';
 import type { MachineConnectionTarget } from '../machines/credentials';
 import { pairingEpoch, samePairing } from '../machines/pairingEpoch';
 import { ensureConnected } from '../inventory/client';
-import { earlyOutcomes } from './earlyConnect';
+import { earlyOutcomes, keepEarlyForward } from './earlyConnect';
 import { onAttemptFailed, onSignInRefused } from './signInRefusal';
 
 /** How often a port on the tunnel is asked for while the connection attempt has not begun the tunnel yet. */
@@ -154,7 +154,9 @@ export async function gxserverPort(
     }
   }
   await connecting;
-  return (await GhostexNative.startPortForward(machine.id, remotePort, GXSERVER_FORWARD_HOST)).localPort;
+  const { localPort } = await GhostexNative.startPortForward(machine.id, remotePort, GXSERVER_FORWARD_HOST);
+  keepEarlyForward(machine.id, { port: remotePort, host: GXSERVER_FORWARD_HOST });
+  return localPort;
 }
 
 /** Whether `localPort` goes straight through the computer's tunnel. */

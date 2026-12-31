@@ -22,7 +22,13 @@
  * (`checkQuiet`).
  */
 
-type Transfer = { until: number; startedAt: number };
+type Transfer = { until: number; startedAt: number; brings: Brings };
+/**
+ * What a heavy transfer brings to the phone: an `answer` (a chat's snapshot), whose bytes show how fast the link must be,
+ * or `nothing`: an upload, whose direction a download says nothing about, or a terminal's open that holds the iPhone's
+ * connection. A connection is never replaced for its silence while one of those runs (`oldSpeaksUp` in connection.ts).
+ */
+export type Brings = 'answer' | 'nothing';
 
 const transfers = new Map<string, Set<Transfer>>();
 /** Bumped whenever a heavy transfer starts on a machine, so passive RTT probes can discard overlapped samples. */
@@ -54,6 +60,11 @@ export function noteLinkProgress(machineId: string): void {
   notify(progressListeners, machineId);
 }
 
+/** Calls `listener` once, the next time anything comes back over `machineId`'s connection. Returns how to stop. */
+export function onLinkProgress(machineId: string, listener: () => void): () => void {
+  return listen(progressListeners, machineId, listener);
+}
+
 /** When `machineId`'s connection last delivered anything (0 when never). */
 export function linkProgressAt(machineId: string): number {
   return lastProgressAt.get(machineId) ?? 0;
@@ -71,6 +82,11 @@ function liveTransfers(machineId: string): Set<Transfer> | undefined {
 /** Whether a heavy transfer is under way on `machineId`'s connection. */
 export function linkTransferring(machineId: string): boolean {
   return liveTransfers(machineId) !== undefined;
+}
+
+/** Whether a heavy transfer that brings nothing to the phone is under way on `machineId`'s connection (`Brings`). */
+export function linkBringsNothing(machineId: string): boolean {
+  return [...(liveTransfers(machineId) ?? [])].some(({ brings }) => brings === 'nothing');
 }
 
 /** Monotonic count of heavy transfers started on `machineId`; changes if any transfer began during a probe. */
@@ -100,15 +116,25 @@ export function transferDefers(machineId: string, now = Date.now()): boolean {
   return now - Math.max(linkProgressAt(machineId), newestStart) < TRANSFER_SILENCE_MS;
 }
 
+/** Hears of an `answer` still under way that has brought nothing for `TRANSFER_SILENCE_MS` (stallWatch.ts). */
+let onAnswerSilent: ((machineId: string) => void) | null = null;
+export function watchSilentAnswers(listener: (machineId: string) => void): void {
+  onAnswerSilent = listener;
+}
+
 /**
  * Registers one heavy transfer on `machineId`'s connection for at most `maxMs`, its own deadline,
  * so one whose caller never ends it cannot keep the link exempt for good. Returns its end: pass
  * `true` when it delivered something, which counts as progress. Ending twice does nothing.
  * `Infinity` gives it no deadline of its own: it lasts until its caller ends it.
  */
-export function beginLinkTransfer(machineId: string, maxMs: number): (delivered: boolean) => void {
+export function beginLinkTransfer(
+  machineId: string,
+  maxMs: number,
+  brings: Brings = 'answer',
+): (delivered: boolean) => void {
   transferVersions.set(machineId, (transferVersions.get(machineId) ?? 0) + 1);
-  const transfer: Transfer = { until: Date.now() + maxMs, startedAt: Date.now() };
+  const transfer: Transfer = { until: Date.now() + maxMs, startedAt: Date.now(), brings };
   let set = transfers.get(machineId);
   if (set === undefined) {
     set = new Set();
@@ -120,17 +146,27 @@ export function beginLinkTransfer(machineId: string, maxMs: number): (delivered:
     if (ended) return;
     ended = true;
     clearTimeout(timer);
+    clearTimeout(silence);
     transfers.get(machineId)?.delete(transfer);
     if (delivered) noteLinkProgress(machineId);
     if (liveTransfers(machineId) === undefined) notify(idleListeners, machineId);
   };
   const timer = Number.isFinite(maxMs) ? setTimeout(() => end(false), maxMs) : undefined;
+  let silence: ReturnType<typeof setTimeout> | undefined;
+  const askAfter = (ms: number): void => {
+    silence = setTimeout(() => {
+      const left = Math.max(linkProgressAt(machineId), transfer.startedAt) + TRANSFER_SILENCE_MS - Date.now();
+      if (left > 0) askAfter(left);
+      else onAnswerSilent?.(machineId);
+    }, ms);
+  };
+  if (brings === 'answer') askAfter(TRANSFER_SILENCE_MS);
   return end;
 }
 
-/** Runs `task` as one heavy transfer on `machineId`'s connection. */
-export async function trackLinkTransfer<T>(machineId: string, maxMs: number, task: () => Promise<T>): Promise<T> {
-  const end = beginLinkTransfer(machineId, maxMs);
+/** Runs `task`, an upload, as one heavy transfer on `machineId`'s connection. */
+export async function trackLinkUpload<T>(machineId: string, maxMs: number, task: () => Promise<T>): Promise<T> {
+  const end = beginLinkTransfer(machineId, maxMs, 'nothing');
   try {
     const result = await task();
     end(true);

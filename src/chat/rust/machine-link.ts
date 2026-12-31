@@ -51,6 +51,7 @@ import { onPairingChanged, pairingEpoch, samePairing } from '../../machines/pair
 import { onPhonePaired } from '../../machines/phonePaired';
 import { FrameInflater } from '../../remote/inflate';
 import { logAppEvent } from '../../app/appLog';
+import { networkChangesHeard } from '../../app/networkChanges';
 import { noteGxserverVersion, readGxserverVersion, routeLabel } from '../../remote/connectionTrace';
 import { protectOpeningHandshake } from '../../remote/stallWatch';
 import { earlyOutcomes } from '../../remote/earlyConnect';
@@ -62,6 +63,7 @@ import {
   gxserverPortStands,
   isDirectPort,
 } from '../../remote/gxserverPort';
+import { netSpan, timed } from '../../netlog/netlog';
 
 /** `GXSERVER_PROTOCOL_VERSION`: the only wire this client speaks. */
 const PROTOCOL_VERSION = 1;
@@ -97,16 +99,26 @@ const BUSY_RECHECK_MS = 1_500;
 const IDLE_CLOSE_MS = 30_000;
 /** How long a socket that survived the background has to answer its fresh subscribes. */
 const RESUME_ANSWER_MS = 5_000;
+/** How long a socket that survived the background is waited for alone before a second one is opened beside it. */
+const RIVAL_AFTER_MS = 400;
 /** The four chat frame types a chat-only stream carries (`FRAME_TYPES` in `wire.rs`). */
 const FRAME_TYPES = new Set(['sessionChatSnapshot', 'sessionChatReplaced', 'sessionChatAppended', 'sessionChatState']);
 /** A forward is rebuilt at most this often; failures in between go straight to the exec route. */
 const REPAIR_MIN_INTERVAL_MS = 5_000;
 /** A watched socket that heard nothing from gxserver this long asks it whether it is still there. */
-const QUIET_MS = 5_000;
+const QUIET_MS = 2_000;
+/** The same once nothing has happened for `ATTENTIVE_MS`: asking every 2 s would keep a phone's radio awake. */
+const CALM_QUIET_MS = 10_000;
+/** How long the link stays quick to ask after a chat opened, the app came back, the network changed or a touch. */
+const ATTENTIVE_MS = 30_000;
+/** How long a request or that question goes unanswered before the connection itself is checked (`onChatLinkSuspect`). */
+const SUSPECT_AFTER_MS = 1_000;
 /** How long that question (`GET /api/health`) may go unanswered before the chat counts as cut off. */
 const PROBE_TIMEOUT_MS = 5_000;
-/** How often a watched link looks at how long it has been quiet. */
+/** How often a watched link looks at how long it has been quiet while the app is in the background. */
 const QUIET_CHECK_MS = 2_500;
+/** The soonest a watched link looks again. */
+const QUIET_CHECK_MIN_MS = 250;
 /** A silence check answered slower than this gets its own log line with the time. */
 const SLOW_QUIET_ANSWER_MS = 1_000;
 /**
@@ -265,6 +277,11 @@ type Follower = {
  * after it, or the snapshot as before when it cannot (server/src/session_chat_stream.rs).
  */
 const CHAT_RESUME_CAPABILITY = 'chatResume';
+/** gxserver reads the first messages of a socket out of its request (`first=`, server/src/server/ws.rs). */
+const FIRST_MESSAGES_CAPABILITY = 'firstMessages';
+/** What gxserver takes there at most; past it, it ignores them all (`MAX_FIRST_MESSAGES`, `MAX_FIRST_CHARS`). */
+const MAX_FIRST_MESSAGES = 16;
+const MAX_FIRST_CHARS = 8 * 1024;
 
 function followerKey(projectId: string, sessionId: string): string {
   return JSON.stringify([projectId, sessionId]);
@@ -318,6 +335,18 @@ const cutOffListeners = new Set<(machineId: string) => void>();
 export function onChatLinkCutOff(listener: (machineId: string) => void): () => void {
   cutOffListeners.add(listener);
   return () => cutOffListeners.delete(listener);
+}
+
+const suspectListeners = new Set<(machineId: string, reason: string) => void>();
+
+/**
+ * Hears a computer that left a chat's request or silence check unanswered for `SUSPECT_AFTER_MS`, with nothing else
+ * coming back from it either, in front. That only asks for a look at the connection, which stays when it answers, so
+ * it comes long before the chat counts as cut off (`onChatLinkCutOff`).
+ */
+export function onChatLinkSuspect(listener: (machineId: string, reason: string) => void): () => void {
+  suspectListeners.add(listener);
+  return () => suspectListeners.delete(listener);
 }
 
 const stuckListeners = new Set<(machineId: string) => void>();
@@ -398,7 +427,7 @@ class ChatMachineLink {
   /** `silentSince`. */
   private silence: number | null = null;
   private readonly silenceListeners = new Set<() => void>();
-  private quietTimer: ReturnType<typeof setInterval> | null = null;
+  private quietTimer: ReturnType<typeof setTimeout> | null = null;
   /** The next `STUCK_AFTER_MS` step of this silence, and which step it is. */
   private stuckTimer: ReturnType<typeof setTimeout> | null = null;
   private stuckStep = 0;
@@ -421,6 +450,7 @@ class ChatMachineLink {
       if (next === 'active' && this.wasBackgrounded) this.frontSince = Date.now();
       this.armStuck();
       if (next !== 'active') return;
+      noteChatAttention();
       const resumed = this.wasBackgrounded;
       this.wasBackgrounded = false;
       if (resumed && this.socket !== null) this.checkResumedSocket();
@@ -578,7 +608,7 @@ class ChatMachineLink {
 
   /**
    * Hears every change of `silentSince` while a chat on this computer is on screen. While anyone
-   * watches, a socket that has heard nothing for `QUIET_MS` asks gxserver whether it is still there.
+   * watches, a socket that has heard nothing for `quietLimit` asks gxserver whether it is still there.
    *
    * CDXC:SessionChat 2026-10-23 WHY: the socket rides an SSH port forward, so when the network stops
    * carrying packets (Wi-Fi gone dead, a stalled tunnel) nothing closes: SSH notices only once its
@@ -589,13 +619,13 @@ class ChatMachineLink {
    */
   watchSilence(listener: () => void): () => void {
     this.silenceListeners.add(listener);
-    this.quietTimer ??= setInterval(() => this.checkQuiet(), QUIET_CHECK_MS);
+    if (this.quietTimer === null) this.armQuiet();
     this.armStuck();
     return () => {
       this.silenceListeners.delete(listener);
       this.armStuck();
       if (this.silenceListeners.size > 0 || this.quietTimer === null) return;
-      clearInterval(this.quietTimer);
+      clearTimeout(this.quietTimer);
       this.quietTimer = null;
     };
   }
@@ -669,10 +699,41 @@ class ChatMachineLink {
     return Math.max(this.lastHeardAt, linkProgressAt(this.machine.id));
   }
 
+  private quietLimit(): number {
+    return attentive() ? QUIET_MS : CALM_QUIET_MS;
+  }
+
+  /** Times the next look at a watched link anew, now that it may be asked sooner. */
+  askSooner(): void {
+    if (this.quietTimer === null) return;
+    clearTimeout(this.quietTimer);
+    this.armQuiet();
+  }
+
+  /** Looks at a watched link again when it has been quiet for `quietLimit`. */
+  private armQuiet(): void {
+    const due = this.quietLimit() - (Date.now() - this.lastProgressAt());
+    const wait = foreground() ? Math.max(QUIET_CHECK_MIN_MS, due) : QUIET_CHECK_MS;
+    this.quietTimer = setTimeout(() => {
+      this.checkQuiet();
+      this.armQuiet();
+    }, wait);
+  }
+
+  /** Calls the connection suspect unless something comes back within `SUSPECT_AFTER_MS`. Returns how to stop. */
+  private suspectUnlessAnswered(reason: string): () => void {
+    const askedAt = Date.now();
+    const timer = setTimeout(() => {
+      if (this.lastProgressAt() > askedAt || !foreground()) return;
+      for (const listener of suspectListeners) listener(this.machine.id, reason);
+    }, SUSPECT_AFTER_MS);
+    return () => clearTimeout(timer);
+  }
+
   /**
    * CDXC:RemoteMachines 2026-11-10 WHY: the socket's own frames are not the only sign of life. A
    * big transfer on the same SSH connection (a snapshot, an upload) can hold the socket quiet for
-   * longer than `QUIET_MS` while everything works, and `GET /api/health` would only queue behind
+   * longer than `quietLimit` while everything works, and `GET /api/health` would only queue behind
    * it; then a quiet link is busy, not cut off, and an answer to any other call proves it alive
    * (src/remote/linkActivity.ts).
    */
@@ -681,12 +742,14 @@ class ChatMachineLink {
     if (this.probing || !this.socketOpen || state.kind !== 'socket' || !foreground()) return;
     const lastProgress = this.lastProgressAt();
     if (this.silence !== null && lastProgress > this.silence) this.heard();
-    if (Date.now() - lastProgress < QUIET_MS) return;
+    if (Date.now() - lastProgress < this.quietLimit()) return;
     if (linkTransferring(this.machine.id)) return;
     this.probing = true;
     const askedAt = Date.now();
     const generation = this.socketGeneration;
+    const settled = this.suspectUnlessAnswered('a quiet chat got no answer');
     void this.probe(state.endpoint).then((answered) => {
+      settled();
       this.probing = false;
       // A quick answer is written the same way each time so a long quiet chat collapses to one line ("×N").
       const tookMs = Date.now() - askedAt;
@@ -825,6 +888,7 @@ class ChatMachineLink {
     // An answer read over the connection of a pairing the entry no longer has is that computer's
     // endpoint and token, not this entry's (machines/pairingEpoch.ts).
     const epoch = pairingEpoch(this.machine.id);
+    const step = netSpan(this.machine.id, 'link.endpoint');
     try {
       // Fast path: when gxserverPort and token are already known, open the forward directly instead of spawning a
       // remote shell; one authenticated `/api/health/server` call confirms them meanwhile.
@@ -832,6 +896,7 @@ class ChatMachineLink {
       this.unconfirmed = false;
       if (!samePairing(this.machine.id, epoch)) return { route: 'unavailable' };
       if (fast !== null) {
+        step.end('ok', { kept: true });
         const sendLedger = fast.capabilities.includes('sendRequestLedger');
         const machine = this.machine;
         setTimeout(() => handshakeListeners.forEach((listener) => listener(machine, fast.capabilities)), 0);
@@ -855,6 +920,7 @@ class ChatMachineLink {
       // A computer on another wire protocol keeps the exec path, whose CLI speaks its own daemon's.
       if (answer.protocolVersion !== PROTOCOL_VERSION) return { route: 'legacy' };
       const localPort = await gxserverPort(this.machine, answer.port);
+      step.end('ok', { kept: false });
       // Record the daemon's version & build identity (for logs and future cold-launch fast-path verification).
       void probeServerHealth(localPort, answer.authToken).then((health) => {
         if (health !== null && health.status === 200 && health.version !== null) {
@@ -884,6 +950,9 @@ class ChatMachineLink {
       if (code === 'E_FORWARDING_PROHIBITED') return { route: 'legacy' };
       // Out of channels, or the phone's own slots full: the computer is there, just busy (src/remote/channelBudget.ts).
       return { route: 'unavailable', busy: isChannelRefusal(error) || code === 'E_BUSY' };
+    } finally {
+      // Every way out that brought no endpoint.
+      step.end('failed');
     }
   }
 
@@ -1015,7 +1084,7 @@ class ChatMachineLink {
       }
     }
     try {
-      const localPort = await gxserverPort(this.machine, endpoint.port);
+      const localPort = await timed(this.machine.id, 'forward.open', () => gxserverPort(this.machine, endpoint.port));
       endpoint.localPort = localPort;
       return localPort;
     } catch (error) {
@@ -1201,6 +1270,7 @@ class ChatMachineLink {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     const transfer = HEAVY_READ_METHODS.has(method) ? beginLinkTransfer(this.machine.id, timeoutMs) : null;
+    const settled = this.suspectUnlessAnswered('a chat request got no answer');
     try {
       const response = await fetch(`http://127.0.0.1:${localPort}${endpoint}`, {
         method: 'POST',
@@ -1266,6 +1336,7 @@ class ChatMachineLink {
       console.warn(`[chat-link] ${method} lost: ${errorMessage(error)}`);
       return { kind: 'lost', timedOut: controller.signal.aborted };
     } finally {
+      settled();
       transfer?.(false);
       clearTimeout(timer);
     }
@@ -1292,6 +1363,7 @@ class ChatMachineLink {
       return;
     }
     this.followers.set(key, { projectId, sessionId, limit, onFrame });
+    noteChatAttention();
     // The chat is not live until the socket opens (`silentSince`).
     if (!this.socketOpen) this.setSilence(this.silence ?? Date.now());
     if (this.idleTimer !== null) {
@@ -1328,6 +1400,23 @@ class ChatMachineLink {
       this.idleTimer = null;
       if (this.followers.size === 0) this.closeSocket();
     }, IDLE_CLOSE_MS);
+  }
+
+  /**
+   * The subscribes the socket's own request can bring, by follower: gxserver answers them with the socket, one round
+   * trip sooner than a message sent once it is open. None for a gxserver that would not read them.
+   */
+  private carriedSubscribes(endpoint: Endpoint): Map<string, string> {
+    const carried = new Map<string, string>();
+    if (!endpoint.capabilities.includes(FIRST_MESSAGES_CAPABILITY)) return carried;
+    let chars = 2;
+    for (const [key, follower] of this.followers) {
+      const message = this.subscribeMessage(follower);
+      chars += message.length + 1;
+      if (carried.size === MAX_FIRST_MESSAGES || chars > MAX_FIRST_CHARS) break;
+      carried.set(key, message);
+    }
+    return carried;
   }
 
   private subscribeMessage(follower: Follower): string {
@@ -1375,6 +1464,20 @@ class ChatMachineLink {
     void this.connect({ allowWarm: true });
   }
 
+  /** gxserver answers again after it stopped (remote/serverReturn.ts): the waits from before are over. */
+  serverAnswers(): void {
+    const { state } = this;
+    if (state.kind === 'probing') {
+      // This handshake may have asked before gxserver was back.
+      void state.done.then((route) => {
+        if (route === 'unavailable') this.serverAnswers();
+      });
+      return;
+    }
+    if (state.kind === 'unavailable') this.forgetRoute();
+    this.reconnectNow();
+  }
+
   /** Back in the foreground, or SSH just reconnected: try at once instead of waiting out the ladder. */
   private reconnectNow(): void {
     if (this.socket !== null || this.connecting || this.followers.size === 0) return;
@@ -1392,7 +1495,9 @@ class ChatMachineLink {
    * open on return, so the chat sat on a socket that would never deliver another frame. Back from
    * the background every follower subscribes again (gxserver answers each with a fresh snapshot,
    * which also replaces anything missed while suspended); a socket that sends nothing within
-   * `RESUME_ANSWER_MS` is dropped and a new one opened.
+   * `RESUME_ANSWER_MS` is dropped and a new one opened. From a gxserver that takes the first
+   * messages with the request, a second socket already starts after `RIVAL_AFTER_MS`, and the one
+   * that speaks first stays.
    */
   private checkResumedSocket(): void {
     if (!this.socketOpen) {
@@ -1404,8 +1509,76 @@ class ChatMachineLink {
     const generation = this.socketGeneration;
     this.resumeTimer = setTimeout(() => {
       this.resumeTimer = null;
-      if (generation === this.socketGeneration) this.replaceSocket();
-    }, RESUME_ANSWER_MS);
+      if (generation === this.socketGeneration) void this.openRival(generation);
+    }, RIVAL_AFTER_MS);
+  }
+
+  /** A second socket opened beside one that says nothing after a return to the app (`openRival`). */
+  private rival: WebSocket | null = null;
+
+  /**
+   * Opens a second socket beside the one that has not answered, and keeps whichever gxserver speaks on first. A socket
+   * the background killed is replaced after one opening instead of a fixed wait, and one that is only slow is not lost.
+   * A gxserver that takes no subscribes with the request would send nothing on the second one, so there the first one
+   * is dropped after `RESUME_ANSWER_MS`, as before.
+   */
+  private async openRival(generation: number): Promise<void> {
+    const state = this.state;
+    const waited = Date.now();
+    const answered = () => generation !== this.socketGeneration || this.lastHeardAt > waited;
+    if (state.kind === 'socket' && state.endpoint.capabilities.includes(FIRST_MESSAGES_CAPABILITY)) {
+      try {
+        const localPort = await this.forward(state.endpoint);
+        if (!answered() && this.state === state && this.followers.size > 0) {
+          this.race(localPort, state.endpoint, generation);
+        }
+      } catch {
+        // No way there now: the wait below ends in the ordinary reconnect.
+      }
+    }
+    // Another return to the app meanwhile times its own wait.
+    if (answered() || this.resumeTimer !== null) return;
+    this.resumeTimer = setTimeout(
+      () => {
+        this.resumeTimer = null;
+        if (generation === this.socketGeneration) this.replaceSocket();
+      },
+      Math.max(0, RESUME_ANSWER_MS - RIVAL_AFTER_MS - (Date.now() - waited)),
+    );
+  }
+
+  /** The race itself: the second socket takes over at its first frame, and is dropped when the first one speaks. */
+  private race(localPort: number, endpoint: Endpoint, generation: number): void {
+    this.dropRival();
+    const { socket, carried } = this.dial(localPort, endpoint);
+    this.rival = socket;
+    const lost = () => {
+      if (this.rival === socket) this.rival = null;
+    };
+    socket.onclose = lost;
+    socket.onmessage = (event: WebSocketMessageEvent) => {
+      if (this.rival !== socket) return;
+      this.rival = null;
+      if (generation !== this.socketGeneration) {
+        socket.close();
+        return;
+      }
+      logAppEvent(`Chat link: ${this.machine.id} moved to a new socket, the old one said nothing`);
+      this.closeSocket();
+      this.adopt(socket, carried, localPort, endpoint);
+      socket.onopen?.(event as unknown as Event);
+      socket.onmessage?.(event as unknown as MessageEvent);
+    };
+  }
+
+  private dropRival(): void {
+    const { rival } = this;
+    this.rival = null;
+    try {
+      rival?.close();
+    } catch {
+      // Already closed.
+    }
   }
 
   /** Drops the current socket without waiting for its close and opens a fresh one now. */
@@ -1446,29 +1619,58 @@ class ChatMachineLink {
   }
 
   private open(localPort: number, endpoint: Endpoint): void {
-    const generation = ++this.socketGeneration;
+    const { socket, carried } = this.dial(localPort, endpoint);
+    this.adopt(socket, carried, localPort, endpoint);
+  }
+
+  /** A new socket to gxserver, and the subscribes its request brings. */
+  private dial(localPort: number, endpoint: Endpoint): { socket: WebSocket; carried: Map<string, string> } {
     const deflate = endpoint.capabilities.includes(LINK_COMPRESSION_CAPABILITY);
     const knownCatalog =
       endpoint.capabilities.includes(CATALOG_REVISION_CAPABILITY) && this.modelCatalogRevision !== null
         ? `&catalogRevision=${encodeURIComponent(this.modelCatalogRevision)}`
         : '';
     const cutOutputs = endpoint.capabilities.includes(TOOL_OUTPUT_CUT_CAPABILITY) ? '&toolOutputs=cut' : '';
-    const url = `ws://127.0.0.1:${localPort}/api/events?protocolVersion=${PROTOCOL_VERSION}&stream=sessionChat${deflate ? '&encoding=deflate' : ''}${knownCatalog}${cutOutputs}`;
+    const carried = this.carriedSubscribes(endpoint);
+    const first = carried.size > 0 ? `&first=${encodeURIComponent(`[${[...carried.values()].join(',')}]`)}` : '';
+    const url = `ws://127.0.0.1:${localPort}/api/events?protocolVersion=${PROTOCOL_VERSION}&stream=sessionChat${deflate ? '&encoding=deflate' : ''}${knownCatalog}${cutOutputs}${first}`;
     // React Native's WebSocket takes headers, so the token never travels in the URL.
     const socket = new (WebSocket as unknown as HeaderWebSocket)(url, undefined, {
       headers: { Authorization: `Bearer ${endpoint.authToken}`, [PROTOCOL_HEADER]: String(PROTOCOL_VERSION) },
     });
-    const inflater = deflate ? new FrameInflater() : null;
     if (deflate) socket.binaryType = 'arraybuffer';
+    return { socket, carried };
+  }
+
+  /** Makes `socket` this computer's chat socket. */
+  private adopt(socket: WebSocket, carried: Map<string, string>, localPort: number, endpoint: Endpoint): void {
+    const generation = ++this.socketGeneration;
+    const inflater = endpoint.capabilities.includes(LINK_COMPRESSION_CAPABILITY) ? new FrameInflater() : null;
     this.socket = socket;
     this.besideSsh = isDirectPort(this.machine.id, localPort);
+    const step = netSpan(this.machine.id, 'link.socketOpen', {
+      stream: 'chat',
+      direct: this.besideSsh,
+      chats: this.followers.size,
+      carried: carried.size,
+    });
     socket.onopen = () => {
+      step.end('ok');
       if (generation !== this.socketGeneration) return;
       this.setSocketOpen(true);
       this.failedOpens = 0;
       // gxserver has no replay: every open subscribes every follower, and each answers with a
       // fresh snapshot that replaces whatever a dropped socket lost.
-      for (const follower of this.followers.values()) this.send(this.subscribeMessage(follower));
+      for (const [key, follower] of this.followers) {
+        const message = this.subscribeMessage(follower);
+        if (carried.get(key) !== message) this.send(message);
+      }
+      for (const [key, message] of carried) {
+        // Left while the socket opened.
+        if (this.followers.has(key)) continue;
+        const { projectId, sessionId } = JSON.parse(message) as { projectId: string; sessionId: string };
+        this.send(JSON.stringify({ type: 'unsubscribeSessionChat', projectId, sessionId }));
+      }
       if (this.followers.size > 0) {
         this.oweSnapshot();
       } else if (this.idleTimer === null) {
@@ -1491,6 +1693,7 @@ class ChatMachineLink {
         clearTimeout(this.resumeTimer);
         this.resumeTimer = null;
       }
+      this.dropRival();
       this.heard();
       this.receive(text);
     };
@@ -1498,6 +1701,7 @@ class ChatMachineLink {
       // `onclose` follows and does the work.
     };
     socket.onclose = () => {
+      step.end(generation === this.socketGeneration ? 'failed' : 'cancelled');
       if (generation !== this.socketGeneration) return;
       const wasOpen = this.socketOpen;
       this.socket = null;
@@ -1536,6 +1740,7 @@ class ChatMachineLink {
   }
 
   private closeSocket(): void {
+    this.dropRival();
     this.socketGeneration += 1;
     const socket = this.socket;
     this.socket = null;
@@ -1619,6 +1824,25 @@ class ChatMachineLink {
 }
 
 const links = new Map<string, ChatMachineLink>();
+
+let attentiveAt = 0;
+
+/**
+ * Something happened after which a person notices a dead connection: a chat opened, the app came back, the network
+ * changed, a finger touched the chat. For `ATTENTIVE_MS` quiet links are asked after `QUIET_MS`, one already quiet for
+ * longer at once.
+ */
+export function noteChatAttention(): void {
+  const calm = !attentive();
+  attentiveAt = Date.now();
+  if (calm) for (const link of links.values()) link.askSooner();
+}
+
+function attentive(): boolean {
+  return Date.now() - attentiveAt < ATTENTIVE_MS;
+}
+
+if (networkChangesHeard(Platform.OS, GhostexNative)) GhostexNative.addListener('onNetworkChanged', noteChatAttention);
 
 // An entry paired again asks its computer for the endpoint again (machines/pairingEpoch.ts).
 onPairingChanged((machineId) => links.get(machineId)?.forgetEndpoint());
