@@ -34,6 +34,7 @@ export type ChatSessionComputer = {
   setupProblem?: boolean;
   lastSeenMs?: number;
   serverId?: string;
+  /** When the computer last gave a sign: it answered a check, or its connection was made or checked anew. */
   answeredAtMs?: number;
   /** How long a message keeps going to the computer itself before it is held (gx-chat-core `send_wait_ms`). */
   sendWaitMs?: number;
@@ -205,6 +206,19 @@ export async function checkComputer(machine: MachineConnectionTarget): Promise<v
   const answered =
     (answer !== null && answer.error?.code !== 'unreachable') || linkProgressAt(machine.id) > askedAt;
   checks.set(machine.id, answered ? { silent: false, answeredAtMs: Date.now() } : { silent: true });
+  for (const listener of [...checkListeners]) listener();
+}
+
+/**
+ * This computer is there: its connection was just made, or checked and kept after a change of network. A message in an
+ * open chat that waits for its next try goes at once, under its same id (gx-chat-core `session/computer.rs`, `is_there`),
+ * also when the list never noticed that the computer was gone. Call it once the connection can carry requests again.
+ *
+ * Not for a connection that was only checked because a request over it failed, and kept (`repair` in machine-link.ts):
+ * with the computer there and its Ghostex away, the waiting message would cause its own next try each time.
+ */
+export function computerAnswers(machineId: string): void {
+  checks.set(machineId, { silent: false, answeredAtMs: Date.now() });
   for (const listener of [...checkListeners]) listener();
 }
 
