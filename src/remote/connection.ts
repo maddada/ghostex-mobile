@@ -84,6 +84,7 @@ import {
   dialWaitMs,
   noteDialFailure,
   noteDialSuccess,
+  tailscaleRests,
   unansweredDialCode,
 } from './dialBackoff';
 import { noteConnected } from './connectionTrace';
@@ -500,6 +501,7 @@ export function ensureConnected(
     let watching: (() => void) | null = null;
     let entries: readonly Entry[] = [];
     let raceOver: (() => void) | undefined;
+    let tailscaleLeftOut = false;
     try {
       const config = await resolveSshConfig(machine);
       assertCurrent();
@@ -509,6 +511,7 @@ export function ensureConnected(
       if (!inUse && !earlyConnectWaits(machine.id)) announceConnection(machine.id, { state: 'connecting' });
       const plan = await planDial(machine, config, keys, options.moveToTailscale === true, span);
       raceOver = plan.over;
+      tailscaleLeftOut = plan.tailscaleLeftOut === true;
       assertCurrent();
       entries = plan.entries;
       const running = startRace(entries, {
@@ -647,6 +650,12 @@ export function ensureConnected(
           error instanceof Error ? error.message : String(error),
           tailscaleOffNote(machine),
           Date.now() - dialStartedAt,
+          Date.now(),
+          {
+            tailscaleLeftOut,
+            onlyTailscale:
+              Platform.OS === 'ios' && reachedOverTailscale(machine) && entries.every(({ route }) => route === 'tailscale'),
+          },
         );
       }
       const said = { state: 'failed', errorCode: codeOf(error) as GhostexErrorCode } as const;
@@ -1023,6 +1032,8 @@ type Entry = RaceEntry<Up> & { route: MachineRoute };
 type Plan = {
   /** The ways to the computer, best first (dialRace.ts). */
   entries: Entry[];
+  /** Tailscale is not among them: it has its own wait (`tailscaleRests`). */
+  tailscaleLeftOut?: boolean;
   /** What follows once one of them is in use. */
   won(up: Up): void;
   /** The race ended, whichever way: what was only made ready for it goes. */
@@ -1130,7 +1141,9 @@ async function planDial(
     await refuseWhileTailscaleOff(machine);
     return { entries: [directEntry(machine, config, () => 0, false, parent, onlyTailscale)], won: wonDirectly };
   }
-  const order = routeDialOrder(await tailscaleOnPhone());
+  // Tailscale was asked a moment ago and did not answer.
+  const tailscaleLeftOut = tailscale && tailscaleRests(machine.id);
+  const order = tailscaleLeftOut ? (['easyConnect'] as const) : routeDialOrder(await tailscaleOnPhone());
   const directConfig = withRacedTailscaleTimeout(config);
   // A connect made as the script started has used part of the head start already.
   const early = earlyConnectWith(machine.id, directConfig);
@@ -1162,9 +1175,10 @@ async function planDial(
   const entries = tailscaleFirst
     ? [direct, ...tunnels]
     : // Off on this phone, Tailscale would only run out its time; an address on the same network still can answer.
-      [...tunnels, ...((await tailscaleOffFor(machine)) ? [] : [direct])];
+      [...tunnels, ...(tailscaleLeftOut || (await tailscaleOffFor(machine)) ? [] : [direct])];
   return {
     entries,
+    tailscaleLeftOut,
     over: () => warm?.end(),
     won: (up) => {
       const { privateKey: _key, password: _password, passphrase: _passphrase, tailcatToken: _token, ...fallback } = second.config;

@@ -38,7 +38,13 @@ import {
   startStuckCloseChecks,
 } from '../remote/channelPressure';
 import { installStallWatch, plainShellsOpen, resetStallWatch } from '../remote/stallWatch';
-import { clearDialBackoff, dialWaitMs } from '../remote/dialBackoff';
+import {
+  clearDialBackoff,
+  dialWaitMs,
+  noteNobodyWaits,
+  noteSomeoneWaits,
+  someoneWaits,
+} from '../remote/dialBackoff';
 import { noteConnectionEnded, startChannelSnapshots } from '../remote/connectionTrace';
 import {
   isTailscaleOffError,
@@ -68,6 +74,8 @@ const RECONNECT_DELAYS_MS = [0, 250, 1_000, 1_000, 2_000, 2_000, 5_000, 15_000, 
 const STEADY_MS = 3_000;
 /** The first step after one that ended sooner: a computer that drops the phone after its sign-in is not dialled in a loop. */
 const UNSTEADY_STEP = 4;
+/** The longest step while someone looks at a chat of the computer that is cut off (remote/dialBackoff.ts). */
+const WAITED_FOR_STEP_MS = 2_000;
 /** When each computer that is connected came up. */
 const connectedAt = new Map<string, number>();
 
@@ -118,6 +126,7 @@ function foreground(): boolean {
 
 export function markManualDisconnect(machineId: string): void {
   manualDisconnects.add(machineId);
+  noteNobodyWaits(machineId);
   endConnection(machineId);
   resetStallWatch(machineId);
   cancelRetry(machineId);
@@ -156,7 +165,8 @@ function scheduleReconnect(machineId: string): void {
   const attempt = attemptsByMachineId.get(machineId) ?? 0;
   attemptsByMachineId.set(machineId, attempt + 1);
   // A computer that did not answer its last dials is tried again when its wait ends (dialBackoff.ts), not before.
-  const step = RECONNECT_DELAYS_MS[Math.min(attempt, RECONNECT_DELAYS_MS.length - 1)]!;
+  const usual = RECONNECT_DELAYS_MS[Math.min(attempt, RECONNECT_DELAYS_MS.length - 1)]!;
+  const step = someoneWaits(machineId) ? Math.min(usual, WAITED_FOR_STEP_MS) : usual;
   const delay = Math.max(step * (1 + RETRY_JITTER * (Math.random() * 2 - 1)), dialWaitMs(machineId));
   retryTimers.set(
     machineId,
@@ -554,6 +564,7 @@ export function initAutoReconnect(): void {
   earlyOutcomes().forEach(onConnectionState);
   AppState.addEventListener('change', () => {
     if (foreground()) return;
+    noteNobodyWaits();
     for (const machineId of retryTimers.keys()) if (!chatLinkKeptInBackground(machineId)) cancelRetry(machineId);
   });
   /**
@@ -581,12 +592,17 @@ export function initAutoReconnect(): void {
   });
   // An open chat still reconnecting after a while: give up on the old connection and dial again from nothing
   // (`onChatLinkStuck`). A plain terminal over Tailscale or SSH would end with it, so that one keeps its Retry.
-  onChatLinkStuck((machineId) => {
-    const target = machineTarget(machineId);
-    if (target === undefined || !canRecover(machineId) || restarting.has(machineId)) return;
-    if (!onTunnel(target) && plainShellsOpen(machineId) > 0) return;
-    void redialFresh(machineId, 'the chat kept reconnecting');
-  });
+  onChatLinkStuck(chatStaysCutOff);
+}
+
+/** The chat of `machineId` that someone looks at is still cut off (`onChatLinkStuck`). */
+export function chatStaysCutOff(machineId: string): void {
+  const target = machineTarget(machineId);
+  if (target === undefined || !canRecover(machineId)) return;
+  noteSomeoneWaits(machineId);
+  if (restarting.has(machineId)) return;
+  if (!onTunnel(target) && plainShellsOpen(machineId) > 0) return;
+  void redialFresh(machineId, 'the chat kept reconnecting');
 }
 
 /**
