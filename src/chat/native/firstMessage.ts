@@ -6,7 +6,7 @@
 import { acquireRustChatHost } from '../rust/host';
 import type { RustChatHost, RustChatTarget } from '../rust/host';
 import { attachSessionKey } from '../../terminal/sessions';
-import { coordinatorFirstMessage, isCoordinatorDraft, promoteDraft, setCoordinatorDraft } from './coordinatorDrafts';
+import { isCoordinatorDraft, promoteDraft, sendAsCoordinator } from './coordinatorDrafts';
 import { useStartingChats } from './startingChats';
 
 /**
@@ -113,19 +113,9 @@ export function putFirstMessage(
     host.composerInput.submit('send');
     return;
   }
-  setCoordinatorDraft(key, false);
   const { projectId, sessionId } = target;
-  void promoteDraft(target.machine, { projectId, sessionId, skillOnlyStart: message.trim().length === 0 }).then(
-    (refused) => {
-      if (refused !== null) {
-        setCoordinatorDraft(key, true);
-        onRefused(refused);
-        return;
-      }
-      host.composerInput.replace(coordinatorFirstMessage(host.getState()?.composer?.text ?? message));
-      host.composerInput.submit('send');
-    },
-  );
+  const draft = { projectId, sessionId, skillOnlyStart: message.trim().length === 0 };
+  sendAsCoordinator(host.composerInput, key, () => promoteDraft(target.machine, draft), onRefused);
 }
 
 /** `onLate` is told when the chat was not ready in time, so the text can be offered again; `onRefused` as above. */

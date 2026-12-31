@@ -109,6 +109,7 @@ import { carriedWhere, draftWhere, wherePart, type DraftWhere } from './draftWhe
 import {
   coordinatorFirstMessage,
   promoteDraft,
+  sendAsCoordinator,
   setCoordinatorDraft,
   takeCoordinatorHint,
   useCoordinatorDrafts,
@@ -469,8 +470,10 @@ export function NativeComposer({
     if (chat.machine === null || draftKey.length === 0) return;
     const summary = useInventoryStore.getState().inventoriesByMachineId[chat.machine.id]?.summary;
     const known = summary?.sessions.find((entry) => entry.sessionId === sessionId);
-    // Not by a missing draft mark: an older computer sends none.
-    if (known?.isCoordinator === true || (known?.lastUserMessageAt ?? '').length > 0) setCoordinatorDraft(draftKey, false);
+    // A coordinator that is still a draft waits for its first message: the computer's answer to our Send got lost.
+    const begun = known?.isCoordinator === true && known.isDraft !== true;
+    // Not by a missing draft mark alone: an older computer sends none.
+    if (begun || (known?.lastUserMessageAt ?? '').length > 0) setCoordinatorDraft(draftKey, false);
   }, [chat.machine, draftKey, sessionId]);
   // Opened with Coordinator: what comes next, as the computer says it. Not in Bots mode, whose small box has no model.
   useEffect(() => {
@@ -1399,19 +1402,14 @@ export function NativeComposer({
       if (from === null) return false;
       const userPrompt = draftAt.current.text.trim();
       const skillOnlyStart = userPrompt.length === 0 && !opening;
-      const fullPrompt = coordinatorFirstMessage(opening, userPrompt);
-      setDraftCoordinatorMode(false);
-      void (async () => {
-        const refused = await promoteDraft(from, { projectId, sessionId, skillOnlyStart, control });
-        if (refused !== null) {
-          setDraftCoordinatorMode(true);
-          onHostAction?.('toast', { message: refused, level: 'error' });
-          return;
-        }
-        input.replace(fullPrompt);
-        input.submit('send', options);
-      })();
-      return true;
+      return sendAsCoordinator(
+        input,
+        draftKey,
+        () => promoteDraft(from, { projectId, sessionId, skillOnlyStart, control }),
+        (refused) => onHostAction?.('toast', { message: refused, level: 'error' }),
+        opening,
+        options,
+      );
     },
     [
       chat.machine,
@@ -1419,6 +1417,7 @@ export function NativeComposer({
       document?.selectedOptions,
       document?.sessionAgentId,
       draftCoordinatorMode,
+      draftKey,
       setDraftCoordinatorMode,
       control,
       opening,

@@ -8,6 +8,8 @@
 import { create } from 'zustand';
 
 import type { MachineConnectionTarget } from '../../machines/credentials';
+import type { SubmitOptions } from '../rust/composer';
+import type { RustChatHost } from '../rust/host';
 import { sessionChatRpc } from '../rust/transport';
 
 /**
@@ -54,6 +56,14 @@ export function coordinatorFirstMessage(...parts: readonly string[]): string {
   return [FIRST_LINE, ...parts.map((part) => part.trim())].filter((part) => part.length > 0).join('\n\n');
 }
 
+/** The computer's answer to a chat it made a coordinator before (server/src/coordinators/promote.rs `refuse_ineligible`). */
+const ALREADY_ONE = 'That session is already a coordinator.';
+
+/** Why the computer did not make the chat a coordinator, or null when it is one: also when an earlier answer got lost. */
+export function promotionRefusal(message: string | null | undefined): string | null {
+  return message == null || message.includes(ALREADY_ONE) ? null : message;
+}
+
 /** Makes a new chat a coordinator before its first message goes; the answer is why the computer refused, or null. */
 export async function promoteDraft(
   machine: MachineConnectionTarget,
@@ -61,8 +71,36 @@ export async function promoteDraft(
 ): Promise<string | null> {
   try {
     const answer = await sessionChatRpc(machine, 'promoteCoordinator', { ...draft, forDraft: true });
-    return answer.error?.message ?? null;
+    return promotionRefusal(answer.error?.message);
   } catch (error: unknown) {
-    return error instanceof Error ? error.message : String(error);
+    return promotionRefusal(error instanceof Error ? error.message : String(error));
   }
+}
+
+/**
+ * Sends a new coordinator's first message: `promote` makes the chat a coordinator, then the text as it was at Send goes.
+ * The chat box holds it meanwhile (`RustChatHost.composerInput`), so another Send sends nothing twice and what is typed
+ * stays as the next text. After a refusal the box keeps its text, with Coordinator on again. False when a message
+ * already waits.
+ */
+export function sendAsCoordinator(
+  input: Pick<RustChatHost['composerInput'], 'holdText' | 'letGo' | 'submitHeld'>,
+  sessionKey: string,
+  promote: () => Promise<string | null>,
+  onRefused: (problem: string) => void,
+  opening = '',
+  options?: SubmitOptions,
+): boolean {
+  if (!input.holdText()) return false;
+  setCoordinatorDraft(sessionKey, false);
+  void promote().then(async (refused) => {
+    if (refused === null) {
+      await input.submitHeld((held) => coordinatorFirstMessage(opening, held), 'send', options);
+      return;
+    }
+    input.letGo();
+    setCoordinatorDraft(sessionKey, true);
+    onRefused(refused);
+  });
+  return true;
 }
