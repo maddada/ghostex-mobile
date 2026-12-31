@@ -70,14 +70,19 @@ mock.module('./transport', () => ({
 }));
 const written = [];
 let writing = Promise.resolve();
+/** The phone has no room for a copy. */
+let full = false;
 /** The last copies of chats that were left. */
 const copies = [];
 mock.module('./storage', () => ({
   ...real.storage,
   readRecords: async (keys) => keys.map(() => null),
   readRetainedSnapshot: async () => null,
-  writeRetainedSnapshot: async (_key, value, _now, wanted) => void copies.push([value, wanted()]),
-  writeLastSnapshot: async (_key, copy, _now, wanted) => {
+  writeRetainedSnapshot: async (_key, value, wanted) => {
+    if (full) throw new Error('no space');
+    copies.push([value, wanted()]);
+  },
+  writeLastSnapshot: async (_key, copy, wanted) => {
     const last = await copy;
     if (last !== null) copies.push([last.value, wanted()]);
   },
@@ -541,6 +546,20 @@ test('a copy that is on its way when the chat is left is stored, though the core
   give();
   await pause();
   expect(copies).toEqual([['on its way', true]]);
+});
+
+test('a copy the phone had no room for is tried again when the chat is left', async () => {
+  const { screen } = await running();
+  answer = (types) => (types.includes('frame') ? copyOf('refused') : {});
+  full = true;
+  stream.onFrame({ type: 'sessionChatSnapshot' });
+  await pause();
+  full = false;
+  expect(copies).toEqual([]);
+  screen.host.actedAt = 0;
+  screen.release();
+  await pause();
+  expect(copies).toEqual([['refused', true]]);
 });
 
 test('a copy is not wanted once its computer was paired again, however the chat ends', async () => {

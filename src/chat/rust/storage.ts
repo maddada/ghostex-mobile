@@ -492,16 +492,22 @@ function snapshotFile(directory: Directory, name: string): File | null {
   return new File(directory, name);
 }
 
+/** Also what a write that was cut off left beside it, which would come back in its place. */
+function dropSnapshot(directory: Directory, name: string): void {
+  for (const file of [new File(directory, name), new File(directory, name + NEXT)]) if (file.exists) file.delete();
+}
+
 /** `readPersistedSessionChat`: this chat's retained transcript, or null. */
 export async function readRetainedSnapshot(retainedKey: string, nowMs: number): Promise<string | null> {
   if (retainedKey.length === 0) return null;
   const name = snapshotFileName(retainedKey);
   return inTurn(name, async () => {
-    const file = snapshotFile(snapshotDirectory(), name);
+    const directory = snapshotDirectory();
+    const file = snapshotFile(directory, name);
     if (file === null) return null;
     const modified = file.modificationTime;
     if (typeof modified === 'number' && modified > 0 && nowMs - modified > SNAPSHOT_MAX_AGE_MS) {
-      file.delete();
+      dropSnapshot(directory, name);
       return null;
     }
     const raw = await file.text();
@@ -520,12 +526,11 @@ export async function readRetainedSnapshot(retainedKey: string, nowMs: number): 
 export async function writeRetainedSnapshot(
   retainedKey: string,
   value: string | null,
-  nowMs: number,
   wanted: () => boolean = () => true,
 ): Promise<void> {
   if (retainedKey.length === 0) return;
   const name = snapshotFileName(retainedKey);
-  await inTurn(name, () => writeSnapshot(name, value, nowMs, wanted));
+  await inTurn(name, () => writeSnapshot(name, value, wanted));
 }
 
 /**
@@ -535,7 +540,6 @@ export async function writeRetainedSnapshot(
 export async function writeLastSnapshot(
   retainedKey: string,
   copy: Promise<{ value: string | null } | null>,
-  nowMs: number,
   wanted: () => boolean,
 ): Promise<void> {
   if (retainedKey.length === 0) return;
@@ -547,8 +551,8 @@ export async function writeLastSnapshot(
     });
     const last = await Promise.race([copy, late]).finally(() => clearTimeout(limit));
     if (last === 'late') {
-      void copy.then((then) => then && writeRetainedSnapshot(retainedKey, then.value, nowMs, wanted)).catch(() => undefined);
-    } else if (last !== null) await writeSnapshot(name, last.value, nowMs, wanted);
+      void copy.then((then) => then && writeRetainedSnapshot(retainedKey, then.value, wanted)).catch(() => undefined);
+    } else if (last !== null) await writeSnapshot(name, last.value, wanted);
   });
 }
 
@@ -556,20 +560,22 @@ export async function writeLastSnapshot(
  * CDXC:SessionChat 2026-12-31 WHY: a record was written into its own file, so an app that ended in the middle of it, which
  * happens most as it goes to the background, had lost the good one too, and with it the messages the agent had not recorded.
  */
-async function writeSnapshot(name: string, value: string | null, nowMs: number, wanted: () => boolean): Promise<void> {
+async function writeSnapshot(name: string, value: string | null, wanted: () => boolean): Promise<void> {
+  if (!wanted()) return;
   const directory = snapshotDirectory();
-  const file = snapshotFile(directory, name);
   if (value === null) {
-    file?.delete();
+    dropSnapshot(directory, name);
     return;
   }
+  const file = snapshotFile(directory, name);
   const savedAt = savedAtOf(value);
   if (file !== null) {
     const known = savedAtByFile.get(name);
     const stored = known === undefined ? savedAtOf(await file.text()) : known;
     savedAtByFile.set(name, stored);
-    // One from the future was saved before the clock was set back, and isn't newer.
-    if (stored !== null && savedAt !== null && stored > savedAt && stored <= nowMs) return;
+    // One from the future was saved before the clock was set back, and isn't newer. By the clock of this moment: a last
+    // copy may come long after the chat was left, and the chat opened again has saved a newer one meanwhile.
+    if (stored !== null && savedAt !== null && stored > savedAt && stored <= Date.now()) return;
   }
   if (!wanted()) return;
   const next = new File(directory, name + NEXT);
@@ -583,7 +589,7 @@ async function writeSnapshot(name: string, value: string | null, nowMs: number, 
   savedAtByFile.set(name, savedAt);
   // Only for a chat that is new here: this asks the phone about every saved chat, and an open one is written again
   // and again while its agent works. `sweepChatStorage` prunes at every start.
-  if (file === null) pruneSnapshots(directory, nowMs);
+  if (file === null) pruneSnapshots(directory, Date.now());
 }
 
 /** Drops the retained transcripts of a computer removed from this phone. */
@@ -596,16 +602,22 @@ export async function forgetRetainedSnapshots(machineId: string): Promise<void> 
   for (const name of new Set([...names, ...turns.keys()])) {
     await inTurn(name, async () => {
       const file = snapshotFile(directory, name);
-      if (file !== null && (await file.text()).startsWith(head)) file.delete();
+      if (file !== null && (await file.text()).startsWith(head)) dropSnapshot(directory, name);
     }).catch(() => undefined); // Unreadable: its age takes it.
   }
+}
+
+/** A leftover goes alone: the chat's own file beside it may be a new one. */
+function dropSwept(directory: Directory, file: File): void {
+  if (!file.name.endsWith(NEXT)) dropSnapshot(directory, file.name);
+  else if (file.exists) file.delete();
 }
 
 function pruneSnapshots(directory: Directory, nowMs: number): void {
   const files = directory.list().filter((entry): entry is File => entry instanceof File);
   const dated = files.map((file) => ({ file, modified: file.modificationTime ?? 0 }));
   for (const entry of dated) {
-    if (entry.modified > 0 && nowMs - entry.modified > SNAPSHOT_MAX_AGE_MS) entry.file.delete();
+    if (entry.modified > 0 && nowMs - entry.modified > SNAPSHOT_MAX_AGE_MS) dropSwept(directory, entry.file);
   }
   const live = dated.filter((entry) => entry.modified <= 0 || nowMs - entry.modified <= SNAPSHOT_MAX_AGE_MS);
   // The newest first; what no longer fits goes.
@@ -617,7 +629,7 @@ function pruneSnapshots(directory: Directory, nowMs: number): void {
   let bytes = 0;
   live.forEach((entry, index) => {
     bytes += entry.file.size ?? 0;
-    if (index >= SNAPSHOT_MAX_ENTRIES || bytes > SNAPSHOT_MAX_BYTES) entry.file.delete();
+    if (index >= SNAPSHOT_MAX_ENTRIES || bytes > SNAPSHOT_MAX_BYTES) dropSwept(directory, entry.file);
   });
 }
 

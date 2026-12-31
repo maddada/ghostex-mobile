@@ -910,7 +910,7 @@ export class RustChatHost {
       .then(({ handled }) => this.noteCopies(handled))
       .catch(() => undefined)
       .then(() => this.unsaved);
-    void writeLastSnapshot(this.retainedKey, copy, context.nowMs, this.keepsCopies()).catch(() => undefined);
+    void writeLastSnapshot(this.retainedKey, copy, this.keepsCopies()).catch(() => undefined);
   }
 
   /** The newest copy of the chat the core handed out that isn't with the storage yet. */
@@ -2125,8 +2125,10 @@ export class RustChatHost {
       }
       case 'writeRetainedSnapshot':
         this.unsaved = null;
-        await writeRetainedSnapshot(this.retainedKey, effect.value, nowMs, this.keepsCopies()).catch(() => {
+        await writeRetainedSnapshot(this.retainedKey, effect.value, this.keepsCopies()).catch(() => {
           stats.storageRefused += 1;
+          // The core counts it as saved: it is tried once more when the chat is left.
+          this.unsaved ??= { value: effect.value };
         });
         return;
       case 'updatePresentation':
