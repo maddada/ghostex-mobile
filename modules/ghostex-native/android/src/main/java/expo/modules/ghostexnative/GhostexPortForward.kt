@@ -18,6 +18,7 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.connection.channel.direct.DirectConnection
 
@@ -127,7 +128,13 @@ internal class GhostexPortForward(
     if (!keepOpen) submit { for (connection in old) connection.close() }
   }
 
-  /** Close the listener and every in-flight connection. Safe to call repeatedly. */
+  /**
+   * Close the listener and every in-flight connection. Safe to call repeatedly.
+   *
+   * CDXC:RemoteMachines 2026-12-31 WHY: it never waits for the computer. Closing a channel does, for up to 30 s when
+   * nothing comes back, and it did so here under the locks of the callers: a port that was stopped on a connection gone
+   * silent held up the connection that was to take over, and with it every call to every computer.
+   */
   fun close() {
     if (!closed.compareAndSet(false, true)) return
     Log.i(LOG_TAG, "stopPortForward $machineId remotePort=$remotePort")
@@ -144,9 +151,16 @@ internal class GhostexPortForward(
      * NoSuchElementException here and closed the app on its return from the background
      * (maddada/Ghostex#2194). A concurrent set may lose entries while it is walked.
      */
-    for (connection in liveConnections) connection.close()
-    closeReadyChannels()
+    val ending = ArrayList<ForwardedConnection>()
+    for (connection in liveConnections) ending.add(connection)
+    for (connection in ending) closeQuietly(connection.socket)
+    val ready = generateSequence { readyChannels.poll() }.toList()
     workers.shutdownNow()
+    if (ending.isEmpty() && ready.isEmpty()) return
+    thread(name = "GhostexPortForward-close", isDaemon = true) {
+      for (connection in ending) connection.close()
+      ready.forEach(::closeOnceOpen)
+    }
   }
 
   private fun acceptLoop() {
