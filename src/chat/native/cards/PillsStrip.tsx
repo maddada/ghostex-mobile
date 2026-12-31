@@ -37,7 +37,7 @@ import type { ChatDocument, ChatPill, NativeSwitchOffer, ViewChip } from '../../
 import { BLOCKED_PILL } from './CoordinatorBoard';
 import { INTRO_PILL, coordinatorIntro } from './CoordinatorIntro';
 import type { UserAction } from '../../rust/actions';
-import type { RustChat } from '../../rust/useRustChat';
+import { stillLoading, type RustChat } from '../../rust/useRustChat';
 import { RemoteScreenCopy } from '../../../copy';
 import type { GhostexSessionLinks } from '../../../contract/mobileSummary';
 import { showAlert } from '../../../components/common/dialog/alert';
@@ -274,14 +274,18 @@ export function PillsStrip({
     draftToggles !== null && (draftToggles.canToggleNoProject || draftToggles.canToggleCoordinator);
   const shown =
     air === null &&
+    // The rows drawn before the core's have the strip's room kept free under them (`paintedChat.ts`): it goes with them.
+    chat.painted === null &&
     (controlPanel != null ||
       pillsStripShown(document, armed, links, P.cardMuted, hiddenPages.length, omitPills, hasDraftToggles));
-  // Grows in and shrinks away; drawn while it shrinks, dropped once it has.
+  // Grows in and shrinks away; drawn while it shrinks, dropped once it has. In a chat that was still loading it has its
+  // height at once: it comes with the first messages, and growing it moved them up while they were being read.
+  const loaded = useRef(false);
   const open = useRef(new Animated.Value(shown ? 1 : 0)).current;
   const [drawn, setDrawn] = useState(shown);
   useEffect(() => {
     if (shown) setDrawn(true);
-    if (reduceMotion) {
+    if (reduceMotion || !loaded.current) {
       open.setValue(shown ? 1 : 0);
       if (!shown) setDrawn(false);
       return undefined;
@@ -297,6 +301,11 @@ export function PillsStrip({
     });
     return () => run.stop();
   }, [shown, reduceMotion, open]);
+  const loading = stillLoading(chat.state);
+  // After the effect above, which asks how the chat stood before this draw.
+  useEffect(() => {
+    loaded.current = !loading;
+  }, [loading]);
   const linksPill = links ? sessionLinksChatPill(links.links, P.cardMuted, P.light, links.showSuggested ?? true) : null;
   const card = document.workingCard;
   const cardPills = (card?.pills ?? [])
@@ -342,13 +351,15 @@ export function PillsStrip({
   const questions = document.openQuestions;
   return (
     <>
-      {drawn ? (
+      {drawn || shown ? (
         <Animated.View
           accessibilityRole="toolbar"
           accessibilityLabel="Chat pills"
           style={[
             styles.strip,
-            { height: open.interpolate({ inputRange: [0, 1], outputRange: [0, STRIP] }), opacity: open },
+            loaded.current
+              ? { height: open.interpolate({ inputRange: [0, 1], outputRange: [0, STRIP] }), opacity: open }
+              : { height: shown ? STRIP : 0 },
           ]}
         >
           <ScrollView

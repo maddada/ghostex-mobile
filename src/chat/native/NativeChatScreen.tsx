@@ -58,7 +58,7 @@ import { chatMachineLink, noteChatAttention } from '../rust/machine-link';
 import { rustChatKey } from '../rust/host';
 import { notePaintedRoom } from '../rust/paintedChat';
 import { sessionChatRpc } from '../rust/transport';
-import { useRustChat, type RustChat } from '../rust/useRustChat';
+import { stillLoading, useRustChat, type RustChat } from '../rust/useRustChat';
 import { useSharedItemsDelivery } from '../../share/useSharedItemsDelivery';
 import { attachSessionKey } from '../../terminal/sessions';
 import { callVoiceAbout } from '../../voice/callAbout';
@@ -925,6 +925,7 @@ export default function NativeChatScreen({
    * the cards, the pills). None of these move while the composer's card tweens its height, so the room
    * does not chase it (`chatColumn.ts`).
    */
+  const loaded = !stillLoading(chat.state);
   const { column, transcript, composer, frame: columnFrame, measure: measureColumn } = useChatColumn();
   // In a pane, the chat's own size stands for the window's (`chatPlacement`).
   const [paneSize, setPaneSize] = useState<{ width: number; height: number } | null>(null);
@@ -949,9 +950,10 @@ export default function NativeChatScreen({
   // folds the dock to its bar.
   const keyboardUp = useKeyboardTop() !== null;
   useEffect(() => {
-    if (under === null || !roomCounts || keyboardUp) return;
+    // A document that comes before the rows is neither: what stands under them comes with them.
+    if (under === null || !roomCounts || keyboardUp || (coreThere && !loaded)) return;
     notePaintedRoom(rustChatKey({ machine, projectId, sessionId }), under, coreThere);
-  }, [under, roomCounts, keyboardUp, coreThere, machine, projectId, sessionId]);
+  }, [under, roomCounts, keyboardUp, coreThere, loaded, machine, projectId, sessionId]);
   const [composerFocused, setComposerFocused] = useState(false);
   const [composerLong, setComposerLong] = useState(false);
   // A tap on the suggested prompt brings the keyboard up over the words it put in the chat box.

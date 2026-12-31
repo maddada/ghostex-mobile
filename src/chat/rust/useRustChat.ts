@@ -80,7 +80,7 @@ const emptySnapshot = (): null => null;
 const AT_ONCE: ReadonlySet<UserAction['type']> = new Set(['retry', 'searchOpen', 'searchQuery', 'searchClose']);
 
 /** Whether the core has nothing to show yet: no rows, and it does not know that there are none. */
-function stillLoading(state: RustChatState | null): boolean {
+export function stillLoading(state: RustChatState | null): boolean {
   if (state === null) return true;
   if (state.status === 'failed' || state.items.length > 0) return false;
   const { document } = state;
