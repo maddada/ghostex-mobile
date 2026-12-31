@@ -59,6 +59,7 @@ const { encodeSavedAddresses } = await import('./easyConnectAddresses');
 const { changeFallback } = await import('./easyConnectFallbackAsk');
 const { fallbackChoice, forgetFallbackChoice, personSaidYes } = await import('./easyConnectRoute');
 const { GROUP_COMPUTERS_STORAGE_KEY } = await import('./groupEntries');
+const { migrateMachineData } = await import('./machineDataMigration');
 const { pairEasyConnect } = await import('./pairing');
 const { matchPin } = await import('./pairingWords');
 const { recordProvenAddress } = await import('./provenComputer');
@@ -70,13 +71,14 @@ const { ensureSettingsSyncLoaded } = await import('../settingsSync/settingsSync?
 const addressOf = (key) => `tc${Buffer.from([0xa1, 0x61, 0x70, 0x44, key, 1, 2, 3]).toString('base64url')}`;
 const listed = (key) => [{ address: addressOf(key), relay: 'one.example', kind: 'ghostex' }];
 
-const before = useMachinesStore.getState().machines;
+const { machines: before, hydrated } = useMachinesStore.getState();
 beforeEach(() => {
   kept = new Map();
   secrets = new Map();
+  useMachinesStore.setState({ hydrated: true });
 });
 afterEach(() => {
-  useMachinesStore.setState({ machines: before });
+  useMachinesStore.setState({ machines: before, hydrated });
   globalThis.fetch = realFetch;
 });
 
@@ -217,4 +219,69 @@ test('storage that does not answer brings no yes, and a computer taken off the p
     throw new Error('the storage is locked');
   };
   expect(await personSaidYes(other.id)).toBe(false);
+});
+
+test('a no the person tapped on a dropped entry does not turn a named yes of the kept one into theirs', async () => {
+  const both = await computer({ twice: true });
+  const keptOne = { ...both.tailscale, easyConnectPairedAt: both.easy.pairedAt };
+  const dropped = { ...both.tailscale, id: `dropped-${nth}` };
+  // Saved before 15.2: the yes came with an entry another computer had named.
+  kept.set(`easyConnect.fallback.${keptOne.id}`, 'yes');
+  named(keptOne.id);
+  useMachinesStore.setState({ machines: [...before, keptOne, dropped] });
+  changeFallback(dropped, false);
+  await migrateMachineData(storage, new Map([[dropped.id, keptOne.id]]), new Set());
+  useMachinesStore.setState({ machines: [...before, keptOne] });
+  expect(await fallbackChoice(keptOne.id)).toBe('yes');
+  expect(await personSaidYes(keptOne.id)).toBe(false);
+});
+
+test('a yes from before 15.2 stays the named one after the hidden double was taken off the phone', async () => {
+  const both = await computer({ twice: true });
+  const tailscale = { ...both.tailscale, easyConnectPairedAt: both.easy.pairedAt };
+  kept.set(`easyConnect.fallback.${tailscale.id}`, 'yes');
+  named(both.easy.id);
+  useMachinesStore.setState({ machines: [...before, tailscale, { ...both.easy, disabled: true }] });
+  // removeComputerFromPhone: the entry in the group's list stays, marked as removed; the computer is gone.
+  named(both.easy.id, { removed: true });
+  useMachinesStore.setState({ machines: [...before, tailscale] });
+  expect(await personSaidYes(tailscale.id)).toBe(false);
+});
+
+test('a yes from before 15.2 stays the named one after the computer left the group', async () => {
+  const both = await computer({ twice: true });
+  const tailscale = { ...both.tailscale, easyConnectPairedAt: both.easy.pairedAt };
+  kept.set(`easyConnect.fallback.${tailscale.id}`, 'yes');
+  named(tailscale.id);
+  useMachinesStore.setState({ machines: [...before, tailscale] });
+  expect(await personSaidYes(tailscale.id)).toBe(false);
+  kept.set(GROUP_COMPUTERS_STORAGE_KEY, '{}');
+  expect(await personSaidYes(tailscale.id)).toBe(false);
+});
+
+test('before the saved computers are loaded nothing is taken for a computer that is gone', async () => {
+  const both = await computer({ twice: true });
+  kept.set(`easyConnect.fallback.${both.tailscale.id}`, 'yes');
+  named(both.easy.id);
+  const { machines } = useMachinesStore.getState();
+  useMachinesStore.setState({ hydrated: false, machines: [] });
+  expect(await personSaidYes(both.tailscale.id)).toBe(false);
+  // The other one was never merged into this computer.
+  useMachinesStore.setState({ hydrated: true, machines });
+  expect(await personSaidYes(both.tailscale.id)).toBe(true);
+});
+
+test('a computer that is just being added is not taken for one that is gone', async () => {
+  const both = await computer({ twice: true });
+  kept.set(`easyConnect.fallback.${both.tailscale.id}`, 'yes');
+  useMachinesStore.setState({ machines: [...before, both.tailscale] });
+  const read = kept.get.bind(kept);
+  kept.get = (key) => {
+    if (key === GROUP_COMPUTERS_STORAGE_KEY) {
+      named(both.easy.id);
+      useMachinesStore.setState({ machines: [...before, both.tailscale, both.easy] });
+    }
+    return read(key);
+  };
+  expect(await personSaidYes(both.tailscale.id)).toBe(true);
 });
