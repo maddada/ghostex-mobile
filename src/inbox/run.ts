@@ -145,6 +145,8 @@ export class InboxRun {
   private back = false;
   /** Every item it ever had, by key, in the list's order: one that comes back is not new and stands where it was. */
   private known: string[] = [];
+  /** Those that came in meanwhile and left before they were on screen: new again when they are back. */
+  private leftUnseen = new Set<string>();
 
   constructor(kind: InboxRunKind = 'main', within: string | null = null) {
     this.kind = kind;
@@ -176,6 +178,7 @@ export class InboxRun {
     run.below = this.below;
     run.back = this.back;
     run.known = [...this.known];
+    run.leftUnseen = new Set(this.leftUnseen);
     return run;
   }
 
@@ -224,7 +227,7 @@ export class InboxRun {
             urgent: item.urgent,
             mark: null,
             gone: false,
-            fresh: going && !known.has(id),
+            fresh: going && (this.leftUnseen.delete(id) || !known.has(id)),
             leaving: false,
             returning: false,
           });
@@ -250,6 +253,7 @@ export class InboxRun {
       if (settles(entry.mark)) return true;
       entry.mark = null;
       entry.gone = true;
+      if (entry.fresh) this.leftUnseen.add(entry.key);
       return current.includes(entry.key) || this.lookedFrom?.current?.item === entry.key;
     });
     // The done one being looked at is open again: Restore, or an answer that did not go through.

@@ -75,6 +75,15 @@ test('one that was gone for a moment is back in its place', () => {
   expect([answer(run), answer(run)]).toEqual(['b', 'c']);
 });
 
+test('one that came in and was gone before it was shown is still new', () => {
+  const run = InboxRun.over(inbox(...LIST));
+  pick(run, 't');
+  run.sync(inbox('cakes new', ...LIST));
+  run.sync(inbox(...LIST));
+  run.sync(inbox('cakes new', ...LIST));
+  expect([answer(run), answer(run)]).toEqual(['new', 'end']);
+});
+
 test('leaving out the project of a suggestion goes on below it', () => {
   const run = InboxRun.over(inbox(...LIST));
   pick(run, 's');
