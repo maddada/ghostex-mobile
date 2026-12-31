@@ -99,6 +99,13 @@ final class GhostexConnectionStore: @unchecked Sendable {
         return Array(connections.values)
     }
 
+    /// Nothing is connected, and no dial runs that could still bring a connection.
+    var isEmpty: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return connections.isEmpty && dials.isEmpty
+    }
+
     func connection(for machineId: String) -> SSHConnection? {
         lock.lock()
         defer { lock.unlock() }

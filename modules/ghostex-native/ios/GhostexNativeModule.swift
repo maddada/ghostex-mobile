@@ -359,6 +359,11 @@ public class GhostexNativeModule: Module {
             return await connection.isConnected
         }
 
+        // They outlive a restart of the script, which asks for each of them unless there are none.
+        Function("holdsConnections") { () -> Bool in
+            !GhostexConnectionStore.shared.isEmpty
+        }
+
         // Saved machines keep their forward alive across disconnects so reconnects skip the
         // rendezvous; only throwaway callers (Test Connection) stop theirs explicitly.
         AsyncFunction("stopTailcatForward") { (machineId: String) in
