@@ -5399,7 +5399,7 @@
  "One line it works toward, e.g. Ship the new checkout by Friday": "一句话说明它的目标，例如：周五前上线新的结账流程",
  "Sessions it started before are not its threads yet; ask it to adopt them (ghostex coordinator link).": "它之前启动的会话还不是它的线程；让它接管这些会话（ghostex coordinator link）。",
  "No agent set up. Add an agent in Settings to start a coordinator.": "未设置智能体。在设置中添加智能体，才能启动协调器。",
- "Pick a model and effort, then tap Send to start this coordinator.": "选择模型和投入程度，然后点按“发送”启动这个协调器。",
+ "Pick a model and effort, then tap Send.": "选择模型和投入程度，然后点按“发送”。",
  "Touch and hold for a terminal, a coordinator and the other agents": "按住可打开终端、协调器和其他智能体",
  "\"{session}\" keeps its conversation and keeps running: nothing restarts or interrupts it. It gets the coordinator's crown now, and its coordinator playbook arrives once its current turn is over.": "“{session}”会保留对话并继续运行：不会重启，也不会被打断。它现在就会得到协调器的皇冠，当前回合结束后会收到协调器手册。",
  "• The main way Ghostex itself is built": "• Ghostex 自身就主要是这样开发的",

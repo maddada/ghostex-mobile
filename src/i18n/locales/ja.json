@@ -5399,7 +5399,7 @@
  "One line it works toward, e.g. Ship the new checkout by Friday": "目指すことを1行で。例: 金曜日までに新しいチェックアウトをリリースする",
  "Sessions it started before are not its threads yet; ask it to adopt them (ghostex coordinator link).": "以前に開始したセッションは、まだそのスレッドではありません。引き継ぐよう依頼してください(ghostex coordinator link)。",
  "No agent set up. Add an agent in Settings to start a coordinator.": "エージェントがセットアップされていません。コーディネーターを開始するには、設定でエージェントを追加してください。",
- "Pick a model and effort, then tap Send to start this coordinator.": "モデルとエフォートを選び、送信をタップするとこのコーディネーターが始まります。",
+ "Pick a model and effort, then tap Send.": "モデルとエフォートを選び、送信をタップします。",
  "Touch and hold for a terminal, a coordinator and the other agents": "長押しでターミナル、コーディネーター、ほかのエージェントを表示",
  "\"{session}\" keeps its conversation and keeps running: nothing restarts or interrupts it. It gets the coordinator's crown now, and its coordinator playbook arrives once its current turn is over.": "「{session}」の会話はそのまま残り、動作も続きます。再起動も中断もありません。コーディネーターの王冠はすぐに付き、コーディネーターの手引きは現在のターンが終わると届きます。",
  "• The main way Ghostex itself is built": "• Ghostex自体も主にこの方法で作られています",

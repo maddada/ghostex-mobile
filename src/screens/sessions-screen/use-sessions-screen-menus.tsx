@@ -325,7 +325,6 @@ export type SessionsScreenMenusDeps = {
     options?: {
       keepOverlay?: boolean;
       stillOpen?: () => boolean;
-      createdSessionIdOf?: (reason: string) => string | null;
       onCreated?: (sessionId: string) => void;
       onMissingAgent?: (agentName: string) => void;
     },

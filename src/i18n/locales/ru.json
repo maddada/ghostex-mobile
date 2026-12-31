@@ -5399,7 +5399,7 @@
  "One line it works toward, e.g. Ship the new checkout by Friday": "Одна строка, к которой он стремится, например: Выпустить новую оплату к пятнице",
  "Sessions it started before are not its threads yet; ask it to adopt them (ghostex coordinator link).": "Сессии, которые он запускал раньше, ещё не его потоки; попросите его их принять (ghostex coordinator link).",
  "No agent set up. Add an agent in Settings to start a coordinator.": "Агент не настроен. Чтобы запустить координатора, добавьте агента в Настройках.",
- "Pick a model and effort, then tap Send to start this coordinator.": "Выберите модель и уровень усилий, затем нажмите «Отправить», чтобы запустить этого координатора.",
+ "Pick a model and effort, then tap Send.": "Выберите модель и усилие, затем «Отправить».",
  "Touch and hold for a terminal, a coordinator and the other agents": "Нажмите и удерживайте, чтобы открыть терминал, координатора и других агентов",
  "\"{session}\" keeps its conversation and keeps running: nothing restarts or interrupts it. It gets the coordinator's crown now, and its coordinator playbook arrives once its current turn is over.": "«{session}» сохраняет свою беседу и продолжает работать: ничто его не перезапускает и не прерывает. Корону координатора он получает сразу, а руководство координатора придёт, когда закончится текущий ход.",
  "• The main way Ghostex itself is built": "• Основной способ, которым создаётся сам Ghostex",

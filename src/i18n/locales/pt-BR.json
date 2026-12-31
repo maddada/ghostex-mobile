@@ -5398,7 +5398,7 @@
  "One line it works toward, e.g. Ship the new checkout by Friday": "Uma linha para a qual ele trabalha, p. ex. Entregar o novo checkout até sexta",
  "Sessions it started before are not its threads yet; ask it to adopt them (ghostex coordinator link).": "As sessões que ele iniciou antes ainda não são threads dele; peça para ele adotá-las (ghostex coordinator link).",
  "No agent set up. Add an agent in Settings to start a coordinator.": "Nenhum agente configurado. Adicione um agente nas Configurações para iniciar um coordenador.",
- "Pick a model and effort, then tap Send to start this coordinator.": "Escolha um modelo e um esforço e toque em Enviar para iniciar este coordenador.",
+ "Pick a model and effort, then tap Send.": "Escolha modelo e esforço e toque em Enviar.",
  "Touch and hold for a terminal, a coordinator and the other agents": "Toque e segure para um terminal, um coordenador e os outros agentes",
  "\"{session}\" keeps its conversation and keeps running: nothing restarts or interrupts it. It gets the coordinator's crown now, and its coordinator playbook arrives once its current turn is over.": "\"{session}\" mantém a conversa e continua rodando: nada é reiniciado nem interrompido. Ele recebe a coroa de coordenador agora, e o manual de coordenador chega quando o turno atual terminar.",
  "• The main way Ghostex itself is built": "• A principal forma como o próprio Ghostex é feito",

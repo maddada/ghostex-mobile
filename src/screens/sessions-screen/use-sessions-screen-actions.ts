@@ -88,7 +88,6 @@ type SessionsNavigation = NativeStackScreenProps<RootStackParamList, 'Sessions'>
 export type CreationRefusal = {
   reason: string;
   raw: string;
-  open?: () => Promise<void>;
 };
 
 export type SessionsScreenActionsDeps = {
@@ -427,11 +426,10 @@ export function useSessionsScreenActions({
 
   /**
    * Runs a create command and opens what it made. Chat creation opens from the returned identity; inventory and
-   * attachment finish in the background. With `keepOverlay` (the New Coordinator form) the form stays open while the
-   * computer answers and closes only once it is created, and only while `stillOpen` says it is the form that asked
+   * attachment finish in the background. With `keepOverlay` (sharing into a new chat) the asking form stays open while
+   * the computer answers and closes only once it is created, and only while `stillOpen` says it is the form that asked
    * (one cancelled meanwhile gets a status line instead, and nothing opens over the newer form); a refusal is returned
-   * for the form to show. When the computer says it made the session but could not start it (`createdSessionIdOf`
-   * finds its id in the refusal), the refusal carries `open`, which opens that session instead of making another.
+   * for the form to show.
    */
   const runCreationFlow = useCallback(
     async (
@@ -448,7 +446,6 @@ export function useSessionsScreenActions({
       options?: {
         keepOverlay?: boolean;
         stillOpen?: () => boolean;
-        createdSessionIdOf?: (reason: string) => string | null;
         /** The session exists and opens next. */
         onCreated?: (sessionId: string) => void;
         /** The agent is not installed there: the asking form says so itself, instead of the notice card. */
@@ -489,20 +486,7 @@ export function useSessionsScreenActions({
         const reason = error instanceof Error ? error.message : String(error);
         const raw = error instanceof GhostexCliFailure ? error.raw : reason;
         setProgress(null);
-        const openSession = async (sessionId: string): Promise<void> => {
-          setOverlay(NONE);
-          try {
-            await open(sessionId);
-          } catch (openError) {
-            setTransientStatus(openError instanceof Error ? openError.message : String(openError));
-          }
-        };
-        const createdId = options?.createdSessionIdOf?.(raw) ?? null;
-        const refusal: CreationRefusal = {
-          reason,
-          raw,
-          ...(createdId !== null ? { open: () => openSession(createdId) } : {}),
-        };
+        const refusal: CreationRefusal = { reason, raw };
         if (!keepOverlay || !stillOpen()) setTransientStatus(reason);
         return refusal;
       }

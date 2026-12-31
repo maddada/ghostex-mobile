@@ -469,13 +469,14 @@ export function NativeComposer({
     if (chat.machine === null || draftKey.length === 0) return;
     const summary = useInventoryStore.getState().inventoriesByMachineId[chat.machine.id]?.summary;
     const known = summary?.sessions.find((entry) => entry.sessionId === sessionId);
-    if (known !== undefined && known.isDraft !== true) setCoordinatorDraft(draftKey, false);
+    // Not by a missing draft mark: an older computer sends none.
+    if (known?.isCoordinator === true || (known?.lastUserMessageAt ?? '').length > 0) setCoordinatorDraft(draftKey, false);
   }, [chat.machine, draftKey, sessionId]);
-  // Opened with Coordinator: what comes next, as the computer says it.
+  // Opened with Coordinator: what comes next, as the computer says it. Not in Bots mode, whose small box has no model.
   useEffect(() => {
-    if (!documentReady || !draftCoordinatorMode || !takeCoordinatorHint(draftKey)) return;
+    if (!documentReady || !draftCoordinatorMode || !takeCoordinatorHint(draftKey) || air !== null) return;
     onHostAction?.('toast', { title: CoordinatorStartCopy.title, message: CoordinatorStartCopy.next });
-  }, [documentReady, draftCoordinatorMode, draftKey, onHostAction]);
+  }, [air, documentReady, draftCoordinatorMode, draftKey, onHostAction]);
   const homeProjectId = effectiveMachineId.length > 0 ? homeProjectIdForMachine(effectiveMachineId) : null;
   const noProjectOn = isHome && (pendingTarget?.isMainHub === true || homeProjectId !== null);
   const setPendingTargetHere = useCallback(

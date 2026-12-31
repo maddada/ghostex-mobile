@@ -7,7 +7,8 @@ import { localized, t } from '../i18n';
  */
 export const CoordinatorStartCopy = localized({
   title: 'Coordinator',
-  next: 'Pick a model and effort, then tap Send to start this coordinator.',
+  /** The computer's hint, short enough for the phone's one line under a title. */
+  next: 'Pick a model and effort, then tap Send.',
   /** Behind the (i) beside Coordinator in the menu. */
   benefits: () =>
     [
