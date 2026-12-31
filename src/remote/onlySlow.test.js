@@ -87,7 +87,7 @@ afterAll(() => {
 });
 
 const { ensureConnected } = await import('./connection');
-const { beginLinkTransfer } = await import('./linkActivity');
+const { beginLinkTransfer, linkTransferring } = await import('./linkActivity');
 const { installStallWatch } = await import('./stallWatch');
 const { useMachinesStore } = await import('../machines/store');
 const { noteEasyConnectOn, setFallbackChoice } = await import('../machines/easyConnectRoute');
@@ -175,6 +175,48 @@ test('B a picture of 3 MB at 2 Mbit/s keeps its connection', async () => {
   connect(machine, { verify: true, suspicion: 1_000, reason: 'a chat request got no answer' });
   await advance(20_000);
   expect(linkOf(machine) === link).toBe(true);
+});
+
+test('a picture of 84 s keeps its connection while its pieces are seen to arrive, whatever else waits behind it', async () => {
+  const { machine, link } = await slowLink(10_000_000, 2_600);
+  const { size } = links;
+  const picture = beginLinkTransfer(machine.id, 75_000, 'file');
+  for (let second = 1; second <= 84; second += 1) {
+    await advance(1_000);
+    picture.came(48_000);
+    if (second % 5 === 0)
+      connect(machine, { verify: true, suspicion: 1_000, reason: 'a chat request got no answer' });
+    // Not even a second connection was made, which would share the slow line.
+    expect(links.size).toBe(size);
+  }
+  expect(linkOf(machine) === link).toBe(true);
+  expect(linkTransferring(machine.id)).toBe(true);
+  // Without further pieces it counts as ended.
+  await advance(16_000);
+  expect(linkTransferring(machine.id)).toBe(false);
+});
+
+test('a fresh dial never ends the Tailscale in use for a key that a connection before it holds', async () => {
+  tailscale = 'off';
+  const machine = await computer();
+  connect(machine);
+  await advance(30_000);
+  const easyConnect = linkOf(machine);
+  expect(easyConnect.route).toBe('easyConnect');
+  // Still on its way when the phone goes back to Tailscale.
+  const upload = beginLinkTransfer(machine.id, 120_000, 'nothing');
+  tailscale = 'on';
+  connect(machine, { reset: true, moveToTailscale: true, reason: 'moving back to Tailscale' });
+  await advance(2_000);
+  const inUse = linkOf(machine);
+  expect(inUse.route).toBe('tailscale');
+  expect([...links.values()]).toContain(easyConnect);
+  connect(machine, { reset: true, reason: 'the chat kept reconnecting' });
+  await advance(400);
+  expect([...links.values()]).toContain(inUse);
+  await advance(3_000);
+  expect(linkOf(machine).route).toBe('tailscale');
+  upload(true);
 });
 
 test('C with its route unknown, a fast Easy Connect takes over, and the list on the slow Tailscale still arrives', async () => {
