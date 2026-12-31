@@ -90,6 +90,7 @@ import { noteConnected } from './connectionTrace';
 import { GaveWay, RaceLost, startRace, type Race, type RaceEntry } from './dialRace';
 import {
   adoptInherited,
+  clearEarlySlot,
   dropEarlyConnect,
   dropEarlyConnectOfOtherKey,
   earlyConnectWaits,
@@ -706,6 +707,8 @@ async function putInUse(
     const dialled = up.dial.slot;
     const runsOn = replaces && oldRunsOn();
     try {
+      // The connect made at the start for the route that lost has that id: ended later, it would take this one with it.
+      if (!replaces) await clearEarlySlot(machine.id);
       await switchToDial(machine.id, dialled, runsOn, runsOn ? await ports : []);
     } catch (error) {
       up.dial.end();

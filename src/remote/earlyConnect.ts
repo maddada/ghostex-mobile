@@ -118,6 +118,8 @@ type EarlyConnect = {
   failure?: { error: unknown };
   /** Set once it is being ended; a new connect waits for it. */
   ending?: Promise<void>;
+  /** Its slot is another connection's now: nothing is ended there for it any more. */
+  over?: true;
 };
 /** By the slot each one dials in. */
 const early = new Map<string, EarlyConnect>();
@@ -360,6 +362,7 @@ function startEarly(
       slot,
       { ...config, ...(beside ? { dialFor: machineId } : {}), ...lastForward(machineId) },
       tailscale,
+      () => !tailscale || connect.ending === undefined,
     ),
   };
   connect.done.catch((error: unknown) => (connect.failure = { error }));
@@ -378,9 +381,10 @@ function lastForward(machineId: string): Pick<SshConfig, 'openForwards'> {
   return { openForwards: [{ ...forward, channels: READY_CHANNELS }] };
 }
 
-async function dialOnce(slot: string, config: SshConfig, tailscale: boolean): Promise<void> {
+async function dialOnce(slot: string, config: SshConfig, tailscale: boolean, wanted: () => boolean): Promise<void> {
   const { GhostexNative } = nativeModules();
   if (tailscale && !(await GhostexNative.isTailscaleConnected())) throw new Error('Tailscale is off on this phone.');
+  if (!wanted()) throw new Error('Ended before it began.');
   await GhostexNative.connect(slot, config);
 }
 
@@ -446,11 +450,34 @@ export async function dropEarlyConnect(machineId: string): Promise<void> {
   await Promise.all(slots.map((slot) => endEarly(slot)));
 }
 
+/** How long a connection that is ready waits for the end of an early connect that has the slot it moves to. */
+const CLEAR_SLOT_MS = 1_000;
+
+/**
+ * Ends the early connect in `slot` that nobody took over: another connection gets that slot now.
+ *
+ * CDXC:RemoteMachines 2026-12-31 WHY:
+ * With Tailscale off on the phone, a computer with both routes was reached over Easy Connect, moved to the slot where the
+ * start had tried Tailscale, and the end of that try then took the new connection with it: every such start connected
+ * twice, 1.6 s for nothing at a round trip of 300 ms (15.2 network lab, cases 2, 5d, 5e, 7e and 12).
+ */
+export async function clearEarlySlot(slot: string): Promise<void> {
+  const connect = early.get(slot);
+  if (connect === undefined) return;
+  await Promise.race([endEarly(slot), new Promise((resolve) => setTimeout(resolve, CLEAR_SLOT_MS))]);
+  connect.over = true;
+  if (early.get(slot) !== connect) return;
+  early.delete(slot);
+  outcomes.delete(connect.machineId);
+  freeSlot(slot);
+}
+
 function endEarly(slot: string): Promise<void> {
   const connect = early.get(slot);
   if (connect === undefined) return Promise.resolve();
   const { GhostexNative } = nativeModules();
   const end = async (): Promise<void> => {
+    if (connect.over) return;
     await GhostexNative.disconnect(slot).catch(() => undefined);
     // Nothing else uses this slot's tunnel yet; ending it also ends a connect that still waits for it.
     if (connect.config.tailcatToken !== undefined && !hasSideDials(GhostexNative)) {
@@ -465,6 +492,7 @@ function endEarly(slot: string): Promise<void> {
       .then(end, () => undefined),
     new Promise((resolve) => setTimeout(resolve, END_WAIT_MS)),
   ]).then(() => {
+    if (connect.over) return;
     early.delete(slot);
     outcomes.delete(connect.machineId);
     freeSlot(slot);
