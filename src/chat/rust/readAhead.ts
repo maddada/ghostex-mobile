@@ -7,7 +7,7 @@
  * computer, and each waits for Android's main thread, which is busy with the new screen: 0.7 to 0.9 s on an emulator, 1.5 s for
  * the first chat after an app start. A chat that runs already needs none. Its start costs the connection about 30 KB in
  * eleven small questions, so only three run, they start one at a time while the phone has nothing else to do and only
- * where the computer answers, and one gives its place to another at most every three minutes.
+ * where the computer answers, and one gives its place to a newer one at most once a minute.
  */
 
 import { AppState } from 'react-native';
@@ -26,10 +26,11 @@ import { wasmCoreBridge } from './wasm-core/bridge';
 const CHATS = 3;
 /** The phone is quiet for this long before a chat starts: no chat of a screen starts either. */
 const QUIET_MS = 2_500;
-/** A chat whose text doesn't come ends, and is not tried again before `STAYS_MS`. */
+/** A chat whose text doesn't come ends, and is not tried again before `AGAIN_MS`. */
 const GIVE_UP_MS = 8_000;
-/** A chat keeps its place this long, however the order of the list changes. */
-const STAYS_MS = 3 * 60_000;
+const AGAIN_MS = 3 * 60_000;
+/** One chat gives its place to a newer one at most this often: with many agents at work the order changes all the time. */
+const SWAP_MS = 60_000;
 /** The app is out of sight for this long before the chats end: a short look at another app keeps them. */
 const AWAY_MS = 60_000;
 
@@ -41,16 +42,20 @@ export function nextStep(
   wanted: readonly { key: string; reachable: boolean }[],
   kept: ReadonlyMap<string, Kept>,
   nowMs: number,
-): { end: string } | { start: string } | null {
-  const first = wanted.slice(0, CHATS);
+  swappedAt: number,
+): { end: string; swap?: true } | { start: string } | { waitMs: number } | null {
+  const place = (key: string): number => wanted.findIndex((chat) => chat.key === key);
   for (const [key, { since, release }] of kept) {
-    // Gone or asleep: at once. No longer among the newest, or not able to run: when it had its time.
-    if (!wanted.some((chat) => chat.key === key)) return { end: key };
-    if (nowMs - since >= STAYS_MS && (release === null || !first.some((chat) => chat.key === key))) return { end: key };
+    // Gone or asleep, or it could not run and is tried again.
+    if (place(key) === -1 || (release === null && nowMs - since >= AGAIN_MS)) return { end: key };
   }
   // One that runs stays when its computer is out of reach for a while; one is started only where it can answer.
-  const start = first.find((chat) => chat.reachable && !kept.has(chat.key));
-  return start === undefined || kept.size >= CHATS ? null : { start: start.key };
+  const start = wanted.slice(0, CHATS).find((chat) => chat.reachable && !kept.has(chat.key));
+  if (start === undefined) return null;
+  if (kept.size < CHATS) return { start: start.key };
+  const waitMs = swappedAt + SWAP_MS - nowMs;
+  if (waitMs > 0) return { waitMs };
+  return { end: [...kept.keys()].reduce((last, key) => (place(key) > place(last) ? key : last)), swap: true };
 }
 
 /**
@@ -80,6 +85,7 @@ const kept = new Map<string, Kept>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 let awayTimer: ReturnType<typeof setTimeout> | null = null;
 let starting = false;
+let swappedAt = -Infinity;
 
 function later(ms = QUIET_MS): void {
   if (starting || timer !== null || AppState.currentState !== 'active') return;
@@ -93,9 +99,11 @@ async function step(): Promise<void> {
   if (AppState.currentState !== 'active') return;
   if (wasmCoreBridge.currentPage() === null || anyRustChatStarting()) return later();
   const chats = chatsNow();
-  const next = nextStep(chats, kept, Date.now());
+  const next = nextStep(chats, kept, Date.now(), swappedAt);
   if (next === null) return;
+  if ('waitMs' in next) return later(Math.max(next.waitMs, QUIET_MS));
   if ('end' in next) {
+    if (next.swap) swappedAt = Date.now();
     end(next.end);
   } else {
     starting = true;
