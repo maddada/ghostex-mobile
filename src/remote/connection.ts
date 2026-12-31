@@ -77,7 +77,7 @@ import {
   STALL_SUSPECT_MS,
   type StallCheckOutcome,
 } from './stallWatch';
-import { channelSnapshot } from './channelPressure';
+import { channelSnapshot, terminalsOpen } from './channelPressure';
 import {
   clearDialBackoff,
   dialWaitError,
@@ -547,8 +547,13 @@ export function ensureConnected(
           : Promise.resolve([]);
       const mayBeBusy =
         options.suspicion !== undefined || connectionOwes(currentSlot(machine.id)) || plainShellsOnLink(machine.id) > 0;
+      // Where the old one runs on under the new one's id, its late answer still counts, so only an open terminal, which
+      // the change would end, is worth the wait.
       const answersBy =
-        options.networkChanged === true && up.route === 'tailscale' && reachedOverTailscale(machine)
+        options.networkChanged === true &&
+        up.route === 'tailscale' &&
+        reachedOverTailscale(machine) &&
+        (!hasNetFeature('keepOld') || terminalsOpen(machine.id) > 0)
           ? oldAnswersBy(checkedAt)
           : 0;
       // Which way the old one goes isn't known after a restart of the script.
@@ -821,15 +826,20 @@ async function oldSpeaksUp(
           await carriesAnswer(machineId, slotId(slot), otherWay);
           return since + TRANSFER_SILENCE_MS;
         }
+        // On another network the old one is most likely dead, or comes back a second later than the new one is there. What
+        // waits on it is small, and its answers still count when they come (`letOldFinish`): nobody waits for them here.
+        if (moved && oldRunsOn() && !linkTransferring(machineId)) {
+          await carriesAnswer(machineId, slotId(slot), otherWay);
+          return sameWay || !routeIsOnlySlow(machineId) ? 0 : since + TRANSFER_SILENCE_MS;
+        }
         if (hasNetFeature('linkPing')) {
           await carriesAnswer(machineId, slotId(slot), otherWay);
           const stats = await GhostexNative.linkStats?.(machineId).catch(() => null);
           return (stats ? Date.now() - stats.silentMs : since) + NO_BYTES_MS;
         }
         // Easy Connect can be fast where Tailscale is slow, and the other way round: measuring one says nothing about both.
-        // The old one's answers still count when they come (`letOldFinish`), so nobody has to wait for them here. Nor on
-        // another network, where the old one is most likely dead and what waits on it is small.
-        if (!sameWay || (moved && oldRunsOn() && !linkTransferring(machineId))) {
+        // The old one's answers still count when they come (`letOldFinish`), so nobody has to wait for them here.
+        if (!sameWay) {
           await carriesAnswer(machineId, slotId(slot), otherWay);
           return oldRunsOn() && !routeIsOnlySlow(machineId) ? 0 : since + TRANSFER_SILENCE_MS;
         }

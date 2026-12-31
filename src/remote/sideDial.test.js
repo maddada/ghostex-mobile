@@ -18,6 +18,7 @@ const gone = () => Object.assign(new Error('gone'), { code: 'E_NOT_CONNECTED' })
 let answersAfterMs = 0;
 let switchMs = 0;
 let switchFails = false;
+let terminals = 0;
 /** When the connection in use last got a byte; null when that was long ago. */
 let lastByteAt = null;
 
@@ -78,8 +79,9 @@ const native = {
   exec: async (id) => (links.get(id)?.dead === false ? { exitCode: 0, stdout: '__GHOSTEX_CONNECTED__', stderr: '' } : never),
 };
 
-const [realNative, serverEndpoint, credentials, dialOrder, netFeatures] = [
+const [realNative, channelPressure, serverEndpoint, credentials, dialOrder, netFeatures] = [
   { ...(await import('../../modules/ghostex-native/src')) },
+  { ...(await import('./channelPressure')) },
   { ...(await import('../chat/rust/serverEndpoint')) },
   { ...(await import('../machines/credentials')) },
   { ...(await import('../machines/easyConnectDial')) },
@@ -88,6 +90,7 @@ const [realNative, serverEndpoint, credentials, dialOrder, netFeatures] = [
 const facade = withConnectionSlots(native);
 mock.module('react-native', () => ({ ...reactNative, AppState: { currentState: 'active', addEventListener: () => ({}) } }));
 mock.module('../../modules/ghostex-native/src', () => ({ GhostexNative: facade }));
+mock.module('./channelPressure', () => ({ ...channelPressure, terminalsOpen: () => terminals }));
 mock.module('../chat/rust/serverEndpoint', () => ({ ...serverEndpoint, knownGxserverPort: () => 58744 }));
 mock.module('./netFeatures', () => ({ hasNetFeature: (feature) => features.includes(feature) }));
 mock.module('../machines/credentials', () => ({
@@ -104,6 +107,7 @@ mock.module('../machines/easyConnectDial', () => ({
 afterAll(() => {
   mock.module('react-native', () => reactNative);
   mock.module('../../modules/ghostex-native/src', () => realNative);
+  mock.module('./channelPressure', () => channelPressure);
   mock.module('../chat/rust/serverEndpoint', () => serverEndpoint);
   mock.module('./netFeatures', () => netFeatures);
   mock.module('../machines/credentials', () => credentials);
@@ -135,6 +139,7 @@ beforeEach(() => {
   answersAfterMs = 0;
   switchMs = 0;
   switchFails = false;
+  terminals = 0;
   lastByteAt = null;
   forwards.clear();
 });
@@ -289,4 +294,38 @@ test('a connection that could not take over leaves the phone ports as they were'
   const { switched, port, own, first } = await withOwnPort();
   await expect(switched).rejects.toThrow('gone');
   expect([await port(), own === first]).toEqual([first, false]);
+});
+
+/** Moves to another network over Tailscale, where the old connection's answer comes after 1.9 s; whether it is still used. */
+async function movesOverTailscale({ asked }) {
+  features.push('keepOld');
+  try {
+    const machine = { id: `moves${(nth += 1)}`, host: '100.64.0.5', username: 'me', port: 22 };
+    void ensureConnected(machine);
+    await advance(20_000);
+    const old = links.get(machine.id);
+    if (asked) void noteLinkAnswer(machine.id, never);
+    answersAfterMs = 1_900;
+    lastByteAt = Date.now();
+    void ensureConnected(machine, { verify: true, networkChanged: true, reason: 'another network' });
+    await advance(1_000);
+    const usedAtOnce = links.get(machine.id) !== old;
+    await advance(3_000);
+    return { usedAtOnce, kept: links.get(machine.id) === old };
+  } finally {
+    features.pop();
+  }
+}
+
+test('on another network the new connection over Tailscale is used as soon as it is ready', async () => {
+  expect(await movesOverTailscale({ asked: false })).toEqual({ usedAtOnce: true, kept: false });
+});
+
+test('and also with something small still unanswered on the old one', async () => {
+  expect(await movesOverTailscale({ asked: true })).toEqual({ usedAtOnce: true, kept: false });
+});
+
+test('a terminal that is open keeps the old connection over Tailscale, which answers a little later', async () => {
+  terminals = 1;
+  expect(await movesOverTailscale({ asked: false })).toEqual({ usedAtOnce: false, kept: true });
 });
