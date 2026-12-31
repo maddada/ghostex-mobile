@@ -11,6 +11,7 @@
  * otherwise go out twice.
  */
 
+import { pairingEpoch, samePairing } from '../../machines/pairingEpoch';
 import { isBroadcastModeOn } from '../../settingsSync/broadcastMode';
 import { readComposerBoot, type ComposerBootRead } from './boot';
 import { createChatCoreBackend } from './core-backend';
@@ -31,6 +32,8 @@ import { projectOrigin } from './projectOrigin';
 import { sessionChatRpc, type RpcAnswer } from './transport';
 import { SHARED_DIRECTORY } from './wasm-core/bridgeEncoding';
 
+/** A question the computer doesn't answer in this time is given up: until then no other chat is read or runs ahead. */
+const GIVE_UP_MS = 8_000;
 /** An opening settles in three or four; filling in the rows of a long chat takes a few more. */
 const MAX_ROUNDS = 24;
 
@@ -58,17 +61,26 @@ function answerTo(effect: ChatCoreEffect, boot: ComposerBootRead, chat: RpcAnswe
   }
 }
 
+function inTime<T>(work: Promise<T>): Promise<T | null> {
+  let limit: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    limit = setTimeout(() => resolve(null), GIVE_UP_MS);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(limit));
+}
+
 /** Whether the chat's rows are kept now. Never throws. */
 export async function keepChatText(target: RustChatTarget): Promise<boolean> {
   // Kept rows are not masked, so none are kept then.
   if (isBroadcastModeOn()) return false;
   const { machine, projectId } = target;
   const read = firstRead(target);
+  const epoch = pairingEpoch(machine.id);
   const [chat, boot] = await Promise.all([
-    sessionChatRpc(machine, 'readSessionChat', read),
+    inTime(sessionChatRpc(machine, 'readSessionChat', read)),
     readComposerBoot(storageKeyOf(target), Date.now()).catch(() => null),
   ]);
-  if (chat.error !== null || boot === null) return false;
+  if (chat === null || chat.error !== null || boot === null) return false;
   const core = createChatCoreBackend();
   try {
     await core.starting();
@@ -110,8 +122,9 @@ export async function keepChatText(target: RustChatTarget): Promise<boolean> {
     if (document === null || (document.loadingStage ?? null) !== null) return false;
     // A chat nobody wrote in yet has no rows, and that is known then.
     if (document.status !== 'ready' && document.status !== 'empty') return false;
-    // Opened, or its computer removed, meanwhile: what the chat itself keeps is newer.
-    if (runningRustChatHost(target) !== null || chatsForgotten(machine.id) || isBroadcastModeOn()) return false;
+    // Opened meanwhile: what the chat itself keeps is newer. Its computer removed or paired again: these rows are not its own.
+    if (runningRustChatHost(target) !== null || isBroadcastModeOn()) return false;
+    if (chatsForgotten(machine.id) || !samePairing(machine.id, epoch)) return false;
     writePaintedChat(machine.id, rustChatKey(target), document, items);
     return true;
   } catch {

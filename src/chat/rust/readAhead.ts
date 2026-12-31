@@ -141,22 +141,25 @@ export function nextText(
   textOf: ReadonlyMap<string, KeptText>,
   readAt: ReadonlyMap<string, number>,
   nowMs: number,
-): string | null {
-  const due = ({ key, news }: Pick<ListedChat, 'key' | 'news'>): boolean =>
-    nowMs - (readAt.get(key) ?? -Infinity) >= (news ? NEWS_AGAIN_MS : TEXT_AGAIN_MS);
+): { text: string } | { waitMs: number } | null {
+  const dueIn = ({ key, news }: Pick<ListedChat, 'key' | 'news'>): number =>
+    (readAt.get(key) ?? -Infinity) + (news ? NEWS_AGAIN_MS : TEXT_AGAIN_MS) - nowMs;
   const shown = ({ key, activity }: Pick<ListedChat, 'key' | 'activity'>): boolean => {
     const text = textOf.get(key);
     return text?.activity === activity && nowMs - text.at < MAX_AGE_MS / 2;
   };
-  const next = wanted.slice(0, TEXTS).find((chat) => chat.reachable && !chat.running && !shown(chat) && due(chat));
-  return next?.key ?? null;
+  const old = wanted.slice(0, TEXTS).filter((chat) => chat.reachable && !chat.running && !shown(chat));
+  const next = old.find((chat) => dueIn(chat) <= 0);
+  if (next !== undefined) return { text: next.key };
+  return old.length > 0 ? { waitMs: Math.min(...old.map(dueIn)) } : null;
 }
 
 /** The likeliest chat starts first. Then come the rows of all that need them, which take a moment each, then the others that run. */
-export function nextWork(step: Step | null, text: string | null, running: number): Step | { text: string } | null {
+export function nextWork(step: Step | null, text: ReturnType<typeof nextText>, running: number): Step | { text: string } | null {
   if (text === null || (step !== null && 'end' in step)) return step;
-  if (step !== null && 'start' in step && (running === 0 || step.open === true)) return step;
-  return { text };
+  if (step !== null && 'start' in step && ('waitMs' in text || running === 0 || step.open === true)) return step;
+  if (step !== null && 'waitMs' in step && 'waitMs' in text) return { waitMs: Math.min(step.waitMs, text.waitMs) };
+  return text;
 }
 
 /**
@@ -173,6 +176,8 @@ function chatsNow(): (ListedChat & { target: RustChatTarget })[] {
     const reachable = !inventory.fromCache && chatMachineLink(machine).current() === 'socket';
     for (const session of inventory.summary.sessions) {
       if (session.agentbox !== undefined) continue;
+      // The computer notes who reads a new chat, and only closes an empty one by itself that nobody else ever opened.
+      if (session.isDraft === true) continue;
       if (!sessionOpensInChatView(attachSessionKey(machine.id, session.sessionId), session)) continue;
       const target = { machine, projectId: session.projectId, sessionId: session.sessionId };
       const status = displayStatus(session);
@@ -229,6 +234,8 @@ const kept = new Map<string, Kept>();
 const readAt = new Map<string, number>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 let dueAt = 0;
+/** The chat whose rows are being read, and what the list said about it when they were asked for. */
+let reading: { key: string; activity: string } | null = null;
 let awayTimer: ReturnType<typeof setTimeout> | null = null;
 let busy = false;
 let swappedAt = -Infinity;
@@ -276,7 +283,10 @@ async function step(): Promise<void> {
     return later(kept.size === 1 ? TEXT_QUIET_MS : QUIET_MS);
   }
   readAt.set(next.text, now);
+  // What the agent writes from here on may be missing from the answer.
+  reading = { key: next.text, activity: chats.find((chat) => chat.key === next.text)!.activity };
   await alone(() => keepChatText(targetOf(next.text)));
+  reading = null;
   later(TEXT_QUIET_MS);
 }
 
@@ -335,7 +345,7 @@ export function initChatReadAhead(): void {
     if (chat === undefined) return;
     // The newest last, so that the oldest go first.
     noted.textOf.delete(key);
-    noted.textOf.set(key, { activity: chat.activity, at: Date.now() });
+    noted.textOf.set(key, { activity: reading?.key === key ? reading.activity : chat.activity, at: Date.now() });
     saveNoted();
   });
   // Removed, or paired again and maybe another computer.

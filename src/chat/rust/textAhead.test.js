@@ -1,5 +1,5 @@
 // Keeping the newest rows of a chat that is not open (`textAhead.ts`): one question, and nothing the core asks for is carried out.
-import { afterAll, afterEach, expect, mock, test } from 'bun:test';
+import { afterAll, afterEach, expect, jest, mock, test } from 'bun:test';
 
 const asked = [];
 const heard = [];
@@ -7,6 +7,8 @@ const stored = [];
 const painted = [];
 let chat = { result: { status: 'ready' }, error: null };
 let rounds = {};
+/** What happens while the question is out. */
+let meanwhile = async () => undefined;
 const rows = { revision: 2, itemsSplice: { start: 0, deleteCount: 0, items: [{ kind: 'message' }] }, snapshot: { status: 'ready' } };
 const core = {
   starting: () => null,
@@ -30,7 +32,7 @@ const real = {
 mock.module('./core-backend', () => ({ ...real.backend, createChatCoreBackend: () => core }));
 mock.module('./transport', () => ({
   ...real.transport,
-  sessionChatRpc: async (_machine, method, params) => (asked.push([method, params.limit]), chat),
+  sessionChatRpc: async (_machine, method, params) => (asked.push([method, params.limit]), await meanwhile(), chat),
 }));
 mock.module('./storage', () => ({ ...real.storage, writeRecord: async (key) => void stored.push(key.store) }));
 mock.module('./boot', () => ({ ...real.boot, readComposerBoot: async () => ({ entry: {}, chatSettings: {} }) }));
@@ -39,6 +41,7 @@ mock.module('./paintedChat', () => ({
   writePaintedChat: (_machine, key, document, items) => void painted.push([key, document.status, items.length]),
 }));
 const { keepChatText } = await import('./textAhead');
+const { notePairingChanged } = await import('../../machines/pairingEpoch');
 afterAll(() => {
   mock.module('./core-backend', () => real.backend);
   mock.module('./transport', () => real.transport);
@@ -50,6 +53,7 @@ afterEach(() => {
   for (const list of [asked, heard, stored, painted]) list.length = 0;
   chat = { result: { status: 'ready' }, error: null };
   rounds = {};
+  meanwhile = async () => undefined;
 });
 const target = { machine: { id: 'one', name: 'One' }, projectId: 'p', sessionId: 's' };
 const unsend = { store: 'unsend', suffix: 's' };
@@ -114,4 +118,35 @@ test('rows that are only bare text so far are filled in before they are kept, by
   rounds = { ...rounds, rpcSettled: { frame: frame(2, true) } };
   expect(await keepChatText(target)).toBe(false);
   expect(painted.length).toBe(1);
+});
+
+test('rows of a computer that is paired anew while they are asked for are not kept', async () => {
+  rounds = opening;
+  meanwhile = async () => notePairingChanged('one');
+  expect(await keepChatText(target)).toBe(false);
+  expect(painted).toEqual([]);
+  meanwhile = async () => undefined;
+  expect(await keepChatText(target)).toBe(true);
+});
+
+test('a question without an answer is given up after eight seconds', async () => {
+  rounds = opening;
+  const answer = Promise.withResolvers();
+  meanwhile = () => answer.promise;
+  jest.useFakeTimers();
+  try {
+    let kept;
+    void keepChatText(target).then((value) => (kept = value));
+    jest.advanceTimersByTime(7_900);
+    for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+    expect(kept).toBeUndefined();
+    jest.advanceTimersByTime(200);
+    for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+    expect(kept).toBe(false);
+    answer.resolve();
+    for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+    expect(painted).toEqual([]);
+  } finally {
+    jest.useRealTimers();
+  }
 });

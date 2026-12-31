@@ -80,27 +80,31 @@ test("a chat's rows are read when something happened since, at most every five m
   const list = [listed('r', { running: true }), listed('a', { activity: '2' }), listed('b', { reachable: false }), listed('c')];
   const read = new Map();
   const texts = (at, entries) => new Map(Object.entries(entries).map(([key, activity]) => [key, { activity, at }]));
-  expect(nextText(list, new Map(), read, 0)).toBe('a');
-  expect(nextText(list, texts(0, { a: '2' }), read, 0)).toBe('c');
+  expect(nextText(list, new Map(), read, 0)).toEqual({ text: 'a' });
+  expect(nextText(list, texts(0, { a: '2' }), read, 0)).toEqual({ text: 'c' });
   expect(nextText(list, texts(0, { a: '2', c: '1' }), read, 0)).toBeNull();
   // The phone clears old rows away after a week.
-  expect(nextText(list, texts(0, { a: '2', c: '1' }), read, 4 * 24 * 60 * MINUTE)).toBe('a');
+  expect(nextText(list, texts(0, { a: '2', c: '1' }), read, 4 * 24 * 60 * MINUTE)).toEqual({ text: 'a' });
   // Its agent wrote on.
   const old = texts(0, { a: '1', c: '1' });
-  expect(nextText(list, old, new Map([['a', 0]]), 4 * MINUTE)).toBeNull();
-  expect(nextText(list, old, new Map([['a', 0]]), 5 * MINUTE)).toBe('a');
+  expect(nextText(list, old, new Map([['a', 0]]), 4 * MINUTE)).toEqual({ waitMs: MINUTE });
+  expect(nextText(list, old, new Map([['a', 0]]), 5 * MINUTE)).toEqual({ text: 'a' });
   // Its agent is done.
   list[1].news = true;
-  expect(nextText(list, old, new Map([['a', 0]]), 19_000)).toBeNull();
-  expect(nextText(list, old, new Map([['a', 0]]), 20_000)).toBe('a');
+  expect(nextText(list, old, new Map([['a', 0]]), 19_000)).toEqual({ waitMs: 1_000 });
+  expect(nextText(list, old, new Map([['a', 0]]), 20_000)).toEqual({ text: 'a' });
 });
 
 test('the likeliest chat starts, then the rows of the others are read, then two more start', () => {
-  expect(nextWork({ start: 'a' }, 'b', 0)).toEqual({ start: 'a' });
-  expect(nextWork({ start: 'c' }, 'b', 1)).toEqual({ text: 'b' });
+  expect(nextWork({ start: 'a' }, { text: 'b' }, 0)).toEqual({ start: 'a' });
+  expect(nextWork({ start: 'c' }, { text: 'b' }, 1)).toEqual({ text: 'b' });
   expect(nextWork({ start: 'c' }, null, 1)).toEqual({ start: 'c' });
-  expect(nextWork({ start: 'c', open: true }, 'b', 1)).toEqual({ start: 'c', open: true });
-  expect(nextWork({ end: 'a' }, 'b', 3)).toEqual({ end: 'a' });
-  expect(nextWork({ waitMs: 5 }, 'b', 3)).toEqual({ text: 'b' });
+  expect(nextWork({ start: 'c', open: true }, { text: 'b' }, 1)).toEqual({ start: 'c', open: true });
+  expect(nextWork({ end: 'a' }, { text: 'b' }, 3)).toEqual({ end: 'a' });
+  expect(nextWork({ waitMs: 5 }, { text: 'b' }, 3)).toEqual({ text: 'b' });
   expect(nextWork(null, null, 3)).toBeNull();
+  // Nothing to read yet: whatever comes first.
+  expect(nextWork(null, { waitMs: 9 }, 3)).toEqual({ waitMs: 9 });
+  expect(nextWork({ waitMs: 5 }, { waitMs: 9 }, 3)).toEqual({ waitMs: 5 });
+  expect(nextWork({ start: 'c' }, { waitMs: 9 }, 1)).toEqual({ start: 'c' });
 });

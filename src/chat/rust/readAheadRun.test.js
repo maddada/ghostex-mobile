@@ -17,6 +17,8 @@ let seen;
 /** A chat's newest rows were kept: by a read, or by the chat itself when it ended. */
 let kept;
 let forgotten;
+/** What happens once while the rows of this chat are asked for. */
+let during = null;
 let grown;
 let appState;
 let opening = false;
@@ -50,6 +52,10 @@ mock.module('./textAhead', () => ({
   ...real.textAhead,
   keepChatText: async (target) => {
     log.push(`text ${target.sessionId}`);
+    if (during?.[0] === target.sessionId) {
+      during[1]();
+      during = null;
+    }
     kept(real.host.rustChatKey(target));
     return true;
   },
@@ -144,6 +150,27 @@ test('a day with chats that run ahead', async () => {
   opening = false;
   await pass(3_000);
   expect(did()).toEqual(['text f']);
+
+  // A new chat nobody wrote in is left alone: the computer closes it by itself only if nobody else opened it.
+  list.n = { lastActiveAt: '40', isDraft: true };
+  publish();
+  await pass(70_000);
+  expect(did().filter((entry) => entry.endsWith(' n'))).toEqual([]);
+  delete list.n;
+
+  // The agent writes its last answer while the rows are asked for: they are asked for once more.
+  const text = [...'abcdef'].find((id) => !hosts.has(id));
+  during = [
+    text,
+    () => {
+      list[text].lastActiveAt = '51';
+      publish();
+    },
+  ];
+  list[text] = { lastActiveAt: '50' };
+  publish();
+  await pass(400_000);
+  expect(did().filter((entry) => entry.endsWith(text))).toEqual([`text ${text}`, `text ${text}`]);
 
   // Paired again: the phone kept nothing of it.
   await pass(300_000);
