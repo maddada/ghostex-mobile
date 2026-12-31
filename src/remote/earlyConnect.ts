@@ -33,7 +33,8 @@ import {
 
 type AppStateModule = { getConstants(): { initialAppState: string } };
 type NativeModules = {
-  GhostexNative: typeof GhostexNativeModule;
+  /** The two that answer at once are only in newer app builds. */
+  GhostexNative: typeof GhostexNativeModule & { startedInFront?(): boolean; tailscaleOnNow?(): boolean };
   ExpoSecureStore: { getValueWithKeySync(key: string, options: object): string | null };
   FileSystem: {
     documentDirectory: string;
@@ -227,11 +228,25 @@ export function dialKeptComputers(): void {
   }
 }
 
+/**
+ * Whether this start is one somebody looks at, and not one for a notification.
+ *
+ * CDXC:RemoteMachines 2026-12-31 WHY:
+ * React Native calls the app "background" until its own part is ready, on Android often later than this script begins. Of
+ * 21 recorded starts 13 dialled only once the whole app had loaded, and their list was fresh 0.3 to 0.4 s later. The
+ * native part knows the screen that was opened, and says so at once.
+ */
+function startedInFront(): boolean {
+  const known = nativeModules().GhostexNative.startedInFront?.();
+  if (known !== undefined) return known;
+  const appState = reactNative().TurboModuleRegistry.get('AppState') as AppStateModule | null;
+  return appState?.getConstants().initialAppState !== 'background';
+}
+
 function dialKept(): void {
   startNativeModules();
   kept = read();
-  const appState = reactNative().TurboModuleRegistry.get('AppState') as AppStateModule | null;
-  if (appState?.getConstants().initialAppState === 'background') return;
+  if (!startedInFront()) return;
   dialled = true;
   netEvent(null, 'app.start', { early: kept.computers.length });
   for (const computer of kept.computers) {
@@ -362,7 +377,7 @@ function startEarly(
       slot,
       { ...config, ...(beside ? { dialFor: machineId } : {}), ...lastForward(machineId) },
       tailscale,
-      () => !tailscale || connect.ending === undefined,
+      () => connect.ending === undefined,
     ),
   };
   connect.done.catch((error: unknown) => (connect.failure = { error }));
@@ -383,8 +398,12 @@ function lastForward(machineId: string): Pick<SshConfig, 'openForwards'> {
 
 async function dialOnce(slot: string, config: SshConfig, tailscale: boolean, wanted: () => boolean): Promise<void> {
   const { GhostexNative } = nativeModules();
-  if (tailscale && !(await GhostexNative.isTailscaleConnected())) throw new Error('Tailscale is off on this phone.');
-  if (!wanted()) throw new Error('Ended before it began.');
+  if (tailscale) {
+    // Answered at once where the app build can: a promise is kept waiting until the whole app has loaded.
+    const known = GhostexNative.tailscaleOnNow?.();
+    if (!(known ?? (await GhostexNative.isTailscaleConnected()))) throw new Error('Tailscale is off on this phone.');
+    if (known === undefined && !wanted()) throw new Error('Ended before it began.');
+  }
   await GhostexNative.connect(slot, config);
 }
 
