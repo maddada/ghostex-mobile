@@ -6,8 +6,9 @@ import { reactNative } from '../../test/setup';
 import { currentSlot, withConnectionSlots } from '../../modules/ghostex-native/src/connectionSlots';
 
 const PORT = 58744;
-/** What the way to the computer does: `up`, `refuses` every dial at once, `silent`. */
+/** What the way to the computer does: `up`, `refuses` every dial at once, `silent`, or the code each dial is turned down with. */
 let way = 'up';
+let dials = 0;
 let serverUp = true;
 let tailscaleOn = true;
 const links = new Map();
@@ -35,7 +36,9 @@ const native = {
   useTailcatMachineClientKey: async () => undefined,
   connect: async (id) => {
     await sleep(100);
+    dials += 1;
     if (way === 'refuses') throw failure('E_UNREACHABLE');
+    if (way.startsWith('E_')) throw failure(way);
     if (way === 'silent') await silence(id, 8_000);
     links.set(id, true);
   },
@@ -357,3 +360,35 @@ test('a check because a request failed tells no message to go when the connectio
   expect(connected()).toBe(true);
   expect(told).toEqual([]);
 });
+
+for (const [name, other] of Object.entries({ 'only SSH': {}, 'only Easy Connect': { transport: 'tailcat', host: 'tailcat-pc' } })) {
+  // A refused sign-in can be a connection that dropped, so a computer that signed in before is asked twice more.
+  for (const [code, again] of [['E_HOST_KEY_MISMATCH', 1], ['E_AUTH_FAILED', 3]]) {
+    test(`a computer with ${name} that answers ${code} is not dialled on by itself`, async () => {
+      nth += 1;
+      machine = { id: `back${nth}`, name: 'pc', host: '10.0.0.5', username: 'me', port: 22, ...other };
+      useMachinesStore.setState({ machines: [...known, machine], selectedMachineId: machine.id });
+      way = code;
+      dials = 0;
+      recoverConnections('app started', [machine.id]);
+      await advance(90_000);
+      expect(dials).toBe(1);
+
+      way = 'up';
+      await ensureOnceMore();
+      way = code;
+      dials = 0;
+      drops();
+      await advance(90_000);
+      expect(connected()).toBe(false);
+      expect(dials).toBe(again);
+    });
+  }
+}
+
+/** The person tapped Retry. */
+async function ensureOnceMore() {
+  void ensureConnected(machine).catch(() => undefined);
+  await advance(4_000);
+  expect(connected()).toBe(true);
+}
