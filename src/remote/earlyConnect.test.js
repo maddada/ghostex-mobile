@@ -62,7 +62,7 @@ beforeEach(() => {
   connects = async () => undefined;
   tailscaleOn = async () => true;
   appStateAtStart = 'active';
-  delete globalThis.expo.modules.GhostexNative.startedInFront;
+  delete globalThis.expo.modules.GhostexNative.inFrontSince;
   delete globalThis.expo.modules.GhostexNative.tailscaleOnNow;
 });
 
@@ -169,15 +169,15 @@ async function startsBeforeReactNative(id, tailscale, answers) {
 }
 
 test('a start for the screen dials while the app still loads, where the app build knows what the start is for', async () => {
-  expect(await startsBeforeReactNative('early20', false, { startedInFront: () => true })).toEqual({ whileLoading: 1, thenAtOnce: 1 });
+  expect(await startsBeforeReactNative('early20', false, { inFrontSince: () => Date.now() - 200 })).toEqual({ whileLoading: 1, thenAtOnce: 1 });
   // An older build only has React Native's word.
-  delete globalThis.expo.modules.GhostexNative.startedInFront;
+  delete globalThis.expo.modules.GhostexNative.inFrontSince;
   expect(await startsBeforeReactNative('early20', false, {})).toEqual({ whileLoading: 0, thenAtOnce: 1 });
 });
 
 test('a start for a notification dials nothing, whatever React Native says', async () => {
   (await start()).keepEarlyConnect('early21', config, options);
-  globalThis.expo.modules.GhostexNative.startedInFront = () => false;
+  globalThis.expo.modules.GhostexNative.inFrontSince = () => null;
   await start();
   expect(dials).toEqual([]);
 });

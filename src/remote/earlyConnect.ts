@@ -34,7 +34,7 @@ import {
 type AppStateModule = { getConstants(): { initialAppState: string } };
 type NativeModules = {
   /** The two that answer at once are only in newer app builds. */
-  GhostexNative: typeof GhostexNativeModule & { startedInFront?(): boolean; tailscaleOnNow?(): boolean };
+  GhostexNative: typeof GhostexNativeModule & { inFrontSince?(): number | null; tailscaleOnNow?(): boolean };
   ExpoSecureStore: { getValueWithKeySync(key: string, options: object): string | null };
   FileSystem: {
     documentDirectory: string;
@@ -237,8 +237,9 @@ export function dialKeptComputers(): void {
  * native part knows the screen that was opened, and says so at once.
  */
 function startedInFront(): boolean {
-  const known = nativeModules().GhostexNative.startedInFront?.();
-  if (known !== undefined) return known;
+  // Since when the app's own screen is open; null in a start for a notification.
+  const since = nativeModules().GhostexNative.inFrontSince?.();
+  if (since !== undefined) return since !== null;
   const appState = reactNative().TurboModuleRegistry.get('AppState') as AppStateModule | null;
   return appState?.getConstants().initialAppState !== 'background';
 }
