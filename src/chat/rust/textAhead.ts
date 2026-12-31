@@ -15,7 +15,7 @@ import { isBroadcastModeOn } from '../../settingsSync/broadcastMode';
 import { readComposerBoot, type ComposerBootRead } from './boot';
 import { createChatCoreBackend } from './core-backend';
 import type { ChatCoreEffect, ChatCoreEvent } from './core-types';
-import { applyItemsSplice, type ChatDocument, type TranscriptItem } from './document';
+import { applyItemsSplice, type ChatDocument, type ProjectedMessage, type TranscriptItem } from './document';
 import { chatsForgotten } from './forgetChats';
 import {
   chatStartConfig,
@@ -26,13 +26,19 @@ import {
   storageKeyOf,
   type RustChatTarget,
 } from './host';
-import { writePaintedChat } from './paintedChat';
+import { MAX_ROWS, writePaintedChat } from './paintedChat';
 import { projectOrigin } from './projectOrigin';
 import { sessionChatRpc, type RpcAnswer } from './transport';
 import { SHARED_DIRECTORY } from './wasm-core/bridgeEncoding';
 
-/** An opening settles in three or four. */
-const MAX_ROUNDS = 8;
+/** An opening settles in three or four; filling in the rows of a long chat takes a few more. */
+const MAX_ROUNDS = 24;
+
+/** The core draws the newest rows whole and the others as bare text first, which its timer fills in: they would move later. */
+function bare(item: TranscriptItem): boolean {
+  const { message, final, work = [] } = item as { message?: ProjectedMessage; final?: ProjectedMessage; work?: ProjectedMessage[] };
+  return [message, final, ...work].some((row) => row?.pending === true);
+}
 
 /** The event that answers an effect, or null for everything that is not a question about the chat's text. */
 function answerTo(effect: ChatCoreEffect, boot: ComposerBootRead, chat: RpcAnswer): ChatCoreEvent | null {
@@ -75,21 +81,31 @@ export async function keepChatText(target: RustChatTarget): Promise<boolean> {
     let document: ChatDocument | null = null;
     let items: TranscriptItem[] = [];
     let revision: number | null = null;
-    for (let round = 0; events.length > 0 && round < MAX_ROUNDS; round += 1) {
+    let timer: number | null = null;
+    for (let round = 0; events.length > 0; round += 1) {
+      if (round === MAX_ROUNDS) return false;
       const context = coreContext();
       const { handled, frame } = await core.settle(events, JSON.stringify(context), {}, revision, context.nowMs, false);
       events = [];
       for (const answer of handled) {
         if (!answer.ok) return false;
         for (const effect of answer.effects) {
+          if (effect.type === 'setTimer') timer = effect.delayMs;
           const event = answerTo(effect, boot, chat);
           if (event !== null) events.push(JSON.stringify(event));
         }
       }
-      if (frame === null) continue;
-      revision = frame.revision;
-      if (frame.itemsSplice) items = applyItemsSplice(items, frame.itemsSplice);
-      if (frame.snapshot) document = frame.snapshot;
+      if (frame !== null) {
+        revision = frame.revision;
+        if (frame.itemsSplice) items = applyItemsSplice(items, frame.itemsSplice);
+        if (frame.snapshot) document = frame.snapshot;
+      }
+      if (events.length > 0 || !items.slice(-MAX_ROWS).some(bare)) continue;
+      if (timer === null) return false;
+      const wait = timer;
+      timer = null;
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      events = [JSON.stringify({ type: 'tick' })];
     }
     if (document === null || (document.loadingStage ?? null) !== null) return false;
     // A chat nobody wrote in yet has no rows, and that is known then.

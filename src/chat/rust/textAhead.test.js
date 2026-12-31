@@ -101,3 +101,17 @@ test('nothing is kept of a chat that is still loading or did not answer', async 
   expect(await keepChatText(target)).toBe(false);
   expect(painted).toEqual([]);
 });
+
+test('rows that are only bare text so far are filled in before they are kept, by the timer of the core', async () => {
+  const frame = (revision, pending) => ({ revision, itemsSplice: { start: 0, deleteCount: revision === 2 ? 0 : 1, items: [{ kind: 'message', message: { pending } }] }, snapshot: { status: 'ready' } });
+  rounds = { ...opening, rpcSettled: { effects: [{ type: 'setTimer', delayMs: 1 }], frame: frame(2, true) }, tick: { frame: frame(3) } };
+  expect(await keepChatText(target)).toBe(true);
+  expect(heard.filter(({ type }) => type === 'tick').length).toBe(1);
+  expect(painted.length).toBe(1);
+  // It never fills them in: better none than rows that move.
+  rounds = { ...rounds, tick: { effects: [{ type: 'setTimer', delayMs: 1 }] } };
+  expect(await keepChatText(target)).toBe(false);
+  rounds = { ...rounds, rpcSettled: { frame: frame(2, true) } };
+  expect(await keepChatText(target)).toBe(false);
+  expect(painted.length).toBe(1);
+});

@@ -20,7 +20,7 @@ import type { ChatDocument, TranscriptItem } from './document';
 const FOLDER = 'gx-chat-painted';
 const VERSION = 1;
 /** More than a tall phone's screen holds; the rest comes with the core. */
-const MAX_ROWS = 24;
+export const MAX_ROWS = 24;
 /** Fewer rows when they are long: what is read at a tap stays a few milliseconds. */
 const MAX_CHARS = 256 * 1024;
 const FEW_ROWS = 6;
