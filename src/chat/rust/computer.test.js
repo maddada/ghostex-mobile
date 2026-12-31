@@ -24,7 +24,8 @@ afterAll(() => {
   mock.module('./serverEndpoint', () => real.endpoint);
   mock.module('./transport', () => real.transport);
 });
-const { checkComputer, heldSendRpc, sessionComputer } = await import('./computer');
+const { checkComputer, computerAnswers, heldSendRpc, sessionComputer, subscribeSessionComputer } =
+  await import('./computer');
 const { beginLinkTransfer } = await import('../../remote/linkActivity');
 const { whileOut } = await import('./sendsOut');
 const { useMachinesStore } = await import('../../machines/store');
@@ -127,4 +128,31 @@ test('a computer that brings a picture meanwhile is not away, however long its s
   picture(true);
   await checkComputer({ id: 'gone' });
   expect(sessionComputer('gone', 'P', 'S').offline).toBe(true);
+});
+
+test('every sign of the computer reaches its open chats, also when nobody noticed that it was gone', async () => {
+  computers(['back', 'other']);
+  const told = [];
+  const stop = subscribeSessionComputer('back', 'P', 'S', (computer) => told.push(computer));
+  const from = Date.now();
+  computerAnswers('back');
+  expect(told).toHaveLength(1);
+  expect(told[0].offline).toBe(false);
+  expect(told[0].answeredAtMs).toBeGreaterThanOrEqual(from);
+  computerAnswers('other');
+  expect(told).toHaveLength(1);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  computerAnswers('back');
+  expect(told).toHaveLength(2);
+  expect(told[1].answeredAtMs).toBeGreaterThan(told[0].answeredAtMs);
+  // The list still says that it could not be read: the sign is told all the same.
+  computers(['back', 'other'], ['back']);
+  told.length = 0;
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  computerAnswers('back');
+  expect(told).toHaveLength(1);
+  expect(told[0].offline).toBe(true);
+  stop();
+  computerAnswers('back');
+  expect(told).toHaveLength(1);
 });
