@@ -850,7 +850,6 @@ export const ProgressCopy = localized({
   attached: (alias: string, label: string) => `Opened ${alias} on ${label}.`,
   creatingTerminal: (project: string) => `Creating a terminal in ${project}…`,
   startingAgent: (agent: string, project: string) => `Starting ${agent} in ${project}…`,
-  startingCoordinator: (project: string) => `Starting a coordinator in ${project}…`,
   noStableProjectId: "Can't start a chat in this project here. Reopen it on the computer, then try again.",
   openedInBrowser: (name: string) => `Opened ${name} in the browser.`,
   restoringProject: (title: string) => `Restoring ${title}...`,

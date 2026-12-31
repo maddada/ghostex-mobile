@@ -651,7 +651,12 @@ export default function NativeChatScreen({
           if (reportMissingAgentError(machine.id, answer.error)) return;
           show(answer.error.message, true, 'Switch Account failed');
         });
-      } else if (action === 'toast') show(String(params.message ?? ''), params.level === 'error');
+      } else if (action === 'toast')
+        show(
+          String(params.message ?? ''),
+          params.level === 'error',
+          typeof params.title === 'string' ? params.title : undefined,
+        );
       else if (action === 'autopilotSettings') {
         // The Autopilot pill's "Autopilot settings…": Settings › Autopilot, on this chat's computer.
         useMachinesStore.getState().selectMachine(machine.id);

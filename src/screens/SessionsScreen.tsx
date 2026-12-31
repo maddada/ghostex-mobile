@@ -6,6 +6,7 @@
  * for the user stand on the Inbox card above the bottom bar (`triage/`).
  */
 
+import { isCoordinatorDraft } from '../chat/native/coordinatorDrafts';
 import { SpaceEditorCopy } from '../copy/spaceEditor';
 import { showToast } from '../components/common/appToast';
 import { muteSpace, orderSpaces } from '../spaces/spacesClient';
@@ -1244,7 +1245,7 @@ export default function SessionsScreen({ navigation }: Props) {
     gbotsSpace: { available: gbotsAvailable, shown: gbotsShown, show: setGbotsView },
     airGroupKeys,
   });
-  const { resolvePrimaryAgent, launchAgent, createProjectTerminal, openNewSessionMenu, forgetAgentMenuWork } = menus;
+  const { resolvePrimaryAgent, launchAgent, startCoordinator, createProjectTerminal, openNewSessionMenu, forgetAgentMenuWork } = menus;
   // Wait for PairingLevelSheet to settle and close before asking for notifications, so they never stack.
   useEffect(() => {
     setAskAfterPairingCanPresent(isFocused && overlay.kind === 'none' && !levelSheetBlocking);
@@ -1296,9 +1297,9 @@ export default function SessionsScreen({ navigation }: Props) {
    * project a new session aims at, or, with no project to list, Add computer, Add project, or why
    * the list is empty.
    */
-  const openNewSessionSheet = (): void => {
+  const openNewSessionSheet = (menu = false): void => {
     const currentMachineId = machine?.id ?? '';
-    if (openNewSessionMenu({ currentMachineId, selectedSessionKey, unifiedOn: unified.on })) return;
+    if (openNewSessionMenu({ currentMachineId, selectedSessionKey, unifiedOn: unified.on, menu })) return;
     const empty = newSessionEmptyList(newSessionComputersNow());
     if (empty.kind === 'addComputer') navigation.navigate('ConnectChoose');
     else if (empty.kind === 'addProject') openAddProject(currentMachineId);
@@ -1832,15 +1833,26 @@ export default function SessionsScreen({ navigation }: Props) {
     },
     openProject: (project) => {
       const chat = airOpens(project);
-      if (chat === null) airActions.addCoordinator(project);
-      else airActions.openChat(chat);
+      if (chat !== null) {
+        airActions.openChat(chat);
+        return;
+      }
+      // A coordinator already begun here and not sent yet opens again, instead of another one each time.
+      const begun = inventoriesByMachineId[project.machineId]?.summary?.sessions.find(
+        (session) =>
+          session.projectId === project.header.projectId &&
+          session.isDraft === true &&
+          isCoordinatorDraft(attachSessionKey(project.machineId, session.sessionId)),
+      );
+      if (begun === undefined) airActions.addCoordinator(project);
+      else withMachine(project.machineId, (target) => void attach(target, begun));
     },
     projectMenu: (project) => blockActions.projectMenu(project.machineId, project.header),
     openChat: (chat) => blockActions.openSession(chat.item.machineId, chat.item),
     chatMenu: (chat, anchor) => blockActions.sessionMenu(chat.item.machineId, chat.item, anchor),
     addCoordinator: (project) =>
       withMachine(project.machineId, (target) =>
-        setOverlay({ kind: 'newCoordinator', ctx: { machine: target, header: project.header } }),
+        startCoordinator({ machine: target, header: project.header }),
       ),
     openBot: ({ machineId, row }) => gbots.openBot(machineId, row),
     botMenu: ({ machineId, row }, anchor) => gbots.openBotMenu(machineId, row, anchor),
@@ -1974,7 +1986,12 @@ export default function SessionsScreen({ navigation }: Props) {
   // iPhone Duo's inner display the list/tiles switch stands before the bell, in the side bar as two switch entries.
   // The bell opens the attention list with the number of sessions that need the user.
   const newSessionButton = (
-    <NewSessionButton color={sidebarAppearance.foreground} style={styles.headerButton} onPress={openNewSessionSheet} />
+    <NewSessionButton
+      color={sidebarAppearance.foreground}
+      style={styles.headerButton}
+      onPress={() => openNewSessionSheet()}
+      onMenu={() => openNewSessionSheet(true)}
+    />
   );
   // The GBots list's +: New GBot; a long press offers Import Team and Export Team too.
   const newGbotButton = (

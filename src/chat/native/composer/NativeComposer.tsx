@@ -103,11 +103,17 @@ import {
   mainHubMachineChoice,
   NO_PROJECT_NAME,
   NO_PROJECT_REPO_KEY,
-  takeCarryCoordinatorDraft,
   type PendingDraftTarget,
 } from './draftProjectChoices';
 import { carriedWhere, draftWhere, wherePart, type DraftWhere } from './draftWhere';
-import { FIRST_LINE } from '../../../screens/sessions-screen/NewCoordinatorSheet';
+import {
+  coordinatorFirstMessage,
+  promoteDraft,
+  setCoordinatorDraft,
+  takeCoordinatorHint,
+  useCoordinatorDrafts,
+} from '../coordinatorDrafts';
+import { CoordinatorStartCopy } from '../../../copy/coordinatorStart';
 import { chatBoxFocused } from '../../../components/common/keyboard/letGoOfKeyboard';
 import { attachSessionKey } from '../../../terminal/sessions';
 import { CoordinatorControl, type CoordinatorDraft } from './CoordinatorControl';
@@ -405,7 +411,15 @@ export function NativeComposer({
   const lastReplaceSequenceRef = useRef(model?.replaceSequence ?? 0);
   const [control, setControl] = useState<CoordinatorDraft>();
   const opening = control?.firstRequest.trim() ?? '';
-  const [draftCoordinatorMode, setDraftCoordinatorMode] = useState<boolean>(() => takeCarryCoordinatorDraft());
+  /** This chat among the new ones with Coordinator on (`coordinatorDrafts.ts`); a page's own box never is one. */
+  const draftKey = pageBox || chat.machine === null ? '' : attachSessionKey(chat.machine.id, sessionId);
+  const draftCoordinatorMode = useCoordinatorDrafts((store) => store.on[draftKey] === true);
+  const setDraftCoordinatorMode = useCallback(
+    (on: boolean): void => {
+      if (draftKey.length > 0) setCoordinatorDraft(draftKey, on);
+    },
+    [draftKey],
+  );
   const [pendingTarget, setPendingTarget] = useState<PendingDraftTarget | null>(null);
   const [pendingTrayAnswer, setPendingTrayAnswer] = useState<{
     projectId: string;
@@ -431,7 +445,6 @@ export function NativeComposer({
   useEffect(() => {
     if (previousSessionId.current !== sessionId) {
       previousSessionId.current = sessionId;
-      setDraftCoordinatorMode(takeCarryCoordinatorDraft());
       setPendingTarget(null);
       setPendingTrayAnswer(null);
       setPendingWhere(null);
@@ -451,6 +464,18 @@ export function NativeComposer({
     coordinatorTold.current = draftCoordinatorMode;
     dispatch({ type: 'setDraftCoordinator', on: draftCoordinatorMode });
   }, [dispatch, documentReady, draftCoordinatorMode, pageBox, pendingMoveInFlight, sessionId]);
+  // Started on another device since it was left here: it is an ordinary chat now.
+  useEffect(() => {
+    if (chat.machine === null || draftKey.length === 0) return;
+    const summary = useInventoryStore.getState().inventoriesByMachineId[chat.machine.id]?.summary;
+    const known = summary?.sessions.find((entry) => entry.sessionId === sessionId);
+    if (known !== undefined && known.isDraft !== true) setCoordinatorDraft(draftKey, false);
+  }, [chat.machine, draftKey, sessionId]);
+  // Opened with Coordinator: what comes next, as the computer says it.
+  useEffect(() => {
+    if (!documentReady || !draftCoordinatorMode || !takeCoordinatorHint(draftKey)) return;
+    onHostAction?.('toast', { title: CoordinatorStartCopy.title, message: CoordinatorStartCopy.next });
+  }, [documentReady, draftCoordinatorMode, draftKey, onHostAction]);
   const homeProjectId = effectiveMachineId.length > 0 ? homeProjectIdForMachine(effectiveMachineId) : null;
   const noProjectOn = isHome && (pendingTarget?.isMainHub === true || homeProjectId !== null);
   const setPendingTargetHere = useCallback(
@@ -571,7 +596,7 @@ export function NativeComposer({
     const next = !draftCoordinatorMode;
     setDraftCoordinatorMode(next);
     if (next) {
-      onHostAction?.('toast', { message: 'Pick a model, then tap Send to start the coordinator.' });
+      onHostAction?.('toast', { title: CoordinatorStartCopy.title, message: CoordinatorStartCopy.next });
     }
   };
   const projectChipLabel = pendingTarget !== null ? pendingTarget.label : (document?.worktreeTray?.projectName ?? null);
@@ -1323,8 +1348,7 @@ export function NativeComposer({
         const agentId = document?.sessionAgentId ?? null;
         if (to === null || agentId === null) return false;
         const fullPrompt = (held: string) => {
-          if (!startingCoordinator) return held;
-          return skillOnlyStart ? FIRST_LINE : [FIRST_LINE, opening, held].filter(Boolean).join('\n\n');
+          return startingCoordinator ? coordinatorFirstMessage(opening, held) : held;
         };
         const selectedOptions = obj(document?.selectedOptions);
         const agentModel = str(obj(selectedOptions?.model), 'value').trim() || null;
@@ -1374,31 +1398,17 @@ export function NativeComposer({
       if (from === null) return false;
       const userPrompt = draftAt.current.text.trim();
       const skillOnlyStart = userPrompt.length === 0 && !opening;
-      const fullPrompt = skillOnlyStart ? FIRST_LINE : [FIRST_LINE, opening, userPrompt].filter(Boolean).join('\n\n');
+      const fullPrompt = coordinatorFirstMessage(opening, userPrompt);
       setDraftCoordinatorMode(false);
       void (async () => {
-        try {
-          const answer = await sessionChatRpc(from, 'promoteCoordinator', {
-            projectId,
-            sessionId,
-            forDraft: true,
-            skillOnlyStart,
-            control,
-          });
-          if (answer.error !== null) {
-            setDraftCoordinatorMode(true);
-            onHostAction?.('toast', { message: answer.error.message, level: 'error' });
-            return;
-          }
-          input.replace(fullPrompt);
-          input.submit('send', options);
-        } catch (error: unknown) {
+        const refused = await promoteDraft(from, { projectId, sessionId, skillOnlyStart, control });
+        if (refused !== null) {
           setDraftCoordinatorMode(true);
-          onHostAction?.('toast', {
-            message: error instanceof Error ? error.message : String(error),
-            level: 'error',
-          });
+          onHostAction?.('toast', { message: refused, level: 'error' });
+          return;
         }
+        input.replace(fullPrompt);
+        input.submit('send', options);
       })();
       return true;
     },
@@ -1408,6 +1418,7 @@ export function NativeComposer({
       document?.selectedOptions,
       document?.sessionAgentId,
       draftCoordinatorMode,
+      setDraftCoordinatorMode,
       control,
       opening,
       holdSend,

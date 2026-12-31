@@ -95,7 +95,6 @@ export type Overlay =
    * menu): a pick opens the agent menu on that project.
    */
   | { kind: 'newSessionProject'; currentMachineId: string }
-  | { kind: 'newCoordinator'; ctx: ProjectContext }
   | { kind: 'actionsMenu'; ctx: ProjectContext }
   | { kind: 'collectionMenu'; ctx: CollectionContext; view: 'root' | 'colors' }
   | { kind: 'collectionRename'; ctx: CollectionContext; error: string | null }

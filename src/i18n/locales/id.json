@@ -5393,5 +5393,17 @@
  "{computer} finished": "{computer} sudah selesai",
  "{computer} has a question": "{computer} punya pertanyaan",
  "{computer} is blocked or failed": "{computer} terblokir atau gagal",
- "{computer} needs your approval": "{computer} perlu persetujuan Anda"
+ "{computer} needs your approval": "{computer} perlu persetujuan Anda",
+ "Goal (optional)": "Tujuan (opsional)",
+ "Make Coordinator": "Jadikan Koordinator",
+ "One line it works toward, e.g. Ship the new checkout by Friday": "Satu baris yang dituju, mis. Rilis checkout baru pada hari Jumat",
+ "Sessions it started before are not its threads yet; ask it to adopt them (ghostex coordinator link).": "Sesi yang dimulainya sebelumnya belum menjadi thread-nya; minta ia mengambil alih (ghostex coordinator link).",
+ "No agent set up. Add an agent in Settings to start a coordinator.": "Belum ada agen yang disiapkan. Tambahkan agen di Pengaturan untuk memulai koordinator.",
+ "Pick a model and effort, then tap Send to start this coordinator.": "Pilih model dan tingkat usaha, lalu ketuk Kirim untuk memulai koordinator ini.",
+ "Touch and hold for a terminal, a coordinator and the other agents": "Sentuh dan tahan untuk terminal, koordinator, dan agen lainnya",
+ "\"{session}\" keeps its conversation and keeps running: nothing restarts or interrupts it. It gets the coordinator's crown now, and its coordinator playbook arrives once its current turn is over.": "\"{session}\" tetap menyimpan percakapannya dan terus berjalan: tidak ada yang memulai ulang atau menyelanya. Sesi ini langsung mendapat mahkota koordinator, dan panduan koordinatornya tiba setelah giliran yang sedang berjalan selesai.",
+ "• The main way Ghostex itself is built": "• Cara utama Ghostex sendiri dibuat",
+ "• You talk to one agent and the work gets done": "• Anda berbicara dengan satu agen dan pekerjaan selesai",
+ "• It keeps improving as it saves memories about your project": "• Terus membaik karena menyimpan memori tentang proyek Anda",
+ "• Needs a very good model, e.g. Opus 5.6 at high or xhigh": "• Membutuhkan model yang sangat bagus, mis. Opus 5.6 pada high atau xhigh"
 }

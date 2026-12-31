@@ -5392,5 +5392,17 @@
  "{computer} finished": "{computer} terminou",
  "{computer} has a question": "{computer} tem uma pergunta",
  "{computer} is blocked or failed": "{computer} está bloqueado ou falhou",
- "{computer} needs your approval": "{computer} precisa da sua aprovação"
+ "{computer} needs your approval": "{computer} precisa da sua aprovação",
+ "Goal (optional)": "Objetivo (opcional)",
+ "Make Coordinator": "Tornar coordenador",
+ "One line it works toward, e.g. Ship the new checkout by Friday": "Uma linha para a qual ele trabalha, p. ex. Entregar o novo checkout até sexta",
+ "Sessions it started before are not its threads yet; ask it to adopt them (ghostex coordinator link).": "As sessões que ele iniciou antes ainda não são threads dele; peça para ele adotá-las (ghostex coordinator link).",
+ "No agent set up. Add an agent in Settings to start a coordinator.": "Nenhum agente configurado. Adicione um agente nas Configurações para iniciar um coordenador.",
+ "Pick a model and effort, then tap Send to start this coordinator.": "Escolha um modelo e um esforço e toque em Enviar para iniciar este coordenador.",
+ "Touch and hold for a terminal, a coordinator and the other agents": "Toque e segure para um terminal, um coordenador e os outros agentes",
+ "\"{session}\" keeps its conversation and keeps running: nothing restarts or interrupts it. It gets the coordinator's crown now, and its coordinator playbook arrives once its current turn is over.": "\"{session}\" mantém a conversa e continua rodando: nada é reiniciado nem interrompido. Ele recebe a coroa de coordenador agora, e o manual de coordenador chega quando o turno atual terminar.",
+ "• The main way Ghostex itself is built": "• A principal forma como o próprio Ghostex é feito",
+ "• You talk to one agent and the work gets done": "• Você fala com um agente e o trabalho é feito",
+ "• It keeps improving as it saves memories about your project": "• Ele melhora sempre, pois guarda memórias sobre o seu projeto",
+ "• Needs a very good model, e.g. Opus 5.6 at high or xhigh": "• Precisa de um modelo muito bom, p. ex. Opus 5.6 em high ou xhigh"
 }

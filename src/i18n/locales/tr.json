@@ -5393,5 +5393,17 @@
  "{computer} finished": "{computer} bitirdi",
  "{computer} has a question": "{computer} bir soru soruyor",
  "{computer} is blocked or failed": "{computer} engellendi veya başarısız oldu",
- "{computer} needs your approval": "{computer} onayınızı bekliyor"
+ "{computer} needs your approval": "{computer} onayınızı bekliyor",
+ "Goal (optional)": "Hedef (isteğe bağlı)",
+ "Make Coordinator": "Koordinatör yap",
+ "One line it works toward, e.g. Ship the new checkout by Friday": "Çalıştığı tek satırlık hedef, örn. Yeni ödeme akışını Cumaya kadar yayınla",
+ "Sessions it started before are not its threads yet; ask it to adopt them (ghostex coordinator link).": "Daha önce başlattığı oturumlar henüz onun iş parçacıkları değil; onları benimsemesini isteyin (ghostex coordinator link).",
+ "No agent set up. Add an agent in Settings to start a coordinator.": "Kurulu ajan yok. Koordinatör başlatmak için Ayarlar'dan bir ajan ekleyin.",
+ "Pick a model and effort, then tap Send to start this coordinator.": "Bir model ve efor seçin, ardından bu koordinatörü başlatmak için Gönder'e dokunun.",
+ "Touch and hold for a terminal, a coordinator and the other agents": "Terminal, koordinatör ve diğer ajanlar için basılı tutun",
+ "\"{session}\" keeps its conversation and keeps running: nothing restarts or interrupts it. It gets the coordinator's crown now, and its coordinator playbook arrives once its current turn is over.": "\"{session}\" konuşmasını korur ve çalışmaya devam eder: hiçbir şey onu yeniden başlatmaz veya bölmez. Koordinatör tacını şimdi alır, koordinatör kılavuzu ise geçerli turu bitince gelir.",
+ "• The main way Ghostex itself is built": "• Ghostex'in kendisi de çoğunlukla böyle geliştiriliyor",
+ "• You talk to one agent and the work gets done": "• Tek bir ajanla konuşursunuz ve iş yapılır",
+ "• It keeps improving as it saves memories about your project": "• Projeniz hakkında anılar kaydettikçe gelişmeye devam eder",
+ "• Needs a very good model, e.g. Opus 5.6 at high or xhigh": "• Çok iyi bir model gerekir, örn. high veya xhigh ile Opus 5.6"
 }

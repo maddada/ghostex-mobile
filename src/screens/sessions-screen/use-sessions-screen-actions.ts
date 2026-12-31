@@ -56,6 +56,7 @@ import { acknowledgeSessionAttention } from '../../terminal/attention';
 import { markSessionOpen, markSessionOpenTap } from '../../terminal/openTiming';
 import { attachSessionKey, TerminalOpenTimedOut, useTerminalStore } from '../../terminal/sessions';
 import { holdTerminal } from '../../terminal/terminalHold';
+import { openedAsCoordinator } from '../../chat/native/coordinatorDrafts';
 import { handOverFirstMessage, handOverTyping, putFirstMessage, whenChatTakesText } from '../../chat/native/firstMessage';
 import type { RustChatHost } from '../../chat/rust/host';
 import { armSessionChatSearch } from '../../chat/native/sessionShell';
@@ -213,6 +214,8 @@ export function useSessionsScreenActions({
         projectId: string;
         title: string;
         trackUntouchedDraft?: boolean;
+        /** It opens with Coordinator on (chat/native/coordinatorDrafts.ts). */
+        coordinator?: boolean;
       },
       options?: {
         chatSearch?: ChatFind | null;
@@ -283,7 +286,8 @@ export function useSessionsScreenActions({
         }
         seedInitialPresentation(target.id, chatLaunch.projectId, sessionId, presentation);
       }
-      if (chatLaunch?.trackUntouchedDraft === true) {
+      // A coordinator was asked for: such a draft stays, as on the computer (`draft_setup_changed`).
+      if (chatLaunch?.trackUntouchedDraft === true && chatLaunch.coordinator !== true) {
         trackUntouchedDraft(sessionKey, { machine: target, projectId: chatLaunch.projectId, sessionId });
       }
       const opening = beginOpening(sessionKey);
@@ -546,7 +550,11 @@ export function useSessionsScreenActions({
     ): Promise<void> => {
       setOverlay(NONE);
       const starting = useStartingChats.getState();
-      const startingId = starting.begin(`${target.id}:${chatLaunch.projectId}`, chatLaunch.title);
+      const startingId = starting.begin(
+        `${target.id}:${chatLaunch.projectId}`,
+        chatLaunch.title,
+        chatLaunch.coordinator,
+      );
       const onScreen = (): boolean => {
         const route = navigationRef.isReady() ? navigationRef.getCurrentRoute() : undefined;
         return route?.name === 'StartingChat' && route.params.startingId === startingId;
@@ -573,17 +581,22 @@ export function useSessionsScreenActions({
         if (!isDemoMachine(target)) recordOnboardingStep('first_session', target);
         forgetStartingChatRetry(startingId);
         const created = { machine: target, projectId: chatLaunch.projectId, sessionId };
+        if (chatLaunch.coordinator === true) openedAsCoordinator(attachSessionKey(target.id, sessionId));
+        const refused = (problem: string): void => setTransientStatus(problem, { error: true });
         const settle = (host: RustChatHost | null): void => {
           const message = starting.settle(startingId);
           if (message === null) return;
           if (host !== null) {
-            putFirstMessage(host, message);
+            putFirstMessage(created, host, message, refused);
             return;
           }
-          handOverFirstMessage(created, message, () => {
+          const late = (): void => {
+            // A coordinator can be sent with nothing typed: nothing to copy then, its chat still has Coordinator on.
+            if (message.text.trim().length === 0) return;
             void Clipboard.setStringAsync(message.text);
             setTransientStatus(StartingChatCopy.late, { error: true, title: StartingChatCopy.lateTitle });
-          });
+          };
+          handOverFirstMessage(created, message, late, refused);
         };
         let settlesLater = false;
         const attached = attachCreated(target, sessionId, chatLaunch, {

@@ -14,6 +14,7 @@ import { Pressable, type StyleProp, type ViewStyle } from 'react-native';
 
 import { EditGlyph } from '../../components/sessions/unified/glyphs';
 import { NewSessionCopy } from '../../copy';
+import { CoordinatorStartCopy } from '../../copy/coordinatorStart';
 
 /** What the screen's toast shows instead of a start. */
 export type NewSessionNotice = { title: string; message: string };
@@ -69,18 +70,27 @@ export function newSessionEmptyList(computers: readonly NewSessionComputer[]): N
   return { kind: 'notice', notice: { title: NewSessionCopy.loadingTitle, message: NewSessionCopy.loading } };
 }
 
-/** The pencil in the Sessions title row, beside the bell and the menu. */
+/** The pencil in the Sessions title row, beside the bell and the menu. Held, it opens what the computer has behind the arrow beside New session. */
 export function NewSessionButton({
   color,
   style,
   onPress,
+  onMenu,
 }: {
   color: string;
   style: StyleProp<ViewStyle>;
   onPress: () => void;
+  onMenu: () => void;
 }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={NewSessionCopy.button} style={style} onPress={onPress}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={NewSessionCopy.button}
+      accessibilityHint={CoordinatorStartCopy.newSessionMenuHint}
+      style={style}
+      onPress={onPress}
+      onLongPress={onMenu}
+    >
       <EditGlyph size={20} color={color} />
     </Pressable>
   );

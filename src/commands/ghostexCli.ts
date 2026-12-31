@@ -550,45 +550,6 @@ export function gbotsTeamExportCommand(scope: { department?: string; preset?: st
   return `ghostex gbots team export${department}${preset}${notes} --json`;
 }
 
-/** The New Coordinator form's choices: agents, their model lineups and the defaults `create` applies. */
-export function coordinatorOptionsCommand(): string {
-  return 'ghostex coordinator options --json';
-}
-
-export type CreateCoordinatorInput = {
-  projectId: string;
-  agentId: string;
-  /** '' leaves the coordinator unnamed: gxserver saves the placeholder "Coordinator". */
-  title: string;
-  /** The New Orchestrator sheet sets neither (user decision 2026-10-17); the verb still takes both. */
-  goal?: string;
-  /** The first request, after the skill line in the orchestrator's first message. */
-  task?: string;
-  model: string;
-  effort: string;
-};
-
-/**
- * `ghostex coordinator create`: the same verb (and so the same title, model and effort rules)
- * the desktop's New Coordinator dialog follows. Empty fields are left out.
- */
-export function createCoordinatorCommand(input: CreateCoordinatorInput): string {
-  // `--flag=value`, so a goal or request that starts with "-" is never read as a flag.
-  const optional = (flag: string, value: string | undefined): string =>
-    (value ?? '').trim().length === 0 ? '' : ` ${flag}=${shellQuote((value ?? '').trim())}`;
-  return (
-    'ghostex coordinator create' +
-    ` --project-id ${shellQuote(requireId(input.projectId, 'project id'))}` +
-    ` --agent ${shellQuote(requireId(input.agentId, 'agent id'))}` +
-    optional('--title', input.title) +
-    optional('--goal', input.goal) +
-    optional('--task', input.task) +
-    optional('--model', input.model) +
-    optional('--effort', input.effort) +
-    ' --json'
-  );
-}
-
 /**
  * `ghostex coordinator promote`: makes an existing session a coordinator without
  * restarting or interrupting it (the desktop's Advanced > Make Coordinator).

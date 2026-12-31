@@ -5391,5 +5391,17 @@
  "{computer} finished": "{computer} a terminé",
  "{computer} has a question": "{computer} a une question",
  "{computer} is blocked or failed": "{computer} est bloqué ou en échec",
- "{computer} needs your approval": "{computer} a besoin de votre approbation"
+ "{computer} needs your approval": "{computer} a besoin de votre approbation",
+ "Goal (optional)": "Objectif (facultatif)",
+ "Make Coordinator": "Transformer en coordinateur",
+ "One line it works toward, e.g. Ship the new checkout by Friday": "Une ligne vers laquelle il travaille, p. ex. Livrer le nouveau paiement d'ici vendredi",
+ "Sessions it started before are not its threads yet; ask it to adopt them (ghostex coordinator link).": "Les sessions qu'il a démarrées avant ne sont pas encore ses fils ; demandez-lui de les adopter (ghostex coordinator link).",
+ "No agent set up. Add an agent in Settings to start a coordinator.": "Aucun agent configuré. Ajoutez un agent dans Paramètres pour démarrer un coordinateur.",
+ "Pick a model and effort, then tap Send to start this coordinator.": "Choisissez un modèle et un niveau d'effort, puis touchez Envoyer pour démarrer ce coordinateur.",
+ "Touch and hold for a terminal, a coordinator and the other agents": "Maintenez pour un terminal, un coordinateur et les autres agents",
+ "\"{session}\" keeps its conversation and keeps running: nothing restarts or interrupts it. It gets the coordinator's crown now, and its coordinator playbook arrives once its current turn is over.": "« {session} » garde sa conversation et continue de tourner : rien ne le redémarre ni ne l'interrompt. Il reçoit tout de suite la couronne du coordinateur, et son guide de coordinateur arrive à la fin de son tour en cours.",
+ "• The main way Ghostex itself is built": "• La principale façon dont Ghostex lui-même est construit",
+ "• You talk to one agent and the work gets done": "• Vous parlez à un seul agent et le travail se fait",
+ "• It keeps improving as it saves memories about your project": "• Il s'améliore sans cesse en gardant des souvenirs de votre projet",
+ "• Needs a very good model, e.g. Opus 5.6 at high or xhigh": "• Nécessite un très bon modèle, p. ex. Opus 5.6 en high ou xhigh"
 }

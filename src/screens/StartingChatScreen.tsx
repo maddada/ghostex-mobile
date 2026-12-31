@@ -7,6 +7,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useEffect, useRef, type ComponentRef } from 'react';
 import { ActivityIndicator, Keyboard, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
+import { DraftTogglePills, type DraftStripToggles } from '../chat/native/cards/PillsStrip';
 import { KeyboardLiftedView } from '../chat/native/composer/KeyboardLiftedView';
 import { Glyph } from '../chat/native/composer/icons';
 import { retryStartingChat } from '../chat/native/startingChatRetry';
@@ -15,6 +16,17 @@ import { themedStyles, useTranscriptTheme } from '../chat/native/transcript/them
 import KeyboardAvoidingContainer from '../components/common/keyboard/KeyboardAvoidingContainer';
 import { StartingChatCopy } from '../copy';
 import type { RootStackParamList } from '../navigation/types';
+
+/** The chat's Coordinator pill, on: it can be turned off once the chat is there. */
+const COORDINATOR_ON: DraftStripToggles = {
+  busy: true,
+  noProject: false,
+  canToggleNoProject: false,
+  onToggleNoProject: () => undefined,
+  coordinatorOn: true,
+  canToggleCoordinator: true,
+  onToggleCoordinator: () => undefined,
+};
 
 export default function StartingChatScreen({
   navigation,
@@ -49,7 +61,8 @@ export default function StartingChatScreen({
   const text = chat?.text ?? '';
   const failed = chat?.problem ?? null;
   const sending = chat?.sending === true;
-  const sendable = text.trim().length > 0 && !sending && failed === null;
+  const coordinator = chat?.coordinator === true;
+  const sendable = (coordinator || text.trim().length > 0) && !sending && failed === null;
   return (
     // On Android the box only keeps its gap to the keyboard, and the screen ends at its top (KeyboardLiftedView).
     <KeyboardAvoidingContainer enabled={Platform.OS === 'android'} style={styles.screen}>
@@ -58,7 +71,7 @@ export default function StartingChatScreen({
         contentContainerStyle={styles.transcriptContent}
         keyboardShouldPersistTaps="handled"
       >
-        {sending ? (
+        {sending && text.trim().length > 0 ? (
           <View style={styles.bubble}>
             <Text style={styles.bubbleText}>{text}</Text>
           </View>
@@ -86,6 +99,11 @@ export default function StartingChatScreen({
                 <Text style={styles.statusText}>
                   {sending ? StartingChatCopy.sendsWhenReady : StartingChatCopy.starting}
                 </Text>
+              </View>
+            ) : null}
+            {coordinator ? (
+              <View style={styles.pills}>
+                <DraftTogglePills toggles={COORDINATOR_ON} />
               </View>
             ) : null}
             <View style={styles.row}>
@@ -169,6 +187,7 @@ const useStyles = themedStyles((P) => ({
   },
   status: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   statusText: { color: P.muted, fontSize: 13 },
+  pills: { flexDirection: 'row' },
   row: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
   input: { flex: 1, minHeight: 32, maxHeight: 160, color: P.foreground, fontSize: 16, padding: 0, paddingVertical: 5 },
   send: {
