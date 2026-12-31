@@ -687,6 +687,8 @@ export function ensureConnected(
   const promise = withAttemptDeadline(machine.id, revision, dialing);
   attempt.promise = promise;
   attempts.set(machine.id, attempt);
+  // What an attempt before was allowed says nothing about this one, which decides for itself (`planDial`).
+  endListFirst(machine.id);
   const clear = (): void => {
     span.end(result.outcome, { did: result.did });
     if (attempts.get(machine.id) !== attempt) return;
@@ -759,8 +761,8 @@ async function putInUse(
   suspectTunnels.delete(machine.id);
   setCurrentSlot(machine.id, up.dial.slot);
   releaseSlot(up.dial.slot);
+  noteConnectedOnce(machine.id, up.route === 'easyConnect');
   if (hasEasyConnectRoute(machine)) {
-    noteConnectedOnce(machine.id, up.route === 'easyConnect');
     setActiveRoute(machine.id, up.route);
     noteRouteInUse(machine.id, up.route);
   }
