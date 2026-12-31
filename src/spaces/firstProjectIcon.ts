@@ -27,7 +27,8 @@ export function firstProjectOfSpace(summary: GhostexMobileSummary, spaceId: stri
     collapsedSessionKindKeys: NONE,
   });
   for (const item of items) {
-    if (item.type === 'PROJECT_HEADER' && item.isHome !== true && item.isNoProject !== true) return item;
+    if (item.type !== 'PROJECT_HEADER' || item.isHome === true || item.isNoProject === true) continue;
+    if (item.gbot === undefined) return item;
   }
   return null;
 }

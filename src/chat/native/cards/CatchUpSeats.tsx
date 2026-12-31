@@ -1,5 +1,5 @@
 /**
- * The bar under every card of Catch up, a chat's and the full Inbox's: five seats of the same width on all of them, so
+ * The bar under every card of Catch up, a chat's and the full Inbox's: four seats of the same width on all of them, so
  * the button that goes on stays under the thumb.
  *
  * CDXC:Coordinators 2026-12-26 DECISION:
@@ -7,6 +7,9 @@
  *
  * CDXC:Coordinators 2026-12-27 DECISION:
  * User, of the drawing "One bar gives them room, and every button keeps its place" (their words touched the edges of five boxes): "Do all of these". On the phone the seats share one bar and only the last one, and what a card is mostly for, has a fill of its own.
+ *
+ * CDXC:Inbox 2026-12-31 DECISION:
+ * User, of a question's bar with Later in grey: "I don't understand why we have "Next," "Later," and "Dismiss." They are all similar ... it's like not allowing me to click it", then picked "Fewer buttons": "I like the one with the four buttons: seen, open, replies, snooze", and "call "discard" instead of "dismiss" ... That's the name everywhere". So: Snooze, Reply, Open or Discard, and last Seen or an arrow that leaves the item in the Inbox. What a card doesn't have is an empty place, never a grey button. Finished work is left there with Skip for now in Snooze's list.
  * SEE-ALSO: the main repo's packages/gx-chat-core/src/extras/inbox_catch_up/seats.rs (which seat says what) and apps/desktop native_chat/inbox_catch_up/seats.rs.
  */
 
@@ -14,6 +17,7 @@ import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { ANSWER_TOUCH } from './AnswerGuard';
+import { Glyph } from './icons';
 import { widestWord } from '../../../components/common/wordRoom';
 import { GhostexRadii } from '../../../theme/palette';
 
@@ -21,6 +25,8 @@ export type CatchUpSeat = {
   label: string;
   /** What a screen reader says, where the word on the seat is a short one. */
   says?: string;
+  /** The arrow that goes on stands in the word's place. */
+  arrow?: boolean;
   /** None: the card has nothing for this seat, which stays in its place, dimmed. */
   onPress?: () => void;
   onLongPress?: () => void;
@@ -44,11 +50,13 @@ const LABEL_SIZE = 14;
 const BAR = 3;
 const SIDE = 12;
 const SEAT_SIDE = 3;
-/** Between the fourth seat's words and the last seat's fill. */
+/** No seat is narrower than a thumb needs, the arrow's too. */
+const SEAT_LEAST = 44;
+/** Between the third seat's words and the last seat's fill. */
 const LAST_GAP = 5;
 
 /** The widest word each seat has had: cards have other words, and the seats must not move between them. */
-const widestAt = ['', '', '', 'Dismiss', ''];
+const widestAt = ['', '', 'Discard', ''];
 
 /** `null` keeps a seat's place with nothing in it. */
 export function CatchUpSeats({
@@ -62,12 +70,14 @@ export function CatchUpSeats({
 }): ReactNode {
   const { width: windowWidth, fontScale } = useWindowDimensions();
   seats.forEach((seat, place) => {
-    if (seat !== null && widestWord([seat.label], 1, 1) > widestWord([widestAt[place] ?? ''], 1, 1))
+    if (seat !== null && seat.arrow !== true && widestWord([seat.label], 1, 1) > widestWord([widestAt[place] ?? ''], 1, 1))
       widestAt[place] = seat.label;
   });
-  const needs = seats.map((_, place) => widestWord([widestAt[place] ?? ''], LABEL_SIZE, fontScale) + 2 * SEAT_SIDE);
+  const needs = seats.map((_, place) =>
+    Math.max(SEAT_LEAST, widestWord([widestAt[place] ?? ''], LABEL_SIZE, fontScale) + 2 * SEAT_SIDE),
+  );
   const room = Math.min(windowWidth, maxWidth ?? windowWidth) - 2 * (SIDE + BAR) - LAST_GAP;
-  // Words are never cut or shrunk: with words too wide for five equal seats, each seat is as wide as its widest word and
+  // Words are never cut or shrunk: with words too wide for four equal seats, each seat is as wide as its widest word and
   // an equal part of what is left, and with words too wide for one row the bar has more rows.
   const equal = room / seats.length >= Math.max(...needs);
   const fits = (each: number) =>
@@ -129,9 +139,13 @@ export function CatchUpSeats({
           off && styles.off,
         ]}
       >
-        <Text style={[styles.label, { color: colors.foreground, fontWeight: seat.main === true ? '600' : '500' }]}>
-          {seat.label}
-        </Text>
+        {seat.arrow === true ? (
+          <Glyph name="arrow-right" size={19} color={colors.foreground} />
+        ) : (
+          <Text style={[styles.label, { color: colors.foreground, fontWeight: seat.main === true ? '600' : '500' }]}>
+            {seat.label}
+          </Text>
+        )}
       </Pressable>
     );
   }

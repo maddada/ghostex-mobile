@@ -12,7 +12,8 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useWasmMaskedText } from '../../../broadcast/wasmMask';
-import type { GhostexCustomSessionTags, GhostexProjectIcon } from '../../../contract/mobileSummary';
+import type { GhostexCustomSessionTags } from '../../../contract/mobileSummary';
+import type { RepoIcon } from '../../../contract/unified/fromSummary';
 import type { GroupColorToken, SessionGroupHeader as Header } from '../../../contract/unified/sessionGroups';
 import { resolveSessionTag } from '../../../contract/sessionTags';
 import { SessionGroupsCopy } from '../../../copy';
@@ -107,7 +108,7 @@ export function SessionGroupProjectHeading({
   onMenu,
 }: {
   label: string;
-  icon: GhostexProjectIcon | null;
+  icon: RepoIcon | null;
   /** Its share of the group's count, for screen readers. */
   count: number;
   onNew: () => void;

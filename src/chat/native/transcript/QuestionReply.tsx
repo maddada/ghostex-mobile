@@ -71,6 +71,8 @@ export type QuestionReplyTarget = {
    * message's Mention: the message's reference, gx-chat-core `extras::being_built_reading`).
    */
   pill?: string;
+  /** With `pill`: it goes straight into the chat box, whatever the reply arrow's setting says (a suggestion's Add to Chat). */
+  toChat?: boolean;
   /** With `send`: the words only go through it, with no Reply in chat box (a secret request's Reply). */
   sendOnly?: boolean;
   /**
@@ -291,14 +293,17 @@ export function QuestionReplyHost({ chat }: { chat: RustChat }) {
    * CDXC:SessionChat 2026-11-26 SEE-ALSO: the reply arrow straight to the chat box is opt-in, off;
    * the user decision is on `open_row_reply` in apps/desktop/src/app/native_chat/row_reply.rs.
    */
+  const pill = target?.toChat === true ? target.pill : undefined;
   const direct =
-    target !== null && target.arrow === true && chat.state?.document?.inboxReplyInChat === true && namesATag(target);
+    pill !== undefined ||
+    (target !== null && target.arrow === true && chat.state?.document?.inboxReplyInChat === true && namesATag(target));
   useEffect(() => {
     if (!direct || target === null || self === null) return;
     closeQuestionReplyOf(self);
     // The sheet's kept words stay for its next opening: nothing of them goes in.
-    addToChatBox(chat, target, '', null, null);
-  }, [direct, target, chat, self]);
+    if (pill !== undefined) dispatch({ type: 'appendToDraft', text: pill, draft: chat.state?.composer.text ?? '' });
+    else addToChatBox(chat, target, '', null, null);
+  }, [direct, target, chat, self, pill, dispatch]);
   const close = () => {
     if (self !== null) closeQuestionReplyOf(self);
   };

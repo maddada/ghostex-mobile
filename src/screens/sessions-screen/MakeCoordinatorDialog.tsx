@@ -12,6 +12,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import PromptDialog from '../../components/common/PromptDialog';
+import { CoordinatorStartCopy } from '../../copy/coordinatorStart';
 import type { GhostexSession } from '../../contract/mobileSummary';
 import type { MachineRecord } from '../../machines/store';
 import { sessionTitle } from './session-actions';
@@ -61,12 +62,14 @@ export default function MakeCoordinatorDialog({
   return (
     <PromptDialog
       visible={asking}
-      title="Make Coordinator"
-      body={`"${sessionTitle(session)}" keeps its conversation and goes on working. It gets the coordinator's crown and a message with its new role. This can't be undone.`}
-      placeholder="Goal (optional)"
+      title={CoordinatorStartCopy.make}
+      body={CoordinatorStartCopy.makeSays(sessionTitle(session))}
+      label={CoordinatorStartCopy.goal}
+      placeholder={CoordinatorStartCopy.goalExample}
+      hint={CoordinatorStartCopy.adopt}
       initialValue={goal}
       error={error}
-      confirmLabel="Make Coordinator"
+      confirmLabel={CoordinatorStartCopy.make}
       onSubmit={(typed) => void make(typed)}
       onCancel={() => {
         if (!working.current) onClose();

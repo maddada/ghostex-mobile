@@ -18,6 +18,7 @@ import {
 } from '../../copy';
 import { CrashReportsSettingsCopy } from '../../copy/crashReports';
 import { MacPermissionsCopy } from '../../copy/macPermissions';
+import { OutsideAppsCopy } from '../../copy/outsideApps';
 import { PastRecordingsCopy } from '../../copy/pastRecordings';
 import { CRASH_REPORTS_IN_SETTINGS } from '../../feedback/crashReports';
 import { OTA_ENABLED } from '../../updates/overTheAir';
@@ -53,6 +54,7 @@ export type SettingsPageId =
   | 'autopilot'
   | 'agentsHub'
   | 'connectors'
+  | 'outsideApps'
   | 'collab'
   | 'advanced'
   | 'about'
@@ -134,6 +136,8 @@ export const SETTINGS_PAGES: Readonly<Record<SettingsPageId, { title: string; de
       description: 'What each agent reaches, and connecting apps once for all of them.',
       badge: 'Beta',
     },
+    // Listed only while a computer knows outside apps (settings/outsideApps.ts `useOutsideAppsListed`).
+    outsideApps: { title: OutsideAppsCopy.title, description: OutsideAppsCopy.description },
     collab: {
       title: 'Shared Chats',
       description: 'An extension: share a chat through a link that opens it in a browser.',
@@ -204,11 +208,11 @@ export const SETTINGS_PAGE_GROUPS: Readonly<Record<SettingsSide, readonly (reado
     ['agents', 'agentsHub', 'coordinators', 'mediaGen', 'connectors'],
     ['permissions', 'macPermissions', 'autopilot'],
     ...(VOICE_SUPPORTED ? [['dictation', 'voiceAgent'] as const] : []),
-    ['collab', 'sync'],
+    ['outsideApps', 'collab', 'sync'],
   ],
 };
 
-/** Every listed page in the home's order; `demo`, `connectors` and `macPermissions` are listed only while their feature is there. */
+/** Every listed page in the home's order; `demo`, `connectors`, `outsideApps` and `macPermissions` are listed only while their feature is there. */
 export const SETTINGS_PAGE_ORDER: readonly SettingsPageId[] = [
   ...SETTINGS_PAGE_GROUPS.phone,
   ...SETTINGS_PAGE_GROUPS.computer,
@@ -260,6 +264,7 @@ export const SETTINGS_PAGE_ICONS: Readonly<Partial<Record<SettingsPageId, Settin
   autopilot: 'plane',
   dictation: 'microphone',
   voiceAgent: 'headset',
-  collab: 'users-group',
+  outsideApps: 'apps',
+  collab: 'collab',
   sync: 'refresh',
 };

@@ -109,7 +109,7 @@ import {
 import { runSnoozeChoice } from '../../../components/common/dialog/pickSnoozeEnd';
 import { HoldHint, workActions } from './workActions';
 import { STACK_GAP } from './NativeChatCards';
-import { closeReplyCard, useReplyCardStore } from '../transcript/replyCardStore';
+import { closeReplyCard, registerInboxItems, useReplyCardStore } from '../transcript/replyCardStore';
 import { RecentAllRow, RecentRow, RecentSheet, pressRecentRow, type RecentView } from './RecentAnswers';
 import { loadReplyDrafts, pruneReplyDrafts, registerReplyDraftScope, type ReplyDraftScope } from './replyDrafts';
 import { FoldChevron } from '../transcript/foldChevron';
@@ -717,6 +717,24 @@ export function WorkDock({
     // Only the moment the row goes matters, not each new toast callback.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sheetGone, sheetKey, settledValue]);
+  // A card in the chat opens the row of what it is about (`InboxDelivery.tsx`).
+  const openable = useRef<JsonRecord[]>([]);
+  useEffect(() => {
+    openable.current = [...rows, ...statusRows, ...snoozed, ...recent];
+  });
+  useEffect(
+    () =>
+      registerInboxItems(dispatch, (item) => {
+        const wanted = item.toLowerCase();
+        const row = openable.current.find((candidate) =>
+          [str(candidate, 'statusId'), str(obj(candidate.markUnread), 'statusId'), str(candidate, 'tag')].some(
+            (known) => known.toLowerCase() === wanted,
+          ),
+        );
+        return wanted.length > 0 && row !== undefined ? str(row, 'key') : null;
+      }),
+    [dispatch],
+  );
   if (document === null || !workDockShown(document, status)) {
     shownCollapsed.current = null;
     return null;
@@ -951,7 +969,7 @@ export function WorkDock({
                         );
                       // The swipe says what the row's menu says (gx-chat-core `dismissLabel`, Q4918):
                       // Seen on a page, All seen on a group, Dismiss on the rest.
-                      const rowDismissLabel = str(row, 'dismissLabel') || 'Dismiss';
+                      const rowDismissLabel = str(row, 'dismissLabel') || 'Discard';
                       return (
                         <View
                           key={rowKey}

@@ -27,6 +27,22 @@ export function openWaitingCard(key: string): void {
   useReplyCardStore.setState({ card: null, waiting: key });
 }
 
+type Dispatch = (...args: never[]) => unknown;
+const inboxItems = new WeakMap<Dispatch, (item: string) => string | null>();
+
+/** The Inbox of the chat `dispatch` belongs to finds its rows by the item they are for; returns its undo. */
+export function registerInboxItems(dispatch: Dispatch, keyOf: (item: string) => string | null): () => void {
+  inboxItems.set(dispatch, keyOf);
+  return () => {
+    if (inboxItems.get(dispatch) === keyOf) inboxItems.delete(dispatch);
+  };
+}
+
+/** The key of the Inbox row for a status, question or to-do (`S12`, `Q61`), while the Inbox has one. */
+export function inboxKeyOf(dispatch: Dispatch, item: string): string | null {
+  return inboxItems.get(dispatch)?.(item) ?? null;
+}
+
 export function closeReplyCard(): void {
   useReplyCardStore.setState({ card: null, waiting: null });
 }

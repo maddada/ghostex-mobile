@@ -400,7 +400,7 @@ export function useTerminalAgentActions({
     const projectId = session.projectId.length > 0 ? session.projectId : undefined;
     void runSessionCommand(machine, killSessionCommand(session.sessionId, projectId, 'phone.terminalKill'), {
       closeWarmSessionId: session.sessionId,
-      optimisticChange: { kind: 'sessionClose', sessionId: session.sessionId },
+      optimisticChange: { kind: 'sessionClose', sessionId: session.sessionId, projectId },
       onError: (message) => showAlert('Kill Session Failed', message, [{ text: 'OK' }]),
     });
   }, []);

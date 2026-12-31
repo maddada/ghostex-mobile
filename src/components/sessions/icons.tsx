@@ -315,6 +315,18 @@ export function CrownGlyph({ size, color }: GlyphProps) {
 }
 
 /**
+ * Ghostex Collab (the Share pill, its sheet and Settings): three joined dots, the paths of the desktop's
+ * `COLLAB_ICON_PATH` (packages/gx-protocol/src/collab_icon.rs, which has the user's decision).
+ */
+export const COLLAB_ICON_PATHS = [
+  'M3 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0',
+  'M15 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0',
+  'M15 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0',
+  'M8.7 10.7l6.6 -3.4',
+  'M8.7 13.3l6.6 3.4',
+];
+
+/**
  * Crew (a coordinator row's badge beside its thread count): the paths of the
  * desktop's apps/desktop/assets/titlebar/users-group.svg.
  */

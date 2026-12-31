@@ -4,7 +4,7 @@
  *
  * 1. the composer-not-ready card, or a refused operation's error line,
  * 2. the terminal notice, then the core's own cards (Agent not responding with the error banners,
- *    Branch changed here) and any secret requests,
+ *    Branch changed here, or above the Inbox in a chat that has one: `PassingLines.tsx`) and any secret requests,
  * 3. the async questions,
  * 4. the blocking question, or the card a safety check stop leaves (`SafetyStopCard`).
  *
@@ -67,8 +67,8 @@ export function chatErrorCardsShown(document: ChatDocument): boolean {
   );
 }
 
-/** Whether the non-error card stack below the dock/working card draws anything (`WorkingCard.tsx`). */
-export function chatCardsShown(document: ChatDocument): boolean {
+/** Whether the non-error card stack below the dock/working card draws anything (`WorkingCard.tsx`); `inboxShown`: under an Inbox. */
+export function chatCardsShown(document: ChatDocument, inboxShown: boolean): boolean {
   const nonErrorNotice =
     obj(document.terminalNotice) !== null &&
     document.noticeVisible === true &&
@@ -77,7 +77,7 @@ export function chatCardsShown(document: ChatDocument): boolean {
   return (
     nonErrorNotice ||
     secretCardsApart(document).length > 0 ||
-    composerCardsShown(document, false) ||
+    (!inboxShown && composerCardsShown(document, false)) ||
     typeof document.asyncQuestions?.question?.key === 'string' ||
     obj(document.safetyStop) !== null ||
     (document.questionCard?.visible === true && document.approvalInDock !== 'prompt')
@@ -142,12 +142,12 @@ export function NativeChatErrorCards({
   );
 }
 
-export function NativeChatCards({ chat, onHostAction }: NativeChatCardsProps) {
+export function NativeChatCards({ chat, onHostAction, inboxShown }: NativeChatCardsProps & { inboxShown: boolean }) {
   const { height } = useChatViewSize();
   const band = useRef<ScrollViewInstance>(null);
   const document = chat.state?.document ?? null;
   if (document === null) return null;
-  if (!chatCardsShown(document)) return null;
+  if (!chatCardsShown(document, inboxShown)) return null;
   const nonErrorNotice = document.approvalInDock !== 'notice' && !isErrorTerminalNotice(document);
   return (
     // A phone is short: several cards at once scroll inside a band so the transcript keeps its room.
@@ -163,8 +163,10 @@ export function NativeChatCards({ chat, onHostAction }: NativeChatCardsProps) {
       {/* Error/issue notices stack above the Inbox dock (`NativeChatErrorCards`); interactive
           dialogs, pickers and approvals not in the dock stay here. */}
       {nonErrorNotice ? <NoticeCard chat={chat} document={document} onHostAction={onHostAction} /> : null}
-      {/* Branch changed (gx-chat-core `extras/composer_cards.rs`). */}
-      <ComposerCards chat={chat} document={document} warnings={false} onHostAction={onHostAction} />
+      {/* Branch changed (gx-chat-core `extras/composer_cards.rs`); above the Inbox where there is one (`PassingLines.tsx`). */}
+      {inboxShown ? null : (
+        <ComposerCards chat={chat} document={document} warnings={false} onHostAction={onHostAction} />
+      )}
       <SecretRequestCards chat={chat} document={document} />
       <AsyncQuestionsCard chat={chat} document={document} />
       {document.approvalInDock === 'prompt' ? null : <QuestionCard chat={chat} document={document} />}

@@ -15,9 +15,11 @@
  */
 
 import { FailureCopy } from '../copy';
+import { EditMachineCopy } from '../copy/machines';
 import { create } from 'zustand';
 
 import { chatMachineLink, unreachableMessage } from '../chat/rust/machine-link';
+import { showAlert } from '../components/common/dialog/alert';
 import { isDemoMachine } from '../demo/identity';
 import { useInventoryStore } from '../inventory/store';
 import { machineRecordFor } from '../screens/terminal-screen/session-lookups';
@@ -56,6 +58,11 @@ export type AppUpdateStatus = {
     releaseUrl?: string | null;
   } | null;
   availableVersion?: string | null;
+  /**
+   * How many running terminals and agents the update ends (server/src/app_update/ends_sessions.rs): null where it
+   * keeps them, absent from an older gxserver.
+   */
+  updateEndsSessions?: number | null;
   progress?: number | null;
   message?: string | null;
   autoUpdate?: boolean;
@@ -90,6 +97,8 @@ export type AppUpdateView = {
   /** The switch's value, or `null` when this computer cannot update itself. */
   autoUpdate: boolean | null;
   updateAvailable: boolean;
+  /** An update ends what runs on this computer (native Windows). */
+  endsSessions: boolean;
   /**
    * A Linux computer that updates by a command the user runs there: the command (if any), the id Run in
    * terminal sends (when that computer offers it) and its release page.
@@ -134,6 +143,7 @@ export function appUpdateView(update: RemoteAppUpdate, computer: string): AppUpd
       progress: null,
       autoUpdate: null,
       updateAvailable: false,
+      endsSessions: false,
       linux: null,
     };
   }
@@ -211,6 +221,7 @@ export function appUpdateView(update: RemoteAppUpdate, computer: string): AppUpd
     progress,
     autoUpdate: supported ? status.autoUpdate === true : null,
     updateAvailable: available !== null && supported && !inProgress,
+    endsSessions: text(status.platform) === 'windows',
     linux,
   };
 }
@@ -297,7 +308,56 @@ export function refreshAppUpdate(machine: MachineConnectionTarget, options: { if
 /** The row's action: read again, check for an update, or install it. */
 export function runAppUpdateOp(machine: MachineConnectionTarget, op: AppUpdateOp): void {
   if (isDemoMachine(machine) || current(machine.id).busy) return;
-  void run(machine, op);
+  if (op === 'install') void installAfterAsking(machine, 0);
+  else void run(machine, op);
+}
+
+/** The computers whose question is open or waits behind another one. */
+const asking = new Set<string>();
+
+/**
+ * How many terminals and agents an update of the computer that sent `status` ends; `Infinity` when it ends some and
+ * the computer doesn't say how many. `platform` is its gxserver's own system, so WSL reads as Linux, where they stay.
+ */
+function sessionsUpdateEnds(status: AppUpdateStatus): number {
+  if (text(status.platform) !== 'windows') return 0;
+  const ends = status.updateEndsSessions;
+  return typeof ends === 'number' && ends >= 0 ? ends : Infinity;
+}
+
+/**
+ * Installs the update, after a question where it ends more than the user was already told (`said`).
+ *
+ * CDXC:RemoteMachines 2026-12-30 WHY:
+ * In native Windows an update ends the terminals and agents that run there, and an update started from the phone began
+ * without a word. Every Update button (the Machines card, the computer's page, the "Update Ghostex on" cards) comes
+ * through here. The computer is read again right before, since the kept status can be old, and once more on the yes:
+ * if more runs by then than the question said, it asks again.
+ * SEE-ALSO: apps/desktop/src/app/remote_conn/app_update_question.rs (the desktop's twin).
+ */
+async function installAfterAsking(machine: MachineConnectionTarget, said: number): Promise<void> {
+  if (asking.has(machine.id)) return;
+  const platform = text(current(machine.id).status?.platform);
+  if (platform !== null && platform !== 'windows') return run(machine, 'install');
+  await run(machine, 'refresh');
+  const { status, error } = current(machine.id);
+  if (status === null || error !== null) return;
+  const ends = sessionsUpdateEnds(status);
+  if (ends <= said) return run(machine, 'install');
+  if (asking.has(machine.id)) return;
+  asking.add(machine.id);
+  const copy = EditMachineCopy.appUpdate.question;
+  showAlert(copy.title(machineNameById(machine.id)), copy.message(Number.isFinite(ends) ? ends : null), [
+    { text: copy.cancel, style: 'cancel', onPress: () => asking.delete(machine.id) },
+    {
+      text: copy.confirm,
+      style: 'destructive',
+      onPress: () => {
+        asking.delete(machine.id);
+        void installAfterAsking(machine, ends);
+      },
+    },
+  ]);
 }
 
 /** The "Keep this machine up to date" switch, stored on that computer. */

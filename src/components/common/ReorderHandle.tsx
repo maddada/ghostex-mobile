@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, type AccessibilityActionEvent } from 'react-native';
+import { Pressable, StyleSheet, View, type AccessibilityActionEvent } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 
 import { SessionGroupsCopy } from '../../copy';
@@ -65,6 +65,24 @@ export function ReorderHandle({
   );
 }
 
+/**
+ * The handle of a row that keeps its place in a list whose other rows have one: dimmed, and only there so that what
+ * stands before the handles lines up. It does nothing and is read out by nothing.
+ */
+export function FixedHandle({ color }: { color: string }) {
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      pointerEvents="none"
+      style={[styles.handle, styles.fixed]}
+    >
+      <MenuGlyph size={18} color={color} />
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   handle: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  fixed: { opacity: 0.4 },
 });

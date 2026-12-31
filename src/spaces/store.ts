@@ -22,6 +22,9 @@ type SpacesState = {
    */
   autopilotShown: boolean;
   showAutopilot: (shown: boolean) => void;
+  /** Show Hidden in the Spaces sheet, for this run, as on the computer (gx-core `show_hidden`, never saved there either). */
+  hiddenShown: boolean;
+  showHidden: (shown: boolean) => void;
   hydrate: () => Promise<void>;
   selectSpace: (machineId: string, spaceId: string) => void;
   /** Drop a removed machine's selection so the map cannot grow forever. */
@@ -47,9 +50,14 @@ export const useSpacesStore = create<SpacesState>()((set, get) => ({
   hydrated: false,
   selectedSpaceIdByMachine: {},
   autopilotShown: false,
+  hiddenShown: false,
 
   showAutopilot: (shown) => {
     if (get().autopilotShown !== shown) set({ autopilotShown: shown });
+  },
+
+  showHidden: (shown) => {
+    if (get().hiddenShown !== shown) set({ hiddenShown: shown });
   },
 
   hydrate: async () => {

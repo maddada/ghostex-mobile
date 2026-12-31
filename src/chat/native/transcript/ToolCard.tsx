@@ -9,18 +9,10 @@
  * card out and moves it.
  */
 
-import { createContext, memo, useContext, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
-import Animated, {
-  cancelAnimation,
-  Easing,
-  LinearTransition,
-  useAnimatedStyle,
-  useSharedValue,
-  withRepeat,
-  withTiming,
-} from 'react-native-reanimated';
-import Svg, { Defs, RadialGradient, Rect, Stop, SvgXml } from 'react-native-svg';
+import { createContext, memo, useContext, useState } from 'react';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import Animated, { LinearTransition } from 'react-native-reanimated';
+import { SvgXml } from 'react-native-svg';
 
 import { FadeInView } from '../../../components/common/FadeInView';
 import type { ProjectedMessage } from '../../rust/document';
@@ -31,7 +23,6 @@ import { Glyph, toolGlyph } from './icons';
 import { ReadImages } from './Images';
 import { arr, num, obj, str, type JsonRecord } from './json';
 import { useDisclosure } from './state';
-import type { TranscriptTheme } from './theme';
 import {
   SINGLE_LINE_CARD,
   SINGLE_LINE_HEADER_HEIGHT,
@@ -45,13 +36,15 @@ import {
 import { ToolBody, ToolDescription } from './ToolBody';
 import { SearchResults } from './SearchResults';
 import { FoldChevron } from './foldChevron';
-import { useChatShown } from '../chatShown';
-import { chatTextSheet } from './chatText';
+import { RunningText } from './RunningText';
+import { callLabel, durationLabel, useCallTime } from './callTime';
+import { lineRoom, lineTiles } from './lineRoom';
+import { Loader } from './quietWork';
+import { PROSE_LINE, PROSE_SIZE, type TranscriptTheme } from './theme';
+import { chatTextSheet, useChatTextScale } from './chatText';
 
 /** How long a row takes to grow in and the header's words to settle (desktop `ENTER`). */
 const ENTER_MS = 320;
-/** One sweep of the running row's shimmer (desktop `SHIMMER`). */
-const SHIMMER_MS = 1400;
 /** How many lines of a tool's output Tool call lines show before "Show all N lines". */
 export const LINE_OUTPUT_LINES = 12;
 /** The header's round tiles, how far each overlaps the one before it, and the ring around each. */
@@ -59,6 +52,9 @@ const STACK_ICON = 22;
 const STACK_OVERLAP = 7;
 const STACK_RING = 2;
 const ROW_ICON = 18;
+/** The running call's spinner and one turn of it (desktop `SPIN`). */
+const SPINNER = 13;
+const SPIN_MS = 800;
 
 /** `#rrggbb` mixed toward `toward` by `amount` (0 to 1); other spellings come back unchanged. */
 function mix(hex: string, toward: string, amount: number): string {
@@ -147,7 +143,7 @@ export function ToolCard({ message }: { message: ProjectedMessage }) {
   const card = obj(message.toolCard);
   const running = card?.running === true;
   const live = message.toolCardLive === true;
-  // Tool call lines (`chatToolCallLines`): the card's header without its box, and its calls as rows
+  // Tool call lines (`toolLinesSwitch.ts`): the card's header without its box, and its calls as rows
   // on the rail under it; they open in Detailed view and stay shut in Simple (gx-chat-core
   // `tool_card.rs`, CDXC:SessionChat 2026-11-09).
   const line = toolLines === true && !boxed;
@@ -158,6 +154,10 @@ export function ToolCard({ message }: { message: ProjectedMessage }) {
     `tool-card:${message.id}`,
     card?.waiting === true || (line && workOpen),
   );
+  const time = useCallTime(str(card, 'time'), num(card, 'startedAt'), durationLabel);
+  // The system's text size and the chat's own both take room from the line.
+  const { width, fontScale } = useWindowDimensions();
+  const room = lineRoom(width, fontScale * useChatTextScale());
   if (card === null) return null;
   const animate = running || live;
   const colors = cardColors(theme, boxed);
@@ -170,11 +170,10 @@ export function ToolCard({ message }: { message: ProjectedMessage }) {
   // A line has no box: its circles are cut out of the chat's own background.
   const ring = line ? theme.background : colors.surface;
   const failed = str(card, 'failedLabel');
-  const time = str(card, 'time');
-  const more = num(card, 'moreIcons') ?? 0;
   const icons = arr(card.icons)
     .map((icon) => obj(icon))
     .filter((icon): icon is JsonRecord => icon !== null);
+  const tiles = lineTiles(icons.length, num(card, 'moreIcons') ?? 0, room, animate);
   return (
     <Animated.View
       layout={LinearTransition.duration(ENTER_MS)}
@@ -198,36 +197,46 @@ export function ToolCard({ message }: { message: ProjectedMessage }) {
         {line ? (
           <>
             <View style={styles.stack}>
-              {icons.map((icon, index) => (
+              {icons.slice(0, tiles.icons).map((icon, index) => (
                 <StackTile key={index} index={index} animate={animate} ring={ring} disc={colors.disc}>
                   <ToolIcon icon={icon} size={STACK_ICON - STACK_RING * 2} round />
                 </StackTile>
               ))}
-              {more > 0 ? (
-                <StackTile index={icons.length} animate={animate} ring={ring} disc={colors.disc}>
-                  <Text style={[styles.more, { color: theme.ink(0.75) }]}>{`+${more}`}</Text>
+              {tiles.more > 0 ? (
+                <StackTile index={tiles.icons} animate={animate} ring={ring} disc={colors.disc}>
+                  <Text maxFontSizeMultiplier={1} style={[styles.more, { color: theme.ink(0.75) }]}>{`+${tiles.more}`}</Text>
                 </StackTile>
               ) : null}
             </View>
             {/* The header's words settle into their next value while the card is live; the running
                 call's words take the row's shimmer. */}
-            <View style={styles.titleBox}>
-              <FadeInView key={animate ? title : 'title'} fade={animate} duration={ENTER_MS}>
-                <Text numberOfLines={1} style={[styles.title, { color: theme.muted }]}>
-                  {title}
-                </Text>
-              </FadeInView>
-              {liveLabel.length > 0 && animate ? <Shimmer color={theme.light ? '#000000' : '#ffffff'} /> : null}
-            </View>
+            {liveLabel.length > 0 && animate ? (
+              <RunningText running style={[styles.title, { color: theme.muted }]}>
+                {title}
+              </RunningText>
+            ) : (
+              <View style={styles.titleBox}>
+                <FadeInView key={animate ? title : 'title'} fade={animate} duration={ENTER_MS}>
+                  <Text numberOfLines={1} style={[styles.title, { color: theme.muted }]}>
+                    {title}
+                  </Text>
+                </FadeInView>
+              </View>
+            )}
             <View style={styles.spacer} />
-            {failed.length > 0 ? <Text style={[styles.meta, { color: theme.error }]}>{failed}</Text> : null}
-            {failed.length > 0 && time.length > 0 ? <Text style={[styles.meta, { color: theme.muted }]}>·</Text> : null}
+            {failed.length === 0 ? null : room === 'tight' ? (
+              <Glyph name="alert-circle" size={14} color={theme.error} />
+            ) : (
+              <Text style={[styles.meta, { color: theme.error }]}>{failed}</Text>
+            )}
+            {failed.length > 0 && room !== 'tight' && time.length > 0 ? <Text style={[styles.meta, { color: theme.muted }]}>·</Text> : null}
             {time.length > 0 ? <Text style={[styles.meta, { color: theme.muted }]}>{time}</Text> : null}
-            {/* The card's other calls beside the live line ("+2 more"), and the running call's spinner. */}
-            {liveMore.length > 0 ? <Text style={[styles.meta, { color: theme.muted }]}>{liveMore}</Text> : null}
+            {/* The card's other calls beside the live line ("+2 more"), which the round tiles already count on a
+                narrow screen, and the running call's spinner. */}
+            {liveMore.length > 0 && room === 'wide' ? <Text style={[styles.meta, { color: theme.muted }]}>{liveMore}</Text> : null}
             {liveLabel.length > 0 ? (
               <View style={styles.status}>
-                <ActivityIndicator size="small" color={theme.muted} style={styles.spinner} />
+                <Loader size={SPINNER} periodMs={SPIN_MS} color={theme.muted} />
               </View>
             ) : null}
             <FoldChevron open={open} size={12} color={theme.muted} half />
@@ -240,24 +249,29 @@ export function ToolCard({ message }: { message: ProjectedMessage }) {
                 ? {}
                 : { badge: failed.length > 0 ? ('error' as const) : ('check' as const) })}
             />
-            <View style={styles.titleBox}>
-              <FadeInView key={animate ? title : 'title'} fade={animate} duration={ENTER_MS}>
-                <Text
-                  numberOfLines={1}
-                  style={[SINGLE_LINE_TITLE, styles.sharedTitle, { color: theme.foreground }]}
-                >
-                  {title}
-                </Text>
-              </FadeInView>
-              {liveLabel.length > 0 && animate ? <Shimmer color={theme.light ? '#000000' : '#ffffff'} /> : null}
-            </View>
+            {liveLabel.length > 0 && animate ? (
+              <RunningText running style={[SINGLE_LINE_TITLE, { color: theme.foreground }]}>
+                {title}
+              </RunningText>
+            ) : (
+              <View style={styles.titleBox}>
+                <FadeInView key={animate ? title : 'title'} fade={animate} duration={ENTER_MS}>
+                  <Text
+                    numberOfLines={1}
+                    style={[SINGLE_LINE_TITLE, styles.sharedTitle, { color: theme.foreground }]}
+                  >
+                    {title}
+                  </Text>
+                </FadeInView>
+              </View>
+            )}
             <View style={styles.spacer} />
             {failed.length > 0 ? <SingleLinePill label={failed} color={theme.error} /> : null}
             {time.length > 0 ? <Text style={[styles.meta, { color: theme.muted }]}>{time}</Text> : null}
-            {liveMore.length > 0 ? <Text style={[styles.meta, { color: theme.muted }]}>{liveMore}</Text> : null}
+            {liveMore.length > 0 && (room === 'wide' || failed.length === 0) ? <Text style={[styles.meta, { color: theme.muted }]}>{liveMore}</Text> : null}
             {liveLabel.length > 0 ? (
               <View style={styles.status}>
-                <ActivityIndicator size="small" color={theme.muted} style={styles.spinner} />
+                <Loader size={SPINNER} periodMs={SPIN_MS} color={theme.muted} />
               </View>
             ) : null}
           </>
@@ -313,48 +327,6 @@ function StackTile({
   );
 }
 
-/**
- * A band of light sweeping across the running row's text (desktop `shimmer_text`). React Native
- * cannot clip a gradient to glyphs without a masked view, so the band passes over the line, faint
- * enough that it reads as light on the muted text.
- */
-export function Shimmer({ color }: { color: string }) {
-  const [width, setWidth] = useState(0);
-  const progress = useSharedValue(0);
-  // Only while the chat is on screen (`chatShown.ts`): a chat kept out of sight runs no frames.
-  const shown = useChatShown();
-  useEffect(() => {
-    if (!shown) return undefined;
-    progress.value = 0;
-    progress.value = withRepeat(withTiming(1, { duration: SHIMMER_MS, easing: Easing.linear }), -1, false);
-    return () => cancelAnimation(progress);
-  }, [progress, shown]);
-  const band = Math.max(40, width * 0.35);
-  const style = useAnimatedStyle(() => ({ transform: [{ translateX: -band + progress.value * (width + band) }] }));
-  return (
-    <View
-      pointerEvents="none"
-      style={StyleSheet.absoluteFill}
-      onLayout={(event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)}
-    >
-      {width > 0 ? (
-        <Animated.View style={[styles.shimmerBand, { width: band }, style]}>
-          <Svg width={band} height="100%">
-            <Defs>
-              {/* Radial, so the band fades out at its top and bottom too and never shows as a box. */}
-              <RadialGradient id="toolCardShimmer" cx="0.5" cy="0.5" rx="0.5" ry="0.5">
-                <Stop offset="0" stopColor={color} stopOpacity={0.22} />
-                <Stop offset="1" stopColor={color} stopOpacity={0} />
-              </RadialGradient>
-            </Defs>
-            <Rect x="0" y="0" width={band} height="100%" fill="url(#toolCardShimmer)" />
-          </Svg>
-        </Animated.View>
-      ) : null}
-    </View>
-  );
-}
-
 const CardRow = memo(function CardRow({
   message,
   entry,
@@ -377,7 +349,7 @@ const CardRow = memo(function CardRow({
   const label = str(entry, 'label');
   const reason = str(entry, 'reason');
   const result = str(entry, 'result');
-  const time = str(entry, 'time');
+  const time = useCallTime(str(entry, 'time'), num(entry, 'startedAt'), callLabel);
   const added = num(entry, 'added');
   const removed = num(entry, 'removed');
   const failed = status === 'failed';
@@ -414,13 +386,13 @@ const CardRow = memo(function CardRow({
   }
   const statusIcon =
     status === 'running' ? (
-      <ActivityIndicator size="small" color={theme.muted} style={styles.spinner} />
+      <Loader size={SPINNER} periodMs={SPIN_MS} color={theme.muted} />
     ) : status === 'waiting' ? (
       <Glyph name="clock" size={13} color={theme.controlPrimary} />
     ) : failed ? (
-      <Glyph name="alert-octagon" size={14} color={theme.error} />
+      <Glyph name="alert-circle" size={14} color={theme.error} />
     ) : status === 'stopped' ? (
-      <Glyph name="x" size={13} color={theme.muted} />
+      <Glyph name="circle-dashed" size={13} color={theme.muted} />
     ) : (
       <Glyph name="check" size={14} color={successTone(theme.light)} />
     );
@@ -436,13 +408,9 @@ const CardRow = memo(function CardRow({
       >
         <ToolIcon icon={entry} size={ROW_ICON} round={false} />
         <View style={styles.body}>
-          {/* The band is as wide as the words, so it sweeps the text and not the empty row. */}
-          <View style={styles.labelBox}>
-            <Text numberOfLines={1} style={[styles.label, { color: labelColor }]}>
-              {label}
-            </Text>
-            {running && animate ? <Shimmer color={theme.light ? '#000000' : '#ffffff'} /> : null}
-          </View>
+          <RunningText running={running && animate} style={[styles.label, { color: labelColor }]}>
+            {label}
+          </RunningText>
           {reason.length > 0 ? (
             <Text numberOfLines={1} style={[styles.reason, { color: theme.muted }]}>
               {reason}
@@ -613,7 +581,7 @@ const styles = chatTextSheet({
   tile: { alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
   more: { fontSize: 11.0, fontWeight: '500' },
   titleBox: { flexShrink: 1, minWidth: 0, overflow: 'hidden' },
-  title: { fontSize: 13.5, flexShrink: 1, minWidth: 0 },
+  title: { fontSize: PROSE_SIZE, flexShrink: 1, minWidth: 0 },
   spacer: { flexGrow: 1 },
   meta: { fontSize: 12, flexShrink: 0, fontVariant: ['tabular-nums'] },
   rows: { padding: 4, gap: 1 },
@@ -630,12 +598,9 @@ const styles = chatTextSheet({
     minWidth: 0,
   },
   body: { flex: 1, minWidth: 0 },
-  labelBox: { alignSelf: 'flex-start', maxWidth: '100%', overflow: 'hidden' },
-  label: { fontSize: 13.5, lineHeight: 19 },
-  reason: { fontSize: 12, lineHeight: 16 },
+  label: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE },
+  reason: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE },
   metaLine: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0 },
   status: { width: 16, height: 16, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
-  spinner: { transform: [{ scale: 0.7 }] },
-  shimmerBand: { position: 'absolute', top: 0, bottom: 0, left: 0 },
   detail: { paddingLeft: 4, paddingBottom: 4 },
 });

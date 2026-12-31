@@ -11,7 +11,7 @@ import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { SidebarPalette } from '../../theme/palette';
-import { ChevronRightGlyph, CoordinatorGlyph, CrownGlyph } from './icons';
+import { ChevronRightGlyph, CoordinatorGlyph, CrownGlyph, FlowerGlyph } from './icons';
 import { ds, useSidebarInk } from './rows';
 
 export function CoordinatorFold({
@@ -54,10 +54,13 @@ export function CoordinatorFold({
  */
 export function CoordinatorHat({
   chief,
+  byGhostexAi = false,
   containsActive,
   main = false,
 }: {
   chief: boolean;
+  /** A GBot's chat Ghostex AI opened: its flower in place of a crown (contract/gbots.ts `gbotChatSign`). */
+  byGhostexAi?: boolean;
   containsActive: boolean;
   /** The project's main coordinator: its crown is gold (rows.tsx `mainCrown`). */
   main?: boolean;
@@ -67,6 +70,10 @@ export function CoordinatorHat({
     <View style={styles.hat}>
       {containsActive ? (
         <View style={[styles.ring, { borderColor: ink.activeRing }]} />
+      ) : byGhostexAi ? (
+        <View accessible accessibilityLabel="Opened by Ghostex AI">
+          <FlowerGlyph size={ds(15)} color={ink.text} />
+        </View>
       ) : chief ? (
         <CrownGlyph size={ds(13)} color={ink.crown} />
       ) : (

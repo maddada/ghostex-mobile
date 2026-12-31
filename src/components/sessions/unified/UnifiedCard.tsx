@@ -24,11 +24,12 @@ import { Animated, Easing, Pressable, StyleSheet, Text, View, type ViewInstance 
 
 import { AGENT_ICONS } from '../../../assets/agentIcons.generated';
 import { useWasmMaskedText, useWasmMaskedTexts } from '../../../broadcast/wasmMask';
+import { gbotChatSign } from '../../../contract/gbots';
 import type { UnifiedRow, UnifiedShelf, UnifiedStatus } from '../../../contract/unified/build';
+import type { RepoIcon } from '../../../contract/unified/fromSummary';
 import {
   agentIconColor,
   resolveAgentArtId,
-  type GhostexProjectIcon,
   type GhostexSession,
 } from '../../../contract/mobileSummary';
 import { gitHostTerms, resolveGitHostProvider } from '../../../contract/gitProvider';
@@ -42,6 +43,7 @@ import { useSettingsStore } from '../../../settings/store';
 import { jsonValuesEqual } from '../../../inventory/keepUnchanged';
 import SwipeRevealRow from '../../../screens/machines-screen/SwipeRevealRow';
 import type { MenuAnchor } from '../ContextMenu';
+import { GbotTile } from '../GbotFace';
 import { ChevronDownGlyph, ChevronRightGlyph, GitPullRequestGlyph, PencilGlyph, PlusGlyph } from '../icons';
 import {
   ds,
@@ -92,16 +94,19 @@ export const SLIM_HAT_ANCHOR = ds(34 / 2 + 1);
 /**
  * A coordinator's hat at the start of its card or slim row, and the chevron beside it that folds its threads;
  * for a Lead (non-coordinator with linked workers), renders only the fold chevron without any coordinator crown.
+ * A GBot's chat has no crown either: Ghostex AI's flower on one it opened, else only the chevron (its logo is on the card).
  */
 function CardHat({ row, onToggleCrew }: { row: UnifiedRow<GhostexSession>; onToggleCrew: (key: string) => void }) {
   const session = row.session.source!;
   const crew = row.crew;
-  if (session.isCoordinator !== true) {
+  const gbotSign = gbotChatSign(session);
+  if (session.isCoordinator !== true || gbotSign === 'own') {
     return crew === null ? null : <CoordinatorFold collapsed={!crew.open} onToggle={() => onToggleCrew(crew.key)} />;
   }
   const hat = (
     <CoordinatorHat
       chief={session.isChief === true}
+      byGhostexAi={gbotSign === 'byGhostexAi'}
       containsActive={crew !== null && !crew.open && crew.containsActive}
       main={session.isMainCoordinator}
     />
@@ -197,12 +202,18 @@ export function StatusSlot({ row, nowMs }: { row: UnifiedRow<GhostexSession>; no
   );
 }
 
-/** The repository's icon, or its first letter on a tile when it has none (cards.rs `repo_tile`). */
-export function RepoTile({ icon, label, dim = false }: { icon: GhostexProjectIcon | null; label: string; dim?: boolean }) {
+/** The repository's icon, a GBot's face, or its first letter on a tile when it has none (cards.rs `repo_tile`). */
+export function RepoTile({ icon, label, dim = false }: { icon: RepoIcon | null; label: string; dim?: boolean }) {
   const styles = unifiedStyles(useSidebarInk());
   if (!useSettingsStore((state) => state.settings.sessionsShowProjectIcons)) return null;
   const tile =
-    icon === null ? <LetterTile title={label} size={ds(16)} /> : <ProjectIcon icon={icon} title={label} size={ds(16)} />;
+    icon === null ? (
+      <LetterTile title={label} size={ds(16)} />
+    ) : 'bot' in icon ? (
+      <GbotTile bot={icon.bot} size={ds(16)} />
+    ) : (
+      <ProjectIcon icon={icon} title={label} size={ds(16)} />
+    );
   return <View style={dim ? styles.dim : null}>{tile}</View>;
 }
 
@@ -282,7 +293,7 @@ const SWIPE_ACTION_WIDTH = 88;
 
 export type UnifiedCardProps = {
   row: UnifiedRow<GhostexSession>;
-  repoIcon: GhostexProjectIcon | null;
+  repoIcon: RepoIcon | null;
   active: boolean;
   nowMs: number;
   sidebarBackground: string;
@@ -529,7 +540,7 @@ export const UnifiedCard = memo(function UnifiedCard({
 export type UnifiedSlimRowProps = {
   row: UnifiedRow<GhostexSession>;
   shelf: UnifiedShelf;
-  repoIcon: GhostexProjectIcon | null;
+  repoIcon: RepoIcon | null;
   active: boolean;
   nowMs: number;
   sidebarBackground: string;
@@ -668,7 +679,7 @@ export function UnifiedGroupHeader({
   urgent = null,
 }: {
   label: string;
-  icon: GhostexProjectIcon | null;
+  icon: RepoIcon | null;
   /** How many cards it holds, for screen readers. */
   count: number;
   open: boolean;

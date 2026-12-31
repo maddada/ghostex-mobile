@@ -27,6 +27,8 @@ export type QuietLines = {
   cards: ReadonlySet<string>;
   /** The answers cards drawn shut as a line of their own, by row id (`<turn id>#questions` for a turn's answered questions). */
   answers: ReadonlyMap<string, QuietAnswers>;
+  /** The heading over the first row of each day, in a coordinator's chat, by row index. */
+  days: ReadonlyMap<number, string>;
   /** The document's work item cards, for the lines that hold some. */
   workCards: readonly JsonRecord[];
 };
@@ -43,7 +45,11 @@ export function quietLinesOf(document: ChatDocument | null): QuietLines | null {
     .map(obj)
     .filter((card): card is JsonRecord => card !== null && typeof card.id === 'string')
     .map((card) => card as unknown as QuietAnswers);
-  if (stretches.length === 0 && answers.length === 0) return null;
+  const days = new Map<number, string>();
+  for (const day of arr(quiet.days).map(obj)) {
+    if (day !== null && typeof day.row === 'number') days.set(day.row, str(day, 'text'));
+  }
+  if (stretches.length === 0 && answers.length === 0 && days.size === 0) return null;
   const rows = new Map<number, QuietStretch>();
   const after = new Map<number, QuietStretch>();
   const cards = new Set<string>();
@@ -57,6 +63,7 @@ export function quietLinesOf(document: ChatDocument | null): QuietLines | null {
     after,
     cards,
     answers: new Map(answers.map((card) => [card.id, card])),
+    days,
     workCards: arr(document?.workCards)
       .map(obj)
       .filter((card): card is JsonRecord => card !== null),

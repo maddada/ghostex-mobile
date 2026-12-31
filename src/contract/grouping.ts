@@ -23,7 +23,8 @@ import {
   type CoordinatorBadge,
   type RowNesting,
 } from './coordinatorTree';
-import { isAutopilotProject, withoutGbots } from './gbotsFilter';
+import { amongProjects, placesOf, standsAtHome } from '../spaces/homeSpace';
+import { isAutopilotProject, withListedGbots } from './gbotsFilter';
 import { homeChatsOf } from './homeChats';
 import { isNewSidebarSession, isSidebarDraftSectionSession } from './sessionDrafts';
 import {
@@ -32,6 +33,7 @@ import {
   NO_PROJECT_ICON,
   NO_SUMMARY_CAPABILITIES,
   type GhostexAgentLauncher,
+  type GhostexGbotsBot,
   type GhostexMobileSummary,
   type GhostexProject,
   type GhostexProjectIcon,
@@ -159,6 +161,8 @@ export type ProjectHeaderItem = {
   isHome?: boolean;
   /** The No project project: titled Chats, with the message icon and a menu of its own. */
   isNoProject?: boolean;
+  /** The GBot this is the heading of: its face in the project's tile, and a tap opens its main chat. */
+  gbot?: GhostexGbotsBot;
   /** Muted, by itself or with its Space: dimmed, with a crossed bell. */
   muted?: boolean;
   /** On the home project's header: Ghostex AI's one row, on the computer it stands for (drawerModel.ts `withOneChiefRow`). */
@@ -602,6 +606,9 @@ export function compareForSidebarOrder(
   /** The computer's Session order (`projectSessionOrder`) for the unpinned rows. */
   sessionOrder: ProjectSessionOrder = 'recent',
 ): number {
+  // A GBot's main chat, the one its name opens, leads its chats.
+  const mainDelta = Number(right.gbotsChat?.main === true) - Number(left.gbotsChat?.main === true);
+  if (mainDelta !== 0) return mainDelta;
   const kindDelta = sessionKindRank(left) - sessionKindRank(right);
   if (kindDelta !== 0) return kindDelta;
   // gx-core `order_kind` (sidebar_view/ordering.rs): a snoozed row goes to Snoozed ahead of every other section
@@ -1218,7 +1225,10 @@ function mergeRepositoryCopyBuckets(
   }
   const mergeable = order
     .map((projectId) => projectById.get(projectId)!)
-    .filter((project) => project.isHome !== true && project.worktreeParentProjectId.length === 0);
+    .filter(
+      (project) =>
+        project.isHome !== true && project.gbotsBot === undefined && project.worktreeParentProjectId.length === 0,
+    );
   const identityOf = (project: GhostexProject) =>
     repoIdentity(project.gitRemoteOriginUrl, project.path ?? '', null, projectDisplayName(project));
   const canonical = mergeRepoIdentities(mergeable.map(identityOf));
@@ -1424,7 +1434,6 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
     activeSessionId = null,
     autopilotRows,
   } = input;
-  // A GBot's folder and chats are drawn under Main Hub (contract/gbots.ts), never as a project (contract/gbotsFilter.ts).
   // Autopilot's supervisor projects are never drawn as projects either; their sessions are lifted into Main Hub's
   // Autopilot section.
   const autopilotProjects = new Map<string, GhostexProject>();
@@ -1440,7 +1449,7 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
     autopilotRows === undefined
       ? new Set<string>()
       : autopilotRowKeys(visibleSessions(input.summary.sessions), autopilotIds);
-  const summary = withoutGbots(input.summary);
+  const summary = withListedGbots(input.summary);
   const isActive = (session: GhostexSession): boolean => session.sessionId === activeSessionId;
   const crews = workingCrews(summary);
   const badges = coordinatorBadges(summary.sessions, summary.capabilities, nowMs);
@@ -1519,8 +1528,14 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
       orderedProjectKeys.push(key);
     }
   };
-  for (const projectId of summary.workspaceGroups?.projectOrder ?? []) pushKey(`id:${projectId}`);
-  for (const project of summary.projects) pushKey(`id:${project.projectId}`);
+  // The GBots go among them, each where the user dropped it (spaces/homeSpace.ts).
+  const saved = summary.workspaceGroups?.projectOrder ?? [];
+  const bots = summary.projects.filter((project) => project.gbotsBot !== undefined);
+  const isBot = new Set(bots.map((project) => project.projectId));
+  const own = [...new Set([...saved, ...summary.projects.map((project) => project.projectId)])].flatMap(
+    (projectId) => (isBot.has(projectId) ? [] : (projectById.get(projectId) ?? [])),
+  );
+  for (const project of amongProjects(own, bots, placesOf(saved, summary.projects))) pushKey(`id:${project.projectId}`);
   for (const key of sessionsByProjectKey.keys()) pushKey(key);
 
   const items: DrawerItem[] = [];
@@ -1548,7 +1563,7 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
       project?.isNoProject === true
         ? CHATS_LABEL
         : project !== null
-          ? projectDisplayName(project)
+          ? (project.gbotsBot?.name ?? projectDisplayName(project))
           : first === null
             ? 'Project'
             : displayProjectName(first);
@@ -1635,6 +1650,7 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
       muted: project?.muted === true || project?.mutedBySpace === true,
       legacyGroupId,
       title: projectTitle,
+      ...(project?.gbotsBot === undefined ? {} : { gbot: project.gbotsBot }),
       projectPath,
       collapsed,
       sessionCount: ownRowCount(allProjectSessions, ownRows),
@@ -1936,11 +1952,16 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
 
   /*
    * CDXC:Chief 2026-11-08 SEE-ALSO: the DECISIONs in packages/gx-core/src/sidebar_view/chief.rs and assemble.rs. The
-   * home project leads the list, outside any collection, as Ghostex AI's row.
+   * home project leads the list, outside any collection, as Ghostex AI's row, and the chats without a project stand
+   * under it, in Active projects too.
    */
-  for (const project of summary.projects) {
+  const leading = [
+    ...summary.projects.filter((project) => project.isHome === true),
+    ...summary.projects.filter((project) => project.isHome !== true && standsAtHome(project)),
+  ];
+  for (const project of leading) {
     const key = `id:${project.projectId}`;
-    if (project.isHome !== true || !sessionsByProjectKey.has(key)) continue;
+    if (!sessionsByProjectKey.has(key)) continue;
     emittedProjectKeys.add(key);
     emitProject(key);
   }

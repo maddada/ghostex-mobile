@@ -136,6 +136,7 @@
  "Dismiss",
  "Later",
  "Do it",
+ "Handle it",
  "Queue it",
  "Comment + queue",
  "Your comment goes to the agent with this suggestion…",
@@ -226,5 +227,6 @@
  "Use login →",
  "Use this computer's login",
  "Uses Claude Code's own sign-in on this computer.",
- "Uses Codex's own sign-in on this computer."
+ "Uses Codex's own sign-in on this computer.",
+ "Side chats can't be stashed. Send the message instead."
 ]

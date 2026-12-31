@@ -10,9 +10,10 @@ import { Linking, Platform, Pressable, StyleSheet, Text, TextInput, View } from 
 
 import { useAppLogStore } from '../../app/appLog';
 import { Masked } from '../../broadcast/Masked';
-import { SendLogsCopy } from '../../copy';
+import { FeedbackCopy, SendLogsCopy } from '../../copy';
 import { githubUsername } from '../../feedback/feedbackDraft';
-import { feedbackRequest, sendFeedback } from '../../feedback/feedbackRelay';
+import { sendFeedback, waitingLine } from '../../feedback/feedbackOutbox';
+import { feedbackRequest } from '../../feedback/feedbackRelay';
 import { logReport } from '../../feedback/logReport';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
@@ -26,6 +27,7 @@ type Sending =
   | { kind: 'idle' }
   | { kind: 'sending' }
   | { kind: 'sent'; issueNumber: number; issueUrl: string }
+  | { kind: 'waiting'; when: string }
   | { kind: 'failed'; message: string };
 
 export default function SendLogsReview({ onCancel, onDone }: { onCancel: () => void; onDone: () => void }) {
@@ -56,7 +58,13 @@ export default function SendLogsReview({ onCancel, onDone }: { onCancel: () => v
     setSending({ kind: 'sending' });
     if (typeof name === 'string') void AsyncStorage.setItem(GITHUB_USERNAME_KEY, name).catch(() => undefined);
     void sendFeedback(feedbackRequest(report.title, report.body, [], name ?? ''))
-      .then((issue) => setSending({ kind: 'sent', ...issue }))
+      .then((outcome) =>
+        setSending(
+          outcome.kind === 'sent'
+            ? { kind: 'sent', ...outcome.issue }
+            : { kind: 'waiting', when: waitingLine(outcome.report) },
+        ),
+      )
       .catch((error: unknown) =>
         setSending({ kind: 'failed', message: error instanceof Error ? error.message : String(error) }),
       );
@@ -73,6 +81,18 @@ export default function SendLogsReview({ onCancel, onDone }: { onCancel: () => v
             style={styles.footButton}
             onPress={() => void Linking.openURL(sending.issueUrl)}
           />
+          <SetupButton variant="primary" label={SendLogsCopy.done} style={styles.footButton} onPress={onDone} />
+        </View>
+      </View>
+    );
+  }
+
+  if (sending.kind === 'waiting') {
+    return (
+      <View style={styles.body}>
+        <Text style={styles.title}>{FeedbackCopy.savedTitle}</Text>
+        <Text style={styles.lede}>{sending.when}</Text>
+        <View style={styles.foot}>
           <SetupButton variant="primary" label={SendLogsCopy.done} style={styles.footButton} onPress={onDone} />
         </View>
       </View>

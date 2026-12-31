@@ -22,6 +22,8 @@ export type RemoteThreadRef = {
   backgroundWork?: true;
   isSubworker?: true;
   startedByCoordinator?: true;
+  /** The session listing it only stands in for its own coordinator, which is closed. */
+  coordinatorStandsIn?: true;
 };
 
 /** A coordinator's `coordinatorRemoteThreads`, each by the `globalRef` its own computer lists it under. */
@@ -40,6 +42,7 @@ export function parseRemoteThreads(value: unknown): RemoteThreadRef[] {
       ...(entry.backgroundWork === true ? { backgroundWork: true as const } : {}),
       ...(entry.isSubworker === true ? { isSubworker: true as const } : {}),
       ...(entry.startedByCoordinator === true ? { startedByCoordinator: true as const } : {}),
+      ...(entry.coordinatorStandsIn === true ? { coordinatorStandsIn: true as const } : {}),
     });
   }
   return threads;

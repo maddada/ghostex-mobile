@@ -7,7 +7,6 @@
 import * as Clipboard from 'expo-clipboard';
 
 import {
-  bringBackForkCommand,
   coordinatorResolveCommand,
   leadUnlinkCommand,
   makeMainCoordinatorCommand,
@@ -158,17 +157,6 @@ export function unlinkLead(
     leadUnlinkCommand(session.globalRef),
     'Unlinking…',
     () => 'Unlinked from its lead',
-    feedback,
-  );
-}
-
-/** Bring Back to Parent (Q5394): sends a fork's new turns back into its parent conversation. */
-export function bringBackFork(machine: MachineRecord, session: GhostexSession, feedback: SessionMenuFeedback) {
-  return cliStep(
-    machine,
-    bringBackForkCommand(session.sessionId, session.projectId),
-    'Bringing back to parent…',
-    () => 'Brought back. Its new messages are in the chat it came from now.',
     feedback,
   );
 }

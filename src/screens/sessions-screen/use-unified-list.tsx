@@ -540,7 +540,9 @@ export function useUnifiedList(deps: UnifiedListDeps) {
     if (!on) return [];
     return unifiedProjectChoices(
       computers.map((computer) => {
-        const { projects, sessions } = unifiedMachineInput(computer, false);
+        const input = unifiedMachineInput(computer, false);
+        const { sessions } = input;
+        const projects = input.projects.filter((project) => project.isGbot !== true);
         const withSessions = new Set(sessions.filter((session) => !session.isBrowser).map((session) => session.projectId));
         const inv = inventoriesByMachineId[computer.machineId];
         return {

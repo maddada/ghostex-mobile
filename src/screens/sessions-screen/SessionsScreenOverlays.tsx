@@ -78,7 +78,6 @@ import { getCachedCoordinatorDetails, getCachedCoordinatorPlaybook } from '../..
 import MakeCoordinatorDialog from './MakeCoordinatorDialog';
 import { MoveToProjectSheet } from './MoveToProjectSheet';
 import { newSessionSheetChoicesNow } from './new-session-place';
-import NewCoordinatorSheet from './NewCoordinatorSheet';
 import { NONE, sessionTitle, type Overlay } from './session-actions';
 import type { useSessionsScreenActions } from './use-sessions-screen-actions';
 import type { useSessionsScreenMenus } from './use-sessions-screen-menus';
@@ -334,9 +333,6 @@ export function SessionsScreenOverlays({
     openAgentMenuAt,
     closeAgentMenuThen,
     onAgentMenuDismissed,
-    openCoordinatorAgentStep,
-    coordinatorAgentMenuItems,
-    createCoordinatorOn,
     menuFeedback,
     loadCoordinatorDetails,
     loadCoordinatorPlaybook,
@@ -839,19 +835,6 @@ export function SessionsScreenOverlays({
           sessionTitle={sessionTitle(overlay.ctx.item.session)}
           load={(query) => loadWorkLinkCandidates(overlay.ctx, overlay.linkKind, query)}
           onPick={(values) => saveWorkLinks(overlay.ctx, overlay.linkKind, values)}
-          onCancel={() => setOverlay(NONE)}
-        />
-      ) : null}
-
-      {overlay.kind === 'newCoordinator' ? (
-        <NewCoordinatorSheet
-          key={overlay.ctx.header.key}
-          projectTitle={overlay.ctx.header.title}
-          copies={overlay.ctx.header.copies}
-          defaultProjectId={overlay.ctx.header.defaultCopyProjectId}
-          onNext={() => openCoordinatorAgentStep(overlay.ctx)}
-          agentItems={(token, onPick, busy) => coordinatorAgentMenuItems(overlay.ctx, token, onPick, busy)}
-          onCreate={(pick, agent, stillOpen) => createCoordinatorOn(overlay.ctx, pick, agent, stillOpen)}
           onCancel={() => setOverlay(NONE)}
         />
       ) : null}

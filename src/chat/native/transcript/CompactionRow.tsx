@@ -1,14 +1,16 @@
 /**
- * A compaction the reader did not ask for: a tile, what happened with a ⋯ at the end, and under it
- * how much smaller the chat got and why, with Undo once it was turned off from the ⋯. The words,
- * the menu's rows and the commands are the core's (`suppressed.compaction`).
+ * A compaction (`CompactionLine`): a thin line with its words and time in the middle. A tap shows how
+ * much smaller the chat got and why, with the ⋯ when it was automatic; a hold opens the ⋯ menu. What a
+ * change made from the menu did, and its Undo, show without a tap. A model change keeps its card
+ * (`CompactionRow`). The words, the menu's rows and the commands are the core's (`suppressed.compaction`).
  *
  * CDXC:SessionChat 2026-12-23 SEE-ALSO: packages/gx-chat-core/src/transcript/compaction.rs (the
  * user's decision and the words) and apps/desktop/src/app/native_chat/compaction_row.rs (the
- * desktop's row, whose sizes sit in a pill: here the title needs that room).
+ * desktop's line and the user's decision of 2026-12-30 on its look; there the facts are its tooltip).
  */
 
 import { chatNoteWords } from '../../../copy/chatNotes';
+import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import type { UserAction } from '../../rust/actions';
@@ -19,22 +21,111 @@ import { chatTextSheet } from './chatText';
 import { useTranscriptEnv } from './context';
 import type { GlyphName } from './icons';
 import { arr, obj, str, type JsonRecord } from './json';
+import { OWNS_HOLD } from './messageSelection';
 import { highlightLabel, useRowFind } from './searchHighlight';
 import { SINGLE_LINE_CARD, SINGLE_LINE_TITLE, SingleLineTile, singleLineShell } from './singleLineCard';
+import { steadyHold } from './steadyHold';
 
 const GAP = 10;
+
+export function CompactionLine({ id, suppressed, time }: { id: string; suppressed: JsonRecord; time: string }) {
+  const { theme, dispatch } = useTranscriptEnv();
+  const find = useRowFind();
+  const [shown, setShown] = useState(false);
+  const [held, setHeld] = useState(false);
+  const compaction = obj(suppressed.compaction) ?? {};
+  const label = chatNoteWords(str(suppressed, 'label'));
+  const undo = obj(compaction.undo);
+  const failed = compaction.failed === true;
+  const changed = undo !== null || failed;
+  const note = chatNoteWords(str(compaction, 'note'));
+  const statuses = arr(suppressed.statuses)
+    .map((status) => obj(status))
+    .filter((status): status is JsonRecord => status !== null);
+  const facts = [
+    ...statuses.map((status) => str(status, 'detail')),
+    // Claude's own idle notice says how to turn it off in a second status.
+    ...statuses.slice(1).map((status) => str(status, 'label')),
+    ...(changed ? [] : [note]),
+  ].filter((fact) => fact.length > 0);
+  const menu = arr(compaction.menu)
+    .map((row) => obj(row))
+    .filter((row): row is JsonRecord => row !== null) as MenuRow[];
+  const opens = facts.length > 0 || menu.length > 0;
+  return (
+    <View style={styles.column}>
+      <Pressable
+        accessibilityRole={opens ? 'button' : 'text'}
+        accessibilityLabel={`${label} ${time}`}
+        accessibilityState={opens ? { expanded: shown } : undefined}
+        disabled={!opens}
+        onPress={() => setShown(!shown)}
+        {...steadyHold(() => setHeld(menu.length > 0))}
+        nativeID={OWNS_HOLD}
+        style={styles.line}
+      >
+        <View style={[styles.rule, { backgroundColor: theme.border }]} />
+        <Text numberOfLines={2} style={[styles.lineText, { color: theme.muted }]}>
+          {highlightLabel(label, find, `compaction:${id}`)}
+          {time.length > 0 ? ` ${time}` : ''}
+        </Text>
+        {menu.length > 0 ? (
+          <CardMoreMenu
+            rows={menu}
+            dispatch={dispatch}
+            color={theme.muted}
+            size={16}
+            button={shown}
+            held={held}
+            onHeldClose={() => setHeld(false)}
+          />
+        ) : null}
+        <View style={[styles.rule, { backgroundColor: theme.border }]} />
+      </Pressable>
+      {shown
+        ? facts.map((fact) => (
+            <Text key={fact} style={[styles.noteText, styles.centered, { color: theme.muted }]}>
+              {chatNoteWords(fact)}
+            </Text>
+          ))
+        : null}
+      {changed && note.length > 0 ? (
+        <Text
+          style={[styles.noteText, styles.centered, { color: failed ? toneColor('failed', theme) : theme.muted }]}
+        >
+          {highlightLabel(note, find, `compaction-note:${id}`)}
+        </Text>
+      ) : null}
+      {undo !== null ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Undo"
+          hitSlop={8}
+          onPress={() => dispatch(undo as unknown as UserAction)}
+          style={({ pressed }) => [
+            styles.undo,
+            styles.undoCentered,
+            { backgroundColor: pressed ? theme.neutralFillPressed : theme.neutralFill },
+          ]}
+        >
+          <Text style={[styles.undoText, { color: theme.primary }]}>Undo</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
 
 export function CompactionRow({
   id,
   suppressed,
   compaction,
-  glyph = 'arrows-diagonal-minimize',
+  glyph,
 }: {
   id: string;
   suppressed: JsonRecord;
-  /** Where the note, the menu and Undo are: `suppressed.compaction`, or `suppressed` itself for another row with a note. */
+  /** Where the note and the way back are: `suppressed` itself. */
   compaction: JsonRecord;
-  glyph?: GlyphName;
+  glyph: GlyphName;
 }) {
   const { theme, dispatch } = useTranscriptEnv();
   const find = useRowFind();
@@ -84,6 +175,11 @@ export function CompactionRow({
 
 const styles = chatTextSheet({
   column: { minWidth: 0 },
+  line: { flexDirection: 'row', alignItems: 'center', gap: GAP, minHeight: 28, minWidth: 0 },
+  rule: { flex: 1, minWidth: 12, height: 1 },
+  lineText: { flexShrink: 1, fontSize: 12.5, lineHeight: 18, textAlign: 'center' },
+  centered: { textAlign: 'center' },
+  undoCentered: { alignSelf: 'center' },
   head: {
     flexDirection: 'row',
     alignItems: 'center',

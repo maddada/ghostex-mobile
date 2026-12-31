@@ -331,14 +331,14 @@ export async function readComposerBoot(sessionKey: string, nowMs: number): Promi
     modelCatalog: resolvedGlobal.modelCatalog,
     // CDXC:ScreenshotMode SEE-ALSO: src/settingsSync/broadcastMode.ts (supersedes the 2026-09-24
     // note that the phone had no hide-emails setting; Broadcast mode implies `hideAccountEmails`).
-    // Tool call lines (`chatToolCallLines`) is the phone's own switch, which draws the tool call
+    // Tool call lines is the computer's switch, which the host sets (`toolLinesSwitch.ts`); it draws the tool call
     // card as one quiet line. Tool call cards is retired (gx-chat-core chat_look.rs, 2026-11-13).
     chatSettings: {
       hideAccountEmails: isBroadcastModeOn(),
       screenshotMode: isBroadcastModeOn(),
       title: null,
       queueWhileWorking: queueWhileWorking(useSyncedEntriesStore.getState()),
-      toolCards: settings.chatToolCallLines,
+      toolCards: false,
       defaultView: newChatsView(settings.sessionChatDetailedView),
       // The status line under the chat box is the one the chat's computer shows, which its reads
       // carry; this phone's own pins stay for a computer that sends none (gx-chat-core

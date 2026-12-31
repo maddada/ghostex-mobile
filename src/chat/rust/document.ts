@@ -384,6 +384,8 @@ export type QuietStretch = {
   /** Opening it would show nothing: it has no arrow and stays shut (gx-chat-core `quiet_contents.rs`,
    *  where the user's decision is). */
   empty?: boolean;
+  /** Not drawn while it is shut: older compactions alone. */
+  hidden?: boolean;
   tail?: { row: number; turns: QuietTurnTail[] };
   /** The keys of the work item lines the line holds, drawn at the top of the opened line. */
   cards?: string[];
@@ -432,6 +434,8 @@ export type QuietAnswers = {
 export type QuietViewDocument = {
   stretches?: QuietStretch[];
   answers?: QuietAnswers[];
+  /** The heading over the first row of each day, in a coordinator's chat. */
+  days?: { row: number; text: string }[];
 };
 
 /** A kind this build does not know, kept verbatim so one new row cannot drop the list. Draw
@@ -550,6 +554,8 @@ export type ProjectedMessage = {
   sideQuestion?: Json;
   /** A system card (compaction, errors, agent messages...), or null. Desktop: `system_cards.rs`. */
   systemCard?: Json;
+  /** The thread a delivery or a Live page came from: `{reference, title, time, card}` (`InboxDelivery.tsx`). */
+  delivered?: Json;
   /** A failed API call the agent recorded: `{kind, title, detail, icon}`, or null. Desktop: `api_error_card.rs`. */
   apiError?: Json;
   /** File change rows. Desktop: `file_change_card.rs`, `file_change_rows` in the core. */
@@ -1162,6 +1168,7 @@ export type Queue = {
 export type QueueCapabilities = {
   supported: boolean;
   canQueue: boolean;
+  canStash?: boolean;
   canEdit: boolean;
   canRemove: boolean;
   canReorder: boolean;

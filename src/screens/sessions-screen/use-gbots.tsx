@@ -10,6 +10,7 @@
  * (apps/desktop/src/app/native_sidebar/gbots_rows.rs `gbot_menu`).
  */
 
+import { SessionsPageCopy } from '../../copy/sessionsPage';
 import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import { useCallback, useState, type ReactElement } from 'react';
@@ -34,6 +35,7 @@ import {
   SettingsGlyph,
   SleepGlyph,
   TrashGlyph,
+  XGlyph,
 } from '../../components/sessions/icons';
 import {
   gbotsCreateCommand,
@@ -45,7 +47,7 @@ import {
   gbotsTeamPreviewCommand,
 } from '../../commands/ghostexCli';
 import { parseGbotPresets, parseTeamPreview, type GbotPreset } from '../../contract/gbotTeam';
-import { gbotMainSession, gbotMenuSubtitle, parseGbotNewChat, type GbotRowModel, type GbotsDepartmentModel } from '../../contract/gbots';
+import { gbotMainSession, gbotMenuSubtitle, gbotRowOfProject, parseGbotNewChat, type GbotRowModel, type GbotsDepartmentModel } from '../../contract/gbots';
 import type { GhostexSession } from '../../contract/mobileSummary';
 import { useInventoryStore } from '../../inventory/store';
 import type { MachineRecord } from '../../machines/store';
@@ -223,7 +225,7 @@ export function useGbots(deps: GbotsScreenDeps) {
 
   /** Long press on a bot: the desktop's menu (gbots_rows.rs `gbot_menu`); its next run in the quiet line under the title. */
   const openBotMenu = useCallback(
-    (machineId: string, row: GbotRowModel, anchor?: MenuAnchor): void => {
+    (machineId: string, row: GbotRowModel, anchor?: MenuAnchor, underStar = false): void => {
       const target = machineById(machineId);
       if (target === null) return;
       const bot = refOf(row);
@@ -246,7 +248,7 @@ export function useGbots(deps: GbotsScreenDeps) {
           {
             kind: 'item',
             key: 'gbot-new-chat',
-            label: 'New Chat',
+            label: SessionsPageCopy.newChat,
             icon: <PlusGlyph size={14} color={iconColor} />,
             disabled: paused,
             onPress: () => void newChat(target, bot),
@@ -280,6 +282,21 @@ export function useGbots(deps: GbotsScreenDeps) {
               );
             },
           },
+          // A pinned bot stays there, so unpinning is what takes it out (server/src/gbots/look.rs `leaveActive` does both).
+          ...(underStar
+            ? [
+                {
+                  kind: 'item' as const,
+                  key: 'gbot-leave-active',
+                  label: SessionsPageCopy.removeFromActive,
+                  icon: <XGlyph size={14} color={iconColor} />,
+                  onPress: () => {
+                    setMenu(null);
+                    void lookOp(target, { op: 'leaveActive', bot: bot.botId }, 'Not removed');
+                  },
+                },
+              ]
+            : []),
           {
             kind: 'item',
             key: 'gbot-pause',
@@ -596,7 +613,27 @@ export function useGbots(deps: GbotsScreenDeps) {
     </>
   );
 
+  /** A heading's bot in the Project list, which names it by its project. */
+  const rowOf = (machineId: string, projectId: string): GbotRowModel | null => {
+    const summary = useInventoryStore.getState().inventoriesByMachineId[machineId]?.summary;
+    return summary == null ? null : gbotRowOfProject(machineId, summary, projectId);
+  };
+
   return {
+    openBotOf: (machineId: string, projectId: string): void => {
+      const row = rowOf(machineId, projectId);
+      if (row !== null) openMain(machineId, refOf(row), row.main?.session ?? null);
+    },
+    /** `underStar`: the list is Active projects, which the bot can be taken out of. */
+    openMenuOf: (machineId: string, projectId: string, underStar: boolean): void => {
+      const row = rowOf(machineId, projectId);
+      if (row !== null) openBotMenu(machineId, row, undefined, underStar);
+    },
+    newChatWith: (machineId: string, projectId: string): void => {
+      const row = rowOf(machineId, projectId);
+      const target = machineById(machineId);
+      if (row !== null && target !== null) void newChat(target, refOf(row));
+    },
     openBot: (machineId: string, row: GbotRowModel): void =>
       openMain(machineId, refOf(row), row.main?.session ?? null),
     /** A bot the search found (search/groups.ts). */

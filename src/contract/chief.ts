@@ -79,7 +79,7 @@ export const CHATS_SPOKEN_LABEL = 'Chats without a project';
  */
 export const MAIN_HUB_EXPLANATION = [
   'The agent that sees and steers every Ghostex agent on this computer, and talks to Ghostex AI on your other computers. Their chats are under Earlier Chats.',
-  'Autopilot has its own tile next to your Spaces. Chats, terminals and coordinators started without a project are under Chats.',
+  'Autopilot has its own list, next to your Spaces or in the menu at the top. Chats, terminals and coordinators started without a project are under Chats.',
 ] as const;
 
 /** The one dot a Chief's row draws, in the session card's order. */

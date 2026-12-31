@@ -41,7 +41,7 @@ import type { RustChat } from '../../rust/useRustChat';
 import { RemoteScreenCopy } from '../../../copy';
 import type { GhostexSessionLinks } from '../../../contract/mobileSummary';
 import { showAlert } from '../../../components/common/dialog/alert';
-import { FlowerGlyph } from '../../../components/sessions/icons';
+import { MessageGlyph } from '../../../components/sessions/icons';
 import { Glyph as ComposerGlyph } from '../composer/icons';
 import { Glyph as BackGlyph } from './icons';
 import { sessionLinksChatPill } from '../sessionLinks';
@@ -547,7 +547,7 @@ const DRAFT_COORDINATOR_SAYS =
  * The new-chat "No project" and "Coordinator" toggle pills at the strip's left end, matching the
  * existing 25pt strip pills and neutral active style (Q4833 A, Q4834 C; desktop `pills_strip.rs`).
  */
-function DraftTogglePills({ toggles }: { toggles: DraftStripToggles }) {
+export function DraftTogglePills({ toggles }: { toggles: DraftStripToggles }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
   return (
@@ -570,7 +570,8 @@ function DraftTogglePills({ toggles }: { toggles: DraftStripToggles }) {
           {toggles.noProject ? (
             <ComposerGlyph name="check" size={14} color={P.foreground} />
           ) : (
-            <FlowerGlyph size={14} color={P.cardMuted} />
+            // No project's own icon, as in the sidebar (desktop `pills_strip.rs`).
+            <MessageGlyph size={14} color={P.cardMuted} />
           )}
           <Text style={[styles.draftPillLabel, toggles.noProject ? styles.draftPillLabelActive : null]} numberOfLines={1}>
             No project

@@ -256,7 +256,7 @@ export type ActionFields = {
   send: { text: string; draftVersion: DraftVersion; imagePaths?: string[]; sendNow?: boolean; interrupt?: boolean; caret?: number; clearArm?: boolean };
   /** Keep this session: takes a waiting `/clear` back (core `composer/clear_arm.rs`). */
   clearKeep: {};
-  queue: { text: string; draftVersion: DraftVersion; caret?: number };
+  queue: { text: string; draftVersion: DraftVersion; paused?: boolean; caret?: number };
   compact: { text: string; draftVersion: DraftVersion; caret?: number };
   /** Ask-on-Enter compact-before-sending prompt (core `composer/compact_prompt.rs`). */
   compactPromptOpen: {};

@@ -20,6 +20,8 @@ export const SessionsPageCopy = localized({
   /** The sheet's search, from seven Spaces on, and what it says when nothing fits. */
   findSpace: 'Find a Space',
   noSpaceFound: 'No Space with that name',
+  /** The sheet's last row, while the computer hides a Space or Autopilot: the computer's own words. */
+  showHidden: 'Show Hidden',
   spaceMenuHint: "Touch and hold for the Space's menu",
   /** The line under the list until the first swipe between Spaces (SpaceSwipeLine.tsx). */
   swipeLeft: 'Swipe left to go to the next space',
@@ -32,4 +34,11 @@ export const SessionsPageCopy = localized({
   options: (project: string) => fill('{project} options', { project }),
   showThreads: (count: number) => fill('Show {count} threads', { count }),
   hideThreads: (count: number) => fill('Hide {count} threads', { count }),
+  /** A GBot among the projects: its header's buttons, its row while it has no chat, and its menu. */
+  showChats: 'Show chats',
+  hideChats: 'Hide chats',
+  newChat: 'New Chat',
+  sayHi: 'Say hi',
+  removeFromActive: 'Remove from Active Projects',
+  allGbots: 'All GBots',
 });
