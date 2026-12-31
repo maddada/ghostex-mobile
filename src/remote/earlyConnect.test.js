@@ -45,7 +45,8 @@ Object.assign(globalThis, {
   },
 });
 process.env.EXPO_OS = 'android';
-const appState = { getConstants: () => ({ initialAppState: 'active' }), installModules() {} };
+let appStateAtStart = 'active';
+const appState = { getConstants: () => ({ initialAppState: appStateAtStart }), installModules() {} };
 mock.module('react-native', () => ({ ...reactNative, NativeModules: {}, TurboModuleRegistry: { get: () => appState } }));
 afterAll(() => {
   mock.module('react-native', () => reactNative);
@@ -60,6 +61,9 @@ beforeEach(() => {
   ends = [];
   connects = async () => undefined;
   tailscaleOn = async () => true;
+  appStateAtStart = 'active';
+  delete globalThis.expo.modules.GhostexNative.inFrontSince;
+  delete globalThis.expo.modules.GhostexNative.tailscaleOnNow;
 });
 
 let starts = 0;
@@ -147,6 +151,49 @@ test('a dial of the start that hears late that Tailscale is on no longer begins'
   tailscaleOn = () => late.promise;
   await slotHandedOver('early4', true);
   late.resolve(true);
+  await settle();
+  expect(dials).toEqual([]);
+});
+
+/** A start where React Native still calls the app "background" while this file loads: the dials by then, and what the later call adds. */
+async function startsBeforeReactNative(id, tailscale, answers) {
+  (await start()).keepEarlyConnect(id, config, { ownKey: false, tailscale });
+  Object.assign(globalThis.expo.modules.GhostexNative, answers);
+  appStateAtStart = 'background';
+  const next = await start();
+  const whileLoading = dials.length;
+  // The app has loaded, and the call in index.ts comes: whatever is dialled in this very step waits for no promise.
+  appStateAtStart = 'active';
+  next.dialKeptComputers();
+  return { whileLoading, thenAtOnce: dials.length };
+}
+
+test('a start for the screen dials while the app still loads, where the app build knows what the start is for', async () => {
+  expect(await startsBeforeReactNative('early20', false, { inFrontSince: () => Date.now() - 200 })).toEqual({ whileLoading: 1, thenAtOnce: 1 });
+  // An older build only has React Native's word.
+  delete globalThis.expo.modules.GhostexNative.inFrontSince;
+  expect(await startsBeforeReactNative('early20', false, {})).toEqual({ whileLoading: 0, thenAtOnce: 1 });
+});
+
+test('a start for a notification dials nothing, whatever React Native says', async () => {
+  (await start()).keepEarlyConnect('early21', config, options);
+  globalThis.expo.modules.GhostexNative.inFrontSince = () => null;
+  await start();
+  expect(dials).toEqual([]);
+});
+
+test('over Tailscale the dial waits for no promise where the app build answers at once', async () => {
+  expect(await startsBeforeReactNative('early22', true, { tailscaleOnNow: () => true })).toEqual({ whileLoading: 0, thenAtOnce: 1 });
+  delete globalThis.expo.modules.GhostexNative.tailscaleOnNow;
+  expect(await startsBeforeReactNative('early22', true, {})).toEqual({ whileLoading: 0, thenAtOnce: 0 });
+  await settle();
+  expect(dials).toHaveLength(1);
+});
+
+test('and with Tailscale off it dials nothing', async () => {
+  (await start()).keepEarlyConnect('early23', config, { ownKey: false, tailscale: true });
+  globalThis.expo.modules.GhostexNative.tailscaleOnNow = () => false;
+  await start();
   await settle();
   expect(dials).toEqual([]);
 });
