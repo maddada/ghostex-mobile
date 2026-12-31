@@ -195,17 +195,20 @@ function mayChange(method: string, params: unknown): boolean {
   return method === 'agentAccounts' || !onlyReads(method, params);
 }
 
+/** The requests that may change something and are not over yet, by computer, and when the last one was. */
 const openWrites = new Map<string, number>();
+const wroteAt = new Map<string, number>();
 
 /**
- * Whether anything that changes something is still on its way to `machineId`, a message among them: 0 when not. One
- * message can count more than once. A Cloud Box's count for its own computer too, whose connection carries them.
+ * When something that may change something, a message among them, was last on its way to `machineId`: now while it is, 0
+ * when never. A time, because a message saves its draft first and leaves after that, with nothing open in between. What
+ * goes to a Cloud Box counts for its own computer too, whose connection carries it.
  */
-export function openChatWrites(machineId: string): number {
-  return openWrites.get(machineId) ?? 0;
+export function chatWroteAt(machineId: string): number {
+  return openWrites.has(machineId) ? Date.now() : (wroteAt.get(machineId) ?? 0);
 }
 
-/** Runs `work`, which carries this request to `machineId`, and counts it in `openChatWrites` until it ended. */
+/** Runs `work`, which carries this request to `machineId`; `chatWroteAt` is now until it ended. */
 export async function whileWriting<T>(
   machineId: string,
   method: string,
@@ -215,14 +218,15 @@ export async function whileWriting<T>(
   if (!mayChange(method, params)) return work();
   const home = cloudBoxEntryOfMachine(machineId)?.homeMachineId;
   const ids = home === undefined ? [machineId] : [machineId, home];
-  for (const id of ids) openWrites.set(id, openChatWrites(id) + 1);
+  for (const id of ids) openWrites.set(id, (openWrites.get(id) ?? 0) + 1);
   try {
     return await work();
   } finally {
     for (const id of ids) {
-      const left = openChatWrites(id) - 1;
+      const left = (openWrites.get(id) ?? 1) - 1;
       if (left > 0) openWrites.set(id, left);
       else openWrites.delete(id);
+      wroteAt.set(id, Date.now());
     }
   }
 }
