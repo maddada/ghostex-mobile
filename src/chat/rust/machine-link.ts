@@ -179,8 +179,17 @@ function onlyReads(method: string, params: unknown): boolean {
   return false;
 }
 
-/** The sends gxserver delivers at most once per `sendRequestId` (`session_chat_send_requests.rs`). */
-const LEDGER_SEND_METHODS = new Set(['sendSessionChatMessage', 'queueSessionChatPrompt', 'answerSessionChatPrompt']);
+/**
+ * The sends gxserver delivers at most once per `sendRequestId` (`session_chat_send_requests.rs`), and the request to
+ * hold one for another computer: held under the same id it is one message (`connected_computers/held_sends.rs`), and
+ * one that was delivered meanwhile is known by its id to the computer it is for.
+ */
+const LEDGER_SEND_METHODS = new Set([
+  'sendSessionChatMessage',
+  'queueSessionChatPrompt',
+  'answerSessionChatPrompt',
+  'holdSessionChatSend',
+]);
 
 /**
  * What the user reads when a request never got an answer: one plain sentence naming the computer
@@ -1126,7 +1135,7 @@ class ChatMachineLink {
     if (state.kind !== 'socket') return { kind: 'fallBack' };
     const retrySafe = this.retrySafe(method, params, state.endpoint);
     const askedAt = Date.now();
-    const first = await this.attempt(state.endpoint, method, params, timeoutMs);
+    const first = await this.attempt(state.endpoint, method, params, timeoutMs, out);
     if (first.kind === 'answered') return first;
     if (first.kind === 'notSent') return { kind: 'fallBack' };
     // A timed-out request may still be running on the computer; the core decides what follows.
@@ -1139,7 +1148,7 @@ class ChatMachineLink {
     if (out?.givenUp) return unreachable(endpoint, unreachableMessage(machineNameById(this.machine.id)));
     const repaired = this.state;
     if (repaired.kind === 'socket') {
-      const second = await this.attempt(repaired.endpoint, method, params, timeoutMs);
+      const second = await this.attempt(repaired.endpoint, method, params, timeoutMs, out);
       if (second.kind === 'answered') return second;
       if (second.kind === 'lost' && second.timedOut) {
         return unreachable(endpoint, timeoutMessage(machineNameById(this.machine.id)));
@@ -1253,10 +1262,17 @@ class ChatMachineLink {
    * request used to wait in the starting gxserver's listen backlog, and nothing ran behind that
    * answer, so a resend cannot run it twice (the rule: packages/gx-protocol/src/starting.rs).
    */
-  private async attempt(endpointInfo: Endpoint, method: string, params: unknown, timeoutMs: number): Promise<Attempt> {
+  private async attempt(
+    endpointInfo: Endpoint,
+    method: string,
+    params: unknown,
+    timeoutMs: number,
+    out?: SendOut,
+  ): Promise<Attempt> {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
-      const result = await this.attemptOnce(endpointInfo, method, params, Math.max(1, deadline - Date.now()));
+      const left = Math.max(1, deadline - Date.now());
+      const result = await this.attemptOnce(endpointInfo, method, params, left, undefined, out);
       const retryAfterMs = result.kind === 'answered' ? result.startingRetryAfterMs : undefined;
       if (retryAfterMs === undefined || Date.now() + retryAfterMs >= deadline) return result;
       await new Promise((resolve) => setTimeout(resolve, retryAfterMs));
@@ -1269,6 +1285,7 @@ class ChatMachineLink {
     params: unknown,
     timeoutMs: number,
     observedPort?: number,
+    out?: SendOut,
   ): Promise<Attempt & { startingRetryAfterMs?: number }> {
     const endpoint = `/api/${method}`;
     let localPort: number;
@@ -1277,6 +1294,8 @@ class ChatMachineLink {
     } catch {
       return { kind: 'notSent' };
     }
+    // Taken back while this waited for the way there, which can take a whole dial.
+    if (out?.givenUp) return { kind: 'notSent' };
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     const transfer = HEAVY_READ_METHODS.has(method) ? beginLinkTransfer(this.machine.id, timeoutMs) : null;

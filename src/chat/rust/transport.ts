@@ -30,7 +30,7 @@ import { ensureConnected } from '../../inventory/client';
 import type { ChatRpcError } from './events';
 import { chatMachineLink, unreachableMessage, type ChatMachineLink, type ChatRoute } from './machine-link';
 import { GhostexNative } from '../../../modules/ghostex-native/src';
-import { noteDelivery, untilConnected, whileOut } from './sendsOut';
+import { noteDelivery, untilConnected, whileOut, type SendOut } from './sendsOut';
 import { CLOUD_BOX_UNAVAILABLE, isCloudBoxMachineId } from '../../cloudBoxes/types';
 import { cloudBoxRequestGate } from '../../cloudBoxes/wake';
 
@@ -178,7 +178,7 @@ export async function sessionChatRpc(
           },
         };
       }
-      const answer = await sessionChatRpcOverSsh(machine, method, sent, timeoutMs);
+      const answer = await sessionChatRpcOverSsh(machine, method, sent, timeoutMs, out);
       const lost = answer.error?.code === 'unreachable';
       noteDelivery(machine.id, method, sent, !lost || (await GhostexNative.isConnected(machine.id).catch(() => false)));
       return answer;
@@ -221,10 +221,15 @@ async function sessionChatRpcOverSsh(
   method: string,
   params: unknown,
   timeoutMs = RPC_EXEC_TIMEOUT_MS,
+  out?: SendOut,
 ): Promise<RpcAnswer> {
   const endpoint = `/api/${method}`;
   try {
     await ensureConnected(machine);
+    // Taken back while this waited for the connection.
+    if (out?.givenUp) {
+      return { error: { code: 'unreachable', message: unreachableMessage(machineNameById(machine.id)), endpoint } };
+    }
     const exec = await execRemoteCommand(machine.id, sessionChatRpcCommand(method, params), timeoutMs);
     const outcome = lastJsonObjectLine(exec.stdout);
     if (outcome?.ok === true) {

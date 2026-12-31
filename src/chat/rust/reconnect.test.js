@@ -368,6 +368,13 @@ test('a save without a version and any other change are not sent twice', async (
   }
 });
 
+test('the request to hold a message goes again under the same id when its answer is lost', async () => {
+  const held = { text: 'Hello', sendRequestId: 'id-held' };
+  const { sent, answer } = await lostUnder('holder', 'holdSessionChatSend', held);
+  expect(sent.map(({ params }) => params)).toEqual([held, held]);
+  expect(answer.error).toBeNull();
+});
+
 test('a request cut off by the phone moving to a new connection goes again there and leaves its forward open', async () => {
   const message = { text: 'Hello', sendRequestId: 'id-1' };
   replacedByPhone = true;
@@ -381,4 +388,27 @@ test('a request cut off by the phone moving to a new connection goes again there
   const lost = await lostUnder('repaired', 'sendSessionChatMessage', message);
   expect(lost.answer.error).toBeNull();
   expect(lost.closedForwards).toBe(1);
+});
+
+test('a message taken back while its connection is being made does not go out', async () => {
+  const { giveUpSend, whileOut } = await import('./sendsOut');
+  const { link } = await openChat('taken', 100, ['sendRequestLedger']);
+  const message = { text: 'Hello', sendRequestId: 'id-back' };
+  const dial = Promise.withResolvers();
+  const before = native.startPortForward;
+  native.startPortForward = () => dial.promise;
+  const sent = [];
+  globalThis.fetch = async (url, { body }) => {
+    if (String(url).endsWith('/api/sendSessionChatMessage')) sent.push(JSON.parse(body));
+    return { ok: true, status: 200, text: async () => '{"ok":true,"result":{}}' };
+  };
+  const going = whileOut(message, (out) => link.request('sendSessionChatMessage', message, 20000, out));
+  await pass(200);
+  expect(sent.length).toBe(0);
+  giveUpSend('taken', message);
+  dial.resolve({ localPort: 1234 });
+  await pass(500);
+  await going;
+  native.startPortForward = before;
+  expect(sent.length).toBe(0);
 });
