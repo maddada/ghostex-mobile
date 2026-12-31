@@ -34,6 +34,10 @@ type Old = {
   wordAt: number;
   /** Resolves once it brings nothing, or ended. */
   silent: Promise<void>;
+  /** When it had brought nothing in all the time it can need, while the new one carried what was measured with. */
+  timeUpAt: number | null;
+  /** The phone is on yet another network and needs its Easy Connect key. */
+  keyNeeded: boolean;
 };
 export type Finish = {
   /** The new one has carried an answer. */
@@ -90,6 +94,28 @@ export function endOldConnections(machineId: string, why: string, onlySilent = f
   return running.map(({ slot }) => slot);
 }
 
+const lastWord = ({ slot }: Old): number => Math.max(connectionSpokeAt(slot), connectionPieceAt(slot));
+
+/** Ends `old` if its key is needed, its time is up and it still brought nothing. */
+function endForKey(old: Old): void {
+  if (!old.keyNeeded || old.timeUpAt === null || lastWord(old) >= old.timeUpAt) return;
+  old.end('it brought nothing, and its Easy Connect key is needed on another network');
+}
+
+/**
+ * The phone is on yet another network and needs an Easy Connect key: those whose time is up without a word end, now or as
+ * soon as it is, also when the one in use can no longer be asked. Returns the slots of those that ended, and how to stop.
+ */
+export function needOldKeys(machineId: string): { ended: string[]; stop: () => void } {
+  const running = [...(olds.get(machineId) ?? [])];
+  for (const old of running) {
+    old.keyNeeded = true;
+    endForKey(old);
+  }
+  const ended = running.filter((old) => olds.get(machineId)?.includes(old) !== true).map(({ slot }) => slot);
+  return { ended, stop: () => running.forEach((old) => (old.keyNeeded = false)) };
+}
+
 /**
  * `slot` is no longer `machineId`'s connection: `close` ends it once the new one has carried an answer
  * and nothing asked on this one is open. `spoke` runs when an answer still came over it, so it was only slow. Called before
@@ -128,7 +154,7 @@ export function letOldFinish(
     goneListeners.delete(machineId);
     waiting?.forEach((then) => then());
   };
-  const old: Old = { slot, end, wordAt: from, silent };
+  const old: Old = { slot, end, wordAt: from, silent, timeUpAt: null, keyNeeded: false };
   olds.set(machineId, [...(olds.get(machineId) ?? []), old]);
   const limit = setTimeout(() => end('out of time'), LONGEST_MS);
   stops.push(() => clearTimeout(limit));
@@ -223,6 +249,9 @@ async function watchOld(machineId: string, old: Old, silent: () => void, { stuck
         let limit = Math.max(MIN_DEAD_MS, 2 * queued);
         while (!(await within(limit))) {
           if (!runs()) return;
+          old.timeUpAt = mayBeDead() && lastWord(old) < askedAt ? Date.now() : null;
+          endForKey(old);
+          if (!runs()) return;
           // The line may have become slower meanwhile, or carry nothing at all for now.
           const again = await measureLink(currentSlot(machineId));
           const waited = Date.now() - askedAt;
@@ -234,6 +263,7 @@ async function watchOld(machineId: string, old: Old, silent: () => void, { stuck
       }
     }
     old.wordAt = Date.now();
+    old.timeUpAt = null;
     await pause(LOOK_MS);
   }
 }

@@ -482,11 +482,13 @@ export class RustChatHost {
     this.unsubscribeCoreLost = core.onLost(() => this.restartCore(core));
     const initialPresentation = presentationCache.get(this.retainedKey);
     const link = chatMachineLink(this.target.machine);
-    this.opening?.span.end('cancelled');
-    this.opening = {
-      span: netSpan(this.target.machine.id, 'chat.open', { socket: link.socketUp(), route: link.current() ?? 'none' }),
-      painted: false,
-    };
+    this.cancelOpening();
+    const span = netSpan(this.target.machine.id, 'chat.open', {
+      socket: link.socketUp(),
+      route: link.current() ?? 'none',
+    });
+    const answer = netSpan(this.target.machine.id, 'core.answer', undefined, span);
+    this.opening = { span, answer, painted: false };
     // Nothing brings a page's box the transcript but the seed read itself.
     const socketRouteReady =
       this.target.pageBox === undefined && (link.socketUp() || link.current() === 'socket');
@@ -716,8 +718,7 @@ export class RustChatHost {
     if (this.disposed) return;
     this.keepPainted();
     this.disposed = true;
-    this.opening?.span.end('cancelled');
-    this.opening = null;
+    this.cancelOpening();
     // The failed pictures are nowhere but in this chat box: its next host puts them back (`readComposerBoot`).
     if (this.composer.state.ready) {
       const left = this.composer.leftPictures();
@@ -1622,6 +1623,7 @@ export class RustChatHost {
       return null;
     }
     if (this.core !== core) return null;
+    this.opening?.answer.end();
     const out: ChatCoreEffect[][] = [];
     for (const answer of handled) {
       if (answer.ok) {
@@ -2472,7 +2474,14 @@ export class RustChatHost {
     if (next.document) this.showKeptPlace();
   }
 
-  private opening: { span: NetSpan; painted: boolean } | null = null;
+  /** `answer`: how long the core itself took to answer this chat for the first time. */
+  private opening: { span: NetSpan; answer: NetSpan; painted: boolean } | null = null;
+
+  private cancelOpening(): void {
+    this.opening?.answer.end('cancelled');
+    this.opening?.span.end('cancelled');
+    this.opening = null;
+  }
 
   /** Marks the opening's two moments for the timings: the core's first rows, and the computer's own answer drawn. */
   private markOpening(rows: boolean): void {
