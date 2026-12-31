@@ -1,12 +1,13 @@
 /**
- * Reads the last few chats while the phone has nothing else to do, so that a tap on one shows its newest text with the
- * screen itself, also right after the next start of the app: each runs without a screen until its text is there, and
- * leaves what every chat leaves that was on screen (`paintedChat.ts`, the retained transcript).
+ * The last few chats run on this phone before they are opened, so that a tap on one shows its newest text with the
+ * screen itself. They run as a chat of a tab that is not selected does (`WarmChats.tsx`): hidden, their live read going
+ * on. What they showed last is kept like that of every chat (`paintedChat.ts`), for the next start of the app.
  *
- * CDXC:SessionChat 2026-12-31 WHY: rows of a chat never shown on this phone need the chat page, whose start takes seconds
- * right after an app start, and a trip over Android's main thread, which is busy with the new screen. A chat costs
- * the connection about 30 KB in eleven small questions, so only three are read, one at a time, only over a
- * connection that is up, and again only once a chat has something new.
+ * CDXC:SessionChat 2026-12-31 WHY: a chat that starts with the tap needs two trips to the chat page and one to the
+ * computer, and each waits for Android's main thread, which is busy with the new screen: 0.7 to 0.9 s on an emulator, 1.5 s for
+ * the first chat after an app start. A chat that runs already needs none. Its start costs the connection about 30 KB in
+ * eleven small questions, so only three run, they start one at a time while the phone has nothing else to do and only
+ * over a connection that is up, and one gives its place to another at most every three minutes.
  */
 
 import { AppState } from 'react-native';
@@ -16,102 +17,136 @@ import { attachSessionKey } from '../../terminal/sessions';
 import { useMachinesStore } from '../../machines/store';
 import { isDemoMachineId } from '../../demo/identity';
 import { sessionOpensInChatView } from '../../screens/terminal-screen/session-lookups';
-import { acquireRustChatHost, anyRustChatStarting, runningRustChatHost, rustChatKey, type RustChatTarget } from './host';
+import { acquireRustChatHost, anyRustChatStarting, rustChatKey, type RustChatTarget } from './host';
 import { chatMachineLink } from './machine-link';
 import { wasmCoreBridge } from './wasm-core/bridge';
 
 /** How many chats, the most recently active first. */
 const CHATS = 3;
-/** The phone is quiet for this long before a chat is read: no new list, no chat that starts. */
+/** The phone is quiet for this long before a chat starts: no chat of a screen starts either. */
 const QUIET_MS = 2_500;
-/** A chat whose text doesn't come is left alone until its next activity. */
+/** A chat whose text doesn't come ends, and is not tried again before `STAYS_MS`. */
 const GIVE_UP_MS = 8_000;
-/** A chat that keeps working is read again no sooner than this. */
-const AGAIN_MS = 3 * 60_000;
+/** A chat keeps its place this long, however the order of the list changes. */
+const STAYS_MS = 3 * 60_000;
+/** The app is out of sight for this long before the chats end: a short look at another app keeps them. */
+const AWAY_MS = 60_000;
 
-export type AheadChat = { key: string; activity: string; working: boolean };
+type Kept = { since: number; release: (() => void) | null };
 
-/** The next chat to read of the `chats` (newest first), or null: the ones not read since their last activity. */
-export function nextToRead<T extends AheadChat>(
-  chats: readonly T[],
-  read: ReadonlyMap<string, { activity: string; at: number }>,
+/** What to do next about the chats that run (`kept`), for the newest `wanted` first: end one, start one, or nothing. */
+export function nextStep(
+  wanted: readonly string[],
+  kept: ReadonlyMap<string, { since: number }>,
   nowMs: number,
-): T | null {
-  for (const chat of chats.slice(0, CHATS)) {
-    const last = read.get(chat.key);
-    if (last === undefined) return chat;
-    if (last.activity !== chat.activity && (!chat.working || nowMs - last.at >= AGAIN_MS)) return chat;
+): { end: string } | { start: string } | null {
+  const first = wanted.slice(0, CHATS);
+  for (const [key, { since }] of kept) {
+    // Gone, asleep, or its computer out of reach: at once. Only no longer among the newest: when it had its time.
+    if (!wanted.includes(key) || (!first.includes(key) && nowMs - since >= STAYS_MS)) return { end: key };
   }
-  return null;
+  const start = first.find((key) => !kept.has(key));
+  return start === undefined || kept.size >= CHATS ? null : { start };
 }
 
 /** The chats a tap may open now, newest first. A sleeping one says nothing new, and its computer is left alone. */
-function chatsNow(): (AheadChat & { target: RustChatTarget })[] {
+function chatsNow(): Map<string, RustChatTarget> {
   const { machines } = useMachinesStore.getState();
   const { inventoriesByMachineId } = useInventoryStore.getState();
-  const chats: (AheadChat & { target: RustChatTarget })[] = [];
+  const chats: { activity: string; target: RustChatTarget }[] = [];
   for (const machine of machines) {
     const inventory = inventoriesByMachineId[machine.id];
     if (inventory?.summary == null || inventory.fromCache || isDemoMachineId(machine.id)) continue;
     if (chatMachineLink(machine).current() !== 'socket') continue;
     for (const session of inventory.summary.sessions) {
       if (session.isSleeping || !sessionOpensInChatView(attachSessionKey(machine.id, session.sessionId), session)) continue;
-      const target = { machine, projectId: session.projectId, sessionId: session.sessionId };
       const activity = session.lastActiveAt || session.lastInteractionAt || session.updatedAt;
-      chats.push({ key: rustChatKey(target), activity, working: session.activity === 'working', target });
+      chats.push({ activity, target: { machine, projectId: session.projectId, sessionId: session.sessionId } });
     }
   }
-  return chats.sort((left, right) => (left.activity < right.activity ? 1 : left.activity > right.activity ? -1 : 0));
+  chats.sort((left, right) => (left.activity < right.activity ? 1 : left.activity > right.activity ? -1 : 0));
+  return new Map(chats.map(({ target }) => [rustChatKey(target), target]));
 }
 
-const read = new Map<string, { activity: string; at: number }>();
+const kept = new Map<string, Kept>();
 let timer: ReturnType<typeof setTimeout> | null = null;
-let reading = false;
+let awayTimer: ReturnType<typeof setTimeout> | null = null;
+let starting = false;
 
-function later(): void {
-  if (reading || timer !== null || AppState.currentState !== 'active') return;
+function later(ms = QUIET_MS): void {
+  if (starting || timer !== null || AppState.currentState !== 'active') return;
   timer = setTimeout(() => {
     timer = null;
-    void readNext();
-  }, QUIET_MS);
+    void step();
+  }, ms);
 }
 
-async function readNext(): Promise<void> {
-  if (AppState.currentState !== 'active' || wasmCoreBridge.currentPage() === null || anyRustChatStarting()) return later();
-  const next = nextToRead(chatsNow(), read, Date.now());
+async function step(): Promise<void> {
+  if (AppState.currentState !== 'active') return;
+  if (wasmCoreBridge.currentPage() === null || anyRustChatStarting()) return later();
+  const chats = chatsNow();
+  const next = nextStep([...chats.keys()], kept, Date.now());
   if (next === null) return;
-  read.set(next.key, { activity: next.activity, at: Date.now() });
-  // On screen, or left a moment ago: it keeps its own text.
-  if (runningRustChatHost(next.target) === null) {
-    reading = true;
+  if ('end' in next) {
+    end(next.end);
+  } else {
+    starting = true;
     try {
-      await runUntilThere(next.target);
+      await start(next.start, chats.get(next.start)!);
     } finally {
-      reading = false;
+      starting = false;
     }
   }
   later();
 }
 
-async function runUntilThere(target: RustChatTarget): Promise<void> {
-  const { host, release } = acquireRustChatHost(target, true);
-  await new Promise<void>((resolve) => {
+function end(key: string): void {
+  kept.get(key)?.release?.();
+  kept.delete(key);
+}
+
+function endAll(): void {
+  for (const key of [...kept.keys()]) end(key);
+}
+
+async function start(key: string, target: RustChatTarget): Promise<void> {
+  const { host, release, rest } = acquireRustChatHost(target, true);
+  const entry: Kept = { since: Date.now(), release };
+  kept.set(key, entry);
+  const there = await new Promise<boolean>((resolve) => {
     let stop = (): void => undefined;
-    const done = setTimeout(resolve, GIVE_UP_MS);
-    const look = (): void => {
-      if (!host.live() && host.getState().status !== 'failed') return;
-      clearTimeout(done);
+    const done = (value: boolean): void => {
+      clearTimeout(limit);
       stop();
-      resolve();
+      resolve(value);
+    };
+    const limit = setTimeout(() => done(false), GIVE_UP_MS);
+    const look = (): void => {
+      if (host.live()) done(true);
+      else if (host.getState().status === 'failed') done(false);
     };
     stop = host.subscribe(look);
     look();
   });
+  if (there) return rest();
+  // It keeps its place without running, so that it isn't tried again and again.
+  entry.release = null;
   release();
 }
 
 export function initChatReadAhead(): void {
-  useInventoryStore.subscribe(later);
-  AppState.addEventListener('change', later);
+  useInventoryStore.subscribe(() => later());
+  AppState.addEventListener('change', (state) => {
+    if (awayTimer !== null) clearTimeout(awayTimer);
+    awayTimer = state === 'background' ? setTimeout(endAll, AWAY_MS) : null;
+    later();
+  });
+  // The page can only start over, and give its memory back, once no chat runs in it.
+  wasmCoreBridge.onGrown(() => {
+    for (const entry of kept.values()) {
+      entry.release?.();
+      Object.assign(entry, { since: Date.now(), release: null });
+    }
+  });
   later();
 }

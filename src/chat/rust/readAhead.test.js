@@ -1,25 +1,26 @@
+// Which of the last chats run before they are opened (`readAhead.ts`).
 import { expect, test } from 'bun:test';
 
-import { nextToRead } from './readAhead';
+import { nextStep } from './readAhead';
 
-const chat = (key, activity, working = false) => ({ key, activity, working });
 const MINUTE = 60_000;
+const running = (...keys) => new Map(keys.map((key) => [key, { since: 0 }]));
 
-test('the three newest chats are read once, one after the other', () => {
-  const chats = ['a', 'b', 'c', 'd'].map((key) => chat(key, '1'));
-  const read = new Map();
-  const order = [];
-  for (let next = nextToRead(chats, read, 0); next !== null; next = nextToRead(chats, read, 0)) {
-    order.push(next.key);
-    read.set(next.key, { activity: next.activity, at: 0 });
-  }
-  expect(order).toEqual(['a', 'b', 'c']);
+test('the three newest chats start one after the other, and no fourth', () => {
+  const kept = new Map();
+  for (let next = nextStep(['a', 'b', 'c', 'd'], kept, 0); next !== null; next = nextStep(['a', 'b', 'c', 'd'], kept, 0))
+    kept.set(next.start, { since: 0 });
+  expect([...kept.keys()]).toEqual(['a', 'b', 'c']);
 });
 
-test('a chat is read again once it has something new, and one that keeps working only now and then', () => {
-  const read = new Map([['a', { activity: '1', at: 0 }]]);
-  expect(nextToRead([chat('a', '1')], read, 60 * MINUTE)).toBeNull();
-  expect(nextToRead([chat('a', '2')], read, 1)?.key).toBe('a');
-  expect(nextToRead([chat('a', '2', true)], read, MINUTE)).toBeNull();
-  expect(nextToRead([chat('a', '2', true)], read, 3 * MINUTE)?.key).toBe('a');
+test('a chat keeps its place for three minutes, however the order changes', () => {
+  const now = ['d', 'a', 'b', 'c'];
+  expect(nextStep(now, running('a', 'b', 'c'), MINUTE)).toBeNull();
+  expect(nextStep(now, running('a', 'b', 'c'), 3 * MINUTE)).toEqual({ end: 'c' });
+  expect(nextStep(now, running('a', 'b'), 3 * MINUTE)).toEqual({ start: 'd' });
+});
+
+test('a chat that is gone, asleep or out of reach ends at once', () => {
+  expect(nextStep(['a', 'c'], running('a', 'b'), 1)).toEqual({ end: 'b' });
+  expect(nextStep([], running('a'), 1)).toEqual({ end: 'a' });
 });

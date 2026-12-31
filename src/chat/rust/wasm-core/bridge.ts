@@ -80,6 +80,7 @@ class WasmCoreBridge {
   /** Goes up each time a page becomes ready: every page that answers has its own number, also one after a death. */
   private pageGeneration = 0;
   private liveHandles = 0;
+  private readonly grown = new Set<() => void>();
 
   // ---- the WebView's side (ChatCoreWebView.tsx) ----------------------------------------------
 
@@ -446,12 +447,19 @@ class WasmCoreBridge {
   /** A chat disposed its core; the last one out reloads a grown page. */
   coreDisposed(): void {
     this.liveHandles = Math.max(0, this.liveHandles - 1);
-    if (this.liveHandles > 0 || this.phase !== 'ready') return;
+    if (this.phase !== 'ready') return;
     void this.call({ op: 'memoryBytes' })
       .then((bytes) => {
-        if (typeof bytes === 'number' && bytes > RELOAD_AT_BYTES && this.liveHandles === 0) this.reload();
+        if (typeof bytes !== 'number' || bytes <= RELOAD_AT_BYTES) return;
+        if (this.liveHandles === 0) this.reload();
+        else for (const listener of this.grown) listener();
       })
       .catch(() => undefined);
+  }
+
+  /** The page has grown and chats still run in it: whoever keeps one that nobody looks at ends it, so it can reload. */
+  onGrown(listener: () => void): void {
+    this.grown.add(listener);
   }
 
   // ---- inside ------------------------------------------------------------------------------------

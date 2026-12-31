@@ -207,3 +207,33 @@ test('what comes while an opening never settles still reaches the core', async (
   expect(rounds).toBeGreaterThan(12);
   expect(log.filter((entry) => Array.isArray(entry) && entry.includes('frame')).length).toBe(1);
 });
+
+test('a chat read ahead runs hidden, is shown by the screen that takes it, and runs on hidden after it', async () => {
+  const chat = target();
+  answer = (types) => (types.includes('frame') ? { frame: rows } : {});
+  const ahead = acquireRustChatHost(chat, true);
+  stream.onFrame({ type: 'sessionChatSnapshot' });
+  await pause();
+  expect(ahead.host.live()).toBe(true);
+  expect(log.flat().filter((type) => type === 'visibility').length).toBe(0);
+  ahead.rest();
+  await pause();
+  expect(log.flat().filter((type) => type === 'visibility').length).toBe(1);
+
+  const screen = acquireRustChatHost(chat);
+  expect(screen.host).toBe(ahead.host);
+  expect(screen.host.getState().items.length).toBe(1);
+  await pause();
+  expect(log.flat().filter((type) => type === 'visibility').length).toBe(2);
+  ahead.rest();
+  await pause();
+  expect(log.flat().filter((type) => type === 'visibility').length).toBe(2);
+
+  screen.release();
+  await pause();
+  expect(log.flat().filter((type) => type === 'visibility').length).toBe(3);
+  expect(log).not.toContain('disposed');
+  ahead.release();
+  await pause();
+  expect(log).toContain('disposed');
+});

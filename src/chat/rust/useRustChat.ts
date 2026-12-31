@@ -30,6 +30,7 @@ import {
   type RustChatState,
   type RustChatTarget,
 } from './host';
+import { chatMachineLink } from './machine-link';
 import { readPaintedChat, type PaintedChat } from './paintedChat';
 import { markSessionOpen } from '../../terminal/openTiming';
 
@@ -111,7 +112,13 @@ export function useRustChat(target: RustChatTarget | null): RustChat {
     }
     const held = acquireRustChatHost(latestTarget);
     setHost(held.host);
-    markSessionOpen(`${latestTarget.machine.id}:${latestTarget.sessionId}`, 'mounted');
+    const opened = `${latestTarget.machine.id}:${latestTarget.sessionId}`;
+    markSessionOpen(opened, 'mounted');
+    // It ran already (`readAhead.ts`): its newest rows are in this first drawing.
+    if (held.host.live() && chatMachineLink(latestTarget.machine).socketUp()) {
+      markSessionOpen(opened, 'coreAnswer');
+      markSessionOpen(opened, 'livePaint');
+    }
     return () => {
       setHost(null);
       early.current = [];
@@ -125,7 +132,9 @@ export function useRustChat(target: RustChatTarget | null): RustChat {
 
   const kept = useMemo(
     () =>
-      latestTarget === null || latestTarget.pageBox !== undefined
+      latestTarget === null ||
+      latestTarget.pageBox !== undefined ||
+      !stillLoading(runningRustChatHost(latestTarget)?.getState() ?? null)
         ? null
         : readPaintedChat(latestTarget.machine.id, rustChatKey(latestTarget)),
     [latestTarget],

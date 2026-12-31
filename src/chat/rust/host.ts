@@ -743,6 +743,8 @@ export class RustChatHost {
       if (next === 'background') {
         this.poll.pause();
         this.appHidden = true;
+        // The phone may end the app from here on, and a chat already hidden is not kept again below.
+        this.keepPainted();
         // A message still waiting out its Unsend leaves now unless the computer keeps a copy: the clock stops here.
         if ((this.state.document?.unsending?.length ?? 0) > 0) this.dispatch({ type: 'sendWaitingNow', appLeft: true });
         this.syncVisibility();
@@ -2773,6 +2775,8 @@ type HostEntry = {
   key: string;
   /** Ends the hold of `openRustChatAhead`, while no screen has the chat yet. */
   ahead?: () => void;
+  /** How many of `references` are somebody who looks at it, not `readAhead.ts`. */
+  seen: number;
 };
 
 const hosts = new Map<string, HostEntry>();
@@ -2796,7 +2800,8 @@ export function onRustChatHostStarted(listener: (machineId: string, host: RustCh
  */
 export function busyChatHostReason(): string | null {
   const snapshots = [];
-  for (const entry of hosts.values()) snapshots.push(entry.host.getState());
+  // Nobody typed or answered anything in a chat that was only read ahead, and it starts again after the reload.
+  for (const entry of hosts.values()) if (entry.seen > 0 || entry.closing) snapshots.push(entry.host.getState());
   return chatHostsBlockReason(snapshots);
 }
 
@@ -2833,12 +2838,15 @@ function hostKey(machineId: string, projectId: string, sessionId: string): strin
  * back, `src/panes/`) releases its host and takes it again in the same effects pass, and keeps its
  * transcript, its composer and its live read rather than starting over.
  */
-export function acquireRustChatHost(target: RustChatTarget, unseen = false): { host: RustChatHost; release: () => void } {
+export function acquireRustChatHost(
+  target: RustChatTarget,
+  unseen = false,
+): { host: RustChatHost; release: () => void; rest: () => void } {
   const key = rustChatKey(target);
   let entry = hosts.get(key);
   if (entry === undefined) {
     const pageBox = target.pageBox !== undefined;
-    entry = { host: new RustChatHost(target, unseen), references: 0, machineId: target.machine.id, pageBox, key };
+    entry = { host: new RustChatHost(target, unseen), references: 0, seen: 0, machineId: target.machine.id, pageBox, key };
     hosts.set(key, entry);
     entry.host.start();
     for (const listener of pageBox ? [] : hostStartedListeners) {
@@ -2849,21 +2857,30 @@ export function acquireRustChatHost(target: RustChatTarget, unseen = false): { h
       }
     }
   }
-  // A chat that was read ahead is looked at from now on.
-  if (!unseen) noteChatAttention();
   entry.references += 1;
-  if (entry.closing) entry.host.setShown(true);
+  if (!unseen) {
+    noteChatAttention();
+    // It was left, or only read ahead so far: it is looked at from now on.
+    if (entry.closing || entry.seen === 0) entry.host.setShown(true);
+    entry.seen += 1;
+  }
   entry.ahead?.();
   const held = entry;
   let released = false;
+  /** Runs on like a parked chat while nobody looks at it (`WarmChats.tsx`). */
+  const rest = (): void => {
+    if (held.seen === 0 && held.references > 0) held.host.setShown(false);
+  };
   return {
     host: held.host,
+    rest,
     release: () => {
       if (released) return;
       released = true;
       held.references -= 1;
-      if (held.references > 0) return;
+      if (!unseen) held.seen -= 1;
       queueMicrotask(() => {
+        rest();
         if (held.references > 0 || held.closing || hosts.get(held.key) !== held) return;
         if (held.host.uploading() || held.host.holdingMessage() || held.host.finishing()) {
           held.closing = true;
