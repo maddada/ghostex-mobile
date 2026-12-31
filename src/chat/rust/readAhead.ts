@@ -7,7 +7,7 @@
  * computer, and each waits for Android's main thread, which is busy with the new screen: 0.7 to 0.9 s on an emulator, 1.5 s for
  * the first chat after an app start. A chat that runs already needs none. Its start costs the connection about 30 KB in
  * eleven small questions, so only three run, they start one at a time while the phone has nothing else to do and only
- * over a connection that is up, and one gives its place to another at most every three minutes.
+ * where the computer answers, and one gives its place to another at most every three minutes.
  */
 
 import { AppState } from 'react-native';
@@ -16,6 +16,7 @@ import { useInventoryStore } from '../../inventory/store';
 import { attachSessionKey } from '../../terminal/sessions';
 import { useMachinesStore } from '../../machines/store';
 import { isDemoMachineId } from '../../demo/identity';
+import { isCloudBoxMachineId } from '../../cloudBoxes/types';
 import { sessionOpensInChatView } from '../../screens/terminal-screen/session-lookups';
 import { acquireRustChatHost, anyRustChatStarting, rustChatKey, type RustChatTarget } from './host';
 import { chatMachineLink } from './machine-link';
@@ -32,40 +33,47 @@ const STAYS_MS = 3 * 60_000;
 /** The app is out of sight for this long before the chats end: a short look at another app keeps them. */
 const AWAY_MS = 60_000;
 
+/** `release` is null for a chat that could not run: it only holds its place, so that it isn't tried again and again. */
 type Kept = { since: number; release: (() => void) | null };
 
-/** What to do next about the chats that run (`kept`), for the newest `wanted` first: end one, start one, or nothing. */
+/** What to do next about the chats that run (`kept`), of `wanted` with the newest first: end one, start one, or nothing. */
 export function nextStep(
-  wanted: readonly string[],
-  kept: ReadonlyMap<string, { since: number }>,
+  wanted: readonly { key: string; reachable: boolean }[],
+  kept: ReadonlyMap<string, Kept>,
   nowMs: number,
 ): { end: string } | { start: string } | null {
   const first = wanted.slice(0, CHATS);
-  for (const [key, { since }] of kept) {
-    // Gone, asleep, or its computer out of reach: at once. Only no longer among the newest: when it had its time.
-    if (!wanted.includes(key) || (!first.includes(key) && nowMs - since >= STAYS_MS)) return { end: key };
+  for (const [key, { since, release }] of kept) {
+    // Gone or asleep: at once. No longer among the newest, or not able to run: when it had its time.
+    if (!wanted.some((chat) => chat.key === key)) return { end: key };
+    if (nowMs - since >= STAYS_MS && (release === null || !first.some((chat) => chat.key === key))) return { end: key };
   }
-  const start = first.find((key) => !kept.has(key));
-  return start === undefined || kept.size >= CHATS ? null : { start };
+  // One that runs stays when its computer is out of reach for a while; one is started only where it can answer.
+  const start = first.find((chat) => chat.reachable && !kept.has(chat.key));
+  return start === undefined || kept.size >= CHATS ? null : { start: start.key };
 }
 
-/** The chats a tap may open now, newest first. A sleeping one says nothing new, and its computer is left alone. */
-function chatsNow(): Map<string, RustChatTarget> {
+/**
+ * The chats a tap may open now, newest first. A sleeping one says nothing new, and its computer is left alone. So is a
+ * Cloud Box, which a chat that runs would keep from going to sleep.
+ */
+function chatsNow(): { key: string; reachable: boolean; target: RustChatTarget }[] {
   const { machines } = useMachinesStore.getState();
   const { inventoriesByMachineId } = useInventoryStore.getState();
-  const chats: { activity: string; target: RustChatTarget }[] = [];
+  const chats: { key: string; reachable: boolean; activity: string; target: RustChatTarget }[] = [];
   for (const machine of machines) {
     const inventory = inventoriesByMachineId[machine.id];
-    if (inventory?.summary == null || inventory.fromCache || isDemoMachineId(machine.id)) continue;
-    if (chatMachineLink(machine).current() !== 'socket') continue;
+    if (inventory?.summary == null || isDemoMachineId(machine.id) || isCloudBoxMachineId(machine.id)) continue;
+    const reachable = !inventory.fromCache && chatMachineLink(machine).current() === 'socket';
     for (const session of inventory.summary.sessions) {
-      if (session.isSleeping || !sessionOpensInChatView(attachSessionKey(machine.id, session.sessionId), session)) continue;
+      if (session.isSleeping || session.agentbox !== undefined) continue;
+      if (!sessionOpensInChatView(attachSessionKey(machine.id, session.sessionId), session)) continue;
       const activity = session.lastActiveAt || session.lastInteractionAt || session.updatedAt;
-      chats.push({ activity, target: { machine, projectId: session.projectId, sessionId: session.sessionId } });
+      const target = { machine, projectId: session.projectId, sessionId: session.sessionId };
+      chats.push({ key: rustChatKey(target), reachable, activity, target });
     }
   }
-  chats.sort((left, right) => (left.activity < right.activity ? 1 : left.activity > right.activity ? -1 : 0));
-  return new Map(chats.map(({ target }) => [rustChatKey(target), target]));
+  return chats.sort((left, right) => (left.activity < right.activity ? 1 : left.activity > right.activity ? -1 : 0));
 }
 
 const kept = new Map<string, Kept>();
@@ -85,14 +93,14 @@ async function step(): Promise<void> {
   if (AppState.currentState !== 'active') return;
   if (wasmCoreBridge.currentPage() === null || anyRustChatStarting()) return later();
   const chats = chatsNow();
-  const next = nextStep([...chats.keys()], kept, Date.now());
+  const next = nextStep(chats, kept, Date.now());
   if (next === null) return;
   if ('end' in next) {
     end(next.end);
   } else {
     starting = true;
     try {
-      await start(next.start, chats.get(next.start)!);
+      await start(next.start, chats.find(({ key }) => key === next.start)!.target);
     } finally {
       starting = false;
     }
@@ -129,7 +137,6 @@ async function start(key: string, target: RustChatTarget): Promise<void> {
     look();
   });
   if (there) return rest();
-  // It keeps its place without running, so that it isn't tried again and again.
   entry.release = null;
   release();
 }
