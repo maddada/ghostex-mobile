@@ -296,7 +296,8 @@ actor SSHConnection {
     /// Non-private so the port-forward extension in SSHPortForward.swift can open channels.
     var libssh2Session: OpaquePointer?
     private var shellChannels: [UUID: ShellChannelState] = [:]
-    private var socket: Int32 = -1
+    /// Readable for the sign-in in SSHPortForward.swift: there a private one would leave `socket` meaning the system call.
+    private(set) var socket: Int32 = -1
     private var isActive = false
     /**
      * Set when libssh2 reports a socket-level failure (the OS tears TCP down
