@@ -770,6 +770,13 @@ export class RustChatHost {
     this.viewTaker = null;
   }
 
+  /** Whether the chat shows what the computer said since it opened, not only what this phone kept. */
+  live(next: Partial<RustChatState> = {}): boolean {
+    const { items, document } = { ...this.state, ...next };
+    if (!this.liveReadArrived) return false;
+    return items.length > 0 || (document?.status === 'ready' && (document.loadingStage ?? null) === null);
+  }
+
   /** The rows `keepPainted` last kept, so a chat nothing changed in is not written again. */
   private paintedItems: readonly TranscriptItem[] | null = null;
 
@@ -2566,9 +2573,7 @@ export class RustChatHost {
     const stale = held || this.masksHeld();
     if (stale !== (this.state.masksStale === true)) next.masksStale = stale;
     if (Object.keys(next).length === 0) return;
-    const { loadingStage, status } = next.document ?? this.state.document ?? {};
-    const there = (next.items ?? this.state.items).length > 0 || (status === 'ready' && (loadingStage ?? null) === null);
-    if (this.liveReadArrived && there) markSessionOpen(this.openTraceKey, 'livePaint');
+    if (this.live(next)) markSessionOpen(this.openTraceKey, 'livePaint');
     else if (this.retainedTranscriptLoaded && (next.items?.length ?? 0) > 0)
       markSessionOpen(this.openTraceKey, 'cachedPaint');
     this.state.stats.framesPublished += 1;
@@ -2862,6 +2867,11 @@ export function acquireRustChatHost(target: RustChatTarget): { host: RustChatHos
 export function runningRustChatHost(target: RustChatTarget): RustChatHost | null {
   const entry = hosts.get(rustChatKey(target));
   return entry === undefined || entry.closing === true ? null : entry.host;
+}
+
+/** Whether a chat runs that shows nothing yet. */
+export function anyRustChatStarting(): boolean {
+  return [...hosts.values()].some(({ host }) => host.getState().status === 'starting');
 }
 
 /** Longer than a screen takes to mount after a tap; a chat whose screen never came ends then. */

@@ -111,13 +111,15 @@ export function readPaintedChat(machineId: string, chatKey: string, nowMs = Date
 
 const MAX_ROOM = 400;
 const rooms = new Map<string, number>();
+/** The last one measured, for a chat that was read ahead and never on screen. */
+let usualRoom = 0;
 /** What stands under the transcript before the core is there, as last measured. */
 let bareUnder: number | null = null;
 
 /** What stands under the transcript now (`PaintedChat.room`). */
 export function notePaintedRoom(chatKey: string, under: number, coreThere: boolean): void {
   if (!coreThere) bareUnder = under;
-  else if (bareUnder !== null) rooms.set(chatKey, Math.max(0, under - bareUnder));
+  else if (bareUnder !== null) rooms.set(chatKey, (usualRoom = Math.max(0, under - bareUnder)));
 }
 
 /** Keeps the chat's newest rows; its last ones went when there are none (a cleared chat). */
@@ -141,7 +143,7 @@ export function writePaintedChat(
       const first = Math.max(0, items.length - rows);
       // A shut Quiet View line is drawn by its first row: without it, all it holds would be blank.
       const from = Math.min(first, quiet?.rows.get(first)?.start ?? first);
-      const room = rooms.get(chatKey) ?? 0;
+      const room = rooms.get(chatKey) ?? usualRoom;
       return JSON.stringify({
         v: VERSION,
         key: chatKey,
