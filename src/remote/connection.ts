@@ -9,6 +9,7 @@ import {
   setCurrentSlot,
   slotBusy,
   slotId,
+  spareKeySlot,
   takeSlot,
   whenOthersTunnel,
 } from '../../modules/ghostex-native/src/connectionSlots';
@@ -27,7 +28,12 @@ import {
 import { ADDRESS_HEAD_START_MS, type DialCandidate } from '../machines/easyConnectAddresses';
 import { sshProofScope } from '../machines/computerIdentity';
 import { noteConnectedThrough, setDuplicateDisconnectHandler } from '../machines/duplicateComputers';
-import { allHaveOwnKeys, applyEasyConnectLinkKey } from '../machines/easyConnectLinkKeyState';
+import {
+  allHaveOwnKeys,
+  applyEasyConnectLinkKey,
+  applySpareKey,
+  forgetSpareKey,
+} from '../machines/easyConnectLinkKeyState';
 import {
   connectionOwes,
   linkBringsFile,
@@ -95,7 +101,7 @@ import {
   usualAttemptBegan,
   type KeptFallback,
 } from './earlyConnect';
-import { endOldConnections, type Finish, letOldFinish, oldConnections, whenOldGone } from './oldConnection';
+import { endOldConnections, endSilentConnections, type Finish, letOldFinish, oldConnections, whenOldGone } from './oldConnection';
 import {
   carriesAnswer,
   noteRouteDisturbed,
@@ -128,6 +134,7 @@ import {
   warmTunnel,
   withinDeadline,
   type SlotDial,
+  type AcceptedKeys,
   type WarmTunnel,
 } from './slotDial';
 import { reachedOverTailscale, refuseWhileTailscaleOff, tailscaleOffFor, tailscaleOffNote } from './tailscaleOff';
@@ -385,7 +392,7 @@ export function ensureConnected(
     };
     const keys = await tunnelKeysOf(machine);
     assertCurrent();
-    const noTunnelKey = (): boolean => freeTunnelKey(machine.id, keys.own, keys.sharedIdle) === null;
+    const noTunnelKey = (): boolean => freeTunnelKey(machine.id, keys) === null;
     const onEasyConnect = (): boolean => machine.transport === 'tailcat' || getActiveRoute(machine.id) === 'easyConnect';
     let check: Promise<Verdict> | null = null;
     if (inUse && !attempt.reset) {
@@ -404,6 +411,10 @@ export function ensureConnected(
         await Promise.all(holders.map((slot) => slotEmptied(slot, OLD_KEY_WAIT_MS)));
         assertCurrent();
       }
+      if (options.networkChanged === true && onEasyConnect() && noTunnelKey()) {
+        await Promise.all(endSilentConnections(machine.id).map((slot) => slotEmptied(slot, OLD_KEY_WAIT_MS)));
+        assertCurrent();
+      }
       const keyless = noKeyFree();
       const uploads = oldRunsOn() ? linkOpensTerminal(machine.id) : linkBringsNothing(machine.id);
       const waits = uploads || plainShellsOnLink(machine.id) > 0 || keyless;
@@ -413,7 +424,10 @@ export function ensureConnected(
             // other one didn't answer when this one was dialled.
             Promise.resolve<Verdict>(keyless || (onEasyConnect() && noTunnelKey()) ? 'dead' : 'unsure')
           : checkInUse(machine.id, isCurrent, { suspicion: options.suspicion !== undefined, beside: !waits });
-      let verdict: Verdict | 'late' = await withinDeadline(check, checkHeadStartMs(machine.id));
+      // A tunnel seldom follows the phone to another network, so nothing waits for its check. Tailscale and the network's
+      // own way mostly do, within the head start.
+      const moved = options.networkChanged === true && onEasyConnect() && !noTunnelKey();
+      let verdict: Verdict | 'late' = await withinDeadline(check, moved ? 0 : checkHeadStartMs(machine.id));
       assertCurrent();
       if (verdict === 'late' && waits) {
         verdict = await check;
@@ -450,7 +464,8 @@ export function ensureConnected(
       const old = currentSlot(machine.id);
       if (slotBusy(old) && !earlyConnectWaits(machine.id)) {
         // Its connection dropped. The bridge can use the tunnel under it again, unless it may be what died.
-        const reuse = !attempt.reset && !suspectTunnels.has(machine.id) && (!keys.own || old === machine.id);
+        const hasKey = !keys.own || old === machine.id || (keys.spare && old === spareKeySlot(machine.id));
+        const reuse = !attempt.reset && !suspectTunnels.has(machine.id) && hasKey;
         if (reuse) keepTunnelForRedial(old);
         else void emptySlot(old);
       }
@@ -997,10 +1012,12 @@ const SLOT_WAIT_MS = 30_000;
 const WARM_TUNNEL_AFTER_MS = 500;
 
 /** Which Easy Connect keys `machine` can use (slotDial.ts). `any` is false for a computer that never uses a tunnel. */
-type TunnelKeys = { any: boolean; own: boolean; sharedIdle: boolean };
+type TunnelKeys = AcceptedKeys & { any: boolean };
 
 async function tunnelKeysOf(machine: MachineConnectionTarget): Promise<TunnelKeys> {
-  if (machine.transport !== 'tailcat' && !hasEasyConnectRoute(machine)) return { any: false, own: false, sharedIdle: false };
+  if (machine.transport !== 'tailcat' && !hasEasyConnectRoute(machine)) {
+    return { any: false, own: false, spare: false, sharedIdle: false };
+  }
   const others = enabledMachines(useMachinesStore.getState()).filter(
     (other) => other.id !== machine.id && (other.transport === 'tailcat' || hasEasyConnectRoute(other)),
   );
@@ -1014,7 +1031,9 @@ async function tunnelKeysOf(machine: MachineConnectionTarget): Promise<TunnelKey
   // One added over SSH accepted only the key of its own (`easyConnectKeys` in machines/sshPairing.ts), so a tunnel with
   // the shared one is never answered there; one paired through Easy Connect accepts both.
   const takesShared = machine.transport === 'tailcat';
-  return { any: true, own, sharedIdle: takesShared && sharedIdle && !boxes };
+  // One tunnel is enough where the app build dials beside a connection itself.
+  const spare = !takesShared && own && !sideDials() && (await applySpareKey(machine.id));
+  return { any: true, own, spare, sharedIdle: takesShared && sharedIdle && !boxes };
 }
 
 /** Whether Easy Connect may be used for a Tailscale or SSH computer: the person said yes and the computer says it is on. */
@@ -1085,7 +1104,7 @@ async function planDial(
   const warm =
     tailscaleFirst && headStartMs > WARM_TUNNEL_AFTER_MS && earlyConnectWith(machine.id, second.first) === null
       ? warmTunnel(machine.id, second.first, WARM_TUNNEL_AFTER_MS, () =>
-          takeTunnelSlot(machine.id, keys.own, keys.sharedIdle),
+          takeTunnelSlot(machine.id, keys),
         )
       : null;
   const tunnels = tunnelEntries(
@@ -1288,9 +1307,9 @@ function directEntry(
   /** Easy Connect is there as well, so a Tailscale connection in doubt has to prove itself first (routeProof.ts). */
   proves: boolean,
 ): Entry {
-  // The computer's own slot has its Easy Connect key, so it is left to that route where there is one.
-  const usable = (slot: string): boolean =>
-    sideDials() || ((slot !== machine.id || !hasEasyConnectRoute(machine)) && !tunnelStands(slot));
+  // The slots that have an Easy Connect key are left to that route where there is one.
+  const keysSlots = hasEasyConnectRoute(machine) ? [machine.id, spareKeySlot(machine.id)] : [];
+  const usable = (slot: string): boolean => sideDials() || (!keysSlots.includes(slot) && !tunnelStands(slot));
   return entryOf(machine, 'tailscale', parent, {
     index: 0,
     config,
@@ -1303,6 +1322,24 @@ function directEntry(
       return early?.slot ?? waitForSlot(() => takeSlot(machine.id, usable), cancelled);
     },
   });
+}
+
+/** The address at which a tunnel with the second key last got no answer, by computer. */
+const spareUnanswered = new Map<string, string>();
+
+/**
+ * What came of a tunnel to `address` in `slot`. One with the second key that got no answer, while the next one there with
+ * the computer's own key does, means that the computer no longer takes that key: it is registered again after a handshake.
+ */
+function noteKeyAnswer(machineId: string, slot: string, address: string, reached: boolean): void {
+  const spare = slot === spareKeySlot(machineId);
+  if (!reached) {
+    if (spare) spareUnanswered.set(machineId, address);
+    return;
+  }
+  if (spareUnanswered.get(machineId) !== address) return;
+  spareUnanswered.delete(machineId);
+  if (!spare) void forgetSpareKey(machineId);
 }
 
 /** How often in a row the last address of a computer failed too, for how long each one is given (`ADDRESS_TURN_MS`). */
@@ -1323,7 +1360,7 @@ function tunnelEntries(
   warm: WarmTunnel | null = null,
 ): Entry[] {
   void dropEarlyConnectOfOtherKey(machine.id, keys.own);
-  const keyFree = (): boolean => freeTunnelKey(machine.id, keys.own, keys.sharedIdle) !== null;
+  const keyFree = (): boolean => freeTunnelKey(machine.id, keys) !== null;
   const turnMs = (): number =>
     Math.min(MAX_ADDRESS_TURN_MS, ADDRESS_TURN_MS * 2 ** (addressRounds.get(machine.id) ?? 0));
   if (candidates.length > 1 && sideDials())
@@ -1365,9 +1402,13 @@ function tunnelEntries(
         if (warmed !== null) return warmed;
         // On its way to being free: a moment for it keeps the computer on its own key.
         if (keys.own) await slotEmptied(machine.id, OWN_SLOT_WAIT_MS);
-        return waitForSlot(() => takeTunnelSlot(machine.id, keys.own, keys.sharedIdle), cancelled);
+        return waitForSlot(() => takeTunnelSlot(machine.id, keys), cancelled);
       },
       ended: (how, elapsedMs, error) => {
+        const dial = dials[index];
+        if (keys.spare && dial !== undefined && candidate !== null) {
+          noteKeyAnswer(machine.id, dial.slot, candidate.address, how === 'connected' || dial.tunnelUp());
+        }
         if (how === 'connected') addressRounds.delete(machine.id);
         else if (index === ways.length - 1) addressRounds.set(machine.id, (addressRounds.get(machine.id) ?? 0) + 1);
         if (candidate === null) return;
@@ -1417,7 +1458,7 @@ function racedTunnelEntry(
     slot: async (cancelled) => {
       warm?.takeOver();
       if (early !== null) return early.slot;
-      return waitForSlot(() => takeTunnelSlot(machine.id, keys.own, keys.sharedIdle), cancelled);
+      return waitForSlot(() => takeTunnelSlot(machine.id, keys), cancelled);
     },
     ended: (how, elapsedMs, error) => {
       if (how === 'connected') return;

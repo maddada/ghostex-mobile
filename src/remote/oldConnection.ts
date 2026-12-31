@@ -34,6 +34,8 @@ type Old = {
   wordAt: number;
   /** Resolves once it brings nothing, or ended. */
   silent: Promise<void>;
+  /** When that was. */
+  silentAt: number | null;
 };
 export type Finish = {
   /** The new one has carried an answer. */
@@ -91,6 +93,19 @@ export function endOldConnections(machineId: string, why: string, onlySilent = f
 }
 
 /**
+ * The phone is on yet another network and needs an Easy Connect key: ends those that brought nothing in all the time they
+ * could have needed, while the one after them carried answers. Returns their slots.
+ */
+export function endSilentConnections(machineId: string): string[] {
+  const silent = (olds.get(machineId) ?? []).filter(({ slot, silentAt, wordAt }) => {
+    const wordOrPiece = Math.max(wordAt, connectionSpokeAt(slot), connectionPieceAt(slot));
+    return silentAt !== null && wordOrPiece <= silentAt;
+  });
+  for (const old of silent) old.end('it brought nothing, and its Easy Connect key is needed on another network');
+  return silent.map(({ slot }) => slot);
+}
+
+/**
  * `slot` is no longer `machineId`'s connection: `close` ends it once the new one has carried an answer
  * and nothing asked on this one is open. `spoke` runs when an answer still came over it, so it was only slow. Called before
  * the app hears of the new connection, so that whoever hears it can keep what is on its way; the returned function is called
@@ -108,7 +123,12 @@ export function letOldFinish(
   const from = Date.now();
   const stops: (() => void)[] = [];
   let fellSilent!: () => void;
-  const silent = new Promise<void>((resolve) => (fellSilent = resolve));
+  const silent = new Promise<void>((resolve) => {
+    fellSilent = () => {
+      old.silentAt ??= Date.now();
+      resolve();
+    };
+  });
   const end = (why: string): void => {
     const running = olds.get(machineId) ?? [];
     if (!running.includes(old)) return;
@@ -128,7 +148,7 @@ export function letOldFinish(
     goneListeners.delete(machineId);
     waiting?.forEach((then) => then());
   };
-  const old: Old = { slot, end, wordAt: from, silent };
+  const old: Old = { slot, end, wordAt: from, silent, silentAt: null };
   olds.set(machineId, [...(olds.get(machineId) ?? []), old]);
   const limit = setTimeout(() => end('out of time'), LONGEST_MS);
   stops.push(() => clearTimeout(limit));

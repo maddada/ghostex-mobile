@@ -149,7 +149,7 @@ test('a dial that begins while the one that won moves to the computer\'s own id 
   links.set('mid#2', { dead: false });
   void switchToDial('mid', 'mid#2', false);
   await advance(50);
-  expect(takeTunnelSlot('mid', true, true)).not.toBe('mid');
+  expect(takeTunnelSlot('mid', { own: true, spare: false, sharedIdle: true })).not.toBe('mid');
   await advance(1_000);
   expect(currentSlot('mid')).toBe('mid');
 });
@@ -183,7 +183,7 @@ test('a list on its way over the old connection arrives where the app build lets
     expect(links.get(kept)).toBe(old);
     expect(links.get(machine.id)).not.toBe(old);
     // Its slot is not dialled in meanwhile.
-    expect(takeTunnelSlot(machine.id, true, true)).toBe(`${machine.id}#3`);
+    expect(takeTunnelSlot(machine.id, { own: true, spare: false, sharedIdle: true })).toBe(`${machine.id}#3`);
     list.resolve({ exitCode: 0, stdout: 'list', stderr: '' });
     await advance(100);
     expect(arrived).toBe(true);

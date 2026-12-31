@@ -310,11 +310,11 @@ function dialComputer(computer: KeptConnect): void {
       );
       return;
     }
-    // Easy Connect's key belongs to the computer's own slot, so Tailscale takes another. Neither is the computer's
+    // Easy Connect's keys belong to the computer's first two slots, so Tailscale takes another. Neither is the computer's
     // connection until its usual attempt chose one, so what they say is held back.
     // Where native keeps one tunnel and key for all of a computer's dials, Tailscale, the likelier winner, gets that slot.
-    const [own, second] = possibleSlots(id) as [string, string];
-    const [slot, other] = hasSideDials(GhostexNative) ? [own, second] : [second, own];
+    const [own, second, third] = possibleSlots(id) as [string, string, string];
+    const [slot, other] = hasSideDials(GhostexNative) ? [own, second] : [third, own];
     holdSlot(slot);
     const first = startEarly(id, slot, config, false, computer.tailscale);
     let begun = false;

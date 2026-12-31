@@ -188,29 +188,29 @@ test('a new connection is closed when another attempt begins just before it is t
 });
 
 test('a tunnel kept for the next dial is dialled again in its own slot: two with one key starve each other', async () => {
-  expect(takeTunnelSlot('pc', false, true)).toBe('pc');
+  expect(takeTunnelSlot('pc', { own: false, spare: false, sharedIdle: true })).toBe('pc');
   // The first slot's end takes long, so the next tunnel gets another one.
   slowEnd = 'pc';
   void emptySlot('pc');
   await advance(100);
-  expect(takeTunnelSlot('pc', false, true)).toBe('pc#2');
+  expect(takeTunnelSlot('pc', { own: false, spare: false, sharedIdle: true })).toBe('pc#2');
   await advance(6_000);
   keepTunnelForRedial('pc#2');
-  expect(takeTunnelSlot('pc', false, true)).toBe('pc#2');
+  expect(takeTunnelSlot('pc', { own: false, spare: false, sharedIdle: true })).toBe('pc#2');
   void emptySlot('pc#2');
   await advance(6_000);
 });
 
 test('the shared key lent to a computer with its own goes back when a computer without one is dialled', async () => {
   // Computer B's own slot is still ending its old connection, so its replacement borrows the shared key.
-  expect(takeTunnelSlot('b', true, true)).toBe('b');
-  expect(takeTunnelSlot('b', true, true)).toBe('b#2');
+  expect(takeTunnelSlot('b', { own: true, spare: false, sharedIdle: true })).toBe('b');
+  expect(takeTunnelSlot('b', { own: true, spare: false, sharedIdle: true })).toBe('b#2');
   // Asked for: B's connection with it ends first, and only then C may dial.
-  expect(takeTunnelSlot('c', false, false)).toBe(null);
+  expect(takeTunnelSlot('c', { own: false, spare: false, sharedIdle: false })).toBe(null);
   await advance(200);
-  expect(takeTunnelSlot('c', false, false)).toBe('c');
+  expect(takeTunnelSlot('c', { own: false, spare: false, sharedIdle: false })).toBe('c');
   // While C has it, B gets no second tunnel with it.
-  expect(freeTunnelKey('b', true, true)).not.toBe('shared');
+  expect(freeTunnelKey('b', { own: true, spare: false, sharedIdle: true })).not.toBe('shared');
 });
 
 test('a slow link keeps its connection while a plain terminal is open, also on Android apps without the check lane', async () => {

@@ -46,7 +46,7 @@ import {
   type MachineConnectionTarget,
 } from './credentials';
 import { saveEasyConnectAddresses } from './easyConnectDial';
-import { nativeHasMachineKeys, saveRegistered } from './easyConnectLinkKeyState';
+import { forgetSpareKey, nativeHasMachineKeys, saveRegistered } from './easyConnectLinkKeyState';
 import { forgetEasyConnectRoute, hasEasyConnectRoute, saveEasyConnectRoute } from './easyConnectRoute';
 import { DEVICE_KEY_ALGORITHM, deviceKeyPublic, deviceKeySign, hasDeviceKey } from './deviceKey';
 import { pairingDeviceName } from './pairing';
@@ -546,6 +546,7 @@ async function saveSecondRoute(machineId: string, addresses: unknown): Promise<v
   if (nativeHasMachineKeys()) {
     const accepted = await GhostexNative.tailcatMachineClientKey!(machineId);
     await saveRegistered((current) => ({ ...current, [machineId]: accepted }));
+    await forgetSpareKey(machineId);
   }
   await saveEasyConnectRoute(machineId, { privateKey, publicKey }, () =>
     saveEasyConnectAddresses(machineId, addresses, null),
