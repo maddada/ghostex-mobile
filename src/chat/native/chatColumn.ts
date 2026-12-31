@@ -12,7 +12,7 @@
  * the same laid-out tree, and a change of a point or less (whole-point rounding) is no change.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ViewInstance } from 'react-native';
 
 export type ChatColumnFrame = {
@@ -80,19 +80,22 @@ export function columnMeasurements(
   };
 }
 
-export function useChatColumn() {
+/** `loaded`: whether the chat core has its rows, or knows that there are none. */
+export function useChatColumn(loaded: boolean) {
   const column = useRef<ViewInstance>(null);
   const transcript = useRef<ViewInstance>(null);
   const composer = useRef<ViewInstance>(null);
   const [frame, setFrame] = useState(UNMEASURED);
-  const measurements = useMemo(
-    () =>
-      columnMeasurements(() => {
-        if (column.current === null || transcript.current === null) return;
-        setFrame(measureChatColumn(column.current, transcript.current, composer.current));
-      }),
-    [],
-  );
+  const read = useCallback(() => {
+    if (column.current === null || transcript.current === null) return;
+    setFrame(measureChatColumn(column.current, transcript.current, composer.current));
+  }, []);
+  const measurements = useMemo(() => columnMeasurements(read), [read]);
   useEffect(() => measurements.cancel, [measurements]);
+  // With the first rows the chat box gets taller and the dock comes, whose height cap counts with the box. Read a frame
+  // later, the dock was drawn too tall first and the text over it moved up and down again.
+  useLayoutEffect(() => {
+    if (loaded) read();
+  }, [loaded, read]);
   return { column, transcript, composer, frame, measure: measurements.measure };
 }

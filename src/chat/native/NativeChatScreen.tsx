@@ -926,7 +926,7 @@ export default function NativeChatScreen({
    * does not chase it (`chatColumn.ts`).
    */
   const loaded = !stillLoading(chat.state);
-  const { column, transcript, composer, frame: columnFrame, measure: measureColumn } = useChatColumn();
+  const { column, transcript, composer, frame: columnFrame, measure: measureColumn } = useChatColumn(loaded);
   // In a pane, the chat's own size stands for the window's (`chatPlacement`).
   const [paneSize, setPaneSize] = useState<{ width: number; height: number } | null>(null);
   const placement = useMemo<ChatPlacement>(() => ({ inPane, size: inPane ? paneSize : null }), [inPane, paneSize]);
