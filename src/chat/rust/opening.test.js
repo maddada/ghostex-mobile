@@ -192,3 +192,18 @@ test('a chat read ahead does not make its connection asked more often', () => {
   releases.push(acquireRustChatHost(target(), true).release, acquireRustChatHost(target()).release);
   expect(log.filter((entry) => entry === 'unseen').length).toBe(1);
 });
+
+test('what comes while an opening never settles still reaches the core', async () => {
+  let rounds = 0;
+  answer = (types) => {
+    rounds += 1;
+    // Late in the opening, as a message the user sends would come.
+    if (rounds === 12) stream.onFrame({ type: 'sessionChatSnapshot' });
+    if (types.includes('frame') || rounds > 12) return {};
+    return { effects: [{ type: 'readStorage', key: { store: 'sessionOptions', suffix: 'a' } }], frame: null };
+  };
+  releases.push(acquireRustChatHost(target()).release);
+  await pause(50);
+  expect(rounds).toBeGreaterThan(12);
+  expect(log.filter((entry) => Array.isArray(entry) && entry.includes('frame')).length).toBe(1);
+});

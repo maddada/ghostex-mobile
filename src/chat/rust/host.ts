@@ -213,6 +213,8 @@ let longPasteCount = 0;
 const BOOT_READ_FAILURE = 'Chat could not read its saved drafts and settings on this phone.';
 /** How deep an immediate answer may feed back into the core in one burst (desktop's cap). */
 const MAX_SETTLE_ROUNDS = 12;
+/** Up to this round an opening takes along what came meanwhile, so that this still has rounds of its own to settle in. */
+const TAKE_ALONG_ROUNDS = 3;
 /**
  * The first effect of a round that takes the phone's storage its time while nothing after it changes the screen or sends
  * the user's words: the round's frame shows before it, so rows don't wait for a write. Otherwise, the end of the round.
@@ -1661,7 +1663,9 @@ export class RustChatHost {
           shown ||= frame !== null;
           pending = answers.map((event) => ({ event }));
           // A chat that opens takes along what came meanwhile (the computer's messages), which would need a trip of its own.
-          if (pending.length > 0 && !this.liveReadArrived) pending.push(...this.queue.splice(0));
+          if (pending.length > 0 && !this.liveReadArrived && rounds <= TAKE_ALONG_ROUNDS) {
+            pending.push(...this.queue.splice(0));
+          }
         }
         if (this.core !== core) continue;
         if (pending.length > 0) {
