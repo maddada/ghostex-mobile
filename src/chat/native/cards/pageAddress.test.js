@@ -16,6 +16,10 @@ const ROUTE = `/visual/${PAGE}`;
 let ports = new Map();
 /** By connection slot, the phone port its forward to gxserver has. */
 let forwards = new Map();
+/** By connection slot, the phone port straight through its tunnel. */
+let tunnels = new Map();
+/** The next request arrives, and its answer is lost with the connection. */
+let losesAnswer = false;
 let nextPort = 41000;
 let connected = true;
 /** What gxserver was asked, and over which phone port. */
@@ -37,6 +41,14 @@ const native = {
     }
     return { localPort: forwards.get(slot) };
   },
+  /** A port straight through the Easy Connect tunnel, a new one for every tunnel. */
+  openTailcatPort: async (slot) => {
+    if (!tunnels.has(slot)) {
+      tunnels.set(slot, (nextPort += 1));
+      ports.set(nextPort, true);
+    }
+    return { localPort: tunnels.get(slot) };
+  },
   exec: async (_slot, command) => {
     const stdout = command.includes('__GHOSTEX_POSIX__')
       ? '__GHOSTEX_POSIX__Linux'
@@ -45,11 +57,9 @@ const native = {
   },
 };
 const realNative = { ...(await import('../../../../modules/ghostex-native/src')) };
-const realPort = { ...(await import('../../../remote/gxserverPort')) };
 const realConnection = { ...(await import('../../../remote/connection')) };
 const realFetch = globalThis.fetch;
 mock.module('../../../../modules/ghostex-native/src', () => ({ ...realNative, GhostexNative: withConnectionSlots(native) }));
-mock.module('../../../remote/gxserverPort', () => ({ ...realPort, knownGxserverPort: () => GXSERVER }));
 mock.module('../../../remote/connection', () => ({
   ...realConnection,
   ensureConnected: async () => {
@@ -59,24 +69,38 @@ mock.module('../../../remote/connection', () => ({
 const gxserver = async (url, init = {}) => {
   const { port, pathname, search } = new URL(url);
   if (ports.get(Number(port)) !== true) throw new TypeError('Failed to fetch');
+  if (pathname === '/api/health') return new Response('{}');
   asked.push({ port: Number(port), method: init.method ?? 'GET', path: pathname + search, body: init.body ?? null });
+  if (losesAnswer) {
+    losesAnswer = false;
+    throw new TypeError('Failed to fetch');
+  }
   return new Response(answers.body, { status: answers.status });
 };
 globalThis.fetch = gxserver;
 afterAll(() => {
   mock.module('../../../../modules/ghostex-native/src', () => realNative);
-  mock.module('../../../remote/gxserverPort', () => realPort);
   mock.module('../../../remote/connection', () => realConnection);
   globalThis.fetch = realFetch;
 });
 const { PageAddress, carriesAsk } = await import('./pageAddress');
 const { PAGE_SCRIPT, carriedScript, readPageMessage } = await import('./pageSheetScript');
-const { currentPageForward, openComputerForward } = await import('../../../webPreview/machineLinks');
+const { currentPageForward, gxserverComputerPort, openComputerForward, passiveVisualPageForward } = await import('../../../webPreview/machineLinks');
+const { chatMachineLink } = await import('../../rust/machine-link');
+const { gxserverPort } = await import('../../../remote/gxserverPort');
 
 let nth = 0;
 /** A page open in the sheet: its window, what the app loaded, and what became of each change. */
-async function open() {
+async function open({ easyConnect = false, ahead = false } = {}) {
   const machine = { id: `page${(nth += 1)}`, host: '10.0.0.5', username: 'me', port: 22 };
+  if (easyConnect) {
+    machine.transport = 'tailcat';
+    // The chat's link goes straight through the tunnel, whichever there is.
+    chatMachineLink(machine).passiveGxserverLocalPort = async () => gxserverPort(machine, GXSERVER);
+    // As after its first request: gxserver's port there is known, and the tunnel's way to it is open.
+    await gxserverComputerPort(machine);
+    await gxserverPort(machine, GXSERVER);
+  }
   const page = { scheme: 'http', host: 'localhost', remotePort: GXSERVER, path: ROUTE };
   const loads = [];
   const heard = {};
@@ -84,7 +108,8 @@ async function open() {
   const address = new PageAddress(() => machine, page, PAGE, async (port, stillWanted) => {
     if (stillWanted()) loads.push(port);
   });
-  const { localPort, lastingPort } = await openComputerForward(machine, page);
+  // Loaded ahead by the Inbox, it opens nothing of its own.
+  const { localPort, lastingPort } = await (ahead ? passiveVisualPageForward : openComputerForward)(machine, page);
   const port = lastingPort ?? localPort;
   address.opened(port);
   address.loaded(true);
@@ -127,6 +152,9 @@ async function changesSlot({ machine, address }) {
   setCurrentSlot(machine.id, old === machine.id ? `${machine.id}#2` : machine.id);
   ports.set(forwards.get(old), false);
   forwards.delete(old);
+  if (tunnels.has(old)) ports.set(tunnels.get(old), false);
+  tunnels.delete(old);
+  announceConnection(machine.id, { state: 'disconnected' });
   announceConnection(machine.id, { state: 'connected' });
   await address.connected();
   await settled();
@@ -142,6 +170,8 @@ async function switches({ machine, address }) {
 beforeEach(() => {
   ports = new Map();
   forwards = new Map();
+  tunnels = new Map();
+  losesAnswer = false;
   connected = true;
   asked = [];
   answers = { status: 200, body: '{"kept":true}' };
@@ -220,6 +250,73 @@ test('a picture the page cannot load moves it once, but not while the reader wri
   page.told.length = 0;
   for (const listener of page.heard.error) listener({ target: { tagName: 'IMG', src: 'https://example.com/a.png' } });
   expect(page.told).toEqual([]);
+});
+
+/** A picture of the page's own could not be loaded, for whatever reason. */
+async function pictureFails(page) {
+  const failed = { target: { tagName: 'IMG', src: `http://127.0.0.1:${page.port}${ROUTE}/asset/${'b'.repeat(32)}` } };
+  for (const listener of page.heard.error) listener(failed);
+  await settled();
+}
+
+for (const ahead of [false, true]) {
+  test(`Easy Connect: a broken picture alone never loads a page anew (${ahead ? 'loaded ahead by the Inbox' : 'opened'})`, async () => {
+    const page = await open({ easyConnect: true, ahead });
+    expect(page.port === tunnels.get(page.machine.id)).toBe(ahead);
+    await pictureFails(page);
+    expect(page.told).toContain('unreached');
+    expect(page.loads).toEqual([]);
+    // Over a new connection it is loaded once, from the port that lasts, not from the tunnel's.
+    await changesSlot(page);
+    expect(page.loads).toEqual([]);
+    expect((await page.ask('/draft', { draft: {} })).ok).toBe(true);
+    await pictureFails(page);
+    expect(page.loads).toEqual([forwards.get(currentSlot(page.machine.id))]);
+    expect(page.loads).not.toContain(tunnels.get(currentSlot(page.machine.id)));
+  });
+}
+
+test('Easy Connect: a page loaded ahead takes the port that lasts when it is open, and never moves to the one of a tunnel', async () => {
+  const first = await open({ easyConnect: true });
+  const page = { scheme: 'http', host: 'localhost', remotePort: GXSERVER, path: ROUTE };
+  const ahead = await passiveVisualPageForward(first.machine, page);
+  expect([ahead.localPort, ahead.lastingPort]).toEqual([tunnels.get(first.machine.id), first.port]);
+  // Another connection, on which nothing has opened SSH's port yet.
+  first.address.connected = async () => undefined;
+  await changesSlot(first);
+  const slot = currentSlot(first.machine.id);
+  expect(forwards.has(slot)).toBe(false);
+  await pictureFails(first);
+  expect(first.loads).toEqual([forwards.get(slot)]);
+  expect(tunnels.has(slot)).toBe(true);
+});
+
+test('a request for a change is carried a second time only when the computer can tell it is the same one', async () => {
+  const page = await open();
+  await changesSlot(page);
+  const changes = () => asked.filter(({ path }) => path.endsWith('/request-changes')).length;
+  // Still there, and the answer is lost with the connection.
+  ports.set(page.port, true);
+  losesAnswer = true;
+  await expect(page.ask('/request-changes', { note: 'shorter' })).rejects.toThrow('Failed to fetch');
+  expect(changes()).toBe(1);
+  losesAnswer = true;
+  expect((await page.ask('/request-changes', { note: 'shorter', changeId: 'c1' })).ok).toBe(true);
+  expect(changes()).toBe(3);
+  // Nothing listens there any more: the first one after that says so, and the next cannot have arrived twice.
+  ports.set(page.port, false);
+  asked = [];
+  await expect(page.ask('/request-changes', { note: 'longer' })).rejects.toThrow('Failed to fetch');
+  await settled();
+  expect((await page.ask('/request-changes', { note: 'longer' })).ok).toBe(true);
+  expect(changes()).toBe(1);
+  // One that was on its way before that may have arrived.
+  const early = { method: 'POST', path: `${ROUTE}/request-changes`, body: '{"note":"early"}', at: Date.now() - 60_000 };
+  expect(await page.address.carry(early)).toBe(null);
+  // The phone may have given the port back meanwhile.
+  await page.address.connected();
+  await expect(page.ask('/request-changes', { note: 'other' })).rejects.toThrow('Failed to fetch');
+  expect(changes()).toBe(1);
 });
 
 test('a page that is not there yet is loaded from the new address', async () => {
