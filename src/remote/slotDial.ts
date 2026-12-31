@@ -12,7 +12,9 @@
  * (easyConnectLinkKeyState.ts). A computer's own key belongs to its first slot (native names keys by id) and every other
  * slot dials with the phone's shared key, which a computer paired through Easy Connect keeps accepting beside its own. So
  * such a computer has at most two tunnels at once, one with each key, and the shared key is lent to a computer that has a
- * key of its own only while no other computer needs it. One added over SSH accepts only its own key: one tunnel at a time.
+ * key of its own only while no other computer needs it. One added over SSH accepts only its own key, and beside it the
+ * second one this phone registers for its second slot (machines/easyConnectSpareKey.ts); before that it has one tunnel at
+ * a time.
  *
  * App builds that dial beside a connection themselves (`sideDials`) need none of the keys' bookkeeping: all of a
  * computer's dials share its one tunnel, with the computer's own key, and native starts, repairs and gives up that tunnel.
@@ -22,6 +24,7 @@
 
 import { GhostexNative, type SshConfig } from '../../modules/ghostex-native/src';
 import {
+  currentSlot,
   expectSwitch,
   freeSlot,
   hasSideDials,
@@ -30,6 +33,7 @@ import {
   occupySlot,
   slotBusy,
   slotId,
+  spareKeySlot,
   takeSlot,
 } from '../../modules/ghostex-native/src/connectionSlots';
 import { stepName } from '../netlog/dialSteps';
@@ -50,7 +54,10 @@ const SWITCH_WAIT_MS = 1_000;
 /** Whether the app build dials beside a computer's connection itself (`hasSideDials`). */
 export const sideDials = (): boolean => hasSideDials(GhostexNative);
 
-export type TunnelKey = 'own' | 'shared';
+export type TunnelKey = 'own' | 'spare' | 'shared';
+
+/** The Easy Connect keys a computer accepts from this phone; `sharedIdle` is false while another computer needs that one. */
+export type AcceptedKeys = { own: boolean; spare: boolean; sharedIdle: boolean };
 
 export type SlotDial = {
   slot: string;
@@ -62,6 +69,8 @@ export type SlotDial = {
   up: Promise<void>;
   /** Whether its Easy Connect tunnel has reached the computer: what is left is the sign-in. */
   tunnelUp(): boolean;
+  /** Whether it is still under way: not connected, failed or ended yet. */
+  runs(): boolean;
   /** Ends it, connected or not, and frees its slot. */
   end(): void;
 };
@@ -94,9 +103,14 @@ export async function withinDeadline<T>(task: Promise<T>, ms: number): Promise<T
 }
 
 /** Which key a new tunnel to `machineId` could use now; null while neither may be used beside what runs. */
-export function freeTunnelKey(machineId: string, hasOwnKey: boolean, sharedKeyIdle: boolean): TunnelKey | null {
+export function freeTunnelKey(machineId: string, keys: AcceptedKeys): TunnelKey | null {
+  const { own: hasOwnKey, spare, sharedIdle: sharedKeyIdle } = keys;
   if (sideDials()) return hasOwnKey ? 'own' : 'shared';
+  const second = spareKeySlot(machineId);
+  const spareFree = spare && !slotBusy(second);
+  if (spareFree && standing.has(second)) return 'spare';
   if (hasOwnKey && !slotBusy(machineId)) return 'own';
+  if (spareFree) return 'spare';
   if (hasOwnKey && !sharedKeyIdle) return null;
   for (const [slot, key] of tunnelKeys) {
     const own = machineOfSlot(slot) === machineId;
@@ -122,20 +136,22 @@ export async function takeBackSharedKey(): Promise<void> {
 }
 
 /** Takes a slot for a tunnel to `machineId`, with the key it will use; null when it has to wait for one. */
-export function takeTunnelSlot(machineId: string, hasOwnKey: boolean, sharedKeyIdle: boolean): string | null {
+export function takeTunnelSlot(machineId: string, keys: AcceptedKeys): string | null {
   if (sideDials()) return takeSlot(machineId);
-  if (!hasOwnKey && lent.size > 0) void takeBackSharedKey();
-  const key = freeTunnelKey(machineId, hasOwnKey, sharedKeyIdle);
+  if (!keys.own && lent.size > 0) void takeBackSharedKey();
+  const key = freeTunnelKey(machineId, keys);
   if (key === null) return null;
   // The slot of a tunnel left standing with that key: in another one there would be two tunnels with it.
   const left = [...standing].find((slot) => machineOfSlot(slot) === machineId && tunnelKeys.get(slot) === key);
   if (left !== undefined) occupySlot(left);
-  // The computer's own slot dials with its own key once it has one.
-  const slot = left ?? takeSlot(machineId, (id) => (key === 'own') === (hasOwnKey && id === machineId));
+  // Native names keys by id: the first slot dials with the computer's own key once it has one, the second with the spare.
+  const keyOf = (id: string): TunnelKey =>
+    keys.own && id === machineId ? 'own' : keys.spare && id === spareKeySlot(machineId) ? 'spare' : 'shared';
+  const slot = left ?? takeSlot(machineId, (id) => keyOf(id) === key);
   if (slot === null) return null;
   standing.delete(slot);
   tunnelKeys.set(slot, key);
-  if (key === 'shared' && hasOwnKey) lent.add(slot);
+  if (key === 'shared' && keys.own) lent.add(slot);
   else lent.delete(slot);
   return slot;
 }
@@ -154,6 +170,18 @@ export function dropUnusedTunnels(machineId: string): void {
 /** `slot` has a tunnel this module did not take a slot for (a connect made as the script started). */
 export function noteTunnel(slot: string, key: TunnelKey): void {
   if (!sideDials()) tunnelKeys.set(slot, key);
+}
+
+/**
+ * The same for the connection `machineId` had before the script restarted, unless its key is known: the first slot dials
+ * with the computer's own key once it has one. Only where a tunnel can have the shared key.
+ */
+export function noteInheritedTunnel(machineId: string, hasOwnKey: boolean): void {
+  const slot = currentSlot(machineId);
+  if (sideDials() || !slotBusy(slot) || tunnelKeys.has(slot)) return;
+  const own = hasOwnKey && slot === machineId;
+  tunnelKeys.set(slot, own ? 'own' : 'shared');
+  if (hasOwnKey && !own) lent.add(slot);
 }
 
 /**
@@ -184,6 +212,7 @@ export async function noteNativeSteps(machineId: string, dial: SlotDial, span: N
 /** Connects in `slot`, which the caller has taken; its native events are held back until the slot is put in use. */
 export function dialInSlot(machineId: string, slot: string, config: SshConfig, span: NetSpan | null = null): SlotDial {
   let ended = false;
+  let settledYet = false;
   let tunnelUp = false;
   let from = netNow();
   let early = true;
@@ -212,16 +241,18 @@ export function dialInSlot(machineId: string, slot: string, config: SshConfig, s
     }
     await GhostexNative.connect(slotId(slot), config);
   });
-  const settled = up.then(
-    () => void connecting.delete(slot),
-    () => void connecting.delete(slot),
-  );
+  const settle = (): void => {
+    settledYet = true;
+    connecting.delete(slot);
+  };
+  const settled = up.then(settle, settle);
   return {
     slot,
     from: () => from,
     early: () => early,
     up,
     tunnelUp: () => tunnelUp,
+    runs: () => !ended && !settledYet,
     end: () => {
       if (ended) return;
       ended = true;

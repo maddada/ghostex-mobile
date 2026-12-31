@@ -28,7 +28,13 @@ import { execRemoteCommand } from '../../remote/commands';
 import { lastJsonObjectLine } from '../../remote/loginText';
 import { ensureConnected } from '../../inventory/client';
 import type { ChatRpcError } from './events';
-import { chatMachineLink, unreachableMessage, type ChatMachineLink, type ChatRoute } from './machine-link';
+import {
+  chatMachineLink,
+  unreachableMessage,
+  whileWriting,
+  type ChatMachineLink,
+  type ChatRoute,
+} from './machine-link';
 import { GhostexNative } from '../../../modules/ghostex-native/src';
 import { noteDelivery, untilConnected, whileOut, type SendOut } from './sendsOut';
 import { CLOUD_BOX_UNAVAILABLE, isCloudBoxMachineId } from '../../cloudBoxes/types';
@@ -159,9 +165,12 @@ export async function sessionChatRpc(
   if (!METHOD_PATTERN.test(method)) {
     return { error: { code: null, message: `Invalid chat request method: ${method}`, endpoint: `/api/${method}` } };
   }
-  if (isCloudBoxMachineId(machine.id)) return cloudBoxChatRpc(machine, method, params, timeoutMs);
+  if (isCloudBoxMachineId(machine.id)) {
+    return whileWriting(machine.id, method, params, () => cloudBoxChatRpc(machine, method, params, timeoutMs));
+  }
+  // Counted from here: a message can wait for its connection and for the way to gxserver before the link has it.
   const send = (sent: unknown): Promise<RpcAnswer> =>
-    whileOut(sent, async (out) => {
+    whileWriting(machine.id, method, sent, () => whileOut(sent, async (out) => {
       await untilConnected(machine.id, method, sent, out, RPC_EXEC_TIMEOUT_MS);
       const link = chatMachineLink(machine);
       if ((await link.route()) === 'socket') {
@@ -185,7 +194,7 @@ export async function sessionChatRpc(
       const lost = answer.error?.code === 'unreachable';
       noteDelivery(machine.id, method, sent, !lost || (await GhostexNative.isConnected(machine.id).catch(() => false)));
       return answer;
-    });
+    }));
   const answer = await send(params);
   if (answer.error?.code !== 'approvalRequired' || heldAnswerHandler === null) return answer;
   return heldAnswerHandler(machine, method, params, answer, send);

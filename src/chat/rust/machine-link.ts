@@ -192,6 +192,69 @@ function onlyReads(method: string, params: unknown): boolean {
   return false;
 }
 
+/** Whether a request may change something. One of the Accounts screen's can carry a sign-in code. */
+function mayChange(method: string, params: unknown): boolean {
+  return method === 'agentAccounts' || !onlyReads(method, params);
+}
+
+/** What the app sends on its own again and again or as the person leaves it. Nothing the person did is in it. */
+const ON_ITS_OWN = new Set([
+  'computerIcon',
+  'computerPhones',
+  'boosts',
+  'easyConnectAddresses',
+  'holdSessionChatGrid',
+  'pairedDevices',
+]);
+
+/** Whether something the person wrote or did may be in a request: what must not be cut off on its way. */
+function theirs(method: string, params: unknown): boolean {
+  if (ON_ITS_OWN.has(method) || /^(read|list)[A-Z]/.test(method) || !mayChange(method, params)) return false;
+  return method !== 'cloudBoxes' || (params as { action?: unknown } | null)?.action !== 'list';
+}
+
+/** How many requests with something of the person in them are not over yet, by computer, and who waits for that. */
+const openWrites = new Map<string, number>();
+const whenWritten = new Map<string, (() => void)[]>();
+
+/**
+ * Resolves once nothing the person wrote or did, a message among them, is on its way to `machineId` any more; null when
+ * nothing is. Between a message and the save of its draft before it nothing is open for a moment. What goes to a Cloud Box
+ * counts for its own computer too, whose connection carries it.
+ */
+export function chatWritesEnd(machineId: string): Promise<void> | null {
+  if (!openWrites.has(machineId)) return null;
+  return new Promise((resolve) => whenWritten.set(machineId, [...(whenWritten.get(machineId) ?? []), resolve]));
+}
+
+/** Runs `work`, which carries this request to `machineId`, and counts it for `chatWritesEnd` until it ended. */
+export async function whileWriting<T>(
+  machineId: string,
+  method: string,
+  params: unknown,
+  work: () => Promise<T>,
+): Promise<T> {
+  if (!theirs(method, params)) return work();
+  const home = cloudBoxEntryOfMachine(machineId)?.homeMachineId;
+  const ids = home === undefined ? [machineId] : [machineId, home];
+  for (const id of ids) openWrites.set(id, (openWrites.get(id) ?? 0) + 1);
+  try {
+    return await work();
+  } finally {
+    for (const id of ids) {
+      const left = (openWrites.get(id) ?? 1) - 1;
+      if (left > 0) {
+        openWrites.set(id, left);
+        continue;
+      }
+      openWrites.delete(id);
+      const waiting = whenWritten.get(id) ?? [];
+      whenWritten.delete(id);
+      for (const resolve of waiting) resolve();
+    }
+  }
+}
+
 /**
  * The sends gxserver delivers at most once per `sendRequestId` (`session_chat_send_requests.rs`), and the request to
  * hold one for another computer: held under the same id it is one message (`connected_computers/held_sends.rs`), and
@@ -1158,13 +1221,16 @@ class ChatMachineLink {
    * command (a read retries quietly, a send returns to the composer under the same
    * `sendRequestId`).
    */
-  async request(method: string, params: unknown, timeoutMs: number, out?: SendOut): Promise<LinkAnswer> {
+  request(method: string, params: unknown, timeoutMs: number, out?: SendOut): Promise<LinkAnswer> {
+    return whileWriting(this.machine.id, method, params, () => this.carry(method, params, timeoutMs, out));
+  }
+
+  private async carry(method: string, params: unknown, timeoutMs: number, out?: SendOut): Promise<LinkAnswer> {
     const endpoint = `/api/${method}`;
     // What the person wrote or changed goes only to a gxserver that confirmed it is the one paired with.
     // While SSH has not checked the computer yet, only a chat is loaded (remote/gxserverPort.ts).
     const waits =
-      !onlyReads(method, params) ||
-      method === 'agentAccounts' ||
+      mayChange(method, params) ||
       (aheadOfSsh(this.machine.id) && !method.startsWith('readSession'));
     if (waits) await this.confirmed();
     if (out?.givenUp) return unreachable(endpoint, unreachableMessage(machineNameById(this.machine.id)));

@@ -65,6 +65,11 @@ export function possibleSlots(machineId: string): string[] {
   return Array.from({ length: MAX_SLOTS }, (_, index) => (index === 0 ? machineId : `${machineId}#${index + 1}`));
 }
 
+/** The slot whose tunnel has this phone's second key for the computer, where it accepted one (easyConnectSpareKey.ts). */
+export function spareKeySlot(machineId: string): string {
+  return `${machineId}#2`;
+}
+
 /** The computer a native id belongs to: `<id>#2` to `#7` are slots, any other `#…` (a test connection) is not. */
 export function machineOfSlot(slot: string): string {
   return /^(.+)#[2-7]$/u.exec(slot)?.[1] ?? slot;
