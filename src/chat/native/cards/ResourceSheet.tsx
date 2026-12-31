@@ -48,8 +48,14 @@ export function ResourceSheet({ chat, document }: { chat: RustChat; document: Ch
     },
     [chatDispatch, modalId],
   );
-  const sentForm = sent.current ? (forms[sent.current.id] as { sendInFlight?: unknown; state?: unknown } | undefined) : undefined;
-  const inFlight = sentForm?.sendInFlight === true;
+  const sentForm = sent.current
+    ? (forms[sent.current.id] as
+        | { sendInFlight?: unknown; state?: unknown; toChatBox?: unknown; inBox?: unknown }
+        | undefined)
+    : undefined;
+  // With tapped answers going into the chat box, that is where they went.
+  const inFlight =
+    sentForm?.sendInFlight === true || (sentForm?.toChatBox === true && typeof sentForm.inBox === 'string');
   const sentState = typeof sentForm?.state === 'string' ? sentForm.state : '';
   useEffect(() => {
     const watched = sent.current;

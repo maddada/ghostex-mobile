@@ -548,11 +548,12 @@ export function NoticeCard({
       continue;
     }
     // The first action the chat answers itself is the one filled button when no account switch took that place.
+    const actionLabel = str(action, 'id') === 'useOwnLogin' ? coreText(str(action, 'label')) : str(action, 'label');
     actions.push(
       <ToneButton
         key={`action:${str(action, 'id')}`}
         kind={actions.length === 0 ? 'primary' : 'secondary'}
-        label={str(action, 'label')}
+        label={actionLabel}
         onPress={guard.press(() => dispatch({ type: 'answer', answer: asJson(obj(action)?.answer) }))}
       />,
     );

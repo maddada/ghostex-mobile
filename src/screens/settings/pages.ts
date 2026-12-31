@@ -87,7 +87,7 @@ const AGENT_PAGES = Object.fromEntries(
 export const SETTINGS_PAGES: Readonly<Record<SettingsPageId, { title: string; description: string; badge?: string }>> =
   localized({
     updates: { title: 'Updates', description: 'The app, the update it runs, and what is waiting.' },
-    general: { title: 'General', description: "The app's language, and Gx Air." },
+    general: { title: 'General', description: "The app's language, and Bots mode." },
     theme: { title: 'Themes', description: 'Looks, subtle colours, fine-tune roles, and copying from a computer.' },
     sessionsList: {
       title: 'Sessions',

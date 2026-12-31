@@ -2,8 +2,8 @@
  * The pills under the composer (`option_pills.rs`): the agent chip naming the bot a Hermes chat
  * talks to, the model pill (with the agent's mark and, for the merged picker, the reasoning suffix),
  * the options pill, and the context meter ring. Each pill opens its menu; the menus are the document's
- * rows. The permission mode is a row of the model list (`ModelMenuSheet`, or the rows sheet's Mode
- * submenu). A chat in a pane slot (`modelOnly`) shows the agent chip and the model pill alone, the
+ * rows. The permission mode has a button of its own after the model pill in a chat that asks, and is otherwise a row of
+ * the model list (`ModelMenuSheet`, or the rows sheet's Mode submenu). A chat in a pane slot (`modelOnly`) shows the agent chip and the model pill alone, the
  * panes mockup's agent and model button; the rest is in the full chat view.
  */
 
@@ -13,13 +13,14 @@ import Svg, { Circle } from 'react-native-svg';
 import { LETTERED_LOGO_SIZE, LetteredMark } from '../../../components/common/LetteredMark';
 import { AGENT_ICONS } from '../../../assets/agentIcons.generated';
 import type { ChatDocument } from '../../rust/document';
+import { ACCOUNT_BUTTON_PADDING, AccountButton, accountBarOf } from './AccountBar';
 import { agentAccent } from './agentColors';
 import { Glyph } from './icons';
 import { arr, isTrue, num, obj, str, type JsonRecord } from './json';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { sessionDetailsRingOf } from '../cards/SessionDetailsSheet';
 
-export type PillKind = 'model' | 'options' | 'context';
+export type PillKind = 'account' | 'model' | 'mode' | 'options' | 'context';
 
 /** Codex's permission modes take the colour of the Claude mode closest to them (`option_pills.rs`). */
 const MODE_COLORS: Record<string, [mode: 'advance' | 'pause', color: string]> = {
@@ -52,6 +53,13 @@ export function modeLook(modeValue: string, light: boolean): { mode: 'advance' |
   return { mode, color: light ? lightModeColor(color) : color };
 }
 
+/** The account's usage bar takes the permission modes' own colours: Auto's yellow and Bypass's red (AccountBar.tsx). */
+function barColor(tone: string, P: { light: boolean; meterFill: string }): string {
+  if (tone === 'full') return modeLook('bypass', P.light).color;
+  if (tone === 'warn') return modeLook('auto', P.light).color;
+  return P.meterFill;
+}
+
 /** The current mode's name. While a restart waits the core's label also holds the note, which has a line of its own. */
 export function modeName(labels: JsonRecord | null): string {
   const label = str(labels, 'mode');
@@ -60,14 +68,22 @@ export function modeName(labels: JsonRecord | null): string {
   return label.slice(0, -note.length).replace(/ · $/, '');
 }
 
-/** Whether the model list carries the Mode row: the agent has modes, in the full chat box and in a pane's. */
+/** Whether the mode has its own button after the model pill: a chat that asks (the core's `optionLabels.modeButton`). */
+export function hasModeButton(document: ChatDocument): boolean {
+  return isTrue(obj(document.optionLabels), 'modeButton');
+}
+
+/** Whether the model list carries the Mode row: the agent has modes and they have no button of their own. */
 export function hasModeRow(document: ChatDocument): boolean {
-  return isTrue(obj(document.optionLabels), 'showModel') && arr(obj(document.optionMenus)?.mode).length > 0;
+  return !hasModeButton(document) && isTrue(obj(document.optionLabels), 'showModel') && arr(obj(document.optionMenus)?.mode).length > 0;
 }
 
 /** A pill's inner padding (its pressed fill) before its icon or label, per leading pill. */
 const PILL_PADDING = 10;
 const AGENT_CHIP_PADDING = 8;
+/** Between a pill's parts, and between the pills. */
+const PILL_GAP = 4;
+const ROW_GAP = 2;
 
 /**
  * CDXC:SessionChat 2026-11-14 DECISION:
@@ -78,6 +94,7 @@ const AGENT_CHIP_PADDING = 8;
 export function optionPillsLeadIn(document: ChatDocument, modelOnly = false): number {
   const labels = obj(document.optionLabels);
   if (str(obj(labels?.agentChip), 'name').length > 0) return AGENT_CHIP_PADDING;
+  if (isTrue(accountBarOf(document), 'button')) return ACCOUNT_BUTTON_PADDING;
   if (isTrue(labels, 'showModel')) return PILL_PADDING;
   if (modelOnly) return 0;
   const merged = obj(document.modelMenu) !== null;
@@ -91,7 +108,8 @@ export function optionPillsLeadIn(document: ChatDocument, modelOnly = false): nu
  * CDXC:SessionChat 2026-12-23 DECISION:
  * User, of the permission mode's glyph in the chat box: "Move the mode into the model list". The pill shows the model
  * and its effort only ("we have to keep effort shown please always": the name is cut first), and the mode is the model
- * list's Mode row. Supersedes the glyph inside the model pill (layout A, 2026-11-12, Q2727).
+ * list's Mode row. Supersedes the glyph inside the model pill (layout A, 2026-11-12, Q2727). Since 2026-12-30 a chat that
+ * asks has the mode's glyph as a button after the model pill instead (`shows_mode_button` in gx-chat-core menus/options.rs).
  */
 export function OptionPills({
   document,
@@ -121,9 +139,27 @@ export function OptionPills({
   const chipIcon = str(agentChip, 'icon');
   const indicator = str(labels, 'accountIndicator');
   const optionsLabel = str(labels, 'options');
+  const modeGlyph = modeLook(str(labels, 'modeValue'), P.light);
   // While the chat has the Session details panel its ring in the pill strip is the context meter
   // (`PillsStrip.tsx`), so this one steps aside; a computer that cannot serve the panel keeps it.
   const context = sessionDetailsRingOf(document) === null ? obj(document.contextMeter) : null;
+  const accountBar = accountBarOf(document);
+  const accountButton = isTrue(accountBar, 'button');
+  // CDXC:AgentProviders 2026-12-24 DECISION: User: "we moved the number/letters outside of the icon and it's not
+  // nice". The account's letters sit on a larger, faded logo, as in the computer's chat box (account_bar.rs).
+  // Supersedes the letters beside the logo of 2026-12-23 (Q2389 A).
+  const agentMark =
+    AgentIcon === undefined ? null : indicator.length > 0 ? (
+      <View style={accountBar === null ? styles.accountMark : null}>
+        <LetteredMark
+          logo={<AgentIcon size={LETTERED_LOGO_SIZE} color={agentAccent(agentIcon, P.light)} />}
+          letters={indicator}
+          color={agentIcon === 'codex' ? '#7db8fb' : P.muted}
+        />
+      </View>
+    ) : (
+      <AgentIcon size={14} color={agentAccent(agentIcon, P.light)} />
+    );
   const badges = (
     <>
       {isTrue(labels, 'fast') ? <Glyph name="bolt" size={13} color={P.primary} /> : null}
@@ -147,6 +183,15 @@ export function OptionPills({
           </Text>
         </View>
       ) : null}
+      {accountButton && accountBar !== null ? (
+        <AccountButton
+          bar={accountBar}
+          color={barColor(str(accountBar, 'tone'), P)}
+          signInNote={str(labels, 'accountSignInNote')}
+          mark={agentMark}
+          onPress={() => onOpen('account')}
+        />
+      ) : null}
       {isTrue(labels, 'showModel') ? (
         <Pressable
           accessibilityRole="button"
@@ -156,22 +201,9 @@ export function OptionPills({
           onPress={() => onOpen('model')}
           style={({ pressed }) => [styles.pill, merged ? styles.pillMerged : null, pressed ? styles.pressed : null]}
         >
-          {/* CDXC:AgentProviders 2026-12-24 DECISION: User: "we moved the number/letters outside of the icon and it's not
-              nice". The account's letters sit on a larger, faded logo, as in the computer's chat box (option_pills.rs).
-              Supersedes the letters beside the logo of 2026-12-23 (Q2389 A). */}
-          {AgentIcon !== undefined ? (
-            indicator.length > 0 ? (
-              <View style={styles.accountMark}>
-                <LetteredMark
-                  logo={<AgentIcon size={LETTERED_LOGO_SIZE} color={agentAccent(agentIcon, P.light)} />}
-                  letters={indicator}
-                  color={agentIcon === 'codex' ? '#7db8fb' : P.muted}
-                />
-              </View>
-            ) : (
-              <AgentIcon size={14} color={agentAccent(agentIcon, P.light)} />
-            )
-          ) : null}
+          {/* In the account button's room the logo and the name already stand where the button puts them, so its arrival
+              moves nothing. */}
+          {accountButton ? null : accountBar !== null ? <View style={styles.accountRoom}>{agentMark}</View> : agentMark}
           {loadingModel ? (
             <View style={[styles.skeleton, { width: 52 }]} />
           ) : (
@@ -187,6 +219,17 @@ export function OptionPills({
             </>
           )}
           {merged && !loadingModel ? badges : null}
+          <Glyph name="chevron-down" size={12} color={P.primary} />
+        </Pressable>
+      ) : null}
+      {hasModeButton(document) ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`When it asks you: ${modeName(labels)}`}
+          onPress={() => onOpen('mode')}
+          style={({ pressed }) => [styles.pill, styles.modePill, pressed ? styles.pressed : null]}
+        >
+          <Glyph name={modeGlyph.mode === 'advance' ? 'mode-advance' : 'mode-pause'} size={15} color={modeGlyph.color} />
           <Glyph name="chevron-down" size={12} color={P.primary} />
         </Pressable>
       ) : null}
@@ -250,7 +293,7 @@ export function ContextRing({ percentage }: { percentage: number }) {
 }
 
 const useStyles = themedStyles((P) => ({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 1, minWidth: 0 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: ROW_GAP, flexShrink: 1, minWidth: 0 },
   agentChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -265,7 +308,7 @@ const useStyles = themedStyles((P) => ({
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: PILL_GAP,
     height: 30,
     paddingHorizontal: PILL_PADDING,
     borderRadius: 15,
@@ -275,6 +318,7 @@ const useStyles = themedStyles((P) => ({
   },
   // The merged pill's cap on desktop (`option_pills.rs`), so the suffix gives way at the same width.
   pillMerged: { maxWidth: 248 },
+  modePill: { paddingHorizontal: 7, flexShrink: 0 },
   pressed: { backgroundColor: P.border },
   pillText: { color: P.primary, fontSize: 13, flexShrink: 1 },
   /** The effort never gives way: the model's name is cut before it. */
@@ -282,4 +326,9 @@ const useStyles = themedStyles((P) => ({
   skeleton: { height: 10, borderRadius: 5, backgroundColor: P.mutedInk(0.24) },
   ring: { width: 30, height: 30, marginLeft: 4, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   accountMark: { marginRight: 2 },
+  accountRoom: {
+    width: LETTERED_LOGO_SIZE,
+    marginRight: ACCOUNT_BUTTON_PADDING + ROW_GAP + PILL_PADDING - PILL_GAP,
+    alignItems: 'center',
+  },
 }));

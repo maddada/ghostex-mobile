@@ -39,6 +39,9 @@ export function toastCardColors(light: boolean): {
   title: string;
   detail: string;
   pressed: string;
+  /** The countdown along the bottom: what is left, and the line it empties on. */
+  countdown: string;
+  countdownTrack: string;
 } {
   return light
     ? {
@@ -48,6 +51,8 @@ export function toastCardColors(light: boolean): {
         title: '#18181b',
         detail: 'rgba(0,0,0,0.56)',
         pressed: 'rgba(0,0,0,0.08)',
+        countdown: 'rgba(0,0,0,0.5)',
+        countdownTrack: 'rgba(0,0,0,0.07)',
       }
     : {
         background: '#1d1d20',
@@ -56,6 +61,8 @@ export function toastCardColors(light: boolean): {
         title: '#ececee',
         detail: 'rgba(255,255,255,0.6)',
         pressed: 'rgba(255,255,255,0.1)',
+        countdown: 'rgba(255,255,255,0.5)',
+        countdownTrack: 'rgba(255,255,255,0.07)',
       };
 }
 

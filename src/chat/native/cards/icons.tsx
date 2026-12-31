@@ -474,6 +474,33 @@ const GLYPHS = {
       'M7 16l0 .01',
     ],
   },
+  /** The Library (desktop `titlebar/folders.svg`). */
+  folders: {
+    paths: [
+      'M9 3h3l2 2h5a2 2 0 0 1 2 2v7a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-9a2 2 0 0 1 2 -2',
+      'M17 16v2a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-9a2 2 0 0 1 2 -2h2',
+    ],
+  },
+  /** The Library's thumbnails. */
+  'layout-grid': {
+    paths: [
+      'M4 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4',
+      'M14 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4',
+      'M4 15a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4',
+      'M14 15a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4',
+    ],
+  },
+  /** The Library's details. */
+  'list-details': {
+    paths: [
+      'M13 5h8',
+      'M13 9h5',
+      'M13 15h8',
+      'M13 19h5',
+      'M3 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4',
+      'M3 15a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4',
+    ],
+  },
   photo: {
     paths: [
       'M15 8h.01',
@@ -496,6 +523,15 @@ const GLYPHS = {
     ],
   },
   circle: { paths: ['M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0'] },
+  'git-merge': {
+    paths: [
+      'M5 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0',
+      'M5 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0',
+      'M15 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0',
+      'M7 8l0 8',
+      'M7 8a4 4 0 0 0 4 4h4',
+    ],
+  },
   'circle-check': { paths: ['M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0', 'M9 12l2 2l4 -4'] },
   'circle-minus': { paths: ['M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0', 'M9 12l6 0'] },
   /** The Blocked pill's icon (desktop `titlebar/circle-minus-filled.svg`). */

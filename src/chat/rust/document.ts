@@ -379,8 +379,6 @@ export type QuietStretch = {
   running?: boolean;
   /** "8 calls": the running line's tool calls so far, small and muted at its right end. */
   calls?: string;
-  /** Calm Quiet View's running line: when the turn began (ms); drawn "Working · 1m 12s", counting up. */
-  startedAt?: number;
   /** Starts open (Expand the last turn). */
   open?: boolean;
   /** Opening it would show nothing: it has no arrow and stays shut (gx-chat-core `quiet_contents.rs`,
@@ -430,12 +428,8 @@ export type QuietAnswers = {
   page?: { url?: string; title?: string };
 };
 
-/** The document's `quietView`: absent where the chat has no Quiet View settings (an older computer). */
+/** The document's `quietView`: the lines the work between replies folds into. */
 export type QuietViewDocument = {
-  /** The chat's choice: its own from the View menu, else its default. */
-  on: boolean;
-  /** What the chat would be in without a choice of its own. */
-  defaultOn: boolean;
   stretches?: QuietStretch[];
   answers?: QuietAnswers[];
 };
@@ -997,6 +991,10 @@ export type ChatDocument = {
   approvalInDock?: 'notice' | 'prompt' | null;
   /** An Inbox row's reply arrow goes straight to the chat box (Settings > Chat > Inbox reply arrow, `chatInboxReplyArrow` set to `chat`); absent from an older core. */
   inboxReplyInChat?: boolean;
+  /** A tapped answer goes into the chat box: a pick-several ask's Send says Put in chat; absent from an older core. */
+  answersGoInChat?: boolean;
+  /** What the chat box answers now, not sent yet: the words after its pill by question tag (`Q12`), `''` by form id for a card (gx-chat-core `questions/box_answers.rs`); absent from an older core. */
+  answersInBox?: { [tag: string]: string };
   /** A coordinator's worker thread: messages between agents draw as bubbles, thread reports start opened (gx-chat-core `extras::agent_message_bubbles`). */
   agentMessageBubbles?: boolean;
   /** The background tasks the agent left running, or null; the Background pill's sheet. Desktop: `background_tasks.rs`. */
@@ -1174,6 +1172,10 @@ export type QueueCapabilities = {
 
 export type QueuedPrompt = {
   id: string;
+  /** What a row is known by from the frame its message is queued in; `id` changes when gxserver answers for it. */
+  key?: string;
+  /** gxserver has not answered for the row yet. Its buttons work; it can't be dragged. */
+  arriving?: boolean;
   /** A normal send held during startup: drawn in the transcript, not above the composer. */
   startupSend?: boolean | null;
   text: string;
@@ -1232,6 +1234,8 @@ export type QueuedSuggestion = {
   id: string;
   title: string;
   suggestionType: { id: string; word: string; icon: string } | null;
+  /** The user's words that go with it, empty without any; absent from an older core. */
+  comment?: string;
   takeBack: { label: string; command: UserAction };
 };
 
@@ -1662,6 +1666,8 @@ export type QuestionCard = {
   realApprovalDetail?: string;
   /** Optional brief note explaining why an approval still reached the user (e.g. in Full access). */
   approvalReason?: string;
+  /** Which level asked, "Stop asking in this chat" and its notice (`questions/approval_why.rs`). Desktop: `approval_why.rs`. */
+  approvalWhy?: Json;
   /** Real-text twin of `approvalReason` while Broadcast mode masks it (never drawn). */
   realApprovalReason?: string;
   /** Processed approval display spans (hidden/bidi/control/escape markers + start/end shortening). */

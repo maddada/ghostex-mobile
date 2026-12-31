@@ -708,6 +708,9 @@ function GroupBlinkOutline({ light }: { light: boolean }) {
   );
 }
 
+/** The id of the fold at the end of the list. */
+const AGENT_FOLD = 'agent';
+
 function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null }: BoardMenuProps) {
   const styles = useStyles();
   const P = useTranscriptTheme();
@@ -724,7 +727,14 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
   // mirror: `CoordinatorBoardView::board_group_open_overrides` & `board_group_expanded_overrides`).
   const [groupOpenOverrides, setGroupOpenOverrides] = useState<Record<string, OptimisticToggle>>({});
   const [groupExpandedOverrides, setGroupExpandedOverrides] = useState<Record<string, OptimisticToggle>>({});
-  const boardGroups = arr(obj(document?.coordinatorBoard)?.groups);
+  // The groups the user has no part in sit under one fold at the end (gx-chat-core `work_panel::AGENT_FOLD`, with
+  // the user's decision); a chat core from before it lists them by themselves.
+  const agentFold = obj(obj(document?.coordinatorBoard)?.agentFold);
+  const coreGroups = obj(document?.coordinatorBoard)?.groups;
+  const boardGroups = useMemo(
+    () => [...arr(coreGroups), ...(agentFold === null ? [] : [agentFold])],
+    [coreGroups, agentFold],
+  );
   const focusSeq = focus?.seq ?? null;
   const focusGroup = focus?.group ?? null;
   useEffect(() => {
@@ -732,9 +742,10 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
     setGroupOpenOverrides((prev) => {
       if (Object.keys(prev).length === 0) return prev;
       if (focusGroup) {
-        if (!(focusGroup in prev)) return prev;
+        if (!(focusGroup in prev) && !(AGENT_FOLD in prev)) return prev;
         const next = { ...prev };
         delete next[focusGroup];
+        delete next[AGENT_FOLD];
         return next;
       }
       return {};
@@ -830,6 +841,14 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
   // CDXC:Coordinators 2026-12-09 SEE-ALSO: hidden unless the computer's Work item topics flag is on (the user's words are in apps/desktop/src/app/native_chat/work_topic.rs).
   const topicsShown = useWorkItemTopics();
   const board = obj(document.coordinatorBoard);
+  const foldedGroups = agentFold === null ? [] : arr(agentFold.groups);
+  const foldOpen = groupOpenOverrides[AGENT_FOLD]?.target ?? isTrue(agentFold, 'open');
+  const allGroups = arr(board?.groups);
+  const listedGroups = [
+    ...allGroups.filter((group) => !foldedGroups.includes(str(group, 'id'))),
+    ...(agentFold === null ? [] : [agentFold]),
+    ...(foldOpen ? allGroups.filter((group) => foldedGroups.includes(str(group, 'id'))) : []),
+  ];
   const topicObj = obj(board?.topic);
   const topic = str(topicObj, 'text');
   /*
@@ -965,10 +984,34 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
       {board === null ? null : (
         <ScrollView ref={list} style={styles.rows} contentContainerStyle={styles.rowsContent} nestedScrollEnabled>
           {!isTrue(board, 'empty') ? <HoldHint>Touch and hold a title for actions</HoldHint> : null}
-          {arr(board.groups).map((group) => {
+          {listedGroups.map((group) => {
             const id = str(group, 'id');
             const coreOpen = isTrue(group, 'open');
             const open = groupOpenOverrides[id]?.target ?? coreOpen;
+            const toggleOpen = () => {
+              animateNextFold();
+              setGroupOpenOverrides((prev) => ({
+                ...prev,
+                [id]: nextOptimisticToggle(prev[id], !open, coreOpen),
+              }));
+              chat.dispatch({ type: 'toggleCoordinatorBoardGroup', group: id });
+            };
+            if (id === AGENT_FOLD) {
+              return (
+                <Pressable
+                  key={id}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: open }}
+                  accessibilityLabel={`${str(group, 'label')}, ${num(group, 'count') ?? 0}`}
+                  onPress={toggleOpen}
+                  style={styles.groupLine}
+                >
+                  <Glyph name={open ? 'chevron-down' : 'chevron-right'} size={12} color={P.cardMuted} />
+                  <Text style={[styles.groupTitle, { color: P.cardMuted }]}>{str(group, 'label')}</Text>
+                  <Text style={styles.groupCount}>{num(group, 'count') || ''}</Text>
+                </Pressable>
+              );
+            }
             const coreExpanded = str(group, 'moreLabel') === 'Show fewer';
             const expanded = groupExpandedOverrides[id]?.target ?? coreExpanded;
             const GROUP_ROWS = 5;
@@ -989,6 +1032,7 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
             return (
               <View
                 key={id}
+                style={foldedGroups.includes(id) ? styles.foldedGroup : undefined}
                 onLayout={(event) => {
                   groupTops.current[id] = event.nativeEvent.layout.y;
                   scrollToFocus();
@@ -998,15 +1042,7 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
                   accessibilityRole="button"
                   accessibilityState={{ expanded: open }}
                   accessibilityLabel={`${str(group, 'title')}, ${num(group, 'count') ?? 0}`}
-                  onPress={() => {
-                    const nextOpen = !open;
-                    animateNextFold();
-                    setGroupOpenOverrides((prev) => ({
-                      ...prev,
-                      [id]: nextOptimisticToggle(prev[id], nextOpen, coreOpen),
-                    }));
-                    chat.dispatch({ type: 'toggleCoordinatorBoardGroup', group: id });
-                  }}
+                  onPress={toggleOpen}
                   style={styles.groupLine}
                 >
                   <Glyph name={open ? 'chevron-down' : 'chevron-right'} size={12} color={P.cardMuted} />
@@ -1559,6 +1595,9 @@ const useStyles = themedStyles((P) => ({
     alignItems: 'center',
     gap: 7,
     paddingVertical: 7,
+  },
+  foldedGroup: {
+    marginLeft: 12,
   },
   groupTitle: {
     flexShrink: 1,

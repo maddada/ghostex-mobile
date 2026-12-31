@@ -176,20 +176,3 @@ export async function resetHubAccountCooldown(
   );
   return answer.ok ? { ok: true, value: true } : answer;
 }
-
-/** Formats an ISO cooldown reset timestamp relative to `nowMs`. */
-export function formatCooldownReset(iso: string, nowMs: number = Date.now()): string | null {
-  if (iso.length === 0) return null;
-  const targetMs = Date.parse(iso);
-  if (!Number.isFinite(targetMs)) return null;
-  const seconds = Math.floor((targetMs - nowMs) / 1000);
-  if (seconds <= 0) return 'ready soon';
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `resets in ${Math.max(1, minutes)}m`;
-  if (minutes < 24 * 60) return `resets in ${Math.floor(minutes / 60)}h ${minutes % 60}m`;
-  const date = new Date(targetMs);
-  return `resets ${date.toLocaleDateString(undefined, { weekday: 'short' })} ${date.toLocaleTimeString(undefined, {
-    hour: 'numeric',
-    minute: '2-digit',
-  })}`;
-}

@@ -22,8 +22,8 @@ export type Notice = {
   durationMs?: number;
   /** An accessible alert, with an explicit iOS announcement where live regions do not apply. */
   announce?: boolean;
-  /** One button at the notice's end. */
-  action?: { label: string; onPress: () => void };
+  /** One button at the notice's end; `countsDown` shows how long an Undo is still there (`CountdownBar.tsx`). */
+  action?: { label: string; onPress: () => void; countsDown?: boolean };
   /** Its distance from the bottom of the screen, where no `ToastPlace` says one. */
   bottom?: number;
   /** The person closed it, by a swipe or a screen reader's Dismiss; not when its time or place ended. */

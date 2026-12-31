@@ -47,6 +47,7 @@ import { initPushNotifications } from './src/notifications/pushStore';
 import { useAgentHotkeysStore } from './src/settings/agentHotkeys';
 import { useExtraKeysStore } from './src/settings/extraKeys';
 import { initSettingsNativeSync } from './src/settings/nativeSync';
+import { CHECK_ROWS_STORAGE_KEY, loadCheckRows } from './src/screens/settings/checkRows';
 import { useSettingsStore, useWordsInUse } from './src/settings/store';
 import { initChatGridClaim } from './src/terminal/chatGridClaim';
 import { initTerminalKeepAwake } from './src/terminal/keepAwake';
@@ -125,6 +126,7 @@ import AutomationsScreen from './src/screens/AutomationsScreen';
 import SshPairingNotices from './src/components/security/SshPairingNotices';
 import EasyConnectFallbackAsk from './src/components/security/EasyConnectFallbackAsk';
 import GroupComputersAsk from './src/components/security/GroupComputersAsk';
+import MainComputerAsk from './src/components/security/MainComputerAsk';
 import ApprovalAlerts from './src/components/security/ApprovalAlerts';
 import BroadcastIndicator from './src/components/common/BroadcastIndicator';
 import { WindowPages } from './src/components/common/AppModal';
@@ -157,6 +159,7 @@ import {
   SettingsCopy,
   WebPreviewCopy,
 } from './src/copy';
+import { LibraryCopy } from './src/copy/library';
 import { LivePagesCopy } from './src/copy/livePages';
 import { AchievementsCopy } from './src/copy/achievements';
 import { MeshCopy } from './src/copy/mesh';
@@ -289,7 +292,9 @@ function AppContent() {
       UNIFIED_SAVED_STATE_KEY,
       RELOAD_RESTORE_STORAGE_KEY,
       VOICE_CAPABLE_STORAGE_KEY,
+      CHECK_ROWS_STORAGE_KEY,
     ]);
+    loadCheckRows();
     initTerminalEvents();
     initTabTitleSync();
     initNotSentKeys();
@@ -566,6 +571,11 @@ function AppContent() {
                     options={{ title: LivePagesCopy.title }}
                   />
                   <Stack.Screen
+                    name="Library"
+                    getComponent={() => require('./src/screens/LibraryScreen').default}
+                    options={{ title: LibraryCopy.title }}
+                  />
+                  <Stack.Screen
                     name="MediaGen"
                     getComponent={() => require('./src/screens/MediaGenScreen').default}
                     options={{ title: 'Media Gen' }}
@@ -663,6 +673,8 @@ function AppContent() {
         {/* Whether a Tailscale computer falls back to Easy Connect: asked once per computer. */}
         <EasyConnectFallbackAsk />
         <GroupComputersAsk />
+        {/* What picking another main computer changes, before it happens (src/settingsSync/askMainComputer.ts). */}
+        <MainComputerAsk />
         {/* A connected computer's approval request, live (src/security/approvalAlerts.ts). */}
         <ApprovalAlerts />
         {/* Agent switch requests shown as clickable toasts instead of switching automatically. */}

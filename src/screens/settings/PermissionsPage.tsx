@@ -87,6 +87,7 @@ function ComputerPermissions({ machine }: { machine: MachineRecord | null }) {
           machine,
           level,
           `${PermissionsCopy.notice.reason} (${computer})`,
+          values.setsFolderTrust,
           values.serverId,
         );
         if (refused !== null) setError({ level, message: refused });
@@ -152,6 +153,7 @@ function ComputerPermissions({ machine }: { machine: MachineRecord | null }) {
             level={values?.custom === true ? null : (values?.level ?? null)}
             disabled={values === null || saving}
             onPick={pick}
+            folderTrustOffOn={values?.level === 'ask-risky' && values.folderTrustStaysOff ? computer : null}
             notice={
               error === null
                 ? null

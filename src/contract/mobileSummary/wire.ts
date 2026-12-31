@@ -80,6 +80,8 @@ export type MobileSummaryWireSession = {
   /** On a thread: its coordinator's ids and the thread's state (server/src/coordinators/presentation.rs). */
   coordinatorProjectId?: string;
   coordinatorSessionId?: string;
+  /** That coordinator stands in for the thread's own, closed one (server/src/coordinators/left_workers.rs). */
+  coordinatorStandsIn?: boolean;
   coordinatorThreadState?: string;
   /** A coordinator started it as a thread, also one on another computer (gxserver coordinators/user_lists.rs). */
   startedByCoordinator?: boolean;

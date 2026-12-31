@@ -51,7 +51,7 @@ import {
   useReplyMenuActions,
   useUserMenuActions,
 } from './MessageActions';
-import { PageAnswersCard } from './PageAnswersCard';
+import { AnswersUnderQuietLine, PageAnswersCard } from './PageAnswersCard';
 import { ReplyChip, useReplyChipLabel } from './ReplyChip';
 import { FoldedReply } from './replyFolds';
 import { openTranscriptMenu, type MessageMenuAction } from './transcriptMenuStore';
@@ -71,6 +71,7 @@ import { BoxedToolCards, InWorkingLine } from './ToolCard';
 import { BoxedCardToolRows, hasVisibleTools, ShellCommandCard, ToolRows } from './ToolRows';
 import { fileNames, QuietEditLine } from './quietWork';
 import { SecretAttachment } from '../composer/SecretAttachment';
+import { AnswersUnsend } from './UnsendControls';
 import { LeftUserMessage, userStyleProse } from './userMessageLook';
 import { AgentReplyBubble, agentBubble } from './agentReplyBubble';
 import { ReplySenderLine, YouSenderLine } from './senderLine';
@@ -112,7 +113,7 @@ export const MessageRow = memo(function MessageRow({ message }: { message: Proje
   if (message.pending === true) return <PendingRow user={message.role === 'user'} />;
   if (message.role === 'user' && obj(message.interAgentMessage) !== null) return <InterAgentCard message={message} />;
   if (message.role === 'user' && obj(message.pageAnswers) !== null) {
-    if (obj(message.pageAnswers)?.withText !== true) return <PageAnswersCard message={message} />;
+    if (obj(message.pageAnswers)?.withText !== true) return <AnswersOnly message={message} />;
     // The user's own words besides the answers follow as their ordinary message (desktop transcript.rs).
     return (
       <View style={styles.answersWithText}>
@@ -135,6 +136,17 @@ export const MessageRow = memo(function MessageRow({ message }: { message: Proje
     </FoldedReply>
   );
 });
+
+/** Answers with no words of the user's own, and their Unsend; under Quiet View's line that draws it. */
+function AnswersOnly({ message }: { message: ProjectedMessage }) {
+  const underQuietLine = useContext(AnswersUnderQuietLine);
+  return (
+    <View>
+      <PageAnswersCard message={message} />
+      {underQuietLine ? null : <AnswersUnsend messageId={message.id} />}
+    </View>
+  );
+}
 
 /**
  * An agent's message, with the coordinator's work item cards that sit under it (`workCards`,

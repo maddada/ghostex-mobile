@@ -298,10 +298,10 @@ export function AskOption({
           )
         ) : null}
       </View>
-      {keyLabel !== undefined ? <Keycap label={keyLabel} lit={picked} /> : null}
       {starredList === true ? (
         <View style={styles.optionStar}>{recommended === true ? <RecommendedStar color={P.foreground} /> : null}</View>
       ) : null}
+      {keyLabel !== undefined ? <Keycap label={keyLabel} lit={picked} /> : null}
     </Pressable>
   );
 }
@@ -592,7 +592,7 @@ const useStyles = themedStyles((P) => ({
     fontSize: 13,
     lineHeight: 19,
   },
-  // On the label's first line, and on the keycap's; empty where the option is not the recommended one.
+  // On the label's first line, before the keycap (the desktop's ask_card.rs); empty where the option is not the recommended one.
   optionStar: {
     width: 10,
     height: 20,

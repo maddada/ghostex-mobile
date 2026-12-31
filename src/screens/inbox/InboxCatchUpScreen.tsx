@@ -16,6 +16,15 @@ import { CatchUpBackdrop, CatchUpDeckCover, DeckPageCard } from '../../chat/nati
 import { forAgentsRow } from '../../chat/native/cards/InboxStatuses';
 import { askColor } from '../../chat/native/cards/askCard';
 import { CardMoreMenu } from '../../chat/native/cards/CardMoreMenu';
+import {
+  commentDraftRow,
+  dropReplyDrafts,
+  keepReplyDraft,
+  loadReplyDrafts,
+  replyDraft,
+  useReplyDraft,
+  type ReplyDraftScope,
+} from '../../chat/native/cards/replyDrafts';
 import { CatchUpSeats } from '../../chat/native/cards/CatchUpSeats';
 import { Glyph, type GlyphName } from '../../chat/native/cards/icons';
 import type { SheetSize } from '../../chat/native/cards/pageArtBackdrop';
@@ -144,7 +153,7 @@ function Run({
   const keyboardUp = useKeyboardTop() !== null;
   const [listOpen, setListOpen] = useState(false);
   const [changeBox, setChangeBox] = useState(false);
-  const [box, setBox] = useState<{ on: string; words: string } | null>(null);
+  const [box, setBox] = useState<{ on: string; words: string | null; comments: boolean } | null>(null);
   const [asks, setAsks] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   /** Item key picked directly from `RunListSheet`, so its Live page stands at full size at once. */
@@ -163,8 +172,17 @@ function Run({
   const step = run.step();
   const on = JSON.stringify(run.current);
   // Only of the item it was opened on: drawn once under the next one, it calls the keyboard back up over the Undo.
-  const reply = box?.on === on ? box.words : null;
-  const setReply = (words: string | null): void => setBox(words === null ? null : { on, words });
+  const opened = box?.on === on ? box : null;
+  const comments = opened?.comments === true;
+  const commentDraft = commentDraftOf(run, step?.entries[0]);
+  // The computer's copy may come while the box is open: it is shown until something is typed.
+  useReplyDraft(commentDraft?.scope ?? null, commentDraft?.row ?? null);
+  const reply = opened === null ? null : (opened.words ?? commentDraft?.words() ?? '');
+  const setReply = (words: string | null): void => {
+    setBox(words === null ? null : { on, words, comments });
+    if (comments && words !== null) commentDraft?.keep(words);
+  };
+  const openComment = (): void => setBox({ on, words: null, comments: true });
   const backToList = run.fromList && run.phase === 'end';
   useEffect(() => {
     if (!backToList) return;
@@ -179,9 +197,18 @@ function Run({
   useEffect(() => {
     const now = inboxRun();
     const write = takeInboxWrite(now?.current ?? null);
-    setBox(
-      write?.with === 'reply' ? { on, words: write.words ?? now?.step()?.entries[0]?.item.unsent ?? '' } : null,
-    );
+    const entry = now?.step()?.entries[0];
+    const draft = now === null || now === undefined ? null : commentDraftOf(now, entry);
+    // What was typed on it and not sent, also in its chat or on the computer.
+    draft?.load();
+    if (write?.with === 'comment') {
+      // Taken back: a draft again.
+      if (write.words !== undefined) draft?.keep(write.words);
+      setBox({ on, words: write.words ?? null, comments: true });
+    } else if (write?.with === 'reply') {
+      const unsent = entry?.item.unsentComment === true ? '' : (entry?.item.unsent ?? '');
+      setBox({ on, words: write.words ?? unsent, comments: false });
+    } else setBox(null);
     setAsks(write?.with === 'askForChanges');
     setChangeBox(false);
   }, [on]);
@@ -228,7 +255,8 @@ function Run({
       const project = entry === undefined ? undefined : run?.project(entry.project);
       if (step?.entries.length === 1 && entry !== undefined && project !== undefined)
         if (inboxAnswerSignsIn(project, entry.item, command(entry.item))) return;
-      answerInInboxRun(id, mark, label, command, opensChat);
+      const taken = answerInInboxRun(id, mark, label, command, opensChat);
+      if (taken && comments) commentDraft?.drop();
       if (opensChat === true && entry !== undefined) openChat(run, entry, false);
     }, mark === 'read');
   };
@@ -361,7 +389,9 @@ function Run({
               step={step}
               masked={masked}
               reply={reply}
+              comments={comments}
               onReply={setReply}
+              onComment={openComment}
               onAnswer={answer}
               onLater={() => move(() => putOffInboxItem(step.id), true)}
               onNext={() => move(() => changeInboxRun((one) => one.advance()), true)}
@@ -379,6 +409,27 @@ function Run({
       />
     </KeyboardAvoidingContainer>
   );
+}
+
+/**
+ * The comment typed for a suggestion and not queued: one draft with the box in its chat, on the phone and its computer
+ * (`replyDrafts.ts`). Null where none is taken.
+ */
+function commentDraftOf(run: InboxRun, entry: InboxRunEntry | undefined) {
+  const project = entry === undefined ? undefined : run.project(entry.project);
+  const machine = project === undefined ? null : findMachineRecord(project.machineId);
+  if (entry === undefined || project === undefined || machine === null || entry.item.comment === null) return null;
+  const { id, sessionId, comment, unsent, unsentComment } = entry.item;
+  const scope: ReplyDraftScope = { machine, projectId: project.projectId, sessionId };
+  const row = commentDraftRow(id);
+  return {
+    scope,
+    row,
+    load: () => loadReplyDrafts(scope),
+    words: () => replyDraft(scope, row) || (unsentComment === true ? unsent : '') || comment.words,
+    keep: (words: string) => keepReplyDraft(scope, row, words),
+    drop: () => dropReplyDrafts(scope, [row]),
+  };
 }
 
 /** The item's chat, at what it asks or on its own. Catch up is still there on the way back. */

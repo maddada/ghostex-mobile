@@ -66,12 +66,7 @@ export function ComputerRow({ row, dispatch, onShow }: { row: JsonRecord; dispat
   );
 }
 
-/** The room its words and Retry want on the bar: with less beside the keys it takes a line of its own. */
-export function computerLineWidth(row: JsonRecord, fontScale: number): number {
-  return 24 + (str(row, 'title').length * 7.4 + (isTrue(row, 'busy') ? 0 : 56)) * fontScale;
-}
-
-/** The folded bar's status while the chat's computer can't be reached. */
+/** The line above the folded Inbox while the chat's computer can't be reached. */
 export function ComputerLine({ row, dispatch }: { row: JsonRecord; dispatch: Dispatch }) {
   const styles = useStyles();
   const P = useTranscriptTheme();

@@ -93,7 +93,7 @@ import { readExportedPage, shareExportedPage } from './cards/pageExport';
 import { openNamedSession, showNamedProject, usePageLinks } from './cards/pageLinks';
 import { undoPage } from './cards/pageAnswers';
 import { onPageReopened } from './cards/pageReopen';
-import { keepReplyDraft, SESSION_REPLY_ROW } from './cards/replyDrafts';
+import { isOwnDraft, keepReplyDraft, SESSION_REPLY_ROW } from './cards/replyDrafts';
 import { PageAnswersWaiting } from './cards/PageAnswersWaiting';
 import { ConnectionLostNotice, SpinnerNotice, useConnectionLostNoticeShown } from './cards/ConnectionLostNotice';
 import type { BoardFocus } from './cards/CoordinatorBoard';
@@ -151,6 +151,7 @@ import { SaveMarkdownDialog } from './transcript/SaveMarkdownDialog';
 import type { ToastKind } from '../../components/common/toastLook';
 import { extensionNotice } from './extensionNotice';
 import { ChatToast, toastKindOfLevel, type Toast } from './ChatToast';
+import { SavedCopyLine } from './composer/SavedCopyLine';
 import { ChatExtensionSlots } from './extensions/ChatExtensionSlots';
 import { useChatExtensionUndo } from './extensions/useChatExtensionUndo';
 import { TabSwipeView, type TabSwipe } from './TabSwipe';
@@ -956,8 +957,8 @@ export default function NativeChatScreen({
           columnFrame.height - columnFrame.transcriptTop - Math.max(0, columnFrame.composerHeight),
           keyboardUp,
         );
-  // The working status rides on the dock's bar while the dock shows (desktop `composer.rs`: with a
-  // dock the status has no bar of its own); a finished turn's Worked line goes after its minute.
+  // The working status has a line above the dock while the dock shows (`ActivityLine`; with a dock
+  // the status has no card of its own); a finished turn's Worked line goes after its minute.
   const workedLineSpent = useWorkedLineSpent(document?.workingCard);
   const dockStatus = document === null ? null : dockStatusCard(document, workedLineSpent);
   const dockShown = document !== null && workDockShown(document, dockStatus);
@@ -1056,6 +1057,10 @@ export default function NativeChatScreen({
                     <NativeTranscript chat={chat} active={visible} sessionKey={attachSessionKey(machine.id, sessionId)} />
                     {/* Scroll-to-bottom, floating over the transcript's bottom edge. */}
                     {document === null ? null : <LoneScrollBottom />}
+                    {/* "Loading", in the middle at the same height; an interrupt toast takes its place. */}
+                    {composerShown && !composerExpanded && document?.savedCopy && !document.interruptToast ? (
+                      <SavedCopyLine notice={document.savedCopy} dispatch={chat.dispatch} />
+                    ) : null}
                   </TabSwipeView>
                   {/* The chat's toast, just above its controls (ChatToast.tsx). */}
                   <ChatToast toast={toast} active={visible && !parked && screenFocused} />
@@ -1460,7 +1465,7 @@ function useChatViewRequests(
       ...(detail.length > 0 ? { title: message, message: detail } : { message }),
       error: false,
       durationMs,
-      action: { label: 'Undo', onPress: undo },
+      action: { label: 'Undo', countsDown: true, onPress: undo },
       key,
     });
   }, []);
@@ -1567,10 +1572,10 @@ function useChatViewRequests(
             return;
           case 'hostAction': {
             if (request.action === 'workReplyFailed') {
-              const failedText = (request.params as { text?: unknown } | null)?.text;
-              if (typeof failedText === 'string' && failedText.length > 0) {
-                keepReplyDraft({ machine, projectId, sessionId }, SESSION_REPLY_ROW, failedText);
-              }
+              const { key, text } = (request.params ?? {}) as { key?: unknown; text?: unknown };
+              // A suggestion's comment that was not queued goes back to its own box, not over a Reply begun meanwhile.
+              const row = typeof key === 'string' && isOwnDraft(key) ? key : SESSION_REPLY_ROW;
+              if (typeof text === 'string' && text.length > 0) keepReplyDraft({ machine, projectId, sessionId }, row, text);
               return;
             }
             // Undo on a page sent from Catch up (gx-chat-core `extras/inbox_catch_up/pages.rs`).
@@ -1643,6 +1648,10 @@ function useChatViewRequests(
             } else if (request.action === 'openSettingsPage' && pageOf(request.params) === 'agents') {
               // The model picker's "+": this computer's Agent CLIs, where agents are installed.
               navigation.navigate('MachineSection', { machineId, section: 'tools' });
+            } else if (request.action === 'openSettingsPage' && pageOf(request.params) === 'permissions') {
+              // "For all chats…" on an approval card and in the mode's list: the level of this chat's computer.
+              pickSettingsComputer(machineId);
+              navigation.navigate('SettingsPage', { page: 'permissions' });
             } else if (request.action === 'openSettingsPage' && pageOf(request.params) === 'connectors') {
               // The Session details panel's Connectors Manage: Settings › Connectors at this chat's computer.
               pickConnectorsComputer(machineId);

@@ -29,7 +29,7 @@ import { type ContextMenuItem, type MenuAnchor } from '../../components/sessions
 import type { WorkChipActions } from '../../components/sessions/WorkChips';
 import { NewSessionProjectRow } from '../../components/sessions/NewSessionPlace';
 import { blockedDetail } from '../../components/sessions/sessionStatus';
-import { hasBusyThreads } from './inactive-sessions';
+import { hasBusyThreads, isThreadOf } from './inactive-sessions';
 import { noteNewSessionIn, projectChoicesNow, repoKeyOfProject } from './new-session-place';
 import { ShareNewChatCopy } from '../../copy/share';
 import type { NewChatOpener } from './newChatOpener';
@@ -133,6 +133,7 @@ import {
   StripCopy,
   WebPreviewCopy,
 } from '../../copy';
+import { LibraryCopy } from '../../copy/library';
 import { LivePagesCopy } from '../../copy/livePages';
 import { isDemoMachine } from '../../demo/identity';
 import { Glyph } from '../../chat/native/cards/icons';
@@ -151,7 +152,8 @@ import { AchievementsCopy } from '../../copy/achievements';
 import { GxAirCopy } from '../../copy/gxAir';
 import { CopyPathCopy } from '../../copy/copyPath';
 import { SessionsMenuCopy } from '../../copy/sessionsMenu';
-import { useGxAirShown } from '../../gxAir/store';
+import { useAirFolds, useGxAirShown } from '../../gxAir/store';
+import { foldAllLook } from '../../inbox/foldAll';
 import { useSettingsStore } from '../../settings/store';
 import { openNoProjectFolder } from '../../settings/openOnComputer';
 import { setSidebarSetting } from '../../settingsSync/settingsSync';
@@ -204,7 +206,6 @@ import {
   COORDINATOR_UPDATED_NOTICE,
   COPY_NOTICES,
   copyWithNotice,
-  makeCoordinator as makeCoordinatorWith,
   makeMainCoordinator as makeMainCoordinatorWith,
   resolveCoordinatorThread as resolveCoordinatorThreadWith,
   sleepInactiveCoordinatorThreads as sleepInactiveCoordinatorThreadsWith,
@@ -367,13 +368,15 @@ export type SessionsScreenMenusDeps = {
    * time (SessionsScreen.tsx `afterSessionMenu`).
    */
   closeSessionMenuThen: (work: () => void) => void;
-  setTransientStatus: (message: string | null, options?: { title?: string }) => void;
+  setTransientStatus: (message: string | null, options?: { title?: string; error?: boolean }) => void;
   /** The Unified list's Snooze (a wake time) and Unsnooze (`null`), through gxserver. */
   snoozeSession?: (target: MachineRecord, session: GhostexSession, wakeAt: Date | null) => Promise<void>;
   /** What a row's work chips do; Clean Up Worktree and Keep Worktree run its `answerCleanup`, as the row's sheet does. */
   workChipActions: (target: MachineRecord | null, session: GhostexSession) => WorkChipActions | undefined;
   /** The GBots list (contract/gbots.ts): offered while the drawn computer has GBots on, and whether it shows now. */
   gbotsSpace: { available: boolean; shown: boolean; show: (shown: boolean) => void };
+  /** The groups Gx Air's list shows (`AirGroup.key`), for Collapse All. */
+  airGroupKeys: readonly string[];
 };
 
 export function useSessionsScreenMenus({
@@ -404,6 +407,7 @@ export function useSessionsScreenMenus({
   snoozeSession,
   workChipActions,
   gbotsSpace,
+  airGroupKeys,
 }: SessionsScreenMenusDeps) {
   // The one session menu's layout (session-menu/layout.ts): the chat core's, or the bundled copy until it answers.
   const sessionMenuLayout = useSessionMenuLayout();
@@ -486,6 +490,7 @@ export function useSessionsScreenMenus({
   const menuIconColor = appearance.foreground;
   const gxAirEnabled = useSettingsStore((state) => state.settings.gxAirEnabled);
   const gxAirShown = useGxAirShown();
+  const airFolded = useAirFolds((state) => state.folded);
   const dangerIconColor = appearance.danger;
 
   // Session and project menus (desktop sidebar parity) ------------------------
@@ -665,10 +670,8 @@ export function useSessionsScreenMenus({
   /** The coordinator rows' progress line and notices (./session-menu-actions.ts, shared with the chat's and terminal's ⋯). */
   const menuFeedback: SessionMenuFeedback = {
     setProgress,
-    notify: (message) => setTransientStatus(message),
+    notify: (message, error) => setTransientStatus(message, { error }),
   };
-  const makeCoordinator = (machine: MachineRecord, session: GhostexSession) =>
-    makeCoordinatorWith(machine, session, menuFeedback);
   const makeMainCoordinator = (machine: MachineRecord, session: GhostexSession) =>
     makeMainCoordinatorWith(machine, session, menuFeedback);
   const sleepInactiveCoordinatorThreads = (machine: MachineRecord, session: GhostexSession) =>
@@ -766,7 +769,7 @@ export function useSessionsScreenMenus({
       if (scope.project === undefined) throw new Error(`Menu message ${message.type} needs a project.`);
       return scope.project;
     };
-    // Close, Close Below, Close Inactive, Close Project, Remove Worktree and Make Coordinator asked "Are you sure?" on
+    // Close, Close Below, Close Inactive, Close Project and Remove Worktree asked "Are you sure?" on
     // their own row already (./confirm-commands.ts), so they act at once.
     switch (message.type) {
       case 'closeSession': {
@@ -802,12 +805,9 @@ export function useSessionsScreenMenus({
       case 'exportSessionTranscript':
         void exportTranscript(requireSession());
         return;
-      case 'makeCoordinator': {
-        const { session } = requireSession().item;
-        setOverlay(NONE);
-        void makeCoordinator(machine, session);
+      case 'makeCoordinator':
+        setOverlay({ kind: 'makeCoordinator', ctx: requireSession() });
         return;
-      }
       case 'sleepInactiveCoordinatorThreads':
         void sleepInactiveCoordinatorThreads(machine, requireSession().item.session);
         return;
@@ -1106,11 +1106,7 @@ export function useSessionsScreenMenus({
         customTags: summaryFor(ctx.machine.id)?.customSessionTags ?? EMPTY_CUSTOM_SESSION_TAGS,
         below: sessionsBelow(ctx),
         threads: ctx.item.session.isCoordinator
-          ? (summaryFor(ctx.machine.id)?.sessions ?? []).filter(
-              (thread) =>
-                thread.coordinatorProjectId === ctx.item.session.projectId &&
-                thread.coordinatorSessionId === ctx.item.session.sessionId,
-            )
+          ? (summaryFor(ctx.machine.id)?.sessions ?? []).filter((thread) => isThreadOf(thread, ctx.item.session))
           : [],
         project:
           summaryFor(ctx.machine.id)?.projects.find((project) => project.projectId === ctx.item.session.projectId) ??
@@ -1886,6 +1882,7 @@ export function useSessionsScreenMenus({
       },
     };
     if (gxAirShown) {
+      const folds = foldAllLook(airGroupKeys.map((key) => ({ key, open: !airFolded.includes(key) })));
       return [
         {
           kind: 'item',
@@ -1906,6 +1903,16 @@ export function useSessionsScreenMenus({
           onPress: () => {
             setOverlay(NONE);
             navigation.navigate('Machines');
+          },
+        },
+        {
+          kind: 'item',
+          key: 'fold-all',
+          label: folds.label,
+          icon: <Glyph name={folds.icon} size={14} color={menuIconColor} />,
+          onPress: () => {
+            setOverlay(NONE);
+            useAirFolds.getState().foldAllGroups(airGroupKeys);
           },
         },
         gxAir,
@@ -1956,6 +1963,16 @@ export function useSessionsScreenMenus({
       onPress: () => {
         setOverlay(NONE);
         navigation.navigate('LivePages');
+      },
+    });
+    items.push({
+      kind: 'item',
+      key: 'library',
+      label: LibraryCopy.title,
+      icon: <Glyph name="folders" size={14} color={menuIconColor} />,
+      onPress: () => {
+        setOverlay(NONE);
+        navigation.navigate('Library');
       },
     });
     items.push({
@@ -2735,6 +2752,7 @@ export function useSessionsScreenMenus({
     openCoordinatorAgentStep,
     coordinatorAgentMenuItems,
     createCoordinatorOn,
+    menuFeedback,
     loadCoordinatorDetails,
     loadCoordinatorPlaybook,
     saveCoordinatorDetails,

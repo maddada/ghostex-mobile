@@ -36,6 +36,8 @@ export type PromptDialogProps = {
   /** Inline error line (e.g. "Enter a session title."). */
   error?: string | null;
   confirmLabel: string;
+  /** The confirm button waits for what it started. */
+  busy?: boolean;
   onSubmit: (value: string, checkboxValue: boolean) => void;
   onCancel: () => void;
 };
@@ -53,6 +55,7 @@ export default function PromptDialog({
   extra,
   error = null,
   confirmLabel,
+  busy = false,
   onSubmit,
   onCancel,
 }: PromptDialogProps) {
@@ -99,7 +102,7 @@ export default function PromptDialog({
         {extra}
         {error !== null && error.length > 0 ? <Text style={styles.error}>{masked(error)}</Text> : null}
         <DialogButtons>
-          <DialogButton label={confirmLabel} kind="primary" onPress={() => onSubmit(value, checkboxValue)} />
+          <DialogButton label={confirmLabel} kind="primary" busy={busy} onPress={() => onSubmit(value, checkboxValue)} />
           <DialogButton label="Cancel" kind="neutral" onPress={onCancel} />
         </DialogButtons>
       </KeyboardAwareScrollView>

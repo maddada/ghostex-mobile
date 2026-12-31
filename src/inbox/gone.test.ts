@@ -58,6 +58,16 @@ describe('an answered item', () => {
     expect(list.count).toBe(3);
     expect(list.shown[0]?.pings[0]).toMatchObject({ refused: 'Not sent', unsent: 'My words' });
   });
+
+  test('a comment that was not queued is back as the comment, not as a reply', () => {
+    const command = { type: 'inboxCatchUpReply', id: 'a', comment: true };
+    const own = [row('a', { comment: { label: 'Comment + queue', words: 'Before', command } }), row('b')];
+    const notSent = { 'm:G1:a': { line: '', unsent: 'My words', comment: true as const } };
+    const [first, second] = inbox(own, { gone: {}, notSent }).shown[0]?.pings ?? [];
+    expect(first).toMatchObject({ unsent: 'My words', unsentComment: true, comment: { words: 'Before', command } });
+    // A computer whose Ghostex takes none.
+    expect(second?.comment).toBe(null);
+  });
 });
 
 describe('a list that still has it', () => {

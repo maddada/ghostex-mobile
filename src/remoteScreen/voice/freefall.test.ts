@@ -539,7 +539,7 @@ test('deriveFreefallOverlay hides when idle, shows working step, and prioritizes
 
 test('Remote screen refusals say what to turn on, on which computer', () => {
   expect(freefallErrorMessage({ code: 'remoteScreenOff', message: '' }, 'MacBook Pro')).toEqual(
-    'Turn on Allow remote screen on MacBook Pro first.',
+    'Turn on Remote screen first, on MacBook Pro in Settings › Devices.',
   );
   expect(freefallErrorMessage({ code: 'remoteScreenApprovalRequired', message: '' }, 'MacBook Pro')).toEqual(
     'Allow this phone for Remote screen on MacBook Pro first.',

@@ -4,6 +4,8 @@
  * app shell (`{type: 'host', ...}`) appear only for the actions the screen performs.
  */
 
+import { ViewMenuCopy } from '../../../copy/chatBox';
+import { alwaysUseView, type NewChatsOpenIn } from '../../../settings/newChatsOpenIn';
 import type { ChatDocument } from '../../rust/document';
 import { arr, isTrue, obj, str } from './json';
 import { GRID_COLUMNS, rowsOf, type MenuRow } from './MenuSheet';
@@ -83,6 +85,8 @@ export type MoreActionsInput = {
    * Close After Done is a shared place, so `sessionRows` already follows its switch.
    */
   delayedSend?: boolean;
+  /** New chats open in, for View's Always use this view; without it the row is left out. */
+  newChatsOpenIn?: NewChatsOpenIn;
   /**
    * The chat box's Expand: false offers Expand, true (the box fills the chat) offers Collapse; absent where the chat
    * box cannot expand (`NativeComposer`'s `expanded`).
@@ -95,7 +99,7 @@ export type MoreActionsInput = {
  * (desktop's `view_modes_row` in `actions.rs`; the user decision is in gx-chat-core
  * `transcript/view_level.rs`). Summary shows only where this chat has it.
  */
-function viewModesRow(document: ChatDocument, summaryAvailable: boolean): MenuRow {
+function viewModesRow(document: ChatDocument, summaryAvailable: boolean, opensIn: NewChatsOpenIn | undefined): MenuRow {
   const level = document.viewLevel ?? 'normal';
   const levels: { value: 'summary' | 'normal' | 'detailed'; label: string; iconPath: string }[] = [
     { value: 'summary', label: 'Summary', iconPath: 'titlebar/list-check.svg' },
@@ -110,18 +114,13 @@ function viewModesRow(document: ChatDocument, summaryAvailable: boolean): MenuRo
       checked: level === row.value,
       command: { type: 'setDetailLevel', level: row.value },
     }));
-  // Quiet View, for any chat, under the three levels (desktop `actions.rs`; gx-chat-core
-  // `transcript/quiet_view.rs` has the user's words): the chat remembers its own choice. Absent on
-  // an older computer, which sends no Quiet View settings.
-  const quiet = document.quietView;
-  if (quiet !== undefined && quiet !== null) {
-    const on = quiet.on === true;
+  const always = opensIn === undefined ? null : alwaysUseView(level, opensIn);
+  if (always !== null) {
     modes.push({ separator: true });
     modes.push({
-      label: 'Quiet View',
-      iconPath: 'titlebar/eye-off.svg',
-      checked: on,
-      command: { type: 'setQuietView', on: !on },
+      label: ViewMenuCopy.always,
+      switch: always.on,
+      command: { type: 'alwaysUseView', level, opensIn: always.opensIn },
     });
   }
   // Auto-read, under the view settings since layout A (2026-11-12, Q2723), which the one session menu keeps.
@@ -441,6 +440,7 @@ export function moreActionsRows({
   allFolded = false,
   sleeping = false,
   delayedSend = true,
+  newChatsOpenIn,
   expanded,
 }: MoreActionsInput): MenuRow[] {
   const folded = (id: string): boolean => allFolded || overflowed(document, id);
@@ -587,7 +587,7 @@ export function moreActionsRows({
         ];
       }
       case 'view':
-        return [{ ...viewModesRow(document, available('summary')), label: label(id), iconPath: icon(id) }];
+        return [{ ...viewModesRow(document, available('summary'), newChatsOpenIn), label: label(id), iconPath: icon(id) }];
       case 'stopReading':
         // Stop Reading, while this chat is being read; Auto-read lives under View.
         return document.readAloud?.available === true && document.readAloud.speaking

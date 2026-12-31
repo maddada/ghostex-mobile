@@ -1099,6 +1099,8 @@ export type DrawerBuildInput = {
    * Autopilot section.
    */
   autopilotRows?: 'apart' | 'only';
+  /** Draw a worker's folder although no chat is listed in it (`leaveOutWorkerFolders`): a lookup of its own header. */
+  keepWorkerFolders?: boolean;
 };
 
 /**
@@ -1242,6 +1244,36 @@ function mergeRepositoryCopyBuckets(
   }
   for (const [entry, copies] of copiesOf) if (copies.length < 2) copiesOf.delete(entry);
   return copiesOf;
+}
+
+/**
+ * Drops the projects that are one only because an agent's worker started in their folder, while no chat is listed in
+ * them. Runs after the folds, so what counts is the chats left once each worker moved under the chat that started it.
+ *
+ * CDXC:Projects 2026-12-30 SEE-ALSO: the user's decision in packages/gx-core/src/sidebar_view/assemble.rs
+ * (`is_empty_worker_folder`).
+ */
+function leaveOutWorkerFolders(
+  summary: GhostexMobileSummary,
+  sessionsByProjectKey: Map<string, GhostexSession[]>,
+  worktreeOf: ReadonlyMap<string, { project: GhostexProject }>,
+  copiesOf: ReadonlyMap<string, GhostexProject[]>,
+): void {
+  if (!summary.projects.some((project) => project.addedByAgent === true)) return;
+  // A project the user added stands in this entry too: a folded worktree, or another copy of the repository.
+  const usersOwn = new Set(
+    [...worktreeOf.values()]
+      .filter(({ project }) => project.addedByAgent !== true)
+      .map(({ project }) => `id:${project.worktreeParentProjectId}`),
+  );
+  for (const [key, copies] of copiesOf) {
+    if (copies.some((copy) => copy.addedByAgent !== true || usersOwn.has(`id:${copy.projectId}`))) usersOwn.add(key);
+  }
+  for (const project of summary.projects) {
+    const key = `id:${project.projectId}`;
+    if (project.addedByAgent !== true || usersOwn.has(key)) continue;
+    if (sessionsByProjectKey.get(key)?.length === 0) sessionsByProjectKey.delete(key);
+  }
 }
 
 /**
@@ -1449,6 +1481,7 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
   const worktreeOf = foldWorktreeBuckets(summary, projectById, sessionsByProjectKey);
   const copiesOf = mergeRepositoryCopyBuckets(summary, projectById, sessionsByProjectKey);
   const movedThreads = foldCrossProjectThreads(summary, sessionsByProjectKey);
+  if (input.keepWorkerFolders !== true) leaveOutWorkerFolders(summary, sessionsByProjectKey, worktreeOf, copiesOf);
 
   // Desktop display layout: the wire order (server sortOrder) is the stable
   // manual base; browser-first/pinned-first/autopilot/draft-first/activity sorting is applied on top
@@ -1496,6 +1529,8 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
     const bucketSessions = sessionsByProjectKey.get(projectKey);
     if (bucketSessions === undefined) return;
     const project = projectKey.startsWith('id:') ? (projectById.get(projectKey.slice(3)) ?? null) : null;
+    // The list leaves this project out, and its coordinators' threads all moved under them (`foldCrossProjectThreads`).
+    if (project === null && bucketSessions.length === 0) return;
     // The Autopilot list draws Ghostex AI's card alone; Autopilot's rows were lifted (and its threads folded) into it.
     if (autopilotRows === 'only' && project?.isHome !== true) return;
     // Ghostex Help's chats stand in Chats, so its own project shows only where the computer has no Chats.
@@ -1697,7 +1732,12 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
     const threadProjectOf = (session: GhostexSession): { threadProject?: string } => {
       if (session.projectId === projectId || !movedThreads.has(coordinatorRowKey(session))) return {};
       const own = projectById.get(session.projectId);
-      if (own === undefined || own.isNoProject === true || own.isHome === true) return {};
+      // Active projects may leave out the project the thread works in; its session still names it.
+      if (own === undefined) {
+        const unlisted = homeChats.projectIds.has(session.projectId) ? '' : session.projectName.trim();
+        return unlisted.length > 0 && unlisted !== 'No project' ? { threadProject: unlisted } : {};
+      }
+      if (own.isNoProject === true || own.isHome === true) return {};
       const name = projectDisplayName(own).trim();
       return name.length > 0 ? { threadProject: name } : {};
     };
@@ -1955,7 +1995,8 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
  * is open, as the Project list draws it; `throughCollections` opens the project's collections for the lookup, so the
  * header does not depend on how the collection is folded (Actions… and the agent pickers use it). The project's own
  * folder is looked up with copies of a repository unmerged, since the Project list folds every copy but the first into
- * one entry and a picked copy (New session, the agent menu's project row, a Unified group) would have no header.
+ * one entry and a picked copy (New session, the agent menu's project row, a Unified group) would have no header. A
+ * folder only a worker made a project has one too, though the list leaves it out: the worker's menus act in it.
  */
 export function projectHeaderOf(
   machineId: string,
@@ -1968,6 +2009,7 @@ export function projectHeaderOf(
     // A worktree's own header, which the Project list may fold into its parent's (grouping.ts), and a repository
     // copy's own, which Merge copies of the same repository folds into the first copy's.
     summary: { ...summary, worktreeSessionsInProject: false, mergeRepositoryCopies: false },
+    keepWorkerFolders: true,
     nowMs: Date.now(),
     expandedProjectKeys: new Set([`id:${projectId}`]),
     expandedCollectionIds: new Set(

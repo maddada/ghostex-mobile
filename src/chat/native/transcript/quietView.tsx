@@ -14,7 +14,7 @@
  * other fold.
  */
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import type { Json, ProjectedMessage, QuietAnswers, QuietStretch, TranscriptItem } from '../../rust/document';
@@ -33,6 +33,7 @@ import { QuietLine, QuietStatusMark, quietDim, type QuietSegment } from './quiet
 import { SINGLE_LINE_CARD } from './singleLineCard';
 import { RAIL_ROW_GAP, useRowGap } from './messageSpacing';
 import { AnswersUnderQuietLine } from './PageAnswersCard';
+import { AnswersUnsend } from './UnsendControls';
 import { FoldInside, useDisclosure } from './state';
 import { BoxedToolCards, InWorkingLine } from './ToolCard';
 import { TranscriptItemView } from './TranscriptItemRow';
@@ -244,12 +245,7 @@ function StretchLine({ line, open, onPress }: { line: QuietStretch; open: boolea
   const { theme } = useTranscriptEnv();
   const time = line.time ?? '';
   // An open line drops its counts: its rows show them (gx-chat-core quiet_view.rs, 2026-11-13).
-  const shown = open && (line.openText ?? '').length > 0 ? (line.openText as string) : line.text;
-  // Calm Quiet View's running line counts its time, "Working · 1m 12s" (CDXC:Experience 2026-11-15 in
-  // gx-chat-core quiet_view.rs); the desktop counts the same way.
-  const startedAt = line.running === true && !open && typeof line.startedAt === 'number' ? line.startedAt : null;
-  const elapsed = useElapsed(startedAt);
-  const text = elapsed === null ? shown : `${shown} · ${elapsed}`;
+  const text = open && (line.openText ?? '').length > 0 ? (line.openText as string) : line.text;
   const segments: QuietSegment[] = [{ text }];
   if (time.length > 0) segments.push({ text: ` ${time}` });
   // The running turn's calls so far, at the column's right end: the words are cut before them
@@ -273,24 +269,6 @@ function StretchLine({ line, open, onPress }: { line: QuietStretch; open: boolea
       }
     />
   );
-}
-
-/** "12s", "1m 12s" or "1h 2m 3s" since `startedAt`, redrawn each second; null without a start. */
-function useElapsed(startedAt: number | null): string | null {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (startedAt === null) return undefined;
-    const timer = setInterval(() => setNow(Date.now()), 1_000);
-    return () => clearInterval(timer);
-  }, [startedAt]);
-  if (startedAt === null) return null;
-  const seconds = Math.max(0, Math.floor((now - startedAt) / 1_000));
-  const hours = Math.floor(seconds / 3_600);
-  const minutes = Math.floor((seconds % 3_600) / 60);
-  const rest = seconds % 60;
-  if (hours > 0) return `${hours}h ${minutes}m ${rest}s`;
-  if (minutes > 0) return `${minutes}m ${rest}s`;
-  return `${rest}s`;
 }
 
 /**
@@ -335,6 +313,7 @@ function AnswersLine({ card, children }: { card: QuietAnswers; children: ReactNo
         }
       />
       {open ? <AnswersUnderQuietLine.Provider value>{children}</AnswersUnderQuietLine.Provider> : null}
+      <AnswersUnsend messageId={card.id} />
     </View>
   );
 }

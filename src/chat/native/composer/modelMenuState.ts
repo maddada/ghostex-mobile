@@ -1,7 +1,7 @@
 /**
  * The model sheet's own view state over the core's `modelMenu`, the part desktop keeps in
  * `ModelMenuState` (`option_menu/model_menu/state.rs`) rather than in the core: which row is
- * highlighted, the reasoning level picked for a row this visit, and the Reasoning button that
+ * highlighted, the reasoning level picked for a row this visit, and the Reasoning setting that
  * follows the highlighted row. Everything else the sheet draws is the document as it arrives.
  */
 
@@ -25,7 +25,7 @@ export function footerLines<T>(buttons: readonly T[]): T[][] {
 }
 
 /**
- * The level a pick of `row` carries: where the Reasoning list last left it this visit when `row`
+ * The level a pick of `row` carries: where the slider last left it this visit when `row`
  * offers that level, else the row's own (`effort_for`). The picked level follows the highlight to
  * every model that offers it, as on desktop.
  */
@@ -50,14 +50,26 @@ export function degradedNoteFor(menu: JsonRecord | null, row: JsonRecord | null,
   return degraded ? note : '';
 }
 
+/** The chat's own Reasoning setting with a level on its way to the chat marked, when it has it (`with_level`). */
+function withLevel(setting: JsonRecord, level: string): JsonRecord {
+  const choices = arr(setting.choices).map(obj);
+  const wanted = choices.find((choice) => choice?.value === level);
+  if (str(setting, 'id') !== 'effort' || !wanted) return setting;
+  return {
+    ...setting,
+    valueLabel: str(wanted, 'label'),
+    choices: choices.map((choice) => ({ ...choice, selected: choice === wanted })),
+  };
+}
+
 /**
  * CDXC:SessionChat 2026-09-25 SEE-ALSO: `reasoning_for` in apps/desktop/src/app/native_chat/option_menu/model_menu/state.rs draws the same button; keep the two in step.
- * The Reasoning button for the highlighted row: its levels, with the one the list moved to
- * marked. `browse` names the row, and `browseCurrent` says whether it is the model in use, whose
- * level a choice from the list applies at once.
+ * The Reasoning setting for the highlighted row, which the slider draws: its levels, with the one it
+ * moved to marked.
  */
 export function reasoningFor(setting: JsonRecord, row: JsonRecord | null, effort: string | null): JsonRecord {
-  if (row === null || effort === null) return setting;
+  if (effort === null) return setting;
+  if (row === null) return withLevel(setting, effort);
   const levels = arr(row.efforts);
   if (levels.length === 0) return setting;
   const selected = isTrue(row, 'selected');
@@ -81,7 +93,5 @@ export function reasoningFor(setting: JsonRecord, row: JsonRecord | null, effort
       selected: obj(entry)?.value === effort,
       isDefault: false,
     })),
-    browse: row.key ?? null,
-    browseCurrent: selected,
   };
 }

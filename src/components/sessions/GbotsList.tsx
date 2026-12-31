@@ -133,7 +133,7 @@ function SpaceLabel({ label, count }: { label: string; count: number }): ReactEl
   );
 }
 
-function GbotRow({
+export function GbotRow({
   row,
   onOpen,
   onToggleOthers,

@@ -18,6 +18,8 @@ import type { GhostexMobileSummary, GhostexSession, GhostexSummaryCapabilities }
 const ORDER = ['approval', 'failed', 'question', 'attention', 'working', 'backgroundWork'] as const;
 type Status = (typeof ORDER)[number];
 export type GhostexAiStatus = Exclude<Status, 'working' | 'backgroundWork'>;
+/** What a computer's Ghostex AI does: what it wants, or its work. */
+export type GhostexAiActivity = GhostexAiStatus | 'working';
 
 /** What a screen reader says of the dot. */
 export const GHOSTEX_AI_STATUS_WORDS: Record<GhostexAiStatus, string> = {
@@ -40,11 +42,19 @@ function statusOf(session: GhostexSession, capabilities: GhostexSummaryCapabilit
 export function ghostexAiStatus(
   inventory: { summary: GhostexMobileSummary | null; lastError: string | null; fromCache?: boolean } | undefined,
 ): GhostexAiStatus | null {
+  const activity = ghostexAiActivity(inventory);
+  return activity === 'working' ? null : activity;
+}
+
+/** `ghostexAiStatus` with its work. */
+export function ghostexAiActivity(
+  inventory: { summary: GhostexMobileSummary | null; lastError: string | null; fromCache?: boolean } | undefined,
+): GhostexAiActivity | null {
   if (inventory === undefined || inventory.summary === null || inventory.lastError !== null) return null;
   if (inventory.fromCache === true) return null;
   const session = chiefSessionIn(inventory.summary);
   const status = session === null ? null : statusOf(session, inventory.summary.capabilities);
-  return status === 'working' || status === 'backgroundWork' ? null : status;
+  return status === 'backgroundWork' ? null : status;
 }
 
 export function mostUrgent(statuses: readonly (GhostexAiStatus | null)[]): GhostexAiStatus | null {

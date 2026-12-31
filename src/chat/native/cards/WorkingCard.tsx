@@ -111,7 +111,7 @@ export function useWorkedLineSpent(card: WorkingCardValue | undefined): boolean 
 }
 
 /**
- * The status the dock's bar carries at its left instead of the card (`WorkCards.tsx` `WorkDock`):
+ * The status the line above the dock carries instead of the card (`WorkCards.tsx` `ActivityLine`):
  * the card's value when it would show above the chat box, null when it would not, the transcript
  * draws it as its last row, or its Worked line's minute is up (desktop `dock_status_card`).
  */
@@ -124,7 +124,7 @@ export function dockStatusCard(document: ChatDocument, spent: boolean): WorkingC
 
 /**
  * The card's line: the lead glyph and the label, cut with an ellipsis at its end, then a live
- * activity's numbers. The card draws it in its capsule and the dock's bar at its left (desktop
+ * activity's numbers. The card draws it in its capsule and the dock on the line above it (desktop
  * `working_line_in_bar`).
  */
 export function WorkingLine({ card }: { card: WorkingCardValue }) {
@@ -153,9 +153,9 @@ export function WorkingLine({ card }: { card: WorkingCardValue }) {
 }
 
 /**
- * The dock's bar at its left while the agent has not started or its Worked line's minute is up:
- * the Worked line's look with a plain circle and "Idle", so the bar's left is never empty
- * (desktop `idle_line_in_bar`; CDXC:Coordinators 2026-11-26 in `WorkCards.tsx` `DockHeader`).
+ * The line above the dock while the agent has not started or its Worked line's minute is up:
+ * the Worked line's look with a plain circle and "Idle", so the line is never empty
+ * (desktop `idle_line_in_bar`; CDXC:Coordinators 2026-12-30 in `WorkCards.tsx` `ActivityLine`).
  */
 export function IdleLine() {
   const styles = useStyles();
@@ -179,7 +179,7 @@ export function WorkingCard({
   hidden = false,
 }: {
   document: ChatDocument;
-  /** The dock's bar carries the status instead, or the Worked line's minute is up. */
+  /** The line above the dock carries the status instead, or the Worked line's minute is up. */
   hidden?: boolean;
 }) {
   const styles = useStyles();

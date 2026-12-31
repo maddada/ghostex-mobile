@@ -79,6 +79,11 @@ export type GhostexProject = {
    */
   isNoProject?: boolean;
   /**
+   * An agent's worker made this folder a project (`addedByAgent`, server/src/agents/worker_folders.rs): listed only
+   * while it holds a chat of its own (grouping.ts `leaveOutWorkerFolders`). Not sent by a computer from before it.
+   */
+  addedByAgent?: boolean;
+  /**
    * A GBot's folder (`gbotsProject`, server/src/gbots/presentation.rs), sent whether GBots are on or off: never one of
    * the user's projects, so no projects list, Space, picker or Unified list shows it (contract/gbots.ts).
    */

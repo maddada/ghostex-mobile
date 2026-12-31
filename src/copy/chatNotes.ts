@@ -61,6 +61,12 @@ export const CHAT_NOTE_SENTENCES = [
   'It closed with an error before it could answer. Messages you send wait until it starts.',
   'Details shows why. Your message goes out when it starts.',
   'Details shows why. Messages you send wait until it starts.',
+  // The card of a chat whose saved account was removed from Ghostex (server/src/accounts/removed_account.rs).
+  '{account} was removed',
+  "This chat's {agent} account was removed from Ghostex. Use this computer's login, or switch to another account. Waiting messages stay queued until then.",
+  "This chat's {agent} account was removed from Ghostex. Use this computer's login to continue. Waiting messages stay queued until then.",
+  "This chat's {agent} account was removed from Ghostex. It keeps running for now; use this computer's login, or switch to another account, before it signs out or restarts.",
+  "This chat's {agent} account was removed from Ghostex. It keeps running for now; use this computer's login before it signs out or restarts.",
 ];
 
 export function chatNoteWords(text: string): string {

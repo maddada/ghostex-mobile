@@ -28,6 +28,7 @@ import ActionSheet from '../components/common/ActionSheet';
 import { nameWithBreaks } from '../components/common/nameBreaks';
 import { NoticeCard } from '../components/common/NoticeCard';
 import { AccountsCopy, LongTokenCopy, UsageCopy } from '../copy';
+import { usageReason } from '../i18n/usageReason';
 import { readComputerIcon, useComputerIconsStore } from '../machines/computerIcons';
 import { isMachineEnabled, machineDisplayLabel, useMachinesStore } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
@@ -1278,7 +1279,7 @@ function AccountRow({
     !broadcastMode && account.details.length > 0
       ? account.details.map((entry) => `${entry.label} ${entry.value}`).join(' · ')
       : '';
-  const shownUsageError = useWasmMaskedText(account.usageError);
+  const shownUsageError = useWasmMaskedText(usageReason(account.usageError));
   // The sign-in ended and the token took over: the line says so and Sign in again stays offered.
   const onToken = !account.disabled && !!account.longToken?.coverSince;
   const signInLabel = account.usageOnly

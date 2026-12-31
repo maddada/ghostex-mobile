@@ -117,7 +117,6 @@ export const COMPUTER_ONLY_ROWS = [
   'coordinatorKeepMemoryFree',
   'coordinatorKeepStorageFree',
   'coordinatorAccounts',
-  'coordinatorBoardView',
   // Dictation
   'dictateHotkey',
   'dictateHotkeyMode',

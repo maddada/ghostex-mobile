@@ -44,6 +44,7 @@ import { MenuSheet, type MenuRow } from '../composer/MenuSheet';
 import { questionLink } from '../referenceLabel';
 import { AskCard, AskHead, AskOption, PrimaryButton, SoftButton, answeredColor, askColor } from '../cards/askCard';
 import { useAnswerSlide } from '../cards/askPiece';
+import { coreText } from '../../../i18n/coreText';
 import { arr, obj, str, type JsonRecord } from './json';
 import { SingleLinePill, SingleLineTile } from './singleLineCard';
 import { MONO_FONT, useTranscriptTheme } from './theme';
@@ -79,6 +80,7 @@ const INFO_ICON_ROOM = 20;
 
 import { InfoHint } from './InfoHint';
 import { chatTextSheet } from './chatText';
+import { IN_CHAT_BOX } from './inChatBox';
 import { useWasmMaskedText } from '../../../broadcast/wasmMask';
 
 export { InfoHint };
@@ -313,8 +315,10 @@ export function QuestionFormCard({
               : 'Canceled: it takes no answer.'
             : sendError.length > 0
               ? sendError
-              : '';
-  const sendLabel = phase === 'answered' ? 'Sent' : phase === 'queued' ? 'Queued' : str(form, 'submit');
+              : typeof form.inBox === 'string'
+                ? coreText(IN_CHAT_BOX)
+                : '';
+  const sendLabel = phase === 'answered' ? 'Sent' : phase === 'queued' ? 'Queued' : coreText(str(form, 'submit'));
   const footer = (
     <>
       {status.length > 0 ? (

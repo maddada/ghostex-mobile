@@ -501,11 +501,11 @@ function notThrough(
     wasTaken(key);
   } else {
     comesBack(key);
-    const { reply: unsent, picks } = words;
+    const { reply: unsent, picks, comment } = words;
     useInboxStore.setState((state) => ({
       notSent: {
         ...state.notSent,
-        [key]: { line: unsure ? why : InboxCopy.notSent(unsent ?? words.label, why), unsent, picks },
+        [key]: { line: unsure ? why : InboxCopy.notSent(unsent || words.label, why), unsent, picks, comment },
       },
     }));
   }
@@ -668,7 +668,7 @@ export async function takeBackInboxAnswer(
   machineId: string,
   item: InboxItem | InboxSnoozed,
   answerId: string,
-  { reply, picks }: InboxWritten = {},
+  { reply, picks, comment }: InboxWritten = {},
 ): Promise<void> {
   const key = keyOf(machineId, item);
   if (keptAnswer(answerId) === undefined) takenBack.add(answerId);
@@ -684,7 +684,9 @@ export async function takeBackInboxAnswer(
   if (answer.ok) {
     // Now that the list has its item again: words for one it lacks are let go. Unless it was answered again meanwhile.
     if ((reply !== undefined || picks !== undefined) && useInboxStore.getState().gone[key] === undefined)
-      useInboxStore.setState((state) => ({ notSent: { ...state.notSent, [key]: { line: '', unsent: reply, picks } } }));
+      useInboxStore.setState((state) => ({
+        notSent: { ...state.notSent, [key]: { line: '', unsent: reply, picks, comment } },
+      }));
     return;
   }
   void refreshInbox(machineId);
@@ -740,6 +742,7 @@ export async function answerInboxItem(
           durationMs: wait,
           action: {
             label: InboxCopy.undo,
+            countsDown: true,
             onPress: () => {
               clearToast(toast);
               void takeBackInboxAnswer(machineId, item, answerId);

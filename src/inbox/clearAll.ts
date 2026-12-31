@@ -1,6 +1,7 @@
 /**
  * What a section of the Inbox does with all of its rows at once, beside Dismiss all for the pings (`dismissAll.ts`):
- * Clear all for what is finished, Approve all for what waits for a review, Queue all and Dismiss all for the
+ * Merge everything for the pings that wait for a merge, Clear all for what is finished, Mark all seen for what is there
+ * to review, Queue all and Dismiss all for the
  * suggestions (the user's words: `queue_all_action` in the main repo's packages/gx-chat-core/src/extras/suggestion_queue.rs), and
  * Remove for answers to chats that were deleted. Every one takes its rows away behind one Undo (`takeMany.ts`). Which
  * ones a place offers is `sectionActions`, so the whole Inbox, a project and a group read the same everywhere.
@@ -21,10 +22,13 @@ const entriesIn = (
 
 const finishedIn = (projects: readonly InboxProject[]): InboxEntry[] =>
   entriesIn(projects, (project) => project.finished.filter((item) => item.read !== null && !item.busy));
-const approvable = (projects: readonly InboxProject[]): InboxEntry[] =>
+/** What is only there to look at: what waits for a merge has its own yes or no. */
+const toSee = (projects: readonly InboxProject[]): InboxEntry[] =>
   entriesIn(projects, (project) =>
-    project.review.filter((item) => item.review !== null && item.review.approve !== null && !item.busy),
+    project.review.filter((item) => item.review?.approve === null && item.read !== null && !item.busy),
   );
+const mergeable = (projects: readonly InboxProject[]): InboxEntry[] =>
+  entriesIn(projects, (project) => project.pings.filter((item) => item.merge !== null && !item.busy));
 const suggested = (projects: readonly InboxProject[]): InboxEntry[] =>
   entriesIn(projects, (project) => project.suggestions.filter((item) => item.read !== null && !item.busy));
 const removable = (projects: readonly InboxProject[]): InboxEntry[] =>
@@ -49,12 +53,27 @@ export function clearFinished(projects: readonly InboxProject[]): void {
   });
 }
 
-function approveAll(projects: readonly InboxProject[]): void {
-  const going = approvable(projects);
+function seeAll(projects: readonly InboxProject[]): void {
+  const going = toSee(projects);
   takeMany(going, {
-    command: (item) => item.review?.approve ?? null,
-    words: InboxCopy.allApproved(going.length),
-    failed: InboxCopy.notApproved,
+    command: (item) => (item.review?.approve === null ? item.read : null),
+    words: InboxCopy.allSeen(going.length),
+    failed: InboxCopy.notSeen,
+  });
+}
+
+/**
+ * Presses Merge on every ping that has one to press.
+ *
+ * CDXC:Inbox 2026-12-30 SEE-ALSO: the user's decision is in the main repo's
+ * packages/gx-chat-core/src/extras/inbox_dismiss_all.rs; the computer says the number on hover, the phone in `note`.
+ */
+function mergeAll(projects: readonly InboxProject[]): void {
+  const going = mergeable(projects);
+  takeMany(going, {
+    command: (item) => item.merge,
+    words: InboxCopy.merging(going.length),
+    failed: InboxCopy.notMerged,
   });
 }
 
@@ -117,8 +136,8 @@ async function readAllPings(projects: readonly InboxProject[]): Promise<void> {
 }
 
 /**
- * `note` says what it does, as hovering does on the computer. Only the two the user asked about have one ("Mark all as
- * read" and "Dismiss all" of the pings); one under every row made the menu a page of text.
+ * `note` says what it does, as hovering does on the computer. Only the three the user asked about have one ("Mark all as
+ * read", "Merge everything" and "Dismiss all" of the pings); one under every row made the menu a page of text.
  */
 export type SectionAction = { key: string; label: string; note?: string; icon: GlyphName; run: () => void };
 
@@ -134,6 +153,15 @@ export function sectionActions(projects: readonly InboxProject[]): SectionAction
       run: () => void readAllPings(projects),
     },
     {
+      // Which ones: the menu's guard holds a tap that falls just after they changed (InboxScreen.tsx).
+      key: `merge-all:${JSON.stringify(mergeable(projects).map(({ project, item }) => [project.key, item.sessionId, item.id, item.offer]))}`,
+      label: InboxCopy.mergeAll,
+      note: InboxCopy.mergeAllNote(mergeable(projects).length),
+      icon: 'git-merge',
+      shown: mergeable(projects).length > 0,
+      run: () => mergeAll(projects),
+    },
+    {
       key: 'dismiss-all',
       label: InboxCopy.dismissAll,
       note: InboxCopy.dismissAllNote,
@@ -142,11 +170,11 @@ export function sectionActions(projects: readonly InboxProject[]): SectionAction
       run: () => dismissAllPings(projects),
     },
     {
-      key: 'approve-all',
-      label: InboxCopy.approveAll,
+      key: 'see-all',
+      label: InboxCopy.seeAll,
       icon: 'checks',
-      shown: approvable(projects).length > 0,
-      run: () => approveAll(projects),
+      shown: toSee(projects).length > 0,
+      run: () => seeAll(projects),
     },
     {
       key: 'clear-finished',

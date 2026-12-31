@@ -12,6 +12,7 @@ import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 
 import { useTranscriptEnv, useTranscriptFlags } from '../context';
+import { coreText } from '../../../../i18n/coreText';
 import { arr, obj, str, type JsonRecord } from '../json';
 import { QuestionFlashFrame } from '../OpenQuestions';
 import { useQuestionFormState } from '../QuestionForm';
@@ -22,6 +23,7 @@ import { spokenAnswer } from '../../cards/askCard';
 import { realStr } from '../../cards/json';
 import { replyDraftScopeOf, SESSION_REPLY_ROW, useReplyDraft } from '../../cards/replyDrafts';
 import { chatTextSheet } from '../chatText';
+import { IN_CHAT_BOX, inBoxChoice } from '../inChatBox';
 
 /** The reader's own answer as the status quotes it: its first line, at most 48 characters. */
 function short(text: string): string {
@@ -65,8 +67,21 @@ export function InlineAnswers({ mark }: { mark: JsonRecord }) {
   const withdrawn = form?.tagWithdrawn === true || phase === 'withdrawn' || phase === 'canceled';
   const firstDraft = obj(arr(form?.drafts)[0]);
   const pickedRaw = arr(firstDraft?.indices)[0];
-  const picked = typeof pickedRaw === 'number' ? pickedRaw : null;
   const sent = phase === 'sending' || phase === 'queued' || phase === 'answered';
+  // Its answer waits in the chat box, not sent yet (gx-chat-core `questions/box_answers.rs`): the pill shows which one,
+  // and another tap puts that one there instead.
+  const boxWords = form?.inBox;
+  const inBox = !withdrawn && (phase === 'open' || changing) && typeof boxWords === 'string';
+  const picked = inBox
+    ? inBoxChoice(
+        arr(mark.choices).map((choice) => realStr(obj(choice), 'label')),
+        boxWords,
+      )
+    : typeof pickedRaw === 'number'
+      ? pickedRaw
+      : null;
+  // One answer is drawn as the one picked.
+  const marked = sent || inBox;
   const clickable = !withdrawn && (phase === 'open' || (changing && phase !== 'sending'));
   // A newer copy of this question sits further down; every copy answers it there.
   const askedAgain = form?.askedAgain === true && phase === 'open' && !changing && !withdrawn;
@@ -110,6 +125,7 @@ export function InlineAnswers({ mark }: { mark: JsonRecord }) {
 
   let status: { text: string; link: string | null } | null = null;
   if (withdrawn) status = { text: 'Withdrawn', link: null };
+  else if (inBox) status = { text: coreText(IN_CHAT_BOX), link: null };
   else if (changing) status = { text: 'Pick another answer ·', link: 'Cancel' };
   else if (askedAgain) status = { text: 'Asked again below', link: null };
   else if (phase === 'sending') status = { text: `Sending${words}…`, link: null };
@@ -124,8 +140,8 @@ export function InlineAnswers({ mark }: { mark: JsonRecord }) {
   // The words a segment shows, the same in the drawn pill and in the measured copy.
   const content = (choice: JsonRecord, index: number, wrap: boolean) => {
     const label = str(choice, 'label');
-    const chosen = sent && picked === index;
-    const recommended = choice.recommended === true && !sent;
+    const chosen = marked && picked === index;
+    const recommended = choice.recommended === true && !marked;
     return (
       <>
         {recommended ? <View style={[styles.dot, { backgroundColor: withAlpha(theme.foreground, 0.55) }]} /> : null}
@@ -168,8 +184,8 @@ export function InlineAnswers({ mark }: { mark: JsonRecord }) {
           >
             {choices.map((choice, index) => {
               const label = str(choice, 'label');
-              const chosen = sent && picked === index;
-              const recommended = choice.recommended === true && !sent;
+              const chosen = marked && picked === index;
+              const recommended = choice.recommended === true && !marked;
               const faded = (sent && !chosen && !changing) || withdrawn;
               const active = clickable && !(chosen && !changing);
               return (

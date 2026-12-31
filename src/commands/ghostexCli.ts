@@ -593,8 +593,10 @@ export function createCoordinatorCommand(input: CreateCoordinatorInput): string 
  * `ghostex coordinator promote`: makes an existing session a coordinator without
  * restarting or interrupting it (the desktop's Advanced > Make Coordinator).
  */
-export function promoteCoordinatorCommand(globalRef: string): string {
-  return `ghostex coordinator promote ${shellQuote(requireId(globalRef, 'session reference'))} --json`;
+export function promoteCoordinatorCommand(globalRef: string, goal = ''): string {
+  // `--goal=value`, so a goal that starts with "-" is never read as a flag.
+  const withGoal = goal.trim().length === 0 ? '' : ` --goal=${shellQuote(goal.trim())}`;
+  return `ghostex coordinator promote ${shellQuote(requireId(globalRef, 'session reference'))}${withGoal} --json`;
 }
 
 /**

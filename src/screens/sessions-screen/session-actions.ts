@@ -77,6 +77,8 @@ export type Overlay =
   | { kind: 'moveToProject'; ctx: SessionContext }
   /** An orchestrator's Goal & Instructions or Memory editor (./CoordinatorDetailsSheet.tsx). */
   | { kind: 'coordinatorDetails'; ctx: SessionContext; mode: 'goal' | 'memory' }
+  /** Make Coordinator's question and goal (./MakeCoordinatorDialog.tsx). */
+  | { kind: 'makeCoordinator'; ctx: SessionContext }
   /** An orchestrator's playbook, read-only (./CoordinatorPlaybookSheet.tsx). */
   | { kind: 'coordinatorPlaybook'; ctx: SessionContext }
   /** Export's result: the exported path. */

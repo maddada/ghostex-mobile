@@ -96,11 +96,15 @@ import {
   pageSleepGuardScript,
   reloadShowingScript,
   changeBoxScript,
+  closeNotesBoxScript,
+  isHandOffInTime,
   pageIdOfPath,
   readPageMessage,
   resendScript,
   setThemeScript,
   setWaitingScript,
+  tookScript,
+  type HandedAt,
 } from './pageSheetScript';
 import { AlertOutlet, closeOrCancelAlert } from '../../../components/common/dialog/AlertHost';
 import { showAlert } from '../../../components/common/dialog/alert';
@@ -401,6 +405,8 @@ export function PageSheet({
   useEffect(() => setAskInPage(false), [pageId]);
   /** The page's "Ask for changes" box, under it (`PageChangeBox.tsx`). */
   const [changeBox, setChangeBox] = useState<PageChangePlace | null>(null);
+  /** The page's floating 3-line "Write notes" box above the Send bar (`kit/setup.js`). */
+  const [notesBoxOpen, setNotesBoxOpen] = useState(false);
   const [changeAnswers, setChangeAnswers] = useState<PageChangeAnswers>({});
   const [changeFocus, setChangeFocus] = useState(0);
   const openingBox = useRef(false);
@@ -408,6 +414,7 @@ export function PageSheet({
   useEffect(() => {
     openingBox.current = false;
     setChangeBox(null);
+    setNotesBoxOpen(false);
     closeFind();
   }, [page, pageId, closeFind]);
   const [refreshing, setRefreshing] = useState(false);
@@ -448,6 +455,7 @@ export function PageSheet({
   useEffect(() => {
     if (waiting) {
       setChangeBox(null);
+      setNotesBoxOpen(false);
       setPictures(null);
       setShareOpen(false);
       closeFind();
@@ -777,17 +785,22 @@ export function PageSheet({
 
   /**
    * The page's Send or Archive, or its request for a change: it goes to the phone's queue
-   * (pageAnswers.ts) and the sheet closes now. What the page was still saving goes with it.
+   * (pageAnswers.ts) and the sheet closes now. What the page was still saving goes with it. The page hears
+   * whether the phone has it, and posts it itself when not.
    */
   const handOff = useCallback(
     (
       path: string,
       body: string,
       pageTitle: string,
+      handed: HandedAt,
       change: { id: string; note: string } | null,
       typed: PageTyped | null,
     ) => {
-      if (page === null || pageId === null || pageIdOfPath(path) !== pageId) return;
+      const took = page !== null && pageId !== null && pageIdOfPath(path) === pageId && isHandOffInTime(handed);
+      const said = tookScript(handed, took);
+      if (said !== null) webviewRef.current?.injectJavaScript(said);
+      if (!took) return;
       setPictures(null);
       sendingRef.current = null;
       const shown = title.length > 0 ? title : pageTitle;
@@ -821,19 +834,25 @@ export function PageSheet({
     webviewRef.current?.injectJavaScript(changeBoxScript('cancelled'));
   }, []);
 
+  const closeNotesBox = useCallback(() => {
+    setNotesBoxOpen(false);
+    webviewRef.current?.injectJavaScript(closeNotesBoxScript());
+  }, []);
+
   const changeBoxOpen = changeBox !== null;
   const onChangeBox = inline?.onChangeBox;
   useEffect(() => onChangeBox?.(changeBoxOpen), [changeBoxOpen, onChangeBox]);
-  // A sheet's own `onRequestClose` does this; inline, Android's back closes the find bar and the box before it leaves the screen.
+  // A sheet's own `onRequestClose` does this; inline, Android's back closes the find bar, Write notes and the box before it leaves the screen.
   useEffect(() => {
-    if (inline === undefined || !(changeBoxOpen || finding)) return undefined;
+    if (inline === undefined || !(changeBoxOpen || notesBoxOpen || finding)) return undefined;
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
       if (finding) closeFind();
+      else if (notesBoxOpen) closeNotesBox();
       else closeChangeBox();
       return true;
     });
     return () => back.remove();
-  }, [inline === undefined, changeBoxOpen, closeChangeBox, finding, closeFind]);
+  }, [inline === undefined, changeBoxOpen, closeChangeBox, notesBoxOpen, closeNotesBox, finding, closeFind]);
 
   /** The page's "Ask for changes" button or menu row, and its newer answers while the box is open. */
   const changeBoxAsked = useCallback(
@@ -881,10 +900,11 @@ export function PageSheet({
   /** Android's back: the first one arms, a second within `CLOSE_ARMED_FOR_MS` closes. */
   const backPressed = useCallback(() => {
     if (finding) closeFind();
+    else if (notesBoxOpen) closeNotesBox();
     else if (changeBox !== null) closeChangeBox();
     else if (armed) close();
     else setArmed(true);
-  }, [armed, changeBox, close, closeChangeBox, closeFind, finding]);
+  }, [armed, changeBox, close, closeChangeBox, closeFind, closeNotesBox, finding, notesBoxOpen]);
 
   /** Publishes the file again under the same address, then reloads where the reader was. */
   const refresh = useCallback(async () => {
@@ -1024,11 +1044,19 @@ export function PageSheet({
       else if (message.type === 'sendEnded') sendingRef.current = null;
       else if (message.type === 'submit') {
         const { draft, editedAt } = message;
-        handOff(message.path, message.body, message.title, null, draft === null ? null : { draft, editedAt });
+        handOff(message.path, message.body, message.title, message.handed, null, draft === null ? null : { draft, editedAt });
       } else if (message.type === 'change')
-        handOff(message.path, message.body, message.title, { id: message.changeId, note: message.note }, null);
+        handOff(
+          message.path,
+          message.body,
+          message.title,
+          message.handed,
+          { id: message.changeId, note: message.note },
+          null,
+        );
       else if (message.type === 'askChanges' || message.type === 'askChangesAnswers') changeBoxAsked(message);
       else if (message.type === 'askPlace') setAskInPage(message.inBar);
+      else if (message.type === 'notesBox') setNotesBoxOpen(message.open);
       else if (message.type === 'dictate') askDictation(message.action);
       else if (message.type === 'blurredArt') receiveBlurredArt(message);
       else if (message.type === 'theme') setPageTheme(message.switchable ? message.theme : null);

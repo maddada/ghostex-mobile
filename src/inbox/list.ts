@@ -139,11 +139,15 @@ export type InboxItem = {
   /** What Copy reference copies. */
   reference: string;
   reply: InboxReply | null;
+  /** A suggestion's Comment + queue: `words` are those of a comment that was taken back. Null where none is taken. */
+  comment: { words: string; command: Record<string, unknown> } | null;
   /** Set on a secret request, which has no answers and no reply of its own; null for the rest. */
   secret: InboxSecret | null;
   /** The command that marks a finished item seen. */
   read: unknown;
-  /** For something the reader should look at (gx-chat-core `inbox_review`); null for the rest. */
+  /** Its one answer that merges, for Merge everything (gx-chat-core `inbox_dismiss_all`); null for the rest, and from an older Ghostex. */
+  merge: unknown;
+  /** For something the reader should look at (gx-chat-core `inbox_review`), `approve` its Merge when it waits for one; null for the rest. */
   review: { icon: string; what: string; opened: boolean; approve: unknown } | null;
   /** The computer's print of what it offers, sent back with an answer so it never lands on something else. */
   offer: string;
@@ -152,6 +156,8 @@ export type InboxItem = {
   /** The reply that did not go through or was taken back, for its box, and the answers ticked with it. */
   unsent?: string;
   unsentPicks?: string[];
+  /** `unsent` is the comment on a suggestion, not a reply. */
+  unsentComment?: boolean;
 };
 
 /** A row of an item's menu, or with no action a heading over the ones after it (a plain line without a label). `rows` are those More opens. */
@@ -269,7 +275,8 @@ function senderOf(row: Fields): InboxSender | null {
 function itemOf(row: Fields): InboxItem {
   const allows = fields(row.allows);
   const review = fields(row.review);
-  const approve = fields(review.approve).command;
+  // Only a merge is a yes: the rest is marked seen (`read`), also from a Ghostex that still approved it.
+  const approve = row.asksMerge === true ? fields(review.approve).command : null;
   const offered = Array.isArray(row.ownerAnswers) ? row.ownerAnswers : row.answers;
   const approval = fields(row.approvalRequest);
   const answers =
@@ -291,6 +298,7 @@ function itemOf(row: Fields): InboxItem {
   const dismiss = fields(row.dismiss);
   const link = fields(row.link);
   const reply = fields(row.reply);
+  const comment = fields(row.comment);
   const secret = fields(row.secret);
   const pageMenu = fields(row.pageMenu);
   const suggestion = fields(row.suggestionType);
@@ -360,6 +368,10 @@ function itemOf(row: Fields): InboxItem {
       typeof reply.command === 'object' && reply.command !== null
         ? { name: text(reply.name), command: fields(reply.command) }
         : null,
+    comment:
+      typeof comment.command === 'object' && comment.command !== null
+        ? { words: text(comment.words), command: fields(comment.command) }
+        : null,
     secret:
       text(secret.requestId).length > 0
         ? {
@@ -378,6 +390,7 @@ function itemOf(row: Fields): InboxItem {
           }
         : null,
     read: row.read ?? null,
+    merge: row.merge ?? null,
     review:
       typeof row.review === 'object' && row.review !== null
         ? {
@@ -527,7 +540,7 @@ export type Answered = {
   /** By `inboxItemKey`, `snoozedKey` or `pageKey`. */
   gone: Readonly<Record<string, Gone>>;
   /** By `inboxItemKey`. */
-  notSent: Readonly<Record<string, { line: string; unsent?: string; picks?: string[] }>>;
+  notSent: Readonly<Record<string, { line: string; unsent?: string; picks?: string[]; comment?: true }>>;
 };
 
 /** Joins every computer's list, each in its own project order. An offline computer's rows leave until it is back. */
@@ -576,7 +589,15 @@ function withoutAnswered(project: InboxProject, { gone, notSent }: Answered): In
       const failed = notSent[key];
       // Its computer's own words come first.
       if (failed === undefined || row.refused.length > 0) return [row];
-      return [{ ...row, refused: failed.line, unsent: failed.unsent, unsentPicks: failed.picks }];
+      return [
+        {
+          ...row,
+          refused: failed.line,
+          unsent: failed.unsent,
+          unsentPicks: failed.picks,
+          unsentComment: failed.comment === true,
+        },
+      ];
     });
     return left.length === rows.length && left.every((row, index) => row === rows[index]) ? rows : left;
   };

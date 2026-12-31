@@ -71,6 +71,7 @@ import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { useChatInView } from '../transcript/context';
 import { useDropWaitingReply } from '../transcript/QuestionReply';
 import { hiddenPageCount, hiddenPageDescription, hiddenPageWaiting, type HiddenPage } from './hiddenPages';
+import { PILL_RADIUS } from './pillShape';
 
 /** How often the open Chat Resources list redraws so its ages stay current (desktop `AGE_REFRESH`). */
 const AGE_REFRESH_MS = 30_000;
@@ -1058,7 +1059,7 @@ const useStyles = themedStyles((P) => ({
     height: 25,
     paddingHorizontal: PILL_PADDING_X,
     paddingVertical: 2,
-    borderRadius: 999,
+    borderRadius: PILL_RADIUS,
     borderWidth: 1,
     borderColor: P.ink(0.1),
   },

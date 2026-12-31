@@ -38,7 +38,9 @@ import { Animated, PanResponder, Platform, Pressable, Text, useWindowDimensions,
 import type { ChatDocument } from '../../rust/document';
 import type { RustChat } from '../../rust/useRustChat';
 import { InboxCopy } from '../../../copy';
+import { coreText } from '../../../i18n/coreText';
 import { ClearButton } from './InboxPings';
+import { inCardOrder, queueAnswersPerLine } from './queueAnswers';
 import { runSnoozeChoice } from '../../../components/common/dialog/pickSnoozeEnd';
 import { Sheet } from '../composer/Sheet';
 import { PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
@@ -50,6 +52,7 @@ import { withoutRating } from '../../../inbox/rating';
 import { RatingMark } from '../../../inbox/RatingMark';
 import { permissionMark } from './permissionMark';
 import { ApprovalCommand } from './ApprovalCommand';
+import { ApprovalWhy } from './ApprovalWhy';
 import {
   StatusActionButton,
   StatusAvailabilityPill,
@@ -190,7 +193,7 @@ export function CatchUpSheet({ value, chat }: { value: JsonRecord | null; chat: 
   const undo = (command: JsonRecord) => {
     dispatch(command as never);
     if (typeof command.typed !== 'string') return;
-    const open = () => reopenReply(command);
+    const open = () => reopenReply(command, owner);
     if (close !== null) dispatch(close as never);
     if (Platform.OS === 'ios') replyAfter.current = open;
     else open();
@@ -348,7 +351,11 @@ function CatchUpBody({
           </View>
         ) : null}
       </View>
-      <Answers of={phase === 'ask' ? obj(value.ask) : phase === 'end' ? obj(value.end) : obj(value.card)} dispatch={dispatch} />
+      <Answers
+        of={phase === 'ask' ? obj(value.ask) : phase === 'end' ? obj(value.end) : obj(value.card)}
+        dispatch={dispatch}
+        onReply={onReply}
+      />
       <Bar value={value} dispatch={dispatch} onReply={onReply} />
     </View>
   );
@@ -404,33 +411,60 @@ function useItemGuard(item: JsonRecord | null, phase = '', inSight = true): Answ
   );
 }
 
-/** The answers of an ask, Approve on what is for review, and on the last card what finished: one under another right above the bar (side by side in a low window), each with what picking it means
+/** The answers of an ask, Seen or Merge on what is for review, and on the last card what finished: one under another right above the bar (side by side in a low window), each with what picking it means
  * (desktop inbox_catch_up/answers.rs, which numbers them for its keys). */
-function Answers({ of: ask, dispatch }: { of: JsonRecord | null; dispatch: Dispatch }) {
+function Answers({
+  of: ask,
+  dispatch,
+  onReply,
+}: {
+  of: JsonRecord | null;
+  dispatch: Dispatch;
+  onReply: (reply: JsonRecord) => void;
+}) {
   const P = useTranscriptTheme();
   const styles = useStyles();
-  const { height, fontScale } = useWindowDimensions();
+  const { height, width, fontScale } = useWindowDimensions();
   const low = useLowWindow();
   const seq = str(ask, 'seq') || str(ask, 'key');
   const guard = useItemGuard(ask);
-  const answers = arr(ask?.answers)
+  const comment = obj(ask?.comment);
+  const own = arr(ask?.answers)
     .map(obj)
     .filter((answer): answer is JsonRecord => answer !== null);
+  // Comment + queue has its box, where the others have a `command`.
+  const answers = inCardOrder(
+    own,
+    comment !== null ? { label: str(comment, 'label'), comment, busy: isTrue(obj(ask?.row), 'busy') } : null,
+    (answer) => isTrue(answer, 'queues'),
+  );
   if (answers.length === 0) return null;
   const words = answers.map((answer) => {
-    const label = str(answer, 'label');
+    const said = str(answer, 'label');
+    const label = isTrue(answer, 'queues') || obj(answer.comment) !== null ? coreText(said) : said;
     const tooltip = str(answer, 'tooltip');
     return { label, more: str(answer, 'description') || (tooltip !== label ? tooltip : '') };
   });
-  const perLine = low ? answersPerLine(words) : shortAnswersPerLine(words, fontScale);
+  const perLine =
+    comment !== null && answers.length === 2
+      ? queueAnswersPerLine(
+          words.map(({ label }) => label),
+          width,
+          fontScale,
+        )
+      : low
+        ? answersPerLine(words)
+        : shortAnswersPerLine(words, fontScale);
   const beside = perLine > 1;
   const rows = answers.map((answer, index) => {
     const { label, more: description } = words[index]!;
     const recommended = isTrue(answer, 'recommended');
     const busy = isTrue(answer, 'busy');
     const command = obj(answer.command);
-    // Always an icon, and many can be tapped in a row (desktop inbox_catch_up/answers.rs).
+    // Its icon beside its words, and many can be tapped in a row (desktop inbox_catch_up/answers.rs).
     const queues = isTrue(answer, 'queues');
+    const box = obj(answer.comment);
+    const icon = box !== null ? 'message-plus' : queues ? 'playlist-add' : null;
     const press = queues ? guard.tapThrough : guard.press;
     return (
       <Pressable
@@ -439,16 +473,19 @@ function Answers({ of: ask, dispatch }: { of: JsonRecord | null; dispatch: Dispa
         accessibilityRole="button"
         accessibilityLabel={spokenAnswer(label, recommended)}
         disabled={busy}
-        onPress={press(() => command !== null && dispatch(command as never))}
+        onPress={press(() => (box !== null ? onReply(box) : command !== null && dispatch(command as never)))}
         style={({ pressed }) => [
           styles.answer,
           beside && styles.beside,
-          queues && styles.queueAnswer,
+          icon !== null && styles.queueAnswer,
           { backgroundColor: pressed ? P.neutralFillPressed : P.neutralFill, opacity: busy ? 0.5 : 1 },
         ]}
       >
-        {queues ? (
-          <Glyph name="playlist-add" size={20} color={P.foreground} />
+        {icon !== null ? (
+          <>
+            <Glyph name={icon} size={20} color={P.foreground} />
+            <Text style={[styles.answerLabel, styles.queueLabel]}>{label}</Text>
+          </>
         ) : (
           <View style={[styles.answerWords, recommended && styles.starred]}>
             <Text style={styles.answerLabel}>{label}</Text>
@@ -685,6 +722,7 @@ function AskCard({ ask, chat, dispatch }: { ask: JsonRecord; chat: RustChat; dis
       <RowContent row={row} dispatch={dispatch} />
       {/* What this chat's own approval allows. A thread's says it in its own card below. */}
       {approval === null && isTrue(row, 'commandLines') ? <ApprovalCommand row={row} inCard /> : null}
+      <ApprovalWhy why={approval?.approvalWhy ?? row.approvalWhy} dispatch={dispatch} />
       {approval !== null ? (
         <>
           <RelayedAsk card={approval} />
@@ -729,7 +767,7 @@ function itemsLeft(value: JsonRecord): number {
     .filter((item) => str(obj(item), 'state') === 'left').length;
 }
 
-/** What clears everything finished, while the run is at a finished item. Approve all is only in the Inbox's Review ⋯. */
+/** What clears everything finished, while the run is at a finished item. Mark all seen is only in the Inbox's Review ⋯. */
 function clearAllOf(value: JsonRecord): JsonRecord | null {
   if (obj(obj(value.card)?.review) !== null) return null;
   const finished = arr(obj(value.listView)?.sections)
@@ -904,6 +942,11 @@ function LastDone({ done, onUndo }: { done: JsonRecord; onUndo: (command: JsonRe
       words={[str(done, 'what'), str(done, 'title')].filter((part) => part.length > 0).join(': ')}
       undo={InboxCopy.undo}
       onUndo={command === null ? null : () => onUndo(command)}
+      time={
+        typeof done.undoUntilMs === 'number' && typeof done.undoWaitMs === 'number'
+          ? { untilMs: done.undoUntilMs, waitMs: done.undoWaitMs }
+          : null
+      }
     />
   );
 }
@@ -1001,7 +1044,8 @@ const useStyles = themedStyles((P) => ({
     paddingVertical: 10,
     borderRadius: 10,
   },
-  queueAnswer: { justifyContent: 'center' },
+  queueAnswer: { justifyContent: 'center', gap: 6, paddingHorizontal: 8 },
+  queueLabel: { flexShrink: 1 },
   answerWords: { flex: 1, minWidth: 0 },
   starred: { paddingRight: RECOMMENDED_STAR_ROOM },
   answerLabel: { fontSize: PROSE_SIZE, fontWeight: '500', color: P.foreground },

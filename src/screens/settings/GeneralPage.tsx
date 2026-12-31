@@ -22,7 +22,7 @@ import { DOWNLOAD_FAILURE_SENTENCES, useLanguageFileStatus, type LanguageFileSta
 const LANGUAGE_OPTIONS = LANGUAGES.map(({ code, name }) => ({ value: code, label: name }));
 
 /**
- * Settings › General: the language of the app's own words, and Gx Air. It took the place of the Experience page, whose
+ * Settings › General: the language of the app's own words, and Bots mode. It took the place of the Experience page, whose
  * levels are gone (CDXC:Experience 2026-12-27 in packages/settings-catalog/src/agents_in_terminal.rs); the switches a
  * level set are on Settings › Chat and Settings › Sessions, each as it was saved.
  */
@@ -65,7 +65,7 @@ export default function GeneralPage() {
       <SettingsSection name="settings:general:gx-air">
         <SettingsGroup>
           <ToggleRow
-            label="Gx Air (beta)"
+            label="Bots mode (beta)"
             help={GxAirCopy.settingHelp}
             value={settings.gxAirEnabled}
             onValueChange={(next) => patchSettings({ gxAirEnabled: next, gxAirShown: false })}

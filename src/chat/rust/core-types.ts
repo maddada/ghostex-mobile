@@ -73,8 +73,8 @@ export type ChatCoreEvent =
   | {
       type: 'settingsChanged';
       /** `toolCards`: Settings > Chat > Tool call cards; left out, the core keeps what it has. */
-      /** `detailedDefault`: Default to Detailed view, the level a chat with no level of its own opens in. */
-      /** `composerRow`: the chat box's row (`chat/composerRowSettings.ts`). `quietView`: this phone's own Quiet View. */
+      /** `defaultView`: New chats open in, the level a chat with no level of its own opens in. */
+      /** `composerRow`: the chat box's row (`chat/composerRowSettings.ts`). */
       settings: {
         hideAccountEmails: boolean;
         /** Broadcast mode (`always/setting/screenshotMode`): masks prompts, tool output, diffs, visuals, and account marks in gx-chat-core. */
@@ -82,7 +82,7 @@ export type ChatCoreEvent =
         title: string | null;
         queueWhileWorking?: boolean;
         toolCards?: boolean;
-        detailedDefault?: boolean;
+        defaultView?: 'summary' | 'normal' | 'detailed';
         composerRow?: {
           terminalButton: boolean;
           contextRing: boolean;
@@ -90,7 +90,6 @@ export type ChatCoreEvent =
           /** False while the computer hides agents in the terminal: a Native chat offers no way to its terminal. */
           switchToTerminalBased: boolean;
         };
-        quietView?: { coordinators: boolean; chats: boolean; expandLast: boolean; calm: boolean };
         /** The computer's Chat Status Line extension (`chat/statusLineSwitch.ts`); false hides the line. */
         statusLine?: boolean;
       };
@@ -237,6 +236,8 @@ export type ChatCoreEffect =
   /** `caret` is a UTF-16 offset (a JS string index). */
   | { type: 'setComposerText'; content: string; caret: number | null; fromHistory: boolean }
   | { type: 'clearComposerIfUnchanged'; text: string }
+  /** Replace the field only if it holds exactly `expected`; answered with the action `boxAnswersPlaced`. */
+  | { type: 'swapComposerText'; expected: string; content: string }
   | {
       type: 'open';
       target: { kind: 'url'; url: string } | { kind: 'file'; path: string; line?: number; column?: number };

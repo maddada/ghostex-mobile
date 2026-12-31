@@ -11,11 +11,11 @@ import {
   CHAT_TEXT_SCALE_STEP,
   normalizeChatComposerMinLines,
   normalizeChatTextScale,
-  DEFAULT_QUIET_VIEW,
   READ_ALOUD_RATES,
   useSettingsStore,
   type PreferredAgentInterface,
 } from '../../settings/store';
+import { NEW_CHATS_OPEN_IN_OPTIONS, newChatsView, savedNewChatsView } from '../../settings/newChatsOpenIn';
 import { useAgentsInTerminalShownAnywhere } from '../../sessions/agentsInTerminalSwitch';
 import { editSyncedEntry } from '../../settingsSync/settingsSync';
 import { QUEUE_WHILE_WORKING_KEY, queueWhileWorking, useSyncedEntriesStore } from '../../settingsSync/syncedEntries';
@@ -29,7 +29,7 @@ import {
   LinkRow,
   PickerRow,
   SectionHeader,
-  SettingBoolChoice,
+  SegmentedRow,
   SettingsGroup,
   SettingsScreenLayout,
   SettingToggle,
@@ -70,7 +70,7 @@ export default function ChatPage() {
   const markedHandoversStyle = useSettingsStore((state) => state.settings.markedHandoversStyle);
   const setSetting = useSettingsStore((state) => state.setSetting);
   const minLines = useSettingsStore((state) => state.settings.chatComposerMinLines);
-  const quietView = useSettingsStore((state) => state.settings.chatQuietView);
+  const newChatsOpenIn = useSettingsStore((state) => state.settings.sessionChatDetailedView);
   const agentsInTerminal = useAgentsInTerminalShownAnywhere();
   const queues = useSyncedEntriesStore(queueWhileWorking);
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -101,14 +101,12 @@ export default function ChatPage() {
       <SettingsSection name="settings:chat:messages">
         <SectionHeader title="Messages" />
         <SettingsGroup>
-          <SettingBoolChoice
-            settingKey="sessionChatDetailedView"
+          <SegmentedRow
             label="New chats open in"
-            help="Detailed view shows the work under each reply. In a chat, More actions › View changes it for that chat."
-            choices={[
-              ['Normal view', false],
-              ['Detailed view', true],
-            ]}
+            help="Summary shuts older replies to one line each. Detailed also shows the work between replies. In a chat, More actions › View changes it for that chat."
+            options={NEW_CHATS_OPEN_IN_OPTIONS}
+            value={newChatsView(newChatsOpenIn)}
+            onChange={(view) => setSetting('sessionChatDetailedView', savedNewChatsView(view))}
           />
           <ToggleRow
             label="Queue while working"
@@ -126,12 +124,6 @@ export default function ChatPage() {
             help="Shows the first seven lines of code of each edit. Off, an edit shows only the file and how many lines changed."
           />
           <SettingToggle settingKey="sessionChatMutedThinking" label="Grey thinking" />
-          <ToggleRow
-            label="Calm Quiet View"
-            help="The running turn stays one line with its time, and lines name only reports."
-            value={quietView?.calm === true}
-            onValueChange={(calm) => setSetting('chatQuietView', { ...(quietView ?? DEFAULT_QUIET_VIEW), calm })}
-          />
           <SettingToggle
             settingKey="chatToolCallLines"
             label="Tool call lines (experimental)"

@@ -15,6 +15,7 @@ import { Sheet } from '../composer/Sheet';
 import { RIGHT_TO_LEFT_TEXT, startsRightToLeft } from '../transcript/markdown/textDirection';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { savedDraftLabel } from './savedDraft';
+import { PILL_RADIUS } from './pillShape';
 
 /** The ? pill's amber corner dot (`ChatPills.tsx` `ATTENTION_COLOR`, `QUESTION_PING.dotSize`, `DOT_TOP`, `DOT_RIGHT`). */
 const ATTENTION_COLOR = '#f5a524';
@@ -127,7 +128,7 @@ const useStyles = themedStyles((P) => ({
     height: 25,
     paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: 999,
+    borderRadius: PILL_RADIUS,
     borderWidth: 1,
     borderColor: P.ink(0.1),
   },

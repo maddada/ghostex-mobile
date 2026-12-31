@@ -307,6 +307,7 @@ export function parseSession(value: unknown): GhostexSession | null {
     lastUserMessageAt: trimmedValue(value, 'lastUserMessageAt') || undefined,
     coordinatorProjectId: trimmedValue(value, workerSubworker ? 'leadProjectId' : 'coordinatorProjectId'),
     coordinatorSessionId: trimmedValue(value, workerSubworker ? 'leadSessionId' : 'coordinatorSessionId'),
+    ...(value.coordinatorStandsIn === true && !workerSubworker ? { coordinatorStandsIn: true as const } : {}),
     coordinatorThreadState: trimmedValue(value, 'coordinatorThreadState'),
     coordinatorRemoteThreads: parseRemoteThreads(value.coordinatorRemoteThreads),
     leadProjectId: workerSubworker ? '' : trimmedValue(value, 'leadProjectId'),

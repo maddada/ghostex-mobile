@@ -141,6 +141,9 @@ function readSession(
     leadSessionId: session.leadSessionId,
     isLead: session.isLead,
     isSubworker: session.isSubworker,
+    startedByCoordinator: session.startedByCoordinator,
+    isChief: session.isChief,
+    lastUserMessageAt: session.lastUserMessageAt,
     threadState: session.coordinatorThreadState,
     attentionNeedsInput: session.attentionKind === 'needsInput',
     finishedTurnHeld: session.finishedTurnHeld,
@@ -219,6 +222,9 @@ function readMachine(computer: UnifiedComputer, alone: boolean): UnifiedMachineI
         parentProjectId: parent === '' ? null : parent,
         collectionId: collections.get(project.projectId) ?? null,
         repos: project.repos,
+        isHome: project.isHome,
+        isHelpHome: project.isHelpHome,
+        isNoProject: project.isNoProject,
       };
     }),
     sessions: visibleSessions(summary.sessions).map((session) =>

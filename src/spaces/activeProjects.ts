@@ -2,20 +2,29 @@
  * Active projects: the star chip first in the Space row, a view that lists the projects being worked on from every
  * Space of every connected computer in one list, as the desktop's star does.
  *
- * CDXC:Spaces 2026-12-28 SEE-ALSO: the two DECISIONs in packages/gx-core/src/sidebar_view/active_projects.rs, which
- * this mirrors rule for rule: a project is active while one of its sessions works, or waits for nothing and still
- * runs something in the background, for 24 hours from when one began to wait on the user (approval, question,
- * attention) or was last used, or when one was used in the last 8 hours, and the project of the session open now always stays; it leaves as soon as
- * none holds. The list is flat, in the Space row's order and
+ * CDXC:Spaces 2026-12-30 SEE-ALSO: the three DECISIONs in packages/gx-core/src/sidebar_view/active_projects.rs, which
+ * this mirrors rule for rule. A session keeps its project while it works, or waits for nothing and still runs something
+ * in the background, for 24 hours from when it began to wait on the user (approval, question, attention) or was last
+ * used, and for 8 hours after it was used. That project is the one the list draws it in, so a project with nothing to
+ * open is never listed: a coordinator's thread counts for its coordinator's, and for the one it works in only while it
+ * works or once the user wrote in it (`activeProjectEnds`). What Ghostex AI started on any computer counts like the
+ * user's own chats, and so does an agent's chat that asks the user something with no coordinator listed. Agents' folders
+ * (`isAgentsFolder`) count only for a chat the user wrote in, each chat by the folder it is in. The project of the session open now always stays. The list is flat, in the Space row's order and
  * each Space's own project order, with every session of a project. The computer's `sidebarActiveProjects` switch
  * (Settings > Sidebar, on by default) shows or hides the star; a long press on it turns that
  * switch off on the computer.
  */
 
 import { isAutopilotProject, withoutGbots } from '../contract/gbotsFilter';
+import { needsUserOnly } from '../contract/coordinatorTree';
 import { showsBackgroundWork } from '../contract/grouping';
 import { homeChatsOf } from '../contract/homeChats';
-import { hasQuestion, type GhostexMobileSummary, type GhostexSession } from '../contract/mobileSummary';
+import {
+  hasQuestion,
+  visibleSessions,
+  type GhostexMobileSummary,
+  type GhostexSession,
+} from '../contract/mobileSummary';
 import { isSidebarSpaceProject } from './otherSpace';
 import { orderedSpaces } from './spaceFilter';
 
@@ -37,6 +46,8 @@ export type ActiveRuleSession = {
   muted?: boolean;
   awaitingApproval: boolean;
   hasQuestion: boolean;
+  /** Waits on something only the user can fix (coordinatorTree.ts `needsUserOnly`). */
+  needsUserOnly?: boolean;
   hasBackgroundWork: boolean;
   lastInteractionMs: number | null;
   /** The newest of when its attention began, when the user last wrote to it and what its waiting side chats did. */
@@ -44,8 +55,55 @@ export type ActiveRuleSession = {
   isBrowser?: boolean;
 };
 
+/** Who a session belongs to, as the rule reads it: the drawer's sessions and the Unified list's both have it. */
+export type ActiveRuleLinks = {
+  sessionId: string;
+  projectId?: string;
+  coordinatorProjectId?: string;
+  coordinatorSessionId?: string;
+  leadProjectId?: string;
+  leadSessionId?: string;
+  isCoordinator?: boolean;
+  isLead?: boolean;
+  isSubworker?: boolean;
+  isChief?: boolean;
+  startedByCoordinator?: boolean;
+  /** When the user last wrote in it (ISO); absent when they never did. */
+  lastUserMessageAt?: string;
+  globalRef?: string;
+  /** The folder of its own copy of the project, in a list merged from several computers (mergedComputers.ts). */
+  ownProjectPath?: string;
+};
+
+export type ActiveRuleProject = {
+  projectId: string;
+  path?: string;
+  /** Its parent project, on a worktree. */
+  worktreeParentProjectId?: string | null;
+  isHome?: boolean;
+  isHelpHome?: boolean;
+  isNoProject?: boolean;
+};
+
 /** Where the list is drawn from: the clock it is read at and the session open now (`<sessionId>`), if any. */
-export type ActiveProjectsContext = { nowMs: number; focusedSessionId: string | null };
+export type ActiveProjectsContext = {
+  nowMs: number;
+  focusedSessionId: string | null;
+  /** `ghostexAiRefs` of every computer, for one computer's summary by itself; a merged one links those chats. */
+  askedRefs?: ReadonlySet<string>;
+};
+
+/** The `globalRef`s of the chats a Ghostex AI has on another computer, whose own rows don't name it (gx-core `asked_elsewhere`). */
+export function ghostexAiRefs(
+  sessions: Iterable<{ isChief?: boolean; threads?: readonly { globalRef: string }[] }>,
+): Set<string> {
+  const refs = new Set<string>();
+  for (const session of sessions) {
+    if (session.isChief !== true) continue;
+    for (const thread of session.threads ?? []) if (thread.globalRef.length > 0) refs.add(thread.globalRef);
+  }
+  return refs;
+}
 
 /** The computer shows the star: Spaces are on there and its `sidebarActiveProjects` is not off. */
 export function activeProjectsOn(summary: GhostexMobileSummary | null | undefined): boolean {
@@ -83,9 +141,11 @@ function parseMs(iso: string | undefined): number | null {
 export function activeRuleSession(session: GhostexSession, awaitingAnswer: boolean): ActiveRuleSession {
   return {
     muted: session.muted,
+    isBrowser: session.kind === 'browser' || session.surface === 'browser',
     activity: session.activity,
     awaitingApproval: session.awaitingApproval,
     hasQuestion: hasQuestion(session.pendingQuestionCount, awaitingAnswer && session.awaitingAnswer),
+    needsUserOnly: needsUserOnly(session),
     hasBackgroundWork: showsBackgroundWork(session),
     lastInteractionMs: parseMs(session.lastInteractionAt) ?? parseMs(session.lastActiveAt),
     waitingSinceMs: waitingSinceMs(session),
@@ -98,21 +158,136 @@ export function waitingSinceMs(session: GhostexSession): number | null {
   return since > 0 ? since : null;
 }
 
+/** The longest chain of openers a thread follows to its coordinator (gx-core `MAX_CHAIN`). */
+const MAX_CHAIN = 4;
+
+const rowKey = (projectId: string | undefined, sessionId: string): string => `${projectId ?? ''}\n${sessionId}`;
+
+/** gx-core `coordinator_parent` of a session that stands under it: not one that is only linked to a lead. */
+function openerKey(session: ActiveRuleLinks): string | null {
+  if ((session.coordinatorSessionId ?? '') !== '') return rowKey(session.coordinatorProjectId, session.coordinatorSessionId!);
+  if (session.isSubworker === true && (session.leadSessionId ?? '') !== '') {
+    return rowKey(session.leadProjectId, session.leadSessionId!);
+  }
+  return null;
+}
+
+/** gx-core `is_agents_folder`: a folder agents or Ghostex keep their own files in, which nobody works in by hand. */
+export function isAgentsFolder(path: string): boolean {
+  const parts = path.split(/[\\/]/).filter((part) => part.length > 0);
+  if (parts.includes('agent-work')) return true;
+  const agent = parts.findIndex((part) => part.startsWith('claude-'));
+  if (agent >= 0 && parts.includes('scratchpad', agent)) return true;
+  return parts.some((part, at) => {
+    if (part !== 'ghostex') return false;
+    const folder = parts[at - 1];
+    if (folder === '.cache' || folder === '.config') return true;
+    return (folder === 'share' || folder === 'state') && parts[at - 2] === '.local';
+  });
+}
+
+/** The project whose list draws each session: its coordinator's for a thread, else `placeOf` it. */
+export function drawnProjectsOf<S extends ActiveRuleLinks>(
+  sessions: readonly S[],
+  placeOf: (session: S) => string,
+): (session: S) => { projectId: string; led: boolean; top: S } {
+  const byKey = new Map(sessions.map((session) => [rowKey(session.projectId, session.sessionId), session]));
+  return (session) => {
+    let top = session;
+    for (let step = 0; step < MAX_CHAIN; step += 1) {
+      const key = openerKey(top);
+      const opener = key === null ? undefined : byKey.get(key);
+      // Ghostex AI's threads stay in the project they work in.
+      if (opener === undefined || opener.isChief === true || !(opener.isCoordinator || opener.isLead)) break;
+      top = opener;
+    }
+    return { projectId: placeOf(top), led: top !== session, top };
+  };
+}
+
+/**
+ * gx-core `active_projects`: the ids of the projects that are active at `nowMs`, each with when time alone ends it
+ * (`Infinity` for none). `isListed` says whether the list shows a session at all, which a side chat is not.
+ */
+export function activeProjectEnds<S extends ActiveRuleLinks>(input: {
+  projects: readonly ActiveRuleProject[];
+  sessions: readonly S[];
+  placeOf: (session: S) => string;
+  isListed: (session: S) => boolean;
+  ruleOf: (session: S) => ActiveRuleSession;
+  nowMs: number;
+  askedRefs?: ReadonlySet<string>;
+}): Map<string, number> {
+  const { projects, sessions, placeOf, isListed, ruleOf, nowMs, askedRefs } = input;
+  const projectById = new Map(projects.map((project) => [project.projectId, project]));
+  // Each chat by the folder it is in: one entry can hold the user's folder and agents' clones. A worktree counts as the
+  // project it belongs to, wherever agents put its folder.
+  const inAgentsFolder = (session: S): boolean => {
+    const project = projectById.get(session.projectId ?? '');
+    if (project?.isHome === true || project?.isHelpHome === true || project?.isNoProject === true) return false;
+    const parentId = project?.worktreeParentProjectId ?? '';
+    const listed = parentId === '' ? project : projectById.get(parentId);
+    return isAgentsFolder(session.ownProjectPath ?? listed?.path ?? '');
+  };
+  const chiefs = new Set(
+    sessions.filter((session) => session.isChief === true).map((session) => rowKey(session.projectId, session.sessionId)),
+  );
+  const drawnIn = drawnProjectsOf(sessions, placeOf);
+  const withChats = new Set<string>();
+  const found: [projectId: string, ends: number][] = [];
+  for (const session of sessions) {
+    const rule = ruleOf(session);
+    if (rule.isBrowser === true) continue;
+    const drawn = drawnIn(session);
+    if (isListed(session)) withChats.add(drawn.projectId);
+    const wrote = parseMs(session.lastUserMessageAt) !== null;
+    const until = activeUntilMs(rule);
+    const asAny = until !== null && until > nowMs ? until : null;
+    const asAgents = wrote ? asAny : rule.activity === 'working' ? asAny : null;
+    const opener = openerKey(session);
+    const own =
+      opener === null
+        ? session.isCoordinator === true || !(session.startedByCoordinator === true || session.isSubworker === true)
+        : chiefs.has(opener);
+    const asked = (session.globalRef ?? '') !== '' && askedRefs?.has(session.globalRef!) === true;
+    // With no coordinator in the list to show the wait, only its own project can.
+    const asks = rule.needsUserOnly === true || rule.hasQuestion;
+    const ends = own || asked || drawn.led || asks ? asAny : asAgents;
+    if (ends !== null && (wrote || !inAgentsFolder(drawn.top))) found.push([drawn.projectId, ends]);
+    const worksIn = placeOf(session);
+    if (drawn.led && asAgents !== null && worksIn !== drawn.projectId && (wrote || !inAgentsFolder(session))) {
+      found.push([worksIn, asAgents]);
+    }
+  }
+  const active = new Map<string, number>();
+  for (const [projectId, ends] of found) {
+    if (withChats.has(projectId)) active.set(projectId, Math.max(ends, active.get(projectId) ?? 0));
+  }
+  return active;
+}
+
 /**
  * The ids of the projects the list shows: those a session keeps active, and the one holding the session open now.
  * A worktree's activity counts for its parent too, whose card can list the worktree's sessions.
  */
 export function activeProjectIds(summary: GhostexMobileSummary, context: ActiveProjectsContext): Set<string> {
+  const { placeOf, onlyInEarlierChats } = homeChatsOf(summary);
+  const listed = new Set(visibleSessions(summary.sessions).filter((session) => !onlyInEarlierChats(session)));
+  const ends = activeProjectEnds({
+    projects: summary.projects,
+    sessions: summary.sessions,
+    placeOf,
+    isListed: (session) => listed.has(session),
+    ruleOf: (session) => activeRuleSession(session, summary.capabilities.awaitingAnswer),
+    nowMs: context.nowMs,
+    askedRefs: context.askedRefs,
+  });
+  const active = new Set(ends.keys());
+  const open = summary.sessions.find((session) => session.sessionId === context.focusedSessionId);
+  if (open !== undefined) active.add(drawnProjectsOf(summary.sessions, placeOf)(open).projectId);
   const parentOf = new Map(summary.projects.map((project) => [project.projectId, project.worktreeParentProjectId]));
-  const active = new Set<string>();
-  const { placeOf } = homeChatsOf(summary);
-  for (const session of summary.sessions) {
-    const keeps =
-      session.sessionId === context.focusedSessionId ||
-      sessionKeepsActive(activeRuleSession(session, summary.capabilities.awaitingAnswer), context.nowMs);
-    if (!keeps) continue;
-    active.add(placeOf(session));
-    const parent = parentOf.get(session.projectId);
+  for (const projectId of [...active]) {
+    const parent = parentOf.get(projectId);
     if (parent !== undefined && parent.length > 0) active.add(parent);
   }
   return active;
@@ -188,6 +363,7 @@ export function filterSummaryForActiveProjects(
     .map((entry) => entry.projectId);
   const keptIds = new Set(order);
   const homeChats = homeChatsOf(summary);
+  const drawnIn = drawnProjectsOf(summary.sessions, homeChats.placeOf);
   const includeAutopilot = homeProject !== undefined && keptIds.has(homeProject.projectId) && autopilotProjects.length > 0;
   return {
     ...summary,
@@ -203,7 +379,8 @@ export function filterSummaryForActiveProjects(
     workspaceGroups:
       summary.workspaceGroups == null ? summary.workspaceGroups : { ...summary.workspaceGroups, projectOrder: order },
     sessions: [
-      ...summary.sessions.filter((session) => keptIds.has(homeChats.placeOf(session))),
+      // By the project that draws them, so a coordinator keeps its threads that work in a project the list leaves out.
+      ...summary.sessions.filter((session) => keptIds.has(drawnIn(session).projectId)),
       ...(includeAutopilot ? autopilotSessions : []),
     ],
   };

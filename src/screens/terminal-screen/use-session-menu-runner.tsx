@@ -45,7 +45,6 @@ import {
   COPY_NOTICES,
   bringBackFork,
   copyWithNotice,
-  makeCoordinator,
   makeMainCoordinator,
   resolveCoordinatorThread,
   sleepInactiveCoordinatorThreads,
@@ -53,6 +52,7 @@ import {
   type SessionMenuFeedback,
 } from '../sessions-screen/session-menu-actions';
 import type { SidebarMenuCommand } from '../sessions-screen/sidebar-menus';
+import MakeCoordinatorDialog from '../sessions-screen/MakeCoordinatorDialog';
 import WorkLinkPicker, { parseWorkLinkCandidates } from '../sessions-screen/work-link-picker';
 import { machineRecordFor } from './session-lookups';
 
@@ -62,6 +62,7 @@ export type SessionMenuTarget = { machineId: string; sessionId: string };
 type Sheet =
   | { kind: 'none' }
   | { kind: 'coordinatorDetails'; machine: MachineRecord; session: GhostexSession; mode: CoordinatorDetailsMode }
+  | { kind: 'makeCoordinator'; machine: MachineRecord; session: GhostexSession }
   | { kind: 'workLinkPicker'; machine: MachineRecord; session: GhostexSession; linkKind: WorkLinkKind };
 
 const NO_SHEET: Sheet = { kind: 'none' };
@@ -155,12 +156,12 @@ export function useSessionMenuRunner({
             case 'cancelDelayedSend':
               runAction(machine, cancelDelayedSendSessionAction(session));
               return;
-            // Both asked "Are you sure?" on their own row already (sessions-screen/confirm-commands.ts).
+            // Close asked "Are you sure?" on its own row already (sessions-screen/confirm-commands.ts).
             case 'closeSession':
               runAction(machine, closeSessionAction(session, 'phone.sessionMenu'));
               return;
             case 'makeCoordinator':
-              void makeCoordinator(machine, session, feedback);
+              setSheet({ kind: 'makeCoordinator', machine, session });
               return;
             case 'sleepInactiveCoordinatorThreads':
               void sleepInactiveCoordinatorThreads(machine, session, feedback);
@@ -249,6 +250,17 @@ export function useSessionMenuRunner({
           notify(COORDINATOR_UPDATED_NOTICE, false);
         }}
         onCancel={close}
+      />
+    );
+  } else if (sheet.kind === 'makeCoordinator') {
+    const { machine, session } = sheet;
+    sheetView = (
+      <MakeCoordinatorDialog
+        key={`${machine.id}:${session.projectId}:${session.sessionId}`}
+        machine={machine}
+        session={session}
+        feedback={feedback}
+        onClose={close}
       />
     );
   } else if (sheet.kind === 'workLinkPicker') {

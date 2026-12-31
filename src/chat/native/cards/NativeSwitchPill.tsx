@@ -17,6 +17,7 @@ import { Glyph as ComposerGlyph } from '../composer/icons';
 import { SWITCH_TO_NATIVE_INFO } from '../composer/switchInfo';
 import { InfoHint } from '../transcript/InfoHint';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
+import { PILL_RADIUS } from './pillShape';
 
 export function NativeSwitchPill({
   offer,
@@ -95,7 +96,7 @@ const useStyles = themedStyles((P) => ({
     flexDirection: 'row',
     alignItems: 'center',
     height: 25,
-    borderRadius: 999,
+    borderRadius: PILL_RADIUS,
     borderWidth: 1,
     borderColor: P.ink(0.1),
     paddingLeft: 8,

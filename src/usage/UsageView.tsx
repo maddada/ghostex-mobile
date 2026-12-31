@@ -45,6 +45,7 @@ import { useLaptopFold } from '../components/common/verticalBar/laptopFold';
 import { NO_BAR_INSETS } from '../components/common/verticalBar/layout';
 import { useScrollToBarEdges } from '../components/common/verticalBar/VerticalBarArea';
 import { UsageCopy } from '../copy';
+import { usageReason } from '../i18n/usageReason';
 import { machineDisplayLabel, machineName, useMachinesStore } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
 import type { PaneBarInset } from '../panes/geometry';
@@ -520,7 +521,7 @@ function AccountSection({
     !broadcastMode && account.details.length > 0
       ? account.details.map((entry) => `${entry.label} ${entry.value}`).join(' · ')
       : '';
-  const shownUsageError = useWasmMaskedText(account.usageError);
+  const shownUsageError = useWasmMaskedText(usageReason(account.usageError));
   return (
     <View style={styles.account}>
       {/* CDXC:AgentProviders 2026-11-20 DECISION: User, of an amber account whose usage said nothing about it: "I see

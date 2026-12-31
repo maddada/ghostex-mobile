@@ -168,9 +168,10 @@ import { gbotsOnIn, gbotsSpace, openedByChief, type GbotChatItem } from '../cont
 import GbotsList from '../components/sessions/GbotsList';
 import { GbotsMainCard, GbotsMainPill, useGbotsMain, useMachineOfServer } from '../components/sessions/GbotsMainCard';
 import SessionRow from '../components/sessions/SessionRow';
-import { airArchiveAfterDays, airOpens, buildAirList, type AirSource } from '../contract/airList';
+import { airBots, airGroups, GBOTS_GROUP } from '../contract/airGroups';
+import { airArchiveAfterDays, airOpens, buildAirList, earlierAiChats, type AirSource } from '../contract/airList';
 import { GxAirCopy } from '../copy/gxAir';
-import { AirList, type AirListActions } from '../gxAir/AirList';
+import { AirList, type AirAi, type AirListActions } from '../gxAir/AirList';
 import { useGxAirShown } from '../gxAir/store';
 import { DemoCopy } from '../demo/copy';
 import { isDemoMachine } from '../demo/identity';
@@ -182,7 +183,12 @@ import {
   machineSessionCounts,
   sessionItemCoordinatorKey,
 } from '../contract/grouping';
-import { EMPTY_SIDEBAR_SPACES, NO_SUMMARY_CAPABILITIES, type GhostexSession } from '../contract/mobileSummary';
+import {
+  EMPTY_SIDEBAR_SPACES,
+  NO_SUMMARY_CAPABILITIES,
+  type GhostexMobileSummary,
+  type GhostexSession,
+} from '../contract/mobileSummary';
 import {
   ContextMenuCopy,
   DuoChromeCopy,
@@ -231,7 +237,7 @@ import { firstProjectIcons, followsFirstProject } from '../spaces/firstProjectIc
 import { OTHER_SIDEBAR_SPACE_ID } from '../spaces/otherSpace';
 import { spaceEditorTarget } from '../spaces/spaceEditorTarget';
 import { withOrder } from '../spaces/spaceOrder';
-import { ACTIVE_SPACE_ID, activeProjectsOn, filterSummaryForActiveProjects } from '../spaces/activeProjects';
+import { ACTIVE_SPACE_ID, activeProjectsOn, filterSummaryForActiveProjects, ghostexAiRefs } from '../spaces/activeProjects';
 import { removeActiveProjects } from '../spaces/removeActiveProjects';
 import { useSpacesStore } from '../spaces/store';
 import { useActiveProjectsClock } from '../spaces/useActiveProjectsClock';
@@ -707,12 +713,15 @@ export default function SessionsScreen({ navigation }: Props) {
     const crews = new Set(
       Object.values(spaceInventories).flatMap(({ summary }) => (summary == null ? [] : [...workingCrews(summary)])),
     );
+    const askedRefs = ghostexAiRefs(
+      everySession.map((session) => ({ isChief: session.isChief, threads: session.coordinatorRemoteThreads })),
+    );
     const sessions = Object.values(spaceInventories).flatMap((inventory) => {
       const summary = inventory.summary;
       if (summary == null) return [];
       const collections = collectionIdByProjectId(summary);
       const isAutopilotRow = isAutopilotRowOf(summary);
-      return filterSummaryForActiveProjects(summary, { nowMs: spaceCountsNowMs, focusedSessionId: null }, (projectId) =>
+      return filterSummaryForActiveProjects(summary, { nowMs: spaceCountsNowMs, focusedSessionId: null, askedRefs }, (projectId) =>
         collections.get(projectId),
       ).sessions.filter((session) => !isAutopilotRow(session));
     });
@@ -720,7 +729,7 @@ export default function SessionsScreen({ navigation }: Props) {
       ...counts,
       [ACTIVE_SPACE_ID]: countTileStatus(sessions, selectedSummary?.capabilities ?? NO_SUMMARY_CAPABILITIES, crews),
     };
-  }, [selectedSummary, listSummary, spaceItems, activeProjects, spaceInventories, spaceCountsNowMs]);
+  }, [selectedSummary, listSummary, spaceItems, activeProjects, spaceInventories, spaceCountsNowMs, everySession]);
   /** The star's long-press menu: Remove Active projects, which turns the computer's switch off. */
   const [activeProjectsMenuOpen, setActiveProjectsMenuOpen] = useState(false);
   /**
@@ -1163,12 +1172,42 @@ export default function SessionsScreen({ navigation }: Props) {
           ];
     });
     if (sources.length === 0) return null;
-    return buildAirList(sources, {
+    const list = buildAirList(sources, {
       nowMs: sessionListNowMs,
       selectedSessionKey,
       archiveAfterDays: airArchiveAfterDays(sources[0]?.summary.gxAirArchiveAfter),
     });
-  }, [gxAir, machine, machines, inventoriesByMachineId, sessionListNowMs, selectedSessionKey]);
+    const withBots = sources.filter(({ summary }) => gbotsOnIn(summary));
+    return {
+      list,
+      groups: airGroups(sources, list),
+      bots:
+        withBots.length === 0
+          ? null
+          : airBots(
+              withBots,
+              (machineId) => ({
+                expandedProjectKeys: new Set(collapse.expandedProjectsByMachine[machineId] ?? []),
+                collapsedSessionKindKeys: new Set(),
+              }),
+              selectedSessionKey,
+              sessionListNowMs,
+            ),
+    };
+  }, [
+    gxAir,
+    machine,
+    machines,
+    inventoriesByMachineId,
+    sessionListNowMs,
+    selectedSessionKey,
+    collapse.expandedProjectsByMachine,
+  ]);
+
+  const airGroupKeys = useMemo(
+    () => [...(airList?.bots == null ? [] : [GBOTS_GROUP]), ...(airList?.groups ?? []).map((group) => group.key)],
+    [airList],
+  );
 
   const showNotice = useCallback((next: Omit<Notice, 'id'>): void => {
     noticeCounter.current += 1;
@@ -1203,6 +1242,7 @@ export default function SessionsScreen({ navigation }: Props) {
     setTransientStatus,
     workChipActions,
     gbotsSpace: { available: gbotsAvailable, shown: gbotsShown, show: setGbotsView },
+    airGroupKeys,
   });
   const { resolvePrimaryAgent, launchAgent, createProjectTerminal, openNewSessionMenu, forgetAgentMenuWork } = menus;
   // Wait for PairingLevelSheet to settle and close before asking for notifications, so they never stack.
@@ -1802,6 +1842,25 @@ export default function SessionsScreen({ navigation }: Props) {
       withMachine(project.machineId, (target) =>
         setOverlay({ kind: 'newCoordinator', ctx: { machine: target, header: project.header } }),
       ),
+    openBot: ({ machineId, row }) => gbots.openBot(machineId, row),
+    botMenu: ({ machineId, row }, anchor) => gbots.openBotMenu(machineId, row, anchor),
+    foldBot: ({ machineId, row }) => collapse.toggleProject(machineId, row.projectKey),
+    botsMenu: () => {
+      // The selected computer, or with its GBots off one that shows its own here.
+      const on = [machine, ...machines].find(
+        (entry) => entry !== null && gbotsOnIn(inventoriesByMachineId[entry.id]?.summary),
+      );
+      if (on != null) gbots.openHeadingMenu(on.id);
+    },
+  };
+  const airAiSummary = chiefRowModel === null ? null : (inventoriesByMachineId[chiefRowModel.machineId]?.summary ?? null);
+  const airAi: AirAi = {
+    session: chiefRowModel?.session ?? null,
+    capabilities: airAiSummary?.capabilities ?? null,
+    earlier:
+      chiefRowModel === null || airAiSummary === null
+        ? []
+        : earlierAiChats({ machineId: chiefRowModel.machineId, summary: airAiSummary }),
   };
 
   const listRefreshControl = (
@@ -1946,7 +2005,10 @@ export default function SessionsScreen({ navigation }: Props) {
   );
   const newButton = gxAir ? airProjectButton : gbotsShown ? newGbotButton : newSessionButton;
   // A GBot's other chats: the ordinary session row (a tap opens it, a long press gives its usual menu).
-  const renderGbotChat = (chat: GbotChatItem) => (
+  const renderGbotChat = (chat: GbotChatItem) => renderBotChat(chat, gbotsSummary);
+  const renderAirBotChat = (machineId: string, chat: GbotChatItem) =>
+    renderBotChat(chat, inventoriesByMachineId[machineId]?.summary ?? null);
+  const renderBotChat = (chat: GbotChatItem, summary: GhostexMobileSummary | null) => (
     <SessionRow
       key={chat.key}
       session={chat.session}
@@ -1956,7 +2018,7 @@ export default function SessionsScreen({ navigation }: Props) {
       sidebarBackground={sidebarAppearance.background}
       sidebarForeground={sidebarAppearance.foreground}
       inCard
-      customSessionTags={gbotsSummary?.customSessionTags}
+      customSessionTags={summary?.customSessionTags}
       coordinatorBadge={chat.coordinatorBadge}
       workActions={blockActions.workChipActions(chat.machineId, chat)}
       voiceCall={voiceCallSessionKey === `${chat.machineId}:${chat.session.sessionId}`}
@@ -2148,7 +2210,7 @@ export default function SessionsScreen({ navigation }: Props) {
   }, [bandOverflow]);
   // With less room than its first letter and "…" take, the title's word goes, so no sliver of a letter stands there.
   // Its space stays: the buttons keep their place and its long press works. Not measured yet, the word waits too.
-  const headerTitle = gxAir ? 'Gx Air' : gbotsShown ? 'GBots' : 'Ghostex';
+  const headerTitle = gxAir ? GxAirCopy.name : gbotsShown ? 'GBots' : 'Ghostex';
   const shortTitleRef = useRef<ViewInstance | null>(null);
   const [shortTitleWidth, setShortTitleWidth] = useState(0);
   const onShortTitleLayout = useReportedWidth(shortTitleRef, inBand, 0, setShortTitleWidth);
@@ -2597,8 +2659,11 @@ export default function SessionsScreen({ navigation }: Props) {
         {/* A sidebar extension's own mode takes the list's place, as on the desktop. */}
         {airList !== null ? (
           <AirList
-            list={airList}
-            gxAi={chiefRowModel?.session ?? null}
+            list={airList.list}
+            groups={airList.groups}
+            bots={airList.bots}
+            ai={airAi}
+            renderBotChat={renderAirBotChat}
             big={(selectedSummary ?? gbotsSummary)?.gxAirShowBig ?? 'ghost'}
             nowMs={sessionListNowMs}
             selectedSessionKey={selectedSessionKey}

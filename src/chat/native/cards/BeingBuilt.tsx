@@ -170,6 +170,8 @@ function Entry({ entry, send }: { entry: JsonRecord; send: (command: JsonRecord 
     (button): button is JsonRecord => button !== null,
   );
   const agent = str(entry, 'agent');
+  // Its worker has a Claude cloud subworker open: the orange cloud beside the worker's icon.
+  const claudeCloud = entry.claudeCloud === true;
   // A core from before `age` sends none: the old grey line (who · asked · why) shows, as it did.
   const age = typeof entry.age === 'string' ? shortAge(entry.age) : null;
   const meta = [str(entry, 'who'), str(entry, 'asked'), str(entry, 'why')].filter((part) => part.length > 0);
@@ -211,9 +213,10 @@ function Entry({ entry, send }: { entry: JsonRecord; send: (command: JsonRecord 
             <Text style={styles.stateLabel}>{str(entry, 'stateLabel')}</Text>
           </View>
         ) : null}
-        {age !== null && (age.length > 0 || agent.length > 0) ? (
+        {age !== null && (age.length > 0 || agent.length > 0 || claudeCloud) ? (
           <View style={styles.age}>
             {agent.length > 0 ? <AgentMark icon={agent} size={12} /> : null}
+            {claudeCloud ? <AgentMark icon="claude-cloud" size={12} /> : null}
             {age.length > 0 ? <Text style={styles.ageText}>{age}</Text> : null}
           </View>
         ) : null}
@@ -229,6 +232,7 @@ function Entry({ entry, send }: { entry: JsonRecord; send: (command: JsonRecord 
       {age === null ? (
         <View style={styles.meta}>
           {agent.length > 0 ? <AgentMark icon={agent} size={12} /> : null}
+          {claudeCloud ? <AgentMark icon="claude-cloud" size={12} /> : null}
           <Text style={styles.metaText}>{meta.join(' · ')}</Text>
         </View>
       ) : null}

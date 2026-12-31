@@ -35,6 +35,7 @@ import { ReplySheet } from './ReplySheet';
 import { withOpenNote } from '../cards/answers';
 import {
   dropReplyDrafts,
+  isOwnDraft,
   keepReplyDraft,
   replyDraft,
   replyDraftRow,
@@ -78,6 +79,8 @@ export type QuestionReplyTarget = {
    */
   sendLabel?: string;
   hint?: string;
+  /** What it opens with while nothing was typed: a comment that was queued with its suggestion and taken back. */
+  words?: string;
   /**
    * A secret request's Reply: said instead of sending words that hold its key (by their look, or by `holdsTyped`, what
    * is typed in its private field). Such words are never kept as a draft either.
@@ -119,7 +122,7 @@ export type QuestionReplyTarget = {
  */
 export type ReplyOwner = { instanceId: string; machineId: string; projectId: string; sessionId: string };
 
-type Opened = { target: QuestionReplyTarget; owner: ReplyOwner; row: string | null; initial: string };
+type Opened = { target: QuestionReplyTarget; owner: ReplyOwner; row: string; initial: string };
 
 const useQuestionReply = create<{ opened: Opened | null }>(() => ({ opened: null }));
 
@@ -152,6 +155,15 @@ export function useQuestionReplyOwner(): ReplyOwner | null {
   );
 }
 
+/**
+ * The draft row of `target`: the session's one, or a suggestion's own for its comment and for why it is dismissed. Those
+ * are no replies, so a reply begun elsewhere never becomes them (desktop `open_reply_popover`).
+ */
+function draftRowOf(target: QuestionReplyTarget): string {
+  const key = target.key ?? '';
+  return isOwnDraft(key) ? key : (replyDraftRow(target) ?? SESSION_REPLY_ROW);
+}
+
 /** Opens `target`'s Reply in `owner`'s chat; with no owner (outside a chat) there is none to open. */
 export function openQuestionReply(target: QuestionReplyTarget, owner: ReplyOwner | null): void {
   if (owner === null) return;
@@ -164,36 +176,35 @@ export function openQuestionReply(target: QuestionReplyTarget, owner: ReplyOwner
   )
     return;
   const scope = target.scope ?? null;
-  const row = target.sendLabel !== undefined ? null : (replyDraftRow(target) ?? SESSION_REPLY_ROW);
-  const initial = row === null ? (reasons.get(reasonKey(owner, target)) ?? '') : replyDraft(scope, row);
+  const row = draftRowOf(target);
+  const initial = replyDraft(scope, row);
   useQuestionReply.setState({ opened: { target, owner, row, initial } });
 }
 
-/** The last Reply that went out from an Inbox row, while its Undo can bring it back. */
-let lastSent: { target: QuestionReplyTarget; owner: ReplyOwner } | null = null;
+/**
+ * What went out from an Inbox row and its Undo can bring back, by chat and by the row (a Reply) or the draft (a
+ * suggestion's own words).
+ */
+const sentFrom = new Map<string, { target: QuestionReplyTarget; owner: ReplyOwner; scope: ReplyDraftScope | null }>();
+const sentKey = ({ machineId, projectId, sessionId }: ReplyOwner, name: string): string =>
+  [machineId, projectId, sessionId, name].join('\n');
 
 /**
  * After `command`, an Undo of gx-chat-core's: the words of a Reply that still waited (`typed`) are the draft again, and
  * the Reply they were written in opens with them (desktop `reopen_undone_reply`).
  */
-export function reopenReply({ typed, row }: Record<string, unknown>): void {
-  const sent = lastSent;
-  if (typeof typed !== 'string' || sent === null || sent.target.undoable !== row) return;
-  lastSent = null;
-  const { target, owner } = sent;
-  const scope = target.scope ?? null;
-  const draftRow = target.sendLabel !== undefined ? null : (replyDraftRow(target) ?? SESSION_REPLY_ROW);
-  if (scope !== null && draftRow !== null) keepReplyDraft(scope, draftRow, typed);
+export function reopenReply({ typed, row, draft }: Record<string, unknown>, from: ReplyOwner | null): void {
+  const name = typeof draft === 'string' ? draft : row;
+  if (typeof typed !== 'string' || typeof name !== 'string' || from === null) return;
+  const key = sentKey(from, name);
+  const sent = sentFrom.get(key);
+  if (sent === undefined) return;
+  sentFrom.delete(key);
+  const { target, owner, scope } = sent;
+  const draftRow = draftRowOf(target);
+  if (scope !== null) keepReplyDraft(scope, draftRow, typed);
   useQuestionReply.setState({ opened: { target, owner, row: draftRow, initial: typed } });
 }
-
-/**
- * Why a suggestion is dismissed, typed and not sent. It is no reply, so it stays with its own suggestion instead of the
- * session's one Reply draft: a reply begun elsewhere never becomes the reason (desktop `open_reply_popover`).
- */
-const reasons = new Map<string, string>();
-const reasonKey = (owner: ReplyOwner, target: QuestionReplyTarget): string =>
-  [owner.machineId, owner.projectId, owner.sessionId, target.key ?? ''].join('\n');
 
 /**
  * Drops `waiting` (a Reply's opening that waits for a sheet to go) when this chat screen's Reply owner is no longer the
@@ -275,7 +286,7 @@ export function QuestionReplyHost({ chat }: { chat: RustChat }) {
   // own, so it takes its chat's (the dock registers it, `replyDrafts.ts`).
   const scope = target === null ? null : (target.scope ?? replyDraftScopeOf(chat.dispatch));
   const row = opened?.row ?? null;
-  const initial = opened === null ? '' : opened.initial.length > 0 ? opened.initial : replyDraft(scope, row);
+  const initial = opened === null ? '' : opened.initial || replyDraft(scope, row) || (target?.words ?? '');
   /*
    * CDXC:SessionChat 2026-11-26 SEE-ALSO: the reply arrow straight to the chat box is opt-in, off;
    * the user decision is on `open_row_reply` in apps/desktop/src/app/native_chat/row_reply.rs.
@@ -309,11 +320,9 @@ export function QuestionReplyHost({ chat }: { chat: RustChat }) {
       chat={chat}
       initialText={initial}
       onChangeText={
-        target?.sendLabel !== undefined && self !== null
-          ? (text) => reasons.set(reasonKey(self, target), text)
-          : scope !== null && row !== null
-            ? (text) => keepReplyDraft(scope, row, holdsKey(text) ? '' : text)
-            : undefined
+        scope !== null && row !== null
+          ? (text) => keepReplyDraft(scope, row, holdsKey(text) ? '' : text)
+          : undefined
       }
       sendOnly={target?.sendOnly === true}
       refuse={(words) => (holdsKey(words) ? (target?.refuseKeys ?? null) : null)}
@@ -338,11 +347,13 @@ export function QuestionReplyHost({ chat }: { chat: RustChat }) {
         }
         if (text.length === 0 && target.picks === undefined && target.sendLabel === undefined) return;
         // Sent: the draft has done its job.
-        if (self !== null) reasons.delete(reasonKey(self, target));
         if (scope !== null && row !== null) dropReplyDrafts(scope, [row]);
         // On an Inbox row the words wait behind its Undo.
         const undo = target.undoable !== undefined ? { undoable: target.undoable } : {};
-        if (target.undoable !== undefined && self !== null) lastSent = { target, owner: self };
+        // By its row too: a core from before 15.1 tells no draft with its Undo.
+        const names = [target.undoable, isOwnDraft(target.key ?? '') ? target.key : undefined];
+        for (const name of names)
+          if (name !== undefined && self !== null) sentFrom.set(sentKey(self, name), { target, owner: self, scope });
         // Its own command (a suggestion's Reply): the words as its `text`.
         if (target.send !== undefined) {
           dispatch({ ...target.send, ...undo, text } as never);

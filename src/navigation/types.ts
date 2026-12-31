@@ -167,6 +167,8 @@ export type RootStackParamList = {
   Achievements: { machineId: string };
   /** Every Live page, with its search and filters (src/screens/LivePagesScreen.tsx). */
   LivePages: undefined;
+  /** The files agents made for the user, on every computer (src/screens/LibraryScreen.tsx). */
+  Library: undefined;
   /** Media Gen gallery & quick generator backed by the main computer. */
   MediaGen:
     | {

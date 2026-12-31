@@ -28,12 +28,15 @@ export function LevelChoices({
   level,
   disabled,
   onPick,
+  folderTrustOffOn,
   notice,
 }: {
   /** The level shown as picked; null while nothing is known yet. */
   level: PermissionLevel | null;
   disabled?: boolean;
   onPick: (level: PermissionLevel) => void;
+  /** The computer whose folder trust is off and can't be turned on from this phone: Ask for risky things says so. */
+  folderTrustOffOn?: string | null;
   /** A card drawn inside one level's choice, under its words (Settings › Permissions' "Level not changed"). */
   notice?: { level: PermissionLevel; node: ReactNode } | null;
 }) {
@@ -45,6 +48,8 @@ export function LevelChoices({
         const selected = choice === level;
         const words = PermissionsCopy.levels[choice];
         const points = levelPoints(words);
+        if (choice === 'ask-risky' && folderTrustOffOn)
+          points.push({ Glyph: HelpCircleGlyph, text: PermissionsCopy.folderTrustOff(folderTrustOffOn) });
         return (
           <Pressable
             key={choice}

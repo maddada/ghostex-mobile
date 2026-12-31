@@ -687,6 +687,17 @@ export class ComposerModel {
     if (this.state.text === text) this.replace('', null, false);
   }
 
+  /**
+   * A tapped answer goes into the field, or what stood there comes back (gx-chat-core `questions/box_answers.rs`):
+   * only if the field still holds exactly `expected`. The core hears whether it did, and what the field holds. The
+   * keyboard stays as it is: the reader may tap more answers.
+   */
+  swap(expected: string, content: string): void {
+    const placed = this.state.text === expected;
+    if (placed) this.write(content, content.length);
+    this.hooks.dispatch({ type: 'boxAnswersPlaced', placed, text: this.state.text });
+  }
+
   /** `returnedPrompt`: the core decides how the returned text merges with what is typed now. */
   returnedPrompt(text: string): void {
     this.hooks.dispatch({ type: 'applyReturned', text, current: this.state.text });

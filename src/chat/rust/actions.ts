@@ -216,6 +216,8 @@ export type ActionFields = {
   restoreReturned: { text?: string };
   /** The host's answer to a `returnedPrompt` request: the prompt plus the current field text. */
   applyReturned: { text: string; current: string };
+  /** The host's answer to `swapComposerText`: whether the field was changed, and the text it holds now. */
+  boxAnswersPlaced: { placed: boolean; text: string };
   /** A failed send's text back into the field, merged with what was typed since. */
   restoreSubmission: { text: string; current: string };
 
@@ -370,6 +372,12 @@ export type ActionFields = {
   /** Pictures for the answer are being saved: its Send waits (core `questions/async_controller.rs`). */
   asyncQuestionImagesPending: { pending: boolean };
   dismissNotice: {};
+  /** An approval card's "Stop asking in this chat", its notice's buttons, and "Open my Claude rules" (`approvalWhy` carries each). */
+  stopAsking: {
+    op: 'open' | 'openAll' | 'back' | 'confirm' | 'raised' | 'notRaised' | 'rules';
+    id: string;
+    message?: string;
+  };
   noticePrimary: { kind?: string; choiceIndex?: number };
   noticeSecondary: { kind?: string; choiceIndex?: number };
 
@@ -477,8 +485,6 @@ export type ActionFields = {
   setVerbose: { enabled: boolean };
   /** More actions > View: the chat's one level (gx-chat-core `transcript/view_level.rs`). */
   setDetailLevel: { level: 'summary' | 'normal' | 'detailed' };
-  /** Quiet View's choice from the View menu, or `null` (the chip) to go back to the default (gx-chat-core `transcript/quiet_view.rs`). */
-  setQuietView: { on: boolean | null };
   retry: {};
   /** Retry on the card of a session whose computer is offline (gx-chat-core `session/computer.rs`). */
   computerRetry: {};

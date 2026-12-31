@@ -1,5 +1,5 @@
 /**
- * What stands under an item of Catch up, always in the same place: the item's answers and Approve one under another (side
+ * What stands under an item of Catch up, always in the same place: the item's answers and, on what is for review, Seen or Merge one under another (side
  * by side in a low window), the last answer with its Undo, and the five seats of the bar (`CatchUpSeats`). Reply turns the
  * bar into a box.
  */
@@ -9,14 +9,16 @@ import { Keyboard, Linking, Pressable, StyleSheet, Text, TextInput, View, useWin
 
 import { RECOMMENDED_STAR_ROOM, RecommendedStar, spokenAnswer } from '../../chat/native/cards/askCard';
 import { CatchUpSeats, type CatchUpSeat, type SeatColors } from '../../chat/native/cards/CatchUpSeats';
-import { Glyph } from '../../chat/native/cards/icons';
+import { Glyph, type GlyphName } from '../../chat/native/cards/icons';
 import { answerLines, answersPerLine, ReadOn, shortAnswersPerLine, useLowWindow } from '../../chat/native/cards/ReadOn';
+import { inCardOrder, queueAnswersPerLine } from '../../chat/native/cards/queueAnswers';
 import { MenuSheet } from '../../chat/native/composer/MenuSheet';
 import { UndoNotice } from '../../components/common/UndoNotice';
 import { InboxCopy } from '../../copy';
+import { coreText } from '../../i18n/coreText';
 import { suggestionDismiss, type InboxAnswer, type InboxItem } from '../../inbox/list';
 import type { InboxMark, InboxRun, InboxRunStep } from '../../inbox/run';
-import { changeInboxRun, restoreInInboxRun, undoInInboxRun, whyNotRestored } from '../../inbox/runStore';
+import { changeInboxRun, restoreInInboxRun, inboxRunUndoTime, undoInInboxRun, whyNotRestored } from '../../inbox/runStore';
 import { GhostexRadii, GhostexStrokeWidth, SidebarPalette } from '../../theme/palette';
 import { readableSecondaryText } from '../../theme/sidebarAppearance';
 import { useAppearance } from '../../theme/useAppearance';
@@ -36,7 +38,9 @@ export default function RunFoot({
   step,
   masked,
   reply,
+  comments,
   onReply,
+  onComment,
   onAnswer,
   onLater,
   onNext,
@@ -47,7 +51,11 @@ export default function RunFoot({
   masked: (text: string) => string;
   /** The reply being written; null while the bar has its buttons. */
   reply: string | null;
+  /** What is written is a suggestion's comment, which queues it (Comment + queue), not a reply. */
+  comments: boolean;
   onReply: (text: string | null) => void;
+  /** Opens the box for that comment. */
+  onComment: () => void;
   onAnswer: (answer: RunAnswer) => void;
   onLater: () => void;
   /** On from an item answered somewhere else. Later is the way on from one that still waits. */
@@ -55,7 +63,7 @@ export default function RunFoot({
   onOpenChat: (item: InboxItem) => void;
 }) {
   const appearance = useAppearance();
-  const { height, fontScale } = useWindowDimensions();
+  const { height, width, fontScale } = useWindowDimensions();
   const low = useLowWindow();
   const { foreground, muted, border } = appearance;
   /** The answers ticked where several go together. */
@@ -138,6 +146,14 @@ export default function RunFoot({
   const words = reply?.trim() ?? '';
   // What is ticked, what is written, or both: words beside ticks are the note that goes with them.
   const send = (): void => {
+    if (comments) {
+      onAnswer({
+        mark: 'answered',
+        label: InboxCopy.queuedIn(masked(only?.chat ?? '')),
+        command: (item) => (item.comment === null ? null : { ...item.comment.command, text: words }),
+      });
+      return;
+    }
     const picks = [...ticks].sort((a, b) => a - b).flatMap((at) => only?.choices[at]?.label ?? []);
     const extra = {
       ...(words.length > 0 ? { text: words } : {}),
@@ -178,7 +194,15 @@ export default function RunFoot({
     });
   };
   const short = choices.map(({ label, description }) => ({ label, more: description ?? '' }));
-  const perLine = low ? answersPerLine(short) : shortAnswersPerLine(short, fontScale);
+  const comment = !inChat && only !== null && only.comment !== null;
+  // Queue it and Comment + queue with nothing else.
+  const queue = comment && choices.length === 1 && choices[0]?.queues === true ? choices[0] : null;
+  const perLine =
+    queue !== null
+      ? queueAnswersPerLine([InboxCopy.commentAndQueue, coreText(queue.label)], Math.min(width, RUN_COLUMN), fontScale)
+      : low
+        ? answersPerLine(short)
+        : shortAnswersPerLine(short, fontScale);
   const beside = perLine > 1;
   const answerRow = (
     key: string,
@@ -187,8 +211,8 @@ export default function RunFoot({
     press: () => void,
     ticked?: boolean,
     best?: boolean,
-    // Queue it is always an icon (desktop native_inbox/run/item.rs `run_queue_line`).
-    queues?: boolean,
+    // Queue it and Comment + queue have their icon beside their words, in the middle (desktop native_inbox/run/item.rs `run_queue_line`).
+    icon?: GlyphName,
   ) => (
     <Pressable
       key={key}
@@ -199,15 +223,18 @@ export default function RunFoot({
       style={({ pressed }) => [
         styles.answer,
         beside && styles.beside,
-        queues === true && styles.queueAnswer,
+        icon !== undefined && styles.queueAnswer,
         { backgroundColor: pressed ? appearance.neutralFillPressed : appearance.neutralFill },
       ]}
     >
       {ticked === undefined ? null : (
         <Glyph name={ticked ? 'circle-check-filled' : 'circle'} size={19} color={ticked ? foreground : muted} />
       )}
-      {queues === true ? (
-        <Glyph name="playlist-add" size={20} color={foreground} />
+      {icon !== undefined ? (
+        <>
+          <Glyph name={icon} size={20} color={foreground} />
+          <Text style={[styles.answerLabel, styles.queueLabel, { color: foreground }]}>{label}</Text>
+        </>
       ) : (
         <View style={[styles.answerWords, best === true && styles.starred]}>
           <Text style={[styles.answerLabel, { color: foreground }]}>{label}</Text>
@@ -219,29 +246,40 @@ export default function RunFoot({
   );
   const answers = inChat
     ? [answerRow('chat', InboxCopy.openChat, InboxCopy.answerInChat, () => onOpenChat(only))]
-    : choices.map((answer, place) =>
-        answerRow(
+    : inCardOrder<InboxAnswer | 'comment'>(
+        choices,
+        comment ? 'comment' : null,
+        (answer) => answer !== 'comment' && answer.queues === true,
+      ).map((answer) => {
+        if (answer === 'comment') {
+          return answerRow('comment', InboxCopy.commentAndQueue, '', onComment, undefined, false, 'message-plus');
+        }
+        const place = choices.indexOf(answer);
+        return answerRow(
           String(place),
-          masked(answer.label),
+          answer.queues === true ? coreText(answer.label) : masked(answer.label),
           masked(answer.description ?? ''),
           () => pick(answer, place),
           several ? ticks.has(place) : undefined,
           answer.recommended === true && choices.length > 1,
-          answer.queues === true,
-        ),
-      );
+          answer.queues === true ? 'playlist-add' : undefined,
+        );
+      });
 
-  const approve = only === null ? null : (only.review?.approve ?? null);
-  if (approve !== null) {
-    answers.push(
-      answerRow('approve', only?.asksMerge === true ? InboxCopy.merge : InboxCopy.approve, '', () =>
-        onAnswer({ mark: 'approved', label: InboxCopy.approved, command: (item) => item.review?.approve }),
-      ),
-    );
+  // Its own button, with the answers: the last seat goes on and leaves it waiting.
+  const reviewed: RunAnswer | null =
+    only === null || only.review === null
+      ? null
+      : only.review.approve !== null
+        ? { mark: 'approved', label: InboxCopy.approved, command: (item) => item.review?.approve }
+        : { mark: 'read', label: InboxCopy.read, command: (item) => item.read };
+  if (reviewed !== null) {
+    const label = reviewed.mark === 'approved' ? InboxCopy.merge : InboxCopy.read;
+    answers.push(answerRow('approve', label, '', () => onAnswer(reviewed)));
   }
   // Seen, on what is only there to be seen: a finished item, or a page that asks nothing.
   const seen: RunAnswer | null =
-    approve !== null
+    reviewed !== null
       ? null
       : step.entries.every(({ item }) => item.finished && item.read !== null)
         ? { mark: 'read', label: InboxCopy.read, command: (item) => item.read }
@@ -292,17 +330,17 @@ export default function RunFoot({
             multiline
             value={reply}
             onChangeText={onReply}
-            accessibilityLabel={InboxCopy.replyTo(only?.reply?.name ?? '')}
-            placeholder={InboxCopy.replyTo(masked(only?.reply?.name ?? ''))}
+            accessibilityLabel={comments ? InboxCopy.commentHint : InboxCopy.replyTo(only?.reply?.name ?? '')}
+            placeholder={comments ? InboxCopy.commentHint : InboxCopy.replyTo(masked(only?.reply?.name ?? ''))}
             placeholderTextColor={muted}
             style={[styles.input, { color: foreground, backgroundColor: appearance.input, borderColor: border }]}
           />
           <View style={styles.replyButtons}>
             <RunButton label={InboxCopy.cancel} appearance={appearance} onPress={() => onReply(null)} />
             <RunButton
-              label={InboxCopy.send}
+              label={comments ? InboxCopy.commentAndQueue : InboxCopy.send}
               primary
-              disabled={words.length === 0 && ticks.size === 0}
+              disabled={!comments && words.length === 0 && ticks.size === 0}
               appearance={appearance}
               onPress={() => {
                 // Or it stays up over the next item.
@@ -322,7 +360,7 @@ export default function RunFoot({
                 : undefined,
             reply:
               only !== null && only.reply !== null
-                ? { label: InboxCopy.reply, onPress: () => onReply(only.unsent ?? '') }
+                ? { label: InboxCopy.reply, onPress: () => onReply(only.unsentComment === true ? '' : (only.unsent ?? '')) }
                 : undefined,
             fourth:
               link !== null
@@ -398,6 +436,7 @@ export function RunUndo({ run, masked }: { run: InboxRun; masked: (text: string)
         words={masked(last.words)}
         undo={InboxCopy.undo}
         onUndo={last.over ? null : undoInInboxRun}
+        time={inboxRunUndoTime(run)}
         testID="inbox-run-undo"
       />
     </View>
@@ -419,7 +458,8 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
     borderRadius: GhostexRadii.card,
   },
-  queueAnswer: { justifyContent: 'center' },
+  queueAnswer: { justifyContent: 'center', gap: 6, paddingHorizontal: 8 },
+  queueLabel: { flexShrink: 1 },
   answerWords: { flex: 1, minWidth: 0 },
   starred: { paddingRight: RECOMMENDED_STAR_ROOM },
   answerLabel: { fontSize: 15, lineHeight: 20, fontWeight: '500' },

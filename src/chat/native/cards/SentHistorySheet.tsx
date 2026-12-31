@@ -48,6 +48,7 @@ import { Glyph } from './icons';
 import { openChatImageViewer, type ChatImage } from './overlayStore';
 import { ChatButton } from './primitives';
 import { runSentCardAction, sentCardActions, type SentCardContext } from './sentCardActions';
+import { PILL_RADIUS } from './pillShape';
 
 const EMPTY_IMAGES = {};
 /** How near the list's top the next older page is asked for, in screens of cards. */
@@ -368,7 +369,7 @@ const useStyles = themedStyles((P) => ({
     height: 25,
     paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: 999,
+    borderRadius: PILL_RADIUS,
     borderWidth: 1,
     borderColor: P.ink(0.1),
   },

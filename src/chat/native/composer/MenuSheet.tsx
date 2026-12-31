@@ -395,7 +395,8 @@ export function MenuRowView({
   if (context !== null) return <ContextPanel context={context} onCommand={(command) => onRun(command, false)} />;
   const ownLabel = str(row, 'label');
   const asks = confirm !== undefined && isTrue(row, 'confirm');
-  const label = asks ? confirm.label(confirmKey(row), ownLabel) : ownLabel;
+  const armed = asks && confirm.isArmed(confirmKey(row));
+  const label = armed ? CONFIRM_ARMED_LABEL : ownLabel;
   const destructive = isTrue(row, 'destructive');
   if (isTrue(row, 'heading')) {
     const description = str(row, 'description');
@@ -443,7 +444,12 @@ export function MenuRowView({
           confirm.press(confirmKey(row), () => onRun(command, isTrue(row, 'keepOpen')));
         else if (command !== null) onRun(command, isTrue(row, 'keepOpen'));
       }}
-      style={({ pressed }) => [styles.row, pressed ? styles.rowPressed : null, disabled ? styles.rowDisabled : null]}
+      style={({ pressed }) => [
+        styles.row,
+        pressed ? styles.rowPressed : null,
+        armed ? styles.armed : null,
+        disabled ? styles.rowDisabled : null,
+      ]}
     >
       {character.length > 0 ? (
         <Text style={styles.character} accessibilityElementsHidden importantForAccessibility="no">
@@ -459,7 +465,10 @@ export function MenuRowView({
       {dot !== null ? <View style={[styles.dot, { backgroundColor: branchDotColor(dot, P) }]} /> : null}
       <View style={styles.rowText}>
         <View style={styles.labelLine}>
-          <Text style={[styles.label, styles.labelText, destructive ? { color: P.error } : null]} numberOfLines={2}>
+          <Text
+            style={[styles.label, styles.labelText, destructive ? { color: P.error } : null, armed ? styles.armedLabel : null]}
+            numberOfLines={2}
+          >
             {label}
           </Text>
           {badge.length > 0 ? (
@@ -599,12 +608,13 @@ function MenuTilesRow({
               iconsOnly ? styles.tileIconOnly : null,
               checked ? styles.tileChecked : null,
               pressed ? styles.tilePressed : null,
+              armed ? styles.armed : null,
               disabled ? styles.rowDisabled : null,
             ]}
           >
             {icon}
             {iconsOnly && !armed ? null : (
-              <Text style={styles.tileLabel} numberOfLines={2}>
+              <Text style={[styles.tileLabel, armed ? styles.armedLabel : null]} numberOfLines={2}>
                 {armed ? label : str(tile, 'tileLabel') || label}
               </Text>
             )}
@@ -670,6 +680,9 @@ const useStyles = themedStyles((P) => ({
     borderRadius: 10,
   },
   rowPressed: { backgroundColor: P.controlPressed },
+  // Waiting for its second tap: the links sheet's armed look (SessionLinksSheet.tsx), so the question can't be missed.
+  armed: { backgroundColor: P.destructiveFill },
+  armedLabel: { color: P.error, fontWeight: '600' },
   // The quick row, styled like the session card's (components/sessions/ContextMenu.tsx `quickRow`).
   tiles: { flexDirection: 'row', gap: 6, paddingHorizontal: 4, paddingTop: 2, paddingBottom: 6 },
   tile: {

@@ -72,7 +72,9 @@ export function AccountSwitchCard({ chat }: { chat: RustChat }) {
               onPress={() =>
                 chat.dispatch({
                   type: 'accounts',
-                  request: { operation: 'select', accountId: str(retry, 'accountId') },
+                  request: isTrue(retry, 'useOwnLogin')
+                    ? { operation: 'select', useOwnLogin: true }
+                    : { operation: 'select', accountId: str(retry, 'accountId') },
                 })
               }
             />

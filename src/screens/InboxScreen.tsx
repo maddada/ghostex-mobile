@@ -339,6 +339,7 @@ function SuggestionButtons({
   item,
   title,
   chat,
+  onComment,
   appearance,
 }: {
   project: InboxProject;
@@ -346,17 +347,19 @@ function SuggestionButtons({
   title: string;
   /** Its chat's name, which has the queue it goes to. */
   chat: string;
+  /** Opens its card with the box for the words that go with it. */
+  onComment: () => void;
   appearance: Appearance;
 }) {
   const queue = item.busy ? undefined : item.answers?.find((answer) => answer.queues === true);
   if (queue === undefined) return null;
   const dismiss = suggestionDismiss(item);
-  const button = (icon: GlyphName, answer: InboxAnswer, undo: string) => (
+  const button = (icon: GlyphName, label: string, onPress: () => void) => (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${answer.label}: ${title}`}
+      accessibilityLabel={`${label}: ${title}`}
       hitSlop={{ top: 6, bottom: 6 }}
-      onPress={() => void answerInboxItem(project, item, answer.command, answer.label, undo)}
+      onPress={onPress}
       style={({ pressed }) => [
         styles.rowButton,
         { backgroundColor: pressed ? appearance.neutralFillPressed : appearance.neutralFill },
@@ -365,10 +368,13 @@ function SuggestionButtons({
       <Glyph name={icon} size={16} color={appearance.foreground} />
     </Pressable>
   );
+  const answer = ({ label, command }: InboxAnswer, undo: string) => (): void =>
+    void answerInboxItem(project, item, command, label, `${undo}: ${title}`);
   return (
     <View style={styles.rowButtons}>
-      {button('playlist-add', queue, `${InboxCopy.queuedIn(chat)}: ${title}`)}
-      {dismiss === undefined ? null : button('x', dismiss, `${InboxCopy.dismissed}: ${title}`)}
+      {button('playlist-add', queue.label, answer(queue, InboxCopy.queuedIn(chat)))}
+      {item.comment === null ? null : button('message-plus', InboxCopy.commentAndQueue, onComment)}
+      {dismiss === undefined ? null : button('x', dismiss.label, answer(dismiss, InboxCopy.dismissed))}
     </View>
   );
 }
@@ -705,8 +711,10 @@ export default function InboxScreen({ navigation }: Props) {
     if (item.removable) items.push(row('remove', InboxCopy.removeAnswer, () => removeAnswers([{ project, item }])));
     return items;
   }, [flipAll, flipped, sections, machines, menu, more, inbox, masked, muted, navigation, severalComputers]);
-  // Approve and a ping's answers wait from when they show in the open menu, also again; its other rows answer nothing.
-  const answers = (entry: ContextMenuItem) => menu?.kind === 'item' && /^(approve$|answer-)/u.test(entry.key);
+  // Merge, a ping's answers and Merge everything wait from when they show in the open menu, also again; its other rows
+  // answer nothing.
+  const answers = (entry: ContextMenuItem) =>
+    (menu?.kind === 'item' && /^(approve$|answer-)/u.test(entry.key)) || entry.key.startsWith('merge-all:');
   const guard = useAnswerGuard(JSON.stringify(menuItems.filter(answers).map((one) => one.key)), [], menu !== null);
   const guardedItems = menuItems.map((entry) =>
     entry.kind === 'item' && answers(entry) ? { ...entry, onPress: guard.press(entry.onPress) } : entry,
@@ -894,6 +902,10 @@ export default function InboxScreen({ navigation }: Props) {
               item={item}
               title={title}
               chat={masked(item.chat)}
+              onComment={() => {
+                if (openInInboxRun({ item: inboxItemKey(project.machineId, item) }, 'comment'))
+                  navigation.navigate('InboxCatchUp');
+              }}
               appearance={appearance}
             />
           </HeldRow>

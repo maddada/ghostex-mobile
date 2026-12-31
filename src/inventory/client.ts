@@ -113,7 +113,7 @@ function parsePushedSummary(machineId: string, pushed: PushedSummary): GhostexMo
  * Failed CLI JSON (`{ok:false}` / `{bridgeOk:false}`) may follow shell/profile
  * snippets with unmatched braces; prefer its error/message field over raw text.
  */
-function extractCliError(output: string): string | null {
+export function extractCliError(output: string): string | null {
   return scanJsonObjects<string | null>(output, (text, start) => {
     try {
       const parsed: unknown = JSON.parse(text);

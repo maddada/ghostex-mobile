@@ -38,6 +38,7 @@ import {
   subscribeKnownValuesApplied,
   subscribeMaskGeneration,
 } from '../../broadcast/wasmMask';
+import { newChatsView } from '../../settings/newChatsOpenIn';
 import { useSettingsStore } from '../../settings/store';
 import { queueWhileWorking, useSyncedEntriesStore } from '../../settingsSync/syncedEntries';
 import { answerUndoMs } from '../../settingsSync/unsend';
@@ -94,6 +95,7 @@ import { looksLikeSecret } from './secretLike';
 import { checkComputer, HELD_SEND_METHODS, heldSendRpc, sessionComputer, subscribeSessionComputer } from './computer';
 import { coreUnavailableMessage, PAGE_COPY_FAILED_CODE } from './wasm-core/pageLoad';
 import { answerOwnerAsk } from './ownerAsks';
+import { asksToSkipEverywhere, skipPermissionsEverywhere } from '../../settings/skipEverywhere';
 import { AttachmentCarrier } from './carryAttachments';
 import { useInventoryStore } from '../../inventory/store';
 import { jsonValuesEqual } from '../../inventory/keepUnchanged';
@@ -525,6 +527,8 @@ export class RustChatHost {
         handoffSheet: true,
         // A paired phone answers as its owner (`answerOwnerAsk` below).
         answersOwnerAsks: true,
+        // It may raise the level of the computer it is paired with (`skipPermissionsEverywhere`).
+        raisesPairedComputers: true,
         // The warm socket is up (or its socket route is already established and warming in parallel),
         // so its WS snapshot brings the transcript once and the seed read asks for 1 row for metadata
         // (with automatic 2.5s core fallback to full seed if no WS frame arrives).
@@ -563,32 +567,28 @@ export class RustChatHost {
       else this.sendDirectory();
     });
     // Tool call lines is a phone setting: the boot read carries it in (`boot.ts`), and a change
-    // while the chat is open goes in here (gx-chat-core `tool_card.rs`). Default to Detailed view
+    // while the chat is open goes in here (gx-chat-core `tool_card.rs`). New chats open in
     // rides along: the level a chat with no level of its own opens in.
-    // The chat box row's switches and this phone's own Quiet View go in the same way
-    // (`composerRowSettings.ts`, gx-chat-core `composer/row.rs` and `quiet_view.rs`).
+    // The chat box row's switches go in the same way
+    // (`composerRowSettings.ts`, gx-chat-core `composer/row.rs`).
     const wantsCards = (settings: { chatToolCallLines: boolean }) => settings.chatToolCallLines;
     let toolCards = wantsCards(useSettingsStore.getState().settings);
-    let detailedDefault = useSettingsStore.getState().settings.sessionChatDetailedView;
+    let opensIn = useSettingsStore.getState().settings.sessionChatDetailedView;
     let composerRow = JSON.stringify(composerRowSettings(useSettingsStore.getState().settings, machineId));
-    let quietView = useSettingsStore.getState().settings.chatQuietView;
     this.unsubscribeToolCards = useSettingsStore.subscribe((store) => {
       const next = wantsCards(store.settings);
-      const nextDetailed = store.settings.sessionChatDetailedView;
+      const nextOpensIn = store.settings.sessionChatDetailedView;
       const nextRow = JSON.stringify(composerRowSettings(store.settings, machineId));
-      const nextQuiet = store.settings.chatQuietView;
       if (
         next === toolCards &&
-        nextDetailed === detailedDefault &&
-        nextRow === composerRow &&
-        nextQuiet === quietView
+        nextOpensIn === opensIn &&
+        nextRow === composerRow
       ) {
         return;
       }
       toolCards = next;
-      detailedDefault = nextDetailed;
+      opensIn = nextOpensIn;
       composerRow = nextRow;
-      quietView = nextQuiet;
       const broadcastMode = isBroadcastModeOn();
       this.enqueue({
         type: 'settingsChanged',
@@ -597,9 +597,8 @@ export class RustChatHost {
           screenshotMode: broadcastMode,
           title: this.title,
           toolCards: next,
-          detailedDefault: nextDetailed,
+          defaultView: newChatsView(nextOpensIn),
           composerRow: composerRowSettings(store.settings, machineId),
-          ...(nextQuiet === null ? {} : { quietView: nextQuiet }),
         },
       });
     });
@@ -979,7 +978,7 @@ export class RustChatHost {
     this.actedAt = Date.now();
     // The core's own command, which `UserAction` does not list.
     const { type, op } = action as { type: string; op?: unknown };
-    if (type === 'inboxPings' && op === 'dismissAll') this.dismissesAt = this.actedAt + DISMISS_ALL_MS;
+    if (type === 'inboxPings' && (op === 'dismissAll' || op === 'mergeAll')) this.dismissesAt = this.actedAt + DISMISS_ALL_MS;
     if (action.type === 'insertDictation') this.dictate(action);
     else if (action.type === 'dictationAnchor')
       this.dictationAnchor = action.clear === true ? null : this.composer.dictationPoint();
@@ -1807,6 +1806,9 @@ export class RustChatHost {
       case 'clearComposerIfUnchanged':
         this.composer.clearIfUnchanged(effect.text);
         return;
+      case 'swapComposerText':
+        this.composer.swap(effect.expected, effect.content);
+        return;
       case 'restoreReturnedPrompt':
         this.composer.returnedPrompt(effect.text);
         return;
@@ -1885,6 +1887,22 @@ export class RustChatHost {
           this.enqueue({ type: 'action', action: { type: 'ownerAskSettled', ...settled } }),
         );
         return;
+      // "In all chats" on an approval card: the core sends its request once the computer was raised.
+      case 'skipPermissionsOnThisComputer': {
+        const id = typeof fields.id === 'string' ? fields.id : '';
+        void skipPermissionsEverywhere(this.target.machine, () => asksToSkipEverywhere(this.state.document, id))
+          .catch((failure: unknown) => (failure instanceof Error ? failure.message : String(failure)))
+          .then((message) =>
+            this.enqueue({
+              type: 'action',
+              action:
+                message === null
+                  ? { type: 'stopAsking', op: 'raised', id }
+                  : { type: 'stopAsking', op: 'notRaised', id, message },
+            }),
+          );
+        return;
+      }
       case 'attachmentReferences':
         this.composer.insertAttachments(fields.paths);
         return;

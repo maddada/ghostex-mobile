@@ -51,14 +51,14 @@ export default function SecretFoot({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const broadcastMode = useBroadcastMode();
+  const words = reply?.trim() ?? '';
+  const writing = useRef(words);
+  writing.current = words;
   const { secret } = entry.item;
   const project = run.project(entry.project);
   if (secret === null || project === undefined) return null;
   const kept = secret.keeps[keep];
   const typed = value.trim();
-  const words = reply?.trim() ?? '';
-  const writing = useRef(words);
-  writing.current = words;
   const send = async (answer: SecretAnswer): Promise<void> => {
     if (busy) return;
     setBusy(true);

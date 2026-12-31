@@ -22,7 +22,7 @@ import Svg, { Circle } from 'react-native-svg';
 import { t } from '../../../i18n';
 import { setUnsendOn } from '../../../settingsSync/unsend';
 import { GhostexUiScale } from '../../../theme/palette';
-import { useTranscriptEnv, type UnsendingMessage } from './context';
+import { useTranscriptEnv, useTranscriptFlags, type UnsendingMessage } from './context';
 import { Glyph } from './icons';
 import { openMessageActionsMenu, type MessageMenuAction } from './transcriptMenuStore';
 
@@ -74,6 +74,17 @@ function Countdown({ waiting }: { waiting: UnsendingMessage }) {
       </Text>
     </View>
   );
+}
+
+/**
+ * Beside answers from the chat box, drawn as a card as wide as the chat: under the card, or under the line it is
+ * folded to in Quiet View (desktop unsend.rs `answers_unsend_line`).
+ */
+export function AnswersUnsend({ messageId }: { messageId: string }) {
+  const { main } = useTranscriptEnv();
+  const waiting = useTranscriptFlags().unsending.get(messageId);
+  if (!main || waiting === undefined) return null;
+  return <UnsendControls waiting={waiting} style={styles.underAnswers} />;
 }
 
 /** `start`: beside a message on the left, whose controls stand on its right, so the order is mirrored. */
@@ -147,6 +158,7 @@ export function UnsendControls({
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 1 },
+  underAnswers: { alignSelf: 'flex-end', marginTop: 4 },
   button: { width: 24, height: 26, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
   sendNow: {
     flexDirection: 'row',

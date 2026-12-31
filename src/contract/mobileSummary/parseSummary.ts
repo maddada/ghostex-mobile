@@ -50,6 +50,7 @@ function parseProjects(value: unknown): GhostexProject[] {
       isHome: entry.isHome === true,
       isHelpHome: entry.isHelpHome === true ? true : undefined,
       isNoProject: entry.isNoProject === true ? true : undefined,
+      addedByAgent: entry.addedByAgent === true ? true : undefined,
       muted: entry.muted === true ? true : undefined,
       mutedBySpace: entry.mutedBySpace === true ? true : undefined,
       gbotsProject: entry.gbotsProject === true || isObject(entry.gbotsBot) ? true : undefined,

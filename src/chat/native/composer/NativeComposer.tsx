@@ -29,6 +29,7 @@ import {
   type LayoutChangeEvent,
   type ViewInstance,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { UserAction } from '../../rust/actions';
 import type { ChatDocument } from '../../rust/document';
@@ -49,6 +50,7 @@ import { isTrue, obj, str, type JsonRecord } from './json';
 import { useInventoryStore } from '../../../inventory/store';
 import { useChatAutoList } from '../../../settingsSync/chatAutoList';
 import { useWasmMaskedText } from '../../../broadcast/wasmMask';
+import { savedNewChatsView, type ChatViewLevel } from '../../../settings/newChatsOpenIn';
 import { useSettingsStore } from '../../../settings/store';
 import { useChatEnterSends } from '../../../settingsSync/chatEnterSends';
 import { entryLabel, sessionMenuLayoutNow } from '../../../session-menu/layout';
@@ -56,6 +58,7 @@ import {
   prefetchCoordinatorDetails,
   prefetchCoordinatorPlaybook,
 } from '../../../coordinators/coordinatorCache';
+import { useCoordinatorControlPanelOn } from '../../../coordinators/controlPanelSwitch';
 import { sessionMenuInputFromSummary, sessionMenuPlaces } from '../../../screens/sessions-screen/sidebar-menus';
 import { useOnlyChatView } from '../../../sessions/agentsInTerminalSwitch';
 import { delayedSendOnIn } from '../../../sessions/delayedActionsSwitch';
@@ -91,7 +94,6 @@ import { SecretSendWarning } from './SecretSendWarning';
 import { OptionPills, hasModeRow, modeLook, modeName, optionPillsLeadIn, type PillKind } from './OptionPills';
 import { RunLocationRow } from './RunLocationRow';
 import { ClearArmedLine } from './ClearArmedLine';
-import { SavedCopyLine } from './SavedCopyLine';
 import { ProjectPickerSheet } from './ProjectPickerSheet';
 import {
   commitPendingDraftSend,
@@ -122,7 +124,8 @@ import { WorktreeTray } from './WorktreeTray';
 import { useOptionalNativeChatUi } from '../transcript/context';
 import { useChatGlassFills } from '../transcript/glassFills';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
-import { LIST_GAP, QueueList } from './QueueList';
+import { LIST_GAP, QueueLine, QueueList, QueuePanelList, queueRows } from './QueueList';
+import { useQueuePanel } from './useQueuePanel';
 import { createDraftReferenceParser, type ComposerReference } from './references';
 import { SendControl } from './SendControl';
 import { StatusLine, statusLineReserved } from './StatusLine';
@@ -380,6 +383,7 @@ export function NativeComposer({
   const styles = useStyles();
   const P = useTranscriptTheme();
   const glassFills = useChatGlassFills(P);
+  const insets = useSafeAreaInsets();
   // A chat in a pane slot: the compact form (see the head of this file).
   const compact = useChatPlacement().inPane;
   const serves = useCallback(
@@ -420,6 +424,7 @@ export function NativeComposer({
   const controlMachine = draftCoordinatorMode && pendingTarget && pendingTarget.machineId !== chat.machine?.id
     ? machineTargetFor(pendingTarget.machineId)
     : chat.machine;
+  const controlPanelOn = useCoordinatorControlPanelOn(controlMachine?.id);
   const effectiveProjectId = pendingTarget?.projectId ?? projectId;
   const isHome = pendingTarget !== null ? pendingTarget.isMainHub : chat.machine !== null && isHomeProject(chat.machine.id, projectId);
   const previousSessionId = useRef(sessionId);
@@ -616,6 +621,13 @@ export function NativeComposer({
     );
   }, []);
   const field = useRef<ComposerInputHandle>(null);
+  const focusField = useCallback(() => field.current?.focus(), []);
+  // A Live page's own box has no queue of its own to fold.
+  const queuePanel = useQueuePanel({
+    messages: document === null || pageBox ? 0 : queueRows(document).length,
+    chat: `${projectId}:${sessionId}`,
+    focusField,
+  });
   const chatEnterSends = useChatEnterSends();
   const chatAutoList = useChatAutoList();
   const chatMinLines = useSettingsStore((state) => state.settings.chatComposerMinLines);
@@ -961,6 +973,13 @@ export function NativeComposer({
         case 'submit':
           if (!holdSend) input?.submit((str(command, 'mode') || 'send') as SubmitMode);
           return false;
+        case 'alwaysUseView':
+          // This chat stays in its view whichever way the switch goes.
+          dispatch({ type: 'setDetailLevel', level: command.level as ChatViewLevel });
+          useSettingsStore
+            .getState()
+            .setSetting('sessionChatDetailedView', savedNewChatsView(command.opensIn as ChatViewLevel));
+          return false;
         case 'composerHost':
           // Attach swaps this sheet's rows for the Attach rows; closing it would close those too.
           if (str(command, 'action') === 'attachPath') {
@@ -1115,6 +1134,12 @@ export function NativeComposer({
         setMenu({ kind: 'model' });
         return;
       }
+      if (kind === 'account') {
+        if (obj(document.accountPanel) !== null) {
+          setMenu({ kind: 'rows', rows: [{ accounts: document.accountPanel }] });
+        }
+        return;
+      }
       if (kind === 'context') {
         setMenu({ kind: 'rows', rows: [{ context: document.contextMeter }] });
         return;
@@ -1195,9 +1220,16 @@ export function NativeComposer({
         globalRef: session.globalRef,
       });
     }
+    // Computers before 15.1 omit `sideChatParentSessionId` from `mobile-summary`, while the live chat frame already
+    // carries `sideChatOf`; merge it here so a side chat's More sheet never offers Make Coordinator on 15.0.2 either.
+    const sideChatOf = obj(document.sideChatOf);
+    const sessionForMenu =
+      session !== null && session.sideChatParentSessionId.length === 0 && sideChatOf !== null
+        ? { ...session, sideChatParentSessionId: str(sideChatOf, 'parentSessionId') || 'side-chat' }
+        : session;
     const places =
-      machineId !== null && session !== null && serves('sessionMenu')
-        ? sessionMenuPlaces(sessionMenuInputFromSummary(summary, session), layout)
+      machineId !== null && sessionForMenu !== null && serves('sessionMenu')
+        ? sessionMenuPlaces(sessionMenuInputFromSummary(summary, sessionForMenu), layout)
         : null;
     const target = { machineId: machineId ?? '', sessionId };
     setMenu({
@@ -1214,6 +1246,7 @@ export function NativeComposer({
         allFolded: compact,
         sleeping,
         delayedSend: delayedSendOnIn(summary),
+        newChatsOpenIn: useSettingsStore.getState().settings.sessionChatDetailedView,
         ...(onExpandedChange !== undefined ? { expanded: expanded === true } : {}),
       }),
     });
@@ -1499,7 +1532,9 @@ export function NativeComposer({
         }
       : null;
   const controlPanel =
-    controlMachine && (document?.coordinatorControl || document?.firstMessageCard || draftCoordinatorMode) ? (
+    controlPanelOn &&
+    controlMachine &&
+    (document?.coordinatorControl || document?.firstMessageCard || draftCoordinatorMode) ? (
       <CoordinatorControl
         key={sessionId + controlMachine.id}
         machine={controlMachine}
@@ -1657,7 +1692,7 @@ export function NativeComposer({
       : strip;
 
   return (
-    <KeyboardLiftedView style={styles.root} padBelow={false} floating>
+    <KeyboardLiftedView style={styles.root} padBelow={false} floating standsOn={queuePanel.height}>
       {(bottom) => (
         <>
           {/* A draft saved elsewhere is offered by the Saved draft pill in the box's pill strip (`cards/SavedDraftPill.tsx`). */}
@@ -1675,7 +1710,6 @@ export function NativeComposer({
             />
           ) : null}
           {document?.suggestions ? <Suggestions data={document.suggestions} dispatch={dispatchSuggestion} /> : null}
-          {document?.savedCopy ? <SavedCopyLine notice={document.savedCopy} dispatch={dispatch} /> : null}
           {document?.runLocation ? <RunLocationRow row={document.runLocation} dispatch={dispatch} /> : null}
           {attachError !== null ? (
             <DictationCard
@@ -1900,7 +1934,11 @@ export function NativeComposer({
                       onDropFailed={chat.dropFailedPicture}
                     />
                   ) : null}
-                  {document !== null ? <QueueList document={document} dispatch={dispatch} /> : null}
+                  {document === null ? null : pageBox ? (
+                    <QueueList document={document} dispatch={dispatch} />
+                  ) : queueRows(document).length > 0 ? (
+                    <QueueLine document={document} open={queuePanel.open} onPress={queuePanel.toggle} />
+                  ) : null}
                   <View style={[styles.editorRow, oneRow ? styles.oneRowEditor : null]}>
                         <View
                           ref={fieldRef}
@@ -1914,6 +1952,7 @@ export function NativeComposer({
                               ...input,
                               focused: () => {
                                 setFocused(true);
+                                queuePanel.focused();
                                 if (machineId !== null) chatBoxFocused(attachSessionKey(machineId, sessionId));
                                 onFocusChange?.(true);
                                 input.focused();
@@ -2071,6 +2110,22 @@ export function NativeComposer({
               </View>
             ) : null}
           </View>
+          {document !== null && queuePanel.height > 0 ? (
+            <View style={styles.queuePanel}>
+              <QueuePanelList
+                document={document}
+                dispatch={(action) => {
+                  dispatch(action);
+                  // Its words go into the box, to be changed there. One with pictures stays (core `PICTURES_NOT_EDITED`).
+                  if (action.type !== 'removeQueue' || action.edit !== true) return;
+                  const edited = queueRows(document).find((prompt) => prompt.id === action.promptId);
+                  if ((edited?.images?.length ?? 0) === 0) focusField();
+                }}
+                height={queuePanel.height}
+                bottomInset={insets.bottom}
+              />
+            </View>
+          ) : null}
           <MenuSheet
             rows={menu?.kind === 'rows' ? menu.rows : null}
             {...(menu?.kind === 'rows' && menu.title !== undefined ? { title: menu.title } : {})}
@@ -2199,6 +2254,7 @@ const useStyles = themedStyles((P) => ({
     overflow: 'hidden',
   },
   dockFocused: { borderColor: P.ring },
+  queuePanel: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   card: { overflow: 'hidden' },
   statusLine: { paddingHorizontal: 10, paddingBottom: 4 },
   /** The box's content under the strip. */

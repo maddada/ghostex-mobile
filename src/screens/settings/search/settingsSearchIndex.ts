@@ -569,13 +569,6 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   },
   {
     page: 'chat',
-    section: 'settings:chat:messages',
-    group: 'Messages',
-    title: 'Calm Quiet View',
-    catalog: 'chatQuietViewCalm',
-  },
-  {
-    page: 'chat',
     section: 'settings:chat:chat-box',
     group: 'Chat box',
     title: 'Lines in the chat box',
@@ -627,7 +620,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     section: 'settings:chat:messages',
     group: 'Messages',
     title: 'New chats open in',
-    description: 'Normal view, or Detailed view, with the work under each agent reply shown.',
+    description: 'Summary, Normal, or Detailed, with the work under each agent reply shown.',
     catalog: 'sessionChatDetailedView',
   },
   {
@@ -1724,9 +1717,10 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   {
     page: 'general',
     section: 'settings:general:gx-air',
-    title: 'Gx Air (beta)',
+    title: 'Bots mode (beta)',
     description: 'A second, much simpler look for this phone.',
-    keywords: ['gx max'],
+    // Its first name, and that of the look beside it.
+    keywords: ['gx air', 'gx max', 'sessions mode'],
   },
 
   // Updates

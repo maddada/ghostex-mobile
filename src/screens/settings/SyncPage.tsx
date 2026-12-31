@@ -1,7 +1,11 @@
+import { useEffect } from 'react';
+
 import { PairingSyncCopy } from '../../copy';
+import { MainComputerCopy } from '../../copy/mainComputer';
 import { isDemoMachine } from '../../demo/identity';
 import { machineIdOfServer } from '../../machines/computerIcons';
 import { machineName, machineSyncsSettings, useMachinesStore } from '../../machines/store';
+import { askMainComputer, forgetMainComputerAsk, useMainComputerAsk } from '../../settingsSync/askMainComputer';
 import {
   pickMainComputer,
   useGroupComputers,
@@ -36,6 +40,8 @@ export default function SyncPage() {
   const group = useGroupComputers();
   const setSyncs = useMachinesStore((state) => state.setMachineSyncsSettings);
   const carrying = useSettingsStore((state) => state.settings.settingsSyncThroughPhone);
+  const checking = useMainComputerAsk((state) => state.reading !== null);
+  useEffect(() => forgetMainComputerAsk, []);
   // Which computers sync only matters while this phone carries settings.
   const computers = carrying ? machines.filter((machine) => !isDemoMachine(machine)) : [];
   const stateOf = (machine: (typeof machines)[number]): string => {
@@ -58,7 +64,7 @@ export default function SyncPage() {
         {group.length > 1 || primary !== null ? (
           <PickerRow
             label="Main computer"
-            unset="None"
+            unset={checking ? MainComputerCopy.checking : 'None'}
             help={
               primary === null
                 ? 'Your GBots live and run on your main computer. Your computers and this phone use its settings.'
@@ -66,7 +72,7 @@ export default function SyncPage() {
                   ? `Your GBots live and run on ${primary.name}. This phone uses its ${followed.join(' and ')}.`
                   : `Your GBots live and run on ${primary.name}. This phone uses its settings.`
             }
-            value={primary?.serverId ?? null}
+            value={checking ? null : (primary?.serverId ?? null)}
             options={group.map((computer) => ({
               value: computer.serverId,
               label: computer.name,
@@ -74,7 +80,7 @@ export default function SyncPage() {
             }))}
             onChange={(serverId) => {
               const computer = group.find((entry) => entry.serverId === serverId);
-              if (computer !== undefined) void pickMainComputer(computer);
+              if (computer !== undefined) void askMainComputer(computer, () => void pickMainComputer(computer));
             }}
           />
         ) : null}

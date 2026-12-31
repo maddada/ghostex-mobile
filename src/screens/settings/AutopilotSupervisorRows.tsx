@@ -222,7 +222,7 @@ export function AutopilotSupervisorRows({
       />
       {/* Keeps its height while it is empty, so nothing moves when the line comes or goes. */}
       {standIn === undefined ? null : (
-        <Text style={[local.standIn, { color: P.ink(0.64) }]} numberOfLines={2}>
+        <Text style={[local.standIn, { color: P.ink(0.64) }]}>
           {standIn ?? ''}
         </Text>
       )}
@@ -328,7 +328,7 @@ function AutomaticRow({ selected, onPress }: { selected: boolean; onPress: () =>
 }
 
 const local = StyleSheet.create({
-  standIn: { minHeight: 36, paddingHorizontal: 16, fontSize: 13, lineHeight: 18 },
+  standIn: { minHeight: 36, paddingHorizontal: 12, fontSize: 13, lineHeight: 18 },
   value: { flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '45%', marginLeft: 8 },
   valueText: { flexShrink: 1 },
   automatic: {

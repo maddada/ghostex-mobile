@@ -66,6 +66,7 @@ export async function changePageAnswer(
       durationMs: UNDO_MS,
       action: {
         label: InboxCopy.undo,
+        countsDown: true,
         onPress: () => void changePageAnswer(machineId, pageId, true).then((put) => onPutBack?.(put)),
       },
     });

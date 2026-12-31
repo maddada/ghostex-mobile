@@ -11,6 +11,7 @@ const ACCENTS: Record<string, string> = {
   'antigravity-cli': '#749bff',
   browser: '#82b7ff',
   claude: '#d97757',
+  'claude-cloud': '#d67556',
   codebuddy: '#72d6ff',
   'command-code': '#22d3ee',
   'cursor-cli': '#edecec',

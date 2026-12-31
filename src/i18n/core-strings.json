@@ -137,6 +137,8 @@
  "Later",
  "Do it",
  "Queue it",
+ "Comment + queue",
+ "Your comment goes to the agent with this suggestion…",
  "Take back",
  "Queued",
  "Why not? The next agent that finds this reads it…",
@@ -212,5 +214,17 @@
  "Poke a locked ghost on the Achievements page five times.",
  "Get piece of work number 42 done.",
  "Answer a whole Live page with one word.",
- "Earn all 20 badges."
+ "Earn all 20 badges.",
+ "In the chat box, not sent yet",
+ "Put in chat",
+ "Account removed",
+ "Use this computer’s login or switch accounts to send this.",
+ "Removed account",
+ "Removed from Ghostex. Use this computer's login, or add an account in Settings.",
+ "Removed from Ghostex. Use this computer's login, or switch to another account.",
+ "This computer's login",
+ "Use login →",
+ "Use this computer's login",
+ "Uses Claude Code's own sign-in on this computer.",
+ "Uses Codex's own sign-in on this computer."
 ]

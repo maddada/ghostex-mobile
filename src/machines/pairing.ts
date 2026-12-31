@@ -25,7 +25,6 @@ import { Platform } from 'react-native';
 import { GhostexNative } from '../../modules/ghostex-native/src';
 import { machineToPairAgain, sshProofScope, tailcatServerKey } from './computerIdentity';
 import {
-  getDeviceApiToken,
   getEasyConnectAddresses,
   getTailcatToken,
   setDeviceApiToken,
@@ -35,6 +34,7 @@ import {
   setPublicKey,
   setSshKey,
 } from './credentials';
+import { hasDeviceToken } from './deviceToken';
 import { APPROVER_KEY_ALGORITHM, approverKeyPublic, hasApproverKey } from '../security/approverKey';
 import { DEVICE_KEY_ALGORITHM, deviceKeyPublic, deviceKeySign, hasDeviceKey } from './deviceKey';
 import { decodeSavedAddresses, encodeSavedAddresses, readEasyConnectAddresses } from './easyConnectAddresses';
@@ -644,7 +644,7 @@ export async function pairEasyConnect(
           return true;
         });
         setFallbackChoice(matched.id, 'yes');
-        if (!(await getDeviceApiToken(matched.id)) && registration.deviceApiToken) {
+        if (!(await hasDeviceToken(matched.id)) && registration.deviceApiToken) {
           await Promise.all([
             setDeviceApiToken(matched.id, registration.deviceApiToken),
             setDeviceTokenExpiresAt(

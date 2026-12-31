@@ -15,7 +15,7 @@
  * | `updatePresentation` | kept in memory and handed to the next `start` as `initialPresentation` |
  * | `recordDeliveries` | the sent history and delivery receipts (`host-records.ts`) |
  * | `setTimer` | one `setTimeout` per chat, replaced on each effect |
- * | `setComposerText` / `clearComposerIfUnchanged` / `restoreReturnedPrompt` | the host's composer model (`composer.ts`) |
+ * | `setComposerText` / `clearComposerIfUnchanged` / `swapComposerText` / `restoreReturnedPrompt` | the host's composer model (`composer.ts`) |
  * | `hostAction` | `selectOption` fed back to the core, `suggestionSend` ignored (desktop ignores it too), the composer-owned ones (`draftSubmitted`, `submissionFailed`, `draftReceived`, `attachmentReferences`, `chatImage`) handled in the host, the rest handed to the screen |
  * | `open` / `copy` / `toast` / `markdownSaved` | handed to the screen as a {@link ChatViewRequest} |
  * | `speak` / `stopSpeaking` / `setReadAloudAuto` | Read aloud's one speaker and its run flag (`src/voice/readAloud.ts`) |
