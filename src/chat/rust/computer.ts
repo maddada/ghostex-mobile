@@ -17,7 +17,11 @@ import type { MachineConnectionTarget } from '../../machines/credentials';
 import type { FailureReasonCode } from '../../inventory/client';
 import { useInventoryStore } from '../../inventory/store';
 import { useMachinesStore, type MachineRecord } from '../../machines/store';
-import { sessionChatRpc, type RpcAnswer } from './transport';
+import { isCloudBoxMachineId } from '../../cloudBoxes/types';
+import { onPairingChanged } from '../../machines/pairingEpoch';
+import { giveUpSend } from './sendsOut';
+import { knownCapabilities } from './serverEndpoint';
+import { RPC_EXEC_TIMEOUT_MS, sessionChatRpc, type RpcAnswer } from './transport';
 
 /** What the core reads (`SessionComputer` in gx-chat-core). */
 export type ChatSessionComputer = {
@@ -30,6 +34,8 @@ export type ChatSessionComputer = {
   lastSeenMs?: number;
   serverId?: string;
   answeredAtMs?: number;
+  /** How long a message keeps going to the computer itself before it is held (gx-chat-core `send_wait_ms`). */
+  sendWaitMs?: number;
 };
 
 /** The three calls that go to the computer holding the message, never the session's own. */
@@ -89,7 +95,47 @@ export function sessionComputer(machineId: string, projectId: string, sessionId:
   const serverId = serverIdOf(machineId, projectId, sessionId);
   if (serverId !== undefined) computer.serverId = serverId;
   if (check?.answeredAtMs !== undefined) computer.answeredAtMs = check.answeredAtMs;
+  const waitMs = sendWaitMs(machineId);
+  if (waitMs !== null) computer.sendWaitMs = waitMs;
   return computer;
+}
+
+/** With one of the phone's computers at hand to hold the message: there it goes out by itself, also with the app closed. */
+const SEND_WAIT_BEFORE_HOLD_MS = 15_000;
+/** Computers whose gxserver delivers a send at most once per its id; still known while their endpoint is asked for again. */
+const sendsOnce = new Set<string>();
+/** The computer of the phone's that said it can hold messages for this one. */
+const holderOf = new Map<string, string>();
+onPairingChanged((machineId) => {
+  sendsOnce.delete(machineId);
+  holderOf.delete(machineId);
+});
+
+/** As long as a change of network takes, or else the time a request has anyway. */
+function sendWaitMs(machineId: string): number | null {
+  if (isCloudBoxMachineId(machineId)) return null;
+  if (knownCapabilities(machineId).includes('sendRequestLedger')) sendsOnce.add(machineId);
+  // Sent again to an older gxserver, the message could be typed twice.
+  if (!sendsOnce.has(machineId)) return null;
+  const holder = holderOf.get(machineId);
+  return holder !== undefined && reachableBeside(machineId).some((machine) => machine.id === holder)
+    ? SEND_WAIT_BEFORE_HOLD_MS
+    : // Read here, not as this file loads: transport.ts loads it, and is not done itself by then.
+      RPC_EXEC_TIMEOUT_MS;
+}
+
+/** The phone's other computers whose last sessions read worked. */
+function reachableBeside(machineId: string): MachineRecord[] {
+  const inventories = useInventoryStore.getState().inventoriesByMachineId;
+  return useMachinesStore
+    .getState()
+    .machines.filter(
+      (machine) =>
+        machine.id !== machineId &&
+        machine.disabled !== true &&
+        inventories[machine.id]?.hasLoaded === true &&
+        inventories[machine.id]?.lastError === null,
+    );
 }
 
 /** Calls `listener` whenever what the chat's computer looks like changes. */
@@ -171,15 +217,8 @@ export async function heldSendRpc(
 ): Promise<RpcAnswer> {
   const endpoint = `/api/${method}`;
   const serverId = typeof fields.serverId === 'string' ? fields.serverId : '';
-  const machines = useMachinesStore.getState().machines;
-  const inventories = useInventoryStore.getState().inventoriesByMachineId;
-  const reachable = machines.filter(
-    (machine) =>
-      machine.id !== chatMachineId &&
-      machine.disabled !== true &&
-      inventories[machine.id]?.hasLoaded === true &&
-      inventories[machine.id]?.lastError === null,
-  );
+  if (method === 'holdSessionChatSend') giveUpSend(chatMachineId, fields);
+  const reachable = reachableBeside(chatMachineId);
   const known = holders.get(chatKey);
   let holder = reachable.find((machine) => machine.id === known);
   if (holder === undefined && serverId.length > 0) {
@@ -189,6 +228,8 @@ export async function heldSendRpc(
       if (result?.knowsComputer === true) {
         holder = machine;
         holders.set(chatKey, machine.id);
+        holderOf.set(chatMachineId, machine.id);
+        for (const listener of [...checkListeners]) listener();
         break;
       }
     }
