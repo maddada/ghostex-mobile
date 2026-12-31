@@ -16,7 +16,7 @@ import { isBroadcastModeOn } from '../../settingsSync/broadcastMode';
 import { readComposerBoot, type ComposerBootRead } from './boot';
 import { createChatCoreBackend } from './core-backend';
 import type { ChatCoreEffect, ChatCoreEvent } from './core-types';
-import { applyItemsSplice, type ChatDocument, type ProjectedMessage, type TranscriptItem } from './document';
+import { applyItemsSplice, patchDocument, type ChatDocument, type ProjectedMessage, type TranscriptItem } from './document';
 import { chatsForgotten } from './forgetChats';
 import {
   addComputerSettings,
@@ -113,6 +113,10 @@ export async function keepChatText(target: RustChatTarget): Promise<boolean> {
         revision = frame.revision;
         if (frame.itemsSplice) items = applyItemsSplice(items, frame.itemsSplice);
         if (frame.snapshot) document = frame.snapshot;
+        else if (frame.documentPatch !== undefined) {
+          if (document === null) return false;
+          document = patchDocument(document, frame.documentPatch);
+        }
       }
       if (events.length > 0 || !items.slice(-MAX_ROWS).some(bare)) continue;
       if (timer === null) return false;

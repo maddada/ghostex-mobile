@@ -60,6 +60,7 @@ import {
   type ChatDocument,
   type ChatFrame,
   type MinimapMarker,
+  patchDocument,
   type RowDetails,
   type TranscriptItem,
 } from './document';
@@ -473,6 +474,11 @@ export class RustChatHost {
   private readonly composer: ComposerModel;
   private state: RustChatState;
   private lastRevision: number | null = null;
+  /**
+   * The document as the core sent it, without the answered card `holdAnswered` keeps in it, and the revision of the frame
+   * that last brought it or a change of it: what the next patch changes.
+   */
+  private sent: { document: ChatDocument; revision: number } | null = null;
   private readonly listeners = new Set<() => void>();
   private readonly viewListeners = new Set<(request: ChatViewRequest) => void>();
   /** Takes every view request in place of the chat's screens (`takeViewRequests`). */
@@ -2741,6 +2747,16 @@ export class RustChatHost {
    * shown. A round's own frame is masked as the round's events left the core (`maskHandled`), so `held` is judged now.
    */
   private showFrame(frame: ChatFrame, held = false): void {
+    const patch = frame.documentPatch;
+    if (patch !== undefined) {
+      if (this.sent === null || patch.base !== this.sent.revision) {
+        // It can't be put together any more. A frame that got lost took rows with it too, so the chat starts over.
+        console.warn('[rust-chat] a change of the document has nothing to change');
+        if (this.core !== null) this.restartCore(this.core);
+        return;
+      }
+      this.sent = { document: patchDocument(this.sent.document, patch), revision: frame.revision };
+    } else if (frame.snapshot) this.sent = { document: frame.snapshot, revision: frame.revision };
     this.lastRevision = frame.revision;
     // Answers that read the core's state may have changed with it; argument-only ones stay.
     for (const key of [...this.queryCache.keys()]) {
@@ -2751,8 +2767,8 @@ export class RustChatHost {
     if (frame.subagentSplice) next.subagentItems = applyItemsSplice(this.state.subagentItems, frame.subagentSplice);
     if (frame.minimap) next.minimap = frame.minimap;
     if (frame.rowDetails) next.rowDetails = frame.rowDetails;
-    if (frame.snapshot) {
-      next.document = holdAnswered(this.retainedKey, frame.snapshot);
+    if ((frame.snapshot || patch !== undefined) && this.sent !== null) {
+      next.document = holdAnswered(this.retainedKey, this.sent.document);
       next.status = 'running';
     }
     // Values that changed while the frame was made hold it too.
