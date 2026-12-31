@@ -25,6 +25,7 @@ import { netSpan } from '../netlog/netlog';
 import { gxserverPortFailed } from '../remote/gxserverPort';
 import { askForServer, stopAskingForServer } from '../remote/serverReturn';
 import { noteAsked } from '../remote/linkActivity';
+import { hasNetFeature } from '../remote/netFeatures';
 import { onConnectionReplaced } from '../remote/oldConnection';
 import { onSignInRefused } from '../remote/signInRefusal';
 import { isCloudBoxMachineId } from '../cloudBoxes/types';
@@ -113,7 +114,7 @@ type Stream = {
   overOld: boolean;
 };
 
-/** Streams still waiting for their first list on the connection before the one in use, beside the next one (`moveStream`). */
+/** Streams on the connection before the one in use, beside the next one until one of the two brings a list (`moveStream`). */
 const leftBehind = new Map<string, Stream>();
 const streams = new Map<string, Stream>();
 /**
@@ -278,7 +279,7 @@ export async function pushedSummaryFresh(machine: MachineConnectionTarget): Prom
       resolve(false);
     }
   });
-  return answered && live(stream) ? pushedBy(stream) : null;
+  return answered && live(stream) && streams.get(machine.id) === stream ? pushedBy(stream) : null;
 }
 
 /**
@@ -304,19 +305,29 @@ export function closePushedLists(): void {
 }
 
 /**
- * The phone moved to a new connection. A stream that has its list opens again over that one and goes on from there. One
- * whose first list is still on its way stays for it beside the next stream: on a slow link the list may be nearly here.
+ * The phone moved to a new connection. The next stream opens over that one and goes on from the last list. One whose first
+ * list is still on its way over the connection in `old` stays for it: on a slow link it may be nearly here. So does one
+ * that has its list, until either brings what is new: after a change of network the old connection can be the first. Only
+ * where the app build sees the bytes that come in; others measure the line to know whether the old one lives, which would
+ * hold up the new list.
  */
-function moveStream(machineId: string): void {
+function moveStream(machineId: string, old: string | null): void {
   const stream = streams.get(machineId);
   if (stream === undefined || stream.socket === null) return;
   const machine = enabledMachines(useMachinesStore.getState()).find(({ id }) => id === machineId);
-  if (stream.state === null && stream.opened) {
+  if (old !== null && stream.opened && (stream.state === null || hasNetFeature('linkPing'))) {
     const before = leftBehind.get(machineId);
     if (before !== undefined) close(machineId, before);
     stream.overOld = true;
     streams.delete(machineId);
     leftBehind.set(machineId, stream);
+    if (stream.state !== null) {
+      if (stream.state.position !== undefined) lastLists.set(machineId, stream.state);
+      // A fresh read is asked over the new connection instead.
+      for (const resolve of stream.pendingReads.values()) resolve();
+      stream.pendingReads.clear();
+      stream.owes = noteAsked(machineId, old);
+    }
   } else close(machineId, stream);
   closedAt.delete(machineId);
   if (machine !== undefined) ensureStream(machine);
@@ -343,7 +354,7 @@ function firstOfTwo(machineId: string, stream: Stream): void {
   }
   // Read by those who waited for it first; then the next stream goes on from this list over the new connection.
   setTimeout(() => {
-    if (streams.get(machineId) === stream) moveStream(machineId);
+    if (streams.get(machineId) === stream) moveStream(machineId, null);
   }, 0);
 }
 
@@ -527,6 +538,8 @@ function open(
       return;
     }
     stream.heardAt = Date.now();
+    // Nothing new over the connection before: the next stream's list is still waited for.
+    if (result.kind === 'same' && leftBehind.get(machineId) === stream) return;
     stream.state = result.state;
     if (result.kind === 'changed') stream.fingerprint = `stream:${stream.id}:${result.state.seq}`;
     if (stream.fingerprint !== null) {
@@ -549,7 +562,8 @@ function open(
   socket.onclose = () => {
     step.end(stream.closed ? 'cancelled' : 'failed');
     if (!stream.opened && !stream.closed) gxserverPortFailed(machineId, localPort);
-    const lost = !stream.closed;
+    // The next stream is there already.
+    const lost = !stream.closed && leftBehind.get(machineId) !== stream;
     close(machineId, stream);
     if (lost) reopenWithServer(machineId, stream, false);
   };

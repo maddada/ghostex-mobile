@@ -10,7 +10,7 @@ mock.module('react-native', () => ({
   // No known system: the client's greeting for statistics is left out.
   Platform: { ...reactNative.Platform, OS: 'web' },
 }));
-mock.module('../../modules/ghostex-native/src', () => ({ GhostexNative: { addListener: () => ({ remove() {} }), exec: async () => ({ exitCode: 0, stdout: 'x', stderr: '' }) } }));
+mock.module('../../modules/ghostex-native/src', () => ({ GhostexNative: { addListener: () => ({ remove() {} }), exec: async () => ({ exitCode: 0, stdout: 'x', stderr: '' }), linkStats: async () => ({ silentMs: 0 }), isConnected: async () => true } }));
 real.connection = { ...(await import('../remote/connection')) };
 real.commands = { ...(await import('../remote/commands')) };
 real.link = { ...(await import('../chat/rust/machine-link')) };
@@ -22,6 +22,16 @@ const { letOldFinish } = await import('../remote/oldConnection');
 let asks = [];
 /** What the computer's gxserver offers. */
 let capabilities = [];
+/** What the app build can do (`netFeatures`). */
+let features = [];
+real.features = { ...(await import('../remote/netFeatures')) };
+/** How often the app looked whether the computer's server is there. */
+let searches = 0;
+real.serverReturn = { ...(await import('../remote/serverReturn')) };
+real.endpoint = { ...(await import('../chat/rust/serverEndpoint')) };
+mock.module('../remote/serverReturn', () => ({ ...real.serverReturn, askForServer: () => (searches += 1) }));
+mock.module('../chat/rust/serverEndpoint', () => ({ ...real.endpoint, knownGxserverPort: () => 58744 }));
+mock.module('../remote/netFeatures', () => ({ ...real.features, hasNetFeature: (feature) => features.includes(feature) }));
 mock.module('../remote/connection', () => ({
   ...real.connection,
   ensureConnected: async () => undefined,
@@ -54,11 +64,14 @@ afterAll(() => {
   mock.module('../remote/connection', () => real.connection);
   mock.module('../remote/commands', () => real.commands);
   mock.module('../chat/rust/machine-link', () => real.link);
+  mock.module('../remote/netFeatures', () => real.features);
+  mock.module('../remote/serverReturn', () => real.serverReturn);
+  mock.module('../chat/rust/serverEndpoint', () => real.endpoint);
 });
 const { useInventoryStore } = await import('./store');
 const { useMachinesStore } = await import('../machines/store');
 const { notePairingChanged } = await import('../machines/pairingEpoch');
-const { closePushedLists } = await import('./summaryStream');
+const { closePushedLists, pushedSummaryFresh } = await import('./summaryStream');
 
 const original = globalThis.WebSocket;
 const machinesBefore = useMachinesStore.getState().machines;
@@ -67,6 +80,8 @@ beforeEach(() => {
   asks = [];
   sockets = [];
   capabilities = [];
+  features = [];
+  searches = 0;
   globalThis.WebSocket = class {
     constructor(url) {
       this.url = new URL(url);
@@ -252,4 +267,87 @@ test('over a dead old connection the next stream brings the pushed list', async 
   expect(shown(machine).summary.builtInFeatures).toEqual(['new']);
   expect(shown(machine).summary.globalQuickActionsSupported).toBe(true);
   expect([sockets[0].closed, sockets[1].closed, old.closed]).toEqual([true, undefined, true]);
+});
+
+/** A list that is shown, and then a change of the connection it came over. */
+async function shownThenMoved({ sees = true } = {}) {
+  capabilities = ['sessionsListStream', 'sessionsListResume'];
+  features = sees ? ['linkPing'] : [];
+  const machine = computer();
+  // A change that the computer sends by itself is shown only while the lists are being kept up to date.
+  useInventoryStore.setState({ polling: true });
+  const read = store().refreshMachine(machine);
+  await until(() => sockets.length === 1);
+  sockets[0].onopen();
+  sockets[0].onmessage(pushed(1, 'before', 7));
+  await read;
+  const old = change(machine);
+  await until(() => sockets.length === 2);
+  expect(sockets.map(({ port }) => port)).toEqual([1001, 1002]);
+  expect(sockets[1].url.searchParams.get('listPosition')).toBe('e.7');
+  return { machine, old };
+}
+afterEach(() => useInventoryStore.setState({ polling: false }));
+const branch = (machine) => shown(machine).summary.builtInFeatures[0];
+
+test('what is new comes over the old connection first: shown at once, and the next stream goes on from there', async () => {
+  const { machine, old } = await shownThenMoved();
+  expect([sockets[0].closed, old.closed]).toEqual([undefined, false]);
+  sockets[0].onmessage(pushed(2, 'over the old one', 8));
+  await until(() => branch(machine) === 'over the old one');
+  await until(() => sockets.length === 3);
+  expect(sockets[2].url.searchParams.get('listPosition')).toBe('e.8');
+  expect([sockets[0].closed, sockets[1].closed, old.closed]).toEqual([true, true, true]);
+  sockets[2].onopen();
+  sockets[2].onmessage(pushed(1, 'over the new one', 9));
+  await until(() => branch(machine) === 'over the new one');
+});
+
+test('what is new comes over the new connection first: the old one is not kept any longer', async () => {
+  const { machine, old } = await shownThenMoved();
+  sockets[1].onopen();
+  sockets[1].onmessage(pushed(1, 'over the new one', 8));
+  await until(() => branch(machine) === 'over the new one');
+  expect([sockets[0].closed, sockets[1].closed, old.closed]).toEqual([true, undefined, true]);
+  sockets[0].onmessage(pushed(2, 'too late', 7));
+  await pause(20);
+  expect([branch(machine), sockets.length]).toEqual(['over the new one', 2]);
+});
+
+test('a sign of life over the old connection is no news: the new one is still waited for', async () => {
+  const { machine, old } = await shownThenMoved();
+  sockets[0].onmessage({ data: JSON.stringify({ type: 'sessionsListAlive', seq: 1 }) });
+  await pause(20);
+  expect([sockets.length, sockets[0].closed, old.closed]).toEqual([2, undefined, false]);
+  sockets[1].onopen();
+  sockets[1].onmessage(pushed(1, 'over the new one', 8));
+  await until(() => branch(machine) === 'over the new one');
+  expect(old.closed).toBe(true);
+});
+
+test('a list asked for after something the person did never comes from the old connection as it was', async () => {
+  capabilities = ['sessionsListStream', 'sessionsListResume'];
+  features = ['linkPing'];
+  const machine = computer();
+  const read = store().refreshMachine(machine);
+  await until(() => sockets.length === 1);
+  sockets[0].onopen();
+  sockets[0].onmessage(pushed(1, 'before', 7));
+  await read;
+  const fresh = pushedSummaryFresh(machine);
+  change(machine);
+  // At once, and not only when it has waited long enough: the caller asks over the new connection then.
+  expect(await Promise.race([fresh, pause(200).then(() => 'still waiting')])).toBe(null);
+});
+
+test('the old connection ends by itself: the next stream is not opened a second time', async () => {
+  await shownThenMoved();
+  sockets[0].onclose();
+  await pause(20);
+  expect([sockets.length, sockets[1].closed, searches]).toEqual([2, undefined, 0]);
+});
+
+test('an app build that cannot see the bytes ends the old connection at once', async () => {
+  const { old } = await shownThenMoved({ sees: false });
+  expect([sockets[0].closed, old.closed]).toEqual([true, true]);
 });

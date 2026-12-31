@@ -293,11 +293,14 @@ export async function trackLinkUpload<T>(machineId: string, maxMs: number, task:
 }
 
 /**
- * Something small was asked on `machineId`'s connection. Returns its end: `true` when an answer came, and how large it was.
- * Ending twice does nothing.
+ * Something small was asked on `machineId`'s connection, or on the one in `slot`. Returns its end: `true` when an answer
+ * came, and how large it was. Ending twice does nothing.
  */
-export function noteAsked(machineId: string): (delivered: boolean, bytes?: number) => void {
-  const asked: Asked = { slot: currentSlot(machineId) };
+export function noteAsked(
+  machineId: string,
+  slot = currentSlot(machineId),
+): (delivered: boolean, bytes?: number) => void {
+  const asked: Asked = { slot };
   const open = commands.get(machineId) ?? new Set<Asked>();
   commands.set(machineId, open.add(asked));
   return (delivered, bytes = 0) => {

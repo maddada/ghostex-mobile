@@ -51,13 +51,13 @@ export type Finish = {
 const olds = new Map<string, Old[]>();
 const replacedListeners = new Map<string, Set<() => void>>();
 
-const changeListeners = new Set<(machineId: string) => void>();
+const changeListeners = new Set<(machineId: string, old: string) => void>();
 
 /**
  * Hears that a new connection took the place of `machineId`'s one, which runs on for what it still owes: what lives as long
  * as a connection does moves to the new one now.
  */
-export function onConnectionReplaced(listener: (machineId: string) => void): void {
+export function onConnectionReplaced(listener: (machineId: string, old: string) => void): void {
   changeListeners.add(listener);
 }
 
@@ -163,7 +163,7 @@ export function letOldFinish(
     else stops.push(whenConnectionOwesNothing(slot, () => end('nothing left open')));
   };
   return () => {
-    for (const listener of changeListeners) listener(machineId);
+    for (const listener of changeListeners) listener(machineId, slot);
     if (connectionOwes(slot)) void watchOld(machineId, old, fellSilent, finish);
     if (finish.proven) endOnceDone();
     else {
