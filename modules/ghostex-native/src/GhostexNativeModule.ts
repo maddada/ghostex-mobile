@@ -38,8 +38,9 @@ declare class GhostexNativeModule extends NativeModule<GhostexNativeEvents> {
   isConnected(machineId: string): Promise<boolean>;
 
   /**
-   * iPhone: whether any connection is up or still being dialled, answered at once. Connections outlive a restart of the
-   * script there; with none, the start dials without asking for each. Absent on Android and in older builds.
+   * iPhone: whether a connection, tunnel or terminal may be left from before the script restarted, answered at once. False
+   * only while the app has dialled nothing since it was started: the start then dials without asking for each. Ask before
+   * the first dial. Absent on Android and in older builds.
    */
   holdsConnections?(): boolean;
 

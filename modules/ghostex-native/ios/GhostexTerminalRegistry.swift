@@ -23,13 +23,29 @@ final class GhostexConnectionStore: @unchecked Sendable {
     private var dials: [String: GhostexDial] = [:]
     /// Ids last dialled for another computer (`SshConfig.dialFor`): they send no connection states.
     private var sideDialIds: Set<String> = []
+    private var hasDialled = false
 
     private init() {}
+
+    /// Whether this process ever dialled or opened a tunnel. It stays true, so a connection, tunnel or terminal that
+    /// outlived a restart of the script is never missed.
+    var everDialled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return hasDialled
+    }
+
+    func noteDialled() {
+        lock.lock()
+        defer { lock.unlock() }
+        hasDialled = true
+    }
 
     /// Registers a dial; returns the one under the same id it replaces, for the caller to call off.
     func begin(_ dial: GhostexDial, for id: String, isSideDial: Bool) -> GhostexDial? {
         lock.lock()
         defer { lock.unlock() }
+        hasDialled = true
         if isSideDial { sideDialIds.insert(id) } else { sideDialIds.remove(id) }
         let previous = dials[id]
         dials[id] = dial
@@ -97,13 +113,6 @@ final class GhostexConnectionStore: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return Array(connections.values)
-    }
-
-    /// Nothing is connected, and no dial runs that could still bring a connection.
-    var isEmpty: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return connections.isEmpty && dials.isEmpty
     }
 
     func connection(for machineId: String) -> SSHConnection? {

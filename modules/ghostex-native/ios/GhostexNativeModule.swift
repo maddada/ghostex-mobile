@@ -359,9 +359,9 @@ public class GhostexNativeModule: Module {
             return await connection.isConnected
         }
 
-        // They outlive a restart of the script, which asks for each of them unless there are none.
+        // They outlive a restart of the script, which asks for each of them unless there can be none.
         Function("holdsConnections") { () -> Bool in
-            !GhostexConnectionStore.shared.isEmpty
+            GhostexConnectionStore.shared.everDialled
         }
 
         // Saved machines keep their forward alive across disconnects so reconnects skip the
@@ -429,6 +429,7 @@ public class GhostexNativeModule: Module {
         // Off Swift's few shared threads, which the SSH connections need. The dial is made here, in the order of the
         // calls, so a stop that follows ends it even before it began.
         AsyncFunction("startTailcatForward") { (forwardId: String, address: String, remotePort: Int, promise: Promise) in
+            GhostexConnectionStore.shared.noteDialled()
             let dial = TailcatbridgeNewDial(forwardId)
             dial?.addAddress(address)
             DispatchQueue.global(qos: .userInitiated).async {
