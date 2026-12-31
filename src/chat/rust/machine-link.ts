@@ -53,7 +53,9 @@ import {
   linkTransferring,
   noteAsked,
   noteLinkProgress,
+  TRANSFER_SILENCE_MS,
 } from '../../remote/linkActivity';
+import { answerText } from '../../remote/answerText';
 import { onPairingChanged, pairingEpoch, samePairing } from '../../machines/pairingEpoch';
 import { onPhonePaired } from '../../machines/phonePaired';
 import { FrameInflater } from '../../remote/inflate';
@@ -1339,12 +1341,20 @@ class ChatMachineLink {
     // Taken back while this waited for the way there, which can take a whole dial.
     if (out?.givenUp) return { kind: 'notSent' };
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let timer = setTimeout(() => controller.abort(), timeoutMs);
     const askedAt = Date.now();
     const heavy = HEAVY_READ_METHODS.has(method);
-    const ended = heavy
+    const transfer = heavy
       ? beginLinkTransfer(this.machine.id, timeoutMs, FILE_READ_METHODS.has(method) ? 'file' : 'answer')
-      : noteAsked(this.machine.id);
+      : null;
+    const ended = transfer ?? noteAsked(this.machine.id);
+    // While its pieces arrive it is only slow, however long it takes.
+    const came = (bytes: number): void => {
+      transfer?.came(bytes);
+      clearTimeout(timer);
+      const left = Math.max(askedAt + timeoutMs - Date.now(), TRANSFER_SILENCE_MS);
+      timer = setTimeout(() => controller.abort(), left);
+    };
     let cut = false;
     const cutOff = (): void => {
       cut = true;
@@ -1366,7 +1376,7 @@ class ChatMachineLink {
         body: JSON.stringify({ protocolVersion: PROTOCOL_VERSION, params: params ?? {} }),
         signal: controller.signal,
       });
-      const text = await response.text();
+      const text = await (transfer === null ? response.text() : answerText(response, came));
       ended(true, text.length);
       if (observedPort === undefined && !replacedByPhoneSince(this.machine.id, askedAt)) this.heard();
       // A refused token means gxserver issued a new one; the next request asks for it.
@@ -1639,8 +1649,8 @@ class ChatMachineLink {
     const { moves } = this;
     const owed = this.moving ? beginLinkTransfer(this.machine.id, SNAPSHOT_TRANSFER_MAX_MS) : () => undefined;
     this.rivals.set(socket, () => owed(false));
-    const inflater =
-      this.moving && endpoint.capabilities.includes(LINK_COMPRESSION_CAPABILITY) ? new FrameInflater() : null;
+    // Also outside a move: one may begin before this socket has said anything.
+    const inflater = endpoint.capabilities.includes(LINK_COMPRESSION_CAPABILITY) ? new FrameInflater() : null;
     const came: WebSocketMessageEvent[] = [];
     const lost = () => {
       this.rivals.delete(socket);

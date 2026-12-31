@@ -39,7 +39,14 @@ mock.module('../../remote/connectionTrace', () => ({
   readGxserverVersion() {},
   routeLabel: () => 'SSH',
 }));
-mock.module('../../remote/inflate', () => ({ FrameInflater: class {} }));
+// A compressed frame is its text's bytes here.
+mock.module('../../remote/inflate', () => ({
+  FrameInflater: class {
+    frame(data) {
+      return new TextDecoder().decode(data);
+    }
+  },
+}));
 mock.module('../../cloudBoxes/boxLink', () => ({ boxForward() {}, boxHandshake() {}, closeBoxForward() {} }));
 mock.module('../../cloudBoxes/store', () => ({ cloudBoxEntryOfMachine: () => null, homeMachineOf: () => null }));
 mock.module('../../cloudBoxes/types', () => ({ isCloudBoxMachineId: () => false, isReachable: () => true }));
@@ -303,6 +310,47 @@ test('two changes: the chat nearly here over the middle connection counts, and t
   await until(() => sockets.length === 4);
   expect(sockets.map(({ port, closed }) => [port, closed === true])).toEqual([[1001, true], [1002, true], [1003, true], [1003, false]]);
   await until(() => middle.closed);
+});
+
+test('a picture whose pieces keep coming may take longer than its limit, one that brings nothing may not', async () => {
+  const { chats } = await openChat(['firstMessages'], true);
+  const text = JSON.stringify({ ok: true, result: { base64: 'x'.repeat(1_000), name: '€'.repeat(23_000) } });
+  const bytes = new TextEncoder().encode(text);
+  const reply = (piecesEvery) => (_url, { signal }) => {
+    const body = new ReadableStream({
+      async start(controller) {
+        signal.addEventListener('abort', () => controller.error(new Error('aborted')));
+        // Three bytes a character, so most pieces end inside one.
+        const size = 10_000;
+        for (let at = 0; at < bytes.length && !signal.aborted; at += size) {
+          await settle(piecesEvery);
+          if (!signal.aborted) controller.enqueue(bytes.slice(at, at + size));
+        }
+        if (!signal.aborted) controller.close();
+      },
+    });
+    return Promise.resolve(new Response(body));
+  };
+  globalThis.fetch = reply(30);
+  const slow = await chats.rpc('readSessionChatImage', { path: '/a.png' }, 60);
+  expect(slow.error).toBeNull();
+  expect(slow.result).toEqual(JSON.parse(text).result);
+  globalThis.fetch = reply(500);
+  expect((await chats.rpc('readSessionChatImage', { path: '/a.png' }, 60)).error).not.toBeNull();
+});
+
+test('the second socket of a return to the app, opened before the change, may bring the chat compressed', async () => {
+  const { id, chats, frames } = await openChat(['firstMessages', 'linkCompression'], false);
+  chats.checkResumedSocket();
+  await until(() => sockets.length === 2);
+  change(id, 2);
+  await until(() => sockets.length === 3);
+  expect(sockets.map(({ port }) => port)).toEqual([1001, 1001, 1002]);
+  sockets[1].onmessage({ data: new TextEncoder().encode(chat(5).data).buffer });
+  expect(frames).toEqual([5]);
+  // And the chat moves on to the new connection.
+  await until(() => sockets.length === 4);
+  expect(sockets.map(({ port, closed }) => [port, closed === true])).toEqual([[1001, true], [1001, true], [1002, true], [1002, false]]);
 });
 
 test('a computer that takes no first messages has its socket replaced at once, as before', async () => {

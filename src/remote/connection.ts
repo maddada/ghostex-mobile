@@ -461,7 +461,8 @@ export function ensureConnected(
       check === null &&
       keys.any &&
       options.moveToTailscale !== true &&
-      freeTunnelKey(machine.id, keys.own, keys.sharedIdle) === null
+      onEasyConnect() &&
+      noTunnelKey()
     ) {
       // The new tunnel needs the key the old one holds.
       ended();
@@ -1365,7 +1366,7 @@ function tunnelEntries(
           noteTunnel(early.slot, keys.own && early.slot === machine.id ? 'own' : 'shared');
           return early.slot;
         }
-        const warmed = index === 0 ? (warm?.use() ?? null) : null;
+        const warmed = index === 0 ? (warm?.takeOver() ?? null) : null;
         if (warmed !== null) return warmed;
         // On its way to being free: a moment for it keeps the computer on its own key.
         if (keys.own) await slotEmptied(machine.id, OWN_SLOT_WAIT_MS);
@@ -1419,7 +1420,7 @@ function racedTunnelEntry(
     gapMs: () => gapMs,
     began: (began) => (dial = began),
     slot: async (cancelled) => {
-      warm?.use();
+      warm?.takeOver();
       if (early !== null) return early.slot;
       return waitForSlot(() => takeTunnelSlot(machine.id, keys.own, keys.sharedIdle), cancelled);
     },

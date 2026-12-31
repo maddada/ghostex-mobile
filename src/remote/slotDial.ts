@@ -303,7 +303,7 @@ export async function tunnelReached(slot: string): Promise<boolean> {
 
 export type WarmTunnel = {
   /** The slot whose tunnel was begun, for the dial that uses it now; null when none was. */
-  use(): string | null;
+  takeOver(): string | null;
   /** Ends it unless a dial took it over. */
   end(): void;
 };
@@ -330,16 +330,16 @@ export function warmTunnel(
     holdSlot(slot);
     GhostexNative.startTailcatForward(slotId(slot), config.tailcatToken, config.port).catch(() => undefined);
   }, afterMs);
-  const use = (): string | null => {
+  const takeOver = (): string | null => {
     clearTimeout(timer);
     const warmed = slot;
     slot = null;
     return warmed;
   };
   return {
-    use,
+    takeOver,
     end: () => {
-      const unused = use();
+      const unused = takeOver();
       if (unused !== null) void emptySlot(unused);
     },
   };

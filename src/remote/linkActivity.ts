@@ -3,7 +3,7 @@
  * anything. The connection's liveness checks read it before they judge a quiet link.
  *
  * - Progress: anything that came back over the connection (a command's output, a chat answer or
- *   frame, a finished upload) proves it alive (`noteLinkProgress`).
+ *   frame, one piece of a picture, a finished upload) proves it alive (`noteLinkProgress`).
  * - Heavy transfers: an upload, a chat snapshot the phone subscribed to, a large chat read, a terminal's channel open
  *   on iOS (which holds the connection until it settles). While one is under way the link may say nothing for a long
  *   time and still work (`beginLinkTransfer`).
@@ -41,6 +41,8 @@ const commands = new Map<string, Set<Asked>>();
 /** When each connection last answered something that was asked on it. */
 const spokeAt = new Map<string, number>();
 const severalPacketsAt = new Map<string, number>();
+/** When each connection last brought a piece of an answer that is still coming in. */
+const piecesAt = new Map<string, number>();
 const settledListeners = new Map<string, Set<() => void>>();
 
 const transfers = new Map<string, Set<Transfer>>();
@@ -125,6 +127,11 @@ export function connectionSpokeAt(slot: string): number {
   return spokeAt.get(slot) ?? 0;
 }
 
+/** When the connection in `slot` last brought a piece of an answer that wasn't whole yet (0 when never). */
+export function connectionPieceAt(slot: string): number {
+  return piecesAt.get(slot) ?? 0;
+}
+
 /** Calls `listener` once, when nothing asked on the connection in `slot` is open any more. Returns how to stop. */
 export function whenConnectionOwesNothing(slot: string, listener: () => void): () => void {
   return listen(settledListeners, slot, listener);
@@ -135,15 +142,18 @@ export function severalPacketsCameAt(machineId: string): number {
   return severalPacketsAt.get(currentSlot(machineId)) ?? 0;
 }
 
+/** Something asked on the connection in `slot` came back, whole or in part; `bytes` is how much, where the caller knows. */
+function spoke(machineId: string, slot: string, bytes: number): void {
+  spokeAt.set(slot, Date.now());
+  if (bytes >= SEVERAL_PACKETS_BYTES) severalPacketsAt.set(slot, Date.now());
+  // What the connection before it still brings says nothing about the one in use.
+  if (slot === currentSlot(machineId)) noteLinkProgress(machineId);
+}
+
 /** What was asked on `asked`'s connection has settled; `bytes` is how large its answer was, where the caller knows. */
 function settled(machineId: string, asked: Asked, delivered: boolean, bytes: number): void {
   const { slot } = asked;
-  if (delivered) {
-    spokeAt.set(slot, Date.now());
-    if (bytes >= SEVERAL_PACKETS_BYTES) severalPacketsAt.set(slot, Date.now());
-    // What the connection before it still brings says nothing about the one in use.
-    if (slot === currentSlot(machineId)) noteLinkProgress(machineId);
-  }
+  if (delivered) spoke(machineId, slot, bytes);
   if (!connectionOwes(slot)) notify(settledListeners, slot);
 }
 
@@ -205,12 +215,15 @@ export function watchSilentAnswers(listener: (machineId: string) => void): void 
  * so one whose caller never ends it cannot keep the link exempt for good. Returns its end: pass
  * `true` when it delivered something, which counts as progress. Ending twice does nothing.
  * `Infinity` gives it no deadline of its own: it lasts until its caller ends it.
+ *
+ * `came` tells of each piece as it arrives, where the caller sees them. While they come, the deadline waits: a picture that
+ * needs longer than that on a slow link still arrives.
  */
 export function beginLinkTransfer(
   machineId: string,
   maxMs: number,
   brings: Brings = 'answer',
-): (delivered: boolean, bytes?: number) => void {
+): ((delivered: boolean, bytes?: number) => void) & { came(bytes: number): void } {
   transferVersions.set(machineId, (transferVersions.get(machineId) ?? 0) + 1);
   const transfer: Transfer = { slot: currentSlot(machineId), until: Date.now() + maxMs, startedAt: Date.now(), brings };
   let set = transfers.get(machineId);
@@ -229,7 +242,23 @@ export function beginLinkTransfer(
     settled(machineId, transfer, delivered, bytes);
     if (liveTransfers(machineId).length === 0) notify(idleListeners, machineId);
   };
-  const timer = Number.isFinite(maxMs) ? setTimeout(() => end(false), maxMs) : undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const endAfter = (ms: number): void => {
+    timer = setTimeout(() => {
+      const left = transfer.until - Date.now();
+      if (left > 0) endAfter(left);
+      else end(false);
+    }, ms);
+  };
+  if (Number.isFinite(maxMs)) endAfter(maxMs);
+  let arrived = 0;
+  const came = (bytes: number): void => {
+    if (ended) return;
+    arrived += bytes;
+    transfer.until = Math.max(transfer.until, Date.now() + TRANSFER_SILENCE_MS);
+    piecesAt.set(transfer.slot, Date.now());
+    spoke(machineId, transfer.slot, arrived);
+  };
   let silence: ReturnType<typeof setTimeout> | undefined;
   const askAfter = (ms: number): void => {
     silence = setTimeout(() => {
@@ -241,7 +270,7 @@ export function beginLinkTransfer(
     }, ms);
   };
   if (brings !== 'nothing') askAfter(TRANSFER_SILENCE_MS);
-  return end;
+  return Object.assign(end, { came });
 }
 
 /** Runs `task`, an upload, as one heavy transfer on `machineId`'s connection. */
