@@ -165,6 +165,9 @@ test('nothing of a computer that was removed or paired again is stored behind it
   const forgotten = forgetRetainedSnapshots('one');
   finish();
   await Promise.all([...writes, forgotten]);
+  // The last copy of a chat that ends only now.
+  const late = JSON.stringify(['one', 'p', 'late']);
+  await writeLastSnapshot(late, Promise.resolve({ value: JSON.stringify({ key: late, savedAt: 9 }) }), 2_000, () => there);
   expect(await stored()).toBe(copy(1));
   expect(contents.size).toBe(1);
 });

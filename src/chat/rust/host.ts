@@ -898,21 +898,21 @@ export class RustChatHost {
 
   /**
    * The core keeps a working agent's rows only now and then: told that the chat is left, it hands over what is missing.
-   * What it handed out before counts as saved for it, so a copy on its way through `drive` is waited for here.
+   * What it handed out before counts as saved for it: the page answers in order, so that is noted by then (`noteCopies`).
    */
   private saveAsLeft(): void {
     const { core, lastRevision } = this;
     if (core === null || this.state.status !== 'running') return;
     const context = coreContext();
     const left = [JSON.stringify({ type: 'visibility', shown: false })];
-    const last = core.settle(left, JSON.stringify(context), {}, lastRevision, context.nowMs, false);
-    const rounds = [...this.roundsOut, last.then(({ handled }) => this.noteCopies(handled))];
-    const copy = Promise.all(rounds.map((round) => round.catch(() => undefined))).then(() => this.unsaved);
+    const copy = core
+      .settle(left, JSON.stringify(context), {}, lastRevision, context.nowMs, false)
+      .then(({ handled }) => this.noteCopies(handled))
+      .catch(() => undefined)
+      .then(() => this.unsaved);
     void writeLastSnapshot(this.retainedKey, copy, context.nowMs, this.keepsCopies()).catch(() => undefined);
   }
 
-  /** The rounds the core has not answered yet, until `noteCopies` read their answer. */
-  private readonly roundsOut = new Set<Promise<unknown>>();
   /** The newest copy of the chat the core handed out that isn't with the storage yet. */
   private unsaved: { value: string | null } | null = null;
 
@@ -1931,18 +1931,15 @@ export class RustChatHost {
     try {
       const context = coreContext();
       const stored = this.takeStored(events, along);
-      const round = core.settle(
+      ({ handled, frame, lead, left } = await core.settle(
         events.map((entry) => entry.rawEventJson ?? JSON.stringify(entry.event)),
         JSON.stringify(context),
         stored,
         this.lastRevision,
         context.nowMs,
         along,
-      );
-      const noted = round.then((answer) => this.noteCopies(answer.handled));
-      this.roundsOut.add(noted);
-      void noted.catch(() => undefined).then(() => this.roundsOut.delete(noted));
-      ({ handled, frame, lead, left } = await round);
+      ));
+      this.noteCopies(handled);
     } catch (error) {
       if (this.core !== core) return null;
       this.coreFailed(error);
