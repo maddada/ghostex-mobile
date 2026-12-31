@@ -69,15 +69,21 @@ function inTime<T>(work: Promise<T>): Promise<T | null> {
   return Promise.race([work, late]).finally(() => clearTimeout(limit));
 }
 
-/** Whether the chat's rows are kept now. It ends as soon as `stopped` says so. Never throws. */
-export async function keepChatText(target: RustChatTarget, stopped: () => boolean = () => false): Promise<boolean> {
+/** `answered`: its computer's answer is there, or won't come. `stopped`: whether to leave it at that. */
+export type TextWatch = { answered?: () => void; stopped?: () => boolean };
+
+/** Whether the chat's rows are kept now. Never throws. */
+export async function keepChatText(
+  target: RustChatTarget,
+  { answered, stopped = () => false }: TextWatch = {},
+): Promise<boolean> {
   // Kept rows are not masked, so none are kept then.
   if (isBroadcastModeOn()) return false;
   const { machine, projectId } = target;
   const read = firstRead(target);
   const epoch = pairingEpoch(machine.id);
   const [chat, boot] = await Promise.all([
-    inTime(sessionChatRpc(machine, 'readSessionChat', read)),
+    inTime(sessionChatRpc(machine, 'readSessionChat', read)).finally(() => answered?.()),
     readComposerBoot(storageKeyOf(target), Date.now()).catch(() => null),
   ]);
   if (chat === null || chat.error !== null || boot === null || stopped()) return false;

@@ -23,6 +23,8 @@ let during = null;
 let slow = false;
 /** How long a chat takes to start, and its rows to come. */
 let takes = 0;
+/** How long its rows are on their way. */
+let line = 0;
 let grown;
 let appState;
 let opening = false;
@@ -60,8 +62,10 @@ mock.module('./host', () => ({
 }));
 mock.module('./textAhead', () => ({
   ...real.textAhead,
-  keepChatText: async (target, stopped) => {
+  keepChatText: async (target, { answered, stopped }) => {
     log.push(`text ${target.sessionId}`);
+    if (line > 0) await new Promise((resolve) => setTimeout(resolve, line));
+    answered();
     if (takes > 0) await new Promise((resolve) => setTimeout(resolve, takes));
     if (stopped()) return (log.push('stopped'), false);
     if (during?.[0] === target.sessionId) {
@@ -134,8 +138,8 @@ test('a day with chats that run ahead', async () => {
   // Not while the app still draws its first screens.
   expect(did()).toEqual([]);
   await pass(3_000);
-  // The likeliest one, the rows of the others at once after it, then two more.
-  expect(did()).toEqual(['start a', 'text c', 'text d', 'text e', 'start b']);
+  // The rows of one try the line. Then the likeliest one starts, the rows of the others come at once after it, then two more.
+  expect(did()).toEqual(['text b', 'start a', 'text c', 'text d', 'text e', 'start b']);
   await pass(6_000);
   expect(did()).toEqual(['start c']);
   await pass(120_000);
@@ -285,4 +289,25 @@ test('a day with chats that run ahead', async () => {
     await pass(30_000);
     did();
   }
+
+  // A slow line: one chat's rows a minute, and nothing larger before it is known.
+  appState('background');
+  await pass(61_000);
+  takes = 0;
+  line = 1_200;
+  forgotten('one');
+  did();
+  appState('active');
+  const pieces = [];
+  for (let second = 0; second < 150; second += 1) {
+    if (second % 3 === 0) publish();
+    await pass(1_000);
+    for (const entry of did()) pieces.push([second, entry.split(' ')[0]]);
+  }
+  expect(pieces.map(([, what]) => what)).toEqual(['text', 'text', 'text']);
+  for (const [index, [at]] of pieces.slice(1).entries()) expect(at - pieces[index][0]).toBeGreaterThanOrEqual(60);
+  // It got faster.
+  line = 100;
+  await pass(70_000);
+  expect(hosts.size).toBe(3);
 });

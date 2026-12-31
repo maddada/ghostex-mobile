@@ -66,6 +66,12 @@ const TEXT_QUIET_MS = 300;
  */
 const REST = 4;
 const MAX_REST_MS = 60_000;
+/**
+ * When the rows of one chat take this long to come, the line is slow, and the next piece waits for `MAX_REST_MS`: what is
+ * on its way can't be taken back, so the chat somebody taps would wait behind it. The rows are the smaller piece, so they
+ * are what tries a line nothing is known of.
+ */
+const SLOW_LINE_MS = 1_000;
 /** A chat that was opened is kept this soon, even when it is left again at once. */
 const SEEN_MS = 100;
 
@@ -169,9 +175,14 @@ export function nextText(
 }
 
 /** The likeliest chat starts first. Then come the rows of all that need them, which take a moment each, then the others that run. */
-export function nextWork(step: Step | null, text: ReturnType<typeof nextText>, running: number): Step | { text: string } | null {
+export function nextWork(
+  step: Step | null,
+  text: ReturnType<typeof nextText>,
+  running: number,
+  lineKnown = true,
+): Step | { text: string } | null {
   if (text === null || (step !== null && 'end' in step)) return step;
-  if (step !== null && 'start' in step && ('waitMs' in text || running === 0 || step.open === true)) return step;
+  if (step !== null && 'start' in step && ('waitMs' in text || (running === 0 && lineKnown) || step.open === true)) return step;
   if (step !== null && 'waitMs' in step && 'waitMs' in text) return { waitMs: Math.min(step.waitMs, text.waitMs) };
   return text;
 }
@@ -254,6 +265,8 @@ let awayTimer: ReturnType<typeof setTimeout> | null = null;
 let busy = false;
 let swappedAt = -Infinity;
 let restUntil = 0;
+/** When the rows of a chat last came, and how long that took. */
+let lineTried = { at: -Infinity, tookMs: 0 };
 /** Ends the start of a chat that only runs ahead, unless it is the one to be opened. */
 let giveWay: ((opened: string) => void) | null = null;
 
@@ -283,7 +296,7 @@ async function step(): Promise<void> {
   const others = awake !== null && 'start' in awake ? chats.filter((chat) => chat.key !== awake.start) : chats;
   // Broadcast mode keeps no rows (`paintedChat.ts`).
   const text = isBroadcastModeOn() ? null : nextText(others, noted.textOf, asked, now);
-  const next = nextWork(awake, text, kept.size);
+  const next = nextWork(awake, text, kept.size, now - lineTried.at < MAX_REST_MS);
   if (next === null) return;
   if ('waitMs' in next) return later(Math.max(next.waitMs, QUIET_MS));
   // A chat of a screen that opens comes first.
@@ -307,11 +320,12 @@ async function step(): Promise<void> {
   reading = { key: next.text, activity: chats.find((chat) => chat.key === next.text)!.activity };
   let gaveWay = false;
   const stopped = (): boolean => (gaveWay ||= anyRustChatOpening());
-  await alone(async () => (question.kept = await keepChatText(targetOf(next.text), stopped)));
+  const answered = (): void => void (lineTried = { at: Date.now(), tookMs: Date.now() - now });
+  await alone(async () => (question.kept = await keepChatText(targetOf(next.text), { answered, stopped })));
   // It was not the computer's fault, so it doesn't wait as after one that is too slow.
   if (gaveWay) asked.delete(next.text);
   reading = null;
-  rested(now);
+  rested(lineTried.tookMs >= SLOW_LINE_MS ? -Infinity : now);
   later(TEXT_QUIET_MS);
 }
 

@@ -154,11 +154,11 @@ test('a question without an answer is given up after eight seconds', async () =>
 test('once a chat is tapped nothing more of it is worked out', async () => {
   rounds = opening;
   let asked = 0;
-  expect(await keepChatText(target, () => (asked += 1) > 0)).toBe(false);
+  expect(await keepChatText(target, { stopped: () => (asked += 1) > 0 })).toBe(false);
   expect(asked).toBe(1);
   // Also in the middle of it.
   asked = 0;
-  expect(await keepChatText(target, () => (asked += 1) > 2)).toBe(false);
+  expect(await keepChatText(target, { stopped: () => (asked += 1) > 2 })).toBe(false);
   expect(asked).toBe(3);
   expect(painted).toEqual([]);
 });
