@@ -24,6 +24,7 @@ import type { ChatMeasurement } from './events';
 import type { ChatCoreQuery } from './core-types';
 import { acquireRustChatHost, rustChatKey, type RustChatHost, type RustChatState, type RustChatTarget } from './host';
 import { readPaintedChat, type PaintedChat } from './paintedChat';
+import { markSessionOpen } from '../../terminal/openTiming';
 
 export type RustChat = {
   /** Null while no target is set. */
@@ -120,6 +121,9 @@ export function useRustChat(target: RustChatTarget | null): RustChat {
         : readPaintedChat(latestTarget.machine.id, rustChatKey(latestTarget)),
     [latestTarget],
   );
+  useEffect(() => {
+    if (kept !== null) markSessionOpen(`${machineId}:${sessionId}`, 'cachedPaint');
+  }, [kept, machineId, sessionId]);
   // Once the core had something to show, its later loading is its own to draw.
   const replaced = useRef<PaintedChat | null>(null);
   if (kept !== null && !stillLoading(state)) replaced.current = kept;

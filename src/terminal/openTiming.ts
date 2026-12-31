@@ -9,23 +9,39 @@
  * mounted) prints nothing.
  */
 
-export type SessionOpenStage = 'navigate' | 'bootRead' | 'cachedPaint' | 'livePaint' | 'terminalOpen';
+import { netEvent, netSpan, type NetSpan } from '../netlog/netlog';
 
-type OpenTrace = { startedAt: number; seen: Set<SessionOpenStage> };
+export type SessionOpenStage = 'navigate' | 'bootRead' | 'coreAnswer' | 'cachedPaint' | 'livePaint' | 'terminalOpen';
+
+type OpenTrace = { startedAt: number; seen: Set<SessionOpenStage>; answer: NetSpan; painted: NetSpan; live: NetSpan };
 
 const traces = new Map<string, OpenTrace>();
 
 /** Starts a trace for `sessionKey` (`${machineId}:${sessionId}`), replacing an older one. */
 export function markSessionOpenTap(sessionKey: string): void {
-  if (!__DEV__) return;
-  traces.set(sessionKey, { startedAt: Date.now(), seen: new Set() });
-  console.info(`[session-open] ${sessionKey} tap`);
+  const machineId = sessionKey.slice(0, sessionKey.indexOf(':'));
+  const left = traces.get(sessionKey);
+  left?.answer.end('cancelled');
+  left?.painted.end('cancelled');
+  left?.live.end('cancelled');
+  netEvent(machineId, 'chat.open');
+  traces.set(sessionKey, {
+    startedAt: Date.now(),
+    seen: new Set(),
+    answer: netSpan(machineId, 'core.answer'),
+    painted: netSpan(machineId, 'chat.painted'),
+    live: netSpan(machineId, 'chat.live'),
+  });
+  if (__DEV__) console.info(`[session-open] ${sessionKey} tap`);
 }
 
 export function markSessionOpen(sessionKey: string, stage: SessionOpenStage): void {
-  if (!__DEV__) return;
   const trace = traces.get(sessionKey);
   if (trace === undefined || trace.seen.has(stage)) return;
   trace.seen.add(stage);
-  console.info(`[session-open] ${sessionKey} ${stage} +${Date.now() - trace.startedAt}ms`);
+  if (stage === 'coreAnswer') trace.answer.end('ok');
+  // The rows are on screen with the frame after this one.
+  if (stage === 'cachedPaint' || stage === 'livePaint') requestAnimationFrame(() => trace.painted.end('ok'));
+  if (stage === 'livePaint') requestAnimationFrame(() => trace.live.end('ok'));
+  if (__DEV__) console.info(`[session-open] ${sessionKey} ${stage} +${Date.now() - trace.startedAt}ms`);
 }

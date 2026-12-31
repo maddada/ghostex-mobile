@@ -11,7 +11,8 @@ import { hasPendingSummaryIcons, loadSummaryIcons, summaryIconRefs } from './pro
 import { create } from 'zustand';
 
 import { reportClientHello } from '../analytics/clientHello';
-import { netEvent, netSpan } from '../netlog/netlog';
+import { listFresh } from '../netlog/moments';
+import { netEvent } from '../netlog/netlog';
 import { logAppEvent } from '../app/appLog';
 import { withoutGlobalQuickActions, type GhostexMobileSummary } from '../contract/mobileSummary';
 import { withOneMainCoordinator } from '../contract/oneMainCoordinator';
@@ -53,8 +54,6 @@ import {
   type PendingInventoryMutation,
 } from './optimistic';
 
-/** An older list that is read again counts as not up to date (`list.fresh` in the timings). */
-const LIST_TIMED_AFTER_MS = 15_000;
 
 export const INVENTORY_POLL_INTERVAL_MS = 5000;
 /**
@@ -314,8 +313,10 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
           fingerprint: null,
         };
       }
-      if (next !== null) set({ inventoriesByMachineId: next });
-      netEvent(null, 'list.painted', { from: 'saved', computers: cached.length });
+      if (next !== null) {
+        set({ inventoriesByMachineId: next });
+        requestAnimationFrame(() => netEvent(null, 'list.painted', { computers: cached.length }));
+      }
     },
 
     pruneCachedMachines: (knownMachineIds) => {
@@ -388,10 +389,6 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
         patchMachine(machine.id, { refreshing: true });
       }
       const startedAt = Date.now();
-      // Only a list that is not up to date is timed, not the poll of one that is.
-      const stale =
-        before?.loadedAt == null || before.lastError !== null || startedAt - before.loadedAt > LIST_TIMED_AFTER_MS;
-      const step = stale ? netSpan(machine.id, 'list.fresh', { shown: before?.summary != null }) : null;
       const meta = { connecting: true, execGeneration: connectionGeneration(machine.id) };
 
       const showRefusal = async (error: unknown): Promise<void> => {
@@ -421,7 +418,7 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
           const fingerprint = read.overOld === true ? null : read.fingerprint;
           // Asked again over a connection that came up meanwhile.
           if (read.overOld === false) meta.execGeneration = connectionGeneration(machine.id);
-          step?.end('ok', { sessions: serverSummary.sessions.length, pushed: read.fingerprint.startsWith('stream:') });
+          requestAnimationFrame(() => listFresh(machine.id));
           lastLoadedGeneration.set(machine.id, meta.execGeneration);
           const previous = get().inventoriesByMachineId[machine.id];
           const previousPending = get().pendingMutationsByMachineId[machine.id] ?? [];
@@ -575,7 +572,6 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
       };
       void refresh.then(clearRefresh, clearRefresh);
       // Whatever ended it without a list.
-      void refresh.finally(() => step?.end('failed'));
       return refresh;
     },
 
