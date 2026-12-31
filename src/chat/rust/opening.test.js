@@ -445,8 +445,8 @@ test('a frame with only what changed in the document leaves the rest as it was',
     { revision: 10, snapshot: { status: 'ready', title: 'Old', workDock: dock, prompt: { id: 'p' } } },
     // Only rows changed here: the next change still counts from 10.
     { revision: 11, itemsSplice: { start: 0, deleteCount: 0, items: [{ kind: 'message', message: { id: 'm' } }] } },
-    { revision: 12, documentPatch: { base: 10, set: { title: 'New' }, gone: ['prompt'] } },
-    { revision: 13, documentPatch: { base: 12, set: { title: 'Newer' }, gone: [] } },
+    { revision: 12, documentPatch: { base: 10, keys: { title: { to: 'New' } }, gone: ['prompt'] } },
+    { revision: 13, documentPatch: { base: 12, keys: { title: { to: 'Newer' } }, gone: [] } },
   ];
   const screen = acquireRustChatHost(target());
   releases.push(screen.release);
@@ -483,7 +483,7 @@ test('a change that fits nothing the chat has starts its core over', async () =>
   try {
     answer = (types) =>
       types.includes('action')
-        ? { frame: { revision: 9, documentPatch: { base: 7, set: { title: 'Lost' }, gone: [] } } }
+        ? { frame: { revision: 9, documentPatch: { base: 7, keys: { title: { to: 'Lost' } }, gone: [] } } }
         : { frame: { revision: 1, snapshot: { status: 'ready', title: 'Whole' } } };
     log.length = 0;
     screen.host.dispatch({ type: 'anything' });
