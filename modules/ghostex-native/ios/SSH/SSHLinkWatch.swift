@@ -223,8 +223,8 @@ extension SSHConnection {
         return ms
     }
 
-    /// `linkStats`; nil once the transport is gone. It never waits for the connection's other work: a terminal's start can
-    /// hold that up for seconds, and without an answer here the link would pass for silent.
+    /// `linkStats`; nil once the transport is gone. It never waits for the connection's other work: without an answer here
+    /// the link would pass for silent.
     nonisolated func linkStats() -> [String: Any]? {
         guard sendQueue.failureReason == nil else { return nil }
         return [
