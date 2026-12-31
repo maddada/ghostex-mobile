@@ -195,10 +195,19 @@ export async function personSaidYes(machineId: string): Promise<boolean> {
     if (from !== null) return from === 'person';
     // Saved before 15.2, which didn't keep where it came from. It came with an entry another computer had named if that
     // entry is this one now, or if this one took its Easy Connect over (`adoptEasyConnectRoute`).
-    const { machines } = useMachinesStore.getState();
-    const pairedAt = machines.find(({ id }) => id === machineId)?.easyConnectPairedAt;
     const named = (await onlyNamedByOthers()).filter(({ host }) => host === null).map((entry) => entry.machineId);
-    return !named.some((id) => id === machineId || machines.some((other) => other.id === id && other.pairedAt === pairedAt));
+    // Read after the list: a computer that is just being added is in both by now, and not taken for one that is gone.
+    const { hydrated, machines } = useMachinesStore.getState();
+    if (!hydrated) return false;
+    const pairedAt = machines.find(({ id }) => id === machineId)?.easyConnectPairedAt;
+    // One that is off the phone since may have been merged into this one: that can't be told any more.
+    const other = named.some((id) => {
+      const entry = machines.find((one) => one.id === id);
+      return id === machineId || entry === undefined || entry.pairedAt === pairedAt;
+    });
+    // Kept, as the group's list forgets a computer that left it. An answer given meanwhile is newer.
+    if (other && !answersFrom.has(machineId)) await AsyncStorage.setItem(yesFromKey(machineId), 'other');
+    return !other;
   } catch {
     return false;
   }
@@ -208,8 +217,12 @@ export async function personSaidYes(machineId: string): Promise<boolean> {
 export function setFallbackChoice(machineId: string, choice: FallbackChoice, from: YesFrom): void {
   fallbackRead.add(machineId);
   if (choice === 'no') forgetEarlyFallback(machineId);
-  answersFrom.set(machineId, from);
-  void AsyncStorage.setItem(yesFromKey(machineId), from).catch(() => undefined);
+  // Only a yes has one: when two entries become one, it moves by itself, and a no's would stand beside the other's yes.
+  if (choice === 'yes') answersFrom.set(machineId, from);
+  else answersFrom.delete(machineId);
+  void (choice === 'yes' ? AsyncStorage.setItem(yesFromKey(machineId), from) : AsyncStorage.removeItem(yesFromKey(machineId))).catch(
+    () => undefined,
+  );
   useEasyConnectFallback.setState((state) => ({ choices: { ...state.choices, [machineId]: choice } }));
   void AsyncStorage.setItem(FALLBACK_KEY(machineId), choice).catch(() => undefined);
 }

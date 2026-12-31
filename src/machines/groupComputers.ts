@@ -33,7 +33,7 @@ import { hasDeviceKey } from './deviceKey';
 import { awaitDeviceToken } from './deviceToken';
 import { readEasyConnectAddresses, type EasyConnectAddress } from './easyConnectAddresses';
 import { saveEasyConnectAddresses } from './easyConnectDial';
-import { fallbackChoice, saveEasyConnectRoute } from './easyConnectRoute';
+import { fallbackChoice, personSaidYes, saveEasyConnectRoute } from './easyConnectRoute';
 import { groupEntries, saveGroupEntries, type GroupEntry } from './groupEntries';
 import { endOpenTry, goOn, restsUntil } from './groupTry';
 import { runMachineWrites } from './machineWrites';
@@ -247,8 +247,7 @@ async function add(source: MachineConnectionTarget, computer: GroupComputer, pic
   // Already saved here some other way.
   if (!result.ok) return;
   const { id } = result.machine;
-  await Promise.all([setSshKey(id, key.privateKey), setPublicKey(id, key.publicKey), setPassphrase(id, '')]);
-  await awaitDeviceToken(id, reach.deviceId);
+  // Before its keys: without them it can't be merged into another entry, where it must count as named by the others.
   const entries = await groupEntries();
   entries.set(serverId, {
     machineId: id,
@@ -257,6 +256,8 @@ async function add(source: MachineConnectionTarget, computer: GroupComputer, pic
     toldBy: [],
   });
   await saveGroupEntries();
+  await Promise.all([setSshKey(id, key.privateKey), setPublicKey(id, key.publicKey), setPassphrase(id, '')]);
+  await awaitDeviceToken(id, reach.deviceId);
   if (way === 'easyConnect') {
     const paired = reach.easy.find((entry) => entry.door !== true)?.address ?? null;
     await saveEasyConnectAddresses(id, reach.easy, paired, 'other');
@@ -322,6 +323,8 @@ function follow(source: MachineConnectionTarget, view: GroupView): Promise<void>
 }
 
 async function followNow(source: MachineConnectionTarget, view: GroupView): Promise<void> {
+  // Before the list changes: only it shows where a yes to Easy Connect from before 15.2 came from, which this then keeps.
+  await Promise.all(useMachinesStore.getState().machines.map(({ id }) => personSaidYes(id)));
   const entries = await groupEntries();
   const before = JSON.stringify([...entries]);
   for (const computer of view.computers) {
