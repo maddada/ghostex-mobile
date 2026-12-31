@@ -28,7 +28,6 @@
 import { logAppEvent } from '../../../app/appLog';
 import { ChatCoreError } from '../core-types';
 import { GhostexNative } from '../../../../modules/ghostex-native/src';
-import { netSpan, type NetSpan } from '../../../netlog/netlog';
 import { formatBridgeScript, SHARED_DIRECTORY, withSharedDirectory } from './bridgeEncoding';
 import { PAGE_COPY_FAILED_CODE, PageRestarts } from './pageLoad';
 
@@ -69,8 +68,6 @@ class WasmCoreBridge {
   private readonly pending = new Map<number, Pending>();
   private waiting: { resolve: () => void; reject: (error: ChatCoreError) => void }[] = [];
   private readyTimer: ReturnType<typeof setTimeout> | null = null;
-  /** Times the page from its mount until it takes requests. */
-  private startStep: NetSpan | null = null;
   private readonly lostListeners = new Set<() => void>();
   private readonly viewListeners = new Set<() => void>();
   private readonly readyListeners = new Set<() => void>();
@@ -85,8 +82,6 @@ class WasmCoreBridge {
 
   /** The WebView mounted (or remounted after a reload) and starts loading the page. */
   mounted(): void {
-    this.startStep?.end('cancelled');
-    this.startStep = netSpan(null, 'core.start');
     this.phase = 'loading';
     this.failure = null;
     this.viewTag = null;
@@ -95,7 +90,6 @@ class WasmCoreBridge {
 
   /** The WebView unmounted (a reload remounts it): every core in it is gone. */
   unmounted(): void {
-    this.startStep?.end('cancelled');
     this.phase = 'unmounted';
     this.viewTag = null;
     this.lose('The chat core page was closed.');
@@ -139,7 +133,6 @@ class WasmCoreBridge {
    * forever and the chat never learned why.
    */
   died(reason: string): void {
-    this.startStep?.end('failed');
     this.lastError = reason;
     // A reload is already on its way: another report of the same failure (the content process
     // ending after the load error) doesn't spend another try.
@@ -172,7 +165,6 @@ class WasmCoreBridge {
    * app restart rather than reopening the chat.
    */
   fail(reason: string, { retryable = false, restartApp = false }: { retryable?: boolean; restartApp?: boolean } = {}): void {
-    this.startStep?.end('failed');
     this.phase = 'failed';
     this.failure = reason;
     this.failureRetryable = retryable;
@@ -483,7 +475,6 @@ class WasmCoreBridge {
   private becomeReady(): void {
     if (this.phase !== 'loading' || !this.pageReady || this.viewTag === null) return;
     this.phase = 'ready';
-    this.startStep?.end();
     this.pageGeneration += 1;
     this.restarts.onReady();
     this.lastError = null;
