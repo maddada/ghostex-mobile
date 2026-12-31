@@ -39,11 +39,17 @@ export function triesOtherRoute(errorCode: unknown): boolean {
 }
 
 /**
- * How long Tailscale is dialled alone before Easy Connect joins it, for a computer that also has Easy Connect (the head
- * start the user picked), only while Easy Connect is on there (2026-11-13 above). Tailscale goes on beside it, and the
- * first to connect is used (src/remote/dialRace.ts).
+ * How long Tailscale is dialled alone before Easy Connect joins it, for a computer that also has Easy Connect, only while
+ * Easy Connect is on there (2026-11-13 above). Tailscale goes on beside it, and the first to connect is used
+ * (src/remote/dialRace.ts).
+ *
+ * CDXC:RemotePairing 2026-12-31 DECISION:
+ * "Shorten Tailscale's 2-second head start before Easy Connect joins in?" User: "Half a second". Tailscale stays first.
  */
-export const TAILSCALE_HEAD_START_MS = 2_000;
+export const TAILSCALE_HEAD_START_MS = 500;
+
+/** How long Easy Connect is dialled alone where it goes first (Tailscale is off on this phone), before the last try joins. */
+export const EASY_CONNECT_HEAD_START_MS = 2_000;
 
 /**
  * How long Tailscale's TCP connect may take while Easy Connect is dialled beside it, in seconds: Android's own limit. The

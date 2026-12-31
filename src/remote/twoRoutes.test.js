@@ -13,15 +13,20 @@ let largeAsked = 0;
 let linkMs = 0;
 /** The slots a tunnel was started in. */
 const tunnels = [];
+/** The slots a sign-in through Easy Connect was begun in. */
+const signIns = [];
 /** What ends the calls that got no answer yet, by slot. */
 const calledOff = new Map();
 const failure = (code) => Object.assign(new Error(code), { code });
 
+/** Whether the computer also accepts the shared key, so a tunnel can come up beside the connection in use. */
+let anyKey = false;
+let terminals = 0;
 /** The first relay is down, and the shared key, with which every other slot dials, is not answered. */
 const answered = (id, address, ms) =>
   new Promise((resolve, reject) => {
     calledOff.set(id, [...(calledOff.get(id) ?? []), () => reject(failure('E_CANCELLED'))]);
-    if (address === 'tc2' && !id.includes('#')) setTimeout(resolve, ms);
+    if (address === 'tc2' && (anyKey || !id.includes('#'))) setTimeout(resolve, ms);
   });
 const end = async (id) => {
   for (const stop of calledOff.get(id) ?? []) stop();
@@ -39,6 +44,7 @@ const native = {
   tailcatMachineClientKey: async () => 'nodekey:own',
   useTailcatMachineClientKey: async () => undefined,
   connect: async (id, { tailcatToken }) => {
+    if (tailcatToken !== undefined) signIns.push(id);
     // Tailscale takes 600 ms, or never finishes.
     if (tailcatToken !== undefined) await answered(id, tailcatToken, 900);
     else await answered('', tailscale === 'no sign-in' ? '' : 'tc2', 600);
@@ -81,6 +87,8 @@ const native = {
 
 const realNative = { ...(await import('../../modules/ghostex-native/src')) };
 const realCredentials = { ...(await import('../machines/credentials')) };
+const channelPressure = { ...(await import('./channelPressure')) };
+mock.module('./channelPressure', () => ({ ...channelPressure, terminalsOpen: () => terminals }));
 const { encodeSavedAddresses } = await import('../machines/easyConnectAddresses');
 const addresses = ['tc1', 'tc2'].map((address) => ({ address, relay: `${address}.example`, kind: 'ghostex' }));
 mock.module('react-native', () => ({
@@ -99,6 +107,7 @@ afterAll(() => {
   mock.module('react-native', () => reactNative);
   mock.module('../../modules/ghostex-native/src', () => realNative);
   mock.module('../machines/credentials', () => realCredentials);
+  mock.module('./channelPressure', () => channelPressure);
 });
 
 const { ensureConnected } = await import('./connection');
@@ -120,9 +129,12 @@ async function advance(ms) {
 beforeEach(() => {
   jest.useFakeTimers();
   tunnels.length = 0;
+  signIns.length = 0;
   live.clear();
   beginsAfterMs = 0;
   linkMs = 0;
+  anyKey = false;
+  terminals = 0;
 });
 afterEach(() => {
   jest.useRealTimers();
@@ -170,13 +182,26 @@ test('a tunnel made ready while Tailscale was still connecting is ended, also wh
   expect(slotBusy(tunnels[0])).toBe(false);
 });
 
+test('Easy Connect joins half a second after Tailscale, not before, and Tailscale is used when it connects first', async () => {
+  tailscale = 'on';
+  const machine = await computer();
+  connect(machine);
+  await advance(450);
+  expect([tunnels, signIns]).toEqual([[], []]);
+  await advance(100);
+  expect([tunnels.length, signIns.length]).toEqual([1, 1]);
+  await advance(1_500);
+  expect(linkOf(machine)?.route).toBe('tailscale');
+  expect([...live]).toEqual([]);
+});
+
 test('Easy Connect takes over after the head start while Tailscale has connected but does not finish the sign-in', async () => {
   tailscale = 'no sign-in';
   const machine = await computer();
   connect(machine);
   await advance(1_900);
   expect(linkOf(machine)).toBe(undefined);
-  // 2 s head start, 0.6 s for the first relay, which is down, and the second one.
+  // 0.5 s head start, 0.6 s for the first relay, which is down, and the second one.
   await advance(5_000);
   expect(linkOf(machine)?.route).toBe('easyConnect');
 });
@@ -279,4 +304,34 @@ test('a chat that waits 15 seconds for its answer has the connection asked, and 
   await advance(60_000);
   expect(asked).toEqual(['stopped session', 'stalled']);
   expect(suspected).toEqual(['stalled']);
+});
+
+/**
+ * Another network, where Tailscale follows only after `followsMs` and Easy Connect is there after 4.5 s (its first relay is
+ * down); which way is used then.
+ */
+async function onAnotherNetwork(followsMs) {
+  tailscale = 'on';
+  anyKey = true;
+  const machine = await computer();
+  connect(machine);
+  await advance(1_500);
+  const old = linkOf(machine);
+  expect(old.route).toBe('tailscale');
+  await advance(20_000);
+  old.answersAt = Date.now() + followsMs;
+  tailscale = 'no sign-in';
+  connect(machine, { verify: true, networkChanged: true, reason: 'another network' });
+  await advance(followsMs + 1_000);
+  return { kept: linkOf(machine) === old, route: linkOf(machine)?.route };
+}
+
+test('on another network Easy Connect is used when it is there before Tailscale has followed', async () => {
+  expect(await onAnotherNetwork(6_000)).toEqual({ kept: false, route: 'easyConnect' });
+});
+
+test('but an open terminal gives the old connection time to answer, and none that never does', async () => {
+  terminals = 1;
+  expect(await onAnotherNetwork(6_000)).toEqual({ kept: true, route: 'tailscale' });
+  expect(await onAnotherNetwork(25_000)).toEqual({ kept: false, route: 'easyConnect' });
 });
