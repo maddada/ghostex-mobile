@@ -48,6 +48,11 @@ test('a message is sent again only to a computer that delivers it once', () => {
   // Its endpoint is asked for again while the connection is made: it is still the same computer.
   capabilities = {};
   expect(waits('new')).toBe(75_000);
+  // Its Ghostex went back to a version that can't.
+  capabilities = { new: ['linkCompression'] };
+  expect(waits('new')).toBeUndefined();
+  capabilities = {};
+  expect(waits('new')).toBeUndefined();
 });
 
 test('where another computer can hold the message it waits only as long as a change of network takes', async () => {

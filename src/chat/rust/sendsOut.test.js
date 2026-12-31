@@ -97,3 +97,13 @@ test('a message taken back stops waiting at once', async () => {
   // Pressed again by the person, it is a first try once more.
   expect(await over(untilConnected('pc', SEND, message, { givenUp: false }, 1_000))).toBe(true);
 });
+
+test('the save of a message that was taken back is given up with it', async () => {
+  const draftVersion = { draftId: 'draft-1', revision: 3 };
+  await whileOut({ content: 'Hello', draftVersion }, async (out) => {
+    giveUpSend('pc', { sendRequestId: 'id-1', draftVersion: { draftId: 'draft-1', revision: 2 } });
+    expect(out.givenUp).toBe(false);
+    giveUpSend('pc', { sendRequestId: 'id-1', draftVersion });
+    expect(out.givenUp).toBe(true);
+  });
+});

@@ -1,7 +1,7 @@
 /**
- * The messages on their way to a computer, by the `sendRequestId` each goes under. A request waits for a lost
- * connection and then goes again; once the core took the message back (held for the computer elsewhere, or its text is in
- * the chat box again) it must not, or the text would be in the box and with the agent as well.
+ * The messages on their way to a computer, by the `sendRequestId` each goes under, and the saves of their text before
+ * them. A request waits for a lost connection and then goes again; once the core took the message back (Stop, or another
+ * computer is to hold it) it must not, or the text would be in the box and with the agent as well.
  */
 
 import { GhostexNative } from '../../../modules/ghostex-native/src';
@@ -15,10 +15,16 @@ function sendIdOf(params: unknown): string | null {
   return typeof id === 'string' && id.length > 0 ? id : null;
 }
 
+/** The save of a message's text has no id: it goes by the draft it saves. */
+function draftOf(params: unknown): string | null {
+  const draft = (params as { draftVersion?: unknown } | null)?.draftVersion;
+  return draft ? JSON.stringify(draft) : null;
+}
+
 /** Runs one request; `out.givenUp` turns true once its message was taken back. */
 export async function whileOut<T>(params: unknown, request: (out: SendOut) => Promise<T>): Promise<T> {
   const out: SendOut = { givenUp: false };
-  const id = sendIdOf(params);
+  const id = sendIdOf(params) ?? draftOf(params);
   if (id === null) return request(out);
   const same = sendsOut.get(id) ?? new Set();
   sendsOut.set(id, same.add(out));
@@ -33,11 +39,11 @@ export async function whileOut<T>(params: unknown, request: (out: SendOut) => Pr
 /** The core took this message back: what is still out for it goes no further. Sending it again later is a new request. */
 export function giveUpSend(machineId: string, params: unknown): void {
   foundNoConnection.delete(machineId);
-  const id = sendIdOf(params);
-  if (id === null) return;
-  for (const out of sendsOut.get(id) ?? []) {
-    out.givenUp = true;
-    out.onGivenUp?.();
+  for (const id of [sendIdOf(params), draftOf(params)]) {
+    for (const out of (id === null ? undefined : sendsOut.get(id)) ?? []) {
+      out.givenUp = true;
+      out.onGivenUp?.();
+    }
   }
 }
 
@@ -46,8 +52,7 @@ const foundNoConnection = new Map<string, Set<string>>();
 
 /** What makes a repeat the same message or the same save of its text; null for every other request. */
 function deliveryKey(method: string, params: unknown): string | null {
-  const named = params as { sendRequestId?: unknown; draftVersion?: unknown } | null;
-  if (method === 'setSessionChatDraft') return named?.draftVersion ? JSON.stringify(named.draftVersion) : null;
+  if (method === 'setSessionChatDraft') return draftOf(params);
   if (method !== 'sendSessionChatMessage' && method !== 'queueSessionChatPrompt') return null;
   return sendIdOf(params);
 }

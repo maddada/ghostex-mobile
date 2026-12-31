@@ -10,7 +10,7 @@
  * held while it is offline waits on the gxserver of another of the phone's computers that has been
  * connected to it (`knowsComputer`, server/src/connected_computers/held_sends.rs): the page's "a
  * message held from the phone would go to whichever computer the phone is connected to". With no
- * such computer the hold is refused and the text goes back to the box.
+ * such computer the hold is refused and the message stays in the chat as "Not sent".
  */
 
 import type { MachineConnectionTarget } from '../../machines/credentials';
@@ -114,7 +114,10 @@ onPairingChanged((machineId) => {
 /** As long as a change of network takes, or else the time a request has anyway. */
 function sendWaitMs(machineId: string): number | null {
   if (isCloudBoxMachineId(machineId)) return null;
-  if (knownCapabilities(machineId).includes('sendRequestLedger')) sendsOnce.add(machineId);
+  const capabilities = knownCapabilities(machineId);
+  if (capabilities.includes('sendRequestLedger')) sendsOnce.add(machineId);
+  // Its Ghostex went back to a version that can't.
+  else if (capabilities.length > 0) sendsOnce.delete(machineId);
   // Sent again to an older gxserver, the message could be typed twice.
   if (!sendsOnce.has(machineId)) return null;
   const holder = holderOf.get(machineId);
@@ -235,7 +238,7 @@ export async function heldSendRpc(
     }
   }
   if (holder === undefined) {
-    // Nothing holds anything for this chat: an empty list, and a hold that goes back to the box.
+    // Nothing holds anything for this chat: an empty list, and a hold that is refused.
     if (method === 'listHeldSessionChatSends') return { result: { sends: [] }, error: null };
     return {
       error: {
