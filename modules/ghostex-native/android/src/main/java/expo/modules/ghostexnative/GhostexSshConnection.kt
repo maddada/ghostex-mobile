@@ -2,40 +2,55 @@ package expo.modules.ghostexnative
 
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import android.util.Log
 import dev.ghostex.tailcatbridge.Tailcatbridge
 import java.io.File
 import java.io.InputStream
+import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.Socket
 import java.security.KeyFactory
 import java.security.Provider
 import java.security.Security
 import java.util.Locale
+import java.util.concurrent.Callable
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import javax.net.SocketFactory
 import net.schmizz.keepalive.KeepAliveProvider
 import net.schmizz.keepalive.KeepAliveRunner
 import net.schmizz.sshj.AndroidConfig
 import net.schmizz.sshj.Config
 import net.schmizz.sshj.SSHClient
-import net.schmizz.sshj.common.Factory
 import net.schmizz.sshj.common.SecurityUtils
+import net.schmizz.sshj.connection.ConnectionException
+import net.schmizz.sshj.connection.ConnectionImpl
+import net.schmizz.sshj.connection.channel.direct.DirectConnection
 import net.schmizz.sshj.connection.channel.direct.PTYMode
 import net.schmizz.sshj.connection.channel.direct.Session
 import net.schmizz.sshj.connection.channel.direct.SessionFactory
 import net.schmizz.sshj.sftp.SFTPClient
 import net.schmizz.sshj.sftp.SFTPEngine
 import net.schmizz.sshj.transport.DisconnectListener
-import net.schmizz.sshj.transport.kex.KeyExchange
 import net.schmizz.sshj.userauth.UserAuthException
+import net.schmizz.sshj.userauth.method.AuthKeyboardInteractive
+import net.schmizz.sshj.userauth.method.AuthMethod
 import net.schmizz.sshj.userauth.method.AuthNone
+import net.schmizz.sshj.userauth.method.AuthPassword
+import net.schmizz.sshj.userauth.method.PasswordResponseProvider
+import net.schmizz.sshj.userauth.password.PasswordFinder
 import net.schmizz.sshj.userauth.password.PasswordUtils
+import net.schmizz.sshj.userauth.password.Resource
 import net.schmizz.sshj.xfer.FileSystemFile
 import org.bouncycastle.jce.provider.BouncyCastleProvider
 
@@ -46,10 +61,26 @@ import org.bouncycastle.jce.provider.BouncyCastleProvider
  */
 class GhostexSshConnection(
   context: Context,
-  val machineId: String,
+  machineId: String,
   private val config: SshConfigRecord,
+  private val onLinkSilent: (GhostexSshConnection, Boolean, Long) -> Unit,
   private val onTransportDeath: (GhostexSshConnection, String) -> Unit
 ) {
+
+  /** The id it is found under: the computer's, or a side dial's own until [takeOver]. */
+  @Volatile
+  var machineId: String = machineId
+    private set
+
+  /** Dialled beside the computer's connection in use (`SshConfig.dialFor`): it sends no connection states. */
+  @Volatile
+  var isSideDial: Boolean = config.dialFor.isNotBlank()
+    private set
+
+  /** The computer whose Easy Connect tunnel and key it uses. */
+  private val tunnelId = config.dialFor.ifBlank { machineId }
+
+  internal val dialSteps = GhostexDialSteps()
 
   class ExecOutcome(val stdout: String, val stderr: String, val exitCode: Int)
 
@@ -68,9 +99,34 @@ class GhostexSshConnection(
   /** Notices a path that stopped moving, uploads included (`GhostexSshLiveness`). */
   private val liveness = GhostexSshLiveness(machineId)
 
+  private val linkWatch = GhostexLinkWatch(
+    liveness.traffic,
+    clock = { SystemClock.uptimeMillis() },
+    schedule = { delayMs, work -> GhostexSshTask.deadline(delayMs, work) },
+    ask = {
+      try {
+        workExecutor.execute { runCatching { measureRoundTrip(PING_TIMEOUT_MS) } }
+      } catch (_: RejectedExecutionException) {
+        // The connection is closing.
+      }
+    },
+    onSilent = { silent, silentMs -> onLinkSilent(this, silent, silentMs) }
+  )
+
   private val lifecycleLock = Any()
   private val cleanupStarted = AtomicBoolean(false)
   @Volatile private var closed = false
+
+  /** What ends the step of [connect] that runs now; the socket once there is one. Guarded by [lifecycleLock]. */
+  private var stopStep: (() -> Unit)? = null
+  private var dialled: Socket? = null
+
+  /** Rejects the `connect` promise; [cancel] calls it. Guarded by [lifecycleLock]. */
+  private var onCancelled: (() -> Unit)? = null
+  private var cancelled = false
+
+  /** [connect] runs; ending the SSH client is its job until then ([closeQuietly]). Guarded by [lifecycleLock]. */
+  private var dialling = false
 
   /** Darwin's SSH server is more reliable with a streamed exec upload than SFTP. */
   @Volatile
@@ -95,63 +151,100 @@ class GhostexSshConnection(
   /** Live local port forwards keyed by remote port; owned by this connection. */
   private val portForwards = ConcurrentHashMap<Int, GhostexPortForward>()
 
+  /** Listeners taken over beside this connection's own for the same port ([takeOver]). Guarded by [portForwardLock]. */
+  private val furtherForwards = ArrayList<GhostexPortForward>()
+
+  /** The forwards went to the connection that took over. Guarded by [portForwardLock]. */
+  private var forwardsMoved = false
+
   /** Serializes start so two concurrent starts for one port cannot both bind a listener. */
   private val portForwardLock = Any()
+
+  /** Channels opened together with the sign-in (`SshConfig.openForwards`), all of a target for one [startPortForward]. */
+  private val earlyChannels = ConcurrentHashMap<String, List<CompletableFuture<DirectConnection>>>()
 
   fun isConnected(): Boolean {
     val ssh = client ?: return false
     return !closed && ssh.isConnected && ssh.isAuthenticated
   }
 
-  /** Blocking connect + auth with the fork's 8s connect timeout. Throws [GhostexException]. */
+  private class Prepared(val ssh: SSHClient, val methods: List<AuthMethod>, val problem: GhostexException?)
+
+  /**
+   * Blocking connect + auth with the fork's 8s connect timeout. Throws [GhostexException].
+   *
+   * CDXC:RemoteMachines 2026-12-30 WHY:
+   * Every step used to wait for the one before: the crypto library, the key file, the tunnel, TCP, SSH, four round
+   * trips of sign-in and one more to try the first forward. What needs no network now runs beside the dial, and what
+   * the computer answers in order anyway goes out together ([GhostexSshSignIn]), so a computer is reached in four round
+   * trips instead of nine: TCP, the greeting, the key exchange, and the sign-in with the first forward.
+   */
   fun connect() {
-    ensureBundledBouncyCastleProvider()
-    val ssh = SSHClient(createSshConfig())
-    ssh.socketFactory = liveness.socketFactory
-    // A shorter TCP connect when asked (a Tailscale head start before Easy Connect); never longer.
-    ssh.connectTimeout =
-      if (config.dialTimeoutSec > 0) minOf(config.dialTimeoutSec * 1_000, CONNECT_TIMEOUT_MS) else CONNECT_TIMEOUT_MS
-    // Bound the SSH greeting as well as TCP connect. Idle reads become unlimited after auth.
-    ssh.timeout = CONNECT_TIMEOUT_MS
-    /**
-     * CDXC:RemoteMachines 2026-09-14 WHY:
-     * SSHJ starts its keep-alive thread inside connect only when the interval is already nonzero.
-     * Setting it after authentication left half-open mobile connections alive until force quit.
-     */
-    ssh.connection.keepAlive.keepAliveInterval =
-      if (config.keepAliveEnabled) config.keepAliveIntervalSec.coerceIn(MIN_KEEP_ALIVE_INTERVAL_SECONDS, MAX_KEEP_ALIVE_INTERVAL_SECONDS)
-      else 0
-    synchronized(lifecycleLock) {
-      if (closed) throw notConnectedException(machineId)
-      client = ssh
-    }
-    // Host-key identity is always config.host:config.port, never the dial target, so a
-    // tailcat machine keeps one pinned fingerprint across every loopback port it gets.
-    val verifier = GhostexPersistedHostKeyVerifier(config.host, config.port, hostKeys)
-    ssh.addHostKeyVerifier(verifier)
+    synchronized(lifecycleLock) { dialling = true }
     try {
+      dial()
+    } finally {
+      val leftToMe = synchronized(lifecycleLock) {
+        dialling = false
+        closed
+      }
+      if (leftToMe) runCatching { client?.disconnect() }
+    }
+  }
+
+  private fun dial() {
+    var verifier: GhostexPersistedHostKeyVerifier? = null
+    var socket: Socket? = null
+    try {
+      val preparing = workExecutor.submit(Callable { prepare() })
       val (dialHost, dialPort) = resolveDialTarget()
-      if (closed) throw notConnectedException(machineId)
       val connectStartedAt = System.currentTimeMillis()
       Log.i(LOG_TAG, "connect $machineId -> $dialHost:$dialPort")
-      ssh.connect(dialHost, dialPort)
+      // A shorter TCP connect when asked (a Tailscale head start before Easy Connect); never longer.
+      val timeoutMs =
+        if (config.dialTimeoutSec > 0) minOf(config.dialTimeoutSec * 1_000, CONNECT_TIMEOUT_MS) else CONNECT_TIMEOUT_MS
+      val tcp = GhostexTcpDial(liveness::newSocket)
+      socket = dialSteps.run("ssh.tcp") {
+        stoppable(tcp::cancel) { tcp.connect(dialHost, dialPort, timeoutMs) }
+      }
+      val prepared = try {
+        preparing.get()
+      } catch (error: ExecutionException) {
+        throw error.cause ?: error
+      }
+      val ssh = prepared.ssh
+      ssh.socketFactory = connectedSocketFactory(socket)
+      synchronized(lifecycleLock) {
+        if (closed) throw notConnectedException(machineId)
+        client = ssh
+        dialled = socket
+      }
+      // Host-key identity is always config.host:config.port, never the dial target, so a
+      // tailcat machine keeps one pinned fingerprint across every loopback port it gets.
+      verifier = GhostexPersistedHostKeyVerifier(config.host, config.port, hostKeys)
+      ssh.addHostKeyVerifier(verifier)
+      dialSteps.run("ssh.kex") { ssh.connect(dialHost, dialPort) }
       Log.i(
         LOG_TAG,
         "transport up for $machineId in ${System.currentTimeMillis() - connectStartedAt}ms"
       )
-      authenticate(ssh)
+      dialSteps.run("ssh.auth") {
+        prepared.problem?.let { throw it }
+        GhostexSshSignIn(ssh).signIn(config.username, prepared.methods) { openEarlyChannels(ssh) }
+      }
       ssh.socket.soTimeout = 0
       installPortForwardTeardownOnTransportDeath(ssh)
       if (!isConnected()) throw notConnectedException(machineId)
       if (config.keepAliveEnabled) startLiveness(ssh)
+      liveness.onWrite = linkWatch::noteWrite
     } catch (error: Exception) {
       try {
-        ssh.socket?.close()
-        ssh.close()
+        socket?.close()
+        client?.close()
       } catch (ignored: Exception) {
         // The original connect/auth error is the actionable failure.
       }
-      if (verifier.sawMismatch) {
+      if (verifier?.sawMismatch == true) {
         throw GhostexException(
           GhostexErrorCode.HOST_KEY_MISMATCH,
           "Host key for ${config.host}:${config.port} changed since it was first trusted.",
@@ -175,10 +268,95 @@ class GhostexSshConnection(
     }
   }
 
+  /** What a dial needs and no network can speed up: the crypto library, the SSH client, the unlocked key. */
+  private fun prepare(): Prepared {
+    ensureBundledBouncyCastleProvider()
+    val ssh = SSHClient(createSshConfig())
+    // Bound the SSH greeting as well as TCP connect. Idle reads become unlimited after auth.
+    ssh.timeout = CONNECT_TIMEOUT_MS
+    /**
+     * CDXC:RemoteMachines 2026-09-14 WHY:
+     * SSHJ starts its keep-alive thread inside connect only when the interval is already nonzero.
+     * Setting it after authentication left half-open mobile connections alive until force quit.
+     */
+    ssh.connection.keepAlive.keepAliveInterval =
+      if (config.keepAliveEnabled) config.keepAliveIntervalSec.coerceIn(MIN_KEEP_ALIVE_INTERVAL_SECONDS, MAX_KEEP_ALIVE_INTERVAL_SECONDS)
+      else 0
+    ssh.addAlgorithmsVerifier { algorithms ->
+      dialSteps.kex = algorithms.keyExchangeAlgorithm
+      dialSteps.cipher = algorithms.client2ServerCipherAlgorithm
+      true
+    }
+    return try {
+      Prepared(ssh, signInMethods(ssh), null)
+    } catch (error: Exception) {
+      // Reported when its turn comes, so a computer that cannot be reached is still named first.
+      Prepared(ssh, emptyList(), mapSshError(error, GhostexErrorCode.AUTH_FAILED))
+    }
+  }
+
+  private fun signInMethods(ssh: SSHClient): List<AuthMethod> {
+    // Tailscale SSH: the tailnet policy authenticates, so only the "none" method is offered.
+    if (config.authMethod == "none") return listOf(AuthNone())
+    val privateKey = config.privateKey?.takeIf { it.isNotBlank() }
+    val password = config.password?.takeIf { it.isNotEmpty() }
+    if (privateKey == null && password == null) {
+      throw GhostexException(
+        GhostexErrorCode.AUTH_FAILED,
+        "No password or private key provided for ${config.username}@${config.host}."
+      )
+    }
+    val methods = ArrayList<AuthMethod>()
+    if (privateKey != null) {
+      val passphraseFinder = config.passphrase
+        ?.takeIf { it.isNotEmpty() }
+        ?.let { PasswordUtils.createOneOff(it.toCharArray()) }
+      val key = ssh.loadKeys(privateKey, null, passphraseFinder)
+      try {
+        // Unlocks and reads it here instead of during the sign-in.
+        key.public
+        key.private
+        methods.add(GhostexSignedPublickey(key))
+      } catch (error: Exception) {
+        if (password == null) throw UserAuthException("Problem reading the private key", error)
+      }
+    }
+    if (password != null) {
+      val finder = object : PasswordFinder {
+        override fun reqPassword(resource: Resource<*>?): CharArray = password.toCharArray()
+        override fun shouldRetry(resource: Resource<*>?): Boolean = false
+      }
+      methods.add(AuthPassword(finder))
+      methods.add(AuthKeyboardInteractive(PasswordResponseProvider(finder)))
+    }
+    return methods
+  }
+
+  /** Runs one step of [connect] that [abortTransport] can end with [stop]. */
+  private fun <T> stoppable(stop: () -> Unit, step: () -> T): T {
+    synchronized(lifecycleLock) {
+      if (closed) throw notConnectedException(machineId)
+      stopStep = stop
+    }
+    try {
+      return step()
+    } finally {
+      synchronized(lifecycleLock) { stopStep = null }
+    }
+  }
+
+  private fun connectedSocketFactory(socket: Socket) = object : SocketFactory() {
+    override fun createSocket(): Socket = socket
+    override fun createSocket(host: String, port: Int): Socket = socket
+    override fun createSocket(host: String, port: Int, localHost: InetAddress, localPort: Int): Socket = socket
+    override fun createSocket(host: InetAddress, port: Int): Socket = socket
+    override fun createSocket(host: InetAddress, port: Int, localHost: InetAddress, localPort: Int): Socket = socket
+  }
+
   /**
    * Where the TCP connection actually goes. Plain SSH dials the configured host; a tailcat
-   * machine dials the loopback port of the forward the bridge keeps for this machineId,
-   * which the bridge probes on reuse and rebuilds when it no longer answers. The first
+   * machine dials the loopback port of the forward the bridge keeps for this computer,
+   * which the bridge checks on reuse, repairs, and rebuilds when it no longer answers. The first
    * call per machine, and a rebuild, perform the peer rendezvous and can block for
    * seconds; it runs on [workExecutor], never the main thread.
    */
@@ -186,13 +364,22 @@ class GhostexSshConnection(
     val token = config.tailcatToken.trim()
     if (token.isEmpty()) return config.host to config.port
     val startedAt = System.currentTimeMillis()
-    Log.i(LOG_TAG, "startForward $machineId remotePort=${config.port} tokenLength=${token.length}")
+    Log.i(LOG_TAG, "tunnel $machineId remotePort=${config.port} addresses=${1 + config.tailcatMore.size}")
     val localPort = try {
-      Tailcatbridge.startForward(machineId, token, config.port.toLong()).toInt()
+      dialSteps.run("tunnel.start") {
+        val dial = Tailcatbridge.newDial(tunnelId)
+        dial.addAddress(token)
+        for (address in config.tailcatMore) dial.addAddress(address)
+        dial.setStagger(config.tailcatStaggerMs.toLong())
+        stoppable(dial::cancel) { dial.start(config.port.toLong()).toInt() }.also {
+          dialSteps.tunnelReused = dial.reused()
+          dialSteps.tunnelAddress = dial.address().toInt()
+        }
+      }
     } catch (error: Exception) {
       Log.w(
         LOG_TAG,
-        "startForward $machineId failed after ${System.currentTimeMillis() - startedAt}ms: " +
+        "tunnel $machineId failed after ${System.currentTimeMillis() - startedAt}ms: " +
           (error.message ?: error.javaClass.simpleName)
       )
       // The machine id is an internal identifier: it stays in the log lines above, never in
@@ -206,7 +393,7 @@ class GhostexSshConnection(
     }
     Log.i(
       LOG_TAG,
-      "startForward $machineId ready on 127.0.0.1:$localPort in " +
+      "tunnel $machineId ready on 127.0.0.1:$localPort in " +
         "${System.currentTimeMillis() - startedAt}ms"
     )
     return TAILCAT_LOOPBACK_HOST to localPort
@@ -215,44 +402,21 @@ class GhostexSshConnection(
   /** The tunnel's own last dial failure for this machine, or null when there is none. */
   private fun tailcatDialFailure(): String? {
     if (config.tailcatToken.trim().isEmpty()) return null
-    return Tailcatbridge.lastError(machineId)?.takeIf { it.isNotBlank() }
-  }
-
-  private fun authenticate(ssh: SSHClient) {
-    if (config.authMethod == "none") {
-      // Tailscale SSH: the tailnet policy authenticates, so only the "none" method is offered.
-      ssh.auth(config.username, AuthNone())
-      return
-    }
-    val privateKey = config.privateKey?.takeIf { it.isNotBlank() }
-    val password = config.password?.takeIf { it.isNotEmpty() }
-    if (privateKey == null && password == null) {
-      throw GhostexException(
-        GhostexErrorCode.AUTH_FAILED,
-        "No password or private key provided for ${config.username}@${config.host}."
-      )
-    }
-    if (privateKey != null) {
-      val passphraseFinder = config.passphrase
-        ?.takeIf { it.isNotEmpty() }
-        ?.let { PasswordUtils.createOneOff(it.toCharArray()) }
-      val keyProvider = ssh.loadKeys(privateKey, null, passphraseFinder)
-      try {
-        ssh.authPublickey(config.username, keyProvider)
-        return
-      } catch (error: UserAuthException) {
-        if (password == null) throw error
-      }
-    }
-    if (password != null) {
-      ssh.authPassword(config.username, password)
-    }
+    return Tailcatbridge.lastError(tunnelId)?.takeIf { it.isNotBlank() }
   }
 
   /** Disconnect and stop the executor. Safe to call multiple times, never throws. */
   fun closeQuietly() {
     if (!cleanupStarted.compareAndSet(false, true)) return
-    val ssh = abortTransport()
+    /**
+     * CDXC:RemoteMachines 2026-12-31 WHY:
+     * sshj's `disconnect()` during the key exchange or the sign-in stops the thread that reads the socket without
+     * telling the thread that waits for the computer, so a dial that was called off hung for sshj's 30 s, and the next
+     * one waited for it (the network lab: 2 of 4 app starts). The closed socket alone ends the dial at once, and
+     * [connect] then disconnects by itself.
+     */
+    val aborted = abortTransport()
+    val ssh = synchronized(lifecycleLock) { aborted.takeUnless { dialling } }
     /*
      * The transport goes first. Closing a direct-tcpip channel on a live session
      * makes sshj wait up to 30s for the remote's close confirmation, once per
@@ -285,15 +449,42 @@ class GhostexSshConnection(
     }
   }
 
+  /** [reject] ends the `connect` promise the moment [cancel] is called, also when that came first. */
+  fun whenCancelled(reject: () -> Unit) {
+    val already = synchronized(lifecycleLock) {
+      onCancelled = reject
+      cancelled
+    }
+    if (already) reject()
+  }
+
+  /** The caller wants this connection no more: a dial that still runs ends at once, in every step. */
+  fun cancel() {
+    dialSteps.finish(GhostexDialSteps.CANCELLED)
+    val reject = synchronized(lifecycleLock) {
+      cancelled = true
+      onCancelled
+    }
+    // The answer first: closing the socket makes the dial fail with an error of its own.
+    reject?.invoke()
+    abortTransport()
+  }
+
   /** Close TCP without waiting for SSH channel acknowledgements or the forwarding lock. */
   fun abortTransport(): SSHClient? {
+    var stop: (() -> Unit)? = null
+    var socket: Socket? = null
     val ssh = synchronized(lifecycleLock) {
       closed = true
+      stop = stopStep
+      socket = dialled
       client
     }
     liveness.stop()
+    linkWatch.stop()
+    stop?.invoke()
     try {
-      ssh?.socket?.close()
+      socket?.close()
     } catch (_: Exception) {
       // Already closed by a competing deadline or the peer.
     }
@@ -363,6 +554,39 @@ class GhostexSshConnection(
     val stuck = channelStats().stuckCommandCloses
     return if (stuck > 0) " (stuck=$stuck)" else ""
   }
+
+  /**
+   * One round trip to the computer's SSH server: a request it must answer, also when it does not know it (OpenSSH
+   * answers "failed", which is an answer). No channel, no slot. Returns the milliseconds.
+   */
+  fun measureRoundTrip(timeoutMs: Long): Long {
+    val ssh = client?.takeIf { isConnected() } ?: throw notConnectedException(machineId)
+    val startedAt = SystemClock.elapsedRealtime()
+    try {
+      (ssh.connection as ConnectionImpl).sendGlobalRequest(PING_REQUEST, true, ByteArray(0))
+        .retrieve(timeoutMs.coerceAtLeast(1), TimeUnit.MILLISECONDS)
+    } catch (error: ConnectionException) {
+      if (!isConnected()) throw notConnectedException(machineId)
+      if (GhostexDialSteps.outcomeOf(error) == GhostexDialSteps.TIMEOUT) {
+        throw GhostexException(GhostexErrorCode.TIMEOUT, "The computer did not answer in ${timeoutMs}ms.", error)
+      }
+    }
+    return (SystemClock.elapsedRealtime() - startedAt).also(linkWatch::noteRoundTrip)
+  }
+
+  /** `linkStats`. */
+  fun linkStats(): Map<String, Any?> = mapOf(
+    "rttMs" to linkWatch.rttMs,
+    "silentMs" to SystemClock.uptimeMillis() - liveness.traffic.lastReadAt,
+    "bytesIn" to liveness.bytesIn,
+    "bytesOut" to liveness.bytesOut
+  )
+
+  /** The app came to the front or left it. */
+  fun setInFront(front: Boolean) = linkWatch.setInFront(front)
+
+  /** Asks the computer now whether the link still works (another network, the app came back). */
+  fun checkLinkNow() = linkWatch.checkNow()
 
   /** Run [work] in the connection check's lane; a second check while one runs answers E_BUSY at once. */
   internal fun <T> withProbeChannel(handle: GhostexExecHandle?, work: () -> T): T {
@@ -690,29 +914,81 @@ class GhostexSshConnection(
     }
     val ssh = client?.takeIf { isConnected() } ?: throw notConnectedException(machineId)
     portForwards[remotePort]?.takeIf { it.remoteHost == remoteHost }?.let { return it.localPort }
-    synchronized(portForwardLock) {
-      val existing = portForwards[remotePort]
-      if (existing != null) {
-        if (existing.remoteHost == remoteHost) return existing.localPort
-        portForwards.remove(remotePort)
-        existing.close()
-      }
-      Log.i(LOG_TAG, "startPortForward $machineId remote=$remoteHost:$remotePort")
-      probeRemotePort(ssh, remoteHost, remotePort)
-      val forward = try {
-        GhostexPortForward(machineId, remotePort, remoteHost) { client }
-      } catch (error: Exception) {
-        throw GhostexException(
-          GhostexErrorCode.CHANNEL_FAILED,
-          "Could not open a local listener for port $remotePort: " +
-            (error.message ?: error.javaClass.simpleName),
-          error
-        )
-      }
-      forward.start()
-      portForwards[remotePort] = forward
-      return forward.localPort
+    Log.i(LOG_TAG, "startPortForward $machineId remote=$remoteHost:$remotePort")
+    // Outside the lock: a computer that does not answer must not hold up a connection that takes over (takeOver).
+    val early = earlyChannels.remove(forwardKey(remoteHost, remotePort)).orEmpty()
+    val further = early.drop(1)
+    val channel = try {
+      openForwardChannel(ssh, remoteHost, remotePort, early.firstOrNull())
+    } catch (error: Exception) {
+      further.forEach { closeLater(it::get) }
+      throw error
     }
+    try {
+      synchronized(portForwardLock) {
+        if (forwardsMoved) throw notConnectedException(machineId)
+        val existing = portForwards[remotePort]
+        if (existing != null) {
+          if (existing.remoteHost == remoteHost) {
+            closeLater { channel }
+            further.forEach { closeLater(it::get) }
+            return existing.localPort
+          }
+          portForwards.remove(remotePort)
+          existing.close()
+        }
+        val forward = try {
+          GhostexPortForward(machineId, remotePort, remoteHost, channel, further) { client }
+        } catch (error: Exception) {
+          throw GhostexException(
+            GhostexErrorCode.CHANNEL_FAILED,
+            "Could not open a local listener for port $remotePort: " +
+              (error.message ?: error.javaClass.simpleName),
+            error
+          )
+        }
+        forward.start()
+        portForwards[remotePort] = forward
+        return forward.localPort
+      }
+    } catch (error: Exception) {
+      closeLater { channel }
+      further.forEach { closeLater(it::get) }
+      throw error
+    }
+  }
+
+  /**
+   * Puts this side dial in use as [id]'s connection. The forwards of [previous] go on here with their phone ports, so a
+   * page or socket address made from one stays right; connections through them reconnect to it.
+   */
+  fun takeOver(id: String, previous: GhostexSshConnection?) {
+    val moved = previous?.releaseForwards().orEmpty()
+    synchronized(portForwardLock) {
+      machineId = id
+      isSideDial = false
+      for (forward in moved) {
+        forward.moveTo { client }
+        val own = portForwards[forward.remotePort]
+        if (own == null || own.remoteHost == forward.remoteHost) {
+          portForwards[forward.remotePort] = forward
+          // The dial's own listener for the port may carry a connection already, opened before the switch.
+          own?.let(furtherForwards::add)
+        } else {
+          furtherForwards.add(forward)
+        }
+      }
+    }
+  }
+
+  private fun releaseForwards(): List<GhostexPortForward> = synchronized(portForwardLock) {
+    forwardsMoved = true
+    val (used, idle) = furtherForwards.partition { it.inUse }
+    val all = ArrayList(portForwards.values) + used
+    portForwards.clear()
+    furtherForwards.clear()
+    for (forward in idle) forward.close()
+    all
   }
 
   /**
@@ -725,6 +1001,9 @@ class GhostexSshConnection(
   fun stopPortForward(remotePort: Int) {
     synchronized(portForwardLock) {
       portForwards.remove(remotePort)?.close()
+      furtherForwards.removeAll { forward ->
+        (forward.remotePort == remotePort).also { if (it) forward.close() }
+      }
     }
   }
 
@@ -760,20 +1039,29 @@ class GhostexSshConnection(
   /** Same lock as [stopPortForward], for the same reason. */
   private fun closeAllPortForwards() {
     synchronized(portForwardLock) {
-      val forwards = portForwards.values.toList()
+      val forwards = ArrayList(portForwards.values) + furtherForwards
       portForwards.clear()
+      furtherForwards.clear()
       for (forward in forwards) forward.close()
     }
   }
 
   /**
-   * Open one direct-tcpip channel to the remote's `[remoteHost]:[remotePort]` and close it
-   * immediately, purely to turn the SSH_MSG_CHANNEL_OPEN_FAILURE reason into a specific
-   * error before the caller believes the forward works.
+   * Opens one direct-tcpip channel to the remote's `[remoteHost]:[remotePort]`: it turns the
+   * SSH_MSG_CHANNEL_OPEN_FAILURE reason into a specific error before the caller believes the
+   * forward works, and then carries the forward's first connection. One opened together with
+   * the sign-in is taken when there is one.
    */
-  private fun probeRemotePort(ssh: SSHClient, remoteHost: String, remotePort: Int) {
-    val probe = try {
-      ssh.newDirectConnection(remoteHost, remotePort)
+  private fun openForwardChannel(ssh: SSHClient, remoteHost: String, remotePort: Int, early: Future<DirectConnection>?): DirectConnection {
+    try {
+      if (early != null) {
+        try {
+          early.get().takeIf { it.isOpen && !it.isEOF }?.let { return it }
+        } catch (error: ExecutionException) {
+          throw error.cause ?: error
+        }
+      }
+      return ssh.newDirectConnection(remoteHost, remotePort)
     } catch (error: Exception) {
       Log.w(
         LOG_TAG,
@@ -782,10 +1070,39 @@ class GhostexSshConnection(
       )
       throw mapPortForwardOpenError(error, remotePort)
     }
+  }
+
+  /** Asks for the channels of `SshConfig.openForwards` right behind the sign-in; their answers come with its own. */
+  private fun openEarlyChannels(ssh: SSHClient) {
+    for (target in config.openForwards) {
+      if (target.port !in MIN_TCP_PORT..MAX_TCP_PORT) continue
+      val key = forwardKey(target.host.ifBlank { GhostexPortForward.DEFAULT_REMOTE_HOST }, target.port)
+      if (earlyChannels.containsKey(key)) continue
+      val opening = List(target.channels.coerceIn(1, MAX_EARLY_CHANNELS)) { index ->
+        CompletableFuture.supplyAsync({
+          val open = {
+            ssh.newDirectConnection(target.host.ifBlank { GhostexPortForward.DEFAULT_REMOTE_HOST }, target.port)
+          }
+          // They leave together and are answered together: one stands for all in the report.
+          if (index == 0) dialSteps.run("forward.open", open) else open()
+        }, workExecutor)
+      }
+      earlyChannels[key] = opening
+      // Nobody asked for the forward after all.
+      GhostexSshTask.deadline(EARLY_CHANNEL_MS) {
+        if (earlyChannels.remove(key, opening)) opening.forEach { closeLater(it::get) }
+      }
+    }
+  }
+
+  private fun forwardKey(host: String, port: Int) = "$host:$port"
+
+  /** sshj waits for the computer's answer to a close, so never on a caller's thread. */
+  private fun closeLater(channel: () -> DirectConnection) {
     try {
-      probe.close()
-    } catch (ignored: Exception) {
-      // The probe already proved the remote accepts the channel; closing it is best effort.
+      workExecutor.execute { runCatching { channel().close() } }
+    } catch (_: RejectedExecutionException) {
+      // The connection is closing, and its channels with it.
     }
   }
 
@@ -894,6 +1211,16 @@ class GhostexSshConnection(
     /** tailcat forwards listen on loopback only; the tunnel itself carries the traffic. */
     private const val TAILCAT_LOOPBACK_HOST = "127.0.0.1"
 
+    /** What the phone asks to measure a round trip; every SSH server answers a request it does not know. */
+    private const val PING_REQUEST = "keepalive@openssh.com"
+    private const val PING_TIMEOUT_MS = 30_000L
+
+    /** How long a channel opened with the sign-in waits for its `startPortForward`. */
+    private const val EARLY_CHANNEL_MS = 10_000L
+
+    /** Channels one `openForwards` entry may ask for, whatever the number says. */
+    private const val MAX_EARLY_CHANNELS = 4
+
     private const val MIN_TCP_PORT = 1
     private const val MAX_TCP_PORT = 65_535
 
@@ -949,17 +1276,22 @@ class GhostexSshConnection(
     /**
      * Ported from the fork: AndroidConfig without curve25519 KEX factories, which fail on
      * Android's provider stack, plus keep-alives for the persistent client.
+     *
+     * CDXC:RemoteMachines 2026-12-30 WHY:
+     * Without curve25519, sshj's first choice was a Diffie-Hellman group exchange: one round trip more than any other,
+     * and up to half a second of arithmetic with a 4096-bit or larger group on a phone. The NIST curves come first now,
+     * in OpenSSH's own order; the exchanges of before stay behind them for a computer that allows no curve.
      */
     fun createSshConfig(): Config {
       val config = AndroidConfig()
-      val supportedFactories = ArrayList<Factory.Named<KeyExchange>>()
-      for (factory in config.keyExchangeFactories) {
-        if (!isUnsupportedAndroidKeyExchange(factory.name)) supportedFactories.add(factory)
-      }
-      config.keyExchangeFactories = supportedFactories
+      config.keyExchangeFactories = config.keyExchangeFactories
+        .filterNot { isUnsupportedAndroidKeyExchange(it.name) }
+        .sortedBy { factory -> KEY_EXCHANGES_FIRST.indexOf(factory.name).let { if (it < 0) KEY_EXCHANGES_FIRST.size else it } }
       config.keepAliveProvider = KeepAliveProvider.KEEP_ALIVE
       return config
     }
+
+    private val KEY_EXCHANGES_FIRST = listOf("ecdh-sha2-nistp256", "ecdh-sha2-nistp384", "ecdh-sha2-nistp521")
 
     private fun isUnsupportedAndroidKeyExchange(name: String?): Boolean =
       name != null && name.lowercase(Locale.ROOT).contains("curve25519")
