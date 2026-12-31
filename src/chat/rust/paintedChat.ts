@@ -111,8 +111,8 @@ export function readPaintedChat(machineId: string, chatKey: string, nowMs = Date
 
 const MAX_ROOM = 400;
 const rooms = new Map<string, number>();
-/** The last one measured, for a chat that was read ahead and never on screen. */
-let usualRoom = 0;
+/** The last one measured since the app started. */
+let usualRoom: number | null = null;
 /** What stands under the transcript before the core is there, as last measured. */
 let bareUnder: number | null = null;
 
@@ -120,6 +120,28 @@ let bareUnder: number | null = null;
 export function notePaintedRoom(chatKey: string, under: number, coreThere: boolean): void {
   if (!coreThere) bareUnder = under;
   else if (bareUnder !== null) rooms.set(chatKey, (usualRoom = Math.max(0, under - bareUnder)));
+}
+
+/**
+ * The room to keep with a chat's rows. One that was read ahead (`readAhead.ts`) was not on screen since the app started:
+ * it keeps the room it had, or has the last measured one, so its text doesn't move when the core comes.
+ */
+function roomOf(chatKey: string, file: File): number {
+  const measured = rooms.get(chatKey);
+  if (measured !== undefined) return measured;
+  const kept = keptRoom(file) ?? usualRoom;
+  if (kept !== null) return kept;
+  const newest = paintedFiles().sort((left, right) => (right.modificationTime ?? 0) - (left.modificationTime ?? 0))[0];
+  return (usualRoom = newest === undefined ? null : keptRoom(newest)) ?? 0;
+}
+
+function keptRoom(file: File): number | null {
+  try {
+    const stored = file.exists ? (JSON.parse(file.textSync()) as Partial<Stored> | null) : null;
+    return typeof stored?.room === 'number' ? stored.room : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Keeps the chat's newest rows; its last ones went when there are none (a cleared chat). */
@@ -139,11 +161,11 @@ export function writePaintedChat(
     const fields: Record<string, unknown> = {};
     for (const field of ROW_FIELDS) if (document[field] !== undefined) fields[field] = document[field];
     const quiet = quietLinesOf(document);
+    const room = roomOf(chatKey, file);
     const text = (rows: number): string => {
       const first = Math.max(0, items.length - rows);
       // A shut Quiet View line is drawn by its first row: without it, all it holds would be blank.
       const from = Math.min(first, quiet?.rows.get(first)?.start ?? first);
-      const room = rooms.get(chatKey) ?? usualRoom;
       return JSON.stringify({
         v: VERSION,
         key: chatKey,
