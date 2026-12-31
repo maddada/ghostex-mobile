@@ -82,3 +82,18 @@ test('a message taken back stops trying, whether another computer holds it or it
   expect((await heldSendRpc('alone', 'P:S', 'holdSessionChatSend', hold)).error).toBeNull();
   expect(asked.at(-1)).toBe('other holdSessionChatSend');
 });
+
+test('the held messages of a computer that is away are unknown, not none', async () => {
+  computers(['chat', 'other']);
+  holders = ['other'];
+  const hold = { serverId: 'server', text: 'Hello', sendRequestId: 'id-1' };
+  expect((await heldSendRpc('chat', 'P:S', 'holdSessionChatSend', hold)).error).toBeNull();
+  computers(['chat', 'other'], ['other']);
+  const list = await heldSendRpc('chat', 'P:S', 'listHeldSessionChatSends', { serverId: 'server' });
+  expect(list.error?.code).toBe('unreachable');
+  const cancel = await heldSendRpc('chat', 'P:S', 'cancelHeldSessionChatSend', { id: 'held-7' });
+  expect(cancel.error?.code).toBe('unreachable');
+  // Taken off the phone, it is not waited for any more.
+  computers(['chat']);
+  expect((await heldSendRpc('chat', 'P:S', 'listHeldSessionChatSends', { serverId: 'server' })).error).toBeNull();
+});

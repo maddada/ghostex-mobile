@@ -224,6 +224,15 @@ export async function heldSendRpc(
   const reachable = reachableBeside(chatMachineId);
   const known = holders.get(chatKey);
   let holder = reachable.find((machine) => machine.id === known);
+  if (holder === undefined && known !== undefined && method !== 'holdSessionChatSend') {
+    // The computer that took a message is away for the moment: what it holds is unknown then, not nothing, and no
+    // other computer can say. One the user removed or switched off here is not waited for.
+    const machine = useMachinesStore.getState().machines.find((candidate) => candidate.id === known);
+    if (machine !== undefined && machine.disabled !== true) {
+      return { error: { code: 'unreachable', message: `${machine.name} can’t be reached.`, endpoint } };
+    }
+    holders.delete(chatKey);
+  }
   if (holder === undefined && serverId.length > 0) {
     for (const machine of reachable) {
       const asked = await sessionChatRpc(machine, 'listHeldSessionChatSends', { serverId }, CHECK_TIMEOUT_MS * 2);

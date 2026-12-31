@@ -653,6 +653,7 @@ export class ComposerModel {
 
   /** `setComposerText` (desktop's `replace_draft`). */
   replace(content: string, caret: number | null, fromHistory: boolean, preserveError = false): void {
+    if (this.cameBack !== null && content.startsWith(this.cameBack.text)) this.cameBack.onItsWay = false;
     this.set({
       text: content,
       revision: this.state.revision + 1,
@@ -709,10 +710,29 @@ export class ComposerModel {
     this.hooks.onFocusRequested();
   }
 
-  /** `submissionFailed`: the core merges the failed text back with what was typed since. */
+  /** The messages that came back and still lead the field, or are on their way to it (`failed`). */
+  private cameBack: { text: string; onItsWay: boolean } | null = null;
+
+  /**
+   * `submissionFailed`: the core merges the failed text back with what was typed since. One that comes back right after
+   * another goes behind it: put ahead of the field as it is now, it would overwrite the first, which has not reached
+   * the field yet, or stand before a message sent earlier.
+   */
   failed(text: string): void {
     this.set({ pendingSend: false });
-    this.hooks.dispatch({ type: 'restoreSubmission', text, current: this.state.text });
+    const field = this.state.text;
+    const before = this.cameBack;
+    let back = text;
+    let current = field;
+    if (before !== null) {
+      const leads = field === before.text || field.startsWith(`${before.text}\n`);
+      if (before.onItsWay || (leads && before.text !== text)) {
+        back = `${before.text}\n${text}`;
+        if (leads) current = field.slice(before.text.length + 1);
+      }
+    }
+    this.cameBack = { text: back, onItsWay: true };
+    this.hooks.dispatch({ type: 'restoreSubmission', text: back, current });
   }
 
   /** `draftReceived`: a draft from another client replaces the field if it is still untouched. */
