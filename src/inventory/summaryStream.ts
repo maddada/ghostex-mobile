@@ -20,6 +20,7 @@ import { FrameInflater } from '../remote/inflate';
 import type { MachineConnectionTarget } from '../machines/credentials';
 import { onPairingChanged, pairingEpoch, samePairing } from '../machines/pairingEpoch';
 import { enabledMachines, useMachinesStore } from '../machines/store';
+import { netLinkQuery } from '../netlog/netLink';
 import { netSpan } from '../netlog/netlog';
 import { gxserverPortFailed } from '../remote/gxserverPort';
 import { askForServer, stopAskingForServer } from '../remote/serverReturn';
@@ -433,8 +434,7 @@ function ensureStream(machine: MachineConnectionTarget): void {
         stream,
         gxserver.localPort,
         gxserver.authToken,
-        gxserver.capabilities.includes(LINK_COMPRESSION_CAPABILITY),
-        gxserver.capabilities.includes(SESSIONS_LIST_RESUME_CAPABILITY),
+        gxserver.capabilities,
       );
     })
     .catch(() => close(machine.id, stream));
@@ -445,9 +445,10 @@ function open(
   stream: Stream,
   localPort: number,
   authToken: string,
-  deflate: boolean,
-  resumes: boolean,
+  capabilities: readonly string[],
 ): void {
+  const deflate = capabilities.includes(LINK_COMPRESSION_CAPABILITY);
+  const resumes = capabilities.includes(SESSIONS_LIST_RESUME_CAPABILITY);
   const from = resumes ? (lastLists.get(machineId) ?? null) : null;
   const listPosition =
     from?.position === undefined
@@ -455,7 +456,7 @@ function open(
       : `&listPosition=${encodeURIComponent(`${from.position.epoch}.${from.position.version}`)}`;
   // `iconRefs=1` and `chosenIconRefs=1` name project icons by ref (src/inventory/projectIcons.ts); a Ghostex without
   // them ignores the options.
-  const url = `ws://127.0.0.1:${localPort}/api/events?protocolVersion=${PROTOCOL_VERSION}&stream=sessionsList&iconRefs=1&chosenIconRefs=1&recentPreview=1${deflate ? '&encoding=deflate' : ''}${listPosition}`;
+  const url = `ws://127.0.0.1:${localPort}/api/events?protocolVersion=${PROTOCOL_VERSION}&stream=sessionsList&iconRefs=1&chosenIconRefs=1&recentPreview=1${deflate ? '&encoding=deflate' : ''}${listPosition}${netLinkQuery(machineId, 'sessionsList', capabilities)}`;
   // React Native's WebSocket takes headers, so the token never travels in the URL.
   const socket = new (WebSocket as unknown as HeaderWebSocket)(url, undefined, {
     headers: { Authorization: `Bearer ${authToken}`, [PROTOCOL_HEADER]: String(PROTOCOL_VERSION) },
@@ -464,7 +465,7 @@ function open(
   if (deflate) socket.binaryType = 'arraybuffer';
   stream.socket = socket;
   stream.owes = noteAsked(machineId);
-  const step = netSpan(machineId, 'link.socketOpen', { stream: 'list', resumed: listPosition !== '' });
+  const step = netSpan(machineId, 'link.socketOpen', { stream: 'sessionsList', resumed: listPosition !== '' });
   socket.onopen = () => {
     step.end('ok');
     stream.opened = true;

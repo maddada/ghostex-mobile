@@ -4,6 +4,8 @@ import { reactNative } from '../../test/setup';
 import { currentSlot, setCurrentSlot } from '../../modules/ghostex-native/src/connectionSlots';
 
 const real = { native: { ...(await import('../../modules/ghostex-native/src')) } };
+// The timings wait for the frame that shows a list.
+globalThis.requestAnimationFrame ??= (shown) => setTimeout(shown, 0);
 mock.module('react-native', () => ({
   ...reactNative,
   AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
