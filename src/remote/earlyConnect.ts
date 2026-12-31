@@ -633,5 +633,13 @@ export function forgetEarlyConnect(machineId: string): void {
   save({ computers: kept.computers.filter(({ id }) => id !== machineId) });
 }
 
+const scriptAt = Date.now();
 netEvent(null, 'app.start');
 dialKeptComputers();
+try {
+  // How long the app's screen was open before the script's first line. Only now: the dial starts the native modules.
+  const since = nativeModules().GhostexNative.inFrontSince?.() ?? null;
+  netEvent(null, 'app.inFront', { beforeScriptMs: since === null ? null : scriptAt - since });
+} catch {
+  // Not known.
+}
