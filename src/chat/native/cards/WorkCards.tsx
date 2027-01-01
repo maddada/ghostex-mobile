@@ -365,6 +365,7 @@ export function WorkDock({
   onUndoToast,
   typing = false,
   errorShown = false,
+  givesWay = false,
   maxHeight,
   artFrame,
   gapBelow = 6,
@@ -395,6 +396,8 @@ export function WorkDock({
   typing?: boolean;
   /** An error banner sits above the dock: fold to the header row until the error clears or the user expands it. */
   errorShown?: boolean;
+  /** A question in the chat box's place needs all the room (`questionRoom`): not drawn, and as it was once that ends. */
+  givesWay?: boolean;
   /** The most height the whole dock may take (`dockHeightCap`); its rows scroll inside past it. */
   maxHeight?: number;
   /** The view the chat's artwork fills, for the sticky headers (`DockStick.tsx`). */
@@ -1211,7 +1214,7 @@ export function WorkDock({
     <TranscriptFlagsProvider key="card" value={flags}>
       <TranscriptEnvProvider value={env}>
         {!cardShown ? null : (
-          <View ref={dockColumn} style={[styles.dockColumn, { paddingBottom: gapBelow }]} onLayout={placeArt}>
+          <View ref={dockColumn} style={[styles.dockColumn, { paddingBottom: gapBelow }, givesWay ? styles.dockGone : null]} onLayout={placeArt}>
             {computerAbove !== null ? (
               <ComputerAbove computer={computerAbove} dispatch={dispatch} onHeight={setLineHeight} />
             ) : null}
@@ -3557,6 +3560,7 @@ function WorkFoldLine({ card, dispatch }: { card: JsonRecord; dispatch: Dispatch
 const useStyles = themedStyles((P) => ({
   stack: { gap: 6, marginTop: 8 },
   dock: { gap: 6, paddingHorizontal: 12, paddingBottom: 6 },
+  dockGone: { display: 'none' },
   dockCards: { gap: 6 },
   dockLine: {
     flexDirection: 'row',

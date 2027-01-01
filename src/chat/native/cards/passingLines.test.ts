@@ -68,10 +68,18 @@ test('too tall, the lines rest at their end, but never past the top of the sugge
 });
 
 test('a question in the place of the chat box fits over the keyboard, with the least of the Inbox above it', () => {
+  const both = (room: number) => JSON.stringify({ room, dockGivesWay: false });
+  const alone = (room: number) => JSON.stringify({ room, dockGivesWay: true });
+  const at = (view: number, column: number, dock: number) => JSON.stringify(questionRoom(view, column, dock));
   // No keyboard: the band's share of the view.
-  expect(questionRoom(800, 740, 100)).toBe(480);
+  expect(at(800, 740, 89)).toBe(both(480));
   // A keyboard of 300 makes only the column lower.
-  expect(questionRoom(800, 440, 100)).toBe(340);
-  expect(questionRoom(800, 440, 0)).toBe(440);
-  expect(questionRoom(360, 90, 100)).toBe(0);
+  expect(at(800, 440, 89)).toBe(both(351));
+  expect(at(800, 440, 0)).toBe(both(440));
+  // A phone on its side with the keyboard up: no room for both, so the Inbox gives way.
+  expect(at(412, 120, 89)).toBe(alone(120));
+  expect(at(412, 218, 89)).toBe(alone(218));
+  expect(at(412, 219, 89)).toBe(both(130));
+  // Without an Inbox nothing gives way, however low it is.
+  expect(at(360, 90, 0)).toBe(both(90));
 });

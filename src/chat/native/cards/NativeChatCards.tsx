@@ -22,7 +22,7 @@
  * `questionReplacesComposer`.
  */
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { ScrollView, StyleSheet, View, type ScrollViewInstance, type ViewInstance } from 'react-native';
 
 import type { ChatDocument } from '../../rust/document';
@@ -34,7 +34,7 @@ import { ComposerCards, composerCardsShown } from './ComposerCards';
 import { ComposerNotReadyCard } from './ComposerNotReadyCard';
 import { arr, obj, str } from './json';
 import { NoticeCard } from './NoticeCard';
-import { CARD_BAND_SHARE, QuestionCard, questionReplacesComposer, questionRoom } from './QuestionCard';
+import { CARD_BAND_SHARE, QUESTION_LEAST_HEIGHT, QuestionCard, questionReplacesComposer, questionRoom } from './QuestionCard';
 import { SafetyStopCard } from './SafetyStopCard';
 import { SecretRequestCards, secretCardsApart } from './SecretRequestCard';
 import type { CardHostAction } from './types';
@@ -194,6 +194,7 @@ export function QuestionInBoxPlace({
   gapBelow,
   columnSpace,
   dockLeast,
+  onDockGivesWay,
   onHeight,
 }: {
   chat: RustChat;
@@ -204,6 +205,8 @@ export function QuestionInBoxPlace({
   columnSpace: number | undefined;
   /** What the Inbox above it keeps. */
   dockLeast: number;
+  /** Told whether the Inbox is to leave its room to the question (`questionRoom`), and false as it goes. */
+  onDockGivesWay: (givesWay: boolean) => void;
   /** Told how tall it is, and 0 as it goes: the open Inbox leaves it that room. */
   onHeight: (height: number) => void;
 }) {
@@ -214,7 +217,9 @@ export function QuestionInBoxPlace({
   const keyboard = useKeyboardInset(anchor);
   // A pane ends at the keyboard already. Over it the card keeps the stack's gap.
   const lift = inPane || keyboard.inset <= 0 ? 0 : keyboard.inset + STACK_GAP - gapBelow;
-  const room = questionRoom(height, (columnSpace ?? height) - lift, dockLeast);
+  const { room, dockGivesWay } = questionRoom(height, (columnSpace ?? height) - lift, dockLeast);
+  useLayoutEffect(() => onDockGivesWay(dockGivesWay), [onDockGivesWay, dockGivesWay]);
+  useLayoutEffect(() => () => onDockGivesWay(false), [onDockGivesWay]);
   useEffect(() => () => onHeight(0), [onHeight]);
   return (
     <View
@@ -227,13 +232,19 @@ export function QuestionInBoxPlace({
     >
       <ScrollView
         ref={band}
+        // Lower than the card (a line came above, the keyboard), its foot with the answer field and Send stays in view.
+        onLayout={() => band.current?.scrollToEnd({ animated: false })}
         onContentSizeChange={() => band.current?.scrollToEnd({ animated: false })}
         style={[styles.band, { maxHeight: room }]}
         contentContainerStyle={[styles.stack, { paddingBottom: gapBelow }]}
         keyboardShouldPersistTaps="handled"
         nestedScrollEnabled
       >
-        <QuestionCard chat={chat} document={document} maxHeight={Math.max(0, room - STACK_GAP - gapBelow)} />
+        <QuestionCard
+          chat={chat}
+          document={document}
+          maxHeight={Math.max(QUESTION_LEAST_HEIGHT, room - STACK_GAP - gapBelow)}
+        />
       </ScrollView>
     </View>
   );

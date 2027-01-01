@@ -999,6 +999,7 @@ export default function NativeChatScreen({
   const [passing] = useState(passingPlace);
   const [passingHeight, setPassingHeight] = useState(0);
   const [questionHeight, setQuestionHeight] = useState(0);
+  const [dockGivesWay, setDockGivesWay] = useState(false);
   // What stands under the Inbox: the chat box, or the question in its place.
   const underDock = composerShown ? Math.max(0, columnFrame.composerHeight) : questionHeight;
   const dockSpace = columnFrame.height - columnFrame.transcriptTop - underDock;
@@ -1178,6 +1179,7 @@ export default function NativeChatScreen({
                     onUndoToast={showUndo}
                     typing={composerShown && ((composerFocused && keyboardUp) || composerLong)}
                     errorShown={errorBannerShown}
+                    givesWay={dockGivesWay}
                     artFrame={column}
                     {...(dockCap !== undefined ? { maxHeight: dockCap } : {})}
                     gapBelow={composerShown ? STACK_GAP - COMPOSER_TOP_PADDING : 0}
@@ -1190,6 +1192,7 @@ export default function NativeChatScreen({
                     gapBelow={STACK_GAP - COMPOSER_TOP_PADDING}
                     columnSpace={columnFrame.height < 0 ? undefined : columnFrame.height - columnFrame.transcriptTop}
                     dockLeast={dockShown ? DOCK_LEAST_HEIGHT : 0}
+                    onDockGivesWay={setDockGivesWay}
                     onHeight={setQuestionHeight}
                   />
                 )}
