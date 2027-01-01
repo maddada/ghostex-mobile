@@ -223,6 +223,7 @@ mock.module('react-native-safe-area-context', () => ({
   SafeAreaProvider: host('SafeAreaProvider'),
   SafeAreaView: host('SafeAreaView'),
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  useSafeAreaFrame: () => ({ x: 0, y: 0, width: 400, height: 800 }),
 }));
 mock.module(
   'react-native-gesture-handler',
