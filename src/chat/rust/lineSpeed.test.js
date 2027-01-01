@@ -99,7 +99,14 @@ test('a line counts as fast when the largest chat would take half a second', () 
       expect(kbits(10_000, kilobytes, wayMs)).toBe(true);
     }
     // What the computer and the phone do for 7 to 20 KB is not the line's fault.
-    for (const kilobytes of [7, 13, 20]) expect(kbits(50_000, kilobytes, wayMs, 50)).toBe(true);
+    for (const kilobytes of [7, 13, 20]) expect(kbits(50_000, kilobytes, wayMs, 40)).toBe(true);
+    // The 40 messages of real chats, 9.5 to 13.3 KB: at 1.2 Mbit/s they take 60 ms and more longer than the way.
+    for (const kilobytes of [9.5, 11, 13.3]) {
+      const real = (ms) => fastLine(kilobytes * 3_300, wayMs + ms, wayMs);
+      const onLine = (rate) => (kilobytes * 8_000) / rate;
+      expect([real(onLine(1_200)), real(onLine(1_200) + 20), real(onLine(400))]).toEqual([false, false, false]);
+      expect([real(43), real(onLine(5_000) + 15)]).toEqual([true, true]);
+    }
     // The larger the try, the closer to what was meant: 170 KB in half a second.
     expect([kbits(1_000, 13, wayMs), kbits(1_400, 20, wayMs), kbits(3_000, 20, wayMs)]).toEqual([false, false, true]);
   }
