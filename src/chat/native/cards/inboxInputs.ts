@@ -3,8 +3,8 @@
  *
  * CDXC:SessionChat 2027-01-01 WHY: the chat screen draws anew with every frame of the chat core, several times for each
  * message sent, and the Inbox was the largest part of it: a fifth of a second on a phone, before the message showed,
- * with nothing in it changed. The core's patches keep every part of the document that did not change as the same object,
- * so comparing them is enough. Only what is listed here is left out; anything else, and anything new, draws it.
+ * with nothing in it changed. A part of the document that did not change stays the same object (`documentChanges.ts`), so
+ * comparing them is enough. Only what is listed here is left out; anything else, and anything new, draws it.
  */
 
 import type { ChatDocument } from '../../rust/document';

@@ -64,6 +64,7 @@ import {
   type RowDetails,
   type TranscriptItem,
 } from './document';
+import { keeping } from './documentChanges';
 import type { ChatViewRequest, EffectType } from './effects';
 import { deviceClockFormat } from './clockFormat';
 import type { ChatStorageKey } from './events';
@@ -2764,7 +2765,9 @@ export class RustChatHost {
         return;
       }
       this.sent = { document: patchDocument(this.sent.document, patch), revision: frame.revision };
-    } else if (frame.snapshot) this.sent = { document: frame.snapshot, revision: frame.revision };
+    } else if (frame.snapshot) {
+      this.sent = { document: keeping(this.sent?.document ?? null, frame.snapshot), revision: frame.revision };
+    }
     this.lastRevision = frame.revision;
     // Answers that read the core's state may have changed with it; argument-only ones stay.
     for (const key of [...this.queryCache.keys()]) {
