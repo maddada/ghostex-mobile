@@ -14,13 +14,20 @@
 import { GhostexNative } from '../../../modules/ghostex-native/src';
 import { chatMachineLink } from './machine-link';
 import { SILENT_MS } from './silentLook';
+import { connectionGeneration } from '../../remote/channelBudget';
 import type { MachineConnectionTarget } from '../../machines/credentials';
 
 /** The core reads all rows 2.5 s after the one at the earliest, if its answer named a place in the chat. */
 const LOOK_AFTER_MS = 800;
 const LOOK_MS = 250;
-/** Nothing of it came for so long: it isn't coming. A packet that was lost is there again sooner. */
+/** Nothing of it came for so long: it isn't coming. */
 const STILL_MS = 1_500;
+/**
+ * The same for a read that is held already, of a chat the computer follows. At 200 kbit/s the line stood still for more
+ * than 1.5 s in 3 of 8 lab runs, as for a lost packet, and the chat came twice. A line that is dead is noticed before
+ * (`silentLook.ts`), and the read goes out with the connection that takes its place.
+ */
+const STILL_HELD_MS = 3_000;
 /** Less than this in that time is the connection's own checks, not rows. */
 const ROWS_BYTES = 1_024;
 /** By then the look at the connection that the read would have begun took place (`silentLook.ts`). */
@@ -41,7 +48,7 @@ export class FirstFrame {
   /** How much had come in when it last grew by rows, and when that was seen; null while nothing is known. */
   private grown: { bytes: number; at: number } | null = null;
   private asking = false;
-  private held: { since: number; settle: () => void; callOffLook: () => void } | null = null;
+  private held: { since: number; connection: number; settle: () => void; callOffLook: () => void } | null = null;
 
   constructor(private readonly machine: MachineConnectionTarget) {}
 
@@ -88,6 +95,7 @@ export class FirstFrame {
     return new Promise((resolve) => {
       this.held = {
         since,
+        connection: connectionGeneration(this.machine.id),
         callOffLook,
         settle: () => {
           // With nothing coming any more the look is still due when it always was. Those after it are the read's own.
@@ -99,9 +107,16 @@ export class FirstFrame {
     });
   }
 
-  private coming(): boolean {
+  private coming(stillMs = STILL_MS): boolean {
     if (this.grown === null || !chatMachineLink(this.machine).socketOverSsh()) return false;
-    return Date.now() - this.grown.at < STILL_MS;
+    return Date.now() - this.grown.at < stillMs;
+  }
+
+  /** Whether the read that is held waits on. */
+  private holdsOn({ since, connection }: { since: number; connection: number }): boolean {
+    if (connection !== connectionGeneration(this.machine.id)) return false;
+    const [stillMs, mostMs] = this.unfollowed ? [STILL_MS, MOST_UNFOLLOWED_MS] : [STILL_HELD_MS, MOST_MS];
+    return this.coming(stillMs) && Date.now() - since < mostMs;
   }
 
   private look(afterMs: number): void {
@@ -110,9 +125,7 @@ export class FirstFrame {
       const now = Date.now();
       const { held } = this;
       if (held === null && now - this.beganAt > UNASKED_MS) return this.end();
-      if (held !== null && (!this.coming() || now - held.since >= (this.unfollowed ? MOST_UNFOLLOWED_MS : MOST_MS))) {
-        return this.end();
-      }
+      if (held !== null && !this.holdsOn(held)) return this.end();
       this.look(LOOK_MS);
     }, afterMs);
   }
