@@ -665,7 +665,7 @@ export class ComposerModel {
     if (back?.onItsWay === true) {
       // Sent while these words, or the first of them, were on their way: they were joined with a message that left the
       // field since.
-      if (back.sent !== undefined && content.endsWith(`\n${back.sent}`)) {
+      if (back.sent !== undefined && content !== back.text && content.endsWith(`\n${back.sent}`)) {
         const without = content.slice(0, -back.sent.length - 1);
         if (back.text.startsWith(without)) content = without;
       }

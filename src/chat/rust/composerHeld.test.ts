@@ -83,8 +83,16 @@ test('a message sent while others come back to the chat box does not come back w
   expect(model.state.text).toBe('one\ntwo');
   arrives();
   expect(model.state.text).toBe('one\ntwo\ntwo and a half');
+  // An older message with the same words as the one just sent comes back too, and stays.
+  model.replace('yes', null, false);
+  model.failed('one');
+  expect(model.submit('send')).toBe(true);
+  model.failed('yes');
+  arrives();
+  arrives();
+  expect(model.state.text).toBe('one\nyes');
   // What is typed while nothing is on its way stays.
   model.failed('four');
   arrives();
-  expect(model.state.text).toBe('one\ntwo\ntwo and a half\nfour');
+  expect(model.state.text).toBe('one\nyes\nfour');
 });
