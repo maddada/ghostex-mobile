@@ -57,7 +57,7 @@ struct SSHConnectionConfig: Sendable {
     var port: Int
     var username: String
     var credentials: SSHCredentials
-    /// Bounds the TCP connect and every blocking libssh2 call (handshake, login, opening a shell).
+    /// Bounds the TCP connect, every blocking libssh2 call (handshake, login) and each step of opening a terminal.
     var connectionTimeout: TimeInterval = 20
     /// Probe an idle connection with TCP keep-alives, so a dead link is noticed.
     var keepAliveEnabled: Bool = true
@@ -244,7 +244,26 @@ nonisolated(unsafe) private let kbdintCallback: @convention(c) (
 
 // MARK: - SSH Connection (one per machineId)
 
+/// Runs a connection's work on a queue of its own.
+///
+/// CDXC:RemoteMachines 2026-12-31 WHY:
+/// libssh2's handshake and sign-in wait for the computer inside the actor, up to 20 s each, and Swift has only about as
+/// many shared threads as the phone has cores. Dials over links that had died could hold them all, and then nothing else
+/// ran, the `disconnect` included that would have ended one of them.
+final class SSHConnectionExecutor: SerialExecutor {
+    private let queue = DispatchQueue(label: "app.ghostex.mobile.ssh", qos: .userInitiated)
+
+    func enqueue(_ job: UnownedJob) {
+        queue.async { job.runSynchronously(on: self.asUnownedSerialExecutor()) }
+    }
+
+    func asUnownedSerialExecutor() -> UnownedSerialExecutor { UnownedSerialExecutor(ordinary: self) }
+}
+
 actor SSHConnection {
+    private let executor = SSHConnectionExecutor()
+    nonisolated var unownedExecutor: UnownedSerialExecutor { executor.asUnownedSerialExecutor() }
+
     private final class ExecRequest {
         let id: UUID
         let command: String
@@ -349,6 +368,10 @@ actor SSHConnection {
     /// (SSHChannelOpens.swift).
     var abandonedOpens: [AbandonedChannelOpen] = []
 
+    /// A command's start whose caller stopped waiting; it keeps the channel-answer claim until the computer answered
+    /// (SSHChannelOpens.swift).
+    var abandonedStart: AbandonedStart?
+
     /// Uploads running now; each holds a command slot like a command (`commandSlotsInUse`, SSHUpload.swift).
     var activeUploads = 0
 
@@ -369,6 +392,9 @@ actor SSHConnection {
      * retries a non-blocking open needs.
      */
     private(set) var channelOpenClaim: UUID?
+
+    /// Whose channel waits for the answer to a request (SSHChannelOpens.swift, `claimChannelAnswer`).
+    var channelAnswerClaim: UUID?
 
     let logger = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "app.ghostex.mobile",
@@ -473,8 +499,8 @@ actor SSHConnection {
     /// Flag the whole connection dead on socket-level libssh2 errors so
     /// callers (ensureConnected / reopen flows) actually reconnect.
     func noteTransportError(_ code: Int) {
-        // LIBSSH2_ERROR_TIMEOUT only comes from a blocking call that ran past the session
-        // timeout set in `connect`: the transport stopped answering.
+        // LIBSSH2_ERROR_TIMEOUT only comes from a blocking call that ran past the session timeout
+        // set in `connect`, or a terminal's step past the same time: the transport stopped answering.
         guard code == Int(LIBSSH2_ERROR_SOCKET_SEND) || code == Int(LIBSSH2_ERROR_SOCKET_RECV)
             || code == Int(LIBSSH2_ERROR_SOCKET_DISCONNECT)
             || code == Int(LIBSSH2_ERROR_SOCKET_TIMEOUT)
@@ -707,6 +733,7 @@ actor SSHConnection {
          * force-quit. Every blocking call now gives up after
          * `connectionTimeout`, and a timed-out call marks the transport dead
          * (`noteTransportError`) so the reconnect path replaces it.
+         * Since 2026-12-31 only the handshake and the login block; a terminal opens without (`answer`).
          */
         libssh2_session_set_timeout(session, Int(config.connectionTimeout * 1000))
 
@@ -1085,8 +1112,10 @@ actor SSHConnection {
         // owns, so a close that never finished draining is released with it.
         closingChannels.removeAll()
         abandonedOpens.removeAll()
+        abandonedStart = nil
         earlyChannels.removeAll()
         channelOpenClaim = nil
+        channelAnswerClaim = nil
         earlyOpen = nil
         // The socket is closed already (`detach` above): what is still queued can never be sent.
         sendQueue.detach("the connection was closed")
@@ -1120,89 +1149,66 @@ actor SSHConnection {
             throw SSHError.notConnected
         }
 
-        // Claim the session's channel-open state BEFORE switching to blocking mode, so a
-        // non-blocking exec/forward open parked on EAGAIN cannot have its state taken over
-        // here, and so the io loop never runs while the session is blocking.
         let opener = try await awaitChannelOpenClaim(timeout: config.connectionTimeout)
-        defer { releaseChannelOpen(opener) }
-        // The wait for the claim can outlive the session (a disconnect frees it).
-        let session = try liveSession(since: generation)
-
-        // Set blocking for channel setup. The send queue drains itself while blocking, earlier bytes first
-        // (forward data queued before this), so libssh2's wait for each reply never waits on unsent bytes.
-        setSessionBlocking(session, true)
-        defer {
-            setSessionBlocking(session, false)
-            noteSendQueueFailure()
+        let channel = try await openShellChannel(opener, since: generation)
+        // One turn for all its steps: whatever starts meanwhile waits for them, as it did when they blocked.
+        let asker = UUID()
+        do {
+            try await awaitChannelAnswerClaim(asker, timeout: config.connectionTimeout)
+        } catch {
+            if sessionGeneration == generation, libssh2Session != nil { retireChannel(channel) }
+            throw error
         }
-
-        // Open channel (use _ex variant since macros not available in Swift)
-        guard let channel = libssh2_channel_open_ex(
-            session,
-            "session",
-            UInt32("session".utf8.count),
-            2 * 1024 * 1024,  // window size
-            32768,             // packet size
-            nil,
-            0
-        ) else {
-            let lastError = libssh2_session_last_errno(session)
-            noteTransportError(Int(lastError))
-            if lastError == LIBSSH2_ERROR_TIMEOUT { throw SSHError.openTimedOut(Self.lastErrorText(session)) }
-            throw SSHError.channelOpenFailed
-        }
+        defer { releaseChannelAnswer(asker) }
 
         // Advertise 24-bit color support; many servers gate env forwarding via
         // AcceptEnv, so ignore rejections.
         let envVars: [(String, String)] = [("COLORTERM", "truecolor")]
         for (name, value) in envVars {
-            let result = libssh2_channel_setenv_ex(
-                channel,
-                name,
-                UInt32(name.utf8.count),
-                value,
-                UInt32(value.utf8.count)
-            )
+            let result = try await answer(since: generation) {
+                libssh2_channel_setenv_ex(
+                    channel,
+                    name,
+                    UInt32(name.utf8.count),
+                    value,
+                    UInt32(value.utf8.count)
+                )
+            }
             if result != 0 {
                 logger.debug("Remote SSH server rejected env \(name, privacy: .public): \(result)")
             }
         }
 
         // Request PTY
-        let ptyResult = libssh2_channel_request_pty_ex(
-            channel,
-            terminalType,
-            UInt32(terminalType.utf8.count),
-            nil,
-            0,
-            Int32(cols),
-            Int32(rows),
-            0,
-            0
-        )
+        let ptyResult = try await answer(since: generation) {
+            libssh2_channel_request_pty_ex(
+                channel,
+                terminalType,
+                UInt32(terminalType.utf8.count),
+                nil,
+                0,
+                Int32(cols),
+                Int32(rows),
+                0,
+                0
+            )
+        }
         guard ptyResult == 0 else {
             noteTransportError(Int(ptyResult))
             retireChannel(channel)
             throw SSHError.shellRequestFailed
         }
 
-        if let command = startupCommand, !command.isEmpty {
-            let commandLength = UInt32(command.utf8.count)
-            let execResult: Int32 = command.withCString { ptr in
-                libssh2_channel_process_startup(channel, "exec", 4, ptr, commandLength)
+        let startResult = try await answer(since: generation) {
+            guard let command = startupCommand, !command.isEmpty else {
+                return libssh2_channel_process_startup(channel, "shell", 5, nil, 0)
             }
-            guard execResult == 0 else {
-                noteTransportError(Int(execResult))
-                retireChannel(channel)
-                throw SSHError.shellRequestFailed
-            }
-        } else {
-            let shellResult = libssh2_channel_process_startup(channel, "shell", 5, nil, 0)
-            guard shellResult == 0 else {
-                noteTransportError(Int(shellResult))
-                retireChannel(channel)
-                throw SSHError.shellRequestFailed
-            }
+            return Self.startCommand(command, on: channel)
+        }
+        guard startResult == 0 else {
+            noteTransportError(Int(startResult))
+            retireChannel(channel)
+            throw SSHError.shellRequestFailed
         }
 
         logger.info("Shell started (\(cols)x\(rows))")
@@ -1223,6 +1229,44 @@ actor SSHConnection {
         startIOLoop()
 
         return ShellHandle(id: shellId, stream: stream)
+    }
+
+    /// Opens a terminal's channel; the claim of `opener` ends with it.
+    private func openShellChannel(_ opener: UUID, since generation: Int) async throws -> OpaquePointer {
+        defer { releaseChannelOpen(opener) }
+        var channel: OpaquePointer?
+        let result = try await answer(since: generation) {
+            guard let session = libssh2Session else { return LIBSSH2_ERROR_SOCKET_DISCONNECT }
+            channel = Self.openSessionChannel(session)
+            return channel == nil ? libssh2_session_last_errno(session) : 0
+        }
+        if let channel { return channel }
+        noteTransportError(Int(result))
+        if result == LIBSSH2_ERROR_TIMEOUT {
+            throw SSHError.openTimedOut(libssh2Session.map { Self.lastErrorText($0) } ?? "")
+        }
+        throw SSHError.channelOpenFailed
+    }
+
+    /**
+     * Repeats one libssh2 call for a terminal that opens until the computer answered it, or says `LIBSSH2_ERROR_TIMEOUT`
+     * after `connectionTimeout`.
+     *
+     * CDXC:RemoteMachines 2026-12-31 WHY:
+     * These calls used to block, with the connection held for up to 20 s each. A link that died while a terminal opened
+     * kept everything else on it waiting, also the connection that was to take its place: its forwards and the old one's
+     * end came that much later.
+     */
+    private func answer(since generation: Int, to request: () -> Int32) async throws -> Int32 {
+        let deadline = Date().addingTimeInterval(config.connectionTimeout)
+        while true {
+            // Every wait can outlive the session, and its channels with it.
+            _ = try liveSession(since: generation)
+            let result = request()
+            guard result == LIBSSH2_ERROR_EAGAIN else { return result }
+            if Date() >= deadline { return LIBSSH2_ERROR_TIMEOUT }
+            await waitForSocket()
+        }
     }
 
     func startIOLoop() {
@@ -1319,7 +1363,10 @@ actor SSHConnection {
                 let requestIds = Array(execRequests.keys)
                 for requestId in requestIds {
                     guard let request = execRequests[requestId] else { continue }
+                    let wasStarted = request.isStarted
                     guard ensureExecChannelReady(request) else { continue }
+                    // Whoever waits for its turn to start gets it on the next pass.
+                    if !wasStarted { didWork = true }
 
                     guard let execChannel = request.channel else { continue }
                     guard pumpExecInput(request, channel: execChannel, didWork: &didWork) else { continue }
@@ -1361,13 +1408,16 @@ actor SSHConnection {
             if driveAbandonedOpens() {
                 didWork = true
             }
+            if driveAbandonedStart() {
+                didWork = true
+            }
 
             noteSendQueueFailure()
 
             // Channels still being closed keep the loop alive: nothing else
             // drives their EAGAIN retries. So do queued bytes.
             if shellChannels.isEmpty, execRequests.isEmpty, forwardChannels.isEmpty,
-                closingChannels.isEmpty, abandonedOpens.isEmpty, sendQueue.pendingBytes == 0 {
+                closingChannels.isEmpty, abandonedOpens.isEmpty, abandonedStart == nil, sendQueue.pendingBytes == 0 {
                 break
             }
 
@@ -1420,6 +1470,7 @@ actor SSHConnection {
         execRequests.removeAll()
         for request in requests.values {
             releaseChannelOpen(request.id)
+            releaseChannelAnswer(request.id)
             if let channel = request.channel {
                 libssh2_channel_close(channel)
                 libssh2_channel_free(channel)
@@ -1464,16 +1515,13 @@ actor SSHConnection {
         }
 
         if !request.isStarted, let execChannel = request.channel {
-            let execResult = libssh2_channel_process_startup(
-                execChannel,
-                "exec",
-                4,
-                request.command,
-                UInt32(request.command.utf8.count)
-            )
+            // Another channel waits for an answer; retry on a later pass.
+            guard claimChannelAnswer(request.id) else { return false }
+            let execResult = Self.startCommand(request.command, on: execChannel)
             if execResult == Int32(LIBSSH2_ERROR_EAGAIN) {
                 return false
             }
+            releaseChannelAnswer(request.id)
             if execResult != 0 {
                 finishExecRequest(request.id, error: SSHError.unknown("Exec failed: \(execResult)"))
                 return false
@@ -1560,6 +1608,12 @@ actor SSHConnection {
         let channel = request.channel
         request.channel = nil
 
+        if let channel, channelAnswerClaim == requestId {
+            // The computer has not answered its start yet.
+            request.settle(.failure(error ?? SSHError.channelOpenFailed))
+            abandonStart(AbandonedStart(owner: requestId, channel: channel, command: request.command))
+            return
+        }
         if let error {
             request.settle(.failure(error))
             if let channel { retireChannel(channel, holdsCommandSlot: true) }
@@ -1615,6 +1669,11 @@ actor SSHConnection {
         libssh2_channel_open_ex(session, "session", UInt32("session".utf8.count), 2 * 1024 * 1024, 32768, nil, 0)
     }
 
+    /// Starts a command on its channel, the same call until the computer answered.
+    static func startCommand(_ command: String, on channel: OpaquePointer) -> Int32 {
+        libssh2_channel_process_startup(channel, "exec", 4, command, UInt32(command.utf8.count))
+    }
+
     static func lastErrorText(_ session: OpaquePointer) -> String {
         var message: UnsafeMutablePointer<CChar>?
         var length: Int32 = 0
@@ -1628,13 +1687,14 @@ actor SSHConnection {
 
         let direction = libssh2_session_block_directions(session)
         let queued = sendQueue.pendingBytes > 0
-        guard direction != 0 || queued else { return }
 
         var pfd = pollfd()
         pfd.fd = socket
         pfd.events = 0
 
-        if direction & LIBSSH2_SESSION_BLOCK_INBOUND != 0 {
+        // With nothing named, only the computer's next bytes can change anything. This must not return at once: a caller
+        // that asks again and again would hold the connection.
+        if direction & LIBSSH2_SESSION_BLOCK_INBOUND != 0 || (direction == 0 && !queued) {
             pfd.events |= Int16(POLLIN)
         }
         // libssh2 itself never waits to send (the queue takes every byte); the queue does.
@@ -1797,7 +1857,7 @@ actor SSHConnection {
 
     private var commandSlotsInUse: Int {
         execRequests.count + activeUploads + closingChannels.filter(\.holdsCommandSlot).count
-            + abandonedOpens.filter(\.holdsCommandSlot).count
+            + abandonedOpens.filter(\.holdsCommandSlot).count + (abandonedStart == nil ? 0 : 1)
     }
 
     func awaitCommandSlot(admission: TimeInterval) async throws {

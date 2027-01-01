@@ -2,7 +2,8 @@
 //  SSHChannelOpens.swift
 //  GhostexNative
 //
-//  Channel opens whose caller stopped waiting, and the session-lifetime checks every suspended operation repeats.
+//  Channel opens and starts whose caller stopped waiting, the turns of the requests on channels, and the
+//  session-lifetime checks every suspended operation repeats.
 //
 
 import Foundation
@@ -27,7 +28,66 @@ final class AbandonedChannelOpen {
     }
 }
 
+/// A command's start that waits for its answer although nobody waits for the command any more.
+struct AbandonedStart {
+    /// The channel-answer claim it keeps until the answer came.
+    let owner: UUID
+    let channel: OpaquePointer
+    let command: String
+}
+
 extension SSHConnection {
+    /**
+     * CDXC:RemoteMachines 2027-01-01 WHY:
+     * Only one channel at a time may wait for the answer to a request (a terminal's steps, the start of a command or of
+     * an upload). libssh2 1.11.0 takes the first such answer that arrives, whichever channel it is for, and when it was
+     * another channel's the waiting call fails with -1 (packet.c `_libssh2_packet_requirev`). Since a terminal opens
+     * without blocking, every command that started meanwhile failed that way ("Exec failed: -1", on a Mac).
+     * The turn ends with the answer, also when the caller is gone by then: an answer that comes late would fail the next
+     * one. Who needs the channel-open claim too takes that one first, and nobody who waits to open holds this one.
+     * Opening a channel waits for other messages, so opens and requests do not disturb each other.
+     * SEE-ALSO: SSHConnection.swift (`startShell`, `ensureExecChannelReady`), SSHUpload.swift.
+     */
+    func claimChannelAnswer(_ owner: UUID) -> Bool {
+        guard let current = channelAnswerClaim else {
+            channelAnswerClaim = owner
+            return true
+        }
+        return current == owner
+    }
+
+    func releaseChannelAnswer(_ owner: UUID) {
+        if channelAnswerClaim == owner { channelAnswerClaim = nil }
+    }
+
+    /// Waits for that turn; the caller releases it. One that is cancelled or too late never gets it.
+    func awaitChannelAnswerClaim(_ owner: UUID, timeout: TimeInterval) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while true {
+            try Task.checkCancellation()
+            if claimChannelAnswer(owner) { return }
+            if Date() >= deadline { throw SSHError.timeout }
+            try await Task.sleep(nanoseconds: 2_000_000)
+        }
+    }
+
+    /// Takes over a start whose caller settles now. Its channel closes once the computer answered, or libssh2 stopped
+    /// waiting after its 60 s.
+    func abandonStart(_ start: AbandonedStart) {
+        abandonedStart = start
+        startIOLoop()
+    }
+
+    /// Asks once more for the abandoned start's answer. Returns true when it is settled.
+    func driveAbandonedStart() -> Bool {
+        guard let start = abandonedStart, libssh2Session != nil,
+            Self.startCommand(start.command, on: start.channel) != LIBSSH2_ERROR_EAGAIN else { return false }
+        abandonedStart = nil
+        releaseChannelAnswer(start.owner)
+        retireChannel(start.channel, holdsCommandSlot: true)
+        return true
+    }
+
     /**
      * CDXC:RemoteMachines 2026-11-14 WHY:
      * libssh2 keeps a channel open's state on the session, not on the channel, and the next open call on the session
@@ -82,6 +142,7 @@ extension SSHConnection {
     private func settleAbandonedOpen(_ open: AbandonedChannelOpen) {
         abandonedOpens.removeAll { $0 === open }
         releaseChannelOpen(open.owner)
+        releaseChannelAnswer(open.owner)
     }
 
     /**
