@@ -1,9 +1,10 @@
 /**
- * What a Live page's sheet shows until the page itself stands: first the picture on its card, which the phone has drawn
- * already, then the copy it kept of the page (`savedPages.ts`), drawn with Ghostex's page kit alone. It takes no touches,
+ * What a Live page's sheet shows until the page itself stands: the picture on its card, which the phone has drawn already,
+ * or without one the copy it kept of the page (`savedPages.ts`), drawn with Ghostex's page kit alone. It takes no touches,
  * and fades once the page is there.
  *
- * The picture comes first because a copy is a web view too: that takes a part of a second, and would hold up the sheet.
+ * Never the one and then the other: a copy is a web view too, comes hardly before the page itself, and stands blank for a
+ * moment where the picture was.
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -12,7 +13,6 @@ import { WebView } from 'react-native-webview';
 
 import { VerticalFade } from '../chat/native/transcript/verticalFade';
 import { pageThumbnailKey, usePageThumbnailStore } from '../chat/native/transcript/pageThumbnails';
-import { useAfterSheetSlide } from '../components/common/useSheetPresence';
 import { isBroadcastModeOn } from '../settingsSync/broadcastMode';
 import { savedPageHtml, type SavedPage } from './savedPages';
 
@@ -28,25 +28,14 @@ const TEXT_MARGIN = 14;
 const FIRST_LINE = 40;
 const FADE_HEIGHT = 72;
 
-/** How long the copy waits for the pictures at its top, which the card's picture shows already. */
-const PICTURES_MS = 1000;
-
-/** Says when the copy has been drawn; with `pictures`, also those on its first screen. */
-const drawnScript = (pictures: boolean): string => `(() => {
+/** Says when the copy has been drawn: its pictures may still come. */
+const DRAWN_SCRIPT = `(() => {
   if (location.protocol === 'about:' && !document.querySelector('meta')) return;
   const say = () => requestAnimationFrame(() => requestAnimationFrame(() => {
     try { window.ReactNativeWebView.postMessage('drawn'); } catch (_) {}
   }));
-  const wait = () => {
-    const missing = ${pictures} ? [...document.images].filter((one) => !one.complete && one.getBoundingClientRect().top < innerHeight) : [];
-    const there = missing.map((one) => new Promise((done) => {
-      one.addEventListener('load', done, { once: true });
-      one.addEventListener('error', done, { once: true });
-    }));
-    Promise.race([Promise.all(there), new Promise((done) => setTimeout(done, ${PICTURES_MS}))]).then(say);
-  };
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wait, { once: true });
-  else wait();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', say, { once: true });
+  else say();
 })();true;`;
 
 const bare = (address: string): string => address.split('#')[0];
@@ -63,7 +52,7 @@ export function SavedPageCover({
   over,
   onDrawn,
 }: {
-  /** The copy; null where the phone has none, and the card's picture stays. */
+  /** The copy, for a card without a picture; null where the phone has none. */
   page: SavedPage | null;
   pageId: string;
   light: boolean;
@@ -77,8 +66,7 @@ export function SavedPageCover({
   over: boolean;
   onDrawn: () => void;
 }) {
-  const [copy, setCopy] = useState<{ source: { html: string; baseUrl: string }; script: string } | null>(null);
-  /** The copy stands: the card's picture goes in the same step, so nothing of the two is ever seen double. */
+  const [source, setSource] = useState<{ html: string; baseUrl: string } | null>(null);
   const [copyStands, setCopyStands] = useState(false);
   const { width } = useWindowDimensions();
   const shown = useRef(new Animated.Value(1)).current;
@@ -101,16 +89,13 @@ export function SavedPageCover({
     // Said once per page shown.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasPicture]);
-  // Never with the sheet's first picture, which a web view holds up: behind the card's picture it comes after the slide.
-  const slid = useAfterSheetSlide();
-  const copyComes = page !== null && (slid || !hasPicture);
+  // Right after the sheet's first picture, which a web view would hold up.
   useEffect(() => {
-    if (!copyComes || page === null) return;
-    const html = savedPageHtml(page, light ? 'light' : 'dark', newNonce());
-    setCopy((has) => has ?? { source: { html, baseUrl: url }, script: drawnScript(hasPicture) });
-    // Made once for each page shown.
+    if (page === null || hasPicture) return;
+    setSource({ html: savedPageHtml(page, light ? 'light' : 'dark', newNonce()), baseUrl: url });
+    // Once for each page shown, by what the card had when it was opened.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [copyComes]);
+  }, []);
   const place = useMemo(() => {
     const inColumn = page === null || !/<html[^>]*\sdata-gx-app/iu.test(page.html);
     const wide = inColumn ? (width - 2 * TEXT_MARGIN) / TEXT_SHARE : width;
@@ -122,7 +107,7 @@ export function SavedPageCover({
     };
   }, [page, width]);
 
-  if (gone || (copy === null && picture === null)) return null;
+  if (gone || (source === null && picture === null)) return null;
   return (
     <Animated.View
       testID="page-cover"
@@ -130,10 +115,10 @@ export function SavedPageCover({
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       // Not see-through, as the picture and the copy are: the page below is painted well before it stands. Over an artwork
-      // the sheet hides the page until then.
-      style={[StyleSheet.absoluteFill, surface !== null && { backgroundColor: surface }, { opacity: shown }]}
+      // the sheet hides the page until then. Before the copy has been drawn, the sheet's own circle shows.
+      style={[StyleSheet.absoluteFill, surface !== null && (source === null || copyStands) && { backgroundColor: surface }, { opacity: shown }]}
     >
-      {picture !== null && !copyStands ? (
+      {picture !== null && source === null ? (
         <View style={styles.pictureRoom}>
           <Image
             source={{ uri: `data:image/${picture.format};base64,${picture.png}` }}
@@ -153,26 +138,24 @@ export function SavedPageCover({
           ) : null}
         </View>
       ) : null}
-      {copy !== null ? (
-        <View style={[StyleSheet.absoluteFill, { opacity: copyStands ? 1 : 0 }]}>
-          <WebView<object>
-            source={copy.source}
-            originWhitelist={['*']}
-            style={styles.copy}
-            injectedJavaScriptBeforeContentLoaded={lookScript}
-            injectedJavaScript={`${lookScript}\n${copy.script}`}
-            onMessage={() => {
-              setCopyStands(true);
-              onDrawn();
-            }}
-            // Only what was put in it: it goes nowhere.
-            onShouldStartLoadWithRequest={(request) => bare(request.url) === bare(url) || request.url.startsWith('about:')}
-            scalesPageToFit={false}
-            setSupportMultipleWindows={false}
-            scrollEnabled={false}
-            mediaPlaybackRequiresUserAction
-          />
-        </View>
+      {source !== null ? (
+        <WebView<object>
+          source={source}
+          originWhitelist={['*']}
+          style={styles.copy}
+          injectedJavaScriptBeforeContentLoaded={lookScript}
+          injectedJavaScript={`${lookScript}\n${DRAWN_SCRIPT}`}
+          onMessage={() => {
+            setCopyStands(true);
+            onDrawn();
+          }}
+          // Only what was put in it: it goes nowhere.
+          onShouldStartLoadWithRequest={(request) => bare(request.url) === bare(url) || request.url.startsWith('about:')}
+          scalesPageToFit={false}
+          setSupportMultipleWindows={false}
+          scrollEnabled={false}
+          mediaPlaybackRequiresUserAction
+        />
       ) : null}
     </Animated.View>
   );
