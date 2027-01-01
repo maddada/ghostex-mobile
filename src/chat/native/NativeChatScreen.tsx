@@ -87,6 +87,7 @@ import { InboxPlaceholder, WorkDock, dockHeightCap, workDockShown } from './card
 import { SuggestedPromptPill, suggestedPromptGapBelow } from './cards/SuggestedPromptPill';
 import { SUGGESTED_PROMPTS_ON_PHONE } from './cards/suggestedPromptsOnPhone';
 import { useChatColumn } from './chatColumn';
+import { useKeptDockCap } from './keptDockCap';
 import { ChatPlacementProvider, type ChatPlacement } from './chatPlacement';
 import { PillMenuSheet } from './cards/ChatPills';
 import { SessionDetailsSheet } from './cards/SessionDetailsSheet';
@@ -1004,8 +1005,14 @@ export default function NativeChatScreen({
   const [passing] = useState(passingPlace);
   const [passingHeight, setPassingHeight] = useState(0);
   const dockSpace = columnFrame.height - columnFrame.transcriptTop - Math.max(0, columnFrame.composerHeight);
+  const dockCapKept = useKeptDockCap({
+    cap: columnFrame.height < 0 ? undefined : dockHeightCap(dockSpace, keyboardUp),
+    chatKey: rustChatKey({ machine, projectId, sessionId }),
+    opening: !loaded || inPane || keyboardUp || composerExpanded ? null : columnFrame,
+    keeps: roomCounts && !inPane && !keyboardUp,
+  });
   const dockCap =
-    columnFrame.height < 0 ? undefined : Math.min(dockHeightCap(dockSpace, keyboardUp), dockSpace - passingHeight);
+    dockCapKept === undefined || columnFrame.height < 0 ? dockCapKept : Math.min(dockCapKept, dockSpace - passingHeight);
   // The working status has a line above the dock while the dock shows (`ActivityLine`; with a dock
   // the status has no card of its own); a finished turn's Worked line goes after its minute.
   const workedLineSpent = useWorkedLineSpent(document?.workingCard);

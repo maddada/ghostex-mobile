@@ -57,6 +57,20 @@ export function measureChatColumn(
   };
 }
 
+/**
+ * The cap the Inbox is drawn with (`keptDockCap.ts`): the chat's `own` once it rests, until then the one that chat had
+ * in such a window, or any chat.
+ */
+export function dockCapOf(
+  own: number | undefined,
+  rests: boolean,
+  window: number,
+  chatKey: string,
+  kept: ReadonlyMap<string, number>,
+): number | undefined {
+  return rests ? own : (kept.get(`${window} ${chatKey}`) ?? kept.get(`${window}`) ?? own);
+}
+
 // CDXC:SessionChat 2026-12-20 WHY: On iOS, rotating during a reconnect can deliver enough
 // transcript and box events in one React update to hit the nested update limit (#1898).
 // Read the latest layout once on the next frame, outside that commit, even during a long resize.
