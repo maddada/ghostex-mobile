@@ -106,7 +106,10 @@ beforeEach(() => {
       request.answer = (result) =>
         resolve({ ok: true, status: 200, text: async () => JSON.stringify({ ok: true, result }) });
       request.lose = () => reject(new Error('the connection was lost'));
-      signal.addEventListener('abort', () => reject(new Error('aborted')));
+      signal.addEventListener('abort', () => {
+        request.off = true;
+        reject(new Error('aborted'));
+      });
       requests.push(request);
     });
 });
@@ -207,6 +210,70 @@ test('what must not go out twice stays on the old connection, and its answer sti
   await until(() => old.closed);
   expect(old.answered).toBe(true);
   expect(requests.length).toBe(1);
+});
+
+/** The chat's socket is gone, and the next one is not due yet: as after a connection that died. */
+const losesSocket = async () => {
+  const socket = sockets.at(-1);
+  socket.closed = true;
+  socket.onclose();
+  await settle(0);
+};
+
+test('without a socket too, what was asked before goes out over the new connection and frees its place', async () => {
+  const { id, chats } = await openChat(['firstMessages', 'sendRequestLedger'], true);
+  const message = { text: 'Hello', sendRequestId: 'id-2' };
+  const skills = chats.rpc('readSessionChatSkills', { projectId: 'P' }, 20_000);
+  const sent = chats.rpc('sendSessionChatMessage', message, 20_000);
+  await until(() => requests.length === 2);
+  await losesSocket();
+  change(id, 2);
+  await until(() => requests.length === 4);
+  // The phone lets five requests to a computer run at a time: none of the old ones may hold a place.
+  expect(requests.map(({ port, method, off }) => [port, method, off === true])).toEqual([
+    [1001, 'readSessionChatSkills', true],
+    [1001, 'sendSessionChatMessage', true],
+    [1002, 'readSessionChatSkills', false],
+    [1002, 'sendSessionChatMessage', false],
+  ]);
+  expect(requests[3].params).toEqual(message);
+  requests[2].answer({ skills: [] });
+  requests[3].answer({ queued: true });
+  expect((await skills).error).toBeNull();
+  expect((await sent).error).toBeNull();
+  expect(requests.length).toBe(4);
+});
+
+test('without a socket too, what must not go out twice stays on the old connection', async () => {
+  const { id, chats } = await openChat(['firstMessages'], true);
+  // This computer keeps no ledger of what was sent, so the message could arrive twice.
+  const sent = chats.rpc('sendSessionChatMessage', { text: 'Hello', sendRequestId: 'id-3' }, 20_000);
+  await until(() => requests.length === 1);
+  await losesSocket();
+  change(id, 2);
+  await settle(60);
+  expect(requests.map(({ port, off }) => [port, off === true])).toEqual([[1001, false]]);
+  requests[0].answer({ queued: true });
+  expect((await sent).error).toBeNull();
+  expect(requests.length).toBe(1);
+});
+
+test('two changes without a socket: each connection had the message once, and it is handed back at once', async () => {
+  const { id, chats } = await openChat(['firstMessages', 'sendRequestLedger'], true);
+  const message = { text: 'Hello', sendRequestId: 'id-4' };
+  const sent = chats.request('sendSessionChatMessage', message, 20_000);
+  await until(() => requests.length === 1);
+  await losesSocket();
+  change(id, 2);
+  await until(() => requests.length === 2 && sockets.length === 2);
+  await losesSocket();
+  change(id, 3);
+  // The caller sends it as a command over the newest connection then, under the same id (transport.ts).
+  expect(await sent).toEqual({ kind: 'fallBack' });
+  expect(requests.map(({ port, params, off }) => [port, params, off === true])).toEqual([
+    [1001, message, true],
+    [1002, message, true],
+  ]);
 });
 
 test('a picture nearly here over the old connection counts, and a dead one does not hold it up', async () => {
