@@ -13,6 +13,7 @@
 import { commandLabel, commandText } from '../../../broadcast/drawnRegistry';
 import { useWasmMaskedText } from '../../../broadcast/wasmMask';
 import {
+  memo,
   useCallback,
   Children,
   forwardRef,
@@ -143,6 +144,7 @@ import {
 } from './InboxStatuses';
 import { SuggestionReports } from './SuggestionReports';
 import { InboxFold } from './InboxFold';
+import { sameInbox } from './inboxInputs';
 import { InboxHoldArea, heldKeys, holdRows, mergesDrawn, onlyDrawn, type InboxHold } from './InboxHold';
 import {
   CatchUpButton,
@@ -345,7 +347,7 @@ function dockMoreLabel(hiddenRows: JsonRecord[]): string {
  * button at the right): make the phone's chat match, one bar above the chat box, opening to the
  * docked rows as before; with no work items it is just the working status. The phone's limits stay (45% of the space, folded while typing).
  */
-export function WorkDock({
+export const WorkDock = memo(function WorkDock({
   document,
   chat: coreChat,
   onHostAction,
@@ -398,6 +400,8 @@ export function WorkDock({
   onMoving?: (moving: boolean) => void;
   /** Its card, for the room that is kept free for it the next time the chat opens. */
   surface?: RefObject<ViewInstance | null>;
+  /** The minute it is: with an older chat core a row's age is worked out as it is drawn (`questionAge.ts` `noteAge`). */
+  minute?: number;
 }) {
   // A row's `hostAction` button opens the app's own sheet instead of going to the chat core.
   const chat = useMemo<RustChat>(
@@ -1321,7 +1325,7 @@ export function WorkDock({
       </TranscriptEnvProvider>
     </TranscriptFlagsProvider>
   );
-}
+}, sameInbox);
 
 /** The menu's own row for Collapse All, which no core knows. */
 const FOLD_ALL: JsonRecord = { type: 'foldAll' };

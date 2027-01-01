@@ -23,7 +23,7 @@
  * apps/desktop/src/app/native_chat/being_built.rs (the desktop's group), and gx-chat-core
  * `extras/being_built.rs` (the state dot's decision: pink, `askColor`, while it waits on the user).
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useWasmMaskedText } from '../../../broadcast/wasmMask';
@@ -45,6 +45,7 @@ import { AgentMark } from './agentMark';
 import { askColor } from './askCard';
 import { Glyph, type GlyphName } from './icons';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
+import { PageHostContext } from './PageSheet';
 import type { ReplyDraftScope } from './replyDrafts';
 import {
   runSentCardAction,
@@ -298,13 +299,15 @@ function ReadingSheet({
   const mentionLabel = useWasmMaskedText(str(mention, 'label'));
   const jump = obj(value?.jump);
   const item = obj(value?.item) as SentHistoryItem | null;
-  const document = chat.state?.document;
+  // The Inbox itself draws only with something new of its own (`inboxInputs.ts`), which the typed text is not.
+  const state = (useContext(PageHostContext)?.chat ?? chat).state;
+  const document = state?.document;
   const cardContext: SentCardContext = {
     dispatch,
     fork,
     canFork: fork !== null && document?.forkFromMessageAvailable === true,
     canRewind: document?.rewindAvailable === true && document?.rewindEnabled === true,
-    draft: chat.state?.composer.text ?? '',
+    draft: state?.composer.text ?? '',
   };
   const actions = item !== null ? sentCardActions(item, cardContext) : [];
   /** Closes the sheet, then runs `then` once it has gone (iOS) or at once (Android). */

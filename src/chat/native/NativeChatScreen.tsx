@@ -345,6 +345,7 @@ export default function NativeChatScreen({
     setGbotSettings,
     parked,
   );
+  const showSettled = useCallback((title: string) => show(title, false), [show]);
   // A chat extension's answer that changed the draft raises its Undo toast once (gx-chat-core `chatExtensionUndo`).
   useChatExtensionUndo(chat, document?.chatExtensionUndo ?? null, showUndo);
   const openPageLink = usePageLinks(machine, projectId, setPage, show);
@@ -950,9 +951,9 @@ export default function NativeChatScreen({
       askedGroup.current = group;
       setBoardFocus({ key: '', group, seq: -Date.now(), asked: true });
       setPillMenu('board');
-      chat.dispatch({ type: 'showCoordinatorBoardGroup', group } as unknown as UserAction);
+      dispatch({ type: 'showCoordinatorBoardGroup', group } as unknown as UserAction);
     },
-    [chat],
+    [dispatch],
   );
   const focus = obj(obj(document?.coordinatorBoard)?.focus);
   const focusKey = str(focus, 'key');
@@ -1264,7 +1265,7 @@ export default function NativeChatScreen({
                     status={dockStatus}
                     onOpenWork={openWorkSheet}
                     onOpenWorkGroup={openWorkGroup}
-                    onAskSettled={(title) => show(title, false)}
+                    onAskSettled={showSettled}
                     onUndoToast={showUndo}
                     typing={composerShown && (((composerFocused || beside || caretComes) && keyboardUp) || composerLong)}
                     errorShown={errorBannerShown}
@@ -1272,6 +1273,7 @@ export default function NativeChatScreen({
                     moves={visible}
                     onMoving={columnMoves}
                     surface={inboxSurface}
+                    minute={Math.floor(Date.now() / 60_000)}
                     {...(dockCap !== undefined ? { maxHeight: dockCap } : {})}
                     gapBelow={
                       document === null
