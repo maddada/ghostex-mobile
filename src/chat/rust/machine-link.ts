@@ -703,11 +703,11 @@ class ChatMachineLink {
   }
 
   /**
-   * The way the open chat socket takes: through the SSH connection, which knows how much came in over it, or straight
-   * through the computer's tunnel. Null without one.
+   * The way the chat socket takes, also while it still opens: through the SSH connection, which knows how much came in
+   * over it, or straight through the computer's tunnel. Null without one.
    */
   socketWay(): 'ssh' | 'direct' | null {
-    if (!this.socketOpen) return null;
+    if (this.socket === null) return null;
     return this.direct ? 'direct' : 'ssh';
   }
 

@@ -99,8 +99,9 @@ test('where nothing comes the read goes out at once, as it always did', async ()
 });
 
 test('a connection that dies before the read is looked at when it always was', async () => {
+  // Asleep, so that the read is let go before the look.
+  frame = new FirstFrame({ id: 'one' }, () => true);
   frame.expect();
-  // Not followed, so that the read is let go before the look.
   frame.answered({ epoch: 0 });
   await pass(1_200, SLOW);
   await pass(1_300);
@@ -154,7 +155,8 @@ test('a packet lost on a very slow line does not let it go', async () => {
   expect(read.is).toBe('came');
 });
 
-test('of a chat the computer does not follow it goes as soon as before', async () => {
+test('of a chat that sleeps it goes as soon as before', async () => {
+  frame = new FirstFrame({ id: 'one' }, () => true);
   frame.expect();
   await pass(1_000, SLOW);
   frame.answered({ epoch: 0 });
@@ -189,7 +191,7 @@ test('other answers on the line do not hold the read back for ever, and less whe
   await pass(400, SLOW);
   expect(followed.is).toBe('goes');
 
-  frame = new FirstFrame({ id: 'one' });
+  frame = new FirstFrame({ id: 'one' }, () => true);
   frame.expect();
   await pass(1_000, SLOW);
   frame.answered({ epoch: 0 });
@@ -346,6 +348,7 @@ test('SSH that is still signing in beside it does not send the read out', async 
 });
 
 test('a chat that sleeps, one whose row did not come, an older app build: the read goes out as always', async () => {
+  frame = new FirstFrame({ id: 'one' }, () => true);
   await direct({ epoch: 0 });
   expect(hold()).toEqual({ is: 'goes', after: 0 });
   frame.stop();
@@ -375,4 +378,64 @@ test('with the connection replaced or the socket gone the read goes out at once'
   await pass(300);
   expect(gone.is).toBe('goes');
   await pass(1_000);
+});
+
+/** Nobody had the chat open for a while: its row comes back at once, and the core wants all rows 250 ms later. */
+const unfollowed = async (asleep) => {
+  frame = new FirstFrame({ id: 'one' }, asleep);
+  frame.expect();
+  await pass(150);
+  frame.answered({ epoch: 0 });
+  await pass(250);
+};
+
+test('a chat nobody had open waits for its frame like any other, both ways', async () => {
+  await unfollowed(() => false);
+  const ssh = hold();
+  await pass(1_200, 1_000_000);
+  expect(ssh.is).toBe('waits');
+  await pass(15_000, SLOW);
+  expect(ssh.is).toBe('waits');
+  frame.came();
+  await pass(50);
+  expect(ssh.is).toBe('came');
+
+  [way, ping] = ['direct', () => after(50)];
+  await unfollowed(() => false);
+  const straight = hold();
+  await pass(10_000);
+  expect(straight.is).toBe('waits');
+  frame.came();
+  await pass(50);
+  expect(straight.is).toBe('came');
+});
+
+test('where no row of it comes, the read goes out after a while all the same', async () => {
+  await unfollowed(() => false);
+  const at = Date.now();
+  const ssh = hold();
+  await pass(2_500);
+  expect(ssh.is).toBe('waits');
+  // The look at the connection is not held up with it.
+  expect(looks).toEqual([{ at, off: false }]);
+  await pass(1_000);
+  expect(ssh.is).toBe('goes');
+  // The count itself gets no answer.
+  linkStats = () => new Promise(() => undefined);
+  await unfollowed(() => false);
+  const uncounted = hold();
+  await pass(2_500);
+  expect(uncounted.is).toBe('goes');
+});
+
+test('one that falls asleep meanwhile is not waited for any longer', async () => {
+  let asleep = false;
+  [way, ping] = ['direct', () => after(50)];
+  await unfollowed(() => asleep);
+  const read = hold();
+  await pass(1_000);
+  expect(read.is).toBe('waits');
+  asleep = true;
+  await pass(300);
+  expect(read.is).toBe('goes');
 });
