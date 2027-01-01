@@ -9,6 +9,8 @@
 import { create } from 'zustand';
 
 export const SWITCH_REQUEST_DURATION_MS = 8_000;
+/** What is left of its time at least once a finger lets it go. */
+const LEAST_LEFT_MS = 1_500;
 
 export type SwitchRequest = {
   id: string;
@@ -31,7 +33,10 @@ export type SwitchRequest = {
 export type ActiveSwitchRequest = {
   machineId: string;
   request: SwitchRequest;
+  /** When its time began; moved on by as long as a finger held it. */
   receivedAt: number;
+  /** A finger holds it: its time stands still since then. */
+  heldAt?: number;
 };
 
 type SwitchRequestState = {
@@ -88,16 +93,38 @@ function parseSwitchRequest(value: unknown): SwitchRequest | null {
 export function noteSwitchRequestFrame(machineId: string, frame: { request?: unknown }): void {
   const request = parseSwitchRequest(frame.request);
   if (request === null) return;
+  show({ machineId, request, receivedAt: Date.now() });
+}
+
+/** Shows `active` until its time is over. */
+function show(active: ActiveSwitchRequest): void {
   clearDismissTimer();
-  const receivedAt = Date.now();
-  useSwitchRequestStore.setState({ active: { machineId, request, receivedAt } });
-  dismissTimer = setTimeout(() => {
-    const current = useSwitchRequestStore.getState().active;
-    if (current?.request.id === request.id && current.receivedAt === receivedAt) {
-      useSwitchRequestStore.setState({ active: null });
-    }
-    dismissTimer = null;
-  }, SWITCH_REQUEST_DURATION_MS);
+  useSwitchRequestStore.setState({ active });
+  dismissTimer = setTimeout(
+    () => {
+      dismissTimer = null;
+      const current = useSwitchRequestStore.getState().active;
+      if (current?.request.id === active.request.id && current.receivedAt === active.receivedAt) {
+        useSwitchRequestStore.setState({ active: null });
+      }
+    },
+    Math.max(0, active.receivedAt + SWITCH_REQUEST_DURATION_MS - Date.now()),
+  );
+}
+
+/** A finger took the notice, or let it go again: it never runs out under a finger. */
+export function holdSwitchRequest(requestId: string, held: boolean): void {
+  const active = useSwitchRequestStore.getState().active;
+  if (active === null || active.request.id !== requestId || held === (active.heldAt !== undefined)) return;
+  if (held) {
+    clearDismissTimer();
+    useSwitchRequestStore.setState({ active: { ...active, heldAt: Date.now() } });
+    return;
+  }
+  const { heldAt = Date.now(), ...rest } = active;
+  const now = Date.now();
+  const left = Math.max(LEAST_LEFT_MS, rest.receivedAt + SWITCH_REQUEST_DURATION_MS - heldAt);
+  show({ ...rest, receivedAt: now + left - SWITCH_REQUEST_DURATION_MS });
 }
 
 /** Dismisses the currently visible switch-request toast. */

@@ -44,6 +44,7 @@ import {
   Text,
   useWindowDimensions,
   View,
+  type ColorValue,
 } from 'react-native';
 import Modal from '../../../components/common/AppModal';
 import KeyboardAvoidingContainer from '../../../components/common/keyboard/KeyboardAvoidingContainer';
@@ -68,6 +69,9 @@ import {
   type ComputerAddress,
 } from '../../../webPreview/machineLinks';
 import { invalidatePreparedPage } from '../../../inbox/pagesAhead';
+import { SavedPageCover } from '../../../livePages/SavedPageCover';
+import { pageCardTitle, pageOpened, savedPage } from '../../../livePages/savedPages';
+import { withViewerQueries } from '../../../livePages/viewerQueries';
 import { LOOPBACK_HOST, localPreviewUrl, parseHttpUrl } from '../../../webPreview/urls';
 import { chatMachineLink } from '../../rust/machine-link';
 import type { RustChat } from '../../rust/useRustChat';
@@ -138,6 +142,8 @@ const PENDING_DRAFT_TIMEOUT_MS = 800;
 type PendingDraft = { draft: Record<string, unknown> | null; editedAt: number | null };
 /** Cap on waiting for a first-time artwork blur pass before revealing the loaded page. */
 const FIRST_BLUR_WAIT_MS = 350;
+/** How long a page loads before the sheet says so. */
+const LATE_MS = 400;
 /** Cap on waiting for a loaded page to say it is painted. */
 const PAINTED_WAIT_MS = 6000;
 /** Right padding of the sheet's top bar (`styles.bar.paddingRight`). */
@@ -210,29 +216,13 @@ function askMenuScript(inMenu: boolean): string {
 }
 
 /**
- * `path` asking the page for no Dark / Light switch of its own, which the sheet's ⋯ menu holds
- * (`?gx-theme-menu=1`, server/src/visual_pages/serve.rs `THEME_MENU_QUERY`), and for its large
- * pictures as their own files the WebView caches, which the page script's viewer takes
- * (`?gx-assets=1`, server/src/visual_pages/assets.rs). A gxserver from before either ignores it.
- */
-function withThemeMenuQuery(path: string): string {
-  const hash = path.indexOf('#');
-  let base = hash < 0 ? path : path.slice(0, hash);
-  const fragment = hash < 0 ? '' : path.slice(hash);
-  for (const wanted of ['gx-theme-menu=1', 'gx-assets=1']) {
-    if (!new RegExp(`[?&]${wanted}(&|$)`, 'u').test(base)) base = `${base}${base.includes('?') ? '&' : '?'}${wanted}`;
-  }
-  return `${base}${fragment}`;
-}
-
-/**
  * The page through the phone's forward on `localPort`, in the chat's theme. `gx-floating=1`: the
  * page closes itself once its answers are sent, as in the desktop's window. `gx-controls=right`
  * and `gx-controls-inset` align floating page chips (`.gx-outside-bar`) with the visual right edge
  * of the sheet's Close `×` glyph.
  */
 function sheetUri(page: ComputerAddress, localPort: number): string {
-  const themed = withPageTheme(withThemeMenuQuery(page.path), chatIsLightNow() ? 'light' : 'dark');
+  const themed = withPageTheme(withViewerQueries(page.path), chatIsLightNow() ? 'light' : 'dark');
   const separator = themed.includes('#') ? '&' : '#';
   return localPreviewUrl(
     page.scheme,
@@ -397,6 +387,20 @@ export function PageSheet({
   const [pageLoaded, setPageLoaded] = useState(false);
   /** The page itself is on screen, not only loaded: until then the sheet's own surface covers it. */
   const [painted, setPainted] = useState(false);
+  // While it loads, the copy the phone kept of it or its card's picture stands in its place (`SavedPageCover.tsx`).
+  const covers = page !== null && pageId !== null && inside === undefined;
+  const cover = useMemo(
+    () => (covers ? { key: {}, copy: savedPage(machineRef.current.id, pageId) } : null),
+    // Taken once for each page opened.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [covers, page, pageId],
+  );
+  const [covered, setCovered] = useState<object | null>(null);
+  const isCovered = cover !== null && covered === cover.key;
+  useEffect(
+    () => (pageId === null || waiting ? undefined : pageOpened(machineRef.current.id, pageId)),
+    [page, pageId, waiting],
+  );
   /** True once `PAGE_LAID_OUT_SCRIPT` confirmed the waiting page finished laying out. */
   const [laidOut, setLaidOut] = useState(false);
   const [loadEnds, setLoadEnds] = useState(0);
@@ -1132,6 +1136,7 @@ export function PageSheet({
   const webViewSource = useMemo(() => (uri === null ? undefined : { uri }), [uri]);
 
   if (page === null) return null;
+  const cardTitle = pageId === null ? '' : pageCardTitle(machine.id, pageId);
   const retry = () => setAttempt((current) => current + 1);
   // What the page leaves free above the area's bottom: the laptop pose's lower half, or the keyboard.
   // CDXC:SessionChat 2026-12-24 WHY: Android does not resize this modal for its keyboard (keyboardFrame.ts), and a
@@ -1345,10 +1350,23 @@ export function PageSheet({
               <Text style={styles.retryText}>{WebPreviewCopy.retryButton}</Text>
             </Pressable>
           </View>
-        ) : loading && !waiting ? (
+        ) : loading && !waiting && !isCovered ? (
           <View style={[styles.state, artBackdrop.active && styles.transparent]} pointerEvents="none">
-            <ActivityIndicator color={P.muted} />
+            {cover === null ? <ActivityIndicator color={P.muted} /> : <LateSpinner color={P.muted} />}
           </View>
+        ) : null}
+        {cover !== null && failure === null ? (
+          <SavedPageCover
+            key={pageId}
+            page={cover.copy}
+            pageId={pageId ?? ''}
+            light={P.light}
+            url={sheetUri(page, Number(cover.copy?.origin.split(':').at(-1) ?? 0))}
+            lookScript={artBackdrop.glassScript}
+            surface={artBackdrop.active ? null : P.background}
+            over={!loading}
+            onDrawn={() => setCovered(cover.key)}
+          />
         ) : null}
       </View>
     </View>
@@ -1415,10 +1433,10 @@ export function PageSheet({
       <PageArtBackdropView art={artBackdrop} />
       <View style={[styles.bar, artBackdrop.active && { borderBottomColor: P.ink(0.09) }]}>
         <View style={styles.heading}>
-          {title.length > 0 ? (
+          {title.length > 0 || cardTitle.length > 0 ? (
             <Text numberOfLines={1} style={styles.title}>
-              {/* The page's own title, read from the WebView, not from the masked chat document. */}
-              <Masked text={title} />
+              {/* The page's own title, read from the WebView, not from the masked chat document; until then its card's. */}
+              {title.length > 0 ? <Masked text={title} /> : cardTitle}
             </Text>
           ) : null}
         </View>
@@ -1472,6 +1490,16 @@ export function PageSheet({
       <AlertOutlet active />
     </Modal>
   );
+}
+
+/** The circle comes only when a page takes its time: most stand before the sheet does. */
+function LateSpinner({ color }: { color: ColorValue }) {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setLate(true), LATE_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return late ? <ActivityIndicator color={color} /> : null;
 }
 
 const useStyles = themedStyles((P) => ({

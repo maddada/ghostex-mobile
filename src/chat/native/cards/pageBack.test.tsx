@@ -372,14 +372,14 @@ describe('back on the Web preview', () => {
     return { preview, go, counts: () => ({ closed, walked }) };
   };
 
-  test('a Live page with anchor links behind it closes at once, by key and by arrow', async () => {
+  test('a Live page with anchor links behind it closes at once, by key and by its X', async () => {
     const page = open(PAGE.path);
     await settle();
     page.preview.update();
     page.go(`http://127.0.0.1:40123${PAGE.path}#prices`);
     expect(pressBack()).toBe(true);
     expect(page.counts()).toEqual({ closed: 1, walked: 0 });
-    page.preview.label('Back')?.onPress();
+    page.preview.label('Close preview')?.onPress();
     expect(page.counts()).toEqual({ closed: 2, walked: 0 });
   });
 

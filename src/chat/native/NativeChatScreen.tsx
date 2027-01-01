@@ -255,7 +255,22 @@ export default function NativeChatScreen({
   // Mounted ahead for a swipe, it counts as opened once its tab was selected.
   const [seen, setSeen] = useState(!parked);
   if (!parked && !seen) setSeen(true);
-  const chat = useRustChat({ machine, projectId, sessionId }, seen || !parked);
+  const core = useRustChat({ machine, projectId, sessionId }, seen || !parked);
+  // A tapped link to a Live page opens it at once, wherever in the chat it is (a card, a reply, the Inbox). The core hears
+  // of the tap as before, for what it marks as seen, but its word to open the page takes a third of a second and more.
+  const pageTapped = useRef<(page: ComputerAddress) => void>(() => undefined);
+  const { dispatch: coreDispatch } = core;
+  const dispatch = useCallback(
+    (action: UserAction) => {
+      if (action.type === 'openMarkdownLink' && action.external !== true && typeof action.href === 'string') {
+        const page = visualPageAddress(action.href);
+        if (page !== null) pageTapped.current(page);
+      }
+      coreDispatch(action);
+    },
+    [coreDispatch],
+  );
+  const chat = useMemo(() => ({ ...core, dispatch }), [core, dispatch]);
   // Share into Ghostex: what another app shared, once the chat picker chose this chat.
   useSharedItemsDelivery(chat, attachSessionKey(machine.id, sessionId));
   const theme = useTranscriptTheme();
@@ -295,6 +310,21 @@ export default function NativeChatScreen({
     },
     [hiddenChat],
   );
+  // What a tap opened already, until the core says to open it too.
+  const tappedPage = useRef<{ path: string; at: number } | null>(null);
+  pageTapped.current = (next) => {
+    tappedPage.current = { path: next.path, at: Date.now() };
+    setPage(next);
+  };
+  const setCorePage = useCallback(
+    (next: ComputerAddress | null) => {
+      const tapped = tappedPage.current;
+      tappedPage.current = null;
+      if (next !== null && tapped?.path === next.path && Date.now() - tapped.at < CORE_ANSWER_MS) return;
+      setPage(next);
+    },
+    [setPage],
+  );
   // The GBot whose settings the "GBot added" card's Open settings opened (the core's `openGbotSettings`).
   // A "Routine set" card's Edit opens the same sheet on its Routines tab (`editGbotRoutine`).
   const [gbotSettings, setGbotSettings] = useState<{ botId: string; tab?: GbotSettingsTab } | null>(null);
@@ -311,7 +341,7 @@ export default function NativeChatScreen({
     requestSwitchToTerminal,
     openHandoff,
     openChiefAgentChange,
-    setPage,
+    setCorePage,
     setGbotSettings,
     parked,
   );
@@ -912,6 +942,18 @@ export default function NativeChatScreen({
     setBoardFocus(null);
     setPillMenu('board');
   }, []);
+  // A count beside the Inbox and the Blocked pill open it at their group at once. The core is told too (it unfolds the
+  // group for good), but its answer takes a third of a second on a busy chat, so nothing waits for it.
+  const askedGroup = useRef<string | null>(null);
+  const openWorkGroup = useCallback(
+    (group: string) => {
+      askedGroup.current = group;
+      setBoardFocus({ key: '', group, seq: -Date.now(), asked: true });
+      setPillMenu('board');
+      chat.dispatch({ type: 'showCoordinatorBoardGroup', group } as unknown as UserAction);
+    },
+    [chat],
+  );
   const focus = obj(obj(document?.coordinatorBoard)?.focus);
   const focusKey = str(focus, 'key');
   const focusGroup = str(focus, 'group');
@@ -950,6 +992,9 @@ export default function NativeChatScreen({
       return;
     }
     seenFocus.current = focusSeq;
+    const answersTap = askedGroup.current !== null && askedGroup.current === focusGroup;
+    askedGroup.current = null;
+    if (answersTap) return;
     setBoardFocus({ key: focusKey, group: focusGroup || undefined, seq: focusSeq });
     setPillMenu('board');
   }, [focusKey, focusGroup, focusSeq, hasDocument]);
@@ -1218,6 +1263,7 @@ export default function NativeChatScreen({
                     sessionId={sessionId}
                     status={dockStatus}
                     onOpenWork={openWorkSheet}
+                    onOpenWorkGroup={openWorkGroup}
                     onAskSettled={(title) => show(title, false)}
                     onUndoToast={showUndo}
                     typing={composerShown && (((composerFocused || beside || caretComes) && keyboardUp) || composerLong)}
@@ -1281,6 +1327,7 @@ export default function NativeChatScreen({
                                 air={air === null ? null : { ...air, box }}
                                 menu={pillMenu}
                                 onMenuChange={setPillMenu}
+                                onOpenWorkGroup={openWorkGroup}
                                 armed={armed}
                                 links={links}
                                 hiddenPages={hiddenPages}
@@ -1450,6 +1497,8 @@ export default function NativeChatScreen({
 }
 
 const NO_HOST_ACTIONS: readonly string[] = [];
+/** How long after a tap on a page's link the core's own word to open that page still means the same tap. */
+const CORE_ANSWER_MS = 10_000;
 /** The Work sheet's document while the chat's masks are held: nothing of the chat. */
 const HELD_DOCUMENT = {} as ChatDocument;
 

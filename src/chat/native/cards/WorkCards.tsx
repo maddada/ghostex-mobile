@@ -152,6 +152,7 @@ import {
   dockCatchUpButton,
   dockFinishedCatchUp,
   useCatchUpRun,
+  useCatchUpStart,
 } from './InboxCatchUp';
 import { animateNextFold } from '../transcript/foldMotion';
 import { useTranscriptBottomStore } from '../transcript/bottomStore';
@@ -352,6 +353,7 @@ export function WorkDock({
   sessionId,
   status = null,
   onOpenWork,
+  onOpenWorkGroup,
   onAskSettled,
   onUndoToast,
   typing = false,
@@ -369,6 +371,8 @@ export function WorkDock({
   status?: WorkingCardValue | null;
   /** Opens the Work sheet, as the Work pill does (the chat screen's pill sheet). */
   onOpenWork?: () => void;
+  /** A count beside the Inbox: the Work sheet at that group. */
+  onOpenWorkGroup?: (group: string) => void;
   /** A row's button that opens something of the app's (`{ type: 'hostAction', action }`, gx-chat-core `extras/dock_stack.rs`): Pick model. */
   onHostAction?: (action: string) => void;
   /** Shows the chat's toast for an ask settled elsewhere while its sheet was open: "Answered" or "Withdrawn". */
@@ -629,6 +633,11 @@ export function WorkDock({
   // Catch up: its ▶ in the Inbox bar and the run it starts (InboxCatchUp.tsx); every ask shows in its sheet.
   const catchUp = dockCatchUp(document);
   useCatchUpRun(catchUp, chat.dispatch);
+  const catchUpStart = useCatchUpStart(catchUp);
+  const startCatchUp = (command: JsonRecord) => {
+    catchUpStart.started();
+    dispatch(command as never);
+  };
   // The rows the drawer shows before "See all answers" (gx-chat-core extras/recent_answers.rs).
   const recentShownValue = obj(document?.workDock)?.recentShown;
   const recentShown = typeof recentShownValue === 'number' ? recentShownValue : recent.length;
@@ -919,10 +928,12 @@ export function WorkDock({
                   ? openBlocked()
                   : group === 'review'
                     ? openReview()
-                    : dispatch({ type: 'showCoordinatorBoardGroup', group } as never)
+                    : onOpenWorkGroup !== undefined
+                      ? onOpenWorkGroup(group)
+                      : dispatch({ type: 'showCoordinatorBoardGroup', group } as never)
               }
               catchUp={catchUpButton}
-              onCatchUp={(command) => dispatch(command as never)}
+              onCatchUp={startCatchUp}
               onMore={clearInbox !== null || canFoldAll ? () => setHeadMenu(true) : undefined}
               onHeight={setHeadHeight}
               onOpenWork={
@@ -1062,6 +1073,7 @@ export function WorkDock({
                         scope={scope}
                         part="header"
                         catchUp={finishedCatchUp}
+                        onCatchUp={startCatchUp}
                       />
                     </DockStick>,
                     <StatusesSection
@@ -1248,7 +1260,7 @@ export function WorkDock({
             </ScrollView>
           ) : null}
         </Sheet>
-        <CatchUpSheet value={catchUp} chat={chat} />
+        <CatchUpSheet value={catchUpStart.value} chat={chat} onEndStart={catchUpStart.end} />
         <RecentSheet view={recentView} recent={recent} chat={chat} show={setRecentView} />
         <Sheet
           visible={swipeSnoozeRow !== null && swipeSnoozeChoices.length > 0}

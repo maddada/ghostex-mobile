@@ -176,6 +176,7 @@ export function PillsStrip({
   onRemoteScreen,
   menu,
   onMenuChange,
+  onOpenWorkGroup,
   hiddenPages = [],
   onShowPage,
   onClosePage,
@@ -215,6 +216,8 @@ export function PillsStrip({
   onClosePage?: (page: HiddenPage) => void;
   menu: string | null;
   onMenuChange: (menu: string | null) => void;
+  /** The Blocked pill: the Work sheet at its Blocked group. */
+  onOpenWorkGroup: (group: string) => void;
   armed: readonly ArmedAction[];
   /** Opens Delayed Actions; without it the timers are drawn but not pressable. */
   onArmedPress?: () => void;
@@ -334,9 +337,8 @@ export function PillsStrip({
     pill.id === 'stashed'
       ? onStashedPress?.()
       : pill.id === BLOCKED_PILL
-        ? // Blocked opens the board at its Blocked group (gx-chat-core `show_group`), through
-          // the board focus the chat screen keeps for the pill sheet.
-          chat.dispatch({ type: 'showCoordinatorBoardGroup', group: 'blocked' } as unknown as UserAction)
+        ? // Blocked opens the board at its Blocked group (gx-chat-core `show_group`).
+          onOpenWorkGroup('blocked')
         : pill.id === INTRO_PILL && coordinatorIntro(document)?.opensFlowPage === true
           ? /*
              * CDXC:Coordinators 2026-11-26 DECISION:
