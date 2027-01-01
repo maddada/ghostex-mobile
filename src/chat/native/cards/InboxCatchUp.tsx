@@ -32,7 +32,7 @@
  */
 import { ANSWER_TOUCH, useAnswerGuard, type AnswerGuard } from './AnswerGuard';
 import { Masked } from '../../../broadcast/Masked';
-import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, PanResponder, Platform, Pressable, Text, useWindowDimensions, View } from 'react-native';
 
 import type { ChatDocument } from '../../rust/document';
@@ -161,9 +161,45 @@ export function useCatchUpRun(value: JsonRecord | null, dispatch: Dispatch) {
   }, [wait, command, dispatch]);
 }
 
+/** How long the sheet waits for the run it was opened for. */
+const STARTING_MS = 4_000;
+/** The sheet before the core says what the run begins with: as tall as it will be, its line of counts kept free. */
+const STARTING: JsonRecord = { phase: 'starting', counts: '\u00a0' };
+
+/**
+ * Catch up's sheet comes up on the tap on its ▶, and its first card comes into it when the core has it: the core's answer
+ * takes a third of a second and more on a phone.
+ */
+export function useCatchUpStart(run: JsonRecord | null): { value: JsonRecord | null; started: () => void; end: () => void } {
+  const [starting, setStarting] = useState(false);
+  const there = str(run, 'phase').length > 0;
+  useEffect(() => {
+    if (!starting) return undefined;
+    if (there) {
+      setStarting(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => setStarting(false), STARTING_MS);
+    return () => clearTimeout(timer);
+  }, [starting, there]);
+  const started = useCallback(() => setStarting(true), []);
+  const end = useCallback(() => setStarting(false), []);
+  return { value: there || !starting ? run : STARTING, started, end };
+}
+
 /** The run's card in a sheet: a status, the pause, an ask, or the end. */
-export function CatchUpSheet({ value, chat }: { value: JsonRecord | null; chat: RustChat }) {
+export function CatchUpSheet({
+  value,
+  chat,
+  onEndStart,
+}: {
+  value: JsonRecord | null;
+  chat: RustChat;
+  /** Closed before the run was there. */
+  onEndStart: () => void;
+}) {
   const send = chat.dispatch as Dispatch;
+  const starting = value === STARTING;
   const close = obj(value?.close);
   // An open page hands over what was typed and not saved yet before a button takes it away.
   const leaving = useRef<(() => Promise<void>) | null>(null);
@@ -205,7 +241,12 @@ export function CatchUpSheet({ value, chat }: { value: JsonRecord | null; chat: 
     <Sheet
       visible={visible}
       backdrop={<CatchUpBackdrop open={visible} onSize={setSize} />}
-      onClose={() => close !== null && dispatch(close as never)}
+      onClose={() => {
+        if (starting) {
+          send({ type: 'inboxCatchUp', op: 'close' } as never);
+          onEndStart();
+        } else if (close !== null) dispatch(close as never);
+      }}
       onDismissed={() => {
         const open = replyAfter.current;
         replyAfter.current = null;
@@ -224,7 +265,9 @@ export function CatchUpSheet({ value, chat }: { value: JsonRecord | null; chat: 
       }
       maxHeight="100%"
     >
-      {value !== null ? (
+      {starting ? (
+        <CatchUpRoom />
+      ) : value !== null ? (
         <CatchUpBody
           value={value}
           chat={chat}
@@ -237,6 +280,17 @@ export function CatchUpSheet({ value, chat }: { value: JsonRecord | null; chat: 
       ) : null}
     </Sheet>
   );
+}
+
+/** The height a run's cards take. */
+function useRunHeight(): number {
+  const { height } = useWindowDimensions();
+  // The sheet's title takes more than the rest of a low window.
+  return Math.round(height * (useLowWindow() ? 0.68 : 0.82));
+}
+
+function CatchUpRoom() {
+  return <View style={{ height: useRunHeight() }} />;
 }
 
 function CatchUpBody({
@@ -257,9 +311,7 @@ function CatchUpBody({
   leaving: RefObject<(() => Promise<void>) | null>;
 }) {
   const styles = useStyles();
-  const { height } = useWindowDimensions();
-  // The sheet's title takes more than the rest of a low window.
-  const share = useLowWindow() ? 0.68 : 0.82;
+  const height = useRunHeight();
   const [bodyY, setBodyY] = useState(0);
   const [deckY, setDeckY] = useState(0);
   const phase = str(value, 'phase');
@@ -283,7 +335,7 @@ function CatchUpBody({
   }, [key, isPage, atOnce]);
   return (
     <View
-      style={[styles.body, solo ? { maxHeight: Math.round(height * share) } : { height: Math.round(height * share) }]}
+      style={[styles.body, solo ? { maxHeight: height } : { height }]}
       onLayout={({ nativeEvent }) => setBodyY(nativeEvent.layout.y)}
     >
       <View style={solo ? styles.innerFits : styles.inner}>

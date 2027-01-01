@@ -1,6 +1,9 @@
-import { expect, test } from 'bun:test';
-
 import { savedPageHtml } from './savedPages';
+
+// The globals `bun test` gives a test file, typed here for `bunx tsc --noEmit` (the repo has no test types).
+type Matchers = { toEqual(expected: unknown): void; toHaveLength(length: number): void; toBeLessThan(other: number): void };
+declare const test: (name: string, body: () => void) => void;
+declare const expect: (value: unknown) => Matchers;
 
 const page = {
   origin: 'http://127.0.0.1:40123',

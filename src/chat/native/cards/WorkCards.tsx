@@ -148,6 +148,7 @@ import {
   dockCatchUpButton,
   dockFinishedCatchUp,
   useCatchUpRun,
+  useCatchUpStart,
 } from './InboxCatchUp';
 import { animateNextFold } from '../transcript/foldMotion';
 import { useTranscriptBottomStore } from '../transcript/bottomStore';
@@ -616,6 +617,11 @@ export function WorkDock({
   // Catch up: its ▶ in the Inbox bar and the run it starts (InboxCatchUp.tsx); every ask shows in its sheet.
   const catchUp = dockCatchUp(document);
   useCatchUpRun(catchUp, chat.dispatch);
+  const catchUpStart = useCatchUpStart(catchUp);
+  const startCatchUp = (command: JsonRecord) => {
+    catchUpStart.started();
+    dispatch(command as never);
+  };
   // The rows the drawer shows before "See all answers" (gx-chat-core extras/recent_answers.rs).
   const recentShownValue = obj(document?.workDock)?.recentShown;
   const recentShown = typeof recentShownValue === 'number' ? recentShownValue : recent.length;
@@ -911,7 +917,7 @@ export function WorkDock({
                       : dispatch({ type: 'showCoordinatorBoardGroup', group } as never)
               }
               catchUp={catchUpButton}
-              onCatchUp={(command) => dispatch(command as never)}
+              onCatchUp={startCatchUp}
               onMore={clearInbox !== null || canFoldAll ? () => setHeadMenu(true) : undefined}
               onHeight={setHeadHeight}
               onOpenWork={
@@ -1043,6 +1049,7 @@ export function WorkDock({
                         scope={scope}
                         part="header"
                         catchUp={finishedCatchUp}
+                        onCatchUp={startCatchUp}
                       />
                     </DockStick>,
                     <StatusesSection
@@ -1229,7 +1236,7 @@ export function WorkDock({
             </ScrollView>
           ) : null}
         </Sheet>
-        <CatchUpSheet value={catchUp} chat={chat} />
+        <CatchUpSheet value={catchUpStart.value} chat={chat} onEndStart={catchUpStart.end} />
         <RecentSheet view={recentView} recent={recent} chat={chat} show={setRecentView} />
         <Sheet
           visible={swipeSnoozeRow !== null && swipeSnoozeChoices.length > 0}
