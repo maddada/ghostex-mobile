@@ -17,10 +17,8 @@ import { useMachinesStore } from '../../../machines/store';
 import { useMachineShares, useShareLinksSupported } from '../../../sharing/api';
 import { canSendToClaude, sendPageToClaude } from '../../../sharing/sendToClaude';
 import { ShareLinkSheet } from '../../../sharing/ShareLinkSheet';
-import { pageCardOnScreen } from '../../../livePages/savedPages';
-import { visualPageAddress } from '../../../webPreview/machineLinks';
-import { useChatInView, useNativeChatUi, useTranscriptEnv, useTranscriptFlags } from './context';
-import { useRowOnScreen } from './rowsOnScreen';
+import { keepPageCardTitle } from '../../../livePages/cardTitles';
+import { useNativeChatUi, useTranscriptEnv, useTranscriptFlags } from './context';
 import { useSmallPageCards } from './replyFolds';
 import { Glyph as ComposerGlyph } from '../composer/icons';
 import { Glyph } from './icons';
@@ -211,18 +209,11 @@ function PageCardBody({
     return () => clearTimeout(timer);
   }, [collapsed, dispatch, pageId, retryInMs, revision, thumbnailTheme]);
 
-  // While the reader has the card before them: without a picture the phone keeps its page ready (`livePages/savedPages.ts`).
-  const onScreen = useRowOnScreen();
-  const inView = useChatInView();
-  const ready = onScreen && inView && pageId.length > 0;
-  const withoutPicture = (entry?.png ?? unansweredEntry?.png) == null;
+  // For its sheet, until the page says its own (`livePages/cardTitles.ts`).
+  const machineId = machine?.id;
   useEffect(() => {
-    const address = ready ? visualPageAddress(url) : null;
-    if (address === null || machine === undefined) return undefined;
-    return pageCardOnScreen(machine, pageId, address, title, withoutPicture);
-    // The machine record is rebuilt on every connection the inventory records; only its id matters.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, machine?.id, pageId, url, title, answered, withoutPicture]);
+    if (machineId !== undefined && pageId.length > 0) keepPageCardTitle(machineId, pageId, title);
+  }, [machineId, pageId, title]);
 
   // Answered, with the reader's answers card right under it, which names the page and opens it
   // again (Q2995, desktop `answers_right_below`).
