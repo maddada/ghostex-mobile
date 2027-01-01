@@ -414,6 +414,7 @@ export class ComposerModel {
         if (state === 'uploading' && !kept.has(Number(token))) this.droppedTokens.add(Number(token));
       }
     }
+    if (this.cameBack?.onItsWay === true) this.cameBack.sent = this.state.text;
     this.set({
       pendingSend: true,
       text: '',
@@ -660,7 +661,12 @@ export class ComposerModel {
 
   /** `setComposerText` (desktop's `replace_draft`). */
   replace(content: string, caret: number | null, fromHistory: boolean, preserveError = false): void {
-    if (this.cameBack !== null && content.startsWith(this.cameBack.text)) this.cameBack.onItsWay = false;
+    const back = this.cameBack;
+    if (back !== null && content.startsWith(back.text)) {
+      // Sent while these words were on their way: they were joined with a message that left the field since.
+      if (back.onItsWay && back.sent !== undefined && content === `${back.text}\n${back.sent}`) content = back.text;
+      back.onItsWay = false;
+    }
     this.set({
       text: content,
       revision: this.state.revision + 1,
@@ -728,8 +734,11 @@ export class ComposerModel {
     this.hooks.onFocusRequested();
   }
 
-  /** The messages that came back and still lead the field, or are on their way to it (`failed`). */
-  private cameBack: { text: string; onItsWay: boolean } | null = null;
+  /**
+   * The messages that came back and still lead the field, or are on their way to it (`failed`), and the message that
+   * left the field meanwhile.
+   */
+  private cameBack: { text: string; onItsWay: boolean; sent?: string } | null = null;
 
   /**
    * `submissionFailed`: the core merges the failed text back with what was typed since. One that comes back right after
