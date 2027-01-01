@@ -49,3 +49,15 @@ export function inboxChat(chat: RustChat, dispatch: RustChat['dispatch']): RustC
     },
   };
 }
+
+/**
+ * A measured height (pt), the one before for as long as it only rounds another way: the same bar measures up to a pixel
+ * more or less depending on where it stands, and the Inbox moves with every message sent. Each new value drew all of it
+ * once more, up to a third of a second on a phone.
+ */
+export const steadyHeight = (was: number, is: number): number => (Math.abs(was - is) <= 0.5 ? was : is);
+
+type Place = { x: number; y: number; width: number; height: number };
+/** Whether two measured places are the same but for rounding. */
+export const samePlace = (was: Place, is: Place): boolean =>
+  (['x', 'y', 'width', 'height'] as const).every((side) => Math.abs(was[side] - is[side]) <= 0.5);

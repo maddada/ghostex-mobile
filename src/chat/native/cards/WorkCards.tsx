@@ -138,6 +138,7 @@ import { DockStick, StickyDockScroll, revealInDock, type DockArtPlace } from './
 import { foldAll, foldAllLook, type FoldSection } from '../../../inbox/foldAll';
 import { RatingMark } from '../../../inbox/RatingMark';
 import { restMark } from '../../../inbox/restMark';
+import { useHasScreenArtBackdrop } from '../../../theme/ScreenArtBackdrop';
 import { PingsHeader, dockPings, pingsOpen } from './InboxPings';
 import { InboxRowIcon, inboxRow } from './InboxRow';
 import {
@@ -158,7 +159,7 @@ import {
 } from './InboxStatuses';
 import { SuggestionReports } from './SuggestionReports';
 import { InboxFold } from './InboxFold';
-import { inboxChat, sameInbox } from './inboxInputs';
+import { inboxChat, sameInbox, samePlace, steadyHeight } from './inboxInputs';
 import { InboxHoldArea, heldKeys, holdRows, mergesDrawn, onlyDrawn, type InboxHold } from './InboxHold';
 import {
   CatchUpButton,
@@ -508,17 +509,21 @@ export const WorkDock = memo(function WorkDock({
   // Where the dock stands over the chat's artwork, for the sticky headers, which draw it again (`DockStick.tsx`).
   const dockColumn = useRef<ViewInstance>(null);
   const [artPlace, setArtPlace] = useState<DockArtPlace | null>(null);
+  const hasArt = useHasScreenArtBackdrop(P.light);
   /** The list opens or folds: the artwork behind the headers is placed once it rests, not in every frame. */
   const foldMoves = useRef(false);
   const placeArt = () => {
-    if (foldMoves.current) return;
+    if (foldMoves.current || !hasArt) return;
     artFrame?.current?.measureInWindow((left, top, width, height) =>
       dockColumn.current?.measureInWindow((x, y) => {
         const next = { x: x - left + styles.dockColumn.paddingHorizontal, y: y - top, width, height };
-        setArtPlace((now) => (now !== null && JSON.stringify(now) === JSON.stringify(next) ? now : next));
+        setArtPlace((now) => (now !== null && samePlace(now, next) ? now : next));
       }),
     );
   };
+  useEffect(() => {
+    if (hasArt) placeArt();
+  }, [hasArt]); // eslint-disable-line react-hooks/exhaustive-deps
   const rowTops = useRef(new Map<string, number>());
   const scrollToRow = useRef<string | null>(null);
   useEffect(() => {
@@ -696,6 +701,8 @@ export const WorkDock = memo(function WorkDock({
   const [headHeight, setHeadHeight] = useState(DOCK_HEAD_HEIGHT);
   // And what the line above the card takes while there is one (`ComputerAbove`).
   const [lineHeight, setLineHeight] = useState(0);
+  const headMeasured = useCallback((height: number) => setHeadHeight((was) => steadyHeight(was, height)), []);
+  const lineMeasured = useCallback((height: number) => setLineHeight((was) => steadyHeight(was, height)), []);
   const kept = useKeptListHeight(queuesAny(arr(obj(dock?.statuses)?.rows)), queueLineHeight(document));
   const listCap =
     maxHeight === undefined
@@ -1254,7 +1261,7 @@ export const WorkDock = memo(function WorkDock({
         {!cardShown ? null : (
           <View ref={dockColumn} style={[styles.dockColumn, { paddingBottom: gapBelow }]} onLayout={placeArt}>
             {computerAbove !== null ? (
-              <ComputerAbove computer={computerAbove} dispatch={dispatch} onHeight={setLineHeight} />
+              <ComputerAbove computer={computerAbove} dispatch={dispatch} onHeight={lineMeasured} />
             ) : null}
             <View ref={surface} style={[styles.dockSurface, { backgroundColor: fills.userBubble }]}>
               <DockHeader
@@ -1278,7 +1285,7 @@ export const WorkDock = memo(function WorkDock({
                 catchUp={catchUpButton}
                 onCatchUp={startCatchUp}
                 onMore={clearInbox !== null || canFoldAll ? () => setHeadMenu(true) : undefined}
-                onHeight={setHeadHeight}
+                onHeight={headMeasured}
                 onOpenWork={
                   onOpenWork ?? (() => dispatch({ type: 'showCoordinatorBoardGroup', group: 'needs' } as never))
                 }
