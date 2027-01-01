@@ -42,7 +42,7 @@
  */
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Platform, Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
+import { Keyboard, Platform, Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 
 import { Masked } from '../../../broadcast/Masked';
 import { useWasmMaskedText, useWasmMaskedTexts } from '../../../broadcast/wasmMask';
@@ -195,15 +195,11 @@ const leftAt = new WeakMap<RustChat['onViewRequest'], { row: { id: string; over:
 export function QuestionsMenu({
   chat,
   document,
-  onDone,
-  onOpenResource,
   filtersOpen,
   onFiltersClose,
 }: {
   chat: RustChat;
   document: ChatDocument;
-  onDone: () => void;
-  onOpenResource: (action: UserAction) => void;
   /** The filter dropdown (`QuestionsFilterTrigger` in the sheet's header) is open. */
   filtersOpen: boolean;
   onFiltersClose: () => void;
@@ -281,14 +277,20 @@ export function QuestionsMenu({
   const content = useRef(0);
   const leaving = useRef({ tops, opened: lastOpened });
   leaving.current = { tops, opened: lastOpened };
-  const clicked = useRef<string | null>(null);
+  // Previous and Next in a page over the list move the mark: the list follows, so it comes back at that row.
+  useEffect(() => {
+    const top = leaving.current.tops.find((row) => row.id === lastOpened)?.top;
+    if (!placed.current || top === undefined) return;
+    if (top < past.current || top + ROW_HEIGHT > past.current + view.current)
+      list.current?.scrollTo({ y: Math.max(0, top - (view.current - ROW_HEIGHT) / 2), animated: false });
+  }, [lastOpened]);
   useEffect(
     () => () => {
       const y = past.current;
       const first = leaving.current.tops.filter((row) => row.top <= y).pop() ?? leaving.current.tops[0];
       leftAt.set(place, {
         row: y > 1 && first !== undefined ? { id: first.id, over: y - first.top } : null,
-        opened: clicked.current ?? leaving.current.opened,
+        opened: leaving.current.opened,
       });
     },
     [place],
@@ -385,15 +387,10 @@ export function QuestionsMenu({
             onToggle={() => toggle(section.id)}
             onLater={(action) => chat.dispatch(action)}
             onPick={(row) => {
-              // Either opens where it is and the chat stays put; the core marks the row, and a page gets Previous
-              // and Next.
-              clicked.current = row.id;
-              const open = { type: 'jumpToQuestion', id: row.id, list: true } as const;
-              if (row.kind === 'form' || row.kind === 'chart') onOpenResource(open);
-              else {
-                chat.dispatch(open);
-                onDone();
-              }
+              // It opens over the list, which stays for the next one (`PillMenuSheet`'s `over`); the core marks the
+              // row, and a page gets Previous and Next.
+              Keyboard.dismiss();
+              chat.dispatch({ type: 'jumpToQuestion', id: row.id, list: true });
             }}
           />
         ))}
@@ -926,6 +923,7 @@ export function PillMenuSheet({
   open,
   onClose,
   onHost,
+  over,
 }: {
   chat: RustChat;
   document: ChatDocument;
@@ -933,6 +931,16 @@ export function PillMenuSheet({
   onClose: () => void;
   /** Runs a host action of the chat screen (Autopilot's "Autopilot settings…" row asks for `autopilotSettings`). */
   onHost?: (action: string) => void;
+  /**
+   * The sheets Chat Resources opens a row in, drawn inside its own so they come up over it: iOS shows no sheet beside
+   * an open one.
+   *
+   * CDXC:SessionChat 2027-01-01 DECISION:
+   * User: "for this one let's keep resources open when i click on one to open it please right now i keep needing to lcick
+   * again on it to pick anbother one". The list stays under what a row opened and is there again, at its place, once
+   * that closes. Desktop: `stay_open` in native_chat/option_menu/window.rs.
+   */
+  over?: ReactNode;
 }) {
   const styles = useStyles();
   const questions = open === 'resources' && (document.openQuestions?.total ?? 0) > 0;
@@ -1010,6 +1018,7 @@ export function PillMenuSheet({
       visible={shown !== undefined}
       onClose={close}
       onDismissed={onDismissed}
+      nested={over}
       title={
         open === INTRO_PILL
           ? (coordinatorIntro(document)?.title ?? shown?.label ?? '')
@@ -1111,8 +1120,6 @@ export function PillMenuSheet({
         <QuestionsMenu
           chat={chat}
           document={document}
-          onDone={close}
-          onOpenResource={openModal}
           filtersOpen={filtersOpen}
           onFiltersClose={() => setFiltersOpen(false)}
         />

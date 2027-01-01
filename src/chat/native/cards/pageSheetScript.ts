@@ -224,6 +224,9 @@ export const PAGE_SCRIPT = `(() => {
   const scrollUrl = /^\\/visual\\/[0-9a-f]{32}$/.test(pagePath) ? pagePath + '/scroll' : null;
   if (!scrollUrl) return;
   let savedY = null, saveTimer = 0, restoring = null, readerMoved = false;
+  // Previous or Next brought this page (fromTopScript): it shows from its top. Loaded again it goes back to the reader's place.
+  const fromTop = !!window.__gxFromTop && pagePath.endsWith('/visual/' + window.__gxFromTop)
+    && (performance.getEntriesByType('navigation')[0] || {}).type !== 'reload';
   const saveScroll = (leaving) => {
     clearTimeout(saveTimer);
     saveTimer = 0;
@@ -261,7 +264,7 @@ export const PAGE_SCRIPT = `(() => {
     .then((answer) => {
       const y = answer && Number.isFinite(answer.y) ? Math.max(0, answer.y) : 0;
       if (savedY === null) savedY = y;
-      if (y <= 0 || readerMoved) return;
+      if (y <= 0 || readerMoved || fromTop) return;
       const start = () => { if (!readerMoved) scrollBack(y); };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
       else start();
@@ -269,6 +272,9 @@ export const PAGE_SCRIPT = `(() => {
     .catch(() => {});
 })();
 true;`;
+
+/** Goes before {@link PAGE_SCRIPT}: the page `id` shows from its top, not from where it was left. */
+export const fromTopScript = (id: string): string => `window.__gxFromTop = ${JSON.stringify(id)};`;
 
 /**
  * The kit's cards without their see-through blur. Put in before the page draws, for every computer's pages, old ones too.

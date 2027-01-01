@@ -1409,7 +1409,12 @@ export type OpenQuestionsState = {
 };
 
 /** Where an open page stands among the pages of the list it was opened from, from 1. */
-export type PageStep = { at: number; of: number };
+export type PageStep = {
+  at: number;
+  of: number;
+  /** Previous or Next brought it: it shows from its very top, not from where it was left. */
+  fromTop?: boolean;
+};
 
 /** One folding section of the ? pill's list (gx-chat-core `questions/open_questions.rs`). */
 export type QuestionListSection = {
