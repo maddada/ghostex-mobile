@@ -1232,6 +1232,8 @@ export type QueuedPrompt = {
   paused?: boolean;
   /** The message that goes out next, which stands at the top of the chat box (core `next_in_queue`). */
   next?: boolean;
+  /** Why that one waits, unless it is only for the turn to end (core `next_status`). */
+  nextStatus?: string;
   /** What an entry of queued suggestions holds (core `extras::suggestion_queue`); absent for a message. */
   suggestions?: QueuedSuggestion[];
   /** What the row's Delete is called when it is not one: an entry's "Take back". */

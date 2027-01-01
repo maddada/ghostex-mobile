@@ -168,7 +168,7 @@ export function QueueNextLine({
   const message = useMessageSheet(document, dispatch);
   const prompt = nextPrompt(document);
   if (prompt === undefined && pill === null) return message.sheet;
-  const waitLabel = prompt === undefined || waitReason(prompt).length === 0 ? '' : coreText(prompt.waitLabel ?? '');
+  const waitLabel = coreText(prompt?.nextStatus ?? '');
   return (
     <>
       <View style={styles.next}>
