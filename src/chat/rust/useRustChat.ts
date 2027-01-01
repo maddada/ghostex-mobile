@@ -38,6 +38,8 @@ import { markSessionOpen } from '../../terminal/openTiming';
 export type RustChat = {
   /** Null while no target is set. */
   state: RustChatState | null;
+  /** `state` as it is now, for a tap in a part that isn't drawn with every change. Stable per chat. */
+  latest(): RustChatState | null;
   /** The rows this chat last showed, until the core has its own (`paintedChat.ts`); null from then on. */
   painted: PaintedChat | null;
   dispatch(action: UserAction): void;
@@ -199,6 +201,7 @@ export function useRustChat(target: RustChatTarget | null, seen = true, starts =
     },
     [host], // eslint-disable-line react-hooks/exhaustive-deps
   );
+  const latest = useCallback(() => host?.getState() ?? null, [host]);
   const retryCore = useCallback(() => host?.retryCore(), [host]);
   const measure = useCallback((measurement: ChatMeasurement) => host?.measure(measurement), [host]);
   const setTitle = useCallback((title: string | null) => host?.setTitle(title), [host]);
@@ -243,6 +246,7 @@ export function useRustChat(target: RustChatTarget | null, seen = true, starts =
   return useMemo<RustChat>(
     () => ({
       state,
+      latest,
       painted,
       dispatch,
       retryCore,
@@ -264,6 +268,7 @@ export function useRustChat(target: RustChatTarget | null, seen = true, starts =
     [
       host,
       state,
+      latest,
       painted,
       dispatch,
       retryCore,
