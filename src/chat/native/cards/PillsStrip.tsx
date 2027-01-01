@@ -30,7 +30,7 @@
  */
 
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Pressable, ScrollView, Text, View } from 'react-native';
+import { Animated, Easing, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
 import type { ChatDocument, ChatPill, NativeSwitchOffer, ViewChip } from '../../rust/document';
@@ -279,8 +279,9 @@ export function PillsStrip({
   useEffect(() => {
     if (savedDraft === null) setDraftOpen(false);
   }, [savedDraft]);
-  // The box's width, which the Saved draft pill shortens its label by (`savedDraft.ts`).
-  const [stripWidth, setStripWidth] = useState(0);
+  // The box's width, which the Saved draft pill shortens its label by (`savedDraft.ts`): the window's until it is
+  // measured, so that a chat that opens on a phone has its short label at once and the pills after it don't shift.
+  const [stripWidth, setStripWidth] = useState(useWindowDimensions().width);
   const hasDraftToggles =
     draftToggles !== null && (draftToggles.canToggleNoProject || draftToggles.canToggleCoordinator);
   const shown =

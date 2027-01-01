@@ -77,6 +77,7 @@ import { pickConnectorsComputer } from '../../settings/connectors';
 import GbotSettingsHost from '../../screens/sessions-screen/GbotSettingsHost';
 import type { GbotSettingsTab } from '../../screens/sessions-screen/GbotSettingsSheet';
 import { useKeyboardTop } from '../../components/common/keyboard/keyboardFrame';
+import { keyboardPutAway } from '../../components/common/keyboard/keyboardPutAway';
 import { useArmedActions } from './armedActions';
 import { NativeChatCards, NativeChatOverlays, PageHostContext, PageSheet, ResourceSheet, questionReplacesComposer } from './cards';
 import { DetailsToggle } from './cards/DetailsToggle';
@@ -884,8 +885,9 @@ export default function NativeChatScreen({
     return () => setShown(true);
   }, [closePillMenu, parked, setShown]);
   /*
-   * Swiped here with the keyboard up: it stays, and typing goes on in this chat's box. A tab selected in another way
-   * lets it go, as before. Before paint, so the field that had it is not asked to close it first.
+   * Swiped here with the keyboard up: it stays, and typing goes on in this chat's box. One that was put away stays
+   * away, and a tab selected in another way lets it go, as before. Before paint, so the field that had it is not asked
+   * to close it first.
    */
   const [keyboardRequests, setKeyboardRequests] = useState(0);
   const sheetKey = sheet?.sessionKey;
@@ -894,7 +896,8 @@ export default function NativeChatScreen({
   boxThere.current = composerShown && document !== null;
   useLayoutEffect(() => {
     if (parked || arriving === undefined || arriving.current !== sheetKey || !boxThere.current) return;
-    if (TextInput.State.currentlyFocusedInput() !== null) setKeyboardRequests((count) => count + 1);
+    if (TextInput.State.currentlyFocusedInput() === null || keyboardPutAway()) return;
+    setKeyboardRequests((count) => count + 1);
   }, [arriving, parked, sheetKey]);
   // The dock bar's Work items button: the Work sheet, as the Work pill opens it.
   const openWorkSheet = useCallback(() => {

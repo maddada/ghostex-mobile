@@ -3122,9 +3122,13 @@ export function runningRustChatHost(target: RustChatTarget): RustChatHost | null
 /** A chat of a screen that isn't live by then waits for its computer, and holds up nothing else on the phone. */
 const OPENING_MS = 10_000;
 
-/** Whether a chat opens now: it shows nothing yet, or somebody looks at it and its first text of the computer is still to come. */
-export function anyRustChatOpening(): boolean {
-  return [...hosts.values()].some(({ host, seen, seenAt = 0, closing }) => {
+/**
+ * Whether a chat opens now: it shows nothing yet, or somebody looks at it and its first text of the computer is still
+ * to come. `but` is the key of a chat that isn't asked about, such as a new one, which has no text to come.
+ */
+export function anyRustChatOpening(but: string | null = null): boolean {
+  return [...hosts].some(([key, { host, seen, seenAt = 0, closing }]) => {
+    if (key === but) return false;
     const { status } = host.getState();
     // Left already: nobody waits for it.
     if (closing === true) return false;
