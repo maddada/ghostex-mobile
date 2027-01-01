@@ -40,6 +40,7 @@ import {
   readServerEndpoint,
   tryFastPathServerEndpoint,
 } from './serverEndpoint';
+import { lookWhenSilent } from './silentLook';
 import { boxForward, boxHandshake, closeBoxForward, type BoxEndpoint } from '../../cloudBoxes/boxLink';
 import { cloudBoxEntryOfMachine, homeMachineOf } from '../../cloudBoxes/store';
 import { isCloudBoxMachineId, isReachable } from '../../cloudBoxes/types';
@@ -123,8 +124,6 @@ const QUIET_MS = 2_000;
 const CALM_QUIET_MS = 10_000;
 /** How long the link stays quick to ask after a chat opened, the app came back, the network changed or a touch. */
 const ATTENTIVE_MS = 30_000;
-/** How long a request or that question goes unanswered before the connection itself is checked (`onChatLinkSuspect`). */
-const SUSPECT_AFTER_MS = 1_000;
 /** How long that question (`GET /api/health`) may go unanswered before the chat counts as cut off. */
 const PROBE_TIMEOUT_MS = 5_000;
 /** How often a watched link looks at how long it has been quiet while the app is in the background. */
@@ -440,7 +439,7 @@ export function onChatLinkCutOff(listener: (machineId: string) => void): () => v
 const suspectListeners = new Set<(machineId: string, reason: string) => void>();
 
 /**
- * Hears a computer that left a chat's request or silence check unanswered for `SUSPECT_AFTER_MS`, with nothing else
+ * Hears a computer that left a chat's request or silence check unanswered for `SILENT_MS`, with nothing else
  * coming back from it either, in front. That only asks for a look at the connection, which stays when it answers, so
  * it comes long before the chat counts as cut off (`onChatLinkCutOff`).
  */
@@ -864,15 +863,17 @@ class ChatMachineLink {
     }, wait);
   }
 
-  /** Calls the connection suspect unless something comes back within `SUSPECT_AFTER_MS`. Returns how to stop. */
+  /** Calls the connection suspect when it falls silent before the answer is here. Returns how to stop. */
   suspectUnlessAnswered(reason: string): () => void {
     const askedAt = Date.now();
-    const timer = setTimeout(() => {
+    return lookWhenSilent(this.machine.id, {
+      heardAt: () => this.lastProgressAt(),
       // What was asked on the connection before says nothing about the one in use.
-      if (this.lastProgressAt() > askedAt || !foreground() || replacedByPhoneSince(this.machine.id, askedAt)) return;
-      for (const listener of suspectListeners) listener(this.machine.id, reason);
-    }, SUSPECT_AFTER_MS);
-    return () => clearTimeout(timer);
+      counts: () => foreground() && !replacedByPhoneSince(this.machine.id, askedAt),
+      suspect: () => {
+        for (const listener of suspectListeners) listener(this.machine.id, reason);
+      },
+    });
   }
 
   /**

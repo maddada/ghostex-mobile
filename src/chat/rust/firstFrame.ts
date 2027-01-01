@@ -13,6 +13,7 @@
 
 import { GhostexNative } from '../../../modules/ghostex-native/src';
 import { chatMachineLink } from './machine-link';
+import { SILENT_MS } from './silentLook';
 import type { MachineConnectionTarget } from '../../machines/credentials';
 
 /** The core reads all rows 2.5 s after the one at the earliest, if its answer named a place in the chat. */
@@ -22,6 +23,8 @@ const LOOK_MS = 250;
 const STILL_MS = 1_500;
 /** Less than this in that time is the connection's own checks, not rows. */
 const ROWS_BYTES = 1_024;
+/** By then the look at the connection that the read would have begun took place (`silentLook.ts`). */
+const LOOK_DONE_MS = SILENT_MS + 50;
 /** The longest it is waited for: other answers on the connection bring bytes too. */
 const MOST_MS = 20_000;
 /** The same where the computer said that nothing follows the chat yet: a sleeping one never gets a frame. */
@@ -38,7 +41,7 @@ export class FirstFrame {
   /** How much had come in when it last grew by rows, and when that was seen; null while nothing is known. */
   private grown: { bytes: number; at: number } | null = null;
   private asking = false;
-  private held: { since: number; settle: () => void } | null = null;
+  private held: { since: number; settle: () => void; callOffLook: () => void } | null = null;
 
   constructor(private readonly machine: MachineConnectionTarget) {}
 
@@ -68,6 +71,7 @@ export class FirstFrame {
 
   /** The chat or its core ends: whoever waits is not told. */
   stop(): void {
+    this.held?.callOffLook();
     this.held = null;
     this.end();
   }
@@ -80,13 +84,15 @@ export class FirstFrame {
     if (this.timer === null || this.held !== null || !this.coming()) return null;
     const since = Date.now();
     const link = chatMachineLink(this.machine);
-    const answered = link.suspectUnlessAnswered('a chat request got no answer');
+    const callOffLook = link.suspectUnlessAnswered('a chat request got no answer');
     return new Promise((resolve) => {
       this.held = {
         since,
+        callOffLook,
         settle: () => {
-          // With nothing coming any more the look is still due, when it always was.
-          if (this.here) answered();
+          // With nothing coming any more the look is still due when it always was. Those after it are the read's own.
+          if (this.here) callOffLook();
+          else setTimeout(callOffLook, Math.max(0, since + LOOK_DONE_MS - Date.now()));
           resolve();
         },
       };
