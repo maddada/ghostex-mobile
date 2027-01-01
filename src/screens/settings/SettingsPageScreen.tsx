@@ -23,6 +23,7 @@ import DictateLanguagePage from './DictateLanguagePage';
 import SoundPickerPage from './SoundPickerPage';
 import KeyboardPage from './KeyboardPage';
 import NotificationsPage from './NotificationsPage';
+import OutsideAppsPage from './OutsideAppsPage';
 import MacPermissionsPage from './MacPermissionsPage';
 import LicencesPage from './LicencesPage';
 import AboutPage from './AboutPage';
@@ -137,6 +138,8 @@ function SettingsPageBody({ page }: { page: SettingsPageId }) {
       return <AgentsHubPage />;
     case 'connectors':
       return <ConnectorsPage />;
+    case 'outsideApps':
+      return <OutsideAppsPage />;
     case 'collab':
       return <CollabPage />;
     case 'advanced':

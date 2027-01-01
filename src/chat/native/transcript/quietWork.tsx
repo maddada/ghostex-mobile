@@ -118,12 +118,12 @@ export function quietStepText(tool: unknown): [string, string] {
 }
 
 /** The turning loader of a line or step whose call still runs. */
-function Loader({ color }: { color: string }) {
-  const turn = useLoop(1000, Easing.linear);
+export function Loader({ color, size = 12, periodMs = 1000 }: { color: string; size?: number; periodMs?: number }) {
+  const turn = useLoop(periodMs, Easing.linear);
   const rotate = turn.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
   return (
-    <Animated.View style={{ width: 12, height: 12, transform: [{ rotate }] }}>
-      <Glyph name="loader-2" size={12} color={color} />
+    <Animated.View style={{ width: size, height: size, transform: [{ rotate }] }}>
+      <Glyph name="loader-2" size={size} color={color} />
     </Animated.View>
   );
 }

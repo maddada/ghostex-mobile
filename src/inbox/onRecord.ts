@@ -20,8 +20,11 @@ import { inWords } from '../chat/native/cards/answers';
 import type { UserAction } from '../chat/rust/actions';
 import { onRustChatHostStarted, openRustChatHostsForMachine, type RustChatHost } from '../chat/rust/host';
 
-/** What the reader wrote and ticked, which an answer that was taken back or did not go through gives back to its item. */
-export type InboxWritten = { reply?: string; picks?: string[] };
+/**
+ * What the reader wrote and ticked, which an answer that was taken back or did not go through gives back to its item.
+ * `comment` when the words are a suggestion's Comment + queue.
+ */
+export type InboxWritten = { reply?: string; picks?: string[]; comment?: true };
 
 /**
  * A command as its computer gets it. `asWords` marks a reply for an older Ghostex, which takes ticks or words but not

@@ -27,6 +27,7 @@ import type { BoostRow, BoostsDocument } from '../../rust/document';
 import { Glyph, type GlyphName } from '../composer/icons';
 import { Sheet } from '../composer/Sheet';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
+import { PILL_RADIUS } from './pillShape';
 
 /** The Boosts' accent, the desktop's (`boosts.rs` `accent`): the main coordinator's gold on dark, a deeper gold on light. */
 function accent(light: boolean): string {
@@ -276,7 +277,7 @@ const useStyles = themedStyles((P) => ({
     height: 25,
     paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: 999,
+    borderRadius: PILL_RADIUS,
     borderWidth: 1,
     borderColor: P.ink(0.1),
   },

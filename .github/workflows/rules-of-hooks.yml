@@ -1,0 +1,22 @@
+name: React rules of hooks
+
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'scripts/check-rules-of-hooks.mjs'
+      - '.github/workflows/rules-of-hooks.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'scripts/check-rules-of-hooks.mjs'
+      - '.github/workflows/rules-of-hooks.yml'
+
+jobs:
+  rules-of-hooks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: node scripts/check-rules-of-hooks.mjs

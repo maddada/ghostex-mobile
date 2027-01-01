@@ -127,8 +127,8 @@ function joinedSpaceProjectIds(
 }
 
 /**
- * The summary the drawer renders for one workspace: its projects, their sessions, and its Spaces,
- * then the Spaces of the workspaces it shows (`joinedWorkspaceIds`) with the projects they claim.
+ * The summary the drawer renders for one workspace: its projects, their sessions, and its Spaces
+ * with the Spaces of the workspaces it shows (`joinedWorkspaceIds`) with the projects they claim.
  * Unchanged when the computer has no workspaces.
  */
 export function filterSummaryForWorkspace(summary: GhostexMobileSummary, workspaceId: string): GhostexMobileSummary {
@@ -151,30 +151,28 @@ export function filterSummaryForWorkspace(summary: GhostexMobileSummary, workspa
     const place = homeChats.placeOf(session);
     return !byId.has(place) || keptProjectIds.has(place);
   });
-  // Own Spaces first, then each joined workspace's in workspace order, as gx-core `window_spaces` sorts the row.
-  const spaceIdsOf = (ownerId: string): string[] =>
-    summary.sidebarSpaces.order.filter((spaceId) => {
-      const space = summary.sidebarSpaces.spaces[spaceId];
-      return space !== undefined && resolveWorkspaceId(workspaces, space.workspaceId) === ownerId;
-    });
-  const ownSpaceIds = spaceIdsOf(workspaceId);
+  // Its own Spaces and the joined workspaces' in the one stored order, wherever the user dragged them, as gx-core
+  // `window_spaces` keeps them (CDXC:Workspaces 2026-11-26 in packages/gx-protocol/src/side_state.rs).
   const hiddenHere = workspaces.workspaces[workspaceId]?.hiddenSpaceIds ?? [];
-  const spaces: Record<string, GhostexSidebarSpace> = Object.fromEntries(
-    ownSpaceIds.map((spaceId) => [spaceId, summary.sidebarSpaces.spaces[spaceId]]),
-  );
-  const spaceIds = [...ownSpaceIds];
-  for (const joinedId of joined) {
-    const name = workspaces.workspaces[joinedId]?.name ?? joinedId;
-    for (const spaceId of spaceIdsOf(joinedId)) {
-      const space = summary.sidebarSpaces.spaces[spaceId];
-      // Hide Here leaves the Space off this workspace's row only (the phone has no Show hidden).
+  const spaces: Record<string, GhostexSidebarSpace> = {};
+  const spaceIds: string[] = [];
+  for (const spaceId of summary.sidebarSpaces.order) {
+    const space = summary.sidebarSpaces.spaces[spaceId];
+    if (space === undefined) continue;
+    const ownerId = resolveWorkspaceId(workspaces, space.workspaceId);
+    if (ownerId === workspaceId) {
+      spaces[spaceId] = space;
+    } else if (joined.includes(ownerId)) {
+      // Hide Here hides the Space in this workspace's row only.
       spaces[spaceId] = {
         ...space,
-        joinedWorkspaceName: name,
+        joinedWorkspaceName: workspaces.workspaces[ownerId]?.name ?? ownerId,
         hidden: space.hidden === true || hiddenHere.includes(spaceId),
       };
-      spaceIds.push(spaceId);
+    } else {
+      continue;
     }
+    spaceIds.push(spaceId);
   }
   return {
     ...summary,

@@ -23,12 +23,14 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useNavigation, type RouteProp, useRoute } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import * as Clipboard from 'expo-clipboard';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Image, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { chatMachineLink, unreachableMessage } from '../chat/rust/machine-link';
 import { ErrorBanner } from '../addProject/primitives';
 import ActionSheet, { type ActionSheetItem } from '../components/common/ActionSheet';
+import { showToast } from '../components/common/toastStore';
 import { SetupButton } from '../components/onboarding/SetupPrimitives';
 import { FeedbackCopy } from '../copy';
 import {
@@ -58,7 +60,17 @@ import {
   pickFeedbackImages,
   withoutImage,
 } from '../feedback/feedbackImages';
-import { feedbackClient, feedbackFooter, feedbackRequest, sendFeedback } from '../feedback/feedbackRelay';
+import {
+  cancelWaitingReport,
+  dismissSentReport,
+  loadWaitingReports,
+  refusedLine,
+  sendFeedback,
+  useWaitingReports,
+  waitingLine,
+} from '../feedback/feedbackOutbox';
+import { feedbackClient, feedbackFooter, feedbackRequest } from '../feedback/feedbackRelay';
+import type { WaitingReport } from '../feedback/outbox';
 import { installedAppVersion } from '../updates/androidSelfUpdate';
 import { takeUpdateAction, useUpdateAction } from '../updates/updateNotice';
 import { useInventoryStore } from '../inventory/store';
@@ -68,6 +80,7 @@ import { useTerminalStore } from '../terminal/sessions';
 import { GhostexPalette, GhostexRadii } from '../theme/palette';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
 import { readableSecondaryText } from '../theme/sidebarAppearance';
+import { useHour24 } from '../time/clock';
 import { Caption, SettingsScreenLayout, ToggleRow, useSettingsStyles } from './settings/SettingsControls';
 import { Masked } from '../broadcast/Masked';
 
@@ -81,9 +94,12 @@ const START_AGENT_TIMEOUT_MS = 180_000;
 type Step =
   | { kind: 'compose' }
   | { kind: 'review'; title: string; body: string }
-  | { kind: 'sent'; issueNumber: number; issueUrl: string };
+  | { kind: 'sent'; issueNumber: number; issueUrl: string }
+  /** It can't go out now: the phone keeps it and sends it by itself. */
+  | { kind: 'waiting'; report: WaitingReport; title: string; body: string };
 
 export default function FeedbackScreen() {
+  useHour24();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const route = useRoute<RouteProp<RootStackParamList, 'Feedback'>>();
   const styles = useSettingsStyles();
@@ -106,6 +122,10 @@ export default function FeedbackScreen() {
 
   const updateAction = useUpdateAction();
   const [step, setStep] = useState<Step>({ kind: 'compose' });
+  /** The report the `waiting` step is about, as it is now. */
+  const kept = useWaitingReports(({ reports }) =>
+    step.kind === 'waiting' ? reports.find((report) => report.id === step.report.id) : undefined,
+  );
   const [username, setUsername] = useState('');
   const [message, setMessage] = useState('');
   const [images, setImages] = useState<FeedbackImage[]>([]);
@@ -284,9 +304,13 @@ export default function FeedbackScreen() {
     setBusy(true);
     setError(null);
     try {
-      const issue = await sendFeedback(feedbackRequest(step.title, step.body, images, name));
+      const outcome = await sendFeedback(feedbackRequest(step.title, step.body, images, name));
       forgetCrash();
-      setStep({ kind: 'sent', ...issue });
+      setStep(
+        outcome.kind === 'sent'
+          ? { kind: 'sent', ...outcome.issue }
+          : { kind: 'waiting', report: outcome.report, title: step.title, body: step.body },
+      );
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     } finally {
@@ -297,18 +321,57 @@ export default function FeedbackScreen() {
   const input = [styles.input, local.input];
   const multiline = [styles.input, local.input, local.multiline];
 
-  if (step.kind === 'sent') {
+  // Soon after Send it may be out already, while the person still reads this page.
+  const shown: Step = kept?.state.is === 'sent' ? { kind: 'sent', ...kept.state.issue } : step;
+
+  if (shown.kind === 'sent') {
     return (
       <SettingsScreenLayout>
         <Text style={[styles.linkTitle, local.heading]}>{FeedbackCopy.sentTitle}</Text>
-        <Caption>{FeedbackCopy.sentBody(step.issueNumber)}</Caption>
-        <Caption>{step.issueUrl}</Caption>
+        <Caption>{FeedbackCopy.sentBody(shown.issueNumber)}</Caption>
+        <Caption>{shown.issueUrl}</Caption>
         <View style={local.buttons}>
           <SetupButton label={FeedbackCopy.done} onPress={() => navigation.goBack()} style={local.button} />
           <SetupButton
             label={FeedbackCopy.openIssue}
             variant="primary"
-            onPress={() => void Linking.openURL(step.issueUrl)}
+            onPress={() => void Linking.openURL(shown.issueUrl)}
+            style={local.button}
+          />
+        </View>
+      </SettingsScreenLayout>
+    );
+  }
+
+  if (step.kind === 'waiting') {
+    const report = kept ?? step.report;
+    return (
+      <SettingsScreenLayout>
+        <Text style={[styles.linkTitle, local.heading]}>{FeedbackCopy.savedTitle}</Text>
+        <Caption>{report.state.is === 'refused' ? refusedLine(report.state) : waitingLine(report)}</Caption>
+        {error !== null ? <ErrorBanner message={error} /> : null}
+        <View style={local.buttons}>
+          <SetupButton
+            label={FeedbackCopy.cancelSending}
+            onPress={() =>
+              void cancelWaitingReport(step.report.id)
+                .then((outcome) => {
+                  if (outcome.kind === 'busy') return setError(FeedbackCopy.beingSent);
+                  if (outcome.kind === 'sent') {
+                    setError(null);
+                    return setStep({ kind: 'sent', ...outcome.issue });
+                  }
+                  setError(outcome.kind === 'gone' || outcome.mayBePosted ? FeedbackCopy.mayBePosted : null);
+                  setStep({ kind: 'review', title: step.title, body: step.body });
+                })
+                .catch(() => setError(FeedbackCopy.cancelFailed))
+            }
+            style={local.button}
+          />
+          <SetupButton
+            label={FeedbackCopy.done}
+            variant="primary"
+            onPress={() => navigation.goBack()}
             style={local.button}
           />
         </View>
@@ -383,6 +446,7 @@ export default function FeedbackScreen() {
           />
         </View>
       ) : null}
+      <EarlierReports />
       <Text style={styles.cardLabel}>{FeedbackCopy.usernameLabel}</Text>
       <TextInput
         keyboardAppearance={appearance.light ? 'light' : 'dark'}
@@ -627,6 +691,77 @@ function installedVersion(): string | null {
   }
 }
 
+/** The reports that had to wait: when each goes out, or its link. */
+function EarlierReports() {
+  useHour24();
+  const styles = useSettingsStyles();
+  const appearance = useAppearance();
+  const local = useMemo(() => createStyles(appearance), [appearance]);
+  const reports = useWaitingReports((state) => state.reports);
+  useEffect(() => void loadWaitingReports(), []);
+  if (reports.length === 0) return null;
+
+  const takeBack = async (id: string): Promise<void> => {
+    const outcome = await cancelWaitingReport(id).catch(() => null);
+    if (outcome === null) return void showToast(FeedbackCopy.cancelFailed, { error: true });
+    if (outcome.kind === 'busy') return void showToast(FeedbackCopy.beingSent);
+    if (outcome.kind === 'sent') return void showToast(FeedbackCopy.waitedAndSent(outcome.issue.issueNumber));
+    if (outcome.kind === 'gone') return void showToast(FeedbackCopy.mayBePosted);
+    const { request } = outcome;
+    if (request !== null) await Clipboard.setStringAsync(`${request.title}\n\n${request.body}`);
+    const copied = request === null ? FeedbackCopy.stopped : FeedbackCopy.textCopied;
+    showToast(
+      outcome.mayBePosted
+        ? `${FeedbackCopy.mayBePosted}${request === null ? '' : ` ${FeedbackCopy.copied}`}`
+        : copied,
+    );
+  };
+  return (
+    <View style={[local.update, { borderColor: appearance.border }]}>
+      <Text style={styles.cardLabel}>{FeedbackCopy.earlierTitle}</Text>
+      {reports.map(({ id, title, state }) => (
+        <View key={id} style={local.earlier}>
+          <Text style={[styles.cardLabel, local.updateText]}>
+            <Masked text={title} />
+          </Text>
+          <Caption>
+            {state.is === 'sent'
+              ? FeedbackCopy.sentBody(state.issue.issueNumber)
+              : state.is === 'refused'
+                ? refusedLine(state)
+                : state.is === 'sending'
+                  ? FeedbackCopy.beingSent
+                  : waitingLine({ id, title, state, createdAt: 0 })}
+          </Caption>
+          {state.is === 'sent' ? (
+            <SetupButton
+              label={FeedbackCopy.openIssue}
+              variant="primary"
+              small
+              onPress={() => {
+                void Linking.openURL(state.issue.issueUrl);
+                void dismissSentReport(id);
+              }}
+            />
+          ) : state.is === 'sending' ? null : (
+            <SetupButton
+              label={
+                state.is === 'waiting'
+                  ? FeedbackCopy.cancelSending
+                  : state.why.kind === 'unreadable'
+                    ? FeedbackCopy.remove
+                    : FeedbackCopy.copyText
+              }
+              small
+              onPress={() => void takeBack(id)}
+            />
+          )}
+        </View>
+      ))}
+    </View>
+  );
+}
+
 function createStyles(appearance: Appearance) {
   return StyleSheet.create({
     update: {
@@ -635,6 +770,10 @@ function createStyles(appearance: Appearance) {
       padding: 12,
       gap: 10,
       marginBottom: 6,
+    },
+    earlier: {
+      gap: 6,
+      alignItems: 'flex-start',
     },
     updateText: {
       fontWeight: '400',

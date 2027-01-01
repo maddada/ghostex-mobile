@@ -164,7 +164,9 @@ export type ActionFields = {
   /** The Previous question pill: the next older unanswered question, wrapping to the newest. */
   previousQuestion: {};
   /** A row of the ? pill's list: scroll to that form or page and flash it, answered or not. */
-  jumpToQuestion: { id: string };
+  jumpToQuestion: { id: string; /** From the list itself: marks its row, and a page gets Previous and Next. */ list?: true };
+  /** Previous (`back`) or Next on the open page `from`: its neighbour in the list it was opened from (gx-chat-core `step_page`). */
+  stepPage: { from: string; back: boolean };
   /** "For later" (`later: true`) or "Not for later" on a question form or page (gx-chat-core `questions/later.rs`). */
   questionForLater: { id: string; later: boolean };
   /** A page card's or sheet's Export: the page's exported file comes back as the `pageExported` host action (gx-chat-core `questions/page_export.rs`). */
@@ -196,11 +198,11 @@ export type ActionFields = {
   goToResource: { id: string };
   /** The ? pill's list shows what the filter picks: `all`, `html`, `qa` or `charts`. */
   questionListFilter: { filter: string };
-  /** The list's search field: only the rows that match stay (cleared by `questionListReset`). */
+  /** The list's search field: only the rows that match stay, also once the list is closed. */
   questionListSearch: { text: string };
   /** The list's "Show more" (and scrolling to its end after one): one more page of rows (gx-chat-core `questions/open_questions.rs`). */
   questionListMore: {};
-  /** The list closed: back to its first page. */
+  /** Back to the list's first page with nothing searched. */
   questionListReset: {};
   /** A session name's pill on an agent message card: the other session, focused. Desktop: `inter_agent_message.rs`. */
   /** `serverId` names the session's computer (its Global Ref's first part); the core passes it to the host when it is not the chat's own. */
@@ -216,6 +218,8 @@ export type ActionFields = {
   restoreReturned: { text?: string };
   /** The host's answer to a `returnedPrompt` request: the prompt plus the current field text. */
   applyReturned: { text: string; current: string };
+  /** The host's answer to `swapComposerText`: whether the field was changed, and the text it holds now. */
+  boxAnswersPlaced: { placed: boolean; text: string };
   /** A failed send's text back into the field, merged with what was typed since. */
   restoreSubmission: { text: string; current: string };
 
@@ -254,7 +258,7 @@ export type ActionFields = {
   send: { text: string; draftVersion: DraftVersion; imagePaths?: string[]; sendNow?: boolean; interrupt?: boolean; caret?: number; clearArm?: boolean };
   /** Keep this session: takes a waiting `/clear` back (core `composer/clear_arm.rs`). */
   clearKeep: {};
-  queue: { text: string; draftVersion: DraftVersion; caret?: number };
+  queue: { text: string; draftVersion: DraftVersion; paused?: boolean; caret?: number };
   compact: { text: string; draftVersion: DraftVersion; caret?: number };
   /** Ask-on-Enter compact-before-sending prompt (core `composer/compact_prompt.rs`). */
   compactPromptOpen: {};
@@ -285,6 +289,7 @@ export type ActionFields = {
   unsend: { messageId?: string };
   /** End a waiting message's countdown and send it now, all of them without `messageId`; `appLeft` sends those the computer keeps no copy of. */
   sendWaitingNow: { messageId?: string; appLeft?: boolean };
+  queueWaiting: { messageId?: string };
 
   // ---- a new coordinator's first message (core `composer/first_message.rs`) ----------------
   /** Start on the card: hand the waiting first message to the agent. */
@@ -370,6 +375,12 @@ export type ActionFields = {
   /** Pictures for the answer are being saved: its Send waits (core `questions/async_controller.rs`). */
   asyncQuestionImagesPending: { pending: boolean };
   dismissNotice: {};
+  /** An approval card's "Stop asking in this chat", its notice's buttons, and "Open my Claude rules" (`approvalWhy` carries each). */
+  stopAsking: {
+    op: 'open' | 'openAll' | 'back' | 'confirm' | 'raised' | 'notRaised' | 'rules';
+    id: string;
+    message?: string;
+  };
   noticePrimary: { kind?: string; choiceIndex?: number };
   noticeSecondary: { kind?: string; choiceIndex?: number };
 
@@ -477,8 +488,6 @@ export type ActionFields = {
   setVerbose: { enabled: boolean };
   /** More actions > View: the chat's one level (gx-chat-core `transcript/view_level.rs`). */
   setDetailLevel: { level: 'summary' | 'normal' | 'detailed' };
-  /** Quiet View's choice from the View menu, or `null` (the chip) to go back to the default (gx-chat-core `transcript/quiet_view.rs`). */
-  setQuietView: { on: boolean | null };
   retry: {};
   /** Retry on the card of a session whose computer is offline (gx-chat-core `session/computer.rs`). */
   computerRetry: {};

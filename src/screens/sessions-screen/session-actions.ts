@@ -77,6 +77,8 @@ export type Overlay =
   | { kind: 'moveToProject'; ctx: SessionContext }
   /** An orchestrator's Goal & Instructions or Memory editor (./CoordinatorDetailsSheet.tsx). */
   | { kind: 'coordinatorDetails'; ctx: SessionContext; mode: 'goal' | 'memory' }
+  /** Make Coordinator's question and goal (./MakeCoordinatorDialog.tsx). */
+  | { kind: 'makeCoordinator'; ctx: SessionContext }
   /** An orchestrator's playbook, read-only (./CoordinatorPlaybookSheet.tsx). */
   | { kind: 'coordinatorPlaybook'; ctx: SessionContext }
   /** Export's result: the exported path. */
@@ -93,7 +95,6 @@ export type Overlay =
    * menu): a pick opens the agent menu on that project.
    */
   | { kind: 'newSessionProject'; currentMachineId: string }
-  | { kind: 'newCoordinator'; ctx: ProjectContext }
   | { kind: 'actionsMenu'; ctx: ProjectContext }
   | { kind: 'collectionMenu'; ctx: CollectionContext; view: 'root' | 'colors' }
   | { kind: 'collectionRename'; ctx: CollectionContext; error: string | null }
@@ -126,8 +127,10 @@ export type BulkSessionAction = {
   optimisticChange?: OptimisticInventoryChange;
 };
 
-export function closeMutation(sessionId: string): OptimisticInventoryChange {
-  return { kind: 'sessionClose', sessionId };
+export function closeMutation(sessionId: string, projectId?: string): OptimisticInventoryChange {
+  return projectId !== undefined && projectId.length > 0
+    ? { kind: 'sessionClose', sessionId, projectId }
+    : { kind: 'sessionClose', sessionId };
 }
 
 export function lifecycleSessionAction(session: GhostexSession, sleeping: boolean): BulkSessionAction {
@@ -172,7 +175,7 @@ export function killSessionAction(session: GhostexSession, closeSource: string):
       closeSource,
     ),
     closeWarmSession: true,
-    optimisticChange: closeMutation(session.sessionId),
+    optimisticChange: closeMutation(session.sessionId, session.projectId),
   };
 }
 

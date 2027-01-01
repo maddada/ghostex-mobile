@@ -45,11 +45,13 @@ import { useLaptopFold } from '../components/common/verticalBar/laptopFold';
 import { NO_BAR_INSETS } from '../components/common/verticalBar/layout';
 import { useScrollToBarEdges } from '../components/common/verticalBar/VerticalBarArea';
 import { UsageCopy } from '../copy';
+import { usageReason } from '../i18n/usageReason';
 import { machineDisplayLabel, machineName, useMachinesStore } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
 import type { PaneBarInset } from '../panes/geometry';
 import { machineTargetFor } from '../screens/terminal-screen/session-lookups';
 import { GhostexUiScale, GhostexRadii } from '../theme/palette';
+import { dayAndClock, useHour24 } from '../time/clock';
 
 import SegmentedStrip from '../components/common/SegmentedStrip';
 
@@ -520,7 +522,7 @@ function AccountSection({
     !broadcastMode && account.details.length > 0
       ? account.details.map((entry) => `${entry.label} ${entry.value}`).join(' · ')
       : '';
-  const shownUsageError = useWasmMaskedText(account.usageError);
+  const shownUsageError = useWasmMaskedText(usageReason(account.usageError));
   return (
     <View style={styles.account}>
       {/* CDXC:AgentProviders 2026-11-20 DECISION: User, of an amber account whose usage said nothing about it: "I see
@@ -766,6 +768,7 @@ function ResetsFooter({
   ready: boolean;
   onUse: ((reset: LimitReset, requestId: string) => Promise<{ outcome: string; message: string }>) | null;
 }) {
+  useHour24();
   const appearance = useAppearance();
   const broadcastMode = useBroadcastMode();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
@@ -908,7 +911,7 @@ function ResetsFooter({
 function localDate(at: string): string {
   const date = new Date(at);
   if (Number.isNaN(date.getTime())) return '';
-  return `${date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}, ${date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`;
+  return dayAndClock(date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }), date);
 }
 
 /** A bar filled with what is used: muted, full-strength once nearly used up. */

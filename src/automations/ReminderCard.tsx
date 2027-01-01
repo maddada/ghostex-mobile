@@ -5,6 +5,7 @@ import { AutomationsCopy } from '../copy';
 import { GhostexRadii, GhostexStrokeWidth, GhostexUiScale } from '../theme/palette';
 import { readableSecondaryText } from '../theme/sidebarAppearance';
 import type { Appearance } from '../theme/useAppearance';
+import { useHour24 } from '../time/clock';
 import { formatFullTimestamp, type AutomationReminder } from './model';
 
 /** When it fires, or what became of it: the desktop's words (native_automate/reminders.rs). */
@@ -40,6 +41,7 @@ export const ReminderCard = memo(function ReminderCard({
   appearance: Appearance;
   onCancel: (reminder: AutomationReminder) => void;
 }) {
+  useHour24();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const pending = reminder.status === 'pending';
   const failed = !pending && reminder.status !== 'sent' && reminder.status !== 'cancelled';

@@ -183,6 +183,7 @@ function offerUndo(from: MachineConnectionTarget, chat: Place, moved: Place, res
   const notice = showToast(`Moved to ${answer.projectName}`, {
     action: {
       label: 'Undo',
+      countsDown: true,
       onPress: () => {
         clearToast(notice);
         void undo();

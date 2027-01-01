@@ -14,8 +14,8 @@
  * into it and fails when they change; this file must give the same answers. The summary adapter supplies `hasQuestion` through the shared mobile-summary predicate.
  */
 
-import type { GhostexAttentionKind } from '../mobileSummary';
-import { ACTIVE_SPACE_LABEL, sessionKeepsActive } from '../../spaces/activeProjects';
+import type { GhostexAttentionKind, GhostexGbotsBot } from '../mobileSummary';
+import { ACTIVE_SPACE_LABEL, activeBotIds, activeProjectEnds, ghostexAiRefs } from '../../spaces/activeProjects';
 import { isWorker } from '../coordinatorTree';
 import { mergedRepoIdentities, repoIdentity, type RepoIdentity } from './repo';
 import {
@@ -81,6 +81,12 @@ export type UnifiedSessionInput = {
   isLead?: boolean;
   /** An agent in another session opened it (`GhostexSession.isSubworker`). */
   isSubworker?: boolean;
+  /** Started as a coordinator's thread, also by one on another computer. */
+  startedByCoordinator?: boolean;
+  /** Ghostex AI's own chat. */
+  isChief?: boolean;
+  /** When the user last wrote in it (ISO); absent when they never did. */
+  lastUserMessageAt?: string;
   /** On a thread: waiting, working, finished… as its coordinator's computer reports it. */
   threadState?: string;
   /** gxserver's `attention.kind === "needsInput"`: the attention waits on the user rather than being a finished turn. */
@@ -151,6 +157,14 @@ export type UnifiedProjectInput = {
   collectionId: string | null;
   /** The repos of a project that spans several, by name; absent for one repo. */
   repos?: string[];
+  /** Ghostex AI's, Ghostex Help's and the chats without a project: Ghostex's own folders the user does write in. */
+  isHome?: boolean;
+  isHelpHome?: boolean;
+  isNoProject?: boolean;
+  /** A GBot's folder: its chats are in the list, and no picker offers it for a session of the user's. */
+  isGbot?: boolean;
+  /** What keeps it in Active projects, beside the user's own messages (spaces/activeProjects.ts `activeBotIds`). */
+  gbot?: Pick<GhostexGbotsBot, 'pinned' | 'leftActiveAt'>;
 };
 
 export type UnifiedSpaceInput = {
@@ -455,16 +469,34 @@ export function buildUnifiedList<S>(
   if (machines.some((machine) => machine.activeProjects === true && machine.spaces !== null)) {
     options.spaces.push({ key: ACTIVE_PROJECTS_FILTER_KEY, label: ACTIVE_SPACE_LABEL, detail: null });
   }
+  const askedRefs = ghostexAiRefs(
+    machines.flatMap((machine) =>
+      machine.sessions.map((session) => ({ isChief: session.isChief, threads: session.remoteThreads })),
+    ),
+  );
   for (const [machineIndex, machine] of machines.entries()) {
     const machineKey = machineKeyOf(machine);
     options.machines.push({ key: machineKey, label: machine.label, detail: null });
     // The projects a session keeps active, and a worktree's parent with it (src/spaces/activeProjects.ts).
     const parentById = new Map(machine.projects.map((project) => [project.projectId, project.parentProjectId]));
-    const activeProjectIds = new Set<string>();
-    for (const session of machine.sessions) {
-      if (session.isFocused !== true && !sessionKeepsActive(session, nowMs)) continue;
-      activeProjectIds.add(session.projectId);
-      const parent = parentById.get(session.projectId);
+    const bots = new Map(
+      machine.projects.flatMap((project) => (project.gbot === undefined ? [] : [[project.projectId, project.gbot]])),
+    );
+    const activeProjectIds = new Set([
+      ...activeBotIds(bots, machine.sessions, (session) => session, nowMs),
+      ...activeProjectEnds({
+        projects: machine.projects.map((project) => ({ ...project, worktreeParentProjectId: project.parentProjectId })),
+        sessions: machine.sessions.filter((session) => !bots.has(session.projectId)),
+        placeOf: (session) => session.projectId,
+        isListed: () => true,
+        ruleOf: (session) => session,
+        nowMs,
+        askedRefs,
+      }).keys(),
+    ]);
+    for (const session of machine.sessions) if (session.isFocused === true) activeProjectIds.add(session.projectId);
+    for (const projectId of [...activeProjectIds]) {
+      const parent = parentById.get(projectId);
       if (parent != null) activeProjectIds.add(parent);
     }
     const remoteName = machine.isLocal ? null : machine.label;

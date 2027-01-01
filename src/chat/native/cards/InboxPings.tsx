@@ -2,7 +2,7 @@
  * The Inbox's Pings header (gx-chat-core `extras::inbox_pings`, the dock's `pings`): "Pings" over
  * the asks at the top of the open Inbox, drawn as the Statuses header is. A tap folds or unfolds
  * the pings (the core keeps the fold); its clock is Snooze all, and its ⋯ and a long press open a sheet that
- * has Snooze all (the dock's snooze lengths), Mark all as read and Dismiss all. The phone only lays out what the
+ * has Merge everything, Snooze all (the dock's snooze lengths), Mark all as read and Dismiss all. The phone only lays out what the
  * core gives; an older core sends no `pings` and the rows sit under the Inbox bar as before.
  *
  * CDXC:Coordinators 2026-12-12 SEE-ALSO: the user's decisions live in the main repo's
@@ -61,7 +61,12 @@ export function PingsHeader({
   const dismissAll = obj(value.dismissAll);
   const dismissAllCommand = obj(dismissAll?.command);
   const [menu, setMenu] = useState(false);
+  const mergeAll = obj(value.mergeAll);
+  const mergeAllCommand = obj(mergeAll?.command);
   const rows: WorkMenuRow[] = [];
+  if (mergeAllCommand) {
+    rows.push({ label: str(mergeAll, 'label'), icon: 'git-merge', command: mergeAllCommand, hint: str(mergeAll, 'hint') });
+  }
   rows.push(...snoozeAllRow(snoozeAll));
   if (markAllCommand) {
     rows.push({ label: str(markAll, 'label') || MARK_ALL_READ_LABEL, icon: 'checks', command: markAllCommand, hint: str(markAll, 'hint') });

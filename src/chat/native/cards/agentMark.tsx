@@ -11,6 +11,7 @@ const ACCENTS: Record<string, string> = {
   'antigravity-cli': '#749bff',
   browser: '#82b7ff',
   claude: '#d97757',
+  'claude-cloud': '#d67556',
   codebuddy: '#72d6ff',
   'command-code': '#22d3ee',
   'cursor-cli': '#edecec',
@@ -28,8 +29,10 @@ const ACCENTS: Record<string, string> = {
   'rovo-dev': '#4fc3a1',
 };
 
-export function AgentMark({ icon, size }: { icon: string | null | undefined; size: number }) {
+export function AgentMark({ icon: named, size }: { icon: string | null | undefined; size: number }) {
   const P = useTranscriptTheme();
+  // An account's provider is `grok`; its logo is Grok Build's.
+  const icon = named === 'grok' ? 'grok-build' : named;
   const Icon = icon ? AGENT_ICONS[icon] : undefined;
   if (Icon === undefined) return <Glyph name="robot" size={size} color={P.foreground} />;
   const accent = ACCENTS[icon ?? ''];

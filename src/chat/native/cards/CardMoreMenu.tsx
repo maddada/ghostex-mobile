@@ -136,7 +136,7 @@ export function pageMenuRows(
     theme?: 'dark' | 'light' | null;
     /** Show "Ask for changes…" under "Tell the agent". */
     askForChanges?: boolean;
-    /** Show "Dismiss", the Inbox row's own, after Snooze. */
+    /** Show "Discard", the Inbox row's own, after Snooze. */
     dismiss?: boolean;
     /** Show "Mark as unread" on a page the reader dismissed. */
     unread?: boolean;
@@ -169,7 +169,7 @@ export function pageMenuRows(
     ...section('Off my list', [
       ...(snooze ? [snoozeRow(pageId)] : []),
       ...(dismiss
-        ? [{ label: 'Dismiss', iconPath: 'titlebar/x.svg', command: { type: 'cancelQuestion', id: pageId } }]
+        ? [{ label: 'Discard', iconPath: 'titlebar/x.svg', command: { type: 'cancelQuestion', id: pageId } }]
         : []),
     ]),
     ...section(

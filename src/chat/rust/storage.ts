@@ -387,7 +387,14 @@ export async function scanMultipleStores(
 // Retained transcripts (`chatSnapshots`), one file per chat
 // ---------------------------------------------------------------------------------------------
 
-const SNAPSHOT_MAX_ENTRIES = 24;
+/**
+ * CDXC:SessionChat 2026-12-29 WHY: 24 chats was reached in one working day on the desktop, and a chat without a copy
+ * opens on an empty page while its computer is slow. The bytes are the limit now, about 70 chats of ordinary size;
+ * the phone had none.
+ * SEE-ALSO: `chatSnapshots` in apps/desktop/src/app/gx_chat/storage.rs (ghostex).
+ */
+const SNAPSHOT_MAX_ENTRIES = 200;
+const SNAPSHOT_MAX_BYTES = 32 * 1024 * 1024;
 const SNAPSHOT_MAX_AGE_MS = 7 * DAY_MS;
 
 function snapshotDirectory(): Directory {
@@ -486,10 +493,13 @@ export async function writeRetainedSnapshot(retainedKey: string, value: string |
     const stored = savedAtOf(await file.text());
     const incoming = savedAtOf(value);
     if (stored !== null && incoming !== null && stored > incoming) return;
-  } else {
-    file.create({ intermediates: true, overwrite: true });
+    await file.write(value);
+    return;
   }
+  file.create({ intermediates: true, overwrite: true });
   await file.write(value);
+  // Only for a chat that is new here: this asks the phone about every saved chat, and an open one is written again
+  // each second its agent works. `sweepChatStorage` prunes at every start.
   pruneSnapshots(directory, nowMs);
 }
 
@@ -514,13 +524,17 @@ function pruneSnapshots(directory: Directory, nowMs: number): void {
     if (entry.modified > 0 && nowMs - entry.modified > SNAPSHOT_MAX_AGE_MS) entry.file.delete();
   }
   const live = dated.filter((entry) => entry.modified <= 0 || nowMs - entry.modified <= SNAPSHOT_MAX_AGE_MS);
-  if (live.length <= SNAPSHOT_MAX_ENTRIES) return;
+  // The newest first; what no longer fits goes.
   live.sort((left, right) => {
     const lm = left.modified > 0 ? left.modified : nowMs;
     const rm = right.modified > 0 ? right.modified : nowMs;
-    return lm - rm;
+    return rm - lm;
   });
-  for (const entry of live.slice(0, live.length - SNAPSHOT_MAX_ENTRIES)) entry.file.delete();
+  let bytes = 0;
+  live.forEach((entry, index) => {
+    bytes += entry.file.size ?? 0;
+    if (index >= SNAPSHOT_MAX_ENTRIES || bytes > SNAPSHOT_MAX_BYTES) entry.file.delete();
+  });
 }
 
 /**

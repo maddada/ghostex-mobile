@@ -256,18 +256,6 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
       "next turn"
     ]
   },
-  "chatQuietViewCalm": {
-    "title": "Calm Quiet View",
-    "subtitle": "Keep the turn that is running as one line that counts its time (Working · 1m 12s), and have each line name only its reports; open a line to see the tool calls and messages sent inside it.",
-    "options": [],
-    "keywords": []
-  },
-  "chatToolCallLines": {
-    "title": "Tool call lines",
-    "subtitle": "Draw each run of an agent's tool calls as one quiet line that says what it is doing or did, with the calls as rows under it. Detailed view opens the lines, Normal keeps them shut. Off keeps the tool rows. Beta, off by default.",
-    "options": [],
-    "keywords": []
-  },
   "chatUnsend": {
     "title": "Unsend",
     "subtitle": "Every message you send waits a few seconds before the agent gets it, so you can unsend it. Press Esc or Ctrl+Z (Cmd+Z on a Mac), or the arrow beside the message, to get it back in the chat box. Answers from your Inbox, Catch up and Live pages wait too, with an Undo button, and 5 seconds also when this is off. A question you answer in its own chat goes right away. Your phone follows this switch.",
@@ -323,7 +311,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "claudeIdleCompactAbove": {
     "title": "Compact chats above",
-    "subtitle": "The size at and above which a chat counts as long, for every agent: an idle chat is compacted, and Ghostex compacts before carrying a session on after a restart or a usage-limit reset. An agent's row can set its own size for its idle compaction; Inherit there follows this one. A coordinator this big is compacted at its next quiet moment, without a long idle wait.",
+    "subtitle": "The size at and above which a chat counts as long, for every agent: an idle chat is compacted, and Ghostex compacts before carrying a session on after a restart or a usage-limit reset. An agent's row can set its own size for idle compaction. Coordinators, leads and chats with a standing role can compact at a quiet moment. For Claude Code in those roles, the default is 250K unless you saved a size.",
     "options": [
       "100K",
       "100000",
@@ -544,19 +532,19 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "coordinatorWork-focused": {
     "title": "Hard, focused work",
-    "subtitle": "The agent, model and effort for hard, focused work, the usual kind. Also ghostex coordinator start-thread --work focused.",
+    "subtitle": "The agent, model and effort for hard, focused work, the usual kind. Add more models and the first with room gets it. Also ghostex coordinator start-thread --work focused.",
     "options": [],
     "keywords": []
   },
   "coordinatorWork-large": {
     "title": "Large and complex work",
-    "subtitle": "The agent, model and effort a coordinator starts a thread on for large work. Also ghostex coordinator start-thread --work large.",
+    "subtitle": "The agent, model and effort a coordinator starts a thread on for large work. Add more models and the first with room gets it. Also ghostex coordinator start-thread --work large.",
     "options": [],
     "keywords": []
   },
   "coordinatorWork-simple": {
     "title": "Simple work",
-    "subtitle": "The agent, model and effort for simple work. Also ghostex coordinator start-thread --work simple.",
+    "subtitle": "The agent, model and effort for simple work. Add more models and the first with room gets it. Also ghostex coordinator start-thread --work simple.",
     "options": [],
     "keywords": []
   },
@@ -2454,6 +2442,27 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "options": [],
     "keywords": [
       "interface"
+    ]
+  },
+  "timeFormat": {
+    "title": "Time format",
+    "subtitle": "How Ghostex and your agents write the time of day, on all your computers and your phone.",
+    "options": [
+      "1:30 PM",
+      "12h",
+      "13:30",
+      "24h"
+    ],
+    "keywords": [
+      "am",
+      "pm",
+      "am/pm",
+      "clock",
+      "12-hour",
+      "12 hour",
+      "24-hour",
+      "24 hour",
+      "military time"
     ]
   },
   "unifiedGroupByProject": {

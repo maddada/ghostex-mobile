@@ -35,6 +35,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import { useShallow } from 'zustand/react/shallow';
 
 import { openAccountsOfThread } from '../../accounts/relayedSignIn';
 import { DocsCopy } from '../../copy';
@@ -53,7 +54,7 @@ import type { RootStackParamList } from '../../navigation/types';
 import { classifyMachineLink, visualPageAddress, type ComputerAddress } from '../../webPreview/machineLinks';
 import { useOpenMachineLink } from '../../webPreview/useOpenMachineLink';
 import type { ChatViewRequest } from '../rust/effects';
-import type { ChatDocument, NativeSwitchOffer } from '../rust/document';
+import type { ChatDocument, NativeSwitchOffer, PageStep } from '../rust/document';
 import { chatMachineLink } from '../rust/machine-link';
 import { rustChatKey } from '../rust/host';
 import { notePaintedRoom } from '../rust/paintedChat';
@@ -93,10 +94,21 @@ import { readExportedPage, shareExportedPage } from './cards/pageExport';
 import { openNamedSession, showNamedProject, usePageLinks } from './cards/pageLinks';
 import { undoPage } from './cards/pageAnswers';
 import { onPageReopened } from './cards/pageReopen';
-import { keepReplyDraft, SESSION_REPLY_ROW } from './cards/replyDrafts';
+import { isOwnDraft, keepReplyDraft, SESSION_REPLY_ROW } from './cards/replyDrafts';
 import { PageAnswersWaiting } from './cards/PageAnswersWaiting';
+import { PassingLines, PassingPlaceContext, passingPlace } from './cards/PassingLines';
 import { ConnectionLostNotice, SpinnerNotice, useConnectionLostNoticeShown } from './cards/ConnectionLostNotice';
 import type { BoardFocus } from './cards/CoordinatorBoard';
+import {
+  closeWorkPanel,
+  forgetWayToWorkPanel,
+  openWorkPanel,
+  openedFromWorkPanel,
+  putWorkPanelAside,
+  runWorkPanelBack,
+  useWorkPanels,
+  workPanelBack,
+} from './workPanel/store';
 import { num, obj, str } from './cards/json';
 import { remoteWorkerNotice, remoteWorkerOfAction, signInThereNotice } from './cards/remoteWorker';
 import { PILLS_IN_DOCK_BAR, PillsStrip, type PillsStripLinks } from './cards/PillsStrip';
@@ -105,7 +117,8 @@ import { GbotDeskBar } from './cards/GbotDesk';
 import { SideChatBar } from './cards/SideChats';
 import { useTerminalStore } from '../../terminal/sessions';
 import { ScreenArtBackdrop } from '../../theme/ScreenArtBackdrop';
-import { LoneScrollBottom, WorkingCard, cardGap, dockStatusCard, useWorkedLineSpent } from './cards/WorkingCard';
+import { LoneScrollBottom } from './cards/WorkingCard';
+import { statusShown } from './transcript/quietLines';
 import {
   COMPOSER_TOP_PADDING,
   NativeChatErrorCards,
@@ -151,6 +164,7 @@ import { SaveMarkdownDialog } from './transcript/SaveMarkdownDialog';
 import type { ToastKind } from '../../components/common/toastLook';
 import { extensionNotice } from './extensionNotice';
 import { ChatToast, toastKindOfLevel, type Toast } from './ChatToast';
+import { SavedCopyLine } from './composer/SavedCopyLine';
 import { ChatExtensionSlots } from './extensions/ChatExtensionSlots';
 import { useChatExtensionUndo } from './extensions/useChatExtensionUndo';
 import { TabSwipeView, type TabSwipe } from './TabSwipe';
@@ -280,6 +294,15 @@ export default function NativeChatScreen({
     },
     [hiddenChat],
   );
+  /** Where the open page stands in the Chat Resources list, while it is one opened from there. */
+  const [pageStep, setPageStep] = useState<{ page: ComputerAddress; step: PageStep } | null>(null);
+  const openPage = useCallback(
+    (next: ComputerAddress, step?: PageStep) => {
+      setPageStep(step === undefined ? null : { page: next, step });
+      setPage(next);
+    },
+    [setPage],
+  );
   // The GBot whose settings the "GBot added" card's Open settings opened (the core's `openGbotSettings`).
   // A "Routine set" card's Edit opens the same sheet on its Routines tab (`editGbotRoutine`).
   const [gbotSettings, setGbotSettings] = useState<{ botId: string; tab?: GbotSettingsTab } | null>(null);
@@ -296,7 +319,7 @@ export default function NativeChatScreen({
     requestSwitchToTerminal,
     openHandoff,
     openChiefAgentChange,
-    setPage,
+    openPage,
     setGbotSettings,
     parked,
   );
@@ -304,6 +327,11 @@ export default function NativeChatScreen({
   useChatExtensionUndo(chat, document?.chatExtensionUndo ?? null, showUndo);
   const openPageLink = usePageLinks(machine, projectId, setPage, show);
   const closePage = useCallback(() => setPage(null), [setPage]);
+  const dispatchChat = chat.dispatch;
+  const stepPage = useCallback(
+    (from: string, back: boolean) => dispatchChat({ type: 'stepPage', from, back }),
+    [dispatchChat],
+  );
   // Undo on what this chat's page sent opens it again (`cards/pageReopen.ts`).
   const inView = visible && !parked && screenFocused;
   useEffect(
@@ -650,7 +678,12 @@ export default function NativeChatScreen({
           if (reportMissingAgentError(machine.id, answer.error)) return;
           show(answer.error.message, true, 'Switch Account failed');
         });
-      } else if (action === 'toast') show(String(params.message ?? ''), params.level === 'error');
+      } else if (action === 'toast')
+        show(
+          String(params.message ?? ''),
+          params.level === 'error',
+          typeof params.title === 'string' ? params.title : undefined,
+        );
       else if (action === 'autopilotSettings') {
         // The Autopilot pill's "Autopilot settings…": Settings › Autopilot, on this chat's computer.
         useMachinesStore.getState().selectMachine(machine.id);
@@ -758,6 +791,7 @@ export default function NativeChatScreen({
     const pending = takeSessionChatSearch(machine.id, projectId, sessionId);
     if (pending === null) return;
     const { query, messageId } = pending;
+    putWorkPanelAside(attachSessionKey(machine.id, sessionId));
     chat.dispatch({ type: 'searchOpen', query, ...(messageId.length > 0 ? { messageId } : {}) });
   }, [chat, machine.id, projectId, screenFocused, sessionId, visible]);
   // Opened for an Inbox item it sent: to where that was, marked for a moment, with the way back.
@@ -769,6 +803,8 @@ export default function NativeChatScreen({
     if (visit === null) return;
     setLandAt(visit.at);
     setWayBack(visit.back);
+    // The message it was opened for is in the chat, under an open panel.
+    if (visit.at !== null) putWorkPanelAside(attachSessionKey(machine.id, sessionId));
     if (visit.card !== undefined) openWaitingCard(visit.card);
   }, [chat, machine.id, projectId, screenFocused, sessionId, visible]);
   // In a chat this phone never showed, the core drops the jump until it has read its store: it waits for the first rows.
@@ -831,10 +867,7 @@ export default function NativeChatScreen({
   // The card a board pill in the chat asked to see (gx-chat-core `show_item`): the board opens at
   // it once per tap. The first document a chat shows leaves an older tap alone.
   const [boardFocus, setBoardFocus] = useState<BoardFocus | null>(null);
-  const closePillMenu = useCallback(() => {
-    setPillMenu(null);
-    setBoardFocus(null);
-  }, []);
+  const closePillMenu = useCallback(() => setPillMenu(null), []);
 
   /*
    * CDXC:SessionChat 2026-11-12 DECISION:
@@ -860,11 +893,23 @@ export default function NativeChatScreen({
     // A screen that lets go of a host it shared leaves it shown.
     return () => setShown(true);
   }, [closePillMenu, parked, setShown]);
-  // The dock bar's Work items button: the Work sheet, as the Work pill opens it.
+  // The dock bar's Work items button and the Work pill open the Work panel (`WorkDock` draws it).
+  const chatKey = attachSessionKey(machine.id, sessionId);
   const openWorkSheet = useCallback(() => {
-    setBoardFocus(null);
-    setPillMenu('board');
-  }, []);
+    Keyboard.dismiss();
+    openWorkPanel(chatKey);
+  }, [chatKey]);
+  const onPillMenu = useCallback(
+    (menu: string | null) => (menu === 'board' ? openWorkSheet() : setPillMenu(menu)),
+    [openWorkSheet],
+  );
+  // Of two chats side by side the active one's panel is the one over the screen.
+  const selectedChat = useTerminalStore((store) => store.selectedSessionKey);
+  // Back to the panel this chat was opened from, or to its own put aside for something in the chat.
+  const openTabs = useTerminalStore((store) => store.tabs);
+  const panelBack = useWorkPanels(
+    useShallow((panels) => workPanelBack(panels, chatKey, openTabs.map((tab) => tab.sessionKey))),
+  );
   const focus = obj(obj(document?.coordinatorBoard)?.focus);
   const focusKey = str(focus, 'key');
   const focusGroup = str(focus, 'group');
@@ -904,8 +949,8 @@ export default function NativeChatScreen({
     }
     seenFocus.current = focusSeq;
     setBoardFocus({ key: focusKey, group: focusGroup || undefined, seq: focusSeq });
-    setPillMenu('board');
-  }, [focusKey, focusGroup, focusSeq, hasDocument]);
+    openWorkSheet();
+  }, [focusKey, focusGroup, focusSeq, hasDocument, openWorkSheet]);
   const [dropActive, setDropActive] = useState(false);
   const receiveImages = useCallback(
     (event: { nativeEvent: unknown }) => attachIntakeImages(chat, event.nativeEvent, (message) => show(message, true)),
@@ -949,30 +994,18 @@ export default function NativeChatScreen({
   const [composerLong, setComposerLong] = useState(false);
   // A tap on the suggested prompt brings the keyboard up over the words it put in the chat box.
   const [promptFocusRequests, setPromptFocusRequests] = useState(0);
+  // Lines that come and go above the Inbox (`PassingLines.tsx`). It gives them room only where there is none left.
+  const [passing] = useState(passingPlace);
+  const [passingHeight, setPassingHeight] = useState(0);
+  const dockSpace = columnFrame.height - columnFrame.transcriptTop - Math.max(0, columnFrame.composerHeight);
   const dockCap =
-    columnFrame.height < 0
-      ? undefined
-      : dockHeightCap(
-          columnFrame.height - columnFrame.transcriptTop - Math.max(0, columnFrame.composerHeight),
-          keyboardUp,
-        );
-  // The working status rides on the dock's bar while the dock shows (desktop `composer.rs`: with a
-  // dock the status has no bar of its own); a finished turn's Worked line goes after its minute.
-  const workedLineSpent = useWorkedLineSpent(document?.workingCard);
-  const dockStatus = document === null ? null : dockStatusCard(document, workedLineSpent);
-  const dockShown = document !== null && workDockShown(document, dockStatus);
+    columnFrame.height < 0 ? undefined : Math.min(dockHeightCap(dockSpace, keyboardUp), dockSpace - passingHeight);
+  const dockShown = document !== null && workDockShown(document);
   const connectionLostShown = useConnectionLostNoticeShown(machine, visible, document);
   const errorCardsShown = document !== null && chatErrorCardsShown(document);
   const errorBannerShown = connectionLostShown || errorCardsShown;
-  const workingBarShown =
-    document !== null &&
-    !dockShown &&
-    !workedLineSpent &&
-    document.workingCard?.inTranscript !== true &&
-    document.workingCard?.visible === true &&
-    document.workingCard?.label !== null;
   const belowErrorsPresent =
-    dockShown || workingBarShown || (document !== null && chatCardsShown(document));
+    dockShown || (document !== null && chatCardsShown(document, dockShown));
 
   // A prompt's or a reply's Fork from here, where this screen forks (More actions' Fork).
   const forkFromMessage = useMemo(
@@ -1055,7 +1088,11 @@ export default function NativeChatScreen({
                   <TabSwipeView swipe={tabSwipe} shown={!parked}>
                     <NativeTranscript chat={chat} active={visible} sessionKey={attachSessionKey(machine.id, sessionId)} />
                     {/* Scroll-to-bottom, floating over the transcript's bottom edge. */}
-                    {document === null ? null : <LoneScrollBottom />}
+                    {document === null ? null : <LoneScrollBottom working={statusShown(document)} />}
+                    {/* "Loading", in the middle at the same height; an interrupt toast takes its place. */}
+                    {composerShown && !composerExpanded && document?.savedCopy && !document.interruptToast ? (
+                      <SavedCopyLine notice={document.savedCopy} dispatch={chat.dispatch} />
+                    ) : null}
                   </TabSwipeView>
                   {/* The chat's toast, just above its controls (ChatToast.tsx). */}
                   <ChatToast toast={toast} active={visible && !parked && screenFocused} />
@@ -1105,14 +1142,20 @@ export default function NativeChatScreen({
                     gapBelow={suggestedPromptGapBelow(dockShown)}
                   />
                 ) : null}
-                {/* The dock: what needs the reader, under any error banners and over the working card
-                  (`WorkCards.tsx`).
-
-                  CDXC:Coordinators 2026-11-12 DECISION:
-                  User, of the phone's stack over the chat box: "Worked for 24s: that card needs to be
-                  below. That bar needs to be right above the composer. The Needs You part needs to be
-                  above it." The gaps are the desktop's stack (`composer.rs` footer: 8 between members,
-                  8 above the dock; `WORKING_CARD_GAP` 9 from the working card to the box). */}
+                {document !== null && dockShown ? (
+                  <PassingLines
+                    place={passing}
+                    chat={chat}
+                    document={document}
+                    switching={
+                      switchingToTerminal ? <SpinnerNotice title="Switching to Terminal-based" gapBelow={0} /> : null
+                    }
+                    onHostAction={hostAction}
+                    onHeight={setPassingHeight}
+                  />
+                ) : null}
+                {/* The dock: what needs the reader, under any error banners (`WorkCards.tsx`). The gaps are the desktop's
+                  stack (`composer.rs` footer: 8 between members, 8 above the dock). */}
                 <PageHostContext.Provider value={pageHost}>
                   <WorkDock
                     document={document}
@@ -1120,8 +1163,10 @@ export default function NativeChatScreen({
                     onHostAction={hostAction}
                     projectId={projectId}
                     sessionId={sessionId}
-                    status={dockStatus}
                     onOpenWork={openWorkSheet}
+                    panelKey={chatKey}
+                    panelShown={visible && !parked && selectedChat === chatKey}
+                    focus={boardFocus}
                     onAskSettled={(title) => show(title, false)}
                     onUndoToast={showUndo}
                     typing={composerShown && ((composerFocused && keyboardUp) || composerLong)}
@@ -1131,23 +1176,19 @@ export default function NativeChatScreen({
                     gapBelow={
                       document === null
                         ? STACK_GAP - COMPOSER_TOP_PADDING
-                        : dockStatus !== null
-                          ? // In the working card's place: its gap to what is under it.
-                            cardGap(document)
-                          : chatCardsShown(document)
-                            ? 0
-                            : STACK_GAP - COMPOSER_TOP_PADDING
+                        : chatCardsShown(document, true)
+                          ? 0
+                          : STACK_GAP - COMPOSER_TOP_PADDING
                     }
                   />
                 </PageHostContext.Provider>
-                {/* The working card in its own row right above the cards and the composer. */}
-                {document === null ? null : <WorkingCard document={document} hidden={dockShown || workedLineSpent} />}
-                <NativeChatCards chat={chat} onHostAction={hostAction} />
-                {switchingToTerminal ? (
+                <NativeChatCards chat={chat} onHostAction={hostAction} inboxShown={dockShown} />
+                {switchingToTerminal && !dockShown ? (
                   <SpinnerNotice title="Switching to Terminal-based" gapBelow={STACK_GAP - COMPOSER_TOP_PADDING} />
                 ) : null}
                 {!composerShown ? null : (
                   <View ref={composer} onLayout={measureColumn}>
+                    <PassingPlaceContext.Provider value={dockShown ? passing : null}>
                     <NativeComposer
                       projectId={projectId}
                       sessionId={sessionId}
@@ -1178,11 +1219,22 @@ export default function NativeChatScreen({
                                 controlPanel={controlPanel}
                                 air={air === null ? null : { ...air, box }}
                                 menu={pillMenu}
-                                onMenuChange={setPillMenu}
+                                onMenuChange={onPillMenu}
                                 armed={armed}
                                 links={links}
                                 hiddenPages={hiddenPages}
-                                {...(wayBack !== null
+                                {...(panelBack !== null && panelBack.kind !== 'close'
+                                  ? {
+                                      wayBack: {
+                                        onPress: () =>
+                                          runWorkPanelBack(panelBack, chatKey, useTerminalStore.getState().selectTab),
+                                        onClose: () =>
+                                          panelBack.kind === 'raise'
+                                            ? closeWorkPanel(chatKey)
+                                            : forgetWayToWorkPanel(chatKey),
+                                      },
+                                    }
+                                  : wayBack !== null
                                   ? {
                                       wayBack: {
                                         title: wayBack.title,
@@ -1219,21 +1271,19 @@ export default function NativeChatScreen({
                           }
                         : {})}
                     />
+                    </PassingPlaceContext.Provider>
                   </View>
                 )}
                 {composerShown || document === null ? null : (
                   <QuestionModelSheet chat={chat} document={document} openRequestId={modelRequestId} />
                 )}
-                {/* The Work sheet stays up while the chat's masks are held, so an open Topic editor keeps its words
-                    (`CoordinatorBoardList`); it draws nothing of the chat until they are in. */}
-                {document !== null || (pillMenu === 'board' && chat.state?.masksStale === true) ? (
+                {document !== null ? (
                   <PillMenuSheet
                     chat={chat}
-                    document={document ?? HELD_DOCUMENT}
+                    document={document}
                     open={pillMenu}
                     onClose={closePillMenu}
                     onHost={hostAction}
-                    boardFocus={boardFocus}
                   />
                 ) : null}
                 <RewindDialog chat={chat} />
@@ -1299,6 +1349,7 @@ export default function NativeChatScreen({
                   starredPages={document?.starredPages ?? []}
                   onClose={closePage}
                   {...(pageIdOfPath(page?.path ?? '') !== null ? { onHide: hidePage } : {})}
+                  {...(pageStep !== null && pageStep.page === page ? { step: pageStep.step, onStep: stepPage } : {})}
                   onOpenLink={openPageLink}
                 />
                 <ResourceSheet chat={chat} document={document} />
@@ -1346,9 +1397,6 @@ export default function NativeChatScreen({
 }
 
 const NO_HOST_ACTIONS: readonly string[] = [];
-/** The Work sheet's document while the chat's masks are held: nothing of the chat. */
-const HELD_DOCUMENT = {} as ChatDocument;
-
 /** Longest a raised `switchingHostMode` is ignored after this phone's own switch answered (the list's push lag). */
 const OWN_SWITCH_SETTLE_MS = 8_000;
 
@@ -1421,7 +1469,7 @@ function useChatViewRequests(
   onCoreSwitchToTerminal: () => void,
   onHandoff: (request: HandoffRequest) => void,
   onChangeChiefAgent: (pick: ChiefAgentPick) => void,
-  onOpenPage: (page: ComputerAddress) => void,
+  onOpenPage: (page: ComputerAddress, step?: PageStep) => void,
   onOpenGbotSettings: (settings: { botId: string; tab?: GbotSettingsTab }) => void,
   parked: boolean,
 ): {
@@ -1460,7 +1508,7 @@ function useChatViewRequests(
       ...(detail.length > 0 ? { title: message, message: detail } : { message }),
       error: false,
       durationMs,
-      action: { label: 'Undo', onPress: undo },
+      action: { label: 'Undo', countsDown: true, onPress: undo },
       key,
     });
   }, []);
@@ -1544,7 +1592,7 @@ function useChatViewRequests(
               // A page card's Open (or a link to a published page) opens the chat's page sheet.
               const page = visualPageAddress(request.target.url);
               if (page !== null) {
-                onOpenPage(page);
+                onOpenPage(page, request.target.step);
                 return;
               }
               // An address the session printed is the computer's (`webPreview/machineLinks.ts`).
@@ -1567,10 +1615,10 @@ function useChatViewRequests(
             return;
           case 'hostAction': {
             if (request.action === 'workReplyFailed') {
-              const failedText = (request.params as { text?: unknown } | null)?.text;
-              if (typeof failedText === 'string' && failedText.length > 0) {
-                keepReplyDraft({ machine, projectId, sessionId }, SESSION_REPLY_ROW, failedText);
-              }
+              const { key, text } = (request.params ?? {}) as { key?: unknown; text?: unknown };
+              // A suggestion's comment that was not queued goes back to its own box, not over a Reply begun meanwhile.
+              const row = typeof key === 'string' && isOwnDraft(key) ? key : SESSION_REPLY_ROW;
+              if (typeof text === 'string' && text.length > 0) keepReplyDraft({ machine, projectId, sessionId }, row, text);
               return;
             }
             // Undo on a page sent from Catch up (gx-chat-core `extras/inbox_catch_up/pages.rs`).
@@ -1643,6 +1691,10 @@ function useChatViewRequests(
             } else if (request.action === 'openSettingsPage' && pageOf(request.params) === 'agents') {
               // The model picker's "+": this computer's Agent CLIs, where agents are installed.
               navigation.navigate('MachineSection', { machineId, section: 'tools' });
+            } else if (request.action === 'openSettingsPage' && pageOf(request.params) === 'permissions') {
+              // "For all chats…" on an approval card and in the mode's list: the level of this chat's computer.
+              pickSettingsComputer(machineId);
+              navigation.navigate('SettingsPage', { page: 'permissions' });
             } else if (request.action === 'openSettingsPage' && pageOf(request.params) === 'connectors') {
               // The Session details panel's Connectors Manage: Settings › Connectors at this chat's computer.
               pickConnectorsComputer(machineId);
@@ -1698,13 +1750,20 @@ function useChatViewRequests(
               }
               // A coordinator's thread opens like a fork branch, as its tab. gxserver already resumed it when it was
               // closed (`openCoordinatorThread`), so the action carries no lifecycleState and nothing is woken here.
-              void openForkBranch(machine, request.params, undefined, { projectId, sessionId }).catch(() =>
-                show(
-                  'Open it from your chat list.',
-                  true,
-                  "Couldn't open that worker",
-                ),
-              );
+              // Opened from the Work panel, one back comes to the panel again, not to the row's card.
+              const from = attachSessionKey(machineId, sessionId);
+              const opened = attachSessionKey(machineId, str(request.params, 'sessionId'));
+              const fromPanel = useWorkPanels.getState().panels[from] !== undefined;
+              if (fromPanel) openedFromWorkPanel(opened, from);
+              void openForkBranch(
+                machine,
+                request.params,
+                undefined,
+                fromPanel ? undefined : { projectId, sessionId },
+              ).catch(() => {
+                forgetWayToWorkPanel(opened);
+                show('Open it from your chat list.', true, "Couldn't open that worker");
+              });
             } else if (request.action === 'openSideChat') {
               // A side chat (gx-chat-core `extras/side_chats.rs`) opens as its own chat tab, like a worker.
               void openForkBranch(machine, request.params).catch(() =>

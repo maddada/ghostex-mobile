@@ -1,6 +1,7 @@
 /**
  * Gx Air's list, in the place of the Sessions screen's own (src/screens/SessionsScreen.tsx, which keeps its header, its
- * menus and everything else it opens): the Inbox, Gx AI, then the projects with their coordinators and sessions.
+ * menus and everything else it opens): the Inbox, then the groups that fold: GBots with Ghostex AI
+ * first, each Space with its projects, and the projects in none.
  */
 
 import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
@@ -22,12 +23,17 @@ import { measureInWindow } from '../components/common/measureInWindow';
 import type { MenuAnchor } from '../components/sessions/ContextMenu';
 import { ChevronRightGlyph, PlusGlyph } from '../components/sessions/icons';
 import { inkStyleSheets, inkWash, useSidebarInk, type SidebarInk } from '../components/sessions/rows';
-import { airLine, type AirChat, type AirDot, type AirList as List, type AirProject } from '../contract/airList';
-import { gbotTimeLabel } from '../contract/gbots';
-import type { GhostexSession } from '../contract/mobileSummary';
+import { GbotRow } from '../components/sessions/GbotsList';
+import { botsDot, GBOTS_GROUP, OTHER_GROUP, PROJECTS_GROUP, type AirBot, type AirGroup } from '../contract/airGroups';
+import { airDot, airLine, type AirChat, type AirDot, type AirList as List, type AirProject, mostUrgent } from '../contract/airList';
+import { CHIEF_LABEL } from '../contract/chief';
+import { GBOTS_LABEL, gbotTimeLabel, type GbotChatItem } from '../contract/gbots';
+import type { GhostexSession, GhostexSummaryCapabilities } from '../contract/mobileSummary';
 import { GxAirCopy } from '../copy/gxAir';
+import { useWasmMaskedTexts } from '../broadcast/wasmMask';
 import { useInbox } from '../inbox/store';
 import { useAppearance } from '../theme/useAppearance';
+import { useHour24 } from '../time/clock';
 import { ChatFace, GxAiFace, ProjectFace, type BigFace } from './faces';
 import { useAirFolds } from './store';
 
@@ -46,6 +52,18 @@ export type AirListActions = {
   openChat: (chat: AirChat) => void;
   chatMenu: (chat: AirChat, anchor: MenuAnchor) => void;
   addCoordinator: (project: AirProject) => void;
+  openBot: (bot: AirBot) => void;
+  botMenu: (bot: AirBot, anchor?: MenuAnchor) => void;
+  foldBot: (bot: AirBot) => void;
+  /** New GBot and the rest of the GBots heading's menu. */
+  botsMenu: () => void;
+};
+
+/** Ghostex AI's one row, and its older chats that are still awake. */
+export type AirAi = {
+  session: GhostexSession | null;
+  capabilities: GhostexSummaryCapabilities | null;
+  earlier: readonly AirChat[];
 };
 
 function spoken(title: string, dot: AirDot | null): string {
@@ -61,7 +79,10 @@ function timeLabel(atMs: number | null, nowMs: number): string {
 
 export function AirList({
   list,
-  gxAi,
+  groups,
+  bots,
+  ai,
+  renderBotChat,
   big,
   nowMs,
   selectedSessionKey,
@@ -72,7 +93,11 @@ export function AirList({
   contentContainerStyle,
 }: {
   list: List;
-  gxAi: GhostexSession | null;
+  groups: readonly AirGroup[];
+  /** Null while GBots are off: Ghostex AI then stands alone, without a heading. */
+  bots: readonly AirBot[] | null;
+  ai: AirAi;
+  renderBotChat: (machineId: string, chat: GbotChatItem) => ReactElement;
   big: BigFace;
   nowMs: number;
   selectedSessionKey: string | null;
@@ -90,7 +115,11 @@ export function AirList({
   const archivedOpen = useAirFolds((state) => state.archivedOpen);
   const foldArchived = useAirFolds((state) => state.foldArchived);
   useEffect(() => void useAirFolds.getState().hydrate(), []);
+  const folded = useAirFolds((state) => state.folded);
+  const foldGroup = useAirFolds((state) => state.foldGroup);
   const openSet = useMemo(() => new Set(open), [open]);
+  const spaceName = useWasmMaskedTexts(groups.flatMap((group) => (group.name === null ? [] : [group.name])));
+  const aiDot = ai.session === null || ai.capabilities === null ? null : airDot(ai.session, ai.capabilities);
 
   const project = (entry: AirProject) => (
     <ProjectRow
@@ -103,6 +132,40 @@ export function AirList({
       selectedSessionKey={selectedSessionKey}
       actions={actions}
     />
+  );
+  const aiRows = (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={spoken(CHIEF_LABEL, aiDot)}
+        onPress={actions.openGxAi}
+        onLongPress={actions.gxAiMenu}
+        style={({ pressed }) => [styles.row, pressed ? styles.pressed : null]}
+      >
+        <GxAiFace ink={ink.text} behind={behind} size={FACE} />
+        <View style={styles.text}>
+          <Text style={styles.name}>{CHIEF_LABEL}</Text>
+          <Text style={styles.line} numberOfLines={1}>
+            {ai.session?.lastMessage?.text ?? GxAirCopy.askAnything}
+          </Text>
+        </View>
+        <Dot dot={aiDot} styles={styles} />
+      </Pressable>
+      {ai.earlier.length > 0 ? (
+        <View style={styles.inside}>
+          {ai.earlier.map((chat) => (
+            <ChatRow
+              key={chat.key}
+              chat={chat}
+              face={null}
+              active={chat.key === selectedSessionKey}
+              nowMs={nowMs}
+              actions={actions}
+            />
+          ))}
+        </View>
+      ) : null}
+    </>
   );
   return (
     <ScrollView style={style} contentContainerStyle={contentContainerStyle} refreshControl={refreshControl}>
@@ -124,28 +187,43 @@ export function AirList({
           </View>
         ) : null}
       </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Gx AI"
-        onPress={actions.openGxAi}
-        onLongPress={actions.gxAiMenu}
-        style={({ pressed }) => [styles.row, pressed ? styles.pressed : null]}
-      >
-        <GxAiFace ink={ink.text} behind={behind} size={FACE} />
-        <View style={styles.text}>
-          <Text style={styles.name}>Gx AI</Text>
-          <Text style={styles.line} numberOfLines={1}>
-            {gxAi?.lastMessage?.text ?? GxAirCopy.askAnything}
-          </Text>
-        </View>
-      </Pressable>
-      <Text accessibilityRole="header" style={styles.heading}>
-        {GxAirCopy.projects}
-      </Text>
-      {list.projects.length === 0 && list.archived.length === 0 ? (
-        <Text style={styles.empty}>{GxAirCopy.noProjects}</Text>
-      ) : null}
-      {list.projects.map(project)}
+      {bots === null ? (
+        aiRows
+      ) : (
+        <Group
+          name={GBOTS_LABEL}
+          dot={botsDot(mostUrgent([aiDot, ...ai.earlier.map((chat) => chat.dot)]), bots)}
+          folded={folded.includes(GBOTS_GROUP)}
+          onPress={() => foldGroup(GBOTS_GROUP)}
+          onLongPress={actions.botsMenu}
+        >
+          {aiRows}
+          {bots.map((bot) => (
+            <View key={`${bot.machineId}:${bot.row.projectKey}`}>
+              <GbotRow
+                row={bot.row}
+                onOpen={() => actions.openBot(bot)}
+                onToggleOthers={() => actions.foldBot(bot)}
+                onMenu={(anchor) => actions.botMenu(bot, anchor)}
+              />
+              {bot.row.others.length > 0 && !bot.row.othersCollapsed ? (
+                <View style={styles.inside}>{bot.row.others.map((chat) => renderBotChat(bot.machineId, chat))}</View>
+              ) : null}
+            </View>
+          ))}
+        </Group>
+      )}
+      {groups.map((group) => (
+        <Group
+          key={group.key}
+          name={groupName(group, spaceName)}
+          dot={group.dot}
+          folded={folded.includes(group.key)}
+          onPress={() => foldGroup(group.key)}
+        >
+          {group.projects.length === 0 ? <Text style={styles.empty}>{emptyLine(group)}</Text> : group.projects.map(project)}
+        </Group>
+      ))}
       {list.archived.length > 0 ? (
         <Pressable
           accessibilityRole="button"
@@ -164,6 +242,57 @@ export function AirList({
       {archivedOpen ? list.archived.map(project) : null}
       {footer}
     </ScrollView>
+  );
+}
+
+function groupName(group: AirGroup, spaceName: (name: string) => string): string {
+  if (group.key === PROJECTS_GROUP) return GxAirCopy.projects;
+  return group.key === OTHER_GROUP || group.name === null ? GxAirCopy.otherProjects : spaceName(group.name);
+}
+
+function emptyLine(group: AirGroup): string {
+  if (group.archived > 0) return GxAirCopy.projectsArchived;
+  return group.key === PROJECTS_GROUP ? GxAirCopy.noProjects : GxAirCopy.noProjectsHere;
+}
+
+/** A heading that folds what is under it. Folded, it says when something in it needs the user or is new. */
+function Group({
+  name,
+  dot,
+  folded,
+  onPress,
+  onLongPress,
+  children,
+}: {
+  name: string;
+  dot: AirDot | null;
+  folded: boolean;
+  onPress: () => void;
+  onLongPress?: () => void;
+  children: ReactNode;
+}) {
+  const ink = useSidebarInk();
+  const styles = airStyles(ink);
+  return (
+    <View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={spoken(name, folded ? dot : null)}
+        accessibilityState={{ expanded: !folded }}
+        onPress={onPress}
+        onLongPress={onLongPress}
+        style={({ pressed }) => [styles.archived, pressed ? styles.pressed : null]}
+      >
+        <Text style={[styles.headingText, styles.grow]} numberOfLines={1}>
+          {name}
+        </Text>
+        {folded ? <Dot dot={dot} styles={styles} /> : null}
+        <View style={styles.chevron}>
+          <ChevronRightGlyph size={16} color={ink.muted} rotated={!folded} />
+        </View>
+      </Pressable>
+      {folded ? null : children}
+    </View>
   );
 }
 
@@ -301,6 +430,7 @@ function ChatRow({
   nowMs: number;
   actions: AirListActions;
 }) {
+  useHour24();
   const ink = useSidebarInk();
   const styles = airStyles(ink);
   const row = useRef<ViewInstance | null>(null);
@@ -377,14 +507,6 @@ const airStyles = inkStyleSheets((ink: SidebarInk) =>
     line: { color: ink.muted, fontSize: 14, lineHeight: 19 },
     dot: { width: 9, height: 9, borderRadius: 5 },
     fold: { width: 44, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 12 },
-    heading: {
-      color: ink.sectionLabel,
-      fontSize: 13,
-      lineHeight: 18,
-      marginTop: 14,
-      marginBottom: 4,
-      paddingHorizontal: 10,
-    },
     headingText: { color: ink.sectionLabel, fontSize: 13, lineHeight: 18 },
     archived: {
       flexDirection: 'row',

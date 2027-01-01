@@ -22,6 +22,7 @@ import type { GhostexMobileSummary } from '../../contract/mobileSummary';
 import { sessionMenuIcon } from '../../session-menu/glyphs';
 import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
+import { useHour24 } from '../../time/clock';
 import BottomSheet from '../common/BottomSheet';
 import { ChevronRightGlyph, MessageCircleGlyph } from './icons';
 
@@ -55,6 +56,7 @@ export default function ChiefEarlierChatsSheet({
   onOpenHistory,
   onClose,
 }: ChiefEarlierChatsSheetProps) {
+  useHour24();
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [answered, setAnswered] = useState<Record<string, readonly ChiefEarlierChat[]>>(() =>

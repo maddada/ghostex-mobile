@@ -31,6 +31,7 @@ import { MASK_SHARE_CODE, maskShareLink } from '../../../broadcast/mask';
 import { useWasmMaskedTexts } from '../../../broadcast/wasmMask';
 import { machineNameById } from '../../../machines/store';
 import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
+import { useHour24 } from '../../../time/clock';
 import type { ChatDocument } from '../../rust/document';
 import { collabCall, revealedShares, spacedCode } from './collabCall';
 import type { RustChat } from '../../rust/useRustChat';
@@ -221,6 +222,7 @@ export function CollabShareMenu({
   document: ChatDocument;
   onDone?: () => void;
 }) {
+  useHour24();
   const styles = useStyles();
   const P = useTranscriptTheme();
   const collab = obj(document.collab);
@@ -601,7 +603,7 @@ export function CollabShareMenu({
   ).replace(/^https?:\/\//, '');
   return (
     <View style={styles.menu}>
-      <Band icon="users" title="Live" live={connected} subtitle={liveSubtitle(share, connected)} />
+      <Band icon="collab" title="Live" live={connected} subtitle={liveSubtitle(share, connected)} />
       <View style={styles.body}>
         {revealed === undefined ? (
           <>

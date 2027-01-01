@@ -9,11 +9,12 @@
  */
 
 import { composerRowSettings } from '../composerRowSettings';
-import type { PhoneQuietView } from '../../settings/store';
 import type { ChatStorageKey } from './events';
 import { decodeStoredDraft, nextDraftVersion, type StoredDraft } from './host-records';
 import { onStorageStoreWritten, readRecords, scanMultipleStores, writeRecord } from './storage';
 import { isBroadcastModeOn } from '../../settingsSync/broadcastMode';
+import type { QuietLines } from '../quietLinesSettings';
+import { newChatsView, type ChatViewLevel } from '../../settings/newChatsOpenIn';
 import { useSettingsStore } from '../../settings/store';
 import { queueWhileWorking, useSyncedEntriesStore } from '../../settingsSync/syncedEntries';
 
@@ -32,13 +33,15 @@ export type ComposerBootRead = {
     title: string | null;
     queueWhileWorking: boolean;
     toolCards: boolean;
-    detailedDefault: boolean;
+    defaultView: ChatViewLevel;
     statusLineFromComputer: boolean;
+    /** This app draws what threads sent as bubbles a quiet line goes on past (`InboxDelivery.tsx`). */
+    drawsBubbles: boolean;
     /** The computer's Chat Status Line extension; the host sets it (`chat/statusLineSwitch.ts`). */
     statusLine?: boolean;
     /** The chat box's row; the host sets it, since it follows the computer too (`chat/composerRowSettings.ts`). */
     composerRow?: ReturnType<typeof composerRowSettings>;
-    quietView?: PhoneQuietView;
+    quietView?: QuietLines;
   };
   contextPreferences: {
     claude: unknown;
@@ -52,8 +55,6 @@ export type ComposerBootRead = {
   summaryMode: boolean;
   verboseOverride: boolean | null;
   simpleOverride: boolean | null;
-  /** The chat's own Quiet View choice (gx-chat-core `transcript/quiet_view.rs`). */
-  quietView: boolean | null;
   /** When each view record was picked and whether the computer has it (`transcript/view_sync.rs`). */
   viewSync: unknown;
 };
@@ -208,7 +209,6 @@ export async function readComposerBoot(sessionKey: string, nowMs: number): Promi
     { store: 'summary', suffix: sessionKey },
     { store: 'verbose', suffix: sessionKey },
     { store: 'simple', suffix: sessionKey },
-    { store: 'quietView', suffix: sessionKey },
     { store: 'viewSync', suffix: sessionKey },
   ];
 
@@ -246,22 +246,22 @@ export async function readComposerBoot(sessionKey: string, nowMs: number): Promi
     loadScoped(),
   ]);
 
-  const [storedRaw, noticeRaw, summaryRaw, verboseRaw, simpleRaw, quietViewRaw, viewSyncRaw] = records;
+  const [storedRaw, noticeRaw, summaryRaw, verboseRaw, simpleRaw, viewSyncRaw] = records;
 
   let resolvedGlobal: GlobalBootCache;
   if (cachedGlobal !== null) {
     resolvedGlobal = cachedGlobal;
   } else {
-    const statusLineMarker = records[7] ?? null;
-    const storedClientId = records[8] ?? null;
-    const catalogRaw = records[9] ?? null;
+    const statusLineMarker = records[6] ?? null;
+    const storedClientId = records[7] ?? null;
+    const catalogRaw = records[8] ?? null;
     const contextRaws: (string | null)[] = [
+      records[9] ?? null,
       records[10] ?? null,
       records[11] ?? null,
       records[12] ?? null,
       records[13] ?? null,
       records[14] ?? null,
-      records[15] ?? null,
     ];
 
     // One-time migration for existing users (same rule as desktop `keep_status_line_for_existing_users`),
@@ -320,7 +320,6 @@ export async function readComposerBoot(sessionKey: string, nowMs: number): Promi
   // The chat's Normal or Detailed record (gx-chat-core `transcript/view_level.rs`), the same
   // encoding as `verbose`.
   const simpleOverride = decodeVerbose(simpleRaw);
-  const quietView = decodeVerbose(quietViewRaw);
   const viewSync = parse(viewSyncRaw);
   const settings = useSettingsStore.getState().settings;
 
@@ -334,28 +333,28 @@ export async function readComposerBoot(sessionKey: string, nowMs: number): Promi
     modelCatalog: resolvedGlobal.modelCatalog,
     // CDXC:ScreenshotMode SEE-ALSO: src/settingsSync/broadcastMode.ts (supersedes the 2026-09-24
     // note that the phone had no hide-emails setting; Broadcast mode implies `hideAccountEmails`).
-    // Tool call lines (`chatToolCallLines`) is the phone's own switch, which draws the tool call
+    // Tool call lines is the computer's switch, which the host sets (`toolLinesSwitch.ts`); it draws the tool call
     // card as one quiet line. Tool call cards is retired (gx-chat-core chat_look.rs, 2026-11-13).
     chatSettings: {
       hideAccountEmails: isBroadcastModeOn(),
       screenshotMode: isBroadcastModeOn(),
       title: null,
       queueWhileWorking: queueWhileWorking(useSyncedEntriesStore.getState()),
-      toolCards: settings.chatToolCallLines,
-      detailedDefault: settings.sessionChatDetailedView,
+      toolCards: false,
+      defaultView: newChatsView(settings.sessionChatDetailedView),
       // The status line under the chat box is the one the chat's computer shows, which its reads
       // carry; this phone's own pins stay for a computer that sends none (gx-chat-core
       // `menus/context/computer_pins.rs`, CDXC:SessionChat 2026-11-12).
       statusLineFromComputer: true,
-      // This phone's own Quiet View once it has one; without one each chat keeps its computer's.
-      ...(settings.chatQuietView === null ? {} : { quietView: settings.chatQuietView as PhoneQuietView }),
+      drawsBubbles: true,
+      // The phone's own once it has one; without one each chat follows its computer (`quietLinesSettings.ts`).
+      ...(settings.chatQuietView === null ? {} : { quietView: settings.chatQuietView }),
     },
     contextPreferences: resolvedGlobal.contextPreferences,
     dismissedNotice,
     summaryMode,
     verboseOverride,
     simpleOverride,
-    quietView,
     viewSync,
   };
 }

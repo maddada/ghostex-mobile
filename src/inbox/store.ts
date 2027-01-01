@@ -20,6 +20,7 @@ import { clearToast, showToast } from '../components/common/appToast';
 import { NOTICE_WITH_BUTTON_MS } from '../components/common/NoticeToast';
 import { InboxCopy } from '../copy';
 import { useInventoryStore } from '../inventory/store';
+import { sameProjectKeys } from '../contract/mergedComputers';
 import { computersOnce } from '../machines/computersInUse';
 import { enabledMachines, machineDisplayLabel, useMachinesStore } from '../machines/store';
 import { approvalWaitFor } from '../notifications/approvals';
@@ -256,8 +257,12 @@ async function update(machineId: string, params: unknown, failed: string): Promi
 export const markPingsRead = (project: InboxProject): Promise<boolean> =>
   update(project.machineId, { op: 'markPingsRead', projectId: project.projectId }, InboxCopy.pingsNotRead);
 
+/** Mutes or unmutes a project on every computer of the list that has it: each computer keeps its own mute. */
 export function muteInboxProject(project: InboxProject, muted: boolean): void {
-  void update(project.machineId, { op: 'mute', projectId: project.projectId, muted }, InboxCopy.choiceNotSaved);
+  const copies = currentInbox().projects.filter(
+    (one) => one.key === project.key || (project.same !== undefined && one.same === project.same),
+  );
+  for (const { machineId, projectId } of copies.length > 0 ? copies : [project]) muteProject(machineId, projectId, muted);
 }
 
 /** Mutes a project from the session list, in the same place as the Inbox's own row. */
@@ -265,13 +270,12 @@ export function muteProject(machineId: string, projectId: string, muted: boolean
   void update(machineId, { op: 'mute', projectId, muted }, InboxCopy.choiceNotSaved);
 }
 
-/** A project ticked or unticked in the Projects menu. */
-export function leaveOutInboxProject(project: InboxProject, leftOut: boolean): void {
-  void update(
-    project.machineId,
-    { op: 'projects', leftOut: { [project.projectId]: leftOut } },
-    InboxCopy.choiceNotSaved,
-  );
+/** A line ticked or unticked in the Projects menu, on every computer that has the project. */
+export function leaveOutInboxProjects(line: readonly InboxProject[], leftOut: boolean): void {
+  for (const { machineId, projectId, leftOut: was } of line) {
+    if (was === leftOut) continue;
+    void update(machineId, { op: 'projects', leftOut: { [projectId]: leftOut } }, InboxCopy.choiceNotSaved);
+  }
 }
 
 /** The user's own rating of a suggestion. Its row says it and moves at the tap, and goes back when it was not saved. */
@@ -501,11 +505,11 @@ function notThrough(
     wasTaken(key);
   } else {
     comesBack(key);
-    const { reply: unsent, picks } = words;
+    const { reply: unsent, picks, comment } = words;
     useInboxStore.setState((state) => ({
       notSent: {
         ...state.notSent,
-        [key]: { line: unsure ? why : InboxCopy.notSent(unsent ?? words.label, why), unsent, picks },
+        [key]: { line: unsure ? why : InboxCopy.notSent(unsent || words.label, why), unsent, picks, comment },
       },
     }));
   }
@@ -668,7 +672,7 @@ export async function takeBackInboxAnswer(
   machineId: string,
   item: InboxItem | InboxSnoozed,
   answerId: string,
-  { reply, picks }: InboxWritten = {},
+  { reply, picks, comment }: InboxWritten = {},
 ): Promise<void> {
   const key = keyOf(machineId, item);
   if (keptAnswer(answerId) === undefined) takenBack.add(answerId);
@@ -684,7 +688,9 @@ export async function takeBackInboxAnswer(
   if (answer.ok) {
     // Now that the list has its item again: words for one it lacks are let go. Unless it was answered again meanwhile.
     if ((reply !== undefined || picks !== undefined) && useInboxStore.getState().gone[key] === undefined)
-      useInboxStore.setState((state) => ({ notSent: { ...state.notSent, [key]: { line: '', unsent: reply, picks } } }));
+      useInboxStore.setState((state) => ({
+        notSent: { ...state.notSent, [key]: { line: '', unsent: reply, picks, comment } },
+      }));
     return;
   }
   void refreshInbox(machineId);
@@ -740,6 +746,7 @@ export async function answerInboxItem(
           durationMs: wait,
           action: {
             label: InboxCopy.undo,
+            countsDown: true,
             onPress: () => {
               clearToast(toast);
               void takeBackInboxAnswer(machineId, item, answerId);
@@ -823,14 +830,22 @@ function joinedNow(
   inventories: ReturnType<typeof useInventoryStore.getState>['inventoriesByMachineId'],
   feeds: ReturnType<typeof useAttentionFeedStore.getState>['feeds'],
 ): InboxList {
+  const computers = computersOnce(machines, inventories);
+  const same = sameProjectKeys(
+    computers.flatMap(({ id }) => {
+      const summary = inventories[id]?.summary;
+      return summary == null ? [] : [{ machineId: id, projects: summary.projects }];
+    }),
+  );
   return joinedInbox(
-    computersOnce(machines, inventories).map((machine) => {
+    computers.map((machine) => {
       const summary = inventories[machine.id]?.summary;
       return {
         machineId: machine.id,
         name: machineDisplayLabel(machine),
         online: feeds[machine.id]?.status !== 'unreachable',
         projects: projects[machine.id],
+        same,
         order:
           summary === null || summary === undefined
             ? undefined

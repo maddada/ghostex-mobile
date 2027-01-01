@@ -17,6 +17,7 @@
 
 import type { ChatImage } from './overlayStore';
 import { MAX_BLURRED_DATA_URI_CHARS, type BlurredArtwork } from './pageArtBackdrop';
+import { readPageBar, type PageBar } from './pageBar';
 
 /**
  * Added to every document the sheet loads (before the content where the WebView can, and again once
@@ -45,24 +46,27 @@ export const PAGE_SCRIPT = `(() => {
   // sheet closes on the tap (pageAnswers.ts; \`handOff\` in server/src/visual_pages/theme.rs). Answers
   // larger than gxserver takes (1 MiB) stay with the page, which posts them and shows the refusal.
   // \`__ghostexHostChange\` takes "Ask for changes" the same way (\`requestChanges\` there); its body
-  // may bring pictures the page had not saved yet, so it has room for a few.
-  const offer = (name, limit, take) =>
-    Object.defineProperty(window, name, {
-      value: (message) => {
-        if (window.__gxWaiting) {
-          send({ type: 'waitingBlocked' });
-          return false;
-        }
-        try {
-          const parsed = JSON.parse(message);
-          if (!parsed || typeof parsed.body !== 'string' || new Blob([parsed.body]).size > limit) return false;
-          take({ path: String(parsed.path || ''), body: parsed.body, title: String(parsed.title || '') }, parsed);
-          return true;
-        } catch (_) {
-          return false;
-        }
-      },
-    });
+  // may bring pictures the page had not saved yet, so it has room for a few. \`confirms\`: the page waits
+  // for the app's own word (tookScript) before it shows anything as sent, and posts it itself without one.
+  const offer = (name, limit, take) => {
+    const value = (message) => {
+      if (window.__gxWaiting) {
+        send({ type: 'waitingBlocked' });
+        return false;
+      }
+      try {
+        const parsed = JSON.parse(message);
+        if (!parsed || typeof parsed.body !== 'string' || new Blob([parsed.body]).size > limit) return false;
+        const { reply, at } = parsed;
+        take({ path: String(parsed.path || ''), body: parsed.body, title: String(parsed.title || ''), reply, at }, parsed);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    };
+    value.confirms = true;
+    Object.defineProperty(window, name, { value: Object.freeze(value) });
+  };
   // What was typed last goes along, for the page when the send is cancelled (Cancel in PageAnswersWaiting.tsx).
   offer('__ghostexHostSubmit', 1024 * 1024, (sent) => {
     let draft = null;
@@ -129,16 +133,45 @@ export const PAGE_SCRIPT = `(() => {
     };
   }
   const SKIP = 'a[href],button,label,summary,select,input,textarea,[role=button],[role=link],[role=radio],[role=checkbox],[role=option],[onclick],[contenteditable],gx-option,gx-questions .gx-choice,[data-gx-no-viewer]';
-  const sourceOf = (img) => img.currentSrc || img.src || '';
+  // A gallery's picture is a small preview until the reader is near it, and any large picture comes at the phone's own
+  // size (\`?gx-pictures=1080\`, server/src/visual_pages/phone_pictures.rs); data-gx-full is the picture itself.
+  const sourceOf = (img) => {
+    const full = img.getAttribute('data-gx-full');
+    try { if (full && isWholePicture(new URL(full, document.baseURI).href)) return new URL(full, document.baseURI).href; } catch (_) {}
+    return img.currentSrc || img.src || '';
+  };
   const viewable = (img) => {
-    if (!(img instanceof HTMLImageElement) || !img.isConnected || !img.complete || !img.naturalWidth) return false;
+    if (!(img instanceof HTMLImageElement) || !img.isConnected) return false;
+    if (!isKeptPicture(sourceOf(img)) && (!img.complete || !img.naturalWidth)) return false;
     if (img.closest(SKIP)) return false;
     const box = img.getBoundingClientRect();
-    return box.width >= 24 && box.height >= 24 && (/^(data:image\\/|https:|blob:)/i.test(sourceOf(img)) || isPageAsset(sourceOf(img)));
+    return box.width >= 24 && box.height >= 24 && (/^(data:image\\/|https:|blob:)/i.test(sourceOf(img)) || isPageAsset(sourceOf(img)) || isKeptPicture(sourceOf(img)));
   };
   // A picture gxserver split out of the page as it served it (\`?gx-assets=1\`,
   // server/src/visual_pages/assets.rs). It loads with CORS, so \`raster\` can read it.
   const isPageAsset = (src) => /^https?:\\/\\/[^/]+\\/visual\\/[0-9a-f]{32}\\/asset\\/[0-9a-f]{32}$/i.test(src);
+  // A picture kept beside the page (server/src/visual_pages/parts/media.rs). The viewer loads it by its
+  // address, also one the page has not loaded yet: a gallery holds many, too much to hand over drawn.
+  const isKeptPicture = (src) => /^https?:\\/\\/[^/]+\\/visual\\/video\\/[0-9a-f]{32}\\/stream$/.test(src);
+  const isWholePicture = (src) => isKeptPicture(src) || isPageAsset(src);
+  // Zoomed in, the pictures on screen are shown at their full size, so they stay sharp.
+  let sharpening = 0;
+  const sharpen = () => {
+    if (visualViewport.scale < 1.25) return;
+    for (const img of document.images) {
+      const full = sourceOf(img);
+      if (!/[?]w=\\d+$/.test(img.src) || !isWholePicture(full)) continue;
+      const box = img.getBoundingClientRect();
+      if (box.bottom < visualViewport.offsetTop || box.top > visualViewport.offsetTop + visualViewport.height) continue;
+      const whole = new Image();
+      whole.crossOrigin = 'anonymous';
+      whole.src = full;
+      whole.decode().then(() => { img.src = full; }, () => {});
+    }
+  };
+  if (window.visualViewport) for (const kind of ['resize', 'scroll']) {
+    visualViewport.addEventListener(kind, () => { clearTimeout(sharpening); sharpening = setTimeout(sharpen, 200); });
+  }
   const nameOf = (src) => {
     if (/^data:/i.test(src)) {
       const type = ((/^data:image\\/([a-z0-9.+-]+)/i.exec(src) || [])[1] || 'png').toLowerCase();
@@ -160,7 +193,8 @@ export const PAGE_SCRIPT = `(() => {
     const src = sourceOf(img);
     // The phone's image view draws no SVG, so a vector picture is handed over as a PNG.
     if (/^data:image\\/svg/i.test(src) || /^https:[^?#]*\\.svg(?:[?#]|$)/i.test(src)) return raster(img);
-    if (/^https:/i.test(src) || /^data:[^,]*;base64,/i.test(src)) return src;
+    if (/^https:/i.test(src) || /^data:[^,]*;base64,/i.test(src) || isKeptPicture(src)) return src;
+    if (isPageAsset(src) && img.getAttribute('data-gx-full') !== null) return src;
     if (/^data:/i.test(src)) {
       const comma = src.indexOf(',');
       try { return src.slice(0, comma) + ';base64,' + btoa(unescape(encodeURIComponent(decodeURIComponent(src.slice(comma + 1))))); } catch (_) { return null; }
@@ -179,7 +213,8 @@ export const PAGE_SCRIPT = `(() => {
       const src = readable(img);
       if (!src) continue;
       if (img === tapped) index = images.length;
-      images.push({ src, name: nameOf(src) });
+      const kind = img.getAttribute('data-gx-kind') || '';
+      images.push({ src, name: isKeptPicture(src) ? 'image.' + (/^[a-z]{3,4}$/.test(kind) ? kind : 'png') : nameOf(src) });
     }
     if (index >= 0) send({ type: 'images', index, images });
   });
@@ -235,8 +270,41 @@ export const PAGE_SCRIPT = `(() => {
 })();
 true;`;
 
+/**
+ * The kit's cards without their see-through blur. Put in before the page draws, for every computer's pages, old ones too.
+ *
+ * CDXC:LivePages 2026-12-31 WHY:
+ * User: "Scrolling live page with images on my phone is slow man fix please!!" Each card blurs what is behind it
+ * again in every frame of a scroll. Behind a card in the page is only the page's own backdrop, which is soft
+ * already, so the blur costs time and shows nothing. What floats over text (tips, previews, name lists) keeps it.
+ * SEE-ALSO: server/src/visual_pages/kit.rs and kit/question_card.css in the Ghostex repo (the cards named here).
+ */
+const CARD_BLUR_OFF =
+  '.gx-card,gx-example,gx-question,.gx-notes,.gx-send,.gx-options>.gx-row,.gx-outside-banner,[data-question][data-choice]' +
+  '{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}';
+
+/** Puts {@link CARD_BLUR_OFF} in the page once, as soon as it has an `<html>`. */
+export const LIGHT_CARDS_SCRIPT = `(() => {
+  if (window.top !== window) return;
+  const add = () => {
+    const page = document.documentElement;
+    if (!page || document.getElementById('gx-phone-light-cards')) return !!page;
+    const style = document.createElement('style');
+    style.id = 'gx-phone-light-cards';
+    style.textContent = ${JSON.stringify(CARD_BLUR_OFF)};
+    page.appendChild(style);
+    return true;
+  };
+  if (add()) return;
+  new MutationObserver((_, watch) => { if (add()) watch.disconnect(); }).observe(document, { childList: true });
+})();
+true;`;
+
 /** The most pictures one tap hands the viewer. */
 const IMAGES_MAX = 200;
+/** A picture kept beside a page or split out of it, through this phone's own way to the computer. No other `http:` address is taken. */
+const KEPT_PICTURE =
+  /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\/visual\/(?:video\/[0-9a-f]{32}\/stream|[0-9a-f]{32}\/asset\/[0-9a-f]{32})$/;
 
 /** What a box's microphone asks (`pageDictation.ts`): start or stop, cancel, or Restore after a cancel. */
 export type PageDictateAction = 'toggle' | 'cancel' | 'restore';
@@ -259,25 +327,32 @@ export type PageMessage =
       path: string;
       body: string;
       title: string;
+      handed: HandedAt;
       /** What it had not saved on its computer yet, and the time of its last edit. */
       draft: Record<string, unknown> | null;
       editedAt: number | null;
     }
   /** The page handed over a request for a change (`__ghostexHostChange`): `body` is what it would post to `/request-changes`. */
-  | { type: 'change'; path: string; body: string; title: string; changeId: string; note: string }
+  | { type: 'change'; path: string; body: string; title: string; handed: HandedAt; changeId: string; note: string }
   /**
    * "Ask for changes" was pressed (`toggle`: with the page's own button, which also closes the box), or the reader's
    * answers changed since; `answers` is what goes along with the request.
    */
   | { type: 'askChanges' | 'askChangesAnswers'; path: string; title: string; toggle: boolean; answers: unknown }
-  /** Whether the page has Ask for changes beside its Submit (`askMenuScript`, PageSheet.tsx). */
+  /** Whether the page has Ask for changes in its bottom bar (its ⋯ menu beside Send, `askMenuScript`, PageSheet.tsx). */
   | { type: 'askPlace'; inBar: boolean }
+  /** Whether the page's floating "Write notes" box above the Send bar is open (`kit/setup.js`). */
+  | { type: 'notesBox'; open: boolean }
+  /** What is in the bar the page leaves to Catch up (`pageBar.ts`). */
+  | { type: 'pageBar'; bar: PageBar | null }
   /** The page started sending its answers (`body` is what it posts to `/answers`). */
   | { type: 'sending'; body: string }
   /** gxserver refused the answers (anything but stored, already stored, or a 5xx). */
   | { type: 'sendEnded' }
   /** What the page had not saved yet ({@link PENDING_DRAFT_SCRIPT}), `null` when nothing. */
   | { type: 'draft'; draft: Record<string, unknown> | null; editedAt: number | null }
+  /** Back closed something in the page ({@link PAGE_BACK_SCRIPT}). */
+  | { type: 'tookBack' }
   /** A box's microphone was pressed, Escape cancelled it, or Restore was pressed (`pageDictation.ts`). */
   | { type: 'dictate'; action: PageDictateAction }
   /** A softened JPEG of the active theme artwork generated once in the WebView (`pageArtBackdrop.ts`). */
@@ -302,6 +377,19 @@ export const PENDING_DRAFT_SCRIPT = `(() => {
   try { window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'draft', draft, editedAt })); } catch (_) {}
 })();
 true;`;
+
+/**
+ * Back: closes the page's own menu (server/src/visual_pages/kit/send_bar.js) or leaves a film's full screen and says so;
+ * else answers as {@link PENDING_DRAFT_SCRIPT}, and the sheet closes.
+ */
+export const PAGE_BACK_SCRIPT = `(() => {
+  const menu = document.querySelector('.gx-bar-more[aria-expanded=true],.gx-split-toggle[aria-expanded=true]');
+  if (menu) menu.click();
+  else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  else return false;
+  try { window.ReactNativeWebView.postMessage('{"type":"tookBack"}'); } catch (_) {}
+  return true;
+})() || ${PENDING_DRAFT_SCRIPT}`;
 
 /**
  * Refresh's reload. The page dropped the `gx-floating=1` the sheet opened it with from its address
@@ -358,6 +446,11 @@ export function changeBoxScript(state: 'open' | 'cancelled' | 'asked' | 'unavail
   return `window.__ghostexKit&&window.__ghostexKit.changeBox&&window.__ghostexKit.changeBox('${state}');true;`;
 }
 
+/** Closes the page's floating "Write notes" box above the Send bar (kit/setup.js), keeping its text in Anything else. */
+export function closeNotesBoxScript(): string {
+  return `window.__ghostexKit&&window.__ghostexKit.notesBox&&window.__ghostexKit.notesBox('close');true;`;
+}
+
 /** Sets the page's theme from the sheet's ⋯ menu (`window.__ghostexTheme`, server/src/visual_pages/kit.rs). */
 export function setThemeScript(theme: 'dark' | 'light'): string {
   return `(() => {
@@ -368,6 +461,41 @@ true;`;
 
 const record = (value: unknown): Record<string, unknown> | null =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+
+/**
+ * When the page handed something over, and what it calls that. Both null from a page that does not wait for
+ * the app's word (an older gxserver's).
+ */
+export type HandedAt = { reply: string | null; at: number | null };
+
+const handedAt = ({ reply, at }: Record<string, unknown>): HandedAt => ({
+  reply: typeof reply === 'string' && /^[a-z0-9]{1,64}$/i.test(reply) ? reply : null,
+  at: typeof at === 'number' && Number.isFinite(at) ? at : null,
+});
+
+/**
+ * How old a hand-over may be when the app reads it. The page waits a little longer for the app's word and then
+ * posts it itself (`HAND_OFF_WAIT_MS` in server/src/visual_pages/theme.rs), so one read too late is left to it.
+ */
+const HAND_OFF_MAX_AGE_MS = 3_000;
+
+export const isHandOffInTime = ({ at }: HandedAt): boolean => at === null || Date.now() - at <= HAND_OFF_MAX_AGE_MS;
+
+/**
+ * Tells the page whether the app took what it handed over.
+ *
+ * CDXC:PendingActions 2026-12-30 DECISION:
+ * User: "I tried to send it by clicking Submit ... The button went away ... but I still can't submit. The page stays
+ * in my view." and "whatever I sent, I have to send it again. It didn't send, which sucks." What the sheet did not
+ * take (another page than the one it was opened on) was dropped while the page said it was on its way; now the page
+ * hears it and sends it itself.
+ * SEE-ALSO: apps/desktop/src/app/pending_actions.rs `answer_hand_off` in the Ghostex repo.
+ */
+export function tookScript({ reply }: HandedAt, took: boolean): string | null {
+  if (reply === null) return null;
+  const detail = JSON.stringify({ reply, took });
+  return `window.dispatchEvent(new CustomEvent('ghostexHostTook', { detail: ${detail} }));true;`;
+}
 
 /** One message from the page's script; anything else the page sends is ignored. */
 export function readPageMessage(payload: string): PageMessage | null {
@@ -390,6 +518,7 @@ export function readPageMessage(payload: string): PageMessage | null {
       return null;
     return { type: 'liveVideo', action, url, id };
   }
+  if (message.type === 'tookBack') return { type: 'tookBack' };
   if (message.type === 'images') {
     const tapped = message.index;
     if (typeof tapped !== 'number' || !Number.isInteger(tapped) || !Array.isArray(message.images)) return null;
@@ -398,7 +527,11 @@ export function readPageMessage(payload: string): PageMessage | null {
     message.images.forEach((entry, at) => {
       const image = record(entry);
       const src = typeof image?.src === 'string' ? image.src : '';
-      const transport = src.startsWith('data:image/') ? 'data' : src.startsWith('https://') ? 'url' : null;
+      const transport = src.startsWith('data:image/')
+        ? 'data'
+        : src.startsWith('https://') || KEPT_PICTURE.test(src)
+          ? 'url'
+          : null;
       if (transport === null || images.length >= IMAGES_MAX) return;
       if (at === tapped) index = images.length;
       images.push({ transport, url: src, fileName: typeof image?.name === 'string' ? image.name : 'image' });
@@ -424,6 +557,7 @@ export function readPageMessage(payload: string): PageMessage | null {
       path: message.path,
       body: message.body,
       title: typeof message.title === 'string' ? message.title : '',
+      handed: handedAt(message),
       draft: record(message.draft),
       editedAt: typeof message.editedAt === 'number' && Number.isFinite(message.editedAt) ? message.editedAt : null,
     };
@@ -436,6 +570,7 @@ export function readPageMessage(payload: string): PageMessage | null {
       path: message.path,
       body: message.body,
       title: typeof message.title === 'string' ? message.title : '',
+      handed: handedAt(message),
       changeId: message.changeId,
       note: typeof message.note === 'string' ? message.note : '',
     };
@@ -451,6 +586,8 @@ export function readPageMessage(payload: string): PageMessage | null {
     };
   }
   if (message.type === 'askPlace') return { type: 'askPlace', inBar: message.inBar === true };
+  if (message.type === 'pageBar') return { type: 'pageBar', bar: readPageBar(message.bar) };
+  if (message.type === 'notesBox') return { type: 'notesBox', open: message.open === true };
   if (message.type === 'dictate') {
     return message.action === 'toggle' || message.action === 'cancel' || message.action === 'restore'
       ? { type: 'dictate', action: message.action }

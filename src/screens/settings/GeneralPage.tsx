@@ -5,6 +5,8 @@ import { GxAirCopy } from '../../copy/gxAir';
 import { SaveFileCopy } from '../../copy/savePhoneFile';
 import { downloadFolderName, pickDownloadFolder, readDownloadFolder, useDownloadFolder } from '../../files/downloadFolder';
 import { useSettingsStore } from '../../settings/store';
+import { setTimeFormat, useTimeFormat } from '../../settingsSync/timeFormat';
+import type { TimeFormat } from '../../time/clock';
 import { SettingsSection } from './SectionBoundary';
 import {
   Caption,
@@ -21,8 +23,13 @@ import { DOWNLOAD_FAILURE_SENTENCES, useLanguageFileStatus, type LanguageFileSta
 /** Each language in its own name, never translated. */
 const LANGUAGE_OPTIONS = LANGUAGES.map(({ code, name }) => ({ value: code, label: name }));
 
+const TIME_FORMAT_OPTIONS: { value: TimeFormat; label: string }[] = [
+  { value: '12h', label: '1:30 PM' },
+  { value: '24h', label: '13:30' },
+];
+
 /**
- * Settings › General: the language of the app's own words, and Gx Air. It took the place of the Experience page, whose
+ * Settings › General: the language of the app's own words, how times are written, and Bots mode. It took the place of the Experience page, whose
  * levels are gone (CDXC:Experience 2026-12-27 in packages/settings-catalog/src/agents_in_terminal.rs); the switches a
  * level set are on Settings › Chat and Settings › Sessions, each as it was saved.
  */
@@ -30,6 +37,7 @@ export default function GeneralPage() {
   const settings = useSettingsStore((state) => state.settings);
   const patchSettings = useSettingsStore((state) => state.patchSettings);
   const setSetting = useSettingsStore((state) => state.setSetting);
+  const timeFormat = useTimeFormat();
   const languageFile = useLanguageFileStatus();
   const [languageDetails, setLanguageDetails] = useState(false);
 
@@ -55,6 +63,17 @@ export default function GeneralPage() {
         </SettingsGroup>
         <LanguageFileStatusLine status={languageFile} language={settings.language} />
       </SettingsSection>
+      <SettingsSection name="settings:general:time-format">
+        <SettingsGroup>
+          <PickerRow
+            label="Time format"
+            help="How Ghostex and your agents write the time of day, on all your computers and your phone."
+            value={timeFormat}
+            options={TIME_FORMAT_OPTIONS}
+            onChange={(next) => void setTimeFormat(next)}
+          />
+        </SettingsGroup>
+      </SettingsSection>
       {Platform.OS === 'android' ? (
         <SettingsSection name="settings:general:downloads">
           <SettingsGroup>
@@ -65,7 +84,7 @@ export default function GeneralPage() {
       <SettingsSection name="settings:general:gx-air">
         <SettingsGroup>
           <ToggleRow
-            label="Gx Air (beta)"
+            label="Bots mode (beta)"
             help={GxAirCopy.settingHelp}
             value={settings.gxAirEnabled}
             onValueChange={(next) => patchSettings({ gxAirEnabled: next, gxAirShown: false })}

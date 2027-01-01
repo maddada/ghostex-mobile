@@ -6642,9 +6642,9 @@
         ],
         "lines": {
           "local|lead": [
-            "local|sub-lead@1",
             "studio|away@1",
             "local|worker@1",
+            "local|sub-lead@1",
             "older:local|lead@1"
           ]
         },
@@ -6968,9 +6968,9 @@
         ],
         "lines": {
           "local|lead": [
-            "local|sub-lead@1",
             "studio|away@1",
             "local|worker@1",
+            "local|sub-lead@1",
             "local|old@1",
             "older:local|lead@1"
           ]
@@ -7296,10 +7296,10 @@
         ],
         "lines": {
           "local|lead": [
-            "local|sub-lead@1",
-            "local|deep@2",
             "studio|away@1",
             "local|worker@1",
+            "local|sub-lead@1",
+            "local|deep@2",
             "local|old@1",
             "local|stale@1",
             "older:local|lead@1"

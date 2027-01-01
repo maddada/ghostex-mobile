@@ -37,6 +37,7 @@ import { create } from 'zustand';
 
 import { GhostexNative } from '../../../../modules/ghostex-native/src';
 import { clearToast, showToast } from '../../../components/common/appToast';
+import type { UndoTime } from '../../../components/common/CountdownBar';
 import { showAlert } from '../../../components/common/dialog/alert';
 import { InboxCopy, PageAnswersCopy } from '../../../copy';
 import { pageInRun, pageSent, type PageSend } from '../../../inbox/pageSent';
@@ -242,8 +243,15 @@ const anotherChangeWaits = ({ machine, pageId, change }: PendingAnswers): boolea
       other.machine.id === machine.id,
   );
 
-function notifySettled(entry: PendingAnswers): void {
+/** `leftOpen`: gxserver says the page is open again, with the cards that wait for their Live page (visual_pages/cards.rs). */
+function notifySettled(entry: PendingAnswers, leftOpen: boolean): void {
   if (anotherChangeWaits(entry)) return;
+  if (!entry.change && leftOpen) {
+    // Sent, and back in the Inbox with what is left on it.
+    noteInbox(entry.machine.id, entry.pageId, 'notSent', false);
+    notifyPageSubmit(entry.machine.id, { type: 'pageSubmitFailed', pageId: entry.pageId, error: '' });
+    return;
+  }
   const { machine, pageId, body, change } = entry;
   noteInbox(machine.id, pageId, 'taken', change !== undefined);
   if (change) notifyPageSubmit(machine.id, { type: 'pageChangeSettled', pageId });
@@ -408,6 +416,7 @@ async function deliver(id: string): Promise<void> {
       let error = '';
       let kept = false;
       let unchanged = false;
+      let leftOpen = false;
       try {
         const { localPort } = await openComputerForward(entry.machine, entry.page);
         const route = entry.change ? 'request-changes' : 'answers';
@@ -418,6 +427,7 @@ async function deliver(id: string): Promise<void> {
         if (isRecord(answer) && typeof answer.error === 'string') error = answer.error;
         kept = isRecord(answer) && answer.kept === true;
         unchanged = isRecord(answer) && answer.unchanged === true;
+        leftOpen = response.ok && isRecord(answer) && answer.leftOpen === true;
       } catch {
         status = null;
       }
@@ -428,7 +438,7 @@ async function deliver(id: string): Promise<void> {
         // Cancelled while this try was on its way, and the computer had taken it by then.
         if (taken && !pending.has(id)) {
           if (entry.change) forgetCancelledChange(entry.machine.id, entry.pageId);
-          notifySettled(entry);
+          notifySettled(entry, leftOpen);
           showToast(PageAnswersCopy.alreadySent(machineNameById(entry.machine.id)), {
             title: PageAnswersCopy.alreadySentTitle,
             kind: 'info',
@@ -440,7 +450,7 @@ async function deliver(id: string): Promise<void> {
       }
       if (taken) {
         remove(entry);
-        notifySettled(entry);
+        notifySettled(entry, leftOpen);
         if (unchanged) {
           // Its answer was taken back and sent again as it was: the agent was told nothing.
           pageSent({ machineId: entry.machine.id, pageId: entry.pageId, state: 'unchanged' });
@@ -558,10 +568,14 @@ export function cancelPageAnswers(id: string): void {
   showToast(PageAnswersCopy.cancelled, { title: PageAnswersCopy.cancelledTitle, kind: 'info' });
 }
 
-function queueWithUndo(entry: PendingAnswers): void {
+function undoWaitOf(entry: PendingAnswers): number {
   const setting = answerUndoMs();
   const quiet = entry.change === undefined && isSeenOnlyBody(entry.body);
-  const wait = quiet ? Math.max(setting, QUIET_UNDO_MS) : setting;
+  return quiet ? Math.max(setting, QUIET_UNDO_MS) : setting;
+}
+
+function queueWithUndo(entry: PendingAnswers): void {
+  const wait = undoWaitOf(entry);
   if (wait === 0) {
     queue(entry);
     return;
@@ -612,7 +626,7 @@ export function showUndo(): void {
   const toast = showToast(last.title.trim() || PageAnswersCopy.untitled, {
     title: last.change ? PageAnswersCopy.askedForChanges : quiet ? PageAnswersCopy.archived : PageAnswersCopy.sent,
     durationMs: (last.waits?.untilMs ?? 0) - Date.now(),
-    action: { label: InboxCopy.undo, onPress: () => undoPageAnswers(id, true) },
+    action: { label: InboxCopy.undo, countsDown: true, onPress: () => undoPageAnswers(id, true) },
   });
   undoToast = { id, toast };
 }
@@ -621,11 +635,20 @@ const sayTooLate = (): void => {
   showToast(PageAnswersCopy.tooLate, { title: InboxCopy.tooLate, kind: 'warning' });
 };
 
-/** Undo on what `pageId` sent, from Catch up's own notice; `reopen` once that Catch up is closed. */
-export function undoPage(machineId: string, pageId: string, reopen: boolean): void {
-  const entry = [...pending.values()].find(
+const waitingPage = (machineId: string, pageId: string): PendingAnswers | undefined =>
+  [...pending.values()].find(
     (one) => one.machine.id === machineId && one.pageId.toLowerCase() === pageId.toLowerCase() && undoable(one),
   );
+
+/** The time the Undo of what `pageId` sent has. */
+export function pageUndoTime(machineId: string, pageId: string): UndoTime | null {
+  const entry = waitingPage(machineId, pageId);
+  return entry?.waits === undefined ? null : { untilMs: entry.waits.untilMs, waitMs: undoWaitOf(entry) };
+}
+
+/** Undo on what `pageId` sent, from Catch up's own notice; `reopen` once that Catch up is closed. */
+export function undoPage(machineId: string, pageId: string, reopen: boolean): void {
+  const entry = waitingPage(machineId, pageId);
   if (entry === undefined) sayTooLate();
   else undoPageAnswers(entryKey(entry), reopen);
 }
@@ -656,7 +679,7 @@ async function dropCopy(entry: PendingAnswers): Promise<void> {
     if (isRecord(answer)) {
       if (answer.sent !== true) return;
       if (entry.change) forgetCancelledChange(entry.machine.id, entry.pageId);
-      notifySettled(entry);
+      notifySettled(entry, answer.leftOpen === true);
       sayTooLate();
       return;
     }

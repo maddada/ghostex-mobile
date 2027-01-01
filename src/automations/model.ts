@@ -4,6 +4,8 @@
  * so both apps parse the same gxserver `automationState` payload and sort Runs and Triage identically.
  */
 
+import { clockOf, clockTime, sentClock } from '../time/clock';
+
 export type AutomationAgentOption = {
   readonly agentId: string;
   readonly label: string;
@@ -761,7 +763,7 @@ function describeCron(expression: string): string {
       if (/^\d+$/u.test(hourPart)) {
         const hour = Number(hourPart);
         if (hour >= 0 && hour <= 23) {
-          const time = `${pad2(hour)}:${pad2(minute)}`;
+          const time = clockOf(hour, minute);
           if (days.length === 0 || days.length === 7) return `Daily at ${time}`;
           if (isWeekdays(days)) return `Weekdays at ${time}`;
           if (days.length === 1) return `${WEEKDAYS_PLURAL[days[0]]} at ${time}`;
@@ -794,17 +796,17 @@ export function describeSchedule(schedule: AutomationSchedule): string {
       return minutes === 1 ? 'Every minute' : `Every ${minutes} minutes`;
     }
     case 'daily':
-      return `Daily at ${schedule.time}`;
+      return `Daily at ${sentClock(schedule.time)}`;
     case 'weekly':
-      if (isWeekdays(schedule.days)) return `Weekdays at ${schedule.time}`;
+      if (isWeekdays(schedule.days)) return `Weekdays at ${sentClock(schedule.time)}`;
       if (schedule.days.length === 1) {
-        return `Weekly ${WEEKDAYS[schedule.days[0]] ?? 'day'} at ${schedule.time}`;
+        return `Weekly ${WEEKDAYS[schedule.days[0]] ?? 'day'} at ${sentClock(schedule.time)}`;
       }
       if (schedule.days.length > 1) {
         const labels = schedule.days.map((d) => WEEKDAYS[d]?.slice(0, 3) ?? String(d)).join(', ');
-        return `${labels} at ${schedule.time}`;
+        return `${labels} at ${sentClock(schedule.time)}`;
       }
-      return `Weekly at ${schedule.time}`;
+      return `Weekly at ${sentClock(schedule.time)}`;
     case 'cron':
       return describeCron(schedule.expression);
     case 'event':
@@ -928,10 +930,6 @@ function sameLocalDay(a: Date, b: Date): boolean {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 }
 
-function formatClock(date: Date): string {
-  return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
-}
-
 export function formatNextRun(iso: string | null, nowMs: number): string {
   if (iso === null) return 'Not scheduled';
   const ms = Date.parse(iso);
@@ -942,10 +940,10 @@ export function formatNextRun(iso: string | null, nowMs: number): string {
   if (mins < 60) return `in ${Math.max(1, mins)}m`;
   const target = new Date(ms);
   const now = new Date(nowMs);
-  if (sameLocalDay(target, now)) return `Today ${formatClock(target)}`;
+  if (sameLocalDay(target, now)) return `Today ${clockTime(target)}`;
   const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-  if (sameLocalDay(target, tomorrow)) return `Tomorrow ${formatClock(target)}`;
-  return `${MONTHS[target.getMonth()]} ${target.getDate()}, ${formatClock(target)}`;
+  if (sameLocalDay(target, tomorrow)) return `Tomorrow ${clockTime(target)}`;
+  return `${MONTHS[target.getMonth()]} ${target.getDate()}, ${clockTime(target)}`;
 }
 
 export function formatRelativeOrDate(iso: string | null, nowMs: number): string {
@@ -968,5 +966,5 @@ export function formatFullTimestamp(iso: string | null): string {
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return iso;
   const date = new Date(ms);
-  return `${MONTHS[date.getMonth()]} ${date.getDate()}, ${formatClock(date)}`;
+  return `${MONTHS[date.getMonth()]} ${date.getDate()}, ${clockTime(date)}`;
 }

@@ -15,7 +15,7 @@
  * | `updatePresentation` | kept in memory and handed to the next `start` as `initialPresentation` |
  * | `recordDeliveries` | the sent history and delivery receipts (`host-records.ts`) |
  * | `setTimer` | one `setTimeout` per chat, replaced on each effect |
- * | `setComposerText` / `clearComposerIfUnchanged` / `restoreReturnedPrompt` | the host's composer model (`composer.ts`) |
+ * | `setComposerText` / `clearComposerIfUnchanged` / `swapComposerText` / `restoreReturnedPrompt` | the host's composer model (`composer.ts`) |
  * | `hostAction` | `selectOption` fed back to the core, `suggestionSend` ignored (desktop ignores it too), the composer-owned ones (`draftSubmitted`, `submissionFailed`, `draftReceived`, `attachmentReferences`, `chatImage`) handled in the host, the rest handed to the screen |
  * | `open` / `copy` / `toast` / `markdownSaved` | handed to the screen as a {@link ChatViewRequest} |
  * | `speak` / `stopSpeaking` / `setReadAloudAuto` | Read aloud's one speaker and its run flag (`src/voice/readAloud.ts`) |
@@ -24,6 +24,7 @@
  */
 
 import type { ChatCoreEffect } from './core-types';
+import type { PageStep } from './document';
 
 export type { ChatCoreEffect } from './core-types';
 
@@ -54,7 +55,7 @@ export type ChatViewRequest =
   /** Open a URL, or a machine file at an optional position. */
   | {
       kind: 'open';
-      target: { kind: 'url'; url: string } | { kind: 'file'; path: string; line?: number; column?: number };
+      target: { kind: 'url'; url: string; step?: PageStep } | { kind: 'file'; path: string; line?: number; column?: number };
     }
   /** A Save to Markdown finished on the machine: copy `path` and say "Saved to Markdown". */
   | { kind: 'markdownSaved'; path: string }

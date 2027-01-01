@@ -13,6 +13,7 @@ import { localized, t } from './i18n';
 import { fill } from './i18n/fill';
 import { gitHostTerms, type GitHostProvider } from './contract/gitProvider';
 import { plural } from './plural';
+import { shortDayAndClock } from './time/clock';
 import {
   RemoteScreenFilesErrorCopy,
   RemoteScreenKeyboardCopy,
@@ -710,6 +711,8 @@ export const ConnectionsCopy = localized({
   roundTrip: (ms: number) => `${ms} ms`,
   /** Settings › Devices. */
   computers: 'Computers',
+  yourComputers: 'Your computers',
+  offOnThisPhone: 'Turned off on this phone',
   noComputers: 'No computers yet',
   noComputersDetail: 'Add a computer to see its connection here.',
   addComputer: 'Add a computer',
@@ -848,7 +851,6 @@ export const ProgressCopy = localized({
   attached: (alias: string, label: string) => `Opened ${alias} on ${label}.`,
   creatingTerminal: (project: string) => `Creating a terminal in ${project}…`,
   startingAgent: (agent: string, project: string) => `Starting ${agent} in ${project}…`,
-  startingCoordinator: (project: string) => `Starting a coordinator in ${project}…`,
   noStableProjectId: "Can't start a chat in this project here. Reopen it on the computer, then try again.",
   openedInBrowser: (name: string) => `Opened ${name} in the browser.`,
   restoringProject: (title: string) => `Restoring ${title}...`,
@@ -1655,6 +1657,43 @@ export const FeedbackCopy = localized({
   send: 'Send',
   sentTitle: 'Thanks for the feedback',
   sentBody: (number: number) => `Issue #${number} is on GitHub now. You can follow it there.`,
+  /** A report that can't go out now (src/feedback/feedbackOutbox.ts). */
+  savedTitle: 'Your feedback is saved',
+  waitsForDay: (when: string) =>
+    fill(
+      'Ghostex has all the feedback it takes today, so this report waits on this phone and goes out by itself when Ghostex is open after {when}.',
+      { when },
+    ),
+  waitsForOwnDay: (when: string) =>
+    fill(
+      'Your network has sent its most for today, so this report waits on this phone and goes out by itself when Ghostex is open after {when}.',
+      { when },
+    ),
+  waitsForMinute: (when: string) =>
+    fill(
+      'Your last report only just went out, so this one waits on this phone and goes out by itself at {when}.',
+      { when },
+    ),
+  waitsForService:
+    "The feedback service can't be reached right now, so this report waits on this phone and goes out by itself as soon as it can while Ghostex is open.",
+  waitsUnsure:
+    "The answer got lost, so this report may be on GitHub already. Ghostex looks by itself while it is open, and posts it only if it isn't there.",
+  mayBePosted: 'It may be on GitHub already, so please look there before you send it again.',
+  notSentAnyMore: 'Ghostex got no clear answer and stopped trying.',
+  unreadable: "Its text can't be read on this phone any more, so it was not sent.",
+  notKept: "Ghostex couldn't save it on this phone, so it does not wait. Please send it again.",
+  cancelFailed: "That didn't work, so the report still waits. Please try again.",
+  tomorrowAt: (clock: string) => fill('{time} tomorrow', { time: clock }),
+  waitedAndSent: (number: number) => fill('Your feedback is on GitHub as issue #{number}.', { number }),
+  waitedAndRefused: 'Your feedback could not be sent. Open the feedback page to get its text back.',
+  earlierTitle: 'Reports you sent earlier',
+  beingSent: 'Being sent right now.',
+  cancelSending: 'Cancel Sending',
+  copyText: 'Copy Text',
+  textCopied: "It won't be sent. Its text is on your clipboard.",
+  stopped: "It won't be sent any more.",
+  copied: 'Its text is on your clipboard.',
+  remove: 'Remove',
   openIssue: 'Open Issue',
   done: 'Done',
   added: (screenshots: number, footer: string) =>
@@ -2105,7 +2144,7 @@ export const LongTokenCopy = localized({
   nightCover: 'Take over when the sign-in ends',
   nightCoverDetail: 'When no other account can take its chats, they carry on with the token until you sign in again.',
   coverSince: (at: string) =>
-    `On its long-lasting token since ${new Date(at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`,
+    `On its long-lasting token since ${shortDayAndClock(new Date(at))}`,
   held: (from: string) => (from ? `Runs on a token from ${from}` : 'Runs on a token'),
   heldDetail: (endsAt: string) =>
     `${endsAt ? `Ends ${tokenDay(endsAt)}. ` : ''}claude.ai connectors and Remote Control don't work with it.`,
@@ -2144,7 +2183,15 @@ export const AccountsCopy = localized({
   addAnAccount: 'Add account',
   /** The Add account sheet's title while nothing is saved yet. */
   chooseAgentTitle: 'Choose your agent',
-  provider: { claude: 'Claude', codex: 'Codex' },
+  provider: { claude: 'Claude', codex: 'Codex', grok: 'Grok' },
+  /** What a Grok chat does at its limit, shown only where the computer offers a choice. */
+  grokAtLimitTitle: 'When a Grok chat reaches its limit',
+  grokAtLimit: { wait: 'Wait for the reset', ask: 'Ask me each time' },
+  /** What removing an account leaves on the computer. */
+  removeKeeps: (computer: string, provider: string) =>
+    provider === 'grok'
+      ? `The sign-in and shared history stay on ${computer}.`
+      : `The Swap login and shared history stay on ${computer}.`,
   usageOnlyHeading: 'One account per computer',
   /** Every account that waits for a sign-in, above the lists. */
   needsYou: 'Needs you',
@@ -2186,6 +2233,21 @@ export const AccountsCopy = localized({
   turnedOff: 'Turned off',
   needsSignIn: 'Sign in needed',
   signingInOn: (computer: string) => `Signing in on ${computer}`,
+  signedInAgainOn: (computer: string) => `Signed in again on ${computer}`,
+  alreadySavedOn: (computer: string) => `Already saved on ${computer}`,
+  accountAddedOn: (computer: string) => `Account added on ${computer}`,
+  signInFailedOn: (computer: string) => `Sign-in failed on ${computer}`,
+  /** Which account a sign-in is for (src/accounts/SignInWho.tsx): one being added, and a saved one's number. */
+  newAccount: (agent: string) => `New ${agent} account`,
+  accountNumber: (number: string) => `Account ${number}`,
+  openingBrowser: 'Opening your browser…',
+  /** Said before the browser opens and while it is open: the account to pick there. */
+  pickAccount: (account: string) => `Pick ${account} in your browser.`,
+  finishInBrowserAs: (account: string) => `Pick ${account} in your browser. If it shows a code, paste it here.`,
+  finishCodexAs: (account: string) => `Open the page, sign in as ${account}, then enter this code there.`,
+  finishCodexAddressAs: (account: string) =>
+    `Sign in as ${account} on the page that opened. Its last page won't load: copy that page's address from the address bar and paste it here.`,
+  resumeSignIn: 'Resume sign-in',
   finishInBrowser: 'Finish in your browser with the account you want. If it shows a code, paste it here.',
   finishCodex: 'Open the page, sign in, then enter this code there.',
   openPage: 'Open the sign-in page',
@@ -2211,6 +2273,9 @@ export const AccountsCopy = localized({
   signedOutOn: (computer: string) => `Signed out on ${computer}, so its usage can't be read.`,
   /** The Antigravity sign-in card (AntigravitySignInCard.tsx), as the phone's chat card words it. */
   antigravityOpenAndPaste: 'Open the sign-in page, sign in with Google, then paste the code its last page shows.',
+  /** The computer keeps whichever Google account is picked, so the one it had is named. */
+  antigravityOpenAndPasteAs: (account: string) =>
+    `Open the sign-in page and pick ${account}, then paste the code its last page shows. Another Google account would replace it.`,
   /** A Switch Google account the computer runs: it stays on the computer from start to finish. */
   switchingTitle: 'Switching Google account',
   antigravitySwitching: (computer: string) => `This happens in Settings on ${computer}. Finish or cancel it there.`,
@@ -2490,6 +2555,8 @@ export const InboxCopy = localized({
   /** The Catch up of what is finished: its ▶ beside the Finished line. */
   catchUpFinished: 'Go through what finished',
   suggestions: 'Suggestions',
+  /** The full-screen Inbox with nothing in it. */
+  nothingOpen: 'Nothing open',
   /** The ⋯ of the whole Inbox and of a project. */
   allActions: 'More for the whole Inbox',
   collapseAll: 'Collapse All',
@@ -2501,36 +2568,48 @@ export const InboxCopy = localized({
   clearFinished: 'Clear All Finished',
   readAllPings: 'Mark All Pings as Read',
   readAllPingsNote: 'They stay here, but no longer count as new. Answer them later.',
-  approveAll: 'Approve All in Review',
+  mergeAll: 'Merge Everything',
+  mergeAllNote: (count: number) =>
+    count === 1
+      ? t('Tells the agent to merge the 1 that waits for your yes. You can undo it.')
+      : counted(t('Tells the agents to merge the {count} that wait for your yes. You can undo it.'), count),
+  seeAll: 'Mark All in Review as Seen',
   queueSuggestions: 'Queue All',
-  dismissSuggestions: 'Dismiss All',
+  dismissSuggestions: 'Discard All',
   removeAnswers: 'Remove All Answers Not Sent',
   removeAnswer: 'Remove',
   finishedCleared: (count: number) => `${count} finished cleared`,
   finishedNotCleared: (count: number) => `${count} finished could not be cleared`,
-  allApproved: (count: number) => `${count} approved`,
-  notApproved: (count: number) => (count === 1 ? '1 was not approved' : `${count} were not approved`),
+  merging: (count: number) => `Merging ${count}`,
+  notMerged: (count: number) => (count === 1 ? '1 was not merged' : `${count} were not merged`),
+  allSeen: (count: number) => `${count} marked seen`,
+  notSeen: (count: number) => (count === 1 ? '1 was not marked seen' : `${count} were not marked seen`),
   suggestionsQueued: (count: number) => plural(count, 'suggestion queued', 'suggestions queued'),
   suggestionsNotQueued: (count: number) =>
     count === 1 ? '1 suggestion was not queued' : `${count} suggestions were not queued`,
-  suggestionsDismissed: (count: number) => plural(count, 'suggestion dismissed', 'suggestions dismissed'),
+  suggestionsDismissed: (count: number) => plural(count, 'suggestion discarded', 'suggestions discarded'),
   suggestionsNotDismissed: (count: number) =>
-    count === 1 ? '1 suggestion was not dismissed' : `${count} suggestions were not dismissed`,
+    count === 1 ? '1 suggestion was not discarded' : `${count} suggestions were not discarded`,
   answersRemoved: (count: number) => plural(count, 'answer removed', 'answers removed'),
   answersNotRemoved: (count: number) =>
     count === 1 ? '1 answer was not removed' : `${count} answers were not removed`,
   pingsRead: (count: number) => plural(count, 'ping marked as read', 'pings marked as read'),
   pingsNotRead: 'Pings not marked as read',
   snoozed: (count: number) => `${count} snoozed`,
-  /** After Queue it: the suggestion waits at the chat box of `chat`, which is not on the screen. */
+  /** After Handle it: the suggestion waits at the chat box of `chat`, which is not on the screen. */
   queuedIn: (chat: string) => (chat.length > 0 ? `Queued in ${chat}` : 'Queued'),
+  /** Beside Handle it: the suggestion goes into the queue with the user's words, and what its box asks. */
+  replyAndHandle: 'Reply',
+  commentHint: 'Your comment goes to the agent with this suggestion…',
+  /** Under a suggestion in the queue that has one. */
+  yourComment: 'Your comment: {comment}',
   muted: (count: number) => plural(count, 'muted project', 'muted projects'),
   projects: 'Projects',
   projectsShown: (shown: number, all: number) => (shown === all ? 'All projects' : `${shown} of ${all} projects`),
   mutedMark: 'Muted',
   mute: 'Mute Project',
   /** In a project's menu for its own pings, and under the projects for those of every one shown. */
-  dismissAll: 'Dismiss All Pings',
+  dismissAll: 'Discard All Pings',
   /** This note and `readAllPingsNote` are the desktop's hover words (gx-chat-core `inbox_hints`). */
   dismissAllNote: 'They go away without an answer, except permissions and secrets. You can undo it.',
   pingsDismissed: (dismissed: number, permissions: number, secrets: number, others: number) => {
@@ -2538,15 +2617,15 @@ export const InboxCopy = localized({
       permissions > 0 ? plural(permissions, 'permission', 'permissions') : '',
       secrets > 0 ? plural(secrets, 'secret', 'secrets') : '',
     ].filter((part) => part.length > 0);
-    const words = [plural(dismissed, 'ping dismissed', 'pings dismissed')];
+    const words = [plural(dismissed, 'ping discarded', 'pings discarded')];
     if (wait.length > 0) {
       words.push(`${wait.join(' and ')} still ${permissions + secrets === 1 ? 'waits' : 'wait'} for your answer.`);
     }
-    if (others > 0) words.push(`${others} can't be dismissed.`);
+    if (others > 0) words.push(`${others} can't be discarded.`);
     return words.length > 1 ? `${words[0]}. ${words.slice(1).join(' ')}` : words[0];
   },
   pingsNotDismissed: (count: number) =>
-    count === 1 ? '1 ping was not dismissed' : `${count} pings were not dismissed`,
+    count === 1 ? '1 ping was not discarded' : `${count} pings were not discarded`,
   unmute: 'Unmute',
   /** Beside a muted project. */
   notCounted: (pings: number, finished: number, review: number) => {
@@ -2592,9 +2671,9 @@ export const InboxCopy = localized({
     finished: 'Finished',
   },
   stop: 'Stop Catch Up',
+  fullScreen: 'Full screen',
   showList: 'Show the List',
   place: (at: number, of: number) => `${at} of ${of}`,
-  later: 'Later',
   snooze: 'Snooze',
   snoozedMark: 'Snoozed',
   /** A section's clock and the row of its ⋯ (`inbox/snoozeAll.ts`). */
@@ -2613,6 +2692,9 @@ export const InboxCopy = localized({
     ].join('. '),
   notSnoozed: (count: number) => (count === 1 ? '1 item was not snoozed' : `${count} items were not snoozed`),
   reply: 'Reply',
+  /** A suggestion's arrow button (inbox/addToChat.ts). */
+  addToChat: 'Add to Chat',
+  notInChat: "The chat didn't open, so the suggestion isn't in its chat box. Please try again.",
   replied: 'Replied',
   answered: 'Answered',
   replyTo: (name: string) => (name.length > 0 ? `Reply to ${name}` : 'Your reply'),
@@ -2623,6 +2705,8 @@ export const InboxCopy = localized({
   elsewhere: 'This was answered somewhere else.',
   skip: (project: string) => `Skip ${project}`,
   skipShort: 'Skip',
+  /** Last in Snooze's list on finished work. */
+  skipForNow: 'Skip for now',
   skipped: 'Skipped',
   newMark: 'New',
   /** An item with nothing to tap in Catch up: a form of several questions. */
@@ -2636,13 +2720,12 @@ export const InboxCopy = localized({
   goTo: (chat: string) => `Go to ${chat}`,
   /** Also before a finished item's title while it can be taken back, like the two after it. */
   read: 'Seen',
-  dismiss: 'Dismiss',
+  dismiss: 'Discard',
   /** An item's own link, in Catch up's bar. */
   openLink: 'Open',
-  dismissed: 'Dismissed',
+  dismissed: 'Discarded',
   markedAnswered: 'Marked answered',
-  approve: 'Approve',
-  /** Approve on work whose pull request is ready: that is what it does. */
+  /** On work under Review whose pull request is ready, from a computer that doesn't ask it as a ping. */
   merge: 'Merge',
   /** The marks of the rows that wait for a yes (`inbox/restMark.ts`). */
   asksMerge: 'Merge?',
@@ -2662,7 +2745,7 @@ export const InboxCopy = localized({
   related: 'Belongs with it: {count}',
   ratingNotSaved: 'Rating not saved',
   whatToCheck: 'What to check',
-  /** Before a reviewed item's title while it can be taken back. */
+  /** Before a merged item's title while it can be taken back. */
   approved: 'Approved',
   recommended: 'Recommended',
   /** At the end of a text that goes on below. */
@@ -2698,7 +2781,7 @@ export const InboxCopy = localized({
   /** Back from a done item to where the reader was. */
   back: 'Back',
   /** Why a done item has no Restore. */
-  staysApproved: 'You approved this. The agent was told, so it stays done.',
+  staysApproved: 'You said to merge this. The agent was told, so it stays done.',
   staysAnswered: 'You answered this. The answer was sent, so it stays done.',
   staysClosed: 'This stays done here.',
   answerNotSent: 'Your answer was not sent',
@@ -3067,7 +3150,7 @@ export const LicencesCopy = localized({
  */
 /*
 CDXC:RemotePairing 2026-11-09 WHY:
-User (Android, 11.2.1, two tall "Pair this phone with madda@100.77.81.4" / "Pair this phone with W"
+User (Android, 11.2.1, two tall "Pair this phone with madda@100.x.y.z" / "Pair this phone with W"
 cards): "i don't understand as a user what the heck I need to do here". The card now says it
 plainly: this phone isn't approved on that computer yet; Ghostex on the computer (named as the
 person named it, or as the computer names itself, not by its address) shows "Is this your phone?"
@@ -3662,7 +3745,6 @@ export const RemoteScreenCopy = localized({
   setupStepRemoteOnDetail: 'Settings › Devices',
   setupStepScreenRecording: 'Screen & System Audio Recording (Screen Recording before macOS 15)',
   setupStepScreenRecordingDetail: 'System Settings › Privacy & Security',
-  setupStepAccessibility: 'Accessibility (Device Control and Data Access on macOS 27)',
   setupStepAccessibilityDetail: 'Needed to click and type',
   setupStepPortal: 'Screen sharing allowed',
   setupStepPortalDetail: 'Asked the first time',

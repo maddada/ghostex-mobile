@@ -9,11 +9,14 @@
  * its own that the app cannot move off the knick, so it keeps to the upper screen, where the keyboard never comes.
  *
  * CDXC:SessionChat 2026-10-23 DECISION:
- * User answered "Yes, after the desktop" when asked whether the phone's page gets the desktop page window's features (the 2026-10-22 decisions on apps/desktop/src/app/window/visual_page_modal.rs): tapping a picture in the page opens the chat's image viewer over the page with every picture of the page, the page is harder to lose, reopening it goes back to where it was scrolled, and a Refresh button appears when its file changed on the computer. Asked how Android's back closes the sheet, the user picked "Two presses within 2 seconds"; asked whether pages published with `ghostex show --browser` also open here, "Yes, every page opens in the sheet" (unlike the desktop, which sends those to the browser).
+ * User answered "Yes, after the desktop" when asked whether the phone's page gets the desktop page window's features (the 2026-10-22 decisions on apps/desktop/src/app/window/visual_page_modal.rs): tapping a picture in the page opens the chat's image viewer over the page with every picture of the page, the page is harder to lose, reopening it goes back to where it was scrolled, and a Refresh button appears when its file changed on the computer. Asked whether pages published with `ghostex show --browser` also open here, "Yes, every page opens in the sheet" (unlike the desktop, which sends those to the browser).
  *
  * CDXC:SessionChat 2026-10-23 WHY:
- * The phone has no "outside" to click, so the desktop's two clicks away became: no swipe-to-dismiss, Close in the bar closes at once, and Android's back (the button or the edge swipe) only arms the sheet for `CLOSE_ARMED_FOR_MS` while the bar says "Press back again to close"; a second back within that time closes it. The file check runs only over the warm chat link (plain HTTP through the forward), never as an SSH exec every two seconds, which would take the computer's few SSH command slots from the terminals; a computer without the warm link gets no Refresh.
+ * The file check runs only over the warm chat link (plain HTTP through the forward), never as an SSH exec every two seconds, which would take the computer's few SSH command slots from the terminals; a computer without the warm link gets no Refresh.
  * SEE-ALSO: apps/desktop/src/app/window/visual_page_modal/source.rs (the desktop's check and Refresh), server/src/visual_pages/source.rs (the two routes).
+ *
+ * CDXC:LivePages 2026-12-31 DECISION: User: "When I'm in a live page, if I do the back button, just close it. I don't need to do it twice, please." One back (Android's button or edge swipe, the iPhone's swipe from the left edge) closes the page however it was opened; only what lies on top of it goes first: a picture, a menu, the find bar, Write notes, the Ask for changes box. Supersedes the user's 2026-10-23 pick "Two presses within 2 seconds" and no swipe back on the iPhone.
+ * SEE-ALSO: screens/WebPreviewScreen.tsx (`livePage`).
  */
 
 import { Masked } from '../../../broadcast/Masked';
@@ -66,6 +69,7 @@ import {
 } from '../../../webPreview/machineLinks';
 import { invalidatePreparedPage } from '../../../inbox/pagesAhead';
 import { LOOPBACK_HOST, localPreviewUrl, parseHttpUrl } from '../../../webPreview/urls';
+import type { PageStep } from '../../rust/document';
 import { chatMachineLink } from '../../rust/machine-link';
 import type { RustChat } from '../../rust/useRustChat';
 import { chatIsLightNow, themedStyles, useTranscriptTheme } from '../transcript/theme';
@@ -87,7 +91,11 @@ import { PAGE_DICTATION_SCRIPT, usePageDictation } from './pageDictation';
 import { SHEET_BAR_MIN_HEIGHT, SHEET_BAR_PADDING_LEFT, SHEET_TITLE_SIZE } from './pageSheetSize';
 import { PageArtBackdropView } from './PageArtBackdropView';
 import { usePageArtBackdrop, type PageOrigin, type SheetSize } from './pageArtBackdrop';
+import { PAGE_BAR_SCRIPT, pageBarPressScript, type PageBarHost } from './pageBar';
+import { useSwipeBack } from './swipeBack';
 import {
+  LIGHT_CARDS_SCRIPT,
+  PAGE_BACK_SCRIPT,
   PAGE_LAID_OUT_SCRIPT,
   PAGE_SCRIPT,
   PAINTED_SCRIPT,
@@ -96,18 +104,20 @@ import {
   pageSleepGuardScript,
   reloadShowingScript,
   changeBoxScript,
+  closeNotesBoxScript,
+  isHandOffInTime,
   pageIdOfPath,
   readPageMessage,
   resendScript,
   setThemeScript,
   setWaitingScript,
+  tookScript,
+  type HandedAt,
 } from './pageSheetScript';
 import { AlertOutlet, closeOrCancelAlert } from '../../../components/common/dialog/AlertHost';
 import { showAlert } from '../../../components/common/dialog/alert';
 import { useHoldAutoReload } from '../../../updates/reloadRestore';
 
-/** How long the first back press keeps the sheet armed for a second one to close it. */
-const CLOSE_ARMED_FOR_MS = 2_000;
 /**
  * Adaptive polling for whether the Live page's source file changed on the computer: starts at 2 s
  * (matching the desktop) so a freshly edited page shows Refresh promptly, then backs off to 5 s
@@ -200,17 +210,21 @@ function askMenuScript(inMenu: boolean): string {
 })();true;`;
 }
 
+/** How wide a page's large pictures come, in the screen's own pixels: one of phone_pictures.rs `WIDTHS`. */
+const PICTURE_WIDTH = 1080;
+
 /**
  * `path` asking the page for no Dark / Light switch of its own, which the sheet's ⋯ menu holds
  * (`?gx-theme-menu=1`, server/src/visual_pages/serve.rs `THEME_MENU_QUERY`), and for its large
  * pictures as their own files the WebView caches, which the page script's viewer takes
- * (`?gx-assets=1`, server/src/visual_pages/assets.rs). A gxserver from before either ignores it.
+ * (`?gx-assets=1`, server/src/visual_pages/assets.rs), at the width a phone shows them
+ * (`?gx-pictures=1080`, server/src/visual_pages/phone_pictures.rs). A gxserver from before any of them ignores it.
  */
 function withThemeMenuQuery(path: string): string {
   const hash = path.indexOf('#');
   let base = hash < 0 ? path : path.slice(0, hash);
   const fragment = hash < 0 ? '' : path.slice(hash);
-  for (const wanted of ['gx-theme-menu=1', 'gx-assets=1']) {
+  for (const wanted of ['gx-theme-menu=1', 'gx-assets=1', `gx-pictures=${PICTURE_WIDTH}`]) {
     if (!new RegExp(`[?&]${wanted}(&|$)`, 'u').test(base)) base = `${base}${base.includes('?') ? '&' : '?'}${wanted}`;
   }
   return `${base}${fragment}`;
@@ -254,6 +268,8 @@ export type PagePlace = {
   onReady: () => void;
   /** Set while the page is open: hands over what was typed and not saved yet, before it goes. */
   leaving: RefObject<(() => Promise<void>) | null>;
+  /** Draws the page's bar in its own (`pageBar.ts`). */
+  bar?: PageBarHost;
 };
 
 export type PageSheetProps = {
@@ -270,6 +286,9 @@ export type PageSheetProps = {
    * the sheet has no Hide.
    */
   onHide?: (title: string) => void;
+  /** The page's place in the Chat Resources list it was opened from: the bar has Previous and Next, which `onStep` runs. */
+  step?: PageStep;
+  onStep?: (from: string, back: boolean) => void;
   /**
    * A link the page followed, written as the computer would (`http://127.0.0.1:<port>/…`). The
    * opener decides whether it replaces the page, goes to the phone's browser, or closes the sheet
@@ -321,6 +340,8 @@ export function PageSheet({
   onWaitingState,
   onClose,
   onHide,
+  step,
+  onStep,
   onOpenLink,
 }: PageSheetProps) {
   useHoldAutoReload(page !== null && !waiting, 'live-page');
@@ -384,7 +405,6 @@ export function PageSheet({
   const [blurWaitExpired, setBlurWaitExpired] = useState(false);
   const [title, setTitle] = useState('');
   const [pictures, setPictures] = useState<ImageViewerList | null>(null);
-  const [armed, setArmed] = useState(false);
   const [changed, setChanged] = useState(false);
   const [canSnooze, setCanSnooze] = useState(true);
   const [canAskForChanges, setCanAskForChanges] = useState(false);
@@ -401,6 +421,8 @@ export function PageSheet({
   useEffect(() => setAskInPage(false), [pageId]);
   /** The page's "Ask for changes" box, under it (`PageChangeBox.tsx`). */
   const [changeBox, setChangeBox] = useState<PageChangePlace | null>(null);
+  /** The page's floating 3-line "Write notes" box above the Send bar (`kit/setup.js`). */
+  const [notesBoxOpen, setNotesBoxOpen] = useState(false);
   const [changeAnswers, setChangeAnswers] = useState<PageChangeAnswers>({});
   const [changeFocus, setChangeFocus] = useState(0);
   const openingBox = useRef(false);
@@ -408,6 +430,7 @@ export function PageSheet({
   useEffect(() => {
     openingBox.current = false;
     setChangeBox(null);
+    setNotesBoxOpen(false);
     closeFind();
   }, [page, pageId, closeFind]);
   const [refreshing, setRefreshing] = useState(false);
@@ -448,6 +471,7 @@ export function PageSheet({
   useEffect(() => {
     if (waiting) {
       setChangeBox(null);
+      setNotesBoxOpen(false);
       setPictures(null);
       setShareOpen(false);
       closeFind();
@@ -479,6 +503,7 @@ export function PageSheet({
     () =>
       [
         pageSleepGuardScript(waiting),
+        LIGHT_CARDS_SCRIPT,
         PAGE_SCRIPT,
         dictation.available ? PAGE_DICTATION_SCRIPT : null,
         artBackdrop.glassScript,
@@ -489,15 +514,34 @@ export function PageSheet({
   );
   const afterContentScript = useMemo(
     () =>
-      `${PAGE_SCRIPT}\n${artBackdrop.glassScript}\n${LINK_LONG_PRESS_SCRIPT}\n${askMenuScript(canAskForChanges)}\nif(window.__gxWaiting){if(window.__gxSetWaiting)window.__gxSetWaiting(true);${PAGE_LAID_OUT_SCRIPT}}\ntrue;`,
+      `${LIGHT_CARDS_SCRIPT}\n${PAGE_SCRIPT}\n${artBackdrop.glassScript}\n${LINK_LONG_PRESS_SCRIPT}\n${askMenuScript(canAskForChanges)}\nif(window.__gxWaiting){if(window.__gxSetWaiting)window.__gxSetWaiting(true);${PAGE_LAID_OUT_SCRIPT}}\ntrue;`,
     [artBackdrop.glassScript, canAskForChanges],
   );
   useEffect(() => {
     if (uri === null || !pageLoaded) return;
     webviewRef.current?.injectJavaScript(askMenuScript(canAskForChanges));
   }, [uri, pageLoaded, canAskForChanges]);
+  // Catch up draws the page's bar in its own: asked again after every load, and once a page that waited
+  // is on screen. One that waits leaves its bar out already, so it comes up without it.
+  const barHost = inside?.bar;
+  const barHostRef = useRef(barHost);
+  barHostRef.current = barHost;
+  const hasBarHost = barHost !== undefined;
+  useEffect(() => {
+    if (!hasBarHost || uri === null || !pageLoaded) return undefined;
+    const press = barHostRef.current?.press;
+    if (press !== undefined)
+      press.current = (id) => {
+        webviewRef.current?.injectJavaScript(pageBarPressScript(id));
+      };
+    webviewRef.current?.injectJavaScript(PAGE_BAR_SCRIPT);
+    return () => {
+      if (press !== undefined) press.current = null;
+      barHostRef.current?.onBar(null);
+    };
+  }, [hasBarHost, waiting, uri, pageLoaded, loadEnds]);
   /** Takes the page's answer to {@link PENDING_DRAFT_SCRIPT} while one is awaited. */
-  const draftReplyRef = useRef<((reply: PendingDraft | null) => void) | null>(null);
+  const draftReplyRef = useRef<((reply: PendingDraft | 'tookBack' | null) => void) | null>(null);
   /** The page as it is open now handed over a draft that is kept (pageDrafts.ts). */
   const keptFromPageRef = useRef(false);
   /** The answers the page is sending, until it closes or gxserver refused them ({@link resendScript}). */
@@ -519,7 +563,6 @@ export function PageSheet({
     setBlurWaitExpired(false);
     setTitle('');
     setPictures(null);
-    setArmed(false);
     sendingRef.current = null;
     keptFromPageRef.current = false;
     waitingReportedRef.current = null;
@@ -695,10 +738,10 @@ export function PageSheet({
    * Keeps what the page typed but has not saved on its computer yet (pageDrafts.ts), asking the page
    * for it (`ghostex.__pending()` and its edit time); a page that does not answer in time keeps nothing.
    */
-  const keepPendingDraft = useCallback(async (): Promise<void> => {
+  const keepPendingDraft = useCallback(async (back = false): Promise<boolean> => {
     const webview = webviewRef.current;
-    if (webview === null || page === null || pageId === null) return;
-    const pending = await new Promise<PendingDraft | null>((resolve) => {
+    if (webview === null || page === null || pageId === null) return true;
+    const pending = await new Promise<PendingDraft | 'tookBack' | null>((resolve) => {
       const timer = setTimeout(() => {
         draftReplyRef.current = null;
         resolve(null);
@@ -708,9 +751,10 @@ export function PageSheet({
         draftReplyRef.current = null;
         resolve(reply);
       };
-      webview.injectJavaScript(PENDING_DRAFT_SCRIPT);
+      webview.injectJavaScript(back ? PAGE_BACK_SCRIPT : PENDING_DRAFT_SCRIPT);
     });
-    if (pending === null) return;
+    if (pending === 'tookBack') return false;
+    if (pending === null) return true;
     if (pending.draft !== null) {
       keepUnsavedDraft(machineRef.current, page, pageId, pending.draft, pending.editedAt);
       keptFromPageRef.current = true;
@@ -719,6 +763,7 @@ export function PageSheet({
       keptFromPageRef.current = false;
       forgetUnsavedDraft(machineRef.current.id, pageId);
     }
+    return true;
   }, [page, pageId]);
 
   /**
@@ -759,35 +804,49 @@ export function PageSheet({
     };
   }, [page, pageId, waiting, keepPendingDraft]);
 
-  useEffect(() => {
-    if (!armed) return undefined;
-    const timer = setTimeout(() => setArmed(false), CLOSE_ARMED_FOR_MS);
-    return () => clearTimeout(timer);
-  }, [armed]);
-
-  /** Closes once the page handed over what it has not saved yet, which is then sent on its own. */
-  const close = useCallback(() => {
-    setPictures(null);
-    const target = machineRef.current;
-    void keepPendingDraft().then(() => {
-      onClose();
-      if (pageId !== null) void sendUnsavedDraft(target.id, pageId);
-    });
-  }, [keepPendingDraft, onClose, pageId]);
+  /**
+   * Closes once the page handed over what it has not saved yet, which is then sent on its own. On `back` a menu open in
+   * the page closes instead. Another press while the page still answers counts for the same closing.
+   */
+  const closing = useRef(false);
+  const leave = useCallback(
+    (back: boolean) => {
+      if (closing.current) return;
+      closing.current = true;
+      setPictures(null);
+      const target = machineRef.current;
+      void keepPendingDraft(back)
+        .then((goes) => {
+          if (!goes) return;
+          onClose();
+          if (pageId !== null) void sendUnsavedDraft(target.id, pageId);
+        })
+        .finally(() => {
+          closing.current = false;
+        });
+    },
+    [keepPendingDraft, onClose, pageId],
+  );
+  const close = useCallback(() => leave(false), [leave]);
 
   /**
    * The page's Send or Archive, or its request for a change: it goes to the phone's queue
-   * (pageAnswers.ts) and the sheet closes now. What the page was still saving goes with it.
+   * (pageAnswers.ts) and the sheet closes now. What the page was still saving goes with it. The page hears
+   * whether the phone has it, and posts it itself when not.
    */
   const handOff = useCallback(
     (
       path: string,
       body: string,
       pageTitle: string,
+      handed: HandedAt,
       change: { id: string; note: string } | null,
       typed: PageTyped | null,
     ) => {
-      if (page === null || pageId === null || pageIdOfPath(path) !== pageId) return;
+      const took = page !== null && pageId !== null && pageIdOfPath(path) === pageId && isHandOffInTime(handed);
+      const said = tookScript(handed, took);
+      if (said !== null) webviewRef.current?.injectJavaScript(said);
+      if (!took) return;
       setPictures(null);
       sendingRef.current = null;
       const shown = title.length > 0 ? title : pageTitle;
@@ -815,25 +874,47 @@ export function PageSheet({
     });
   }, [keepPendingDraft, onHide, pageId, title]);
 
+  /** Previous or Next: hands over what is not saved yet as Close does, then the next page takes this one's place. */
+  const goStep = (back: boolean) => {
+    if (onStep === undefined || pageId === null || closing.current) return;
+    closing.current = true;
+    setPictures(null);
+    const target = machineRef.current;
+    void keepPendingDraft()
+      .then(() => {
+        onStep(pageId, back);
+        void sendUnsavedDraft(target.id, pageId);
+      })
+      .finally(() => {
+        closing.current = false;
+      });
+  };
+
   const closeChangeBox = useCallback(() => {
     animateNextFold();
     setChangeBox(null);
     webviewRef.current?.injectJavaScript(changeBoxScript('cancelled'));
   }, []);
 
+  const closeNotesBox = useCallback(() => {
+    setNotesBoxOpen(false);
+    webviewRef.current?.injectJavaScript(closeNotesBoxScript());
+  }, []);
+
   const changeBoxOpen = changeBox !== null;
   const onChangeBox = inline?.onChangeBox;
   useEffect(() => onChangeBox?.(changeBoxOpen), [changeBoxOpen, onChangeBox]);
-  // A sheet's own `onRequestClose` does this; inline, Android's back closes the find bar and the box before it leaves the screen.
+  // A sheet's own `onRequestClose` does this; inline, Android's back closes the find bar, Write notes and the box before it leaves the screen.
   useEffect(() => {
-    if (inline === undefined || !(changeBoxOpen || finding)) return undefined;
+    if (inline === undefined || !(changeBoxOpen || notesBoxOpen || finding)) return undefined;
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
       if (finding) closeFind();
+      else if (notesBoxOpen) closeNotesBox();
       else closeChangeBox();
       return true;
     });
     return () => back.remove();
-  }, [inline === undefined, changeBoxOpen, closeChangeBox, finding, closeFind]);
+  }, [inline === undefined, changeBoxOpen, closeChangeBox, notesBoxOpen, closeNotesBox, finding, closeFind]);
 
   /** The page's "Ask for changes" button or menu row, and its newer answers while the box is open. */
   const changeBoxAsked = useCallback(
@@ -878,13 +959,15 @@ export function PageSheet({
       askNow.current({ type: 'askChanges', path: `/visual/${pageId}`, toggle: false, answers: {} });
   }, [asks, waiting, pageId]);
 
-  /** Android's back: the first one arms, a second within `CLOSE_ARMED_FOR_MS` closes. */
+  /** Back: what lies on the page goes first, else the page closes. */
   const backPressed = useCallback(() => {
     if (finding) closeFind();
+    else if (notesBoxOpen) closeNotesBox();
     else if (changeBox !== null) closeChangeBox();
-    else if (armed) close();
-    else setArmed(true);
-  }, [armed, changeBox, close, closeChangeBox, closeFind, finding]);
+    else leave(true);
+  }, [changeBox, leave, closeChangeBox, closeFind, closeNotesBox, finding, notesBoxOpen]);
+
+  const swipeBack = useSwipeBack(backPressed);
 
   /** Publishes the file again under the same address, then reloads where the reader was. */
   const refresh = useCallback(async () => {
@@ -1020,15 +1103,25 @@ export function PageSheet({
         setPainted(true);
       }
       else if (message.type === 'draft') draftReplyRef.current?.({ draft: message.draft, editedAt: message.editedAt });
+      else if (message.type === 'tookBack') draftReplyRef.current?.('tookBack');
       else if (message.type === 'sending') sendingRef.current = message.body;
       else if (message.type === 'sendEnded') sendingRef.current = null;
       else if (message.type === 'submit') {
         const { draft, editedAt } = message;
-        handOff(message.path, message.body, message.title, null, draft === null ? null : { draft, editedAt });
+        handOff(message.path, message.body, message.title, message.handed, null, draft === null ? null : { draft, editedAt });
       } else if (message.type === 'change')
-        handOff(message.path, message.body, message.title, { id: message.changeId, note: message.note }, null);
+        handOff(
+          message.path,
+          message.body,
+          message.title,
+          message.handed,
+          { id: message.changeId, note: message.note },
+          null,
+        );
       else if (message.type === 'askChanges' || message.type === 'askChangesAnswers') changeBoxAsked(message);
       else if (message.type === 'askPlace') setAskInPage(message.inBar);
+      else if (message.type === 'notesBox') setNotesBoxOpen(message.open);
+      else if (message.type === 'pageBar') barHostRef.current?.onBar(message.bar);
       else if (message.type === 'dictate') askDictation(message.action);
       else if (message.type === 'blurredArt') receiveBlurredArt(message);
       else if (message.type === 'theme') setPageTheme(message.switchable ? message.theme : null);
@@ -1142,6 +1235,8 @@ export function PageSheet({
   const pageArea = (
     <View
       style={styles.page}
+      // Not on the bar: a window opened from it (the ⋯ menu) stands in it, and a swipe there is the window's.
+      {...(inside === undefined ? swipeBack : undefined)}
       onLayout={(event) => {
         const { x, y, height } = event.nativeEvent.layout;
         setPageBottom(y + height);
@@ -1329,16 +1424,37 @@ export function PageSheet({
     >
       <PageArtBackdropView art={artBackdrop} />
       <View style={[styles.bar, artBackdrop.active && { borderBottomColor: P.ink(0.09) }]}>
+        {step !== undefined && onStep !== undefined ? (
+          <View style={styles.steps}>
+            {([true, false] as const).map((back) => {
+              const ends = back ? step.at <= 1 : step.at >= step.of;
+              return (
+                <Pressable
+                  key={String(back)}
+                  accessibilityRole="button"
+                  accessibilityLabel={back ? 'Previous page' : 'Next page'}
+                  accessibilityHint={`Page ${step.at} of ${step.of}`}
+                  accessibilityState={{ disabled: ends }}
+                  disabled={ends}
+                  onPress={() => goStep(back)}
+                  hitSlop={4}
+                  style={({ pressed }) => [
+                    styles.close,
+                    ends && { opacity: 0.35 },
+                    pressed && { backgroundColor: P.input },
+                  ]}
+                >
+                  <Glyph name={back ? 'chevron-left' : 'chevron-right'} size={18} color={P.primary} />
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
         <View style={styles.heading}>
           {title.length > 0 ? (
             <Text numberOfLines={1} style={styles.title}>
               {/* The page's own title, read from the WebView, not from the masked chat document. */}
               <Masked text={title} />
-            </Text>
-          ) : null}
-          {armed ? (
-            <Text numberOfLines={1} style={styles.detail}>
-              Press back again to close
             </Text>
           ) : null}
         </View>
@@ -1407,8 +1523,8 @@ const useStyles = themedStyles((P) => ({
     borderBottomColor: P.border,
   },
   heading: { flex: 1, minWidth: 0, justifyContent: 'center' },
+  steps: { flexDirection: 'row' },
   title: { color: P.foreground, fontSize: SHEET_TITLE_SIZE, fontWeight: '600', includeFontPadding: false },
-  detail: { color: P.foreground, fontSize: 12, includeFontPadding: false },
   refresh: {
     flexDirection: 'row',
     alignItems: 'center',

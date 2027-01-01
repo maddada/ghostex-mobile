@@ -138,7 +138,11 @@ export const useUnifiedListStore = create<UnifiedListState>((set, get) => {
       save();
     },
     toggleCoordinator: (key) => {
-      set((state) => ({ unfoldedCoordinators: flip(state.unfoldedCoordinators, key) }));
+      // Folded and unfolded, it lists the first ten again (contract/workerOrder.ts).
+      set((state) => ({
+        unfoldedCoordinators: flip(state.unfoldedCoordinators, key),
+        olderShownCoordinators: state.olderShownCoordinators.filter((shown) => shown !== key),
+      }));
       save();
     },
     toggleOlderThreads: (key) => {
@@ -152,6 +156,7 @@ export const useUnifiedListStore = create<UnifiedListState>((set, get) => {
       if (unfold.length === 0 && shelfKey === null && !openGroup && filter === null) return;
       set({
         unfoldedCoordinators: [...state.unfoldedCoordinators, ...unfold],
+        olderShownCoordinators: state.olderShownCoordinators.filter((key) => !unfold.includes(key)),
         toggledShelves: shelfKey === null ? state.toggledShelves : flip(state.toggledShelves, shelfKey),
         foldedGroups: openGroup ? state.foldedGroups.filter((key) => key !== groupKey) : state.foldedGroups,
         filter: filter ?? state.filter,

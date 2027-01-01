@@ -26,10 +26,10 @@ import { announceAutomationSaved } from '../automations/saved';
 import { useWasmMaskedTexts } from '../broadcast/wasmMask';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 import { showDateTimePicker } from '../components/common/dialog/alert';
-import { phoneClock } from '../components/common/dialog/DateTimeWheelSheet';
 import { AutomationEditorCopy } from '../copy/automationEditor';
 import type { RootStackParamList } from '../navigation/types';
 import { useBroadcastMode } from '../settingsSync/broadcastMode';
+import { dayAndClock, parseClock, sentClock, useHour24 } from '../time/clock';
 import {
   Caption,
   LinkRow,
@@ -60,14 +60,15 @@ const REPEATS: readonly Exclude<RepeatPreset, 'saved'>[] = [
   'weekly',
 ];
 
-/** "09:00" as a moment today, for the wheels and for this phone's way of writing a time. */
+/** "09:00" as a moment today, for the wheels. */
 function timeToday(time: string): Date {
-  const [hour, minute] = time.split(':').map(Number);
+  const { hour, minute } = parseClock(time) ?? { hour: 9, minute: 0 };
   const date = new Date();
-  date.setHours(Number.isFinite(hour) ? hour : 9, Number.isFinite(minute) ? minute : 0, 0, 0);
+  date.setHours(hour, minute, 0, 0);
   return date;
 }
 
+/** "09:00", as the computer saves it. */
 function wireTime(date: Date): string {
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 }
@@ -80,7 +81,7 @@ function runAtLabel(iso: string): string {
     month: 'short',
     ...(at.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }),
   });
-  return `${day}, ${phoneClock(at)}`;
+  return dayAndClock(day, at);
 }
 
 /** The first thing still missing, in the order the form asks for it. */
@@ -97,6 +98,7 @@ function problemWith(draft: AutomationDraft): string | null {
 }
 
 export default function AutomationEditorScreen({ navigation, route }: Props) {
+  useHour24();
   const { machineId, automation, agents, projects, projectId, defaultAgentId } = route.params;
   const appearance = useAppearanceHeader();
   const styles = useSettingsStyles();
@@ -378,7 +380,7 @@ export default function AutomationEditorScreen({ navigation, route }: Props) {
           {draft.timing === 'repeat' && repeatUsesTime(draft.repeat) ? (
             <LinkRow
               title={AutomationEditorCopy.time}
-              value={phoneClock(timeToday(draft.time))}
+              value={sentClock(draft.time)}
               choices
               onPress={pickTime}
             />

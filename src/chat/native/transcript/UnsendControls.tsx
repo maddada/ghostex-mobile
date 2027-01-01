@@ -13,6 +13,10 @@
  *
  * CDXC:SessionChat 2026-12-24 DECISION: User, "i dont like the order of the buttons", picked dots, Unsend, countdown on
  * the Live page, the countdown beside the message.
+ *
+ * CDXC:SessionChat 2026-12-31 DECISION: User: "I want a button I can click to queue it instead of sending it now".
+ * Picked on the Live page (Q4063): "Only an icon", a clock between Unsend and the countdown, only while the agent works
+ * (`canQueue`; a core from before it sends none, and there is no clock).
  */
 
 import { useEffect, useState } from 'react';
@@ -22,7 +26,7 @@ import Svg, { Circle } from 'react-native-svg';
 import { t } from '../../../i18n';
 import { setUnsendOn } from '../../../settingsSync/unsend';
 import { GhostexUiScale } from '../../../theme/palette';
-import { useTranscriptEnv, type UnsendingMessage } from './context';
+import { useTranscriptEnv, useTranscriptFlags, type UnsendingMessage } from './context';
 import { Glyph } from './icons';
 import { openMessageActionsMenu, type MessageMenuAction } from './transcriptMenuStore';
 
@@ -76,6 +80,17 @@ function Countdown({ waiting }: { waiting: UnsendingMessage }) {
   );
 }
 
+/**
+ * Beside answers from the chat box, drawn as a card as wide as the chat: under the card, or under the line it is
+ * folded to in Quiet View (desktop unsend.rs `answers_unsend_line`).
+ */
+export function AnswersUnsend({ messageId }: { messageId: string }) {
+  const { main } = useTranscriptEnv();
+  const waiting = useTranscriptFlags().unsending.get(messageId);
+  if (!main || waiting === undefined) return null;
+  return <UnsendControls waiting={waiting} style={styles.underAnswers} />;
+}
+
 /** `start`: beside a message on the left, whose controls stand on its right, so the order is mirrored. */
 export function UnsendControls({
   waiting,
@@ -99,6 +114,19 @@ export function UnsendControls({
       <Glyph name="arrow-back-up" size={16} color={theme.foreground} />
     </Pressable>
   );
+  const clock =
+    waiting.canQueue === true ? (
+      <Pressable
+        key="queue"
+        style={[styles.button, start ? styles.queueStart : styles.queueEnd]}
+        hitSlop={{ top: 10, bottom: 10, left: 2, right: 2 }}
+        accessibilityRole="button"
+        accessibilityLabel={t('Queue')}
+        onPress={() => dispatch({ type: 'queueWaiting', messageId: waiting.id })}
+      >
+        <Glyph name="clock" size={16} color={theme.foreground} />
+      </Pressable>
+    ) : null;
   const last =
     waiting.attaching === true ? (
       <View
@@ -140,14 +168,18 @@ export function UnsendControls({
   );
   return (
     <View style={[styles.row, style]}>
-      {start ? [last, arrow, more] : [more, arrow, last]}
+      {start ? [last, clock, arrow, more] : [more, arrow, clock, last]}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 1 },
+  underAnswers: { alignSelf: 'flex-end', marginTop: 4 },
   button: { width: 24, height: 26, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
+  // Apart from Unsend, whose tap does the opposite.
+  queueEnd: { marginLeft: 4 },
+  queueStart: { marginRight: 4 },
   sendNow: {
     flexDirection: 'row',
     alignItems: 'center',

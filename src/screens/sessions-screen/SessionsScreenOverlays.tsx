@@ -51,6 +51,7 @@ import { machineSessionCounts, tileStatusLines, type TileStatusCounts } from '..
 import type { GhostexMobileSummary } from '../../contract/mobileSummary';
 import type { ProjectSessionOrder } from '../../contract/mobileSummary/session';
 import { ProgressCopy, RenameCopy, SessionNoteCopy, StateCardCopy } from '../../copy';
+import { GxAirCopy } from '../../copy/gxAir';
 import { useGxAirShown } from '../../gxAir/store';
 import type { MachineInventory } from '../../inventory/store';
 import LinksSheet from '../../links/LinksSheet';
@@ -74,9 +75,9 @@ import { SessionMenuComputer } from './SessionMenuComputer';
 import CoordinatorDetailsSheet from './CoordinatorDetailsSheet';
 import CoordinatorPlaybookSheet from './CoordinatorPlaybookSheet';
 import { getCachedCoordinatorDetails, getCachedCoordinatorPlaybook } from '../../coordinators/coordinatorCache';
+import MakeCoordinatorDialog from './MakeCoordinatorDialog';
 import { MoveToProjectSheet } from './MoveToProjectSheet';
 import { newSessionSheetChoicesNow } from './new-session-place';
-import NewCoordinatorSheet from './NewCoordinatorSheet';
 import { NONE, sessionTitle, type Overlay } from './session-actions';
 import type { useSessionsScreenActions } from './use-sessions-screen-actions';
 import type { useSessionsScreenMenus } from './use-sessions-screen-menus';
@@ -332,9 +333,7 @@ export function SessionsScreenOverlays({
     openAgentMenuAt,
     closeAgentMenuThen,
     onAgentMenuDismissed,
-    openCoordinatorAgentStep,
-    coordinatorAgentMenuItems,
-    createCoordinatorOn,
+    menuFeedback,
     loadCoordinatorDetails,
     loadCoordinatorPlaybook,
     saveCoordinatorDetails,
@@ -572,7 +571,7 @@ export function SessionsScreenOverlays({
       {overlay.kind === 'appMenu' ? (
         <ContextMenu
           visible
-          title={gxAir ? 'Gx Air' : 'Ghostex'}
+          title={gxAir ? GxAirCopy.name : 'Ghostex'}
           items={[
             ...railMenuItems(appMenuOverflow, () => setOverlay(NONE)),
             ...(unified.on && !gxAir
@@ -840,19 +839,6 @@ export function SessionsScreenOverlays({
         />
       ) : null}
 
-      {overlay.kind === 'newCoordinator' ? (
-        <NewCoordinatorSheet
-          key={overlay.ctx.header.key}
-          projectTitle={overlay.ctx.header.title}
-          copies={overlay.ctx.header.copies}
-          defaultProjectId={overlay.ctx.header.defaultCopyProjectId}
-          onNext={() => openCoordinatorAgentStep(overlay.ctx)}
-          agentItems={(token, onPick, busy) => coordinatorAgentMenuItems(overlay.ctx, token, onPick, busy)}
-          onCreate={(pick, agent, stillOpen) => createCoordinatorOn(overlay.ctx, pick, agent, stillOpen)}
-          onCancel={() => setOverlay(NONE)}
-        />
-      ) : null}
-
       {overlay.kind === 'coordinatorDetails' ? (
         <CoordinatorDetailsSheet
           key={`${overlay.ctx.machine.id}:${overlay.ctx.item.session.projectId}:${overlay.ctx.item.session.sessionId}:${overlay.mode}`}
@@ -867,6 +853,16 @@ export function SessionsScreenOverlays({
           load={() => loadCoordinatorDetails(overlay.ctx, overlay.mode)}
           onSave={(edit) => saveCoordinatorDetails(overlay.ctx, edit)}
           onCancel={() => setOverlay(NONE)}
+        />
+      ) : null}
+
+      {overlay.kind === 'makeCoordinator' ? (
+        <MakeCoordinatorDialog
+          key={`${overlay.ctx.machine.id}:${overlay.ctx.item.session.projectId}:${overlay.ctx.item.session.sessionId}`}
+          machine={overlay.ctx.machine}
+          session={overlay.ctx.item.session}
+          feedback={menuFeedback}
+          onClose={() => setOverlay(NONE)}
         />
       ) : null}
 

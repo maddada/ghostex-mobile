@@ -99,6 +99,7 @@ export function groupComputersOf(values: Record<string, unknown>): PrimaryComput
  *
  * CDXC:GBots 2026-12-10 DECISION: user picked "Phone picks too" for where the main computer is picked (it was
  * picked on a computer only, CDXC:SettingsSync 2026-12-05 above). SEE-ALSO: server/src/gbots/main_computer/mod.rs.
+ * Only `askMainComputer` (askMainComputer.ts) may lead here: it shows what the pick changes first.
  */
 export function pickMainComputer(computer: PrimaryComputer): Promise<void> {
   return editSyncedEntry(PRIMARY_KEY, { serverId: computer.serverId, name: computer.name });

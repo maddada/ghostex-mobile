@@ -1,5 +1,5 @@
 /**
- * A computer's Claude and Codex accounts and their sign-ins, for the phone's Accounts screen: gxserver's
+ * A computer's Claude, Codex and Grok accounts and their sign-ins, for the phone's Accounts screen: gxserver's
  * `agentAccounts` on that computer, through the chat's own route (`sessionChatRpc`), as the usage pane reads it.
  *
  * A sign-in runs on the computer that keeps the account (`setupStart`), never on the phone: the phone only shows its
@@ -36,11 +36,15 @@ export const MOBILE_ACCOUNTS_OWNER = 'ghostex-mobile-accounts';
 const LIST_TIMEOUT_MS = 60_000;
 const JOB_TIMEOUT_MS = 30_000;
 
-export type AccountProvider = 'claude' | 'codex';
-export const ACCOUNT_PROVIDERS: readonly AccountProvider[] = ['claude', 'codex'];
+export type AccountProvider = 'claude' | 'codex' | 'grok';
+export const ACCOUNT_PROVIDERS: readonly AccountProvider[] = ['claude', 'codex', 'grok'];
+
+/** What a Grok chat does at its plan's limit (gxserver's `grokAtLimit`, server/src/accounts/grok_limit.rs). */
+export type GrokAtLimit = 'wait' | 'ask';
+const GROK_AT_LIMIT: readonly GrokAtLimit[] = ['wait', 'ask'];
 
 export function isManagedProvider(provider: string): provider is AccountProvider {
-  return provider === 'claude' || provider === 'codex';
+  return ACCOUNT_PROVIDERS.some((known) => known === provider);
 }
 
 /** What a request to the computer came back with: its answer, or why not (`unreachable`: it didn't get there). */
@@ -48,10 +52,14 @@ export type AccountsAnswer<T> = { ok: true; value: T } | { ok: false; unreachabl
 
 /** One saved account on the computer (managed Claude/Codex or usage-only Cursor/Copilot). */
 export type ManagedAccount = UsageAccount & {
+  /** Its number on the computer (gxserver's `selector`, desktop's "Account 3"), or '' for a usage-only account. */
+  readonly number: string;
   /** gxserver's state: `ready`, `loginRequired`, `identityChanged`, `unavailable`, `disabled`… */
   readonly status: string;
   /** The saved login needs a new sign-in (anything but ready, except turned off), as desktop's `needs_sign_in`. */
   readonly needsSignIn: boolean;
+  /** Removing it deletes its sign-in: a Grok account Ghostex added. Number 1 is the computer's own, which stays. */
+  readonly removeDeletesSignIn?: boolean;
   readonly chatCount?: number;
   readonly stale?: boolean;
   readonly automatic?: boolean;
@@ -116,7 +124,7 @@ export type SignInJob = {
   readonly status: string;
   readonly url: string;
   readonly output: string;
-  /** A Codex device-code sign-in's one-time code. */
+  /** A Codex or Grok device-code sign-in's one-time code. */
   readonly userCode: string;
   /**
    * The usual Codex sign-in (after Sign in another way): its last page can't load on the phone, so its address is
@@ -152,7 +160,28 @@ export type ManagedAccounts = {
    * server/src/accounts/usage_only/mod.rs `offered_here`), or null from a computer too old to say.
    */
   readonly usageProvidersOffered: readonly string[] | null;
+  /** What a Grok chat does at its limit and what can be picked, or null from a computer that keeps no Grok accounts. */
+  readonly grokLimit: GrokLimit | null;
 };
+
+export type GrokLimit = { readonly picked: GrokAtLimit; readonly choices: readonly GrokAtLimit[] };
+
+/** `grokAtLimitChoices` is also how a computer says it can keep Grok accounts: an older one doesn't send it. */
+export function grokLimitOf(answer: unknown): GrokLimit | null {
+  const offered = obj(answer)?.grokAtLimitChoices;
+  if (!Array.isArray(offered)) return null;
+  const choices = GROK_AT_LIMIT.filter((choice) => offered.includes(choice));
+  const picked = str(answer, 'grokAtLimit');
+  return { picked: choices.find((choice) => choice === picked) ?? 'wait', choices };
+}
+
+/** The agents a new account can be added for on a computer: Grok only where that computer keeps Grok accounts. */
+export function addableProviders(grokLimit: GrokLimit | null): readonly AccountProvider[] {
+  return ACCOUNT_PROVIDERS.filter((provider) => provider !== 'grok' || grokLimit !== null);
+}
+
+export const setGrokAtLimit = (machine: MachineConnectionTarget, choice: GrokAtLimit) =>
+  call(machine, { operation: 'setGrokAtLimit', choice }, LIST_TIMEOUT_MS);
 
 /** The computer's saved accounts (managed Claude/Codex and usage-only accounts) with their meters, turned-off ones last per group. */
 export async function readManagedAccounts(
@@ -208,6 +237,7 @@ export async function readManagedAccounts(
     return {
       id,
       provider,
+      number: usageOnly ? '' : str(row, 'selector'),
       name,
       email: email === name ? '' : email,
       chatCount: Number(obj(row)?.sessionCount ?? 0),
@@ -238,6 +268,7 @@ export async function readManagedAccounts(
       needsSignIn: usageOnly
         ? !disabled && status === 'loginRequired'
         : !disabled && status !== 'ready' && status !== 'loading' && status.length > 0,
+      removeDeletesSignIn: !usageOnly && provider === 'grok' && str(row, 'selector') !== '1',
       signInFromPhone: usageOnly && provider === 'antigravity' && isTrue(row, 'signInFromPhone'),
       signInEndsAt: !usageOnly && !disabled && status === 'ready' ? str(row, 'signInEndsAt') : '',
       longToken: obj(obj(row)?.longToken)
@@ -264,14 +295,15 @@ export async function readManagedAccounts(
         ...usageOnlyAccounts.filter((a) => a.disabled),
       ],
       usageProvidersOffered,
+      grokLimit: grokLimitOf(answer.value),
     },
   };
 }
 
-function jobs(value: unknown): SignInJob[] {
+export function signInJobs(value: unknown): SignInJob[] {
   return arr(obj(value)?.setupJobs).map((job) => ({
     id: str(job, 'id'),
-    provider: (str(job, 'provider') === 'codex' ? 'codex' : 'claude') as AccountProvider,
+    provider: ACCOUNT_PROVIDERS.find((provider) => provider === str(job, 'provider')) ?? 'claude',
     status: str(job, 'status'),
     url: str(job, 'url'),
     output: str(job, 'output'),
@@ -287,7 +319,7 @@ function jobs(value: unknown): SignInJob[] {
 
 async function jobCall(machine: MachineConnectionTarget, params: Record<string, unknown>) {
   const answer = await call(machine, { owner: MOBILE_ACCOUNTS_OWNER, ...params }, JOB_TIMEOUT_MS);
-  return answer.ok ? { ok: true as const, value: jobs(answer.value) } : answer;
+  return answer.ok ? { ok: true as const, value: signInJobs(answer.value) } : answer;
 }
 
 /**

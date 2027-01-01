@@ -379,14 +379,17 @@ export type QuietStretch = {
   running?: boolean;
   /** "8 calls": the running line's tool calls so far, small and muted at its right end. */
   calls?: string;
-  /** Calm Quiet View's running line: when the turn began (ms); drawn "Working · 1m 12s", counting up. */
-  startedAt?: number;
   /** Starts open (Expand the last turn). */
   open?: boolean;
   /** Opening it would show nothing: it has no arrow and stays shut (gx-chat-core `quiet_contents.rs`,
    *  where the user's decision is). */
   empty?: boolean;
+  /** Not drawn while it is shut: older compactions alone. */
+  hidden?: boolean;
   tail?: { row: number; turns: QuietTurnTail[] };
+  /** Rows inside the line that stay in view while it goes on past them: what threads sent. One without
+   *  `turns` is a row of its own, which an opened line leaves off its rail too. */
+  kept?: { row: number; turns: QuietTurnTail[] }[];
   /** The keys of the work item lines the line holds, drawn at the top of the opened line. */
   cards?: string[];
   /** How the finished turns the line holds draw once it is open; absent when they draw as in the
@@ -430,14 +433,12 @@ export type QuietAnswers = {
   page?: { url?: string; title?: string };
 };
 
-/** The document's `quietView`: absent where the chat has no Quiet View settings (an older computer). */
+/** The document's `quietView`: the lines the work between replies folds into. */
 export type QuietViewDocument = {
-  /** The chat's choice: its own from the View menu, else its default. */
-  on: boolean;
-  /** What the chat would be in without a choice of its own. */
-  defaultOn: boolean;
   stretches?: QuietStretch[];
   answers?: QuietAnswers[];
+  /** The heading over the first row of each day, in a coordinator's chat. */
+  days?: { row: number; text: string }[];
 };
 
 /** A kind this build does not know, kept verbatim so one new row cannot drop the list. Draw
@@ -556,6 +557,8 @@ export type ProjectedMessage = {
   sideQuestion?: Json;
   /** A system card (compaction, errors, agent messages...), or null. Desktop: `system_cards.rs`. */
   systemCard?: Json;
+  /** The thread a delivery or a Live page came from: `{reference, title, time, card}` (`InboxDelivery.tsx`). */
+  delivered?: Json;
   /** A failed API call the agent recorded: `{kind, title, detail, icon}`, or null. Desktop: `api_error_card.rs`. */
   apiError?: Json;
   /** File change rows. Desktop: `file_change_card.rs`, `file_change_rows` in the core. */
@@ -762,7 +765,7 @@ export type ChatDocument = {
    * Your messages still waiting out their Unsend, oldest first (core `composer/unsend.rs`): when each leaves, how
    * long it waits in all, and whether its picture still uploads. Absent when there are none.
    */
-  unsending?: { id: string; dueMs: number; waitMs: number; attaching?: boolean }[];
+  unsending?: { id: string; dueMs: number; waitMs: number; attaching?: boolean; canQueue?: boolean }[];
   /** The desktop composer's key for that Unsend, which its tooltip names. */
   queueTakeBackHotkey: string;
   /** The cross-client composer draft. Desktop: `composer.rs` (incoming draft bar). */
@@ -997,6 +1000,10 @@ export type ChatDocument = {
   approvalInDock?: 'notice' | 'prompt' | null;
   /** An Inbox row's reply arrow goes straight to the chat box (Settings > Chat > Inbox reply arrow, `chatInboxReplyArrow` set to `chat`); absent from an older core. */
   inboxReplyInChat?: boolean;
+  /** A tapped answer goes into the chat box: a pick-several ask's Send says Put in chat; absent from an older core. */
+  answersGoInChat?: boolean;
+  /** What the chat box answers now, not sent yet: the words after its pill by question tag (`Q12`), `''` by form id for a card (gx-chat-core `questions/box_answers.rs`); absent from an older core. */
+  answersInBox?: { [tag: string]: string };
   /** A coordinator's worker thread: messages between agents draw as bubbles, thread reports start opened (gx-chat-core `extras::agent_message_bubbles`). */
   agentMessageBubbles?: boolean;
   /** The background tasks the agent left running, or null; the Background pill's sheet. Desktop: `background_tasks.rs`. */
@@ -1013,7 +1020,7 @@ export type ChatDocument = {
   viewChips?: ViewChip[];
   /** Quiet View's lines (gx-chat-core `transcript/quiet_view.rs`; `native/transcript/quietView.tsx`). */
   quietView?: QuietViewDocument;
-  /** The working card right above the composer. Desktop: `working_card.rs`. */
+  /** The agent's status. Desktop: `status_row.rs`; the phone: `native/cards/WorkingCard.tsx`. */
   workingCard?: WorkingCard;
   /** The subagent viewer header state, or null when closed (its rows come in `subagentSplice`).
    * Desktop: `subagent_view.rs`. */
@@ -1164,6 +1171,7 @@ export type Queue = {
 export type QueueCapabilities = {
   supported: boolean;
   canQueue: boolean;
+  canStash?: boolean;
   canEdit: boolean;
   canRemove: boolean;
   canReorder: boolean;
@@ -1174,6 +1182,10 @@ export type QueueCapabilities = {
 
 export type QueuedPrompt = {
   id: string;
+  /** What a row is known by from the frame its message is queued in; `id` changes when gxserver answers for it. */
+  key?: string;
+  /** gxserver has not answered for the row yet. Its buttons work; it can't be dragged. */
+  arriving?: boolean;
   /** A normal send held during startup: drawn in the transcript, not above the composer. */
   startupSend?: boolean | null;
   text: string;
@@ -1232,6 +1244,8 @@ export type QueuedSuggestion = {
   id: string;
   title: string;
   suggestionType: { id: string; word: string; icon: string } | null;
+  /** The user's words that go with it, empty without any; absent from an older core. */
+  comment?: string;
   takeBack: { label: string; command: UserAction };
 };
 
@@ -1388,7 +1402,14 @@ export type OpenQuestionsState = {
   filters?: { id: 'all' | 'html' | 'qa' | 'charts'; label: string; count: number }[];
   /** The picked filter's id; `questionListFilter` picks one. */
   filter?: string;
+  /** The words the list is searched for; they stay when it closes. */
+  query?: string;
+  /** What the list last opened, or a page's Previous or Next stepped to: its row reads "Last opened". */
+  lastOpened?: string;
 };
+
+/** Where an open page stands among the pages of the list it was opened from, from 1. */
+export type PageStep = { at: number; of: number };
 
 /** One folding section of the ? pill's list (gx-chat-core `questions/open_questions.rs`). */
 export type QuestionListSection = {
@@ -1662,6 +1683,8 @@ export type QuestionCard = {
   realApprovalDetail?: string;
   /** Optional brief note explaining why an approval still reached the user (e.g. in Full access). */
   approvalReason?: string;
+  /** Which level asked, "Stop asking in this chat" and its notice (`questions/approval_why.rs`). Desktop: `approval_why.rs`. */
+  approvalWhy?: Json;
   /** Real-text twin of `approvalReason` while Broadcast mode masks it (never drawn). */
   realApprovalReason?: string;
   /** Processed approval display spans (hidden/bidi/control/escape markers + start/end shortening). */
@@ -1785,7 +1808,7 @@ export type ChatLook = {
   senderNames?: boolean;
 };
 
-/** The working card right above the composer (gx-chat-core `extras/working_card.rs`). It never opens. */
+/** The agent's status in words, the chat's last row while it works (gx-chat-core `extras/working_card.rs`). */
 export type WorkingCard = {
   /** The row above the composer shows the card. */
   visible: boolean;

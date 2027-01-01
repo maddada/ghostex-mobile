@@ -8,6 +8,7 @@
 
 import { providerCreateArgs } from './createArgs';
 import { gxCloud, ProviderCallError } from './gxCloud';
+import { secureRandomBytes } from './secureRandom';
 
 /** How long a create or resume may take before the phone gives up (`MACHINE_WAIT`). */
 const MACHINE_WAIT_MS = 10 * 60_000;
@@ -142,9 +143,7 @@ export function setProviderHttpForHarness(next: HttpSend): void {
 }
 
 function randomHex(bytes: number): string {
-  const values = new Uint8Array(bytes);
-  globalThis.crypto.getRandomValues(values);
-  return Array.from(values, (value) => value.toString(16).padStart(2, '0')).join('');
+  return Array.from(secureRandomBytes(bytes), (value) => value.toString(16).padStart(2, '0')).join('');
 }
 
 function idempotency(boxId: string, action: string): string {

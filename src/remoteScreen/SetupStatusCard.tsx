@@ -14,7 +14,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { RemoteScreenCopy } from '../copy';
 import { GhostexRadii, GhostexStrokeWidth } from '../theme/palette';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
-import type { RemoteScreenEntryModel } from './entryModel';
+import { macInputRow, type RemoteScreenEntryModel } from './entryModel';
 import { REMOTE_SCREEN_COLORS, RemoteScreenIcon } from './ui';
 
 export type SetupChecklistRow = {
@@ -77,12 +77,12 @@ export function buildSetupChecklistRows(computerName: string, model: RemoteScree
       },
       {
         id: 'accessibility',
-        title: accessStep?.title || RemoteScreenCopy.setupStepAccessibility,
+        title: accessStep?.title || macInputRow(status.macosVersion),
         detail: RemoteScreenCopy.setupStepAccessibilityDetail,
         done: accessDone,
         fixStep:
           accessStep?.detail ||
-          `On ${target}, turn on GhostexScreen in System Settings > Privacy & Security > Accessibility (Device Control and Data Access on macOS 27).`,
+          `On ${target}, turn on GhostexScreen in System Settings > Privacy & Security > ${macInputRow(status.macosVersion)}.`,
       },
     );
   } else if (isLinux) {

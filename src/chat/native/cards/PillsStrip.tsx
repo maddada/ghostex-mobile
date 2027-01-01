@@ -38,10 +38,10 @@ import { BLOCKED_PILL } from './CoordinatorBoard';
 import { INTRO_PILL, coordinatorIntro } from './CoordinatorIntro';
 import type { UserAction } from '../../rust/actions';
 import type { RustChat } from '../../rust/useRustChat';
-import { RemoteScreenCopy } from '../../../copy';
+import { InboxCopy, RemoteScreenCopy } from '../../../copy';
 import type { GhostexSessionLinks } from '../../../contract/mobileSummary';
 import { showAlert } from '../../../components/common/dialog/alert';
-import { FlowerGlyph } from '../../../components/sessions/icons';
+import { MessageGlyph } from '../../../components/sessions/icons';
 import { Glyph as ComposerGlyph } from '../composer/icons';
 import { Glyph as BackGlyph } from './icons';
 import { sessionLinksChatPill } from '../sessionLinks';
@@ -56,6 +56,7 @@ import { SentHistoryPill, SentHistorySheet } from './SentHistorySheet';
 import { BranchSheet, WherePill, WhereSheet } from './WherePill';
 import { AirDetails, type AirBoxActions, type AirDetailsProps } from '../../../gxAir/AirDetails';
 import { VISUAL, type ArmedAction } from './WorkingStrip';
+import { PILL_RADIUS } from './pillShape';
 
 /** The new-chat "No project" and "Coordinator" toggle pills, shown at the strip's left end while a draft is idle. */
 export type DraftStripToggles = {
@@ -186,7 +187,8 @@ export function PillsStrip({
   draftToggles?: DraftStripToggles | null;
   controlPanel?: ReactNode;
   /** This chat was opened from an Inbox item (`SenderLine.tsx`): a tap goes back to it, a long press removes the pill. */
-  wayBack?: { title: string; onPress: () => void; onClose: () => void };
+  /** Without a `title` it goes back to the Work panel, else to the Inbox item of that name. */
+  wayBack?: { title?: string; onPress: () => void; onClose: () => void };
   /** Gx Air: no strip, its pills are the rows of the chat's details instead. */
   air?: (AirDetailsProps & { box: AirBoxActions }) | null;
   /** Where the chat is, for the where pill's lists that move it. */
@@ -454,7 +456,9 @@ export function PillsStrip({
             {wayBack !== undefined ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`Back to the Inbox item: ${wayBack.title}`}
+                accessibilityLabel={
+                  wayBack.title === undefined ? InboxCopy.backToInbox : `Back to the Inbox item: ${wayBack.title}`
+                }
                 accessibilityHint="Hold to remove this button"
                 hitSlop={6}
                 onPress={wayBack.onPress}
@@ -463,7 +467,7 @@ export function PillsStrip({
               >
                 <BackGlyph name="arrow-back-up" size={VISUAL.sparkSize} color={P.cardMuted} />
                 <Text style={styles.armedLabel} numberOfLines={1}>
-                  Back to Inbox item
+                  {wayBack.title === undefined ? InboxCopy.backToInbox : 'Back to Inbox item'}
                 </Text>
               </Pressable>
             ) : null}
@@ -546,7 +550,7 @@ const DRAFT_COORDINATOR_SAYS =
  * The new-chat "No project" and "Coordinator" toggle pills at the strip's left end, matching the
  * existing 25pt strip pills and neutral active style (Q4833 A, Q4834 C; desktop `pills_strip.rs`).
  */
-function DraftTogglePills({ toggles }: { toggles: DraftStripToggles }) {
+export function DraftTogglePills({ toggles }: { toggles: DraftStripToggles }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
   return (
@@ -569,7 +573,8 @@ function DraftTogglePills({ toggles }: { toggles: DraftStripToggles }) {
           {toggles.noProject ? (
             <ComposerGlyph name="check" size={14} color={P.foreground} />
           ) : (
-            <FlowerGlyph size={14} color={P.cardMuted} />
+            // No project's own icon, as in the sidebar (desktop `pills_strip.rs`).
+            <MessageGlyph size={14} color={P.cardMuted} />
           )}
           <Text style={[styles.draftPillLabel, toggles.noProject ? styles.draftPillLabelActive : null]} numberOfLines={1}>
             No project
@@ -611,15 +616,10 @@ function DraftTogglePills({ toggles }: { toggles: DraftStripToggles }) {
 }
 
 /** A view chip's icon, the one its View menu row shows (`composer/menus.ts`; desktop `view_chip_icon`). */
-function viewChipGlyph(id: string): 'list-check' | 'list-details' | 'eye-off' | 'eye' {
+function viewChipGlyph(id: string): 'list-check' | 'list-details' {
   switch (id) {
     case 'summary':
       return 'list-check';
-    // Quiet View's chip (gx-chat-core `transcript/quiet_view.rs` `view_chip`).
-    case 'quiet':
-      return 'eye-off';
-    case 'full':
-      return 'eye';
     default:
       return 'list-details';
   }
@@ -753,7 +753,7 @@ const useStyles = themedStyles((P) => ({
     gap: 5,
     paddingLeft: 8,
     paddingRight: 6,
-    borderRadius: 13,
+    borderRadius: PILL_RADIUS,
     backgroundColor: P.ink(0.04),
   },
   chipPressed: {
@@ -792,7 +792,7 @@ const useStyles = themedStyles((P) => ({
     justifyContent: 'center',
     flexShrink: 0,
     paddingHorizontal: 7,
-    borderRadius: 999,
+    borderRadius: PILL_RADIUS,
     borderWidth: 1,
     borderColor: P.ink(0.1),
   },
@@ -806,7 +806,7 @@ const useStyles = themedStyles((P) => ({
     flexShrink: 0,
     gap: 5,
     paddingHorizontal: 8,
-    borderRadius: 999,
+    borderRadius: PILL_RADIUS,
     borderWidth: 1,
     borderColor: P.ink(0.1),
   },

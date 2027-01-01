@@ -7,7 +7,7 @@
  * viewer and the table preview are `NativeChatOverlays`' (`../cards/overlayStore.ts`).
  */
 
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, type Context, type ReactNode } from 'react';
 
 import type { RustChat } from '../../rust/useRustChat';
 import { ChatShownContext } from '../chatShown';
@@ -348,7 +348,7 @@ export type TranscriptEnv = {
   workOpen: boolean;
   /** The session is working: a call still running sweeps its shimmer (desktop `snapshot["working"]`). */
   working?: boolean;
-  /** Tool call lines (`chatToolCallLines`): a tool card draws as one quiet line with its calls as rows under it (desktop `ChatAppearance::tool_lines`). */
+  /** Tool call lines (the computer's switch, `chat/toolLinesSwitch.ts`): a tool card draws as one quiet line with its calls as rows under it (desktop `ChatAppearance::tool_lines`). */
   toolLines?: boolean;
   /** File edit previews: file cards show their first lines without a tap. */
   filePreviews: boolean;
@@ -468,8 +468,8 @@ export type TranscriptFlags = {
   rewindEnabled: boolean;
   /** The agent's conversation can be cut at a message (Fork from here; core `agent_supports_fork_from_message`). */
   forkFromMessageAvailable: boolean;
-  /** The host can stash (Save prompt on a user row). */
-  canSavePrompt: boolean;
+  /** Boosts are enabled on this chat (Save as Boost on a user row, Q3936). */
+  canSaveAsBoost: boolean;
   /** The queue's Edit and Delete, which a user row still waiting for the agent offers too. */
   canEditQueued: boolean;
   canRemoveQueued: boolean;
@@ -492,7 +492,10 @@ export type TranscriptFlags = {
   markedHeadingStrength: number;
   /** Text strength, 0 to 100 (`chatTextStrength`; absent is 0, today's colour). */
   chatTextStrength: number;
-  /** Claude Code workflow runs drawn as cards, by Workflow call id (`workflowCards`). */
+  /**
+   * Claude Code workflow runs drawn as cards, by Workflow call id (`workflowCards`): only for whether a call has one.
+   * What a card says comes from `useWorkflowCards`, since a running one changes every second.
+   */
   workflowCards: { [callId: string]: Json };
   /** What can change on each "GBot added" card, by change id (`gbotCardStates`). */
   gbotCardStates: { [changeId: string]: Json };
@@ -502,10 +505,12 @@ export type TranscriptFlags = {
   readAloudSpeakingId: string | null;
   /** A coordinator's relayed thread approval cards, by the report row each is drawn under (`anchorId`). */
   relayedApprovals: { [messageId: string]: JsonRecord };
-  /** A coordinator's work item cards, by the reply each sits under and by summary-mode turn (`workCards`). */
-  workCards: WorkCardIndex;
   /** The question tags work items ask, uppercased (`workAskTags`): a one-click question asking one is not drawn. */
   workAskTags: ReadonlySet<string>;
+  /** A tapped answer goes into the chat box (`answersGoInChat`), which a pick-several ask's Send says. */
+  answersGoInChat: boolean;
+  /** What the chat box answers now, not sent yet, by question tag (`answersInBox`): an ask card marks that answer. */
+  answersInBox: Readonly<Record<string, string>>;
   /** The cards the user's messages answered, by their chip's `ref` (`replyCards`, `ReplyChip.tsx`). */
   replyCards: { [ref: string]: Json };
   /**
@@ -593,7 +598,7 @@ const EMPTY_FLAGS: TranscriptFlags = {
   rewindAvailable: false,
   rewindEnabled: false,
   forkFromMessageAvailable: false,
-  canSavePrompt: false,
+  canSaveAsBoost: false,
   canEditQueued: false,
   canRemoveQueued: false,
   sendFailureCardPromptId: null,
@@ -611,8 +616,9 @@ const EMPTY_FLAGS: TranscriptFlags = {
   readAloudAvailable: false,
   readAloudSpeakingId: null,
   relayedApprovals: {},
-  workCards: { byAnchor: {}, byTurn: {} },
   workAskTags: new Set(),
+  answersGoInChat: false,
+  answersInBox: {},
   replyCards: {},
   boardItemTitles: null,
   chatLook: DEFAULT_CHAT_LOOK,
@@ -636,6 +642,34 @@ const ChatLookContext = createContext<ChatLook>(DEFAULT_CHAT_LOOK);
 export const ChatLookProvider = ChatLookContext.Provider;
 export function useChatLook(): ChatLook {
   return useContext(ChatLookContext);
+}
+
+/** The workflow cards as they are now, for the cards alone: a running one's clocks move every second. */
+const WorkflowCardsContext = createContext<TranscriptFlags['workflowCards']>({});
+export const WorkflowCardsProvider = WorkflowCardsContext.Provider;
+export function useWorkflowCards(): TranscriptFlags['workflowCards'] {
+  return useContext(WorkflowCardsContext);
+}
+
+/**
+ * A coordinator's work item cards, by the reply each sits under and by summary-mode turn (`workCards`). Apart from the
+ * flags, since their ages and statuses change often in a long chat.
+ */
+const WorkCardsContext = createContext<WorkCardIndex>({ byAnchor: {}, byTurn: {} });
+export const WorkCardsProvider = WorkCardsContext.Provider;
+export function useWorkCards(): WorkCardIndex {
+  return useContext(WorkCardsContext);
+}
+
+/** What the replies' work item cards are made from. Under Quiet View its lines hold some of them (`quietLines.ts`). */
+export function replyWorkCardsSignature(document: ChatDocument | null): string {
+  return JSON.stringify([
+    document?.workCards,
+    arr(obj(document?.quietView)?.stretches).map((line) => obj(line)?.cards),
+  ]);
+}
+export function replyWorkCards(document: ChatDocument | null): WorkCardIndex {
+  return withoutHeldCards(workCardIndex(document), document);
 }
 
 export function transcriptFlags(document: ChatDocument | null): TranscriptFlags {
@@ -667,7 +701,7 @@ export function transcriptFlags(document: ChatDocument | null): TranscriptFlags 
     rewindAvailable: document.rewindAvailable === true,
     rewindEnabled: document.rewindEnabled === true,
     forkFromMessageAvailable: document.forkFromMessageAvailable === true,
-    canSavePrompt: obj(document.composerActions)?.stash === true,
+    canSaveAsBoost: (document.boosts ?? null) !== null,
     canEditQueued: obj(obj(document.queue)?.capabilities)?.canEdit === true,
     canRemoveQueued: obj(obj(document.queue)?.capabilities)?.canRemove === true,
     sendFailureCardPromptId:
@@ -694,19 +728,74 @@ export function transcriptFlags(document: ChatDocument | null): TranscriptFlags 
     readAloudAvailable: document.readAloud?.available === true,
     readAloudSpeakingId: typeof document.readAloud?.speakingId === 'string' ? document.readAloud.speakingId : null,
     relayedApprovals: relayedByReport(document),
-    // Under Quiet View the line after a reply holds its work item lines (`quietLines.ts`).
-    workCards: withoutHeldCards(workCardIndex(document), document),
     workAskTags: new Set(
       arr(document.workAskTags)
         .filter((tag): tag is string => typeof tag === 'string')
         .map((tag) => tag.toUpperCase()),
     ),
+    answersGoInChat: document.answersGoInChat === true,
+    answersInBox: document.answersInBox ?? {},
     replyCards: obj(document.replyCards) === null ? {} : (document.replyCards ?? {}),
     boardItemTitles: boardItemTitles(document),
     chatLook: chatLookOf(document),
     agentMessageBubbles: document.agentMessageBubbles === true,
     replySender: replySenderOf(document),
   };
+}
+
+/**
+ * Everything `transcriptFlags` reads, as one text: the messages get new flags only when it changes. A value read there
+ * and missing here reaches them late (`transcriptFlags.test.ts` fails then).
+ */
+export function transcriptFlagsSignature(document: ChatDocument | null): string {
+  if (document === null) return '';
+  return JSON.stringify([
+    document.finalIds,
+    document.answeredPages,
+    document.answersBelow,
+    document.pageAnsweredAt,
+    document.pageAnswer,
+    document.pageSentAt,
+    document.withdrawnPages,
+    document.pageOpenQuestions,
+    document.laterQuestions,
+    document.starredPages,
+    document.openQuestions?.sections,
+    document.savedPrompts,
+    document.rewindAvailable,
+    document.rewindEnabled,
+    document.answersInBox,
+    document.answersGoInChat,
+    // Boosts reach the chat a moment after it opens (Save as Boost in a sent message's menu).
+    (document.boosts ?? null) !== null,
+    obj(document.queue)?.capabilities,
+    document.deliveryCards,
+    document.sendFailureCardPromptId,
+    document.queueTakeBackIds,
+    document.queueTakeBackBusy,
+    document.attachingMessages,
+    document.unsending,
+    document.deferredWork,
+    document.markedHeadingStrength,
+    document.chatTextStrength,
+    document.readAloud?.available,
+    document.readAloud?.speakingId,
+    obj(document.coordinatorBoard)?.itemTitles,
+    document.replyCards,
+    document.chatLook,
+    document.forkFromMessageAvailable,
+    document.agentMessageBubbles,
+    // Which calls have a card, not what it says: a running card's clocks move every second (`useWorkflowCards`).
+    Object.entries(obj(document.workflowCards) ?? {}).flatMap(([id, card]) => (obj(card) === null ? [] : [id])),
+    document.gbotCardStates,
+    document.apiErrorCard,
+    document.workAskTags,
+    document.relayedApprovals,
+    // The name, picture and model above a reply (`replySenderOf`).
+    document.replySender,
+    obj(document.optionLabels)?.modelDisplay,
+    obj(document.optionLabels)?.model,
+  ]);
 }
 
 function boardItemTitles(document: ChatDocument): { [ref: string]: string } | null {
@@ -772,3 +861,11 @@ export function useImageDisplay(image: ChatImageSource): ImageDisplay {
   if (loaded.status === 'failed') return { state: 'unavailable', reason: loaded.reason };
   return { state: 'ready', uri: `data:${loaded.mediaType};base64,${loaded.base64Data}` };
 }
+
+/** What the views of a chat's Work panel read of the chat, which is not around them (`workPanel/host.tsx`). */
+export const PANEL_CONTEXTS = [
+  UiContext,
+  InViewContext,
+  ForkFromMessageContext,
+  OpenAutopilotSettingsContext,
+] as unknown as readonly Context<unknown>[];

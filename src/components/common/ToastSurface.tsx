@@ -12,17 +12,13 @@ import { useAppearance } from '../../theme/useAppearance';
 import { useScreenGlassFills } from '../../chat/native/transcript/glassFills';
 import { GhostexUiScale } from '../../theme/palette';
 import { useReduceMotion } from './reduceMotion';
+import { toastDrag } from './toastDrag';
 import { toastShadow } from './toastLook';
 
 /** Where the column of notices lies on the screen, so each card's artwork lines up with the screen's. */
 export type ToastColumn = { x: number; y: number; screenWidth: number; screenHeight: number };
 export const ToastColumnContext = createContext<ToastColumn | null>(null);
 
-/** How far a finger moves before the card follows it, how far it takes the card away, and the flick (pt per ms) that does. */
-const DRAG_SLOP = 10;
-const AWAY_DISTANCE = 64;
-const DOWN_DISTANCE = 28;
-const FLICK = 0.45;
 const COMES_MS = 180;
 const LEAVES_MS = 160;
 /** How far below its place it starts and ends. */
@@ -78,40 +74,28 @@ export function ToastSurface({ children, comesIn = true, leaving, onGone, onHeld
       ]).start();
       latest.current.onHeld?.(false);
     };
-    return PanResponder.create({
-      // Taken from a button in it only once the finger moves.
-      onMoveShouldSetPanResponder: (_, { dx, dy }) => !swiped.current && (Math.abs(dx) > DRAG_SLOP || dy > DRAG_SLOP),
-      onMoveShouldSetPanResponderCapture: (_, { dx, dy }) =>
-        !swiped.current && (Math.abs(dx) > DRAG_SLOP || dy > DRAG_SLOP),
-      onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: () => latest.current.onHeld?.(true),
-      onPanResponderMove: (_, { dx, dy }) => {
-        // One way at a time: whichever the finger moved further.
-        const sideways = Math.abs(dx) >= dy;
-        dragX.setValue(sideways ? dx : 0);
-        dragY.setValue(sideways ? 0 : Math.max(0, dy));
-      },
-      onPanResponderRelease: (_, { dx, dy, vx, vy }) => {
-        const sideways = Math.abs(dx) >= dy;
-        const away = sideways
-          ? Math.abs(dx) > AWAY_DISTANCE || (Math.abs(vx) > FLICK && vx * dx > 0)
-          : dy > DOWN_DISTANCE || vy > FLICK;
-        if (!away) {
-          back();
-          return;
-        }
-        swiped.current = true;
-        Animated.parallel([
-          Animated.timing(sideways ? dragX : dragY, {
-            toValue: sideways ? Math.sign(dx) * (Math.abs(dx) + 220) : dy + 60,
-            duration: LEAVES_MS,
-            useNativeDriver: true,
-          }),
-          Animated.timing(presence, { toValue: 0, duration: LEAVES_MS, useNativeDriver: true }),
-        ]).start(() => latest.current.onGone());
-      },
-      onPanResponderTerminate: back,
-    }).panHandlers;
+    return PanResponder.create(
+      toastDrag({
+        isAway: () => swiped.current,
+        taken: () => latest.current.onHeld?.(true),
+        follow: ({ dx, dy }) => {
+          dragX.setValue(dx);
+          dragY.setValue(dy);
+        },
+        back,
+        away: ({ dx, dy, sideways }) => {
+          swiped.current = true;
+          Animated.parallel([
+            Animated.timing(sideways ? dragX : dragY, {
+              toValue: sideways ? Math.sign(dx) * (Math.abs(dx) + 220) : dy + 60,
+              duration: LEAVES_MS,
+              useNativeDriver: true,
+            }),
+            Animated.timing(presence, { toValue: 0, duration: LEAVES_MS, useNativeDriver: true }),
+          ]).start(() => latest.current.onGone());
+        },
+      }),
+    ).panHandlers;
   }, [dragX, dragY, presence]);
 
   const column = useContext(ToastColumnContext);

@@ -48,18 +48,6 @@ export type PendingDraftTarget = {
   isMainHub: boolean;
 };
 
-let carriedCoordinatorDraft = false;
-
-export function setCarryCoordinatorDraft(flag: boolean): void {
-  carriedCoordinatorDraft = flag;
-}
-
-export function takeCarryCoordinatorDraft(): boolean {
-  const value = carriedCoordinatorDraft;
-  carriedCoordinatorDraft = false;
-  return value;
-}
-
 /**
  * Where the draft's No project pill sends it on a computer: its No project project, else its home project on a
  * computer from before No project (CDXC:Projects 2026-11-27 in contract/chief.ts `noProjectIdIn`).

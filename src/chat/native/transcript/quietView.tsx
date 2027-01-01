@@ -14,12 +14,13 @@
  * other fold.
  */
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import type { Json, ProjectedMessage, QuietAnswers, QuietStretch, TranscriptItem } from '../../rust/document';
 import { QuestionExchangeCards } from '../cards';
 import { WorkCardStack } from '../cards/WorkCards';
+import { StatusMark } from '../cards/WorkingCard';
 import { SentAgentMessageCards } from './AgentMessageCards';
 import { useNativeChatUi, useTranscriptEnv } from './context';
 import { DisclosureBody, FoldPlaceProvider } from './Disclosure';
@@ -27,12 +28,13 @@ import { Glyph } from './icons';
 import { MessageRow } from './MessageRow';
 import { PlanCards } from './PlanCard';
 import { WorkflowCards } from './WorkflowCard';
-import { foldPart, keptParts, lineCards, type QuietLines } from './quietLines';
+import { foldPart, keptParts, lineCards, tailAt, type QuietLines } from './quietLines';
 import { QuietTurnContext } from './quietTurn';
-import { QuietLine, QuietStatusMark, quietDim, type QuietSegment } from './quietWork';
+import { QuietLine, quietDim, type QuietSegment } from './quietWork';
 import { SINGLE_LINE_CARD } from './singleLineCard';
 import { RAIL_ROW_GAP, useRowGap } from './messageSpacing';
 import { AnswersUnderQuietLine } from './PageAnswersCard';
+import { AnswersUnsend } from './UnsendControls';
 import { FoldInside, useDisclosure } from './state';
 import { BoxedToolCards, InWorkingLine } from './ToolCard';
 import { TranscriptItemView } from './TranscriptItemRow';
@@ -74,16 +76,25 @@ export function useQuietRow(index: number): QuietRowState | null {
   let bottom: number | null = null;
   if (line !== null) {
     const tailRow = line.tail?.row;
+    const stays = tailAt(line, index) !== null;
     if (open) {
       // The rail runs on through the row gap to the next row of the line (`QuietRow`).
-      if (tailRow !== index && index + 1 < line.end) bottom = 0;
-    } else if (index !== line.start && tailRow !== index) {
+      if (!stays && index + 1 < line.end) bottom = 0;
+    } else if ((index !== line.start || line.hidden === true) && !stays) {
       hidden = true;
     } else if (index === line.start && tailRow !== undefined && tailRow > index) {
       bottom = LINE_TO_REPLY;
     }
   }
   return { line, open, toggle, after, afterOpen, afterToggle, hidden, bottom };
+}
+
+/** The heading over row `index` when it is the first of its day (a coordinator's chat). */
+export function DayHeading({ index, gap }: { index: number; gap: number }) {
+  const { theme } = useTranscriptEnv();
+  const day = useContext(QuietLinesContext)?.days.get(index);
+  if (day === undefined) return null;
+  return <Text style={[styles.day, { color: theme.muted, marginBottom: gap }]}>{day}</Text>;
 }
 
 /** A transcript item, with an answers card drawn shut as its own line under Quiet View. */
@@ -134,8 +145,12 @@ export function QuietRow({
       parts.push({ node: <StretchLine line={line} open={open} onPress={onPress} />, gap: 0 });
     }
     const turnLook = (line.turns ?? []).find((look) => look.row === index) ?? null;
-    const tail = line.tail !== undefined && line.tail.row === index ? line.tail : null;
-    if (open) {
+    const kept = tailAt(line, index);
+    // A bubble the line goes on past is a row of its own, off the rail (desktop `quiet_row_content`).
+    const bubble = kept !== null && kept.turns.length === 0;
+    const tail = bubble ? null : kept;
+    if (bubble) parts.push({ node: <QuietItem item={item} />, gap: parts.length === 0 ? 0 : rowGap });
+    if (open && !bubble) {
       const cards = index === line.start && lines !== null ? lineCards(lines, line) : [];
       const continues = tail === null && index + 1 < line.end;
       parts.push({
@@ -165,7 +180,7 @@ export function QuietRow({
       parts.push({ node: <KeptTail item={item} tail={tail} />, gap });
     }
   }
-  if (state.after !== null) {
+  if (state.after !== null && state.after.hidden !== true) {
     parts.push({
       node: <StretchLine line={state.after} open={state.afterOpen} onPress={state.afterToggle} />,
       gap: LINE_TO_REPLY,
@@ -244,22 +259,21 @@ function StretchLine({ line, open, onPress }: { line: QuietStretch; open: boolea
   const { theme } = useTranscriptEnv();
   const time = line.time ?? '';
   // An open line drops its counts: its rows show them (gx-chat-core quiet_view.rs, 2026-11-13).
-  const shown = open && (line.openText ?? '').length > 0 ? (line.openText as string) : line.text;
-  // Calm Quiet View's running line counts its time, "Working · 1m 12s" (CDXC:Experience 2026-11-15 in
-  // gx-chat-core quiet_view.rs); the desktop counts the same way.
-  const startedAt = line.running === true && !open && typeof line.startedAt === 'number' ? line.startedAt : null;
-  const elapsed = useElapsed(startedAt);
-  const text = elapsed === null ? shown : `${shown} · ${elapsed}`;
+  const text = open && (line.openText ?? '').length > 0 ? (line.openText as string) : line.text;
   const segments: QuietSegment[] = [{ text }];
   if (time.length > 0) segments.push({ text: ` ${time}` });
   // The running turn's calls so far, at the column's right end: the words are cut before them
   // (gx-chat-core `running_words`, CDXC:SessionChat 2026-12-28).
   const calls = open ? '' : (line.calls ?? '');
+  // The chat's one sign of life: on this line while it is the chat's last, else on the status row
+  // under it (`StatusTail` in `cards/WorkingCard.tsx`, desktop `running_line_carries_status`).
+  const lines = useContext(QuietLinesContext);
+  const carriesStatus = !open && lines?.runningAtEnd === line.key;
   return (
     <QuietLine
       icons={(tone) =>
-        line.running === true ? (
-          <QuietStatusMark mark="running" />
+        carriesStatus ? (
+          <StatusMark />
         ) : (
           <Glyph name={time.length > 0 ? 'messages' : 'clock'} size={13} color={tone} />
         )
@@ -273,24 +287,6 @@ function StretchLine({ line, open, onPress }: { line: QuietStretch; open: boolea
       }
     />
   );
-}
-
-/** "12s", "1m 12s" or "1h 2m 3s" since `startedAt`, redrawn each second; null without a start. */
-function useElapsed(startedAt: number | null): string | null {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (startedAt === null) return undefined;
-    const timer = setInterval(() => setNow(Date.now()), 1_000);
-    return () => clearInterval(timer);
-  }, [startedAt]);
-  if (startedAt === null) return null;
-  const seconds = Math.max(0, Math.floor((now - startedAt) / 1_000));
-  const hours = Math.floor(seconds / 3_600);
-  const minutes = Math.floor((seconds % 3_600) / 60);
-  const rest = seconds % 60;
-  if (hours > 0) return `${hours}h ${minutes}m ${rest}s`;
-  if (minutes > 0) return `${minutes}m ${rest}s`;
-  return `${rest}s`;
 }
 
 /**
@@ -335,6 +331,7 @@ function AnswersLine({ card, children }: { card: QuietAnswers; children: ReactNo
         }
       />
       {open ? <AnswersUnderQuietLine.Provider value>{children}</AnswersUnderQuietLine.Provider> : null}
+      <AnswersUnsend messageId={card.id} />
     </View>
   );
 }
@@ -349,5 +346,6 @@ const styles = chatTextSheet({
     lineHeight: SINGLE_LINE_CARD.pill.lineHeight,
   },
   column: { minWidth: 0 },
+  day: { textAlign: 'center', fontSize: 12, lineHeight: 18, fontWeight: '600' },
   openPage: { width: 22, height: 22, borderRadius: 5, alignItems: 'center', justifyContent: 'center', marginLeft: 2 },
 });

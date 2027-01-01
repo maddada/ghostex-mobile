@@ -29,7 +29,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ZoomSurface } from '../chat/native/cards/ImageViewer';
+import { ZoomSurface, maxZoomFor } from '../chat/native/cards/ImageViewer';
 
 import Modal from '../components/common/AppModal';
 import { WIDE_MAX_WIDTH } from '../components/common/dialog/DialogSheet';
@@ -1003,7 +1003,13 @@ function DownloadedPictureModal({
           </View>
         </View>
         <View style={styles.pictureStage}>
-          <ZoomSurface zoom={{ scale, offsetX, offsetY }} fitted={fitted} label={picture.name} onClose={onClose}>
+          <ZoomSurface
+            zoom={{ scale, offsetX, offsetY }}
+            fitted={fitted}
+            maxZoom={maxZoomFor(natural, fitted)}
+            label={picture.name}
+            onClose={onClose}
+          >
             <Image
               source={{ uri: picture.uri }}
               style={{ width: fitted.width, height: fitted.height }}

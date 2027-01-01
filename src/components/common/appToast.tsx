@@ -20,7 +20,7 @@ import { isReduceMotionOn } from './reduceMotion';
 import SwitchRequestToast from './SwitchRequestToast';
 import { ToastCard } from './ToastCard';
 import { ToastColumnContext } from './ToastSurface';
-import { setToastHeight, setToastStrip, subscribeToasts, toastStack, toastStrip } from './toastStore';
+import { setToastStrip, subscribeToasts, toastStack, toastStrip } from './toastStore';
 
 export { clearToast, replaceToastMessage, showToast } from './toastStore';
 
@@ -120,8 +120,7 @@ export function ToastStack({ inSheet = false, elsewhere = false }: { inSheet?: b
           pointerEvents="box-none"
           style={[styles.column, { left, width, bottom, transform: [{ translateY: glide }] }]}
           onLayout={(event) => {
-            const { x, y, height } = event.nativeEvent.layout;
-            setToastHeight(height);
+            const { x, y } = event.nativeEvent.layout;
             setColumn((was) => (was?.x === x && was.y === y ? was : { x, y }));
           }}
         >

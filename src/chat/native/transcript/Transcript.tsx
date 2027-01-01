@@ -14,7 +14,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type ReactNode,
   type RefObject,
 } from 'react';
@@ -37,8 +36,8 @@ import { NestedVerticalScroll, useHorizontalSwipeGesture } from '../../../compon
 
 import { NO_BAR_INSETS } from '../../../components/common/verticalBar/layout';
 import { useScrollToBarEdges } from '../../../components/common/verticalBar/VerticalBarArea';
-import { subscribeToasts, toastCovers } from '../../../components/common/toastStore';
 import { useSettingsStore } from '../../../settings/store';
+import { useToolCallLinesOn } from '../../toolLinesSwitch';
 import { useHasScreenArtBackdrop } from '../../../theme/ScreenArtBackdrop';
 import { columnPercentStyle, useTranscriptColumnPercent } from './rowWidth';
 import { transcriptItemKey, type ChatDocument, type TranscriptItem } from '../../rust/document';
@@ -46,6 +45,7 @@ import type { RustChat } from '../../rust/useRustChat';
 import { EmptyTranscript, LoadingNotice } from '../cards';
 import { holdForAnswer, holdsTranscript, releaseAnswerHold, useAnswerHold } from './answerHold';
 import { useReaderPlace } from './readerPlace';
+import { createRowsOnScreen, RowOnScreenContext, type RowsOnScreen } from './rowsOnScreen';
 import { QuestionReplyHost } from './QuestionReply';
 import {
   ChatImagesProvider,
@@ -53,7 +53,12 @@ import {
   RowDetailsProvider,
   TranscriptEnvProvider,
   TranscriptFlagsProvider,
+  WorkCardsProvider,
+  WorkflowCardsProvider,
+  replyWorkCards,
+  replyWorkCardsSignature,
   transcriptFlags,
+  transcriptFlagsSignature,
   useDispatchWithAnswerCancel,
   useNativeChatUi,
   useTranscriptEnv,
@@ -80,9 +85,11 @@ import { ROW_GAP } from './cardSpacing';
 import { REPLY_FADE_MS, useReplyArrival } from './replyArrival';
 import { chatLookOf } from './context';
 import { rowGapOf, useRowGap } from './messageSpacing';
-import { StatusTail, statusTailShown } from '../cards/WorkingCard';
-import { foldsKeyOf, quietLinesOf } from './quietLines';
-import { QuietItem, QuietLinesContext, QuietRow, useQuietRow } from './quietView';
+import { StatusTail } from '../cards/WorkingCard';
+import { foldsKeyOf, quietLinesOf, statusShown, withRunningEnd } from './quietLines';
+import { QUIET_LINE_HEIGHT } from './quietWork';
+import { useDisclosure } from './state';
+import { DayHeading, QuietItem, QuietLinesContext, QuietRow, useQuietRow } from './quietView';
 import { ReplyFoldsProvider, SmallPageCardsProvider, useAboveNewestReply } from './replyFolds';
 import {
   clearActiveTranscriptOffset,
@@ -92,8 +99,6 @@ import {
   type PendingRestoreScroll,
 } from '../../../updates/reloadRestore';
 
-/** Between the last message and a notice over the chat box, with the gap under the notice. */
-const NOTICE_GAP = 12;
 
 /**
  * `scroll-bottom.json`: the pill's look and how far from the bottom it appears.
@@ -124,6 +129,7 @@ const ROW_MAX_WIDTH = 768;
 const EMPTY_DETAILS = {};
 const EMPTY_IMAGES = {};
 const EMPTY_FORMS = {};
+const EMPTY_WORKFLOWS = {};
 const NO_ROWS: readonly TranscriptItem[] = [];
 
 export type NativeTranscriptProps = {
@@ -151,7 +157,7 @@ export function TranscriptScope({ chat, main, children }: { chat: RustChat; main
   const theme = useTranscriptTheme();
   const filePreviews = useSettingsStore((store) => store.settings.sessionChatFileEditPreviews);
   const mutedThinking = useSettingsStore((store) => store.settings.sessionChatMutedThinking);
-  const toolLines = useSettingsStore((store) => store.settings.chatToolCallLines);
+  const toolLines = useToolCallLinesOn(chat.machine?.id);
   const state = chat.state;
   const document = (main ? chat.painted?.document : null) ?? state?.document ?? null;
   // A subagent's transcript uses the normal display, whatever the main chat's mode (desktop DECISION).
@@ -201,46 +207,17 @@ export function TranscriptScope({ chat, main, children }: { chat: RustChat; main
     ],
   );
   // The document is parsed afresh per frame, so the flags are keyed by their content.
-  const flagsSignature =
-    document === null
-      ? ''
-      : JSON.stringify([
-          document.finalIds,
-          document.answeredPages,
-          document.answersBelow,
-          document.pageAnsweredAt,
-          document.pageAnswer,
-          document.pageSentAt,
-          document.withdrawnPages,
-          document.pageOpenQuestions,
-          document.laterQuestions,
-          document.starredPages,
-          document.openQuestions?.sections,
-          document.savedPrompts,
-          document.rewindAvailable,
-          document.rewindEnabled,
-          obj(document.composerActions)?.stash,
-          obj(document.queue)?.capabilities,
-          document.deliveryCards,
-          document.sendFailureCardPromptId,
-          document.queueTakeBackIds,
-          document.queueTakeBackBusy,
-          document.attachingMessages,
-          document.unsending,
-          document.deferredWork,
-          document.markedHeadingStrength,
-          document.chatTextStrength,
-          document.readAloud?.available,
-          document.readAloud?.speakingId,
-          obj(document.coordinatorBoard)?.itemTitles,
-          document.replyCards,
-          document.chatLook,
-        ]);
+  const flagsSignature = transcriptFlagsSignature(document);
   const flags = useMemo(() => transcriptFlags(document), [flagsSignature]); // eslint-disable-line react-hooks/exhaustive-deps
   const chatLook = flags.chatLook;
   // Only the forms read this, and it changes with every pick, so it rides apart from the flags.
   const formsSignature = JSON.stringify(document?.questionForms ?? null);
   const forms = useMemo(() => document?.questionForms ?? EMPTY_FORMS, [formsSignature]); // eslint-disable-line react-hooks/exhaustive-deps
+  const replyCardsSignature = replyWorkCardsSignature(document);
+  const replyCards = useMemo(() => replyWorkCards(document), [replyCardsSignature]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A running workflow's card changes every second, so it rides apart from the flags too.
+  const workflowsSignature = JSON.stringify(document?.workflowCards ?? null);
+  const workflows = useMemo(() => document?.workflowCards ?? EMPTY_WORKFLOWS, [workflowsSignature]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <TranscriptEnvProvider value={env}>
       <TranscriptFlagsProvider value={flags}>
@@ -248,7 +225,11 @@ export function TranscriptScope({ chat, main, children }: { chat: RustChat; main
           <RowDetailsProvider value={state?.rowDetails ?? EMPTY_DETAILS}>
             <ChatImagesProvider value={state?.images ?? EMPTY_IMAGES}>
               <QuestionFormsProvider value={forms}>
-                <ReplyFoldsProvider folds={main ? document?.replyFolds : undefined}>{children}</ReplyFoldsProvider>
+                <WorkflowCardsProvider value={workflows}>
+                  <WorkCardsProvider value={replyCards}>
+                    <ReplyFoldsProvider folds={main ? document?.replyFolds : undefined}>{children}</ReplyFoldsProvider>
+                  </WorkCardsProvider>
+                </WorkflowCardsProvider>
               </QuestionFormsProvider>
             </ChatImagesProvider>
           </RowDetailsProvider>
@@ -308,15 +289,18 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
   const listEdges = useScrollToBarEdges(undefined, main ? null : NO_BAR_INSETS);
   const hasScreenArt = useHasScreenArtBackdrop(theme.light);
   const [awayFromBottom, setAwayFromBottom] = useState(false);
+  const [statusOutOfSight, setStatusOutOfSight] = useState(false);
   const look = chatLookOf(document);
   // Message spacing: the space every row ends with (`messageSpacing.ts`).
   const rowGap = rowGapOf(look);
   // Quiet View's lines (`quietView.tsx`), in the main transcript only.
   const quietView = document?.quietView;
   const workCards = document?.workCards;
+  const status = main && statusShown(document);
+  const rowsEnd = firstRow + rows.length;
   const quietLines = useMemo(
-    () => (main && document !== null ? quietLinesOf(document) : null),
-    [main, quietView, workCards], // eslint-disable-line react-hooks/exhaustive-deps
+    () => (main && document !== null ? withRunningEnd(quietLinesOf(document), document, rowsEnd) : null),
+    [main, quietView, workCards, rowsEnd, status, document?.workingCard?.labelKind], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const data = useMemo(() => {
     const reversed: Row[] = [];
@@ -565,6 +549,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
     restoredScrollFor.current = sessionKey;
     listOffset.current = saved.offset;
     setAwayFromBottom(saved.offset > SCROLL_BOTTOM.edgeThreshold);
+    setStatusOutOfSight(saved.offset > QUIET_LINE_HEIGHT + rowGap);
     noteActiveTranscriptOffset(sessionKey, saved.offset);
     restoreTargetRef.current = { ...saved, until: Date.now() + 2_500, snapped: false, jumpedIndex: false };
     // Start with the saved offset right away so FlatList mounts rows around the saved spot.
@@ -597,6 +582,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
       // Inverted: the offset is the distance from the bottom.
       const offset = contentOffset.y;
       listOffset.current = offset;
+      setStatusOutOfSight(offset > QUIET_LINE_HEIGHT + rowGap);
       const restoring = restoreTargetRef.current;
       if (restoring !== null) {
         if (Date.now() > restoring.until) {
@@ -612,14 +598,8 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
       if (main && active && sessionKey) noteActiveTranscriptOffset(sessionKey, offset);
       place.onScroll();
     },
-    [active, main, place, sessionKey],
+    [active, main, place, rowGap, sessionKey],
   );
-  // A notice with a button (the Inbox's Undo) stands over the end of the messages (`ChatToast.tsx`): the last one ends
-  // above it for a reader who is there. One who scrolled up keeps their place.
-  const covers = useSyncExternalStore(subscribeToasts, toastCovers);
-  const makesRoom = useRef(false);
-  if (covers === 0) makesRoom.current = !awayFromBottom;
-  const noticeRoom = main && active && covers > 0 && makesRoom.current ? covers + NOTICE_GAP : 0;
   const releaseHolds = useCallback(() => {
     releaseAnswerHold();
     releaseReplyHold();
@@ -642,19 +622,23 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
     listRef.current?.scrollToOffset({ offset: 0, animated: true });
   }, [releaseHolds]);
 
-  // The scroll-to-bottom pill lives on the working card (`cards/WorkingCard.tsx`), outside this list.
+  // The scroll-to-bottom button floats outside this list (`cards/WorkingCard.tsx`).
   const showJump = main && awayFromBottom && rows.length > 0;
   const publishes = main && active;
   useEffect(() => {
     if (!publishes) return;
-    useTranscriptBottomStore.setState({ awayFromBottom: showJump, jumpToBottom });
-  }, [jumpToBottom, publishes, showJump]);
+    useTranscriptBottomStore.setState({
+      awayFromBottom: showJump,
+      statusOutOfSight: showJump && statusOutOfSight,
+      jumpToBottom,
+    });
+  }, [jumpToBottom, publishes, showJump, statusOutOfSight]);
   useEffect(() => {
     if (!publishes) return;
     // Cleared only while it is still this list's: a chat that came on screen in the same pass keeps its own.
     return () => {
       if (useTranscriptBottomStore.getState().jumpToBottom === jumpToBottom) {
-        useTranscriptBottomStore.setState({ awayFromBottom: false, jumpToBottom: null });
+        useTranscriptBottomStore.setState({ awayFromBottom: false, statusOutOfSight: false, jumpToBottom: null });
       }
     };
   }, [jumpToBottom, publishes]);
@@ -663,9 +647,17 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
   // take that share of the pane instead of the composer's 768pt column (./rowWidth.ts).
   const rowWidth = useTranscriptColumnPercent(main);
 
+  // What moves in a row stops once the row is scrolled away (`rowsOnScreen.ts`).
+  const [{ rowsOnScreen, rowOnScreen }] = useState(rowsOnScreenOf);
+  const { onViewableItemsChanged: notePlaceRows } = place;
+  const onViewableItemsChanged = useRef((info: { viewableItems: readonly { key: string }[] }) => {
+    notePlaceRows(info);
+    rowsOnScreen.set(info.viewableItems.map((token) => token.key));
+  }).current;
+
   const renderItem = useCallback(
     ({ item: row }: ListRenderItemInfo<Row>) => (
-      <>
+      <RowOnScreenContext.Provider value={rowOnScreen(transcriptItemKey(row.item))}>
       <TranscriptRowFrame
         item={row.item}
         index={row.index}
@@ -684,7 +676,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
         placeRef={place.rowRef(transcriptItemKey(row.item))}
       />
       {landed?.item === row.index ? <LandedMark key={landed.revision} /> : null}
-      </>
+      </RowOnScreenContext.Provider>
     ),
     [
       activeInRow,
@@ -699,6 +691,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
       newestRowRef,
       onNewestLayout,
       place.rowRef,
+      rowOnScreen,
       rowGap,
       rowWidth,
       searchItems,
@@ -763,6 +756,9 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
           alwaysBounceVertical
         >
           {empty}
+          {document !== null && status && document.loadingStage == null && document.status != null ? (
+            <StatusTailFrame document={document} running={null} widthPercent={rowWidth} rowGap={rowGap} />
+          ) : null}
         </NestedVerticalScroll>
       );
   } else {
@@ -795,7 +791,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
         onMomentumScrollEnd={place.onCoastEnd}
         onContentSizeChange={onContentSizeChange}
         onLayout={place.onSizeChange}
-        onViewableItemsChanged={place.onViewableItemsChanged}
+        onViewableItemsChanged={onViewableItemsChanged}
         viewabilityConfig={VIEWABILITY}
         keyboardDismissMode="interactive"
         // Android's scroll-into-view for a focused field is mirrored in an inverted list; the
@@ -806,13 +802,13 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
         maxToRenderPerBatch={8}
         windowSize={11}
         requireToFail={swipePan ?? undefined}
-        // Status line in the chat: the working line is the list's last row while the agent works
-        // (`StatusTail` in `cards/WorkingCard.tsx`); an inverted list draws its header at the bottom.
+        // The agent's status is the list's last row while it works (`StatusTail` in
+        // `cards/WorkingCard.tsx`); an inverted list draws its header at the bottom.
         ListHeaderComponent={
           inert ? (
             <LoadingNotice chat={chat} />
-          ) : main && document !== null && statusTailShown(document, rows.length) ? (
-            <StatusTailFrame document={document} widthPercent={rowWidth} rowGap={rowGap} />
+          ) : document !== null && status ? (
+            <StatusTailFrame document={document} running={quietLines?.runningAtEnd ?? null} widthPercent={rowWidth} rowGap={rowGap} />
           ) : undefined
         }
         ListFooterComponent={
@@ -822,7 +818,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
             </View>
           ) : undefined
         }
-        style={[styles.list, listEdges.scroll, noticeRoom === 0 ? null : { marginBottom: noticeRoom }]}
+        style={[styles.list, listEdges.scroll]}
         contentContainerStyle={listEdges.content}
       />
     );
@@ -979,6 +975,7 @@ const TranscriptRowFrame = memo(function TranscriptRowFrame({
       >
         <RowFindContext.Provider value={find}>
           <SmallPageCardsProvider value={smallPageCards}>
+            <DayHeading index={index} gap={rowGap} />
             {quiet !== null ? (
               <QuietRow item={item} index={index} state={quiet} rowGap={rowGap} />
             ) : (
@@ -991,16 +988,22 @@ const TranscriptRowFrame = memo(function TranscriptRowFrame({
   );
 });
 
-/** The status row in the rows' own column, after the last row's gap and ending with its own. */
+/** The status row in the rows' own column, after the last row's gap and ending with its own; nothing while the running line above it, shut, carries the status. */
 function StatusTailFrame({
   document,
+  running,
   widthPercent,
   rowGap,
 }: {
   document: ChatDocument;
+  /** The running line at the chat's end (`QuietLines.runningAtEnd`). */
+  running: string | null;
   widthPercent: number | null;
   rowGap: number;
 }) {
+  const { disclosures } = useNativeChatUi();
+  const [open] = useDisclosure(disclosures, running ?? '');
+  if (running !== null && !open) return null;
   return (
     <View style={styles.rowOuter}>
       <View
@@ -1012,7 +1015,22 @@ function StatusTailFrame({
   );
 }
 
-/** Any row with a point on screen counts as on screen (`readerPlace.ts`). */
+/** The list's rows on screen, and one steady context value per row, so a row does not draw again for it. */
+function rowsOnScreenOf() {
+  const rowsOnScreen = createRowsOnScreen();
+  const values = new Map<string, { rows: RowsOnScreen; key: string }>();
+  const rowOnScreen = (key: string) => {
+    let value = values.get(key);
+    if (value === undefined) {
+      value = { rows: rowsOnScreen, key };
+      values.set(key, value);
+    }
+    return value;
+  };
+  return { rowsOnScreen, rowOnScreen };
+}
+
+/** Any row with a point on screen counts as on screen (`readerPlace.ts`, `rowsOnScreen.ts`). */
 const VIEWABILITY = { itemVisiblePercentThreshold: 1 };
 
 const styles = StyleSheet.create({

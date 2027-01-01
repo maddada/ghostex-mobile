@@ -14,6 +14,7 @@
 
 import { chatMachineLink } from '../chat/rust/machine-link';
 import type { MachineConnectionTarget } from '../machines/credentials';
+import { hasDeviceToken } from '../machines/deviceToken';
 import { machineNameById } from '../machines/store';
 import { approverKeyPublic, approverKeySign } from '../security/approverKey';
 
@@ -85,8 +86,14 @@ export function hasNoLevel(settings: Settings): boolean {
  * CDXC:Permissions 2026-12-29 WHY: a computer refuses the whole request when a phone added with SSH details writes the
  * time folder trust was confirmed, even an empty one, so that phone could not pick Ask for everything. The time is sent
  * only when the level turns trust on; with the switch off, trust is off whatever time is stored.
+ *
+ * CDXC:Permissions 2026-12-30 WHY: a computer lets only a phone with a token of its own (it scanned the computer's code)
+ * turn folder trust on. A phone added with SSH details has none, and its Ask for risky things, the recommended level on
+ * the sheet after pairing, was refused as a whole, so that sheet could not be finished. Such a phone leaves the switch
+ * as it is (`setsFolderTrust` false) and the level's card says where it is turned on.
+ * SEE-ALSO: `refused_keys_for_caller` in server/src/settings_agent_writable.rs in the Ghostex repo.
  */
-function presetPatch(level: PermissionLevel, confirmedAt: string): Settings {
+export function presetPatch(level: PermissionLevel, confirmedAt: string, setsFolderTrust: boolean): Settings {
   const skip = level === 'skip-permissions';
   const trust = level !== 'ask-everything';
   return {
@@ -95,21 +102,26 @@ function presetPatch(level: PermissionLevel, confirmedAt: string): Settings {
     [ACCEPT_ALL_KEY]: skip,
     [NEVER_STOP_KEY]: skip,
     [NEVER_STOP_CONFIRMED_KEY]: skip ? confirmedAt : '',
-    [TRUST_KEY]: trust,
-    ...(trust ? { [TRUST_CONFIRMED_KEY]: confirmedAt } : {}),
+    ...(trust ? {} : { [TRUST_KEY]: false }),
+    ...(trust && setsFolderTrust ? { [TRUST_KEY]: true, [TRUST_CONFIRMED_KEY]: confirmedAt } : {}),
     [PLAN_EXIT_KEY]: skip,
     [DELETE_CHECK_KEY]: true,
   };
 }
 
+function folderTrustOn(settings: Settings): boolean {
+  return settings[TRUST_KEY] === true && filled(settings[TRUST_CONFIRMED_KEY]);
+}
+
 /**
- * Whether the switches still match the level (`preset_matching`); false shows Custom, as on the computer.
+ * Whether the switches still match the level (`preset_matching`); false shows Custom, as on the computer. For a phone
+ * that can't set folder trust, Ask for risky things matches without it: picking the level again would change nothing.
  */
-export function matchesPreset(settings: Settings): boolean {
+export function matchesPreset(settings: Settings, setsFolderTrust: boolean): boolean {
   const level = computerLevel(settings);
-  const preset = presetPatch(level, 'x');
+  const preset = presetPatch(level, 'x', setsFolderTrust || level !== 'ask-risky');
   const neverStopOn = settings[NEVER_STOP_KEY] === true && filled(settings[NEVER_STOP_CONFIRMED_KEY]);
-  const trustOn = settings[TRUST_KEY] === true && filled(settings[TRUST_CONFIRMED_KEY]);
+  const trustOn = folderTrustOn(settings);
   return Object.entries(preset).every(([key, want]) => {
     switch (key) {
       case LEVEL_KEY:
@@ -128,7 +140,17 @@ export function matchesPreset(settings: Settings): boolean {
 }
 
 export type LevelReading =
-  | { kind: 'values'; serverId?: string; level: PermissionLevel; custom: boolean; noLevel: boolean }
+  | {
+      kind: 'values';
+      serverId?: string;
+      level: PermissionLevel;
+      custom: boolean;
+      noLevel: boolean;
+      /** This phone can turn folder trust on there: it has a token of its own (`presetPatch`). */
+      setsFolderTrust: boolean;
+      /** Folder trust is off there and this phone can't turn it on: Ask for risky things says so. */
+      folderTrustStaysOff: boolean;
+    }
   | { kind: 'unsupported'; message: string }
   | { kind: 'failed'; message: string };
 
@@ -158,12 +180,15 @@ export async function readPermissionLevel(machine: MachineConnectionTarget): Pro
   const serverId = (answer.result as { serverId?: unknown } | null)?.serverId;
   const raw = (answer.result as { settings?: unknown } | null | undefined)?.settings;
   const settings = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Settings) : {};
+  const setsFolderTrust = await hasDeviceToken(machine.id);
   return {
     kind: 'values',
     ...(typeof serverId === 'string' && serverId ? { serverId } : {}),
     level: computerLevel(settings),
-    custom: !matchesPreset(settings),
+    custom: !matchesPreset(settings, setsFolderTrust),
     noLevel: hasNoLevel(settings),
+    setsFolderTrust,
+    folderTrustStaysOff: !setsFolderTrust && !folderTrustOn(settings),
   };
 }
 
@@ -175,28 +200,34 @@ export function raises(from: PermissionLevel, to: PermissionLevel): boolean {
 /**
  * Sets the computer's level. Skip permissions asks for Face ID or the fingerprint here first, through the
  * approver key's own prompt, as "Never stop for approvals" does (security/approvals.ts `setNeverStop`); the
- * caller has already shown the notice. Returns an error message, or null when saved.
+ * caller has already shown the notice. `setsFolderTrust` is the reading's answer the choices were drawn from: a phone
+ * that got its own token since then still leaves folder trust as its card said. `stillWanted` is asked after that
+ * prompt, before anything is sent. Returns an error message, or null when saved.
  */
 export async function savePermissionLevel(
   machine: MachineConnectionTarget,
   level: PermissionLevel,
   reason: string,
+  setsFolderTrust: boolean,
   expectedServerId?: string,
+  stillWanted?: () => boolean,
 ): Promise<string | null> {
   if (level === 'skip-permissions') {
     // The key is made on first use; a phone that never approved anything has none yet.
     await approverKeyPublic();
     await approverKeySign(`ghostex-skip-permissions\n${Date.now()}`, reason);
   }
+  if (stillWanted?.() === false) return 'Nothing was changed: the request ended meanwhile.';
   const link = chatMachineLink(machine);
   await link.route();
+  const trusts = setsFolderTrust && (await hasDeviceToken(machine.id));
   const answer = await link.rpc(
     'dispatchRendererCommand',
     {
       action: 'updateSettingsPatch',
       payload: {
         ...(expectedServerId ? { expectedServerId } : {}),
-        patch: presetPatch(level, new Date().toISOString()),
+        patch: presetPatch(level, new Date().toISOString(), trusts),
         source: 'mobile:permissionLevel',
       },
     },

@@ -469,13 +469,17 @@ export default function ContextMenu({
                         styles.quickButton,
                         quickIconsOnly ? styles.quickButtonIconOnly : null,
                         pressed ? styles.itemActive : null,
+                        confirm.isArmed(button.key) ? styles.armed : null,
                         button.disabled === true ? styles.itemDisabled : null,
                       ]}
                       onPress={pressOf(button.key, button.confirm, button.onPress)}
                     >
                       {button.icon !== undefined ? <View style={styles.quickIcon}>{button.icon}</View> : null}
-                      {quickIconsOnly ? null : (
-                        <Text style={styles.quickLabel} numberOfLines={2}>
+                      {quickIconsOnly && !confirm.isArmed(button.key) ? null : (
+                        <Text
+                          style={[styles.quickLabel, confirm.isArmed(button.key) ? styles.armedLabel : null]}
+                          numberOfLines={2}
+                        >
                           {confirm.label(button.key, button.label)}
                         </Text>
                       )}
@@ -502,6 +506,7 @@ export default function ContextMenu({
                   styles.item,
                   item.info !== undefined ? styles.itemBesideInfo : null,
                   pressed || item.selected === true ? styles.itemActive : null,
+                  confirm.isArmed(item.key) ? styles.armed : null,
                   item.disabled === true ? styles.itemDisabled : null,
                 ]}
                 onPress={pressOf(item.key, item.confirm, item.onPress)}
@@ -525,6 +530,7 @@ export default function ContextMenu({
                         ? styles.itemLabelSelected
                         : null,
                       item.destructive === true ? styles.itemLabelDanger : null,
+                      confirm.isArmed(item.key) ? styles.armedLabel : null,
                     ]}
                   >
                     {confirm.label(item.key, item.label)}
@@ -537,6 +543,7 @@ export default function ContextMenu({
                         ? styles.itemLabelSelected
                         : null,
                       item.destructive === true ? styles.itemLabelDanger : null,
+                      confirm.isArmed(item.key) ? styles.armedLabel : null,
                     ]}
                   >
                     {confirm.label(item.key, shownLabel)}
@@ -762,6 +769,14 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   itemLabelDanger: {
     color: appearance.danger,
+  },
+  // Waiting for its second tap (`confirm`): as in the chat's sheet (chat/native/composer/MenuSheet.tsx).
+  armed: {
+    backgroundColor: appearance.dangerFill,
+  },
+  armedLabel: {
+    color: appearance.danger,
+    fontWeight: '600',
   },
   itemCheck: {
     width: 14,

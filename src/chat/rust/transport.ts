@@ -121,10 +121,13 @@ export function setHeldAnswerHandler(handler: HeldAnswerHandler | null): void {
 
 /**
  * A request that carries something typed into a box that must not go on a command line (a sign-in
- * code, a secret) goes over the chat link only: the button that sent it, or `null` for any other.
+ * code, a secret), or that is the user's own press on this phone, goes over the chat link only: the
+ * button that sent it, or `null` for any other.
  */
 function linkOnlyButton(method: string, params: unknown): string | null {
   if (method === 'agentSignInCode') return 'Finish';
+  // The user's own press on an approval card goes over this phone's own link.
+  if (method === 'stopAskingInChat') return 'Stop asking';
   // The Accounts screen's sign-in code (src/accounts/client.ts `sendSignInCode`).
   if (method === 'agentAccounts') {
     const operation =

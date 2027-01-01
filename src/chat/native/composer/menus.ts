@@ -4,6 +4,8 @@
  * app shell (`{type: 'host', ...}`) appear only for the actions the screen performs.
  */
 
+import { ViewMenuCopy } from '../../../copy/chatBox';
+import { alwaysUseView, type NewChatsOpenIn } from '../../../settings/newChatsOpenIn';
 import type { ChatDocument } from '../../rust/document';
 import { arr, isTrue, obj, str } from './json';
 import { GRID_COLUMNS, rowsOf, type MenuRow } from './MenuSheet';
@@ -24,7 +26,7 @@ import type { SidebarMenuItem } from '../../../screens/sessions-screen/sidebar-m
 const SIDE_CHAT_ALIAS_PREFIX = '/side ';
 
 /** The toolbar controls in desktop's order, which is also the order they fold into More actions
- * (`toolbar.rs`, `COMPOSER_CONTROLS`). Maximize is no button here: the phone's is the Expand row of More actions. Files & Links, Summary mode (under
+ * (`toolbar.rs`, `COMPOSER_CONTROLS`). Expand is not in this list: with a long text it stands left of More actions and never folds, and it is always a row of More actions. Files & Links, Summary mode (under
  * View) and Stash Prompt are always More actions rows; Attach is always a More actions row, and Dictate always shows right before Send and
  * never folds (desktop CDXC:SessionChat 2026-10-20 and 2026-12-22). */
 export const COMPOSER_CONTROLS = [
@@ -83,6 +85,8 @@ export type MoreActionsInput = {
    * Close After Done is a shared place, so `sessionRows` already follows its switch.
    */
   delayedSend?: boolean;
+  /** New chats open in, for View's Always use this view; without it the row is left out. */
+  newChatsOpenIn?: NewChatsOpenIn;
   /**
    * The chat box's Expand: false offers Expand, true (the box fills the chat) offers Collapse; absent where the chat
    * box cannot expand (`NativeComposer`'s `expanded`).
@@ -95,7 +99,7 @@ export type MoreActionsInput = {
  * (desktop's `view_modes_row` in `actions.rs`; the user decision is in gx-chat-core
  * `transcript/view_level.rs`). Summary shows only where this chat has it.
  */
-function viewModesRow(document: ChatDocument, summaryAvailable: boolean): MenuRow {
+function viewModesRow(document: ChatDocument, summaryAvailable: boolean, opensIn: NewChatsOpenIn | undefined): MenuRow {
   const level = document.viewLevel ?? 'normal';
   const levels: { value: 'summary' | 'normal' | 'detailed'; label: string; iconPath: string }[] = [
     { value: 'summary', label: 'Summary', iconPath: 'titlebar/list-check.svg' },
@@ -110,18 +114,13 @@ function viewModesRow(document: ChatDocument, summaryAvailable: boolean): MenuRo
       checked: level === row.value,
       command: { type: 'setDetailLevel', level: row.value },
     }));
-  // Quiet View, for any chat, under the three levels (desktop `actions.rs`; gx-chat-core
-  // `transcript/quiet_view.rs` has the user's words): the chat remembers its own choice. Absent on
-  // an older computer, which sends no Quiet View settings.
-  const quiet = document.quietView;
-  if (quiet !== undefined && quiet !== null) {
-    const on = quiet.on === true;
+  const always = opensIn === undefined ? null : alwaysUseView(level, opensIn);
+  if (always !== null) {
     modes.push({ separator: true });
     modes.push({
-      label: 'Quiet View',
-      iconPath: 'titlebar/eye-off.svg',
-      checked: on,
-      command: { type: 'setQuietView', on: !on },
+      label: ViewMenuCopy.always,
+      switch: always.on,
+      command: { type: 'alwaysUseView', level, opensIn: always.opensIn },
     });
   }
   // Auto-read, under the view settings since layout A (2026-11-12, Q2723), which the one session menu keeps.
@@ -204,11 +203,14 @@ function skillsRow(document: ChatDocument): MenuRow {
 export function sendChoiceRows({
   ready,
   canQueue,
+  canStash = false,
   working = true,
   compact = false,
 }: {
   ready: boolean;
   canQueue: boolean;
+  /** Stash (queue paused, Q3826) shows when the chat's computer supports it. */
+  canStash?: boolean;
   /** Interrupt & Send shows only while the agent works. */
   working?: boolean;
   /** Compact & Send shows while there is text to send. */
@@ -239,6 +241,14 @@ export function sendChoiceRows({
     disabled: !(ready && canQueue),
     command: { type: 'submit', mode: 'queue' },
   });
+  if (canStash) {
+    rows.push({
+      label: 'Queue & Pause',
+      iconPath: 'titlebar/player-pause.svg',
+      disabled: !ready,
+      command: { type: 'submit', mode: 'stash' },
+    });
+  }
   return rows;
 }
 
@@ -281,6 +291,7 @@ export function sendMenuRows({
   sendWillQueue,
   ready,
   canQueue,
+  canStash = false,
   hasDraft,
   hasText,
   working,
@@ -288,6 +299,7 @@ export function sendMenuRows({
   ready: boolean;
   sendWillQueue?: boolean;
   canQueue: boolean;
+  canStash?: boolean;
   hasDraft: boolean;
   /** The draft has text, which Compact & Send needs. */
   hasText: boolean;
@@ -304,7 +316,7 @@ export function sendMenuRows({
       command: { type: 'submit', mode: 'sendNow' },
     });
   }
-  return [...rows, ...sendChoiceRows({ ready, canQueue, working, compact: hasText })];
+  return [...rows, ...sendChoiceRows({ ready, canQueue, canStash, working, compact: hasText })];
 }
 
 /**
@@ -415,7 +427,6 @@ const SHARED_PLACES = new Set([
   'markThreadDone',
   'copy',
   'tagAs',
-  'bringBackToParent',
   'closeAfterDone',
   'linkTo',
   'makeCoordinator',
@@ -441,6 +452,7 @@ export function moreActionsRows({
   allFolded = false,
   sleeping = false,
   delayedSend = true,
+  newChatsOpenIn,
   expanded,
 }: MoreActionsInput): MenuRow[] {
   const folded = (id: string): boolean => allFolded || overflowed(document, id);
@@ -523,8 +535,7 @@ export function moreActionsRows({
         /*
          * CDXC:SessionChat 2026-11-28 DECISION:
          * User: "please add the button to expand the chat box to the options of the chat box under 3 dots on mobile".
-         * Desktop's chat box has Maximize on its toolbar (`toolbar.rs`, `maximizeComposer`); the phone's box has no
-         * room for it on its row (a long text shows it at its top right, `composerRows.ts`), so Expand is a row here, with desktop's maximize/minimize glyphs. It
+         * The box itself has the button only with a long text, left of ••• (`NativeComposer.tsx`), so Expand is a row here, with desktop's maximize/minimize glyphs. It
          * grows the box over the transcript (`NativeComposer`'s `expanded`) and reads Collapse while it does.
          */
         if (expanded !== undefined) {
@@ -587,7 +598,7 @@ export function moreActionsRows({
         ];
       }
       case 'view':
-        return [{ ...viewModesRow(document, available('summary')), label: label(id), iconPath: icon(id) }];
+        return [{ ...viewModesRow(document, available('summary'), newChatsOpenIn), label: label(id), iconPath: icon(id) }];
       case 'stopReading':
         // Stop Reading, while this chat is being read; Auto-read lives under View.
         return document.readAloud?.available === true && document.readAloud.speaking

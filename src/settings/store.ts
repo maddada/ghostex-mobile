@@ -15,6 +15,8 @@ import { keepingCrashReports, setKeepingCrashReports } from '../feedback/crashRe
 import type { AttentionAlertsFor } from '../notifications/attentionAlerts';
 import { Platform } from 'react-native';
 import { create } from 'zustand';
+import { QUIET_LINES, type QuietLines } from '../chat/quietLinesSettings';
+import { readNewChatsOpenIn, type NewChatsOpenIn } from './newChatsOpenIn';
 import { onLanguageFileLoaded, sanitizeLanguage, setLanguage, wordsInUse, type LanguageCode } from '../i18n';
 
 import type { CursorStyle } from '../../modules/ghostex-native/src/GhostexNative.types';
@@ -61,25 +63,6 @@ import {
 } from '../notifications/sounds';
 
 const SETTINGS_STORAGE_KEY = 'settings.v1';
-
-/** This phone's own Quiet View (gx-chat-core `QuietViewSettings`), whose `calm` is Settings › Chat's Calm Quiet View. */
-export type PhoneQuietView = { coordinators: boolean; chats: boolean; expandLast: boolean; calm: boolean };
-
-export const DEFAULT_QUIET_VIEW: PhoneQuietView = { coordinators: true, chats: true, expandLast: false, calm: false };
-
-function sanitizePhoneQuietView(value: unknown): PhoneQuietView | null {
-  if (value === null || typeof value !== 'object') return null;
-  const record = value as Record<string, unknown>;
-  const flag = (key: string, fallback: boolean) =>
-    typeof record[key] === 'boolean' ? (record[key] as boolean) : fallback;
-  return {
-    coordinators: flag('coordinators', DEFAULT_QUIET_VIEW.coordinators),
-    chats: flag('chats', DEFAULT_QUIET_VIEW.chats),
-    // The phone has no switch for it: a saved `true` is the default it had until 2026-12-28.
-    expandLast: DEFAULT_QUIET_VIEW.expandLast,
-    calm: flag('calm', DEFAULT_QUIET_VIEW.calm),
-  };
-}
 
 export type BellBehavior = 'vibrate' | 'beep' | 'ignore';
 /** Terminal background (desktop `terminalBackgroundMode`): pure black/white, the theme's work area, or a custom colour. */
@@ -271,10 +254,10 @@ export type GhostexSettings = ThemeColourSettings & {
   /** Width of the message transcript; the prompt composer keeps its full width. */
   sessionChatTranscriptWidthPercent: number;
   /**
-   * Default to Detailed view: new chats open Detailed instead of Normal (desktop
-   * `sessionChatDetailedView`; each chat's More actions > View picks its own level).
+   * New chats open in: Summary, Normal or Detailed (`newChatsOpenIn.ts` has how each is saved; each
+   * chat's More actions > View picks its own level).
    */
-  sessionChatDetailedView: boolean;
+  sessionChatDetailedView: NewChatsOpenIn;
   /**
    * The session links sheet's folded groups (`open`, `finished`, `suggested`, `removed`), one
    * choice per group for every session; the desktop's `sessionLinksFoldedGroups`
@@ -284,8 +267,6 @@ export type GhostexSettings = ThemeColourSettings & {
   sessionChatFileEditPreviews: boolean;
   /** Grey thinking: the agent's thinking in the muted tone, its replies in the full foreground. */
   sessionChatMutedThinking: boolean;
-  /** Tool call lines (experimental): each run of tool calls as one quiet line with its calls as rows under it (desktop `chatToolCallLines`). */
-  chatToolCallLines: boolean;
   /**
    * The chat box row's switches, on Settings › Chat (desktop
    * `chatComposerTerminalButton`, `chatComposerContextRing`; gx-chat-core `composer/row.rs`). On by default. A
@@ -298,10 +279,10 @@ export type GhostexSettings = ThemeColourSettings & {
   /** The language of the app's own words (src/i18n); English until one is picked in Settings › General. */
   language: LanguageCode;
   /**
-   * This phone's own Quiet View; `null` draws each chat with its computer's (gx-chat-core `quiet_view.rs`), as a phone
-   * that saved settings before 2026-12-27 without setting one still does.
+   * What the phone says of the quiet lines (`chat/quietLinesSettings.ts`); `null` follows each chat's computer, as a
+   * phone that saved settings before 2026-12-27 without setting one still does.
    */
-  chatQuietView: PhoneQuietView | null;
+  chatQuietView: QuietLines | null;
   /**
    * What the Sessions list's rows show, on Settings › Sessions (desktop Card details: project icons, agent icon,
    * last active time). On by default.
@@ -516,14 +497,11 @@ export function defaultSettings(): GhostexSettings {
     sessionLinksFoldedGroups: ['finished', 'removed'],
     sessionChatFileEditPreviews: false,
     sessionChatMutedThinking: false,
-    chatToolCallLines: false,
     chatComposerTerminalButton: true,
     chatComposerContextRing: true,
     chatComposerMinLines: CHAT_COMPOSER_MIN_LINES_MIN,
     language: 'en',
-    // CDXC:Experience 2026-12-27 DECISION: the levels Chill, Regular and Advanced are gone, and a new phone gets what Advanced
-    // gave: Quiet View with the last reply's steps open and not calm. `sanitizeSettings` leaves a saved phone's as it is.
-    chatQuietView: { ...DEFAULT_QUIET_VIEW },
+    chatQuietView: QUIET_LINES,
     sessionsShowProjectIcons: true,
     sessionsShowAgentIcons: true,
     sessionsShowLastActive: true,
@@ -924,19 +902,18 @@ function sanitizeSettings(value: unknown): GhostexSettings {
     sessionChatTranscriptWidthPercent,
     sessionChatFileEditPreviews: bool('sessionChatFileEditPreviews', defaults.sessionChatFileEditPreviews),
     sessionChatMutedThinking: bool('sessionChatMutedThinking', defaults.sessionChatMutedThinking),
-    chatToolCallLines: bool('chatToolCallLines', defaults.chatToolCallLines),
     chatComposerTerminalButton: bool('chatComposerTerminalButton', defaults.chatComposerTerminalButton),
     chatComposerContextRing: bool('chatComposerContextRing', defaults.chatComposerContextRing),
     chatComposerMinLines: normalizeChatComposerMinLines(record.chatComposerMinLines),
     language: sanitizeLanguage(record.language),
-    chatQuietView: sanitizePhoneQuietView(record.chatQuietView),
+    chatQuietView: record.chatQuietView !== null && typeof record.chatQuietView === 'object' ? QUIET_LINES : null,
     sessionsShowProjectIcons: bool('sessionsShowProjectIcons', defaults.sessionsShowProjectIcons),
     sessionsShowAgentIcons: bool('sessionsShowAgentIcons', defaults.sessionsShowAgentIcons),
     sessionsShowLastActive: bool('sessionsShowLastActive', defaults.sessionsShowLastActive),
     // The retired Simple mode off or Verbose Mode on opened chats in more detail, which is Detailed
     // now (desktop settings catalog `migrate_chat_view_default`).
-    sessionChatDetailedView: bool(
-      'sessionChatDetailedView',
+    sessionChatDetailedView: readNewChatsOpenIn(
+      record.sessionChatDetailedView,
       record.sessionChatVerboseMode === true || record.sessionChatSimpleMode === false,
     ),
     sessionLinksFoldedGroups: Array.isArray(record.sessionLinksFoldedGroups)

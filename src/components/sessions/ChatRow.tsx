@@ -24,6 +24,7 @@ import { useWasmMaskedText } from '../../broadcast/wasmMask';
 import { GHOSTEX_AI_STATUS_WORDS, type GhostexAiStatus } from '../../contract/ghostexAiElsewhere';
 import { CHIEF_LABEL } from '../../contract/chief';
 import { isWorker, showsWorkerWorkingDot } from '../../contract/coordinatorTree';
+import { gbotChatSign } from '../../contract/gbots';
 import { resolveGitHostProvider } from '../../contract/gitProvider';
 import type { SessionItem } from '../../contract/grouping';
 import {
@@ -168,6 +169,7 @@ function ChatRow(props: ChatRowProps) {
   const opacity = useMemo(() => Animated.multiply(flash, awayOpacity), [flash, awayOpacity]);
   const shake = useRenameShake(session);
   const showAge = useSettingsStore((state) => state.settings.sessionsShowLastActive);
+  const gbotSign = gbotChatSign(session);
   const showAgentIcon = useSettingsStore((state) => state.settings.sessionsShowAgentIcons);
   const boldCoordinator = useSettingsStore((state) => state.settings.sessionsBoldCoordinatorTitle);
 
@@ -191,8 +193,11 @@ function ChatRow(props: ChatRowProps) {
   const look = useComputerTabIcon(machineId) ?? PLAIN_COMPUTER;
   /** What the row reads in place of its chat's title. */
   const fixedName = item.chiefRow === true ? CHIEF_LABEL : item.machineFold?.machineLabel;
+  // The row under a GBot's name is what it said last, as on the desktop (native_sidebar/gbots_rows.rs `bot_line`).
+  const said = session.gbotsChat?.main === true ? session.gbotsChat.lastMessage?.text.trim() : undefined;
   const name =
     fixedName ??
+    (said || undefined) ??
     (session.displayTitle.length > 0 ? session.displayTitle : SessionCopy.fallbackTitle);
   const merged =
     !session.linksHidden &&
@@ -236,9 +241,13 @@ function ChatRow(props: ChatRowProps) {
       <PencilGlyph size={18} color={ink.muted} />
     ) : session.isCoordinator && nesting?.containsActive === true ? (
       <View style={[styles.ring, { borderColor: ink.activeRing }]} />
+    ) : gbotSign === 'byGhostexAi' ? (
+      <View accessible accessibilityLabel="Opened by Ghostex AI">
+        <FlowerGlyph size={LIST_ICON} color={ink.muted} />
+      </View>
     ) : session.isCoordinator && session.isChief ? (
       <CrownGlyph size={17} color={ink.crown} />
-    ) : session.isCoordinator ? (
+    ) : session.isCoordinator && gbotSign === undefined ? (
       <CoordinatorGlyph size={19} color={session.isMainCoordinator ? ink.mainCrown : ink.crown} />
     ) : showAgentIcon ? (
       <AgentIcon size={17} color={agentIconColor(iconId, ink.light, ink.text)} />
@@ -285,7 +294,9 @@ function ChatRow(props: ChatRowProps) {
       <View
         style={[
           styles.dot,
-          { backgroundColor: indicator === null ? SidebarPalette.ROW_QUESTION : DOT_COLOR[indicator] },
+          indicator === 'news'
+            ? { borderWidth: 1.5, borderColor: SidebarPalette.ROW_ATTENTION }
+            : { backgroundColor: indicator === null ? SidebarPalette.ROW_QUESTION : DOT_COLOR[indicator] },
         ]}
       />
     ) : null;

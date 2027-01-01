@@ -29,6 +29,8 @@ export type RemoteScreenDeviceApproval = {
 export type RemoteScreenEntryStatus = {
   computer: string;
   platform: string;
+  /** Its macOS, such as `27.3`; null elsewhere and from a computer that doesn't say. */
+  macosVersion: string | null;
   enabled: boolean;
   helperInstalled: boolean;
   running: boolean;
@@ -145,6 +147,7 @@ export function parseRemoteScreenEntryStatus(raw: unknown): RemoteScreenEntrySta
   return {
     computer: readStr(target.computer, readStr(obj.computer)),
     platform: readStr(target.platform),
+    macosVersion: readOptStr(target.macosVersion) ?? readOptStr(obj.macosVersion),
     enabled,
     helperInstalled,
     running: target.running === true,
@@ -158,6 +161,20 @@ export function parseRemoteScreenEntryStatus(raw: unknown): RemoteScreenEntrySta
 }
 
 /**
+ * The row of System Settings › Privacy & Security that lets an app use the mouse and keyboard, as
+ * that macOS names it: macOS 27 renamed Accessibility, and 27.3 did again for every app that isn't
+ * an assistive technology. Without a version all three names, so each person finds theirs.
+ * SEE-ALSO: packages/gx-protocol/src/remote_screen.rs in the main repo (`macos_privacy_names`).
+ */
+export function macInputRow(macosVersion: string | null): string {
+  const [major, minor] = (macosVersion ?? '').split('.').map((part) => Number.parseInt(part, 10));
+  if (major < 27) return RemoteScreenMiscCopy.inputRowBefore27;
+  if (major > 27 || (major === 27 && minor >= 3)) return RemoteScreenMiscCopy.inputRow;
+  if (major === 27 && minor < 3) return RemoteScreenMiscCopy.inputRowBefore27_3;
+  return RemoteScreenMiscCopy.inputRowOfAnyMac;
+}
+
+/**
  * Synthesizes a `RemoteScreenEntryStatus` from a legacy `/api/remoteScreenStatus` response when
  * connected to an older gxserver that predates `remoteScreenSwitch { action: 'entry' }`.
  */
@@ -168,6 +185,7 @@ export function synthesizeEntryFromLegacyStatus(computerName: string, rawStatus:
   const running = rec.running === true;
   const locked = rec.locked === true;
   const platform = readStr(rec.platform);
+  const macosVersion = readOptStr(rec.macosVersion);
   const perms =
     typeof rec.permissions === 'object' && rec.permissions !== null
       ? (rec.permissions as { screenRecording?: unknown; accessibility?: unknown })
@@ -213,10 +231,10 @@ export function synthesizeEntryFromLegacyStatus(computerName: string, rawStatus:
       },
       {
         id: 'accessibility',
-        title: RemoteScreenMiscCopy.stepAccessibilityTitle,
+        title: macosVersion === null ? RemoteScreenMiscCopy.stepAccessibilityTitle : macInputRow(macosVersion),
         detail: inputOk
           ? RemoteScreenMiscCopy.stepAccessibilityReady(computerName)
-          : RemoteScreenMiscCopy.stepAccessibilityMissing(computerName),
+          : RemoteScreenMiscCopy.stepAccessibilityMissing(computerName, macInputRow(macosVersion)),
         status: inputOk ? 'ready' : 'missing',
         required: false,
       },
@@ -230,6 +248,7 @@ export function synthesizeEntryFromLegacyStatus(computerName: string, rawStatus:
   return {
     computer: computerName,
     platform,
+    macosVersion,
     enabled,
     helperInstalled,
     running,

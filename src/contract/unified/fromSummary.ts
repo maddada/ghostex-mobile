@@ -8,13 +8,14 @@ import {
   isChosenIcon,
   visibleSessions,
   type GhostexMobileSummary,
+  type GhostexGbotsBot,
   type GhostexProjectIcon,
   type GhostexSession,
   type GhostexSummaryCapabilities,
 } from '../mobileSummary';
 import { CHATS_LABEL } from '../chief';
 import { needsUserOnly } from '../coordinatorTree';
-import { withoutGbots } from '../gbotsFilter';
+import { withListedGbots } from '../gbotsFilter';
 import { effectiveSessionTag } from '../sessionTags';
 import { waitingSinceMs } from '../../spaces/activeProjects';
 import { collectionIdByProjectId, orderedSpaces } from '../../spaces/spaceFilter';
@@ -141,6 +142,9 @@ function readSession(
     leadSessionId: session.leadSessionId,
     isLead: session.isLead,
     isSubworker: session.isSubworker,
+    startedByCoordinator: session.startedByCoordinator,
+    isChief: session.isChief,
+    lastUserMessageAt: session.lastUserMessageAt,
     threadState: session.coordinatorThreadState,
     attentionNeedsInput: session.attentionKind === 'needsInput',
     finishedTurnHeld: session.finishedTurnHeld,
@@ -179,8 +183,7 @@ export function unifiedMachineInput(computer: UnifiedComputer, alone: boolean): 
 const machineInputs = new WeakMap<GhostexMobileSummary, Map<string, UnifiedMachineInput<GhostexSession>>>();
 
 function readMachine(computer: UnifiedComputer, alone: boolean): UnifiedMachineInput<GhostexSession> {
-  // No GBot's folder or chat: the Unified list and every project picker list only the user's projects (contract/gbotsFilter.ts).
-  const summary = withoutGbots(
+  const summary = withListedGbots(
     computer.workspaceId === null
       ? computer.summary
       : filterSummaryForWorkspace(computer.summary, computer.workspaceId),
@@ -211,6 +214,7 @@ function readMachine(computer: UnifiedComputer, alone: boolean): UnifiedMachineI
         projectId: project.projectId,
         title: project.name ?? '',
         ...(project.isNoProject === true ? { listLabel: CHATS_LABEL } : {}),
+        ...(project.gbotsBot === undefined ? {} : { listLabel: project.gbotsBot.name, isGbot: true, gbot: project.gbotsBot }),
         path: project.path ?? '',
         gitRemoteOriginUrl: project.gitRemoteOriginUrl ?? null,
         gitWorkTree: project.gitWorkTree,
@@ -219,6 +223,9 @@ function readMachine(computer: UnifiedComputer, alone: boolean): UnifiedMachineI
         parentProjectId: parent === '' ? null : parent,
         collectionId: collections.get(project.projectId) ?? null,
         repos: project.repos,
+        isHome: project.isHome,
+        isHelpHome: project.isHelpHome,
+        isNoProject: project.isNoProject,
       };
     }),
     sessions: visibleSessions(summary.sessions).map((session) =>
@@ -244,32 +251,37 @@ function repositoriesOf(computers: readonly UnifiedComputer[]) {
   return { inputs, identities };
 }
 
+/** What a card draws before its project's name: the project's icon, or a GBot's face. */
+export type RepoIcon = GhostexProjectIcon | { bot: GhostexGbotsBot };
+
 /**
  * The icon each repository's cards draw, by repository key, ranked as the desktop does (`RepoIcons` in
  * packages/gx-core/src/unified_sidebar/repo_icon.rs): one the user chose, then a logo found in its folder; of each kind
  * the main checkout's before a worktree's, then the selected computer's. Among found logos a picture the list carries
  * comes before a ref that may not resolve, whose row repaints once the picture arrives (src/inventory/projectIcons.ts).
+ * A GBot's folder has its face, which counts as chosen.
  */
 export function repoIcons(
   computers: readonly UnifiedComputer[],
   selectedMachineId: string | null,
-): Map<string, GhostexProjectIcon> {
+): Map<string, RepoIcon> {
   const { inputs, identities } = repositoriesOf(computers);
-  const picks = new Map<string, { rank: number; icon: GhostexProjectIcon }>();
+  const picks = new Map<string, { rank: number; icon: RepoIcon }>();
   for (const [index, input] of inputs.entries()) {
-    const own = new Map(computers[index]!.summary.projects.map((project) => [project.projectId, project.icon]));
+    const own = new Map(computers[index]!.summary.projects.map((project) => [project.projectId, project]));
     for (const [projectIndex, { projectId, parentProjectId, title }] of input.projects.entries()) {
-      const stored = own.get(projectId);
-      if (stored === undefined) continue;
+      const project = own.get(projectId);
+      if (project === undefined) continue;
+      const { icon: stored, gbotsBot: bot } = project;
       // The project's own letter, not the first one of the repository's name.
       const icon = stored.letter && stored.letterOf === undefined ? { ...stored, letterOf: title } : stored;
       const found = icon.discoveredIconDataUrl.length > 0 ? 4 : icon.discoveredIconRef.length > 0 ? 8 : null;
-      const kind = isChosenIcon(icon) ? 0 : found;
+      const kind = bot !== undefined || isChosenIcon(icon) ? 0 : found;
       if (kind === null) continue;
       const { key } = identities[index]![projectIndex]!;
       const rank = kind + (parentProjectId === null ? 0 : 2) + (input.machine === selectedMachineId ? 0 : 1);
       const pick = picks.get(key);
-      if (pick === undefined || rank < pick.rank) picks.set(key, { rank, icon });
+      if (pick === undefined || rank < pick.rank) picks.set(key, { rank, icon: bot === undefined ? icon : { bot } });
     }
   }
   return new Map([...picks].map(([key, { icon }]) => [key, icon]));

@@ -79,6 +79,7 @@ import { Glyph, type GlyphName } from './icons';
 import { arr, isTrue, num, obj, str, type JsonRecord } from './json';
 import { Spinner } from './primitives';
 import { useAppearance } from '../../../theme/useAppearance';
+import { PILL_RADIUS } from './pillShape';
 
 /** The sheet's title and the header button's name, the desktop panel's own. */
 export const SESSION_DETAILS_TITLE = 'Session details';
@@ -1232,7 +1233,7 @@ const useStyles = themedStyles((P) => ({
     gap: 4,
     paddingHorizontal: 7,
     paddingVertical: 2,
-    borderRadius: 999,
+    borderRadius: PILL_RADIUS,
     borderWidth: 1,
     borderColor: P.ink(0.1),
   },

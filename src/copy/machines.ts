@@ -6,6 +6,7 @@
 /** Machines list (docs/2026-09-03/mobile-setup/mobile-07-machines.html). */
 import { PairingCodeCopy } from '../copy';
 import { localized, t } from '../i18n';
+import { fill } from '../i18n/fill';
 export const MachinesCopy = localized({
   title: 'Devices',
   badge: {
@@ -221,7 +222,7 @@ export const SshDetailsFormCopy = localized({
   lede: 'Enter the other computer’s address and the username and password you sign in with there.',
   fields: {
     host: 'SSH host',
-    hostPlaceholder: '100.77.81.4',
+    hostPlaceholder: '100.x.y.z',
     username: 'SSH username',
     usernamePlaceholder: 'machine username',
     usernameHint: 'The account you sign in with on the other computer.',
@@ -456,6 +457,29 @@ export const EditMachineCopy = localized({
     autoUpdate: 'Keep this machine up to date',
     autoUpdateDetail:
       'Installs Ghostex updates on that computer by itself while none of its agents is working. Sessions keep running through the restart.',
+    /** The same for a Windows computer, where an update ends what runs. */
+    autoUpdateDetailWindows:
+      "Installs Ghostex updates on that computer by itself while you're away, nothing is working, and no terminal is open there. Idle agents end, their chats stay.",
+    /** Before an update that ends what runs there; the desktop's words (`remote_update_question` in app_update_question.rs). */
+    question: {
+      title: (computer: string) => fill('Update {name}?', { name: computer }),
+      /** `running`: how many end, or null when that computer doesn't say. */
+      message: (running: number | null) =>
+        running === null
+          ? t(
+              'Terminals and agents that are running there end with the update. Your chats, projects and settings stay.',
+            )
+          : running === 1
+            ? t(
+                '1 terminal or agent is running there. The update ends it. Your chats, projects and settings stay.',
+              )
+            : fill(
+                '{count} terminals and agents are running there. The update ends them. Your chats, projects and settings stay.',
+                { count: running },
+              ),
+      cancel: 'Cancel',
+      confirm: 'Restart and update',
+    },
   },
   /** Agent CLIs and Skills and tools of the computer; row wording lives in src/machines/machineToolsView.ts. */
   machineTools: {

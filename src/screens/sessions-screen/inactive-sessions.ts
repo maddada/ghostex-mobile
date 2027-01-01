@@ -6,6 +6,18 @@
 import { displayStatus, hasQuestion, type GhostexSession } from '../../contract/mobileSummary';
 import { hasBackgroundWork, isBlocked } from '../../components/sessions/sessionStatus';
 
+/**
+ * Whether `thread` is one of `coordinator`'s own threads: not one it only stands in for while the thread's own
+ * coordinator is closed (gx-core `is_thread_of`, bulk.rs).
+ */
+export function isThreadOf(thread: GhostexSession, coordinator: GhostexSession): boolean {
+  return (
+    thread.coordinatorStandsIn !== true &&
+    thread.coordinatorProjectId === coordinator.projectId &&
+    thread.coordinatorSessionId === coordinator.sessionId
+  );
+}
+
 function isBusyState(state: string): boolean {
   return state === 'working' || state === 'waiting';
 }
@@ -21,18 +33,17 @@ export function hasBusyThreads(session: GhostexSession, all: readonly GhostexSes
   const openers = [session];
   for (const opener of openers) {
     if (isBlocked(opener)) return true;
-    if (opener.coordinatorRemoteThreads.some((thread) => thread.backgroundWork || isBusyState(thread.threadState))) {
-      return true;
-    }
+    const busyElsewhere = opener.coordinatorRemoteThreads.some(
+      (thread) => thread.coordinatorStandsIn !== true && (thread.backgroundWork || isBusyState(thread.threadState)),
+    );
+    if (busyElsewhere) return true;
     if (!opener.isCoordinator && !opener.isLead) continue;
     for (const thread of all) {
-      const isThread =
-        thread.coordinatorProjectId === opener.projectId && thread.coordinatorSessionId === opener.sessionId;
       const isSubworker =
         thread.isSubworker === true &&
         thread.leadProjectId === opener.projectId &&
         thread.leadSessionId === opener.sessionId;
-      if ((!isThread && !isSubworker) || openers.includes(thread)) continue;
+      if ((!isThreadOf(thread, opener) && !isSubworker) || openers.includes(thread)) continue;
       // Of the sleeping rows only a coordinator's still counts what waits on the user, and any still shows what only the user may allow.
       if (hasQuestion(thread.pendingQuestionCount, thread.awaitingAnswer) || thread.awaitingApproval) return true;
       if (

@@ -7,7 +7,11 @@
  * launchAgent) run in their original relative order.
  */
 
+import { CoordinatorStartCopy } from '../../copy/coordinatorStart';
+import { SessionsPageCopy } from '../../copy/sessionsPage';
+import { BellGlyph, BellOffGlyph } from '../../notifications/icons';
 import { muteProject } from '../../inbox/store';
+import { placeName } from '../../spaces/homeSpace';
 import { muteSpace } from '../../spaces/spacesClient';
 import { staysUnderCoordinator } from '../../contract/coordinatorTree';
 import { filteredNewSessionTarget, unifiedNewSessionTarget, type ActiveProject } from '../../contract/unified/choices';
@@ -29,7 +33,7 @@ import { type ContextMenuItem, type MenuAnchor } from '../../components/sessions
 import type { WorkChipActions } from '../../components/sessions/WorkChips';
 import { NewSessionProjectRow } from '../../components/sessions/NewSessionPlace';
 import { blockedDetail } from '../../components/sessions/sessionStatus';
-import { hasBusyThreads } from './inactive-sessions';
+import { hasBusyThreads, isThreadOf } from './inactive-sessions';
 import { noteNewSessionIn, projectChoicesNow, repoKeyOfProject } from './new-session-place';
 import { ShareNewChatCopy } from '../../copy/share';
 import type { NewChatOpener } from './newChatOpener';
@@ -41,7 +45,7 @@ import {
   BookGlyph,
   ChevronDownGlyph,
   ClockGlyph,
-  CrewGlyph,
+  CoordinatorGlyph,
   DotsGlyph,
   DownloadGlyph,
   EyeOffGlyph,
@@ -50,6 +54,7 @@ import {
   LinkGlyph,
   ListGlyph,
   MessageCircleGlyph,
+  MessageGlyph,
   MessagePlusGlyph,
   PaletteGlyph,
   TrophyGlyph,
@@ -75,9 +80,7 @@ import {
 } from '../../components/sessions/agentChoice';
 import { useLauncherStore, lastActionKey } from '../../components/sessions/launcherStore';
 import {
-  coordinatorOptionsCommand,
   createAgentCommand,
-  createCoordinatorCommand,
   createSessionCommand,
   exportSessionTranscriptCommand,
   forkSessionCommand,
@@ -108,6 +111,7 @@ import {
 } from '../../actions/quickActions';
 import { recentProjectsWithoutGbots } from '../../contract/gbotsFilter';
 import { GbotGhost } from '../../components/sessions/GbotFace';
+import { gbotsOnIn } from '../../contract/gbots';
 import { noProjectIdIn } from '../../contract/chief';
 import { projectHeaderOf, type ProjectHeaderItem } from '../../contract/grouping';
 import {
@@ -130,9 +134,11 @@ import {
   LinksCopy,
   ProgressCopy,
   InboxCopy,
+  SessionCopy,
   StripCopy,
   WebPreviewCopy,
 } from '../../copy';
+import { LibraryCopy } from '../../copy/library';
 import { LivePagesCopy } from '../../copy/livePages';
 import { isDemoMachine } from '../../demo/identity';
 import { Glyph } from '../../chat/native/cards/icons';
@@ -151,7 +157,8 @@ import { AchievementsCopy } from '../../copy/achievements';
 import { GxAirCopy } from '../../copy/gxAir';
 import { CopyPathCopy } from '../../copy/copyPath';
 import { SessionsMenuCopy } from '../../copy/sessionsMenu';
-import { useGxAirShown } from '../../gxAir/store';
+import { useAirFolds, useGxAirShown } from '../../gxAir/store';
+import { foldAllLook } from '../../inbox/foldAll';
 import { useSettingsStore } from '../../settings/store';
 import { openNoProjectFolder } from '../../settings/openOnComputer';
 import { setSidebarSetting } from '../../settingsSync/settingsSync';
@@ -183,7 +190,6 @@ import {
   type ProjectContext,
   type SessionContext,
 } from './session-actions';
-import { NEW_ORCHESTRATOR_BENEFITS, coordinatorAgentWarnings, type NewCoordinatorPick } from './NewCoordinatorSheet';
 import type { CreationRefusal } from './use-sessions-screen-actions';
 import {
   type CoordinatorDetails,
@@ -204,11 +210,9 @@ import {
   COORDINATOR_UPDATED_NOTICE,
   COPY_NOTICES,
   copyWithNotice,
-  makeCoordinator as makeCoordinatorWith,
   makeMainCoordinator as makeMainCoordinatorWith,
   resolveCoordinatorThread as resolveCoordinatorThreadWith,
   sleepInactiveCoordinatorThreads as sleepInactiveCoordinatorThreadsWith,
-  bringBackFork as bringBackForkWith,
   unlinkLead as unlinkLeadWith,
   type SessionMenuFeedback,
 } from './session-menu-actions';
@@ -229,6 +233,7 @@ import {
   isSleepableSession,
   isRunningSession as isRunningMenuSession,
   isBrowserSession as isBrowserMenuSession,
+  type ProjectMenuInput,
   type ProjectOwnAction,
   type SidebarMenuCommand,
   type SidebarMenuMessage,
@@ -268,12 +273,6 @@ function mutedSpaceOf(summary: GhostexMobileSummary | null | undefined, projectI
           (collection !== null && space.memberCollectionIds.includes(collection))),
     ) ?? null
   );
-}
-
-export function createdButNotStartedSessionId(reason: string): string | null {
-  const reference = /Created coordinator ([^\s,]+), but its agent did not start/.exec(reason)?.[1];
-  const sessionId = reference?.split(':').pop();
-  return sessionId !== undefined && sessionId.length > 0 ? sessionId : null;
 }
 
 export type SessionsScreenMenusDeps = {
@@ -331,7 +330,6 @@ export type SessionsScreenMenusDeps = {
     options?: {
       keepOverlay?: boolean;
       stillOpen?: () => boolean;
-      createdSessionIdOf?: (reason: string) => string | null;
       onCreated?: (sessionId: string) => void;
       onMissingAgent?: (agentName: string) => void;
     },
@@ -367,13 +365,23 @@ export type SessionsScreenMenusDeps = {
    * time (SessionsScreen.tsx `afterSessionMenu`).
    */
   closeSessionMenuThen: (work: () => void) => void;
-  setTransientStatus: (message: string | null, options?: { title?: string }) => void;
+  setTransientStatus: (message: string | null, options?: { title?: string; error?: boolean }) => void;
   /** The Unified list's Snooze (a wake time) and Unsnooze (`null`), through gxserver. */
   snoozeSession?: (target: MachineRecord, session: GhostexSession, wakeAt: Date | null) => Promise<void>;
   /** What a row's work chips do; Clean Up Worktree and Keep Worktree run its `answerCleanup`, as the row's sheet does. */
   workChipActions: (target: MachineRecord | null, session: GhostexSession) => WorkChipActions | undefined;
   /** The GBots list (contract/gbots.ts): offered while the drawn computer has GBots on, and whether it shows now. */
-  gbotsSpace: { available: boolean; shown: boolean; show: (shown: boolean) => void };
+  gbotsSpace: {
+    available: boolean;
+    shown: boolean;
+    show: (shown: boolean) => void;
+    /** The New GBot sheet of a computer. */
+    add: (machineId: string) => void;
+  };
+  /** Opens the Autopilot list, which the Spaces leave out while the computer hides Autopilot; null where they have it. */
+  openAutopilot: (() => void) | null;
+  /** The groups Gx Air's list shows (`AirGroup.key`), for Collapse All. */
+  airGroupKeys: readonly string[];
 };
 
 export function useSessionsScreenMenus({
@@ -404,6 +412,8 @@ export function useSessionsScreenMenus({
   snoozeSession,
   workChipActions,
   gbotsSpace,
+  openAutopilot,
+  airGroupKeys,
 }: SessionsScreenMenusDeps) {
   // The one session menu's layout (session-menu/layout.ts): the chat core's, or the bundled copy until it answers.
   const sessionMenuLayout = useSessionMenuLayout();
@@ -486,6 +496,7 @@ export function useSessionsScreenMenus({
   const menuIconColor = appearance.foreground;
   const gxAirEnabled = useSettingsStore((state) => state.settings.gxAirEnabled);
   const gxAirShown = useGxAirShown();
+  const airFolded = useAirFolds((state) => state.folded);
   const dangerIconColor = appearance.danger;
 
   // Session and project menus (desktop sidebar parity) ------------------------
@@ -665,10 +676,8 @@ export function useSessionsScreenMenus({
   /** The coordinator rows' progress line and notices (./session-menu-actions.ts, shared with the chat's and terminal's ⋯). */
   const menuFeedback: SessionMenuFeedback = {
     setProgress,
-    notify: (message) => setTransientStatus(message),
+    notify: (message, error) => setTransientStatus(message, { error }),
   };
-  const makeCoordinator = (machine: MachineRecord, session: GhostexSession) =>
-    makeCoordinatorWith(machine, session, menuFeedback);
   const makeMainCoordinator = (machine: MachineRecord, session: GhostexSession) =>
     makeMainCoordinatorWith(machine, session, menuFeedback);
   const sleepInactiveCoordinatorThreads = (machine: MachineRecord, session: GhostexSession) =>
@@ -766,7 +775,7 @@ export function useSessionsScreenMenus({
       if (scope.project === undefined) throw new Error(`Menu message ${message.type} needs a project.`);
       return scope.project;
     };
-    // Close, Close Below, Close Inactive, Close Project, Remove Worktree and Make Coordinator asked "Are you sure?" on
+    // Close, Close Below, Close Inactive, Close Project and Remove Worktree asked "Are you sure?" on
     // their own row already (./confirm-commands.ts), so they act at once.
     switch (message.type) {
       case 'closeSession': {
@@ -796,18 +805,12 @@ export function useSessionsScreenMenus({
           ProgressCopy.creatingTerminal(requireSession().item.projectTitle),
         );
         return;
-      case 'bringBackFork':
-        void bringBackForkWith(machine, requireSession().item.session, menuFeedback);
-        return;
       case 'exportSessionTranscript':
         void exportTranscript(requireSession());
         return;
-      case 'makeCoordinator': {
-        const { session } = requireSession().item;
-        setOverlay(NONE);
-        void makeCoordinator(machine, session);
+      case 'makeCoordinator':
+        setOverlay({ kind: 'makeCoordinator', ctx: requireSession() });
         return;
-      }
       case 'sleepInactiveCoordinatorThreads':
         void sleepInactiveCoordinatorThreads(machine, requireSession().item.session);
         return;
@@ -1106,11 +1109,7 @@ export function useSessionsScreenMenus({
         customTags: summaryFor(ctx.machine.id)?.customSessionTags ?? EMPTY_CUSTOM_SESSION_TAGS,
         below: sessionsBelow(ctx),
         threads: ctx.item.session.isCoordinator
-          ? (summaryFor(ctx.machine.id)?.sessions ?? []).filter(
-              (thread) =>
-                thread.coordinatorProjectId === ctx.item.session.projectId &&
-                thread.coordinatorSessionId === ctx.item.session.sessionId,
-            )
+          ? (summaryFor(ctx.machine.id)?.sessions ?? []).filter((thread) => isThreadOf(thread, ctx.item.session))
           : [],
         project:
           summaryFor(ctx.machine.id)?.projects.find((project) => project.projectId === ctx.item.session.projectId) ??
@@ -1192,16 +1191,22 @@ export function useSessionsScreenMenus({
     }
     const projectIds = orderedHeaders.map((entry) => entry.projectId).filter((projectId) => projectId.length > 0);
     const index = projectIds.indexOf(ctx.header.projectId);
-    const canMove = ctx.header.projectId.length > 0 && index >= 0;
+    // Ghostex AI and the chats without a project lead every list, so nothing moves above them, nor they themselves.
+    const first = orderedHeaders.filter((entry) => entry.isHome === true || entry.isNoProject === true).length;
+    const canMove = ctx.header.projectId.length > 0 && index >= first;
     const moved = (direction: 'up' | 'down'): string[] => {
       const next = [...projectIds];
       const destination = direction === 'up' ? index - 1 : index + 1;
       if (index < 0 || destination < 0 || destination >= next.length) return next;
       const [projectId] = next.splice(index, 1);
       next.splice(destination, 0, projectId);
-      return next;
+      // A GBot the user placed is in the saved order under a name of its own (spaces/homeSpace.ts).
+      const summary = summaryFor(ctx.machine.id);
+      const saved = summary?.workspaceGroups?.projectOrder ?? [];
+      const names = new Map(summary?.projects.map((project) => [project.projectId, placeName(project)]));
+      return next.map((id) => (saved.includes(names.get(id) ?? id) ? (names.get(id) ?? id) : id));
     };
-    return { canMoveUp: canMove && index > 0, canMoveDown: canMove && index < projectIds.length - 1, moved };
+    return { canMoveUp: canMove && index > first, canMoveDown: canMove && index < projectIds.length - 1, moved };
   };
 
   /** One of the phone's own project menu rows (./sidebar-menus.ts `ProjectOwnAction`). */
@@ -1289,6 +1294,17 @@ export function useSessionsScreenMenus({
    * CDXC:Sessions 2026-10-08 DECISION:
    * User: "move almost all of the buttons that appear next to an expanded project into the 3 dots menu; just keep the agent picker one and the new agent one." The project's quick actions used to be header buttons; they are this menu's Actions… row. New Terminal stays the header's own button and is not in this menu (CDXC:ContextMenus 2026-12-06 in gx-core sidebar_menu/layout.rs: "Remove terminal button from here please"). (Its Show fewer sessions row went with the compact list on 2026-10-13, CDXC:Projects in contract/grouping.ts.)
    */
+  /** Mute or Unmute of a project, a GBot, Ghostex AI or Chats: all the Inbox can mute (gx-core sidebar_menu/project.rs). */
+  const muteOf = ({ machine, header }: ProjectContext): ProjectMenuInput['mute'] => {
+    const summary = summaryFor(machine.id);
+    if (header.projectId.length === 0 || summary?.capabilities.mutes !== true) return null;
+    const bySpace = summary.projects.some((p) => p.projectId === header.projectId && p.mutedBySpace);
+    return {
+      muted: header.muted === true,
+      spaceName: bySpace ? (mutedSpaceOf(summary, header.projectId)?.name ?? null) : null,
+    };
+  };
+
   const projectMenuView = (
     ctx: ProjectContext,
     menuPath: readonly string[],
@@ -1300,6 +1316,8 @@ export function useSessionsScreenMenus({
      * and Hide beside Configure (Q1605 notes, 2026-12-15). Configure opens the folder its chats start in. That field is on the computer only, so Configure opens it there (screens/settings/search/computerOnlySettings.ts).
      */
     if (header.isNoProject === true) {
+      const mute = muteOf(ctx);
+      const isMuted = mute !== null && (mute.muted || mute.spaceName !== null);
       return {
         items: [
           {
@@ -1314,6 +1332,21 @@ export function useSessionsScreenMenus({
               else setOverlay({ kind: 'agentMenu', ctx });
             },
           },
+          ...(mute === null
+            ? []
+            : [
+                {
+                  kind: 'item' as const,
+                  key: 'mute',
+                  label: isMuted ? `Unmute${mute.spaceName === null ? '' : ` ${mute.spaceName}`}` : 'Mute',
+                  icon: isMuted ? (
+                    <BellGlyph size={14} color={menuIconColor} />
+                  ) : (
+                    <BellOffGlyph size={14} color={menuIconColor} />
+                  ),
+                  onPress: () => runProjectOwn(ctx, 'mute'),
+                },
+              ]),
           {
             kind: 'item',
             key: 'configure',
@@ -1359,14 +1392,7 @@ export function useSessionsScreenMenus({
         autopilot: home || bot === true ? null : (autopilotByMachineId[ctx.machine.id]?.[header.projectId] ?? null),
         folders: home || bot === true ? null : projectFoldersOf(header),
         mute:
-          home || bot === true || header.projectId.length === 0 || summary?.capabilities.mutes !== true
-            ? null
-            : {
-                muted: header.muted === true,
-                spaceName: summary?.projects.some((p) => p.projectId === header.projectId && p.mutedBySpace)
-                  ? (mutedSpaceOf(summary, header.projectId)?.name ?? null)
-                  : null,
-              },
+          muteOf(ctx),
       },
       sessionMenuLayout,
     );
@@ -1886,6 +1912,7 @@ export function useSessionsScreenMenus({
       },
     };
     if (gxAirShown) {
+      const folds = foldAllLook(airGroupKeys.map((key) => ({ key, open: !airFolded.includes(key) })));
       return [
         {
           kind: 'item',
@@ -1908,6 +1935,16 @@ export function useSessionsScreenMenus({
             navigation.navigate('Machines');
           },
         },
+        {
+          kind: 'item',
+          key: 'fold-all',
+          label: folds.label,
+          icon: <Glyph name={folds.icon} size={14} color={menuIconColor} />,
+          onPress: () => {
+            setOverlay(NONE);
+            useAirFolds.getState().foldAllGroups(airGroupKeys);
+          },
+        },
         gxAir,
       ];
     }
@@ -1927,11 +1964,23 @@ export function useSessionsScreenMenus({
       items.push({
         kind: 'item',
         key: 'gbots-list',
-        label: 'GBots',
+        label: SessionsPageCopy.allGbots,
         icon: <GbotGhost color={menuIconColor} size={14} features={false} />,
         onPress: () => {
           setOverlay(NONE);
           gbotsSpace.show(true);
+        },
+      });
+    }
+    if (openAutopilot !== null) {
+      items.push({
+        kind: 'item',
+        key: 'autopilot-list',
+        label: SessionCopy.autopilotKindLabel,
+        icon: <Glyph name="plane" size={14} color={menuIconColor} />,
+        onPress: () => {
+          setOverlay(NONE);
+          openAutopilot();
         },
       });
     }
@@ -1956,6 +2005,16 @@ export function useSessionsScreenMenus({
       onPress: () => {
         setOverlay(NONE);
         navigation.navigate('LivePages');
+      },
+    });
+    items.push({
+      kind: 'item',
+      key: 'library',
+      label: LibraryCopy.title,
+      icon: <Glyph name="folders" size={14} color={menuIconColor} />,
+      onPress: () => {
+        setOverlay(NONE);
+        navigation.navigate('Library');
       },
     });
     items.push({
@@ -2171,11 +2230,55 @@ export function useSessionsScreenMenus({
   );
 
   /**
-   * Agent menu: "New Coordinator…" first, then one row per agent (brand icon + name + optional chat
-   * marker; selection emphasizes text).
+   * Coordinator, from a project's menu, Bots mode or the New session menu: a new chat in that project with Coordinator
+   * on, on the agent New chat would pick there, or the first one that can be a coordinator here (one with a chat, and
+   * not Claude (cloud), which has no `ghostex` command). The first message makes it the coordinator, and it names itself.
+   *
+   * CDXC:Coordinators 2026-12-31 DECISION:
+   * User: "Please fix the coordinator kick off on the phone it didn't match pc". The computer opens the chat at once, with no form and no agent list (apps/desktop/src/app/new_coordinator_modal_lifecycle.rs), and so does the phone. Supersedes the phone's New Coordinator form (2026-10-17, 2026-11-13) with its name, its folder row for a project cloned twice (2026-11-09) and its agent step.
+   */
+  const startCoordinator = useCallback(
+    ({ machine, header }: ProjectContext): void => {
+      if (header.projectId.length === 0) {
+        setTransientStatus(ProgressCopy.noStableProjectId);
+        return;
+      }
+      const nameOf = (agent: GhostexAgentLauncher): string =>
+        agent.name !== undefined && agent.name.length > 0 ? agent.name : agent.agentId;
+      const iconOf = (agent: GhostexAgentLauncher): string => resolveAgentIconId(agent.icon, nameOf(agent));
+      const primary = resolvePrimaryAgent(header);
+      const agent = [...(primary === null ? [] : [primary]), ...header.agents].find(
+        (entry) => entry.agentId !== 'claude-cloud' && isSessionChatSupportedAgent(iconOf(entry)),
+      );
+      if (agent === undefined) {
+        setTransientStatus(CoordinatorStartCopy.noAgent, { title: CoordinatorStartCopy.title });
+        return;
+      }
+      noteNewSessionIn(machine.id, header.projectId);
+      const command = createAgentCommand(agent.agentId, header.projectId, undefined, true, true);
+      const chatLaunch = {
+        agentId: iconOf(agent),
+        sessionAgentId: agent.agentId,
+        projectId: header.projectId,
+        title: nameOf(agent),
+        trackUntouchedDraft: true,
+        coordinator: true,
+      };
+      // The demo makes its chat at once, and its scripted chat takes no text from outside.
+      if (isDemoMachine(machine)) {
+        const message = ProgressCopy.startingAgent(nameOf(agent), header.title);
+        void runCreationFlow(machine, command, message, chatLaunch);
+      } else void openNewChat(machine, command, chatLaunch);
+    },
+    [openNewChat, resolvePrimaryAgent, runCreationFlow, setTransientStatus],
+  );
+
+  /**
+   * Agent menu, as the computer's project menu: New chat, Terminal, Coordinator, then one row per agent (brand icon +
+   * name + optional chat marker; selection emphasizes text).
    *
    * CDXC:Coordinators 2026-10-03 DECISION:
-   * User: "On mobile app I can't start a coordinator thread from the agents drop down" and "Please move this to the top in both apps". The phone's agent menu offers New Coordinator… as its first row, as the desktop launcher does (gx-core `agent_launcher_items_with_accounts`), and it opens the phone's New Coordinator form.
+   * User: "On mobile app I can't start a coordinator thread from the agents drop down". Its place follows the computer's menu since 2026-12-31 (it was the first row before).
    */
   /**
    * What a pick in the agent menu starts once the menu is gone: it opens another modal (the
@@ -2238,6 +2341,8 @@ export function useSessionsScreenMenus({
     currentMachineId: string;
     selectedSessionKey: string | null;
     unifiedOn: boolean;
+    /** Shows what else can start there instead of starting a chat: the arrow beside New session on the computer. */
+    menu?: boolean;
   }): boolean => {
     const { currentMachineId, selectedSessionKey, unifiedOn } = input;
     const inventories = useInventoryStore.getState().inventoriesByMachineId;
@@ -2293,7 +2398,7 @@ export function useSessionsScreenMenus({
     }
 
     const primaryAgent = resolvePrimaryAgent(resolved.header);
-    if (primaryAgent !== null) {
+    if (primaryAgent !== null && input.menu !== true) {
       launchAgent(resolved.machine, resolved.header, primaryAgent, true);
     } else {
       setOverlay({ kind: 'agentMenu', ctx: resolved });
@@ -2440,13 +2545,11 @@ export function useSessionsScreenMenus({
     ];
   };
 
-  /** One agent's row (brand icon, name, chat marker), as the agent menu and the coordinator's agent step draw it. */
+  /** One agent's row (brand icon, name, chat marker), as the agent menu draws it. */
   const agentRow = (
     agent: GhostexAgentLauncher,
     selected: boolean,
     onPress: () => void,
-    info?: string,
-    disabled = false,
   ): ContextMenuItem => {
     const name = agent.name !== undefined && agent.name.length > 0 ? agent.name : agent.agentId;
     const iconId = resolveAgentIconId(agent.icon, name);
@@ -2462,94 +2565,26 @@ export function useSessionsScreenMenus({
       selectedPresentation: 'emphasis' as const,
       trailingIcon: supportsChat ? <MessageCircleGlyph size={14} color={appearance.mutedGlyph} /> : undefined,
       trailingIconLabel: supportsChat ? 'Supports chat' : undefined,
-      ...(info !== undefined ? { info } : {}),
-      disabled,
       onPress,
     };
   };
 
-  /**
-   * The New Coordinator form's warnings for the agent step, by agent id, once the computer's
-   * `ghostex coordinator options` has been read for that opening (`token`).
-   */
-  const [coordinatorWarnings, setCoordinatorWarnings] = useState<{
-    token: number;
-    warnings: Record<string, string>;
-  } | null>(null);
-  const coordinatorStepToken = useRef(0);
-
-  /**
-   * The New Coordinator form's Next: reads the computer's `ghostex coordinator options` for the agent step's
-   * warnings while the form shows that step in its own window.
-   */
-  const openCoordinatorAgentStep = (ctx: ProjectContext): number => {
-    coordinatorStepToken.current += 1;
-    const token = coordinatorStepToken.current;
-    setCoordinatorWarnings(null);
-    void runGhostexCli(ctx.machine, coordinatorOptionsCommand()).then(
-      (result) => {
-        if (coordinatorStepToken.current === token)
-          setCoordinatorWarnings({ token, warnings: coordinatorAgentWarnings(result.json) });
-      },
-      () => undefined,
-    );
-    return token;
-  };
-
-  /**
-   * The coordinator's agent step: every agent of the project but Claude (cloud) (a coordinator runs the `ghostex` CLI
-   * on the computer), each weak-model agent with its warning behind the (i), and a note saying what the (i) means.
-   * A pick hands the agent to the form (`onPick`), which creates the coordinator without leaving its window.
-   */
-  const coordinatorAgentMenuItems = (
-    ctx: ProjectContext,
-    token: number,
-    onPick: (agent: GhostexAgentLauncher) => void,
-    busy: boolean,
-  ): ContextMenuItem[] => {
-    const warnings = coordinatorWarnings?.token === token ? coordinatorWarnings.warnings : {};
-    const agents = ctx.header.agents.filter((agent) => agent.agentId !== 'claude-cloud');
-    const warned = agents.some((agent) => warnings[agent.agentId] !== undefined);
+  const agentMenuItems = (ctx: ProjectContext): ContextMenuItem[] => {
+    const selected = resolvePrimaryAgent(ctx.header);
+    const inProject = ctx.header.projectId.length > 0;
+    // The computer's project menu (gx-core `agent_launcher_items_with_accounts`), without its browser and Configure.
     return [
-      ...(warned
+      ...(selected !== null
         ? [
             {
-              kind: 'note' as const,
-              key: 'coordinator-quality-note',
-              label: 'An agent with ⓘ starts on a model a coordinator may work worse on.',
+              kind: 'item' as const,
+              key: 'new-chat',
+              label: 'New chat',
+              icon: <MessageGlyph size={14} color={appearance.mutedGlyph} />,
+              onPress: () => closeAgentMenuThen(() => launchAgent(ctx.machine, ctx.header, selected, true)),
             },
           ]
         : []),
-      ...agents.map((agent) => agentRow(agent, false, () => onPick(agent), warnings[agent.agentId], busy)),
-    ];
-  };
-
-  const agentMenuItems = (ctx: ProjectContext): ContextMenuItem[] => {
-    const selected = resolvePrimaryAgent(ctx.header);
-    const newCoordinator: ContextMenuItem[] =
-      ctx.header.projectId.length > 0
-        ? [
-            {
-              kind: 'item',
-              key: 'new-coordinator',
-              label: 'New Coordinator…',
-              icon: <CrewGlyph size={14} color={appearance.mutedGlyph} />,
-              info: NEW_ORCHESTRATOR_BENEFITS,
-              // The form is its own modal, so it opens once the menu has gone (iOS), like the rows below.
-              onPress: () => closeAgentMenuThen(() => setOverlay({ kind: 'newCoordinator', ctx })),
-            },
-            { kind: 'separator', key: 'new-coordinator-separator' },
-          ]
-        : [];
-    return [
-      ...newCoordinator,
-      ...ctx.header.agents.map((agent) =>
-        agentRow(agent, selected !== null && selected.agentId === agent.agentId, () =>
-          closeAgentMenuThen(() => launchAgent(ctx.machine, ctx.header, agent)),
-        ),
-      ),
-      // The desktop New Thread picker's Terminal row (new_thread_picker.rs); the phone has no browser pane, so no Browser row.
-      { kind: 'separator', key: 'terminal-separator' },
       {
         kind: 'item',
         key: 'new-terminal',
@@ -2557,6 +2592,35 @@ export function useSessionsScreenMenus({
         icon: <TerminalGlyph size={14} color={appearance.mutedGlyph} />,
         onPress: () => closeAgentMenuThen(() => createProjectTerminal(ctx)),
       },
+      ...(inProject
+        ? [
+            {
+              kind: 'item' as const,
+              key: 'new-coordinator',
+              label: CoordinatorStartCopy.title,
+              icon: <CoordinatorGlyph size={14} color={appearance.mutedGlyph} />,
+              info: CoordinatorStartCopy.benefits(),
+              onPress: () => closeAgentMenuThen(() => startCoordinator(ctx)),
+            },
+          ]
+        : []),
+      ...(gbotsOnIn(summaryFor(ctx.machine.id))
+        ? [
+            {
+              kind: 'item' as const,
+              key: 'new-gbot',
+              label: 'New GBot',
+              icon: <GbotGhost color={appearance.mutedGlyph} size={14} features={false} />,
+              onPress: () => closeAgentMenuThen(() => gbotsSpace.add(ctx.machine.id)),
+            },
+          ]
+        : []),
+      ...(ctx.header.agents.length > 0 ? [{ kind: 'separator' as const, key: 'agents-separator' }] : []),
+      ...ctx.header.agents.map((agent) =>
+        agentRow(agent, selected !== null && selected.agentId === agent.agentId, () =>
+          closeAgentMenuThen(() => launchAgent(ctx.machine, ctx.header, agent)),
+        ),
+      ),
     ];
   };
 
@@ -2573,48 +2637,6 @@ export function useSessionsScreenMenus({
       }),
       ProgressCopy.creatingTerminal(header.title),
     );
-  };
-
-  /**
-   * The coordinator's agent step's pick: `ghostex coordinator create` on that agent, in the folder the form's Folder
-   * row picked (a project cloned twice on this computer), else the project's own; gxserver gives it its start model
-   * and effort and types its first message into the agent's box, where it waits for Start (CDXC:Coordinators
-   * 2026-11-18 in server/src/session_chat_first_message.rs). The form stays open while the computer answers and closes once it is
-   * created (`keepOverlay`); the coordinator opens in chat, where its reports read best (as on the desktop). A refusal
-   * comes back to the form as a sentence; when the computer made the coordinator but its agent did not start
-   * (`ghostex coordinator create` says so), that one is opened instead of making another.
-   *
-   * CDXC:Coordinators 2026-11-15 WHY:
-   * The agent step used to be a separate menu window opened as the form's window closed, and the create waited for that menu's iOS dismissal callback. iOS cannot present a window while another is still closing, so the callback could fail to come and a pick then created nothing (no progress, no notice, nothing sent to the computer). The step is drawn inside the form's own window now and the create runs straight from the pick, so no step waits on a window hand-off.
-   */
-  const createCoordinatorOn = async (
-    ctx: ProjectContext,
-    pick: NewCoordinatorPick,
-    agent: GhostexAgentLauncher,
-    stillOpen: () => boolean,
-  ): Promise<string | null> => {
-    const projectId = pick.projectId ?? ctx.header.projectId;
-    const summary = summaryFor(ctx.machine.id);
-    if (!(summary?.projects ?? []).some((project) => project.projectId === projectId)) {
-      return 'That folder is no longer open. Close this and open New Coordinator again.';
-    }
-    const agentName = agent.name !== undefined && agent.name.length > 0 ? agent.name : agent.agentId;
-    const iconId = resolveAgentIconId(agent.icon, agentName);
-    const title = pick.title.length > 0 ? pick.title : 'Coordinator';
-    const refusal = await runCreationFlow(
-      ctx.machine,
-      createCoordinatorCommand({ projectId, agentId: agent.agentId, title: pick.title, model: '', effort: '' }),
-      ProgressCopy.startingCoordinator(ctx.header.title),
-      { agentId: iconId, projectId, title },
-      { keepOverlay: true, stillOpen, createdSessionIdOf: createdButNotStartedSessionId },
-    );
-    if (refusal === null) return null;
-    if (refusal.open !== undefined) {
-      // A form cancelled meanwhile already got the computer's sentence as a status line; nothing opens over the list.
-      if (stillOpen()) void refusal.open();
-      return null;
-    }
-    return refusal.reason;
   };
 
   /** Actions menu: the project's actions, then the computer's Global Actions, check on the last run. */
@@ -2732,9 +2754,8 @@ export function useSessionsScreenMenus({
     closeAgentMenuThen,
     onAgentMenuDismissed,
     forgetAgentMenuWork,
-    openCoordinatorAgentStep,
-    coordinatorAgentMenuItems,
-    createCoordinatorOn,
+    startCoordinator,
+    menuFeedback,
     loadCoordinatorDetails,
     loadCoordinatorPlaybook,
     saveCoordinatorDetails,

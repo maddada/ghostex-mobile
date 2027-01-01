@@ -79,12 +79,19 @@ export type GhostexProject = {
    */
   isNoProject?: boolean;
   /**
+   * An agent's worker made this folder a project (`addedByAgent`, server/src/agents/worker_folders.rs): listed only
+   * while it holds a chat of its own (grouping.ts `leaveOutWorkerFolders`). Not sent by a computer from before it.
+   */
+  addedByAgent?: boolean;
+  /**
    * A GBot's folder (`gbotsProject`, server/src/gbots/presentation.rs), sent whether GBots are on or off: never one of
-   * the user's projects, so no projects list, Space, picker or Unified list shows it (contract/gbots.ts).
+   * the user's projects, so no picker offers it (contract/gbotsFilter.ts).
    */
   gbotsProject?: boolean;
-  /** The GBot this project is the folder of (`gbotsBot`), only while GBots are on: drawn as its row under Main Hub. */
+  /** The GBot this project is the folder of (`gbotsBot`), only while GBots are on: a row of the list (spaces/homeSpace.ts). */
   gbotsBot?: GhostexGbotsBot;
+  /** When a GBot was made (ISO); not sent for a project, nor by an older computer. */
+  createdAt?: string;
   /**
    * Autopilot's own "Autopilot" project, the folder of its supervisor (`autopilotSupervisorProject`, server/src/autopilot/
    * supervisor.rs); only sent when true, and not by a computer from before it. The desktop hides it from the sidebar until
@@ -198,8 +205,10 @@ export type GhostexGbotsBot = {
   face?: string;
   /** The picture a `picture` face shows, a small data URL. */
   picture?: string;
-  /** Pinned to the top of the GBots list. */
+  /** Pinned to the top of the GBots list, and kept under the star. */
   pinned?: boolean;
+  /** When the user took it out of Active projects (ISO): what they wrote before then no longer keeps it there. */
+  leftActiveAt?: string;
   /** Its soonest routine run (`at` ISO). */
   nextRun?: { at: string; name: string; schedule: string };
 };

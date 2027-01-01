@@ -80,6 +80,8 @@ export type MobileSummaryWireSession = {
   /** On a thread: its coordinator's ids and the thread's state (server/src/coordinators/presentation.rs). */
   coordinatorProjectId?: string;
   coordinatorSessionId?: string;
+  /** That coordinator stands in for the thread's own, closed one (server/src/coordinators/left_workers.rs). */
+  coordinatorStandsIn?: boolean;
   coordinatorThreadState?: string;
   /** A coordinator started it as a thread, also one on another computer (gxserver coordinators/user_lists.rs). */
   startedByCoordinator?: boolean;
@@ -91,6 +93,7 @@ export type MobileSummaryWireSession = {
     threadState?: string;
     isSubworker?: boolean;
     startedByCoordinator?: boolean;
+    coordinatorStandsIn?: boolean;
   }>;
   /** On a session linked to a lead (server/src/agents/lead_links): the lead's ids; absent otherwise. */
   leadProjectId?: string;
@@ -136,6 +139,8 @@ export type MobileSummaryWireSession = {
   awaitingApproval?: boolean;
   /** Present while a background shell or monitor the agent started still runs after its turn. */
   backgroundWorkDetectedAt?: string;
+  /** A coordinator has news in its chat the user has not seen, since then (server/src/coordinators/unseen_news.rs). */
+  unseenNewsAt?: string;
   /** The session's OSC 7501 program status (server/src/program_status/presentation.rs). */
   programStatus?: {
     governs?: boolean;

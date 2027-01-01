@@ -3,7 +3,10 @@
 import { useMemo, type ReactElement } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import GbotFace from '../components/sessions/GbotFace';
 import { airChatOwner, buildAirList } from '../contract/airList';
+import { CHIEF_LABEL } from '../contract/chief';
+import { gbotColorHex, gbotMainSession } from '../contract/gbots';
 import { GxAirCopy } from '../copy/gxAir';
 import { useInventoryStore } from '../inventory/store';
 import { ChatFace, GX_AI_COLOR, GxAiFace, ProjectFace, ghostColor } from './faces';
@@ -26,9 +29,20 @@ export function useAirOwner(on: boolean, machineId: string | null, sessionId: st
     const session = summary.sessions.find((entry) => entry.sessionId === sessionId);
     if (session?.isChief === true) {
       return {
-        name: 'Gx AI',
+        name: CHIEF_LABEL,
         color: GX_AI_COLOR,
         face: (size, ink, behind) => <GxAiFace ink={ink} behind={behind} size={size} />,
+      };
+    }
+    const bot = summary.projects.find((project) => project.projectId === session?.projectId)?.gbotsBot;
+    if (session !== undefined && bot !== undefined) {
+      const color = gbotColorHex(bot.color, bot.colorHex);
+      return {
+        name: gbotMainSession(summary, bot.id) === session ? bot.name : session.displayTitle,
+        color,
+        face: (size) => (
+          <GbotFace face={bot.face} picture={bot.picture} color={color} paused={bot.paused === true} size={size} />
+        ),
       };
     }
     const sources = [{ machineId, machineName: '', connected: true, summary }];

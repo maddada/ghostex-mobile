@@ -25,6 +25,7 @@ import { useWasmMaskedTexts } from '../broadcast/wasmMask';
 import { Glyph } from '../chat/native/cards/icons';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 import { ColorDots, IconGrid } from '../components/common/LookPickers';
+import { GbotTile } from '../components/sessions/GbotFace';
 import { ProjectIcon, useSidebarInk } from '../components/sessions/rows';
 import { spaceIconColor } from '../components/sessions/SpaceTabs';
 import { SpaceEditorCopy } from '../copy/spaceEditor';
@@ -293,7 +294,9 @@ export default function SpaceEditorScreen({ navigation, route }: Props) {
                     pressed && styles.rowPressed,
                   ]}
                 >
-                  {choice.project !== undefined ? (
+                  {choice.project?.gbotsBot !== undefined ? (
+                    <GbotTile bot={choice.project.gbotsBot} size={20} />
+                  ) : choice.project !== undefined ? (
                     <ProjectIcon icon={choice.project.icon} title={masked(choice.name)} size={20} />
                   ) : (
                     <Glyph name="folder" size={20} color={appearance.muted} />

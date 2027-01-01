@@ -50,10 +50,12 @@ function parseProjects(value: unknown): GhostexProject[] {
       isHome: entry.isHome === true,
       isHelpHome: entry.isHelpHome === true ? true : undefined,
       isNoProject: entry.isNoProject === true ? true : undefined,
+      addedByAgent: entry.addedByAgent === true ? true : undefined,
       muted: entry.muted === true ? true : undefined,
       mutedBySpace: entry.mutedBySpace === true ? true : undefined,
       gbotsProject: entry.gbotsProject === true || isObject(entry.gbotsBot) ? true : undefined,
       gbotsBot: parseGbotsBot(entry.gbotsBot),
+      createdAt: isObject(entry.gbotsBot) ? trimmedValue(entry, 'createdAt') || undefined : undefined,
       autopilotSupervisorProject: entry.autopilotSupervisorProject === true ? true : undefined,
       icon: parseProjectIcon(entry),
       ghostColor: normalizedHexColor(trimmedValue(entry, 'ghostColor')),
@@ -138,6 +140,7 @@ function parseGbotsBot(value: unknown): GhostexGbotsBot | undefined {
     picture: /^data:image\/(png|jpeg|webp);base64,/.test(trimmedValue(value, 'picture'))
       ? trimmedValue(value, 'picture')
       : undefined,
+    leftActiveAt: trimmedValue(value, 'leftActiveAt') || undefined,
     pinned: value.pinned === true ? true : undefined,
     nextRun: parseGbotsNextRun(value.nextRun),
   };
@@ -666,6 +669,7 @@ function normalizeRoot(root: JsonObject): GhostexMobileSummary {
     chiefConfirmNewChat: root.chiefConfirmNewChat !== false,
     enableSessionParking: root.enableSessionParking !== false,
     sidebarActiveProjects: root.sidebarActiveProjects !== false,
+    sidebarAutopilotInView: root.sidebarAutopilotInView === true,
     gxAirShowBig: root.gxAirShowBig === 'icon' ? 'icon' : 'ghost',
     gxAirArchiveAfter: typeof root.gxAirArchiveAfter === 'string' ? root.gxAirArchiveAfter : undefined,
     worktreeSessionsInProject: root.worktreeSessionsInProject !== false,

@@ -6,9 +6,10 @@
 import { create } from 'zustand';
 
 import type * as DeepLinksModule from '../app/deepLinks';
-import { showUndo, undoPage } from '../chat/native/cards/pageAnswers';
+import { pageUndoTime, showUndo, undoPage } from '../chat/native/cards/pageAnswers';
 import { randomUuid } from '../chat/rust/host-records';
 import { clearToast, showToast } from '../components/common/appToast';
+import type { UndoTime } from '../components/common/CountdownBar';
 import { InboxCopy } from '../copy';
 import { ownerAnswer } from './approvals';
 import { inboxItemKey, itemsOf, type InboxItem } from './list';
@@ -33,7 +34,7 @@ export const inboxRun = (): InboxRun | null => useInboxRunStore.getState().run;
 
 type Sent = { machineId: string; projectId: string; item: InboxItem; answerId: string; written: InboxWritten };
 /** What an Undo takes back on its computers, under the name the run has for it; `until` is when it goes out. */
-type Held = { name: string; answers: Sent[]; until: number };
+type Held = { name: string; answers: Sent[]; until: number; wait: number };
 let held: Held[] = [];
 let stopFollowing: (() => void) | null = null;
 /** While answers leave the list one by one: an item still in it would read as one that did not go through. */
@@ -78,7 +79,9 @@ export function startInboxRun(kind: InboxRunKind = 'main', within: string | null
 }
 
 /** What a row's menu writes to the agent with, once its item is on screen. */
-export type InboxWrite = 'reply' | 'askForChanges';
+export type InboxWrite = 'reply' | 'comment' | 'askForChanges';
+/** The box the words of `written` go back in. */
+const boxOf = ({ comment }: InboxWritten): InboxWrite => (comment === true ? 'comment' : 'reply');
 let write: { on: InboxStepId; with: InboxWrite; words?: string } | null = null;
 
 /** The box the item that just came on screen was opened for, and the words of a reply that was just taken back. */
@@ -138,6 +141,7 @@ export function offerInboxUndo(masked: (text: string) => string): void {
     durationMs,
     action: {
       label: InboxCopy.undo,
+      countsDown: true,
       onPress: () => {
         clearToast(toast);
         undoAwayFromRun(last);
@@ -162,8 +166,8 @@ function undoAwayFromRun(last: Held): void {
       void takeBackInboxAnswer(machineId, item, answerId, written);
   if (only === undefined || reply === undefined) return;
   const on = { item: inboxItemKey(only.machineId, only.item) };
-  if (!openInInboxRun(on, 'reply')) return;
-  write = { on, with: 'reply', words: reply };
+  if (!openInInboxRun(on, boxOf(only.written))) return;
+  write = { on, with: boxOf(only.written), words: reply };
   const { navigateWhenReady, navigationRef } = require('../app/deepLinks') as typeof DeepLinksModule;
   // Back to the one under the chat: a second one on top leaves the words to that one.
   navigateWhenReady(() => navigationRef.navigate('InboxCatchUp', undefined, { pop: true }));
@@ -179,10 +183,10 @@ export function changeInboxRun(run: (run: InboxRun) => void): void {
   change(run);
 }
 
-/** Later: the item stays in the Inbox and the run goes on. */
+/** Skip: the item stays in the Inbox and the run goes on. */
 export function putOffInboxItem(on: InboxStepId): void {
   if (!sameStep(inboxRun()?.current ?? null, on)) return;
-  change((run) => run.take('later', InboxCopy.later, null));
+  change((run) => run.take('later', InboxCopy.skipped, null));
 }
 
 export function skipInboxProject(project: string): void {
@@ -191,7 +195,7 @@ export function skipInboxProject(project: string): void {
 
 /**
  * Marks what is on screen and sends what `commandOf` gives for each of its items. `on` is what the reader saw: a tap
- * that lands after something else came up does nothing.
+ * that lands after something else came up does nothing. Whether anything was taken.
  */
 export function answerInInboxRun(
   on: InboxStepId,
@@ -200,10 +204,10 @@ export function answerInInboxRun(
   commandOf: (item: InboxItem) => unknown,
   /** An answer that goes on in its chat, which opens now: there is no Undo to wait out. */
   inChat = false,
-): void {
+): boolean {
   const run = inboxRun();
-  if (run === null || !sameStep(run.current, on)) return;
-  answerEach(run, run.taken(), commandOf, label, inChat, (next, name) => next.take(mark, label, name));
+  if (run === null || !sameStep(run.current, on)) return false;
+  return answerEach(run, run.taken(), commandOf, label, inChat, (next, name) => next.take(mark, label, name));
 }
 
 /** Clear all of the Catch up through what is finished: all of it is seen, behind one Undo. */
@@ -221,7 +225,7 @@ function answerEach(
   label: string,
   inChat: boolean,
   take: (next: InboxRun, name: string) => void,
-): void {
+): boolean {
   const taken = entries.flatMap((entry) => {
     const project = run.project(entry.project);
     const command = commandOf(entry.item);
@@ -229,13 +233,17 @@ function answerEach(
       ? []
       : [{ project, item: entry.item, command, answerId: randomUuid() }];
   });
-  if (taken.length === 0) return;
+  if (taken.length === 0) return false;
   const atOnce = inChat || taken.some(({ command }) => ownerAnswer(command) !== null);
   const name = randomUuid();
   const wait = atOnce ? 0 : Math.min(...taken.map(({ project, command }) => undoMsOf(project.machineId, command)));
   const writtenOf = (command: object): InboxWritten => {
-    const { text, picks } = command as { text?: unknown; picks?: string[] };
-    return { reply: typeof text === 'string' ? text : undefined, picks };
+    const { text, picks, comment } = command as { text?: unknown; picks?: string[]; comment?: unknown };
+    return {
+      reply: typeof text === 'string' ? text : undefined,
+      picks,
+      ...(comment === true ? { comment } : {}),
+    };
   };
   const answers = taken.map(({ project: { machineId, projectId }, item, command, answerId }) => ({
     machineId,
@@ -244,7 +252,7 @@ function answerEach(
     answerId,
     written: writtenOf(command),
   }));
-  if (wait > 0) held.push({ name, answers, until: Date.now() + wait });
+  if (wait > 0) held.push({ name, answers, until: Date.now() + wait, wait });
   change((next) => {
     take(next, name);
     if (wait === 0) next.undoOver(name, () => false);
@@ -266,6 +274,7 @@ function answerEach(
   }
   sending = false;
   follow();
+  return true;
 }
 
 /** The run after its computers brought items back. */
@@ -274,6 +283,17 @@ function broughtBack(): void {
     run.undoLanded();
     run.sync(currentInbox());
   });
+}
+
+/** The time the Undo of the last thing done has; null when it does not run out, as what Restore brings back. */
+export function inboxRunUndoTime(run: InboxRun): UndoTime | null {
+  const last = run.undoable;
+  if (last === null) return null;
+  const page = sentPageOf(last.sent);
+  if (page !== null) return pageUndoTime(page.machineId, page.pageId);
+  const own = held.find(({ name }) => name === last.sent);
+  if (own === undefined || own.answers.every(({ machineId }) => comesBack(machineId, last.mark))) return null;
+  return { untilMs: own.until, waitMs: own.wait };
 }
 
 /** Takes the last thing back, and brings the reader back to it. */
@@ -290,8 +310,8 @@ export function undoInInboxRun(): void {
   held = held.filter((one) => one !== last);
   const waits = last.until > Date.now();
   const on = inboxRun()?.current ?? null;
-  const reply = last.answers.length === 1 ? last.answers[0]?.written.reply : undefined;
-  if (waits && on !== null && reply !== undefined) write = { on, with: 'reply', words: reply };
+  const written = last.answers.length === 1 ? last.answers[0]?.written : undefined;
+  if (waits && on !== null && written?.reply !== undefined) write = { on, with: boxOf(written), words: written.reply };
   void Promise.all(
     last.answers.map(({ machineId, projectId, item, answerId, written }) =>
       waits

@@ -20,6 +20,9 @@ export type PromptDialogProps = {
   visible: boolean;
   title: string;
   body?: string;
+  /** Above the input, and under it. */
+  label?: string;
+  hint?: string;
   placeholder: string;
   initialValue?: string;
   /**
@@ -36,6 +39,8 @@ export type PromptDialogProps = {
   /** Inline error line (e.g. "Enter a session title."). */
   error?: string | null;
   confirmLabel: string;
+  /** The confirm button waits for what it started. */
+  busy?: boolean;
   onSubmit: (value: string, checkboxValue: boolean) => void;
   onCancel: () => void;
 };
@@ -44,6 +49,8 @@ export default function PromptDialog({
   visible,
   title,
   body,
+  label,
+  hint,
   placeholder,
   initialValue = '',
   multiline = false,
@@ -53,6 +60,7 @@ export default function PromptDialog({
   extra,
   error = null,
   confirmLabel,
+  busy = false,
   onSubmit,
   onCancel,
 }: PromptDialogProps) {
@@ -76,10 +84,11 @@ export default function PromptDialog({
       <KeyboardAwareScrollView bounces={false} style={styles.sheetScroll} keyboardShouldPersistTaps="handled">
         <DialogTitle>{masked(title)}</DialogTitle>
         {body !== undefined && body.length > 0 ? <Text style={styles.sheetBody}>{masked(body)}</Text> : null}
+        {label !== undefined ? <Text style={styles.sheetLabel}>{label}</Text> : null}
         <TextInput
           keyboardAppearance={appearance.light ? 'light' : 'dark'}
-          accessibilityLabel={masked(title)}
-          style={[styles.input, styles.sheetInput, multiline ? styles.inputMultiline : null]}
+          accessibilityLabel={label ?? masked(title)}
+          style={[styles.input, styles.sheetInput, label !== undefined ? styles.underLabel : null, multiline ? styles.inputMultiline : null]}
           placeholder={placeholder}
           placeholderTextColor={appearance.muted}
           autoCapitalize={multiline ? 'sentences' : 'none'}
@@ -90,6 +99,7 @@ export default function PromptDialog({
           value={value}
           onChangeText={setValue}
         />
+        {hint !== undefined ? <Text style={styles.sheetHint}>{hint}</Text> : null}
         {checkboxLabel !== undefined ? (
           <Pressable style={styles.checkboxRow} onPress={() => setCheckboxValue(!checkboxValue)}>
             <Switch value={checkboxValue} onValueChange={setCheckboxValue} />
@@ -99,7 +109,7 @@ export default function PromptDialog({
         {extra}
         {error !== null && error.length > 0 ? <Text style={styles.error}>{masked(error)}</Text> : null}
         <DialogButtons>
-          <DialogButton label={confirmLabel} kind="primary" onPress={() => onSubmit(value, checkboxValue)} />
+          <DialogButton label={confirmLabel} kind="primary" busy={busy} onPress={() => onSubmit(value, checkboxValue)} />
           <DialogButton label="Cancel" kind="neutral" onPress={onCancel} />
         </DialogButtons>
       </KeyboardAwareScrollView>
@@ -133,6 +143,9 @@ export const createPromptDialogStyles = (appearance: Appearance) => StyleSheet.c
   // In the dialog sheet (`PromptDialog`): its content scrolls above the keyboard when it does not fit.
   sheetScroll: { flexGrow: 0, flexShrink: 1 },
   sheetBody: { color: colorWithOpacity(appearance.foreground, 74), fontSize: 14, lineHeight: 20, marginTop: 6 },
+  sheetLabel: { color: appearance.foreground, fontSize: 14, fontWeight: '600', marginTop: 14 },
+  sheetHint: { color: appearance.muted, fontSize: 13, lineHeight: 18, marginTop: 8 },
+  underLabel: { marginTop: 8 },
   sheetInput: { marginTop: 14, height: 46, fontSize: 15 },
   title: {
     color: appearance.foreground,

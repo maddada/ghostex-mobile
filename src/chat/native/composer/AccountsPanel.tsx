@@ -21,11 +21,16 @@ import { AGENT_ICONS } from '../../../assets/agentIcons.generated';
 import { maskAccountSlot, maskEmail } from '../../../broadcast/mask';
 import { useWasmMaskedText, useWasmMaskedTexts } from '../../../broadcast/wasmMask';
 import { UsageCopy } from '../../../copy';
+import { coreText } from '../../../i18n/coreText';
+import { usageReason } from '../../../i18n/usageReason';
 import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
 import { currentProblem, usageColumns, usageLines, USAGE_COLUMNS, type UsageColumn } from './accountUsage';
 import { Glyph } from './icons';
 import { arr, isTrue, num, obj, str, type JsonRecord } from './json';
 import { themedStyles, useTranscriptTheme, type TranscriptTheme } from '../transcript/theme';
+
+/** The providers whose logo has another name: Cursor's is keyed by its CLI, Grok's by Grok Build. */
+const PROVIDER_ICONS: Readonly<Record<string, string>> = { cursor: 'cursor-cli', grok: 'grok-build' };
 
 type Run = (command: JsonRecord, keepOpen: boolean) => void;
 
@@ -138,7 +143,7 @@ function SessionBlocks({
     const values: string[] = [];
     if (problem !== null && problem.message.length > 0) values.push(problem.message);
     for (const row of arr(session.others)) {
-      const rowError = str(row, 'usageError');
+      const rowError = usageReason(str(row, 'usageError'));
       if (rowError.length > 0) values.push(rowError);
     }
     return values;
@@ -184,7 +189,13 @@ function SessionBlocks({
       <View style={[styles.account, str(session, 'activeLabel').length > 0 ? styles.accountActive : null]}>
         <NameLine
           account={obj(session.current)}
-          name={broadcastMode ? maskAccountSlot(0) : str(session, 'name')}
+          name={
+            broadcastMode
+              ? maskAccountSlot(0)
+              : str(session, 'name') === 'Removed account'
+                ? coreText('Removed account')
+                : str(session, 'name')
+          }
           email={broadcastMode ? (email.length > 0 ? maskEmail(email) : '') : email}
           active={str(session, 'activeLabel')}
         >
@@ -200,7 +211,7 @@ function SessionBlocks({
           ) : null}
         </NameLine>
         {problem !== null ? (
-          <Text style={styles.paragraph}>{maskText(problem.message)}</Text>
+          <Text style={styles.paragraph}>{coreText(maskText(problem.message))}</Text>
         ) : null}
         {broadcastMode ? (
           <Text style={styles.paragraph}>Usage hidden in Broadcast mode.</Text>
@@ -211,40 +222,53 @@ function SessionBlocks({
         ) : null}
       </View>
       <Text style={styles.sectionHeading}>{str(session, 'switchHeading')}</Text>
-      {arr(session.others).map((row, index) => {
-        const ready = isTrue(row, 'ready');
-        const rowError = str(row, 'usageError');
-        const record = obj(row) ?? {};
-        const rowName = broadcastMode ? maskAccountSlot(index + 1) : str(row, 'name');
-        const rowEmail = str(row, 'email');
-        const displayRowEmail = broadcastMode ? (rowEmail.length > 0 ? maskEmail(rowEmail) : '') : rowEmail;
-        return (
-          <Pressable
-            key={`${index}:${str(row, 'id')}`}
-            accessibilityRole="button"
-            accessibilityLabel={`${rowName} ${str(row, 'action')}`}
-            disabled={busy}
-            onPress={() =>
-              onCommand(
-                ready
-                  ? { type: 'accounts', request: { operation: 'select', accountId: record.id ?? null } }
-                  : { type: 'openAccountsSettings', accountId: record.id ?? null },
-                false,
-              )
-            }
-            style={({ pressed }) => [styles.account, pressed ? styles.pressed : null, busy ? styles.dim : null]}
-          >
-            <NameLine account={record} name={rowName} email={displayRowEmail}>
-              <Text style={styles.accountAction}>{str(row, 'action')}</Text>
-            </NameLine>
-            {rowError.length > 0 ? (
-              <Text style={styles.paragraph}>{maskText(rowError)}</Text>
-            ) : broadcastMode ? null : (
-              <UsageRow columns={usageColumns(record.usage)} resets={false} appearance={P} />
-            )}
-          </Pressable>
-        );
-      })}
+      {(() => {
+        let savedSlot = 0;
+        return arr(session.others).map((row, index) => {
+          const useOwnLogin = isTrue(row, 'useOwnLogin');
+          const ready = isTrue(row, 'ready');
+          const rowError = usageReason(str(row, 'usageError'));
+          const record = obj(row) ?? {};
+          const slotNumber = useOwnLogin ? 0 : ++savedSlot;
+          const rowName = useOwnLogin
+            ? coreText(str(row, 'name'))
+            : broadcastMode
+              ? maskAccountSlot(slotNumber)
+              : str(row, 'name');
+          const rowAction = useOwnLogin ? coreText(str(row, 'action')) : str(row, 'action');
+          const rowEmail = str(row, 'email');
+          const displayRowEmail = broadcastMode ? (rowEmail.length > 0 ? maskEmail(rowEmail) : '') : rowEmail;
+          const subtitle = rowError.length > 0 ? maskText(rowError) : useOwnLogin ? coreText(str(row, 'detail')) : '';
+          return (
+            <Pressable
+              key={`${index}:${useOwnLogin ? 'own-login' : str(row, 'id')}`}
+              accessibilityRole="button"
+              accessibilityLabel={`${rowName} ${rowAction}`}
+              disabled={busy}
+              onPress={() =>
+                onCommand(
+                  useOwnLogin
+                    ? { type: 'accounts', request: { operation: 'select', useOwnLogin: true } }
+                    : ready
+                      ? { type: 'accounts', request: { operation: 'select', accountId: record.id ?? null } }
+                      : { type: 'openAccountsSettings', accountId: record.id ?? null },
+                  false,
+                )
+              }
+              style={({ pressed }) => [styles.account, pressed ? styles.pressed : null, busy ? styles.dim : null]}
+            >
+              <NameLine account={record} name={rowName} email={displayRowEmail}>
+                <Text style={styles.accountAction}>{rowAction}</Text>
+              </NameLine>
+              {subtitle.length > 0 ? (
+                <Text style={styles.paragraph}>{subtitle}</Text>
+              ) : broadcastMode ? null : (
+                <UsageRow columns={usageColumns(record.usage)} resets={false} appearance={P} />
+              )}
+            </Pressable>
+          );
+        });
+      })()}
       {otherUsage}
       <View style={styles.divider} />
       <View style={styles.header}>
@@ -361,8 +385,7 @@ function NameLine({
   const styles = useStyles();
   const P = useTranscriptTheme();
   const provider = str(account, 'provider') || 'claude';
-  // Cursor's agent logo is keyed by its CLI.
-  const Icon = account !== null ? AGENT_ICONS[provider === 'cursor' ? 'cursor-cli' : provider] : undefined;
+  const Icon = account !== null ? AGENT_ICONS[PROVIDER_ICONS[provider] ?? provider] : undefined;
   return (
     <View style={styles.nameLine}>
       {Icon !== undefined ? <Icon size={16} color={P.foreground} /> : null}

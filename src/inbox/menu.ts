@@ -41,10 +41,15 @@ export function onThisPhone(rows: readonly InboxMenuEntry[], shares: boolean, cl
 
 /** `onScreen` for the item open in Catch up; `gone` when it was answered somewhere else. */
 export function inboxMenu(item: InboxItem, { onScreen, gone = false }: { onScreen: boolean; gone?: boolean }): InboxMenuEntry[] {
+  const merges = item.review !== null && item.review.approve !== null;
   if (item.menu !== null && !gone && !item.busy) {
-    const seenInBar = item.review === null;
+    const seenInBar = !merges;
+    // A Ghostex from when Review was approved lists that too, and calls Seen a dismissal.
+    const listed = item.menu
+      .filter(({ action }) => action !== 'approve' || merges)
+      .map((row) => (row.action === 'seen' && item.review !== null && !merges ? { ...row, label: InboxCopy.read } : row));
     return headed(
-      item.menu.filter(
+      listed.filter(
         ({ action }) =>
           !onScreen ||
           !(IN_BAR.has(action) || (action === 'seen' && seenInBar) || (item.page !== null && ON_PAGE.has(action))),
@@ -53,8 +58,8 @@ export function inboxMenu(item: InboxItem, { onScreen, gone = false }: { onScree
   }
   const rows: InboxMenuEntry[] = [{ action: 'openChat', label: InboxCopy.showInChat }];
   if (gone || item.busy) return rows;
-  if (!onScreen && item.review !== null && item.review.approve !== null) {
-    rows.push({ action: 'approve', label: item.asksMerge ? InboxCopy.merge : InboxCopy.approve });
+  if (!onScreen && merges) {
+    rows.push({ action: 'approve', label: InboxCopy.merge });
   } else if (!onScreen && item.finished && item.read !== null) {
     rows.push({ action: 'seen', label: InboxCopy.read });
   }
@@ -75,8 +80,8 @@ export function menuAnswer(
     case 'dismiss':
       return { mark: 'notNeeded', label: InboxCopy.dismissed, command: (item) => item.dismiss?.command };
     case 'seen':
-      // Something to review that is put away is dismissed: nothing of it is approved.
-      return review === null
+      // What waits for a merge is dismissed when it is put away: nothing of it is approved.
+      return review === null || review.approve === null
         ? { mark: 'read', label: InboxCopy.read, command: (item) => item.read }
         : { mark: 'notNeeded', label: InboxCopy.dismissed, command: (item) => item.read };
     default:

@@ -27,6 +27,7 @@ import { ApprovalCommandBox, ApprovalSpansText } from './ApprovalText';
 import { CARD_TEXT_SIZE } from './primitives';
 import { AutoBlockLine, PendingAnswerNote, ToneButton, ToneCard, ToneDismiss, dimPending } from './ToneCard';
 import { AutopilotLine, hasAutopilotLine } from './AutopilotLine';
+import { ApprovalWhy } from './ApprovalWhy';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import {
   SINGLE_LINE_CARD,
@@ -142,6 +143,9 @@ export function RelayedApprovalCard({
               {tip}
             </Text>
           )),
+          obj(card.approvalWhy) !== null ? (
+            <ApprovalWhy key="why" why={card.approvalWhy} dispatch={dispatch} />
+          ) : null,
           <RelayedAskEnd key="end" card={card} />,
           rows ? <ApprovalAnswers key="answers" card={card} dispatch={dispatch} /> : null,
           pickList ? (

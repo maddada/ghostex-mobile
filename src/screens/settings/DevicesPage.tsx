@@ -1,9 +1,9 @@
 /**
- * Settings › Devices: every computer with its live route and status, Auto-reconnect, Logs, and on iOS the crash reports
- * kept on the phone (CrashReportsPage.tsx). What a computer does with its memory and sleep is on its own page
+ * Settings › Devices: the map, every computer with its state and its button (DevicesList.tsx), Auto-reconnect, Logs, and
+ * on iOS the crash reports kept on the phone (CrashReportsPage.tsx). What a computer does with its memory and sleep is on its own page
  * (machine-form/ComputerPowerSection.tsx).
  *
- * CDXC:RemoteMachines 2026-12-24 DECISION: User (phone Settings page 2): "Call it Devices, the name on the computer and on the phone's own bottom bar", and of the second list of computers "Gone. The picture above it already shows the same computers, and Manage opens the same page."
+ * CDXC:RemoteMachines 2026-12-24 DECISION: User (phone Settings page 2): "Call it Devices, the name on the computer and on the phone's own bottom bar". The list of computers under the map is back since 2026-12-28 (DevicesList.tsx).
  *
  * CDXC:RemoteMachines 2026-11-12 DECISION:
  * User (Q2732 note): the route is not shown on the Sessions screen while things work; "when it's connected he can see
@@ -22,11 +22,10 @@ import { ConnectionsCopy } from '../../copy';
 import { CrashReportsSettingsCopy } from '../../copy/crashReports';
 import { CRASH_REPORTS_IN_SETTINGS } from '../../feedback/crashReports';
 import { tailscaleOnPhone } from '../../machines/easyConnectRoute';
-import { usePermissionLabels } from '../../components/permissions/usePermissionLabels';
 import { isMachineEnabled, useMachinesStore } from '../../machines/store';
 import type { RootStackParamList } from '../../navigation/types';
-import { DeviceChecks, ForgetComputer } from './DeviceChecks';
-import { SettingsSearchAnchor } from './search/SettingsSearchAnchor';
+import { DeviceChecks } from './DeviceChecks';
+import { DevicesList } from './DevicesList';
 import { openAddComputer } from './openAddComputer';
 import {
   LinkRow,
@@ -39,22 +38,25 @@ import {
 
 export default function DevicesPage() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const label = usePermissionLabels();
   const saved = useMachinesStore((state) => state.machines);
   const machines = useMemo(() => saved.filter(isMachineEnabled), [saved]);
+  const hidden = useMemo(() => saved.filter((machine) => !isMachineEnabled(machine)), [saved]);
   const [tailscale, setTailscale] = useState<boolean | null>(null);
   const [logsOpen, setLogsOpen] = useState(false);
   useEffect(() => {
     void tailscaleOnPhone().then(setTailscale);
   }, []);
   const entries = useConnectionEntries(machines, tailscale);
+  const openComputer = (machineId: string) => navigation.navigate('MachineForm', { machineId });
 
   return (
     <SettingsScreenLayout>
-      <DeviceChecks
+      <DeviceChecks entries={entries} openComputer={openComputer} />
+      <DevicesList
         entries={entries}
+        hidden={hidden}
         openScreen={(machineId) => navigation.navigate('RemoteScreen', { machineId })}
-        openComputer={(machineId) => navigation.navigate('MachineForm', { machineId })}
+        openComputer={openComputer}
       />
       {saved.length === 0 ? (
         <NoticeCard
@@ -64,18 +66,6 @@ export default function DevicesPage() {
           action={{ label: ConnectionsCopy.addComputer, onPress: openAddComputer }}
         />
       ) : null}
-      {saved
-        .filter((m) => !isMachineEnabled(m))
-        .map((machine) => (
-          <SettingsSearchAnchor key={machine.id} label={label(machine, false, undefined, true)}>
-            <LinkRow
-              title={label(machine, false, undefined, true)}
-              description="Disabled on this phone · Manage connection"
-              onPress={() => navigation.navigate('MachineForm', { machineId: machine.id })}
-            />
-            <ForgetComputer machine={machine} />
-          </SettingsSearchAnchor>
-        ))}
       <SectionHeader title="Options" />
       <SettingsGroup>
         <SettingToggle settingKey="autoReconnect" label="Auto-reconnect on disconnect" />

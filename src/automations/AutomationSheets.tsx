@@ -22,6 +22,7 @@ import { AutomationsCopy } from '../copy';
 import { AutomationEditorCopy } from '../copy/automationEditor';
 import { GhostexRadii, GhostexStrokeWidth, colorWithOpacity } from '../theme/palette';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
+import { useHour24 } from '../time/clock';
 import {
   automationProjectId,
   describeMode,
@@ -158,6 +159,7 @@ export function AutomationDetailsBottomSheet({
   onArchive: (run: AutomationRun) => void;
   onClose: () => void;
 }) {
+  useHour24();
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
 

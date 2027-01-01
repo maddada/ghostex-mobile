@@ -20,6 +20,7 @@ import { mergedRepoIdentities, repoIdentity } from '../../contract/unified/repo'
 import type { GhostexMobileSummary } from '../../contract/mobileSummary';
 import { useInventoryStore } from '../../inventory/store';
 import { enabledMachines, machineDisplayLabel, useMachinesStore } from '../../machines/store';
+import { HOME_SPACE_ID } from '../../spaces/homeSpace';
 import { filterSummaryForSpace } from '../../spaces/spaceFilter';
 import { filterSummaryForWorkspace, projectWorkspaceIdOf, resolveWorkspaceId } from '../../workspaces/workspaceFilter';
 import type { NewSessionComputer } from './new-session-button';
@@ -35,7 +36,9 @@ export function projectChoiceInputsNow(): UnifiedChoiceMachineInput[] {
     const summary = inventory?.summary ?? null;
     if (summary === null) continue;
     const label = machineDisplayLabel(machine);
-    const { projects, sessions } = unifiedMachineInput({ machineId: machine.id, label, summary, workspaceId: null }, false);
+    const input = unifiedMachineInput({ machineId: machine.id, label, summary, workspaceId: null }, false);
+    const projects = input.projects.filter((project) => project.isGbot !== true);
+    const { sessions } = input;
     const live = sessions.filter((session) => !session.isBrowser);
     const withSessions = new Set(live.map((session) => session.projectId));
     // Recent leads with the projects whose sessions came back to you last (gx-core `recent_order`).
@@ -201,7 +204,10 @@ export function agentSpaceOfProject(
   drawerSpaceId: string,
 ): string {
   // A Space of this summary (the drawer can be on another workspace's).
-  const drawerHere = drawerSpaceId === OTHER_SPACE_ID || summary.sidebarSpaces.spaces[drawerSpaceId] !== undefined;
+  const drawerHere =
+    drawerSpaceId === OTHER_SPACE_ID ||
+    drawerSpaceId === HOME_SPACE_ID ||
+    summary.sidebarSpaces.spaces[drawerSpaceId] !== undefined;
   if (
     drawerHere &&
     filterSummaryForSpace(summary, drawerSpaceId).projects.some((project) => project.projectId === projectId)

@@ -13,6 +13,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
+import { InboxCopy } from '../../../copy';
 import { themedStyles } from '../transcript/theme';
 import { arr, obj, str, type JsonRecord } from './json';
 
@@ -45,7 +46,7 @@ export function holdRows(held: string[], live: JsonRecord[]): { rows: JsonRecord
 }
 
 /**
- * A Statuses section's bulk presses (Queue all, Dismiss all, Clear all, Approve all) reach only the rows it draws: one
+ * A Statuses section's bulk presses (Queue all, Dismiss all, Clear all, Mark all seen) reach only the rows it draws: one
  * that waits behind the pill stays (`only_drawn` in gx-chat-core `extras/inbox_hold.rs`).
  */
 export function onlyDrawn(section: JsonRecord): JsonRecord {
@@ -63,6 +64,23 @@ export function onlyDrawn(section: JsonRecord): JsonRecord {
   return { ...section, queueAll: of(section.queueAll), markAllRead: of(section.markAllRead) };
 }
 
+/**
+ * The Pings header while newer pings wait behind the pill: Merge everything takes and counts only the ones drawn
+ * (`merge_action` over the drawn rows in desktop's `work_cards/dock_lists.rs`).
+ */
+export function mergesDrawn(pings: JsonRecord, drawn: JsonRecord[]): JsonRecord {
+  const all = obj(pings.mergeAll);
+  const command = obj(all?.command);
+  if (all === null || command === null) return pings;
+  const shown = new Set(drawn.flatMap((row) => [row, ...arr(row.duplicates).map(obj)].map((one) => str(one, 'key'))));
+  const keys = arr(command.keys).filter((key) => typeof key === 'string' && shown.has(key));
+  return {
+    ...pings,
+    mergeAll:
+      keys.length === 0 ? null : { ...all, hint: InboxCopy.mergeAllNote(keys.length), command: { ...command, keys } },
+  };
+}
+
 /** The pill's words: "1 new", "2 new". */
 export function newLabel(waiting: number): string {
   return `${waiting} new`;
@@ -78,12 +96,15 @@ export function InboxHoldArea({
   onHold,
   onRelease,
   onShowWaiting,
+  fills = false,
   children,
 }: {
   waiting: number;
   onHold: () => void;
   onRelease: () => void;
   onShowWaiting: () => void;
+  /** Takes all the height it is given (the full-screen Inbox), not only its rows'. */
+  fills?: boolean;
   children: ReactNode;
 }) {
   const styles = useStyles();
@@ -92,7 +113,7 @@ export function InboxHoldArea({
   useEffect(() => onRelease, []);
   const label = newLabel(waiting);
   return (
-    <View style={styles.area} onTouchStart={onHold} onTouchEnd={onRelease} onTouchCancel={onRelease}>
+    <View style={[styles.area, fills && styles.fills]} onTouchStart={onHold} onTouchEnd={onRelease} onTouchCancel={onRelease}>
       {children}
       {waiting > 0 ? (
         <View style={styles.pillRow} pointerEvents="box-none">
@@ -114,6 +135,7 @@ export function InboxHoldArea({
 const useStyles = themedStyles((P) => ({
   // The list inside scrolls in what is left of it (WorkCards.tsx `dockColumn`).
   area: { flexShrink: 1 },
+  fills: { flex: 1 },
   pillRow: { position: 'absolute', top: 6, left: 0, right: 0, alignItems: 'center' },
   pill: {
     height: 26,

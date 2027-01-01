@@ -52,6 +52,7 @@ import {
   sessionGroupInputsOf,
   type SessionGroupHeader as GroupHeader,
 } from '../../contract/unified/sessionGroups';
+import { holdWorkerOrder } from '../../contract/workerOrder';
 import { useSidebarOrganization } from '../../settingsSync/sidebarOrganization';
 import { useOpenUnifiedDraftsOnArrival } from '../../components/sessions/useDraftArrivals';
 import { groupUnifiedList, moveUnifiedProject, unifiedGroupCount, type UnifiedGroup } from '../../contract/unified/grouping';
@@ -361,7 +362,7 @@ export function useUnifiedList(deps: UnifiedListDeps) {
   const toggleCoordinator = useUnifiedListStore((state) => state.toggleCoordinator);
   const toggleOlderThreads = useUnifiedListStore((state) => state.toggleOlderThreads);
   const folds = useMemo(
-    () => ({ unfolded: unfoldedCoordinators, olderShown: olderShownCoordinators }),
+    () => ({ unfolded: unfoldedCoordinators, olderShown: olderShownCoordinators, keepsOrder: true }),
     [unfoldedCoordinators, olderShownCoordinators],
   );
   const setQuery = useUnifiedListStore((state) => state.setQuery);
@@ -384,6 +385,11 @@ export function useUnifiedList(deps: UnifiedListDeps) {
   const [snoozeFor, setSnoozeFor] = useState<{ machine: MachineRecord; session: GhostexSession; anchor: MenuAnchor } | null>(
     null,
   );
+  const listMenuOpen = filterMenuOpen || groupMenuFor !== null || snoozeFor !== null;
+  useEffect(() => {
+    holdWorkerOrder('listMenu', listMenuOpen);
+    return () => holdWorkerOrder('listMenu', false);
+  }, [listMenuOpen]);
 
   const computers = useMemo((): UnifiedComputer[] => {
     if (!on) return [];
@@ -540,7 +546,9 @@ export function useUnifiedList(deps: UnifiedListDeps) {
     if (!on) return [];
     return unifiedProjectChoices(
       computers.map((computer) => {
-        const { projects, sessions } = unifiedMachineInput(computer, false);
+        const input = unifiedMachineInput(computer, false);
+        const { sessions } = input;
+        const projects = input.projects.filter((project) => project.isGbot !== true);
         const withSessions = new Set(sessions.filter((session) => !session.isBrowser).map((session) => session.projectId));
         const inv = inventoriesByMachineId[computer.machineId];
         return {

@@ -14,14 +14,30 @@ import { join, relative } from 'node:path';
 
 const root = new URL('..', import.meta.url).pathname;
 const SOURCES = [
+  'src/chat/native/composer/ModelMenuHelp.tsx',
+  'src/chat/native/composer/QueueList.tsx',
   'src/chat/native/transcript/UnsendControls.tsx',
   'src/copy.ts',
   'src/copy',
+  'src/i18n/cooldownReset.ts',
+  'src/i18n/usageReason.ts',
   'src/screens/SettingsScreen.tsx',
   'src/screens/settings',
 ];
 /** Drawn words that start in lower case: the unit after a number box, and what stands in the middle of a line. */
-const LOWER_CASE_WORDS = ['seconds', 'a moment ago', 'list from {ago}'];
+const LOWER_CASE_WORDS = [
+  'seconds',
+  'a moment ago',
+  'list from {ago}',
+  '{count}m',
+  '{count}h',
+  '{count}d',
+  '{hours}h {minutes}m',
+  'ready soon',
+  'resets in {time}',
+  'resets {day}',
+  'then',
+];
 const NATIVE_NAMES = new Set([
   'English',
   'Bahasa Indonesia',
@@ -50,8 +66,8 @@ function looksLikeUi(text) {
   if (text.length < 2 || !/[A-Za-z]/.test(text)) return false;
   // An icon's path data, a rotation, or code quoted in a comment.
   if (/^M-?[\d.]+[ ,]?-?[\d.]+\s?[A-Za-z]/.test(text) || /^\d+deg$/.test(text) || /\w\[\w+\]/.test(text)) return false;
-  // A sentence may start with what is filled in: "{names} didn't update".
-  if (!/^([A-Z0-9(•+−…]|\{\w+\} )/u.test(text)) return false;
+  // A sentence may start with what is filled in, quoted or not: "{names} didn't update", "{categories}: ...".
+  if (!/^([A-Z0-9(•+−…]|"?\{\w+\}"?:? )/u.test(text)) return false;
   if (/^[A-Z0-9_]+$/.test(text) && /_/.test(text)) return false;
   if (/\/|\.svg$|\.png$|^https?:|\.json$|^#/.test(text)) return false;
   if (/^[A-Z][a-z]+[A-Z][A-Za-z]*$/.test(text)) return false;

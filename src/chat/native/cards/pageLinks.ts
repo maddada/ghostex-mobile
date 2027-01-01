@@ -4,10 +4,10 @@
  */
 
 import { useCallback } from 'react';
-import { Linking } from 'react-native';
 
 import type { MachineConnectionTarget } from '../../../machines/credentials';
 import { openChatLink } from '../../../links/chatLink';
+import { openLinkOutside } from '../../../links/openLinkOutside';
 import { machineTargetFor } from '../../../screens/terminal-screen/session-lookups';
 import { classifyMachineLink, visualPageAddress, type ComputerAddress } from '../../../webPreview/machineLinks';
 import { useOpenMachineLink } from '../../../webPreview/useOpenMachineLink';
@@ -71,7 +71,7 @@ export function showNamedProject(params: unknown): boolean {
 }
 
 /**
- * A link the page followed: another page replaces it, a web address goes to the phone's browser
+ * A link the page followed: another page replaces it, a web address leaves Ghostex
  * with the page left open, and a thread, or an address or file on the computer, closes the sheet and
  * opens where the chat would open it (the desktop's page window does the same).
  */
@@ -95,7 +95,7 @@ export function usePageLinks(
         return;
       }
       if (classifyMachineLink(url).kind === 'web') {
-        void Linking.openURL(url).catch(() => undefined);
+        void openLinkOutside(url).catch(() => undefined);
         return;
       }
       setPage(null);

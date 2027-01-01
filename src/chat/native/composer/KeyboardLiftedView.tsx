@@ -46,6 +46,7 @@ export function KeyboardLiftedView({
   style,
   padBelow = true,
   floating = false,
+  standsOn = 0,
   children,
 }: {
   style?: StyleProp<ViewStyle>;
@@ -56,6 +57,8 @@ export function KeyboardLiftedView({
   padBelow?: boolean;
   /** With `padBelow` false: the last row is a rounded box, which keeps its distance from the keyboard and the screen's edge. */
   floating?: boolean;
+  /** The height of what stands in the keyboard's place now (the queue's list, `useQueuePanel.ts`): it keeps the keyboard's distance to it. */
+  standsOn?: number;
   /** A function child gets the padding below it (the lift or the inset) in the render it changes. */
   children: ReactNode | ((bottom: number) => ReactNode);
 }) {
@@ -68,13 +71,17 @@ export function KeyboardLiftedView({
   const gap = useLaptopFold() === null ? keyboardGap : LAPTOP_CLEAR;
   // Android reports the keyboard only while it is up (`keyboardDidShow` to `keyboardDidHide`).
   const androidKeyboardUp = useKeyboardFrame() !== null && Platform.OS === 'android';
-  const bottom = useChatPlacement().inPane
-    ? minBottom
-    : inset > 0
-      ? inset + gap
-      : androidKeyboardUp
-        ? keyboardGap
-        : Math.max(insets.bottom, minBottom);
+  const { inPane } = useChatPlacement();
+  const bottom =
+    standsOn > 0
+      ? standsOn + keyboardGap
+      : inPane
+        ? minBottom
+        : inset > 0
+          ? inset + gap
+          : androidKeyboardUp
+            ? keyboardGap
+            : Math.max(insets.bottom, minBottom);
   return (
     <View ref={anchor} style={[style, padBelow ? { paddingBottom: bottom } : null]} onLayout={onAnchorLayout}>
       {typeof children === 'function' ? children(bottom) : children}

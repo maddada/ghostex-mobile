@@ -46,6 +46,8 @@ export type GhostexSession = {
   /** projectName || groupTitle fallback chain. */
   projectName: string;
   projectPath: string;
+  /** The folder its own computer has the project in, set by the list of every computer (mergedComputers.ts). */
+  ownProjectPath?: string;
   /** Normalized (lowercase, `-` separators, alias map applied): activity || activityState || activityStatus. */
   activity: string;
   /** Normalized: status || lifecycleState. */
@@ -61,7 +63,6 @@ export type GhostexSession = {
   kind: string;
   surface: string;
   createdAt: string;
-  forkedFromSessionId?: string;
   isDraft?: true;
   /**
    * The agentbox box the session's agent runs in (`PresentationAgentbox`). `pending` is a draft
@@ -185,6 +186,16 @@ export type GhostexSession = {
   coordinatorProjectId: string;
   coordinatorSessionId: string;
   /**
+   * That coordinator stands in for the thread's own one, which is closed: the row goes under it, but Sleep Inactive
+   * Threads leaves it alone (gx-core `is_thread_of`). Absent otherwise and from an older computer.
+   */
+  coordinatorStandsIn?: true;
+  /**
+   * Set by the phone alone, on the workers left behind by a coordinator it is closing: the lists leave them out until
+   * the computer says which coordinator takes them (inventory/optimistic.ts `awaitNextPlace`).
+   */
+  waitsForPlace?: true;
+  /**
    * Started as a coordinator's thread, also by a coordinator on another computer (which leaves the
    * coordinator fields above empty here). Absent otherwise and from an older computer.
    */
@@ -256,6 +267,8 @@ export type GhostexSession = {
    * after its turn ('' when none, or from a computer that predates the field).
    */
   backgroundWorkDetectedAt: string;
+  /** Since when a coordinator has news in its chat the user has not seen; '' or absent when none. */
+  unseenNewsAt?: string;
   /**
    * The line the program running in the session reported about itself (OSC 7501), shown in the
    * session's long-press menu: '' when its reports do not drive the session's status, or when it
@@ -511,6 +524,8 @@ export type GhostexMobileSummary = {
   enableSessionParking?: boolean;
   /** The computer's Active projects star (`sidebarActiveProjects`); on unless the computer sends `false`. */
   sidebarActiveProjects?: boolean;
+  /** The computer's rail keeps Autopilot's icon in view (gx-core `rail_item_in_view`); an older computer never says so. */
+  sidebarAutopilotInView?: boolean;
   /**
    * The computer's Advanced > Worktree sessions show in their project: the Project list draws a
    * worktree's sessions under its parent project (contract/grouping.ts). On unless the computer sends `false`.
@@ -571,6 +586,7 @@ export type GhostexMobileSummary = {
 export function visibleSessions<
   T extends {
     sideChatParentSessionId?: string;
+    waitsForPlace?: true;
     isSubworker?: true;
     coordinatorSessionId?: string;
     leadSessionId?: string;
@@ -579,6 +595,7 @@ export function visibleSessions<
   return sessions.filter(
     (session) =>
       !session.sideChatParentSessionId &&
+      !session.waitsForPlace &&
       !(session.isSubworker && !session.coordinatorSessionId && !session.leadSessionId),
   );
 }

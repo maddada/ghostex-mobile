@@ -7,18 +7,20 @@ import { checkExistingDeviceLink } from '../../chat/rust/machine-link';
 import { useChatGlassFills } from '../../chat/native/transcript/glassFills';
 import { transcriptThemeFor } from '../../chat/native/transcript/theme';
 import type { ConnectionEntry } from '../../components/sessions/useConnectionEntries';
-import { useRemoteScreenEnabled } from '../../remoteScreen/api';
 import { linkComputers } from '../../machines/linkComputers';
 import * as Clipboard from 'expo-clipboard';
-import { removeComputerFromPhone } from '../../machines/removeComputer';
-import { isMachineEnabled, machineName, type MachineRecord, useMachinesStore } from '../../machines/store';
+import { isMachineEnabled, machineName } from '../../machines/store';
 import { isDemoMachine } from '../../demo/identity';
 import { tailscaleOnPhone } from '../../machines/easyConnectRoute';
 import { usePermissionLabels } from '../../components/permissions/usePermissionLabels';
 import { useSettingsStore } from '../../settings/store';
 import { themeColourSettings, useAppearance, useAppearanceIsLight } from '../../theme/useAppearance';
+import { sentClock } from '../../time/clock';
+import { rememberCheckRows, rowsToCome } from './checkRows';
 import { Caption, useSettingsStyles } from './SettingsControls';
 import { Masked } from '../../broadcast/Masked';
+import { t } from '../../i18n';
+import { fill } from '../../i18n/fill';
 
 // Settings follows the app’s light/dark choice even if chat has a separate override.
 // Resolve the chat box role for that surface so its text and background stay paired.
@@ -229,147 +231,37 @@ function ListRow({
   );
 }
 
-// Only an entry saved on this phone can open a screen. A report from another
-// computer may draw a route but it never creates a viewer or a pairing target.
-export function ForgetComputer({ machine }: { machine: MachineRecord }) {
-  const composerBackground = useRemoteCardFill();
-  const a = useAppearance(),
-    styles = useSettingsStyles();
-  const [pending, setPending] = useState<MachineRecord | null>(null);
-  const [error, setError] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const lock = useRef(false);
-  const label = usePermissionLabels();
-  if (isDemoMachine(machine)) return null;
-  const name = label(pending ?? machine, false, undefined, true);
-  async function forget() {
-    if (!pending || lock.current) return;
-    const matches = useMachinesStore.getState().machines.filter((m) => m.id === pending.id);
-    if (
-      matches.length !== 1 ||
-      matches[0].deviceId !== pending.deviceId ||
-      matches[0].pairedAt !== pending.pairedAt ||
-      machineName(matches[0]) !== machineName(pending) ||
-      matches[0].transport !== pending.transport ||
-      matches[0].port !== pending.port ||
-      matches[0].gxserverPort !== pending.gxserverPort ||
-      matches[0].host !== pending.host ||
-      matches[0].username !== pending.username
-    ) {
-      setError(true);
-      return;
-    }
-    lock.current = true;
-    setBusy(true);
-    try {
-      await removeComputerFromPhone(pending.id);
-      if (useMachinesStore.getState().machines.some((m) => m.id === pending.id)) setError(true);
-      else setPending(null);
-    } catch {
-      setError(true);
-    } finally {
-      lock.current = false;
-      setBusy(false);
-    }
-  }
-  function button(title: string, press: () => void, danger = false) {
-    return (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={title}
-        onPress={press}
-        style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 10 }}
-      >
-        <Text style={[styles.linkTitle, danger && { color: a.danger }]}>{title}</Text>
-      </Pressable>
-    );
-  }
-  if (!pending)
-    return button(
-      'Remove computer',
-      () => {
-        setError(false);
-        setPending(machine);
-      },
-      true,
-    );
-  return (
-    <View style={{ backgroundColor: composerBackground, gap: 8, padding: 12, borderRadius: 12 }}>
-      <Text style={styles.linkTitle}>Remove {name}?</Text>
-      <Text style={styles.linkDescription}>
-        Disconnect and forget this phone’s saved keys and cached lists for {name}. Files, sessions and links between
-        computers stay in place. Pair again to reconnect.
-      </Text>
-      {error ? (
-        <Text accessibilityLiveRegion="polite" style={styles.linkDescription}>
-          Removal couldn’t be verified. Check the saved entry before trying again.
-        </Text>
-      ) : null}
-      {busy ? (
-        <Caption>Removing…</Caption>
-      ) : (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-          {button(error ? 'Back' : 'Cancel', () => setPending(null))}
-          {!error ? button('Remove computer', () => void forget(), true) : null}
-        </View>
-      )}
-    </View>
-  );
-}
+/** What a bar is filled with, so it is as high as a line of text at any text size. */
+const NO_WORDS = '\u00a0';
 
-function MachineActions({
-  entry,
-  openScreen,
-  openComputer,
-}: {
-  entry: ConnectionEntry;
-  openScreen: (id: string) => void;
-  openComputer: (id: string) => void;
-}) {
+/** A row of the list before the check says what is in it: as high as the row to come, and nothing to press. */
+function RowToCome({ first, title, secondLine }: { first: boolean; title?: string; secondLine: boolean }) {
   const a = useAppearance(),
     styles = useSettingsStyles();
-  const [showHelp, setShowHelp] = useState(false);
-  const reachable = entry.status === 'connected' || entry.status === 'slow';
-  const on = useRemoteScreenEnabled(reachable ? entry.machine : null);
+  const bar = {
+    alignSelf: 'flex-start',
+    borderRadius: 5,
+    overflow: 'hidden',
+    color: 'transparent',
+    backgroundColor: a.neutralFill,
+  } as const;
   return (
-    <View style={{ gap: 10 }}>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        <View style={{ flexGrow: 1, flexBasis: 128 }}>
-          <Tool
-            icon="screen"
-            title="Open screen"
-            primary
-            onPress={() => (on && reachable ? openScreen(entry.machine.id) : setShowHelp(!showHelp))}
-          />
-        </View>
-        <View style={{ flexGrow: 1, flexBasis: 102 }}>
-          <Tool icon="manage" title="Manage" onPress={() => openComputer(entry.machine.id)} />
-        </View>
-      </View>
-      <ForgetComputer machine={entry.machine} />
-      {showHelp && !(on && reachable) ? (
-        <View style={{ gap: 6, padding: 12, backgroundColor: a.neutralFill, borderRadius: 10 }}>
-          <Text style={styles.linkTitle}>
-            {reachable ? 'Remote screen is off or unavailable' : 'Reconnect this phone first'}
-          </Text>
-          {reachable ? (
-            <>
-              <Text style={styles.linkDescription}>
-                1 On {entry.name}, open Ghostex Settings, search for “Allow remote screen” and turn it on. You can
-                leave “Allow agents to use this screen” off.
-              </Text>
-              <Text style={styles.linkDescription}>
-                2 On this phone, reopen Settings › This phone › Devices. Tap Open screen for {entry.name},
-                then approve the request on the computer if prompted.
-              </Text>
-            </>
-          ) : (
-            <Text style={styles.linkDescription}>
-              Open Manage to check this phone’s connection to {entry.name}, then try again.
-            </Text>
-          )}
-        </View>
-      ) : null}
+    <View
+      accessible={title !== undefined}
+      accessibilityElementsHidden={title === undefined}
+      importantForAccessibility={title === undefined ? 'no-hide-descendants' : 'yes'}
+      style={{
+        minHeight: 48,
+        paddingHorizontal: 14,
+        paddingVertical: 10,
+        justifyContent: 'center',
+        gap: 2,
+        borderTopWidth: first ? 0 : StyleSheet.hairlineWidth,
+        borderColor: a.border,
+      }}
+    >
+      <Text style={[styles.linkTitle, title === undefined && bar]}>{title ?? NO_WORDS.repeat(28)}</Text>
+      {secondLine ? <Text style={[styles.linkDescription, bar]}>{NO_WORDS.repeat(52)}</Text> : null}
     </View>
   );
 }
@@ -393,8 +285,8 @@ function Network({
   origins,
   openComputer,
   entries,
-  openScreen,
   checked,
+  others,
   busy,
   recheck,
   keyButton,
@@ -407,7 +299,6 @@ function Network({
   pairs: Pair[];
   reviewing: boolean;
   entries: ConnectionEntry[];
-  openScreen: (id: string) => void;
   edges: Edge[];
   selected: string;
   stale: boolean;
@@ -415,6 +306,8 @@ function Network({
   origins: Map<string, { name: string; machine: string }>;
   openComputer: (id: string) => void;
   checked: boolean;
+  /** Draws the computers only another computer knows. They come with the check, so from the next opening on. */
+  others: boolean;
   busy: boolean;
   /** Check all shows only while a connection has failed. */
   recheck?: () => void;
@@ -434,11 +327,10 @@ function Network({
     nodes.set(k, entry.name);
     direct.set(k, entry);
   }
-  for (const e of pcs) if (!nodes.has(e.dest)) nodes.set(e.dest, e.target);
+  if (others) for (const e of pcs) if (!nodes.has(e.dest)) nodes.set(e.dest, e.target);
   const keys = [...nodes.keys()];
   const chosen = edges.find((e) => e.id === selected);
   const active = chosen ? chosen.dest : (keys.find((k) => (direct.get(k)?.machine.id ?? k) === focus) ?? keys[0]);
-  const entry = direct.get(active);
   const live = a.connected,
     failed = a.danger;
   const edgeColor = (e: Edge) =>
@@ -599,7 +491,7 @@ function Network({
         {keys.map((key, i) => {
           const { x, y } = center(i),
             pc = direct.get(key),
-            current = !reviewing && key === active;
+            current = !reviewing && key === active && !pc;
           const state = pc ? phoneState[pc.status] : 'Indirect';
           const color =
             pc?.status === 'connected'
@@ -617,9 +509,11 @@ function Network({
               accessibilityRole="button"
               accessibilityLabel={pc ? name + ', ' + state + ' on this phone' : name + ', indirect'}
               accessibilityState={{ selected: current }}
+              // The list below has a saved computer's button; its page has the rest.
               onPress={() => {
                 setFocus(pc?.machine.id ?? key);
                 select('');
+                if (pc) openComputer(pc.machine.id);
               }}
               style={({ pressed }) => ({
                 position: 'absolute',
@@ -660,7 +554,8 @@ function Network({
           );
         })}
       </View>
-      {!reviewing ? (
+      {/* About the line tapped last, or a computer this phone can't open itself. */}
+      {!reviewing && (chosen || (active !== undefined && !direct.has(active))) ? (
         <View style={{ padding: 12, gap: 10 }}>
           <View style={{ borderTopWidth: 1, borderColor: a.border, paddingTop: 10, gap: 4 }}>
             <Text style={styles.linkTitle}>{chosen ? chosen.source + ' → ' + chosen.target : nodes.get(active)}</Text>
@@ -671,9 +566,7 @@ function Network({
                 text={
                   chosen
                     ? field(chosen.device, 'route') + ' · ' + status(chosen.device, stale)
-                    : entry
-                      ? entry.reason || entry.route || phoneState[entry.status]
-                      : 'No direct connection from this phone. Manage this connection on the computer where it was saved.'
+                    : 'No direct connection from this phone. Manage this connection on the computer where it was saved.'
                 }
               />
             </Text>
@@ -682,10 +575,6 @@ function Network({
             <Text style={styles.linkDescription}>
               <Masked text={field(chosen.device, 'fix')} />
             </Text>
-          ) : null}
-          {entry && chosen ? <Text style={styles.linkTitle}>{entry.name}</Text> : null}
-          {entry ? (
-            <MachineActions key={entry.machine.id} entry={entry} openScreen={openScreen} openComputer={openComputer} />
           ) : null}
         </View>
       ) : null}
@@ -747,7 +636,7 @@ async function readReport(entry: ConnectionEntry): Promise<Report> {
             result.devices.every((d) => !!d && typeof d === 'object'),
           origin: field(result, 'origin', ''),
           confirmation: result.agentTrial === true ? field(result, 'confirmation', '') : '',
-          summary: `Checked from ${entry.name} · ${field(result, 'checkedAt').slice(11, 16) || 'Unknown'} UTC`,
+          summary: `Checked from ${entry.name} · ${sentClock(field(result, 'checkedAt').slice(11, 16)) || 'Unknown'} UTC`,
           devices: result.devices.filter((d) => d && typeof d === 'object'),
           warnings: Array.isArray(result.warnings) ? result.warnings.filter((s) => typeof s === 'string') : [],
         };
@@ -881,12 +770,19 @@ function directionStatus(row: Device | undefined, known: boolean) {
   if (row.state === 'waiting') return 'Waiting for approval';
   return 'Saved · not checked yet';
 }
+/** A row under the map, and whether it has a second line. */
+type CheckRow = { key: string; secondLine?: boolean; render: (first: boolean) => ReactNode };
+
+/**
+ * The last check's answers while the app runs, so Devices opens with them and nothing on it moves when the new ones
+ * come. Only for drawing: Devices checks again when it opens, and a press waits for that.
+ */
+let lastCheck: { identities: string; reports: Map<string, Report>; at: number } | null = null;
+
 export function DeviceChecks({
   entries,
   openComputer,
-  openScreen,
 }: {
-  openScreen: (id: string) => void;
   entries: ConnectionEntry[];
   openComputer: (id: string) => void;
 }) {
@@ -899,9 +795,11 @@ export function DeviceChecks({
   const [steps, setSteps] = useState<Set<string>>(new Set());
   const identities = JSON.stringify(entries.map(({ machine: m }) => [m.id, m.deviceId, m.pairedAt]));
   const lastIdentities = useRef(identities);
+  const [known] = useState(() => (lastCheck?.identities === identities ? lastCheck : null));
   useEffect(() => {
     if (lastIdentities.current === identities) return;
     lastIdentities.current = identities;
+    lastRows.current = [];
     select('');
     setFocus('');
     setConfirm('');
@@ -917,10 +815,10 @@ export function DeviceChecks({
   const [trial, setTrial] = useState('');
   const lock = useRef(false);
   const [outcomes, setOutcomes] = useState<Record<string, string>>({});
-  const [reports, setReports] = useState<Map<string, Report>>(new Map());
+  const [reports, setReports] = useState<Map<string, Report>>(known?.reports ?? new Map());
   const [busy, setBusy] = useState(false);
   const [stale, setStale] = useState(false);
-  const [lastFull, setLastFull] = useState(0);
+  const [lastFull, setLastFull] = useState(known?.at ?? 0);
   const [phone, setPhone] = useState<string | null>(null);
   useEffect(() => {
     if (!lastFull) return;
@@ -952,6 +850,13 @@ export function DeviceChecks({
   const trouble = failing.length > 0;
   const checkRef = useRef<(() => Promise<void>) | null>(null);
   const autoRun = useRef('');
+  const lastRows = useRef<CheckRow[]>([]);
+  // The rows this opening keeps free while the first answers are on their way.
+  const [toCome] = useState(() => rowsToCome(computers.length));
+  const ended = useRef<boolean[] | null>(null);
+  useEffect(() => {
+    if (ended.current !== null) rememberCheckRows(ended.current);
+  });
   useEffect(() => {
     if (!computers.length || autoRun.current === identities) return;
     autoRun.current = identities;
@@ -1028,9 +933,7 @@ export function DeviceChecks({
     lock.current = true;
     if (!only) {
       setOutcomes({});
-      setReports(new Map());
       setStale(false);
-      setLastFull(0);
     } else setOutcomes((old) => ({ ...old, [only]: '' }));
     setBusy(true);
 
@@ -1044,9 +947,13 @@ export function DeviceChecks({
         ),
       ]);
       setPhone(tailscale == null ? 'Unknown' : tailscale ? 'Up' : 'Down');
-      setReports((old) => new Map([...old, ...results]));
+      const all = new Map([...(only ? reports : []), ...results]);
+      setReports(all);
       if (results.some(([, r]) => r.complete && expired(r))) setStale(true);
-      if (!only) setLastFull(Date.now());
+      if (!only) {
+        setLastFull(Date.now());
+        lastCheck = { identities, reports: all, at: Date.now() };
+      }
     } finally {
       lock.current = false;
       setBusy(false);
@@ -1153,7 +1060,7 @@ export function DeviceChecks({
   // CDXC:RemoteMachines 2026-12-13 DECISION: the user found Remote "very ugly and disorganized" and asked for a cleanup on desktop and phone. The connection key sits beside Check all, and the pairs, missing connections, details and display options are rows of one list under the graph instead of separate bordered buttons and notes.
   const ready = reports.size > 0 && !stale && !busy && !linking;
   const both = pairs.filter((p) => p.state === 'Both ways').length;
-  const rows: { key: string; render: (first: boolean) => ReactNode }[] = [];
+  const rows: CheckRow[] = [];
   if (ready && !active) {
     for (const p of pairs.filter((p) =>
       review
@@ -1172,7 +1079,7 @@ export function DeviceChecks({
         render: (first) => (
           <ListRow
             first={first}
-            title={all ? 'Hide two-way pairs' : 'Both ways · ' + both}
+            title={all ? t('Hide two-way pairs') : t('Both ways') + ' · ' + both}
             expanded={all}
             onPress={() => setAll(!all)}
           />
@@ -1181,14 +1088,14 @@ export function DeviceChecks({
     if (review || missing.length)
       rows.push({
         key: 'review',
+        secondLine: !review,
         render: (first) => (
           <ListRow
             first={first}
-            title={review ? 'Back to all connections' : 'Connect missing directions'}
+            title={review ? t('Back to all connections') : t('Connect missing directions')}
             description={
               !review
-                ? (missing.length === 1 ? '1 pair can' : missing.length + ' pairs can') +
-                  ' be connected both ways.'
+                ? (missing.length === 1 ? '1 pair can' : missing.length + ' pairs can') + ' be connected both ways.'
                 : undefined
             }
             badge={review ? undefined : missing.length}
@@ -1200,13 +1107,33 @@ export function DeviceChecks({
         ),
       });
   }
+  // A check takes its time: until it is done the rows stay as they were, or have their room on a first opening.
+  if (busy && !linking && !active && !review) rows.push(...lastRows.current);
+  if (!rows.length && !reports.size)
+    toCome.forEach((secondLine, i) =>
+      rows.push({
+        key: `to-come-${i}`,
+        render: (first) => (
+          <RowToCome first={first} title={i === 0 ? t('Checking…') : undefined} secondLine={secondLine} />
+        ),
+      }),
+    );
+  if (ready && !active && !review) lastRows.current = [...rows];
   if (reports.size && trouble)
     rows.push({
       key: 'details',
+      secondLine: true,
       render: (first) => (
-        <ListRow first={first} title="Connection details" expanded={details} onPress={() => setDetails(!details)} />
+        <ListRow
+          first={first}
+          title={t('Connection details')}
+          description={stale ? t('Needs refresh') : fill("Can't reach {computer}", { computer: failing.join(', ') })}
+          expanded={details}
+          onPress={() => setDetails(!details)}
+        />
       ),
     });
+  ended.current = ready && !active && !review && !all ? rows.map((row) => row.secondLine === true) : null;
   return (
     <View style={{ marginHorizontal: -12, paddingHorizontal: 12, paddingBottom: 12, gap: 8 }}>
       <Network
@@ -1222,7 +1149,6 @@ export function DeviceChecks({
         focus={focus}
         setFocus={setFocus}
         entries={computers}
-        openScreen={openScreen}
         origins={origins}
         openComputer={openComputer}
         select={selectEdge}
@@ -1232,14 +1158,11 @@ export function DeviceChecks({
         selected={selected}
         stale={stale}
         checked={reports.size > 0}
+        others={known !== null}
         busy={busy || linking}
         recheck={trouble ? () => void check() : undefined}
       />
       <View style={{ gap: 9, marginTop: 8 }}>
-        {trouble && !busy && !stale ? (
-          <Caption>Can’t reach {failing.join(', ')}. Open Connection details below to troubleshoot.</Caption>
-        ) : null}
-        {stale && trouble ? <Caption>Connection status needs a refresh.</Caption> : null}
         {progress ? (
           <Text accessibilityLiveRegion="polite" style={styles.linkDescription}>
             <Masked text={progress} />
@@ -1247,16 +1170,6 @@ export function DeviceChecks({
         ) : null}
         {ready ? (
           <>
-            {computers
-              .filter(
-                (e) =>
-                  trouble && (!reports.get(e.machine.id)?.complete || !!reports.get(e.machine.id)?.warnings?.length),
-              )
-              .map((e) => (
-                <Caption key={e.machine.id}>
-                  {e.name} · No complete report. Reconnect or update Ghostex there and retry.
-                </Caption>
-              ))}
             {active ? (
               <View
                 style={{
@@ -1342,6 +1255,15 @@ export function DeviceChecks({
             <View key={row.key}>{row.render(i === 0)}</View>
           ))}
         </View>
+        {details && trouble && ready
+          ? computers
+              .filter((e) => !reports.get(e.machine.id)?.complete || !!reports.get(e.machine.id)?.warnings?.length)
+              .map((e) => (
+                <Caption key={e.machine.id}>
+                  {e.name} · No complete report. Reconnect or update Ghostex there and retry.
+                </Caption>
+              ))
+          : null}
         {details && trouble && phone ? (
           <Caption>
             This phone · Tailscale <Masked text={phone} />

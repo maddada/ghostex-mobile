@@ -7,6 +7,7 @@
  */
 
 import { isComputersMain } from './oneMainCoordinator';
+import { CHIEF_LABEL } from './chief';
 import { isHiddenProject } from './gbotsFilter';
 import { buildDrawerItems, type ProjectHeaderItem, type SessionItem } from './grouping';
 import {
@@ -56,7 +57,10 @@ export type AirProject = {
   outOfReach: string | null;
 };
 
-export type AirList = { projects: AirProject[]; archived: AirProject[] };
+export type AirList = {
+  projects: AirProject[];
+  archived: AirProject[];
+};
 
 export type AirSource = {
   machineId: string;
@@ -75,7 +79,7 @@ export function airDot(session: GhostexSession, capabilities: GhostexSummaryCapa
   return displayStatus(session) === 'working' ? 'working' : null;
 }
 
-function mostUrgent(dots: readonly (AirDot | null)[]): AirDot | null {
+export function mostUrgent(dots: readonly (AirDot | null)[]): AirDot | null {
   return URGENCY.find((dot) => dots.includes(dot)) ?? null;
 }
 
@@ -96,6 +100,42 @@ export function airArchiveAfterDays(setting: unknown): number | null {
   if (setting === 'never') return null;
   const days = typeof setting === 'string' ? Number.parseInt(setting, 10) : Number.NaN;
   return days > 0 ? days : ARCHIVE_AFTER_DAYS;
+}
+
+function airChat(
+  { machineId, summary }: Pick<AirSource, 'machineId' | 'summary'>,
+  session: GhostexSession,
+  project: { key: string; title: string; path: string },
+): AirChat {
+  return {
+    key: `${machineId}:${session.sessionId}`,
+    title: session.displayTitle,
+    dot: airDot(session, summary.capabilities),
+    lastAtMs: session.lastMessage?.at ?? timeOf(session.lastInteractionAt) ?? timeOf(session.createdAt),
+    lastMessage: session.lastMessage?.text ?? null,
+    item: {
+      type: 'SESSION',
+      key: `air:${machineId}:${session.sessionId}`,
+      machineId,
+      projectKey: project.key,
+      projectId: session.projectId,
+      groupId: '',
+      projectTitle: project.title,
+      projectPath: project.path,
+      session,
+      capabilities: summary.capabilities,
+    },
+  };
+}
+
+/** Ghostex AI's older chats that are still awake on a computer, the newest first; those that sleep are in Earlier Chats. */
+export function earlierAiChats(source: Pick<AirSource, 'machineId' | 'summary'>): AirChat[] {
+  return visibleSessions(source.summary.sessions)
+    .filter((session) => session.chiefEarlier === true && !session.isChief && !session.isSleeping)
+    .map((session) =>
+      airChat(source, session, { key: `id:${session.projectId}`, title: CHIEF_LABEL, path: session.projectPath }),
+    )
+    .sort(newestFirst);
 }
 
 /** One computer's projects in the Sessions list's own order, each with its header there. */
@@ -150,25 +190,8 @@ export function buildAirList(
           session.kind !== 'browser' &&
           !isCoordinatorWorker(session),
       );
-      const chat = (session: GhostexSession): AirChat => ({
-        key: `${machineId}:${session.sessionId}`,
-        title: session.displayTitle,
-        dot: airDot(session, summary.capabilities),
-        lastAtMs: session.lastMessage?.at ?? timeOf(session.lastInteractionAt) ?? timeOf(session.createdAt),
-        lastMessage: session.lastMessage?.text ?? null,
-        item: {
-          type: 'SESSION',
-          key: `air:${machineId}:${session.sessionId}`,
-          machineId,
-          projectKey: header.projectKey,
-          projectId: session.projectId,
-          groupId: '',
-          projectTitle: header.title,
-          projectPath: header.projectPath,
-          session,
-          capabilities: summary.capabilities,
-        },
-      });
+      const chat = (session: GhostexSession): AirChat =>
+        airChat(source, session, { key: header.projectKey, title: header.title, path: header.projectPath });
       // Each computer's copy of a project is a project of its own here.
       const mainSession = own.find((session) => isComputersMain(session));
       const coordinators = own.filter((session) => session.isCoordinator && session !== mainSession);

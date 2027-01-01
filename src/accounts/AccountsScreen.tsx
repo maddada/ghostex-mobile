@@ -1,5 +1,5 @@
 /**
- * Accounts: one computer's saved Claude and Codex accounts, picked at the top, with their usage and their sign-ins.
+ * Accounts: one computer's saved Claude, Codex and Grok accounts, picked at the top, with their usage and their sign-ins.
  * Reconnect and Add account start a sign-in on that computer (src/accounts/client.ts); this screen shows its page
  * link (opened in the phone's browser once it appears), the code box Claude asks for, Codex's one-time code, and how
  * it ends. A computer that can't be reached says so plainly and offers nothing that would need it.
@@ -28,17 +28,20 @@ import ActionSheet from '../components/common/ActionSheet';
 import { nameWithBreaks } from '../components/common/nameBreaks';
 import { NoticeCard } from '../components/common/NoticeCard';
 import { AccountsCopy, LongTokenCopy, UsageCopy } from '../copy';
+import { usageReason } from '../i18n/usageReason';
 import { readComputerIcon, useComputerIconsStore } from '../machines/computerIcons';
 import { isMachineEnabled, machineDisplayLabel, useMachinesStore } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
 import { machineTargetFor } from '../screens/terminal-screen/session-lookups';
 import { GhostexUiScale, GhostexRadii } from '../theme/palette';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
+import { useHour24 } from '../time/clock';
 import { metersChanged, onMeterChange } from '../usage/meterChanges';
 import { usageProviderIconColor, usageProviderIconId, usageProviderLabel } from '../usage/usageMeters';
 
 import {
   ACCOUNT_PROVIDERS,
+  addableProviders,
   changeAccount,
   type Preference,
   acknowledgeSignIn,
@@ -46,6 +49,7 @@ import {
   cancelAntigravitySignIn,
   cancelSignIn,
   isManagedProvider,
+  setGrokAtLimit,
   readAntigravitySignIn,
   readManagedAccounts,
   readSignIns,
@@ -55,12 +59,15 @@ import {
   startAntigravitySignIn,
   startSignIn,
   type AccountProvider,
+  type GrokAtLimit,
+  type GrokLimit,
   type AccountsAnswer,
   type AntigravitySignIn,
   type ManagedAccount,
   type SignInJob,
 } from './client';
 import { AgentReadsSection } from './AgentReadsSection';
+import { SignInWho, accountToPick, signInAccount, type SignInAccount } from './SignInWho';
 import { LongTokenSection } from './LongTokenSection';
 import { AntigravitySignInCard, type AntigravityCardState } from './AntigravitySignInCard';
 
@@ -68,6 +75,8 @@ import { AntigravitySignInCard, type AntigravityCardState } from './AntigravityS
 const POLL_MS = 2_000;
 /** The list is read again this often while the screen is open (the chat Accounts panel's poll). */
 const READ_EVERY_MS = 30_000;
+
+type OpeningSignIn = { readonly provider: AccountProvider; readonly accountId: string | null };
 
 /** What the screen knows about the picked computer's accounts. */
 export type AccountsReading =
@@ -79,6 +88,8 @@ export type AccountsReading =
       accounts: readonly ManagedAccount[];
       /** What the computer's Add account offers of the usage-only kinds, null from an older computer (AddAccountFoot). */
       usageProvidersOffered?: readonly string[] | null;
+      /** Grok's choice at a limit, null from a computer that keeps no Grok accounts. */
+      grokLimit?: GrokLimit | null;
     };
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Accounts'>;
@@ -107,7 +118,7 @@ export default function AccountsScreen({ navigation, route }: Props) {
   // A periodic refresh invalidates an older list, never a sign-in on the same computer.
   const connection = useRef(0);
   const starting = useRef(false);
-  const [opening, setOpening] = useState(false);
+  const [opening, setOpening] = useState<OpeningSignIn | null>(null);
   const opened = useRef<string | null>(null);
   // The computer's Antigravity sign-in: the card, the entry it signs in, and the sign-in it follows.
   const [agy, setAgy] = useState<AntigravityCardState | null>(null);
@@ -140,6 +151,7 @@ export default function AccountsScreen({ navigation, route }: Props) {
             kind: 'accounts',
             accounts: answer.value.accounts,
             usageProvidersOffered: answer.value.usageProvidersOffered,
+            grokLimit: answer.value.grokLimit,
           });
         } else setReading(answer.unreachable ? { kind: 'unreachable' } : { kind: 'failed', message: answer.message });
       });
@@ -158,7 +170,7 @@ export default function AccountsScreen({ navigation, route }: Props) {
   // A new computer: its accounts from the start, its own sign-in (one still running there is picked up).
   useEffect(() => {
     setReading({ kind: 'loading' });
-    setOpening(false);
+    setOpening(null);
     setJob(null);
     setJobError(null);
     setAgy(null);
@@ -193,13 +205,13 @@ export default function AccountsScreen({ navigation, route }: Props) {
       if (machine === null) return;
       if (starting.current || signInsDenied) return;
       starting.current = true;
-      setOpening(true);
+      setOpening({ provider, accountId });
       setJobError(null);
       const mine = ++connection.current;
       void startSignIn(machine, provider, accountId).then((answer) => {
         if (mine !== connection.current) return;
         starting.current = false;
-        setOpening(false);
+        setOpening(null);
         if (!answer.ok) {
           if (answer.unreachable) setReading({ kind: 'unreachable' });
           else setJobError(answer.message);
@@ -494,6 +506,15 @@ export default function AccountsScreen({ navigation, route }: Props) {
           if (mine === connection.current) await read(false);
           return null;
         }}
+        onGrokAtLimit={async (choice) => {
+          const machine = machineTargetFor(machineId);
+          if (!machine) return AccountsCopy.unreachableTitle(computer);
+          const mine = connection.current;
+          const result = await setGrokAtLimit(machine, choice);
+          if (!result.ok) return result.message;
+          if (mine === connection.current) await read(false);
+          return null;
+        }}
         computer={computer}
         platform={platform}
         canPick={machines.length > 1}
@@ -518,6 +539,13 @@ export default function AccountsScreen({ navigation, route }: Props) {
             <AntigravitySignInCard
               key={agy.kind === 'signIn' ? agy.signIn.signInId : 'connected'}
               card={agy}
+              who={signInAccount(
+                reading.kind === 'accounts' ? reading.accounts : [],
+                'antigravity',
+                (reading.kind === 'accounts'
+                  ? reading.accounts.find((account) => account.provider === 'antigravity')?.id
+                  : undefined) ?? '',
+              )}
               computer={computer}
               sending={agySending}
               error={agyError}
@@ -605,9 +633,10 @@ export function AccountsBody({
   onCancel,
   onDone,
   onOpenCliProxy,
-  opening = false,
+  opening = null,
   agentReads,
   onPreference,
+  onGrokAtLimit,
   longToken,
   signInsDenied = false,
   antigravity = null,
@@ -632,9 +661,12 @@ export function AccountsBody({
   onDone: () => void;
   onOpenCliProxy?: () => void;
   onPreference?: (account: ManagedAccount, choice: Preference) => Promise<string | null>;
+  /** Saves what a Grok chat does at its limit; says why when it didn't go through. */
+  onGrokAtLimit?: (choice: GrokAtLimit) => Promise<string | null>;
   /** A Claude account's Long-lasting token section. */
   longToken?: (account: ManagedAccount) => ReactNode;
-  opening?: boolean;
+  /** A sign-in just started, before the computer answered with it. */
+  opening?: OpeningSignIn | null;
   agentReads?: ReactNode;
   /** Don't allow is chosen: Ghostex reads no account, so the list is left out. */
   signInsDenied?: boolean;
@@ -674,7 +706,7 @@ export function AccountsBody({
             selected.defaultLabel ?? '',
           )
         : (selected.defaultLabel ?? '');
-  const focus = opening || activeJob || antigravityBusy;
+  const focus = opening !== null || activeJob || antigravityBusy;
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const screen = privacy ? 'privacy' : focus ? 'sign-in' : (selected?.id ?? 'overview');
   useLayoutEffect(() => scroll.current?.scrollTo({ y: 0, animated: false }), [screen]);
@@ -691,17 +723,23 @@ export function AccountsBody({
   );
   const pendingChange = useRef(false);
   const change = async (choice: Preference, account = selected) => {
-    if (!onPreference || !account || pendingChange.current) return;
-    pendingChange.current = true;
-    setSaving(true);
-    setIssue(null);
-    try {
+    if (!onPreference || !account) return;
+    await save(async () => {
       const reason = await onPreference(account, choice);
-      setIssue(reason);
       if (!reason && choice === 'remove') {
         setRemove(false);
         setManagedId(null);
       }
+      return reason;
+    });
+  };
+  const save = async (run: () => Promise<string | null>) => {
+    if (pendingChange.current) return;
+    pendingChange.current = true;
+    setSaving(true);
+    setIssue(null);
+    try {
+      setIssue(await run());
     } catch {
       setIssue('Couldn’t save changes. Check the connection and try again.');
     } finally {
@@ -770,10 +808,11 @@ export function AccountsBody({
             </View>
           ) : null}
 
-          {opening ? (
-            <View style={styles.pending}>
-              <ActivityIndicator />
-              <Text style={styles.paragraph}>Opening your browser…</Text>
+          {opening !== null ? (
+            <View style={styles.card}>
+              <Text style={styles.strong}>{AccountsCopy.signingInOn(computer)}</Text>
+              <SignInWho who={signInAccount(listed, opening.provider, opening.accountId)} />
+              <OpeningLine who={signInAccount(listed, opening.provider, opening.accountId)} />
             </View>
           ) : null}
           {job !== null && activeJob && reading.kind !== 'unreachable' ? (
@@ -781,6 +820,7 @@ export function AccountsBody({
               <SignInCard
                 key={job.id}
                 job={job}
+                who={signInAccount(listed, job.provider, job.accountId.length > 0 ? job.accountId : null)}
                 computer={computer}
                 error={jobError}
                 onOpenPage={onOpenPage}
@@ -818,7 +858,12 @@ export function AccountsBody({
           ) : null}
           {reading.kind !== 'unreachable' ? antigravity : null}
 
-          {!focus && job !== null && !signInsDenied ? button('Resume sign-in', () => setLater(null)) : null}
+          {!focus && job !== null && !signInsDenied ? (
+            <View style={styles.card}>
+              <SignInWho who={signInAccount(listed, job.provider, job.accountId.length > 0 ? job.accountId : null)} />
+              {button(AccountsCopy.resumeSignIn, () => setLater(null))}
+            </View>
+          ) : null}
           {!focus && selected ? (
             <>
               {button(
@@ -894,9 +939,9 @@ export function AccountsBody({
                         Remove {selectedName} from {canPick ? computer : 'Ghostex'}?
                       </Text>
                       <Text style={styles.paragraph}>
-                        {selected.usageOnly
+                        {selected.usageOnly || selected.removeDeletesSignIn
                           ? `This deletes its saved sign-in from ${computer}. You can add it again later.`
-                          : `The Swap login and shared history stay on ${computer}.`}
+                          : AccountsCopy.removeKeeps(computer, selected.provider)}
                         {!selected.usageOnly && selected.chatCount
                           ? ` ${selected.chatCount === 1 ? 'One saved chat is linked' : selected.chatCount + ' saved chats are linked'}. Choose another account to resume.`
                           : ''}
@@ -922,6 +967,8 @@ export function AccountsBody({
                 setIssue(null);
                 setManagedId(id);
               }}
+              grokLimit={reading.grokLimit ?? null}
+              onGrokAtLimit={onGrokAtLimit ? (choice) => void save(() => onGrokAtLimit(choice)) : undefined}
               onPause={onPreference ? (account) => void change('pause', account) : undefined}
               saving={saving}
               issue={issue}
@@ -991,6 +1038,8 @@ function broadcastDefaultLabel(accounts: readonly ManagedAccount[], label: strin
 function AccountsListSection({
   onManage,
   onPause,
+  grokLimit,
+  onGrokAtLimit,
   saving,
   issue,
   signInsDenied,
@@ -1005,6 +1054,8 @@ function AccountsListSection({
   onManage: (id: string) => void;
   /** Pauses the account, or resumes a paused one. */
   onPause?: (account: ManagedAccount) => void;
+  grokLimit: GrokLimit | null;
+  onGrokAtLimit?: (choice: GrokAtLimit) => void;
   saving: boolean;
   /** Why the last Pause or Resume didn't go through. */
   issue: string | null;
@@ -1067,6 +1118,9 @@ function AccountsListSection({
               {broadcastMode ? broadcastDefaultLabel(all, all[0]?.defaultLabel ?? 'Auto') : (all[0]?.defaultLabel ?? 'Auto')}
             </Text>
             {rows.map(row)}
+            {provider === 'grok' && grokLimit !== null && grokLimit.choices.length > 1 && onGrokAtLimit ? (
+              <GrokAtLimitCard limit={grokLimit} saving={saving} onChoose={onGrokAtLimit} />
+            ) : null}
           </View>
         );
       })}
@@ -1084,10 +1138,54 @@ function AccountsListSection({
         computer={computer}
         platform={platform}
         usageProvidersOffered={usageProvidersOffered}
+        grokLimit={grokLimit}
         signingIn={signingIn}
         onAdd={onAdd}
       />
     </>
+  );
+}
+
+/** What a Grok chat does at its limit, under the Grok accounts, while the computer offers more than one way. */
+function GrokAtLimitCard({
+  limit,
+  saving,
+  onChoose,
+}: {
+  limit: GrokLimit;
+  saving: boolean;
+  onChoose: (choice: GrokAtLimit) => void;
+}) {
+  const appearance = useAppearance();
+  const styles = useMemo(() => createStyles(appearance), [appearance]);
+  const [picking, setPicking] = useState(false);
+  return (
+    <View style={styles.card}>
+      <Text style={styles.strong}>{AccountsCopy.grokAtLimitTitle}</Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${AccountsCopy.grokAtLimitTitle}: ${AccountsCopy.grokAtLimit[limit.picked]}`}
+        disabled={saving}
+        onPress={() => setPicking(true)}
+        style={({ pressed }) => [styles.neutralButton, pressed && styles.neutralPressed, saving && styles.dim]}
+      >
+        <Text style={styles.neutralLabel}>{AccountsCopy.grokAtLimit[limit.picked]}</Text>
+      </Pressable>
+      <ActionSheet
+        visible={picking}
+        title={AccountsCopy.grokAtLimitTitle}
+        items={limit.choices.map((choice) => ({
+          key: choice,
+          label: AccountsCopy.grokAtLimit[choice],
+          selected: choice === limit.picked,
+          onPress: () => {
+            setPicking(false);
+            if (choice !== limit.picked) onChoose(choice);
+          },
+        }))}
+        onClose={() => setPicking(false)}
+      />
+    </View>
   );
 }
 
@@ -1123,7 +1221,7 @@ function offeredUsageProviders(
  *
  * CDXC:Settings 2026-12-12 DECISION:
  * User, on the Accounts design review (Q1 "Agent first", then "implement pls"): adding an account starts by picking the
- * agent, Claude or Codex, and an empty list asks for that choice. Supersedes the logos above Add account (2026-12-01,
+ * agent, Claude or Codex (and Grok, where the computer keeps Grok accounts), and an empty list asks for that choice. Supersedes the logos above Add account (2026-12-01,
  * Q330/Q335/Q338). The usage-only kinds sign in only in Settings on the computer, which the sheet says.
  * SEE-ALSO: apps/desktop/src/app/window/settings_modal/tabs/accounts/manager.rs (`render_add_pick`) in Ghostex.
  */
@@ -1133,6 +1231,7 @@ function AddAccountFoot({
   computer,
   platform,
   usageProvidersOffered,
+  grokLimit,
   signingIn,
   onAdd,
 }: {
@@ -1141,14 +1240,18 @@ function AddAccountFoot({
   computer: string;
   platform: string | null;
   usageProvidersOffered: readonly string[] | null;
+  grokLimit: GrokLimit | null;
   signingIn: boolean;
   onAdd: (provider: AccountProvider) => void;
 }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [picking, setPicking] = useState(false);
-  const managed: readonly AccountProvider[] = signInsDenied ? [] : ACCOUNT_PROVIDERS;
-  const offered = offeredUsageProviders(platform, usageProvidersOffered);
+  const managed: readonly AccountProvider[] = signInsDenied ? [] : addableProviders(grokLimit);
+  // A kind that can be added as an account here isn't pointed at on the computer as well.
+  const offered = offeredUsageProviders(platform, usageProvidersOffered).filter(
+    (provider) => !managed.some((kind) => kind === provider),
+  );
   if (managed.length === 0) return null;
   // No account yet: offer the agents directly.
   const empty = accounts.length === 0;
@@ -1250,6 +1353,7 @@ function AccountRow({
   busy: boolean;
   onReconnect: (() => void) | null;
 }) {
+  useHour24();
   const appearance = useAppearance();
   const broadcastMode = useBroadcastMode();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
@@ -1278,7 +1382,7 @@ function AccountRow({
     !broadcastMode && account.details.length > 0
       ? account.details.map((entry) => `${entry.label} ${entry.value}`).join(' · ')
       : '';
-  const shownUsageError = useWasmMaskedText(account.usageError);
+  const shownUsageError = useWasmMaskedText(usageReason(account.usageError));
   // The sign-in ended and the token took over: the line says so and Sign in again stays offered.
   const onToken = !account.disabled && !!account.longToken?.coverSince;
   const signInLabel = account.usageOnly
@@ -1424,8 +1528,25 @@ function AccountRow({
   );
 }
 
+/** Before the page is out: the browser is about to open, and which account to pick in it. */
+function OpeningLine({ who }: { who: SignInAccount }) {
+  const appearance = useAppearance();
+  const styles = useMemo(() => createStyles(appearance), [appearance]);
+  const pick = accountToPick(who, useBroadcastMode());
+  return (
+    <>
+      {pick.length > 0 ? <Text style={styles.paragraph}>{AccountsCopy.pickAccount(pick)}</Text> : null}
+      <View style={styles.codeLine}>
+        <ActivityIndicator size="small" color={appearance.muted} />
+        <Text style={styles.paragraph}>{AccountsCopy.openingBrowser}</Text>
+      </View>
+    </>
+  );
+}
+
 function SignInCard({
   job,
+  who,
   computer,
   error,
   onOpenPage,
@@ -1435,6 +1556,7 @@ function SignInCard({
   onDone,
 }: {
   job: SignInJob;
+  who: SignInAccount;
   computer: string;
   error: string | null;
   onOpenPage: (url: string) => void;
@@ -1448,6 +1570,7 @@ function SignInCard({
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [code, setCode] = useState('');
   const [copied, setCopied] = useState(false);
+  const pick = accountToPick(who, broadcastMode);
   const running = signInRunning(job);
   const codex = job.userCode.length > 0;
   const address = running && job.takesAddress;
@@ -1457,22 +1580,29 @@ function SignInCard({
       <Text style={styles.strong}>
         {job.status === 'complete'
           ? job.reconnect
-            ? 'Signed in again'
+            ? AccountsCopy.signedInAgainOn(computer)
             : job.alreadySaved
-              ? 'Already saved'
-              : 'Account added'
+              ? AccountsCopy.alreadySavedOn(computer)
+              : AccountsCopy.accountAddedOn(computer)
           : job.status === 'failed'
-            ? 'Sign-in failed'
+            ? AccountsCopy.signInFailedOn(computer)
             : AccountsCopy.signingInOn(computer)}
       </Text>
+      <SignInWho who={who} />
       {job.status === 'signingIn' ? (
         <>
           <Text style={styles.paragraph}>
             {address
-              ? AccountsCopy.finishCodexAddress
+              ? pick.length > 0
+                ? AccountsCopy.finishCodexAddressAs(pick)
+                : AccountsCopy.finishCodexAddress
               : codex
-                ? AccountsCopy.finishCodex
-                : AccountsCopy.finishInBrowser}
+                ? pick.length > 0
+                  ? AccountsCopy.finishCodexAs(pick)
+                  : AccountsCopy.finishCodex
+                : pick.length > 0
+                  ? AccountsCopy.finishInBrowserAs(pick)
+                  : AccountsCopy.finishInBrowser}
           </Text>
           {job.url.length > 0 ? (
             <Pressable

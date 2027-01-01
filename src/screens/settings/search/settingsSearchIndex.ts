@@ -569,13 +569,6 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   },
   {
     page: 'chat',
-    section: 'settings:chat:messages',
-    group: 'Messages',
-    title: 'Calm Quiet View',
-    catalog: 'chatQuietViewCalm',
-  },
-  {
-    page: 'chat',
     section: 'settings:chat:chat-box',
     group: 'Chat box',
     title: 'Lines in the chat box',
@@ -600,14 +593,6 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     page: 'chat',
     section: 'settings:chat:messages',
     group: 'Messages',
-    title: 'Tool call lines (experimental)',
-    description: "Draw each run of an agent's tool calls as one quiet line that says what it is doing or did.",
-    catalog: 'chatToolCallLines',
-  },
-  {
-    page: 'chat',
-    section: 'settings:chat:messages',
-    group: 'Messages',
     title: 'Unsend',
     catalog: 'chatUnsend',
     description: 'Every message and answer you send waits a few seconds, so you can take it back.',
@@ -627,7 +612,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     section: 'settings:chat:messages',
     group: 'Messages',
     title: 'New chats open in',
-    description: 'Normal view, or Detailed view, with the work under each agent reply shown.',
+    description: 'Summary, Normal, or Detailed, with the work under each agent reply shown.',
     catalog: 'sessionChatDetailedView',
   },
   {
@@ -1385,6 +1370,22 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     catalog: 'connectorsStartWhenUsed',
   },
 
+  // Apps outside Ghostex, listed only while a computer knows them
+  {
+    page: 'outsideApps',
+    section: 'settings:outsideApps:apps',
+    title: 'Connect an app',
+    description: 'Use Ghostex in Claude, ChatGPT, Grok Bot and other apps.',
+    keywords: ['mcp', 'claude', 'chatgpt', 'grok', 'poke', 'muse', 'instinct', 'openclaw', 'hermes', 'other apps'],
+  },
+  {
+    page: 'outsideApps',
+    section: 'settings:outsideApps:way',
+    title: 'Let other apps in',
+    description: 'Off closes the address for all of them. On again, they come back by themselves.',
+    keywords: ['mcp', 'tunnel', 'address'],
+  },
+
   // Coordinators
   {
     page: 'coordinators',
@@ -1710,6 +1711,15 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     catalog: 'language',
     options: ['English', 'Bahasa Indonesia', 'Русский', '简体中文', '日本語', 'Français', 'Deutsch', 'Português (Brasil)', 'Español', 'Polski', 'Türkçe'],
   },
+  {
+    page: 'general',
+    section: 'settings:general:time-format',
+    title: 'Time format',
+    description: 'How Ghostex and your agents write the time of day, on all your computers and your phone.',
+    catalog: 'timeFormat',
+    keywords: ['am', 'pm', 'am pm', '12 hour', '24 hour', '12h', '24h', 'military time', 'clock', 'hours'],
+    options: ['1:30 PM', '13:30'],
+  },
   ...(Platform.OS === 'android'
     ? ([
         {
@@ -1724,9 +1734,10 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   {
     page: 'general',
     section: 'settings:general:gx-air',
-    title: 'Gx Air (beta)',
+    title: 'Bots mode (beta)',
     description: 'A second, much simpler look for this phone.',
-    keywords: ['gx max'],
+    // Its first name, and that of the look beside it.
+    keywords: ['gx air', 'gx max', 'sessions mode'],
   },
 
   // Updates

@@ -1,6 +1,6 @@
 /**
  * What stands under a secret request in Catch up, instead of `RunFoot.tsx`: the private field, where its value goes and
- * how long it is kept, Decline and Save, then the bar's five seats. Reply turns the bar into its own box, apart
+ * how long it is kept, Decline and Save, then the bar's four seats. Reply turns the bar into its own box, apart
  * from the field: words that hold the key stay in it and are not sent.
  *
  * The value lives in this field alone and goes with the item. The desktop's twin is app/native_inbox/run/secret.rs.
@@ -20,7 +20,7 @@ import { GhostexRadii, GhostexStrokeWidth, SidebarPalette } from '../../theme/pa
 import { readableSecondaryText } from '../../theme/sidebarAppearance';
 import { useAppearance } from '../../theme/useAppearance';
 import { RunButton } from './parts';
-import { RunSeats, RunUndo, type RunAnswer } from './RunFoot';
+import { RunSeats, type RunAnswer } from './RunFoot';
 import { RUN_COLUMN } from './RunItem';
 
 export default function SecretFoot({
@@ -51,14 +51,14 @@ export default function SecretFoot({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const broadcastMode = useBroadcastMode();
+  const words = reply?.trim() ?? '';
+  const writing = useRef(words);
+  writing.current = words;
   const { secret } = entry.item;
   const project = run.project(entry.project);
   if (secret === null || project === undefined) return null;
   const kept = secret.keeps[keep];
   const typed = value.trim();
-  const words = reply?.trim() ?? '';
-  const writing = useRef(words);
-  writing.current = words;
   const send = async (answer: SecretAnswer): Promise<void> => {
     if (busy) return;
     setBusy(true);
@@ -182,7 +182,7 @@ export default function SecretFoot({
                     },
                   }
                 : undefined,
-            next: { label: InboxCopy.next, testID: 'inbox-run-next', onPress: onLater },
+            next: { label: InboxCopy.skipShort, arrow: true, testID: 'inbox-run-next', onPress: onLater },
           }}
         />
         </>
@@ -218,7 +218,6 @@ export default function SecretFoot({
           </View>
         </View>
       )}
-      <RunUndo run={run} masked={masked} />
       <MenuSheet
         title={secret.keepLabel}
         rows={keeping ? secret.keeps.map(({ label }, at) => ({ label, checked: at === keep, command: { at } })) : null}

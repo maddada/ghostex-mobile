@@ -14,6 +14,11 @@ export const ClearArmedCopy = localized({
   keep: 'Keep this session',
 } as const);
 
+/** The switch under Summary, Normal and Detailed in a chat's View menu: sets New chats open in to the chat's view. */
+export const ViewMenuCopy = localized({
+  always: 'Always use this view',
+} as const);
+
 /** The photo button beside an answer box, a picture on its way to the computer, and what went wrong with one. */
 export const AnswerPicturesCopy = localized({
   add: 'Add pictures',

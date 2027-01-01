@@ -23,6 +23,7 @@ import { linkProgressAt } from '../../remote/linkActivity';
 import { getDeviceApiToken, type MachineConnectionTarget } from '../../machines/credentials';
 import { freshDeviceToken } from '../../machines/deviceToken';
 import { onPairingChanged } from '../../machines/pairingEpoch';
+import { onPhonePaired } from '../../machines/phonePaired';
 import { noteGxserverVersion } from '../../remote/connectionTrace';
 import { readStartupKey } from '../../app/startupStorage';
 
@@ -132,6 +133,10 @@ export function forgetCachedServerEndpoint(machineId: string): void {
 }
 
 onPairingChanged((machineId) => {
+  forgetCachedServerEndpoint(machineId);
+});
+
+onPhonePaired((machineId) => {
   forgetCachedServerEndpoint(machineId);
 });
 

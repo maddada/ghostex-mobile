@@ -48,6 +48,7 @@ import type { RpcAnswer } from './transport';
 import type { ChatRpcProblem } from './core-types';
 import { beginLinkTransfer, linkProgressAt, linkTransferring, noteLinkProgress } from '../../remote/linkActivity';
 import { onPairingChanged, pairingEpoch, samePairing } from '../../machines/pairingEpoch';
+import { onPhonePaired } from '../../machines/phonePaired';
 import { FrameInflater } from '../../remote/inflate';
 import { logAppEvent } from '../../app/appLog';
 import { noteGxserverVersion, readGxserverVersion, routeLabel } from '../../remote/connectionTrace';
@@ -366,6 +367,8 @@ class ChatMachineLink {
   private lastHandshakeBusy = false;
   /** The endpoint kept from before was not confirmed: the next handshake asks the computer itself. */
   private unconfirmed = false;
+  /** Bumped by `forgetEndpoint` so an in-flight handshake started before a token change is discarded. */
+  private endpointEpoch = 0;
   /** The route the last handshake settled on, so listeners hear only real changes. */
   private lastRoute: ChatRoute | null = null;
   private readonly routeListeners = new Set<(route: ChatRoute) => void>();
@@ -470,7 +473,12 @@ class ChatMachineLink {
     if (known !== null) return Promise.resolve(known);
     if (this.state.kind === 'probing') return this.state.done;
     const handshakeAt = Date.now();
+    const endpointEpoch = this.endpointEpoch;
     const done = this.handshake().then((outcome) => {
+      if (this.endpointEpoch !== endpointEpoch) {
+        if (this.state.kind === 'probing' && this.state.done === done) this.state = { kind: 'unknown' };
+        return this.route();
+      }
       const previous = this.lastRoute;
       this.lastRoute = outcome.route;
       const busy = outcome.route === 'unavailable' && outcome.busy === true;
@@ -938,6 +946,7 @@ class ChatMachineLink {
 
   /** The next request shakes hands again: this phone just got (or lost) a token of its own here. */
   forgetEndpoint(): void {
+    this.endpointEpoch += 1;
     forgetCachedServerEndpoint(this.machine.id);
     this.recheck();
   }
@@ -1613,6 +1622,15 @@ const links = new Map<string, ChatMachineLink>();
 
 // An entry paired again asks its computer for the endpoint again (machines/pairingEpoch.ts).
 onPairingChanged((machineId) => links.get(machineId)?.forgetEndpoint());
+/*
+ * CDXC:RemotePairing 2026-12-30 WHY: a computer first added with SSH details already holds a warm
+ * link carrying the shared token. Connecting this phone with that computer's code saves its own
+ * device token onto the same entry and calls `notePhonePaired` (machines/pairing.ts), without
+ * firing `onPairingChanged` because the computer itself did not change. Forgetting the cached
+ * endpoint here ensures the next request shakes hands again with the new device token instead of
+ * staying on the shared token (which the server refuses for folder trust and higher levels).
+ */
+onPhonePaired((machineId) => links.get(machineId)?.forgetEndpoint());
 
 /** The one chat link for a computer, created on first use and kept for the life of the app. */
 /** A refusal's `title`, `steps` and `fixSteps` (a remote screen that did not start); `null` without a title. */

@@ -39,6 +39,8 @@ import {
   type StandingRuleTrigger,
 } from '../../../coordinators/coordinatorCache';
 import { useTranscriptTheme } from '../transcript/theme';
+import { useAppearance } from '../../../theme/useAppearance';
+import { shortDayAndClock, useHour24 } from '../../../time/clock';
 import { useHoldAutoReload } from '../../../updates/reloadRestore';
 
 type Rule = { when: string; agent: string; model: string; effort: string; computer: string };
@@ -49,6 +51,7 @@ const checks = {
   reminders: 'Follow-up reminders',
   replyLengthCheck: 'Check reply length',
   blockSubagents: 'Keep work in Ghostex threads',
+  stepLines: 'Updates in the chat',
 };
 type Check = keyof typeof checks;
 type Config = {
@@ -182,8 +185,7 @@ function rebase(old: unknown, draft: unknown, latest: unknown): unknown {
 
 const changeTitle = (c: Change) => c.label + ' turned ' + (c.isOn ? 'on' : 'off');
 const who = (by: string) => (by === 'you' ? 'you' : 'this coordinator');
-const clock = (at: string) =>
-  new Date(at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const clock = (at: string) => shortDayAndClock(new Date(at));
 const changeDetail = (c: Change) =>
   'By ' +
   who(c.by) +
@@ -240,7 +242,9 @@ export function CoordinatorControl({
   onDraft: (d: CoordinatorDraft) => void;
   onAsk: (request: string) => void;
 }) {
+  useHour24();
   const P = useTranscriptTheme();
+  const { background } = useAppearance();
   const styles = useSettingsStyles();
   const scroll = useRef<ScrollViewInstance>(null);
   const [open, setOpen] = useState(false),
@@ -1171,7 +1175,8 @@ export function CoordinatorControl({
             {tab === 5 ? prompt('workerRules') : null}
             {tab === 6 ? (
               <>
-                {(Object.keys(checks) as Check[]).map((k) => (
+                {/* A computer on an older version refuses a switch it doesn't know. */}
+                {(Object.keys(checks) as Check[]).filter((k) => k in def).map((k) => (
                   <View key={k}>
                     {menu(
                       checks[k],
@@ -1242,7 +1247,14 @@ export function CoordinatorControl({
       >
         <Glyph name="coordinator-crown-points" size={14} color={P.cardMuted} />
       </Pressable>
-      <Modal animationType="slide" presentationStyle="pageSheet" visible={open} onRequestClose={closePanel}>
+      {/* A page's own colour is see-through over the theme's picture, and nothing but white lies behind a window. */}
+      <Modal
+        animationType="slide"
+        presentationStyle="pageSheet"
+        backdropColor={background}
+        visible={open}
+        onRequestClose={closePanel}
+      >
         <SafeAreaProvider>
           <ControlPanelPage>
             <View style={[READABLE_COLUMN, { flexDirection: 'row', alignItems: 'center', padding: 12, gap: 8 }]}>

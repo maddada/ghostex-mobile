@@ -145,9 +145,12 @@ function hasFinishedThread(
   if ((!coordinator.isCoordinator && !coordinator.isLead) || coordinator.globalRef.length === 0) return false;
   const key = (projectId: string, sessionId: string) => JSON.stringify([projectId, sessionId]);
   // A subworker nests by the lead fields; a session merely linked to a lead keeps its own row and dot.
+  // A coordinator that only stands in does not answer for the worker's finished turn.
   const isUnder = (thread: GhostexSession, parent: GhostexSession) =>
-    thread.coordinatorSessionId !== '' || !thread.isSubworker
-      ? thread.coordinatorProjectId === parent.projectId && thread.coordinatorSessionId === parent.sessionId
+    (thread.coordinatorSessionId !== '' && thread.coordinatorStandsIn !== true) || !thread.isSubworker
+      ? thread.coordinatorStandsIn !== true &&
+        thread.coordinatorProjectId === parent.projectId &&
+        thread.coordinatorSessionId === parent.sessionId
       : thread.leadProjectId === parent.projectId && thread.leadSessionId === parent.sessionId;
   const visited = new Set([key(coordinator.projectId, coordinator.sessionId)]);
   const pending = [coordinator];

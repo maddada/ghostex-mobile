@@ -351,7 +351,8 @@ export function ProjectPicture({ uri, size, fallback }: { uri: string; size: num
     <PictureTile size={size} light={light}>
       {(side) =>
         svgXml !== null ? (
-          <SvgXml xml={svgXml} width={side} height={side} onError={() => setFailedUri(uri)} />
+          // CDXC:Icons 2026-12-30 WHY: react-native-svg cuts a number down to whole dp, which left the logo short and too far up and left.
+          <SvgXml xml={svgXml} width="100%" height="100%" onError={() => setFailedUri(uri)} />
         ) : (
           <Image
             accessibilityIgnoresInvertColors

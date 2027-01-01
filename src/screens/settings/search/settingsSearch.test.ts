@@ -138,3 +138,11 @@ test('phone Settings search finds Remote screen via desktop catalog words and fe
     expect(found.page).toBe('devices');
   }
 });
+
+test('phone Settings search finds Time format by the words people use for it', () => {
+  for (const query of ['time format', 'am', 'pm', '24 hour', '12 hour', 'military time', 'clock']) {
+    const found = searchSettings(query, ['general'], 'unified').find((result) => result.title === 'Time format');
+    if (found === undefined) throw new Error(`phone Settings search did not find Time format for ${query}`);
+    expect(found.focus).toEqual({ section: 'settings:general:time-format', target: { kind: 'row', label: 'Time format' } });
+  }
+});

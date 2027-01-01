@@ -20,6 +20,7 @@ import {
 
 import { maskScreenTextAsync, useWasmMaskedText } from '../../broadcast/wasmMask';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
+import { CountdownBar } from './CountdownBar';
 import { cutAtWord } from './cutAtWord';
 import { ToastSurface } from './ToastSurface';
 import { TOAST_DOT_SIZE, toastCardColors, toastDotColor } from './toastLook';
@@ -41,6 +42,8 @@ export function ToastCard({ shown, width }: { shown: ShownNotice; width: number 
   const appearance = useAppearance();
   const { fontScale } = useWindowDimensions();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
+  const colors = toastCardColors(appearance.light);
+  const mountedAt = useRef(Date.now()).current;
   const comesIn = useRef(shown.shownAt === null).current;
   const [expanded, setExpanded] = useState(false);
   const [cut, setCut] = useState({ title: false, message: false });
@@ -88,7 +91,10 @@ export function ToastCard({ shown, width }: { shown: ShownNotice; width: number 
   // A notice can quote agent text (a tapped answer, a session's title), so it is read as Markdown.
   const title = useWasmMaskedText(notice.title ?? '', { chat: true });
   const message = useWasmMaskedText(notice.message, { chat: true });
-  const below = action !== undefined && action.label.length * ACTION_LETTER * fontScale > width * ACTION_SHARE;
+  const lasts = action?.countsDown === true ? noticeShownMs(notice) : null;
+  const below =
+    action !== undefined &&
+    action.label.length * ACTION_LETTER * fontScale > width * ACTION_SHARE;
   const buttons =
     action === undefined ? null : (
       <View style={[styles.buttons, below ? styles.buttonsBelow : null]}>
@@ -167,6 +173,13 @@ export function ToastCard({ shown, width }: { shown: ShownNotice; width: number 
         </Pressable>
         {buttons}
       </View>
+      {lasts === null ? null : (
+        <CountdownBar
+          time={{ untilMs: (shown.shownAt ?? mountedAt) + lasts, waitMs: lasts }}
+          track={colors.countdownTrack}
+          color={colors.countdown}
+        />
+      )}
     </ToastSurface>
   );
 }

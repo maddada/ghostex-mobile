@@ -23,6 +23,7 @@ import type {
   GhostexSidebarSpace,
   GhostexSummaryCapabilities,
 } from './mobileSummary';
+import { placeName, placesOf } from '../spaces/homeSpace';
 import { homeChatsOf } from './homeChats';
 import { folderInRepository, mergeRepoIdentities, projectRepoKey, repoIdentity } from './unified/repo';
 
@@ -149,6 +150,41 @@ function linkRemoteThreads(sessions: GhostexSession[], origins: Map<GhostexSessi
   }
 }
 
+type ProjectsOf = { machineId: string; projects: readonly GhostexProject[] };
+
+/** What a project of one of `computers` is told apart by: two copies of one project have the same key. */
+function projectKeys(computers: readonly ProjectsOf[]): (project: GhostexProject, machineId: string) => string {
+  const identityOf = (project: GhostexProject) =>
+    repoIdentity(project.gitRemoteOriginUrl, project.path ?? '', null, displayName(project));
+  const canonical = mergeRepoIdentities(
+    computers.flatMap(({ projects }) => projects.filter(mergeable).map(identityOf)),
+  );
+  // CDXC:RemoteMachines 2026-11-16 SEE-ALSO: the DECISION at gx-core merged.rs `key_of`. A project with no git origin
+  // is only itself: its key names its computer and project id, so it never joins a same-named folder or repository.
+  // CDXC:Projects 2026-12-01 SEE-ALSO: the DECISION at gx-core merged.rs `is_one_no_project_entry` ("merge these 3
+  // pls (No project) like we did for Ghostex AI", Q313 "This computer"): every computer's No project is one entry.
+  return (project, machineId) => {
+    if (project.isHome === true) return 'home:';
+    if (project.isNoProject === true) return 'no-project:';
+    const identity = identityOf(project);
+    if (identity.key.startsWith('dir:')) return `${identity.key}@${machineId}#${project.projectId}`;
+    const folder = folderInRepository(project.path ?? '', project.gitRepositoryRootPath);
+    return projectRepoKey(canonical.get(identity.key)?.key ?? identity.key, folder);
+  };
+}
+
+/** The key of every project that can be the same one on several computers (gx-core `same_project_keys`), by `computer:project`. */
+export function sameProjectKeys(computers: readonly ProjectsOf[]): ReadonlyMap<string, string> {
+  const keyOf = projectKeys(computers);
+  return new Map(
+    computers.flatMap(({ machineId, projects }) =>
+      projects
+        .filter((project) => mergeable(project) || project.isHome === true)
+        .map((project) => [`${machineId}:${project.projectId}`, keyOf(project, machineId)] as const),
+    ),
+  );
+}
+
 /**
  * One summary for `computers`, the selected computer first (its projects, order, collections and settings lead).
  * Sessions and projects of the others keep their objects' identity apart through `origins`.
@@ -161,23 +197,7 @@ export function mergeComputers(computers: readonly MergeComputer[]): MergedCompu
   const renamed: Map<string, string>[] = computers.map(() => new Map());
   const rename = (machineIndex: number, projectId: string): string => renamed[machineIndex]?.get(projectId) ?? projectId;
 
-  const identityOf = (project: GhostexProject) =>
-    repoIdentity(project.gitRemoteOriginUrl, project.path ?? '', null, displayName(project));
-  const canonical = mergeRepoIdentities(
-    computers.flatMap(({ summary }) => summary.projects.filter(mergeable).map(identityOf)),
-  );
-  // CDXC:RemoteMachines 2026-11-16 SEE-ALSO: the DECISION at gx-core merged.rs `key_of`. A project with no git origin
-  // is only itself: its key names its computer and project id, so it never joins a same-named folder or repository.
-  // CDXC:Projects 2026-12-01 SEE-ALSO: the DECISION at gx-core merged.rs `is_one_no_project_entry` ("merge these 3
-  // pls (No project) like we did for Ghostex AI", Q313 "This computer"): every computer's No project is one entry.
-  const keyOf = (project: GhostexProject, machineId: string): string => {
-    if (project.isHome === true) return 'home:';
-    if (project.isNoProject === true) return 'no-project:';
-    const identity = identityOf(project);
-    if (identity.key.startsWith('dir:')) return `${identity.key}@${machineId}#${project.projectId}`;
-    const folder = folderInRepository(project.path ?? '', project.gitRepositoryRootPath);
-    return projectRepoKey(canonical.get(identity.key)?.key ?? identity.key, folder);
-  };
+  const keyOf = projectKeys(computers.map(({ machineId, summary }) => ({ machineId, projects: summary.projects })));
 
   // The entries, by key: the first copy's project id, and which computers already gave it a copy.
   const entries = new Map<string, { projectId: string; machines: Set<number> }>();
@@ -185,10 +205,11 @@ export function mergeComputers(computers: readonly MergeComputer[]): MergedCompu
   const projectOrder: string[] = [];
   const takenIds = new Set<string>();
   computers.forEach(({ machineId, summary }, machineIndex) => {
-    const order = [
-      ...(summary.workspaceGroups?.projectOrder ?? []),
-      ...summary.projects.map((project) => project.projectId),
-    ].filter((id, index, all) => all.indexOf(id) === index);
+    // By its place in its own computer's order; without one, as that computer lists it.
+    const places = placesOf(summary.workspaceGroups?.projectOrder, summary.projects);
+    const placeOf = (id: string): number => places.get(id) ?? Infinity;
+    const order = summary.projects.map((project) => project.projectId);
+    order.sort((left, right) => (placeOf(left) === placeOf(right) ? 0 : placeOf(left) - placeOf(right)));
     const byId = new Map(summary.projects.map((project) => [project.projectId, project]));
     for (const projectId of order) {
       const project = byId.get(projectId);
@@ -199,6 +220,11 @@ export function mergeComputers(computers: readonly MergeComputer[]): MergedCompu
         entry.machines.add(machineIndex);
         renamed[machineIndex]!.set(projectId, entry.projectId);
         copies.get(entry.projectId)?.push({ machineId, projectId });
+        // The user's own copy keeps the entry in the list, whoever added the others (`leaveOutWorkerFolders`).
+        const at = projects.findIndex((candidate) => candidate.projectId === entry.projectId);
+        if (project.addedByAgent !== true && projects[at]?.addedByAgent === true) {
+          projects[at] = { ...projects[at]!, addedByAgent: undefined };
+        }
         continue;
       }
       // Its own entry; another computer's project whose id the list already holds gets a distinct one.
@@ -208,7 +234,8 @@ export function mergeComputers(computers: readonly MergeComputer[]): MergedCompu
       if (key !== null && entry === undefined) entries.set(key, { projectId: ownId, machines: new Set([machineIndex]) });
       copies.set(ownId, [{ machineId, projectId }]);
       projects.push(ownId === projectId ? project : { ...project, projectId: ownId });
-      projectOrder.push(ownId);
+      // A GBot nobody has placed anywhere stays without a place, which puts it on top.
+      if (project.gbotsBot === undefined || places.has(projectId)) projectOrder.push(placeName(project, ownId));
     }
   });
   // A worktree under another computer's copy hangs under the entry.
@@ -222,6 +249,14 @@ export function mergeComputers(computers: readonly MergeComputer[]): MergedCompu
   // Whatever leads to it, a chat is listed once: its ref names its computer, project and chat (machines/sameServer.ts).
   const listed = new Set<string>();
   computers.forEach(({ machineId, summary }, machineIndex) => {
+    const byId = new Map(summary.projects.map((project) => [project.projectId, project]));
+    // The folder its own computer has the project in, a worktree's project's: the entry's is the first copy's.
+    const ownPath = (projectId: string): { ownProjectPath?: string } => {
+      const project = byId.get(projectId);
+      const parentId = project?.worktreeParentProjectId ?? '';
+      const path = (parentId === '' ? project : byId.get(parentId))?.path ?? '';
+      return path.length > 0 ? { ownProjectPath: path } : {};
+    };
     for (const session of summary.sessions) {
       if (session.globalRef.length > 0) {
         if (listed.has(session.globalRef)) continue;
@@ -232,6 +267,7 @@ export function mergeComputers(computers: readonly MergeComputer[]): MergedCompu
           ? session
           : {
               ...session,
+              ...ownPath(session.projectId),
               projectId: rename(machineIndex, session.projectId),
               leadProjectId:
                 session.leadProjectId.length > 0 ? rename(machineIndex, session.leadProjectId) : session.leadProjectId,

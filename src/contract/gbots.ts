@@ -1,6 +1,7 @@
 /**
- * GBots on the phone: their own list, the GBots view of the Sessions screen (screens/SessionsScreen.tsx), the same
- * space the desktop's rail opens (packages/gx-core/src/sidebar_view/gbots.rs). The bots are the projects carrying
+ * GBots on the phone: "All GBots", the GBots view of the Sessions screen (screens/SessionsScreen.tsx), the same list
+ * the desktop's menu opens (packages/gx-core/src/sidebar_view/gbots.rs). Since 2026-12-30 a bot also stands among the
+ * projects of its Space (spaces/homeSpace.ts has that decision). The bots are the projects carrying
  * `gbotsBot` on the selected computer; each is one friendly row (face, name, the last thing it said, the time, unread
  * and waiting marks) that opens its main chat, its other chats folding under it. Pinned bots first, then the bots of
  * no department by their latest message, then each department under a small heading, its lead first.
@@ -14,7 +15,7 @@
  * 2026-12-25), and nothing of this shows while GBots are off. Rows are friendly like a chat app ("show next run in tooltip and other details like
  * that": on the phone the next run heads the long-press menu); faces are a ghost in the bot's colour, an emoji or a
  * picture; "1 main conversation basically which can be cleared if i want but i still want other sub sessions with
- * him": a row opens the bot's main chat (`gbotsChat.main`, the oldest chat from an older computer), Clear Chat starts it
+ * him": a row opens the bot's main chat (`gbotsChat.main`, else the oldest you opened), Clear Chat starts it
  * fresh, its other chats fold under the row. "when i start a new bot it should send me a message": New GBot asks only
  * for a name ("just name is enough"), and the new bot says hello in its main chat, which opens.
  *
@@ -38,6 +39,7 @@ import {
   type GhostexProject,
   type GhostexSession,
 } from './mobileSummary';
+import { clockTime } from '../time/clock';
 
 /** The section's heading and the product's name for them. */
 export const GBOTS_LABEL = 'GBots';
@@ -107,7 +109,7 @@ export type GbotRowModel = {
   projectId: string;
   /** The fold key of its other chats (its folder's project key, `id:<projectId>`), open while it is in the expanded projects. */
   projectKey: string;
-  /** The chat a tap opens: the one the computer marks main, else (an older computer) its oldest. Null with none open. */
+  /** The chat a tap opens: the one the computer marks main, else the oldest you opened. Null with neither. */
   main: GbotChatItem | null;
   /** Its other chats, newest first, folded under the row. */
   others: GbotChatItem[];
@@ -157,11 +159,19 @@ function chatLatestMs(session: GhostexSession): number {
   return session.gbotsChat?.lastMessage?.at ?? epochMs(session.lastInteractionAt);
 }
 
-/** The main chat: the one marked main, else the oldest (an older computer marks none). */
+/**
+ * The main chat: the one marked main, else the oldest you opened, as the computer picks it
+ * (server/src/gbots/look.rs `main_chat`). Never one Ghostex AI, a routine or another bot opened: with only those the bot
+ * has none, and a tap opens one (`openMain`).
+ */
 function mainChat(own: readonly GhostexSession[]): GhostexSession | null {
   const marked = own.find((session) => session.gbotsChat?.main === true);
   if (marked !== undefined) return marked;
-  return own.length === 0 ? null : [...own].sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
+  return (
+    own
+      .filter((session) => (session.gbotsChat?.openedBy ?? 'user') === 'user')
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0] ?? null
+  );
 }
 
 /** The chat a tap on a GBot opens; null while it has none. */
@@ -169,6 +179,17 @@ export function gbotMainSession(summary: GhostexMobileSummary, botId: string): G
   const project = summary.projects.find((entry) => entry.gbotsBot?.id === botId);
   if (project === undefined) return null;
   return mainChat(visibleSessions(summary.sessions).filter((session) => session.projectId === project.projectId));
+}
+
+/** The row of the GBot whose folder is `projectId`, for its menu from a heading in the Project list. */
+export function gbotRowOfProject(machineId: string, summary: GhostexMobileSummary, projectId: string): GbotRowModel | null {
+  const nothing: ReadonlySet<string> = new Set();
+  const space = gbotsSpace({
+    machineId,
+    summary,
+    fold: { expandedProjectKeys: nothing, collapsedSessionKindKeys: nothing },
+  });
+  return space?.bots.find((row) => row.projectId === projectId) ?? null;
 }
 
 function previewOf(bot: GhostexGbotsBot, main: GhostexSession | null, own: readonly GhostexSession[]): GbotPreview {
@@ -288,9 +309,19 @@ export function gbotsSpace(input: {
   return { bots, pinned, loose, departments };
 }
 
-/** Whether a chat was opened by Chief of Staff (its row's small "Chief" tag). */
+/** Whether Ghostex AI opened a GBot's chat (its row wears Ghostex AI's flower). */
 export function openedByChief(chat: Pick<GbotChatItem, 'openedBy'>): boolean {
   return chat.openedBy === 'chief';
+}
+
+/**
+ * The sign a GBot's chat wears in every list: Ghostex AI's flower on one it opened, the agent's logo on any other. Never
+ * a crown, though the computer counts every GBot chat as a coordinator (its icons.rs, CDXC:GBots 2026-12-30). Undefined
+ * for a chat that is no GBot's.
+ */
+export function gbotChatSign(session: Pick<GhostexSession, 'gbotsChat'>): 'byGhostexAi' | 'own' | undefined {
+  if (session.gbotsChat === undefined) return undefined;
+  return session.gbotsChat.openedBy === 'chief' ? 'byGhostexAi' : 'own';
 }
 
 /** A row's time: the clock today, the weekday this week, else the date (desktop gbots_space.rs `time_label`). */
@@ -299,7 +330,7 @@ export function gbotTimeLabel(atMs: number, nowMs: number = Date.now()): string 
   const now = new Date(nowMs);
   const day = (date: Date): number => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
   const days = Math.round((day(now) - day(when)) / 86_400_000);
-  if (days <= 0) return `${when.getHours()}:${String(when.getMinutes()).padStart(2, '0')}`;
+  if (days <= 0) return clockTime(when);
   if (days < 7) return when.toLocaleDateString(undefined, { weekday: 'short' });
   return when.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }

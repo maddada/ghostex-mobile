@@ -9,6 +9,7 @@ import { PermissionsCopy } from '../../copy/permissions';
 import type { MachineConnectionTarget } from '../../machines/credentials';
 import { readAgentChanges, undoAgentChange, type AgentChange } from '../../settings/agentChanges';
 import { useAppearance } from '../../theme/useAppearance';
+import { shortDayAndClock, useHour24 } from '../../time/clock';
 import { SettingsSection } from './SectionBoundary';
 import {
   Caption,
@@ -22,15 +23,6 @@ import {
 
 const copy = PermissionsCopy.agentChanges;
 const FIRST_SHOWN = 6;
-
-function when(atMs: number): string {
-  return new Date(atMs).toLocaleString(undefined, {
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
 
 export function AgentChangesSection({ machine }: { machine: MachineConnectionTarget }) {
   const [changes, setChanges] = useState<AgentChange[] | null>(null);
@@ -93,6 +85,7 @@ function ChangeRows({
   undoing: number | null;
   onUndo: (id: number) => void;
 }) {
+  useHour24();
   const styles = useSettingsStyles();
   const appearance = useAppearance();
   const row = useRowStyle();
@@ -100,7 +93,7 @@ function ChangeRows({
     [
       change.detail,
       copy.by(change.who),
-      when(change.atMs),
+      shortDayAndClock(new Date(change.atMs)),
       change.undoneBy === null ? '' : copy.undoneBy(change.undoneBy),
     ]
       .filter((part) => part.length > 0)

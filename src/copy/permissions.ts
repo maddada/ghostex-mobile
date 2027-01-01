@@ -5,6 +5,7 @@
  */
 
 import { localized } from '../i18n';
+import { fill } from '../i18n/fill';
 import type { PermissionLevel } from '../settings/permissionLevel';
 
 export const PermissionsCopy = localized({
@@ -19,6 +20,11 @@ export const PermissionsCopy = localized({
     `Some switches on ${computer} no longer match this level. Pick a level to set them all again.`,
   footer:
     'Pairing and Collab approvals always ask. Delete checks, folder trust and exceptions are on the computer, in Settings › Agent Permissions.',
+  folderTrustOff: (computer: string) =>
+    fill(
+      "Also asks before trusting a new folder. To change that, use the Ghostex app on {computer} or connect this phone with that computer's code.",
+      { computer },
+    ),
   noComputers: 'Pair a computer to set how its agents ask.',
   saving: 'Saving…',
   failed: 'Level not changed',
@@ -36,7 +42,7 @@ export const PermissionsCopy = localized({
     'skip-permissions': {
       label: 'Skip permissions',
       runs: 'Edits, copies files, runs commands, trusts folders and leaves plan mode without asking',
-      checked: 'The supervisor model checks deletes first',
+      checked: 'In Native chats, the supervisor model checks deletes first',
       asks: 'Pairing, sharing and secrets still ask',
     },
   } satisfies Record<PermissionLevel, { label: string; runs?: string; checked?: string; asks: string }>,
@@ -47,7 +53,7 @@ export const PermissionsCopy = localized({
     responsibility: 'Back up your data and run agents in a sandbox or Cloud Box when working with untrusted code.',
     checkedLabel: 'Still checked',
     checked:
-      'Delete commands go to the supervisor model first. Removing your home, system, or project folder is always blocked.',
+      "Delete commands go to the supervisor model first. Removing your home, system, or project folder is always blocked. This doesn't cover Terminal-based chats.",
     asksLabel: 'Still asks you',
     asks: 'Pairing a phone or computer, Easy Connect, Collab shares, private secret cards, and an agent changing which model threads use, turning on a feature or waking a computer.',
     presence: (ios: boolean) => `Turning this on asks for ${ios ? 'Face ID' : 'your fingerprint'} first.`,
@@ -78,7 +84,7 @@ export const PermissionsCopy = localized({
     placeholder: '~/Library/Caches/my-build-tool',
     remove: (folder: string) => `Remove ${folder}`,
     footer: (computer: string) =>
-      `Type a folder's path on ${computer}; ~ is its home folder. Keys, logins and settings files stay protected inside these folders. Only you can add a folder; agents can't.`,
+      `Type a folder's path on ${computer}; ~ is its home folder. Keys, logins and settings files stay protected inside these folders. Agents aren't allowed to add a folder.`,
     refused: "Your home folder and the top folder of the disk can't be allowed. Pick a folder inside them.",
     failed: 'Folders not changed',
   },

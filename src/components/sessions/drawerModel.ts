@@ -401,8 +401,9 @@ export function hideProjectsWithoutSessions(
 ): { blocks: DrawerBlock[]; emptyProjects: number } {
   const shown = withoutEmptyNoProject(blocks);
   if (!hide) return { blocks: shown, emptyProjects: 0 };
-  // Ghostex AI's row stays without sessions.
-  const hasSessions = (card: ProjectCardBlock): boolean => card.header.isHome === true || card.header.sessionCount > 0;
+  // Ghostex AI's row and a GBot stay without sessions.
+  const hasSessions = (card: ProjectCardBlock): boolean =>
+    card.header.isHome === true || card.header.gbot !== undefined || card.header.sessionCount > 0;
   let emptyProjects = 0;
   const kept: DrawerBlock[] = [];
   for (const block of shown) {

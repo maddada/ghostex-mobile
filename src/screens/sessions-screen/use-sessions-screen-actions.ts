@@ -41,7 +41,10 @@ import {
   StartingChatCopy,
 } from '../../copy';
 import { isDemoMachine } from '../../demo/identity';
-import type { OptimisticInventoryChange } from '../../inventory/optimistic';
+import {
+  orderSessionIdsChildrenFirst,
+  type OptimisticInventoryChange,
+} from '../../inventory/optimistic';
 import { useInventoryStore } from '../../inventory/store';
 import { machineDisplayLabel, type MachineRecord } from '../../machines/store';
 import type { RootStackParamList } from '../../navigation/types';
@@ -56,6 +59,7 @@ import { acknowledgeSessionAttention } from '../../terminal/attention';
 import { markSessionOpen, markSessionOpenTap } from '../../terminal/openTiming';
 import { attachSessionKey, TerminalOpenTimedOut, useTerminalStore } from '../../terminal/sessions';
 import { holdTerminal } from '../../terminal/terminalHold';
+import { openedAsCoordinator } from '../../chat/native/coordinatorDrafts';
 import { handOverFirstMessage, handOverTyping, putFirstMessage, whenChatTakesText } from '../../chat/native/firstMessage';
 import type { RustChatHost } from '../../chat/rust/host';
 import { armSessionChatSearch } from '../../chat/native/sessionShell';
@@ -87,7 +91,6 @@ type SessionsNavigation = NativeStackScreenProps<RootStackParamList, 'Sessions'>
 export type CreationRefusal = {
   reason: string;
   raw: string;
-  open?: () => Promise<void>;
 };
 
 export type SessionsScreenActionsDeps = {
@@ -213,6 +216,8 @@ export function useSessionsScreenActions({
         projectId: string;
         title: string;
         trackUntouchedDraft?: boolean;
+        /** It opens with Coordinator on (chat/native/coordinatorDrafts.ts). */
+        coordinator?: boolean;
       },
       options?: {
         chatSearch?: ChatFind | null;
@@ -283,7 +288,8 @@ export function useSessionsScreenActions({
         }
         seedInitialPresentation(target.id, chatLaunch.projectId, sessionId, presentation);
       }
-      if (chatLaunch?.trackUntouchedDraft === true) {
+      // A coordinator was asked for: such a draft stays, as on the computer (`draft_setup_changed`).
+      if (chatLaunch?.trackUntouchedDraft === true && chatLaunch.coordinator !== true) {
         trackUntouchedDraft(sessionKey, { machine: target, projectId: chatLaunch.projectId, sessionId });
       }
       const opening = beginOpening(sessionKey);
@@ -377,12 +383,27 @@ export function useSessionsScreenActions({
   const runBulkSessionActions = useCallback(
     async (target: MachineRecord, actions: readonly BulkSessionAction[]): Promise<void> => {
       setOverlay(NONE);
-      const changes = actions.flatMap((action) =>
+      // Order bulk closes children-first so nested workers/threads/subworkers always close before
+      // their parent coordinator or lead even when talking to an older computer sequentially.
+      const allCloses =
+        actions.length > 1 && actions.every((action) => action.optimisticChange?.kind === 'sessionClose');
+      let orderedActions = actions;
+      if (allCloses) {
+        const currentSummary = useInventoryStore.getState().inventoriesByMachineId[target.id]?.summary;
+        const orderedIds = orderSessionIdsChildrenFirst(
+          currentSummary,
+          actions.map((action) => action.sessionId),
+        );
+        const byId = new Map<string, BulkSessionAction>();
+        for (const action of actions) byId.set(action.sessionId, action);
+        orderedActions = orderedIds.map((id) => byId.get(id)!).filter(Boolean);
+      }
+      const changes = orderedActions.flatMap((action) =>
         action.optimisticChange === undefined ? [] : [action.optimisticChange],
       );
       const mutationIds = useInventoryStore.getState().beginOptimisticMutations(target.id, changes);
       let mutationIndex = 0;
-      const prepared = actions.map((action) => {
+      const prepared = orderedActions.map((action) => {
         const mutationId = action.optimisticChange === undefined ? null : mutationIds[mutationIndex++];
         return { action, mutationId };
       });
@@ -423,11 +444,10 @@ export function useSessionsScreenActions({
 
   /**
    * Runs a create command and opens what it made. Chat creation opens from the returned identity; inventory and
-   * attachment finish in the background. With `keepOverlay` (the New Coordinator form) the form stays open while the
-   * computer answers and closes only once it is created, and only while `stillOpen` says it is the form that asked
+   * attachment finish in the background. With `keepOverlay` (sharing into a new chat) the asking form stays open while
+   * the computer answers and closes only once it is created, and only while `stillOpen` says it is the form that asked
    * (one cancelled meanwhile gets a status line instead, and nothing opens over the newer form); a refusal is returned
-   * for the form to show. When the computer says it made the session but could not start it (`createdSessionIdOf`
-   * finds its id in the refusal), the refusal carries `open`, which opens that session instead of making another.
+   * for the form to show.
    */
   const runCreationFlow = useCallback(
     async (
@@ -444,9 +464,10 @@ export function useSessionsScreenActions({
       options?: {
         keepOverlay?: boolean;
         stillOpen?: () => boolean;
-        createdSessionIdOf?: (reason: string) => string | null;
         /** The session exists and opens next. */
         onCreated?: (sessionId: string) => void;
+        /** What the session needs before it opens. */
+        beforeOpen?: (sessionId: string) => Promise<void>;
         /** The agent is not installed there: the asking form says so itself, instead of the notice card. */
         onMissingAgent?: (agentName: string) => void;
       },
@@ -485,20 +506,7 @@ export function useSessionsScreenActions({
         const reason = error instanceof Error ? error.message : String(error);
         const raw = error instanceof GhostexCliFailure ? error.raw : reason;
         setProgress(null);
-        const openSession = async (sessionId: string): Promise<void> => {
-          setOverlay(NONE);
-          try {
-            await open(sessionId);
-          } catch (openError) {
-            setTransientStatus(openError instanceof Error ? openError.message : String(openError));
-          }
-        };
-        const createdId = options?.createdSessionIdOf?.(raw) ?? null;
-        const refusal: CreationRefusal = {
-          reason,
-          raw,
-          ...(createdId !== null ? { open: () => openSession(createdId) } : {}),
-        };
+        const refusal: CreationRefusal = { reason, raw };
         if (!keepOverlay || !stillOpen()) setTransientStatus(reason);
         return refusal;
       }
@@ -513,6 +521,7 @@ export function useSessionsScreenActions({
         if (sessionId !== null) {
           if (!isDemoMachine(target)) recordOnboardingStep('first_session', target);
           options?.onCreated?.(sessionId);
+          await options?.beforeOpen?.(sessionId);
           await open(sessionId, createdLaunchOptions(result.json));
         } else {
           if (!chatLaunch) await refreshMachine(target);
@@ -546,7 +555,11 @@ export function useSessionsScreenActions({
     ): Promise<void> => {
       setOverlay(NONE);
       const starting = useStartingChats.getState();
-      const startingId = starting.begin(`${target.id}:${chatLaunch.projectId}`, chatLaunch.title);
+      const startingId = starting.begin(
+        `${target.id}:${chatLaunch.projectId}`,
+        chatLaunch.title,
+        chatLaunch.coordinator,
+      );
       const onScreen = (): boolean => {
         const route = navigationRef.isReady() ? navigationRef.getCurrentRoute() : undefined;
         return route?.name === 'StartingChat' && route.params.startingId === startingId;
@@ -573,17 +586,22 @@ export function useSessionsScreenActions({
         if (!isDemoMachine(target)) recordOnboardingStep('first_session', target);
         forgetStartingChatRetry(startingId);
         const created = { machine: target, projectId: chatLaunch.projectId, sessionId };
+        if (chatLaunch.coordinator === true) openedAsCoordinator(attachSessionKey(target.id, sessionId));
+        const refused = (problem: string): void => setTransientStatus(problem, { error: true });
         const settle = (host: RustChatHost | null): void => {
           const message = starting.settle(startingId);
           if (message === null) return;
           if (host !== null) {
-            putFirstMessage(host, message);
+            putFirstMessage(created, host, message, refused);
             return;
           }
-          handOverFirstMessage(created, message, () => {
+          const late = (): void => {
+            // A coordinator can be sent with nothing typed: nothing to copy then, its chat still has Coordinator on.
+            if (message.text.trim().length === 0) return;
             void Clipboard.setStringAsync(message.text);
             setTransientStatus(StartingChatCopy.late, { error: true, title: StartingChatCopy.lateTitle });
-          });
+          };
+          handOverFirstMessage(created, message, late, refused);
         };
         let settlesLater = false;
         const attached = attachCreated(target, sessionId, chatLaunch, {

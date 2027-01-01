@@ -227,6 +227,7 @@ export function ImageViewerModal({
             <ZoomSurface
               zoom={{ scale, offsetX, offsetY }}
               fitted={fitted}
+              maxZoom={maxZoomFor(natural, fitted)}
               hasPrevious={hasPrevious}
               hasNext={hasNext}
               label={image.alt || image.label || 'Image'}
@@ -327,6 +328,7 @@ export type Zoom = { scale: SharedValue<number>; offsetX: SharedValue<number>; o
 export function ZoomSurface({
   zoom,
   fitted,
+  maxZoom = MAX_ZOOM,
   hasPrevious = false,
   hasNext = false,
   label,
@@ -336,6 +338,8 @@ export function ZoomSurface({
 }: {
   zoom: Zoom;
   fitted: { width: number; height: number };
+  /** How far a pinch zooms in, as times the fitted size (`maxZoomFor`). */
+  maxZoom?: number;
   /** Whether a swipe has a picture to go to on that side; needs `onStep`. */
   hasPrevious?: boolean;
   hasNext?: boolean;
@@ -381,7 +385,7 @@ export function ZoomSurface({
     },
     onUpdate: (event) => {
       const from = start.value;
-      const next = Math.min(MAX_ZOOM, Math.max(1, from.scale * event.scale));
+      const next = Math.min(maxZoom, Math.max(1, from.scale * event.scale));
       // Keep the point of the picture that was under the fingers under them as they move.
       const pointX = (from.focalX - stageWidth.value / 2 - from.x) / from.scale;
       const pointY = (from.focalY - stageHeight.value / 2 - from.y) / from.scale;
@@ -482,7 +486,8 @@ export function ZoomSurface({
   );
 }
 
-const MAX_ZOOM = 4;
+/** How far a pinch zooms in, as times the picture's own size; the computer's viewer has the same limit. */
+const MAX_ZOOM = 20;
 const DOUBLE_TAP_ZOOM = 2.5;
 /** How far a finger travels sideways before a swipe steps to another picture. */
 const SWIPE_STEP = 60;
@@ -501,6 +506,15 @@ function fit(natural: { width: number; height: number } | null, maxWidth: number
   if (natural === null || natural.width <= 0 || natural.height <= 0) return { width: maxWidth, height: maxHeight };
   const scale = Math.min(1, maxWidth / natural.width, maxHeight / natural.height);
   return { width: natural.width * scale, height: natural.height * scale };
+}
+
+/**
+ * How far a pinch zooms a picture in, as times its fitted size. A big screenshot is fitted at a tenth of its own size or
+ * less, so a limit of 4 times the fitted size left its text too small to read (user, 2026-12-30: "make it be able to zoom alot").
+ */
+export function maxZoomFor(natural: { width: number } | null, fitted: { width: number }): number {
+  if (natural === null || fitted.width <= 0) return MAX_ZOOM;
+  return MAX_ZOOM * Math.max(1, natural.width / fitted.width);
 }
 
 /** One named button of the bar under the picture. */

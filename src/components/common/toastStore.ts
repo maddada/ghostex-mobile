@@ -22,8 +22,8 @@ export type Notice = {
   durationMs?: number;
   /** An accessible alert, with an explicit iOS announcement where live regions do not apply. */
   announce?: boolean;
-  /** One button at the notice's end. */
-  action?: { label: string; onPress: () => void };
+  /** One button at the notice's end; `countsDown` shows how long an Undo is still there (`CountdownBar.tsx`). */
+  action?: { label: string; onPress: () => void; countsDown?: boolean };
   /** Its distance from the bottom of the screen, where no `ToastPlace` says one. */
   bottom?: number;
   /** The person closed it, by a swipe or a screen reader's Dismiss; not when its time or place ended. */
@@ -61,13 +61,9 @@ export type ShownNotice = { readonly notice: Notice; readonly leaving: boolean; 
  */
 let stack: readonly ShownNotice[] = [];
 let nextId = 1;
-let height = 0;
-/** How much of the view under them the notices with a button cover, from where they stand up; 0 without one. */
-let covers = 0;
 const listeners = new Set<() => void>();
 
 function notify(): void {
-  covers = stack.some(({ notice, leaving }) => notice.action !== undefined && !leaving) ? height : 0;
   for (const listener of listeners) listener();
 }
 
@@ -128,14 +124,6 @@ export function replaceToastMessage(id: number, message: string): void {
 export function clearToast(id: number): void {
   if (!stack.some((shown) => shown.notice.id === id && !shown.leaving)) return;
   setStack(stack.map((shown) => (shown.notice.id === id ? { ...shown, leaving: true } : shown)));
-}
-
-export const toastCovers = (): number => covers;
-
-/** The notices are `next` tall now. */
-export function setToastHeight(next: number): void {
-  height = next;
-  notify();
 }
 
 /** It has faded out or was swiped away. */

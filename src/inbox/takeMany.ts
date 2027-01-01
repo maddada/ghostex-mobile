@@ -77,6 +77,7 @@ export function takeMany(going: readonly InboxEntry[], many: TakeMany): void {
     durationMs: wait,
     action: {
       label: InboxCopy.undo,
+      countsDown: true,
       onPress: () => {
         if (timer !== null) clearTimeout(timer);
         clearToast(toast);

@@ -1,238 +1,39 @@
 /**
- * The working card (`workingCard`, decided in packages/gx-chat-core/src/extras/working_card.rs). Port
- * of desktop `working_card.rs`: one row with the spark and the working or worked line, right above
- * the cards and the composer, so the transcript's visible area ends above it and nothing scrolls
- * under it. The pills it used to carry sit in the chat box's strip (`PillsStrip.tsx`). It never
- * opens; while the scroll-to-bottom pill shows, a tap anywhere on the card scrolls to the bottom
- * (otherwise a tap does nothing). The inverted transcript already keeps a short conversation at its
- * bottom, right above this row.
- *
- * A label longer than the card is cut with an ellipsis, a tool's file paths shortened to their file
- * names (the core's `labelParts`); pressing and holding the card shows the whole label in a bubble
- * above it, as hovering does on the desktop.
+ * The agent's status (`workingCard`, decided in packages/gx-chat-core/src/extras/working_card.rs) as
+ * the transcript's last row, and the scroll-to-bottom button that carries a turning ring while the
+ * agent works and that row is scrolled out of sight. Desktop: `status_row.rs` and `scroll_bottom.rs`
+ * in apps/desktop/src/app/native_chat. A label longer than the row is cut with an ellipsis.
  */
 
-import { memo, useEffect, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { memo } from 'react';
+import { Animated, Easing, Pressable, Text, View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
+import Svg, { Path } from 'react-native-svg';
 
-import type { ChatDocument, WorkingCard as WorkingCardValue } from '../../rust/document';
+import type { ChatDocument } from '../../rust/document';
 import { useTranscriptBottomStore } from '../transcript/bottomStore';
-import { QUIET_ICON_GAP, QUIET_LINE_HEIGHT, QUIET_TEXT_SIZE, quietDim } from '../transcript/quietWork';
+import { QUIET_ICON_GAP, QUIET_LINE_HEIGHT, QUIET_TEXT_SIZE } from '../transcript/quietWork';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { Glyph } from './icons';
 import { isTrue, num, obj, str } from './json';
-import { chatCardsShown, COMPOSER_TOP_PADDING, STACK_GAP } from './NativeChatCards';
-import { PulseDot, Spinner } from './primitives';
+import { useLoop } from './primitives';
 import { ProgressTrack, VISUAL, WorkingSpark } from './WorkingStrip';
 import { columnPercentStyle, useTranscriptColumnPercent } from '../transcript/rowWidth';
 
 /** The transcript rows' column (`Transcript.tsx` `ROW_MAX_WIDTH`), widened like the rows by ../transcript/rowWidth.ts. */
 const ROW_MAX_WIDTH = 768;
-const HEADER_PAD_Y = 6;
-/** The line's height, the pills' 22 it was sized for, so the bar keeps its height (desktop `LINE_HEIGHT`). */
-const LINE_HEIGHT = 22;
+/** The mark's box, a quiet line's own icon size, so the words start where a quiet line's do. */
+const MARK = 13;
 
 /**
- * The gap between the card's bottom edge and the chat box's top edge when nothing stacks between
- * them; the composer brings 6 of it (`NativeComposer.tsx` `root.paddingTop`), the card's row the rest.
- *
- * CDXC:SessionChat 2026-10-18 DECISION:
- * User, pointing at the gap between the working card and the chat box: "reduce the margin here to
- * 9px". A card stacked under the working card sits `STACK_GAP` below it instead (the 2026-10-23
- * decision in `NativeChatCards.tsx`). Desktop: `WORKING_CARD_GAP` in
- * apps/desktop/src/app/native_chat/working_card.rs.
- */
-const BOX_GAP = 9;
-/*
- * CDXC:SessionChat 2026-10-20 DECISION:
- * User: "i want clicking anywhere on the bar that's above the composer to scroll to the bottom (when the scroll to bottom button is shown) so i dont need to click specifically on that button". The card's own press scrolls to the bottom while the pill shows. Desktop: `render_working_card` in apps/desktop/src/app/native_chat/working_card.rs.
- */
-
-/** Nothing stacks between the card and the chat box: no card band and nothing above the box in the composer. */
-function sitsOnBox(document: ChatDocument): boolean {
-  return (
-    !chatCardsShown(document) &&
-    document.incomingDraft === null &&
-    !document.note.open &&
-    document.catchUp?.open !== true &&
-    obj(document.suggestions) === null &&
-    document.runLocation === undefined
-  );
-}
-
-/** The card's share of the gap under it: the card band brings its own top padding, the composer 6. */
-export function cardGap(document: ChatDocument): number {
-  if (sitsOnBox(document)) return BOX_GAP - COMPOSER_TOP_PADDING;
-  return chatCardsShown(document) ? 0 : STACK_GAP - COMPOSER_TOP_PADDING;
-}
-
-/** Whether the working card draws a bar (the same test `WorkingCard` returns null on). */
-export function workingCardShown(document: ChatDocument): boolean {
-  const card = document.workingCard;
-  // Status line in the chat: the line is the transcript's last row instead (`StatusTail`), unless
-  // the chat is empty and has no row to end with (gx-chat-core `inTranscript`).
-  if (card?.inTranscript === true) return false;
-  return card !== undefined && card.visible === true && card.label !== null;
-}
-
-/** Whether the transcript ends with the status row (`StatusTail`): the core draws the line in the transcript (`inTranscript`: Status line in the chat is on and the transcript has rows), the list has rows and the card would show (desktop `status_tail_wanted`). */
-export function statusTailShown(document: ChatDocument, rowCount: number): boolean {
-  const card = document.workingCard;
-  return (
-    card?.inTranscript === true && rowCount > 0 && card !== undefined && card.visible === true && card.label !== null
-  );
-}
-
-/** How long a finished turn's "Worked for" line stays (desktop working_card.rs `WORKED_LINE_MS`). */
-const WORKED_LINE_MS = 60_000;
-
-/**
- * The turn ended more than a minute ago, so its "Worked for" line has gone (the time stays on the
- * turn's own row in the chat); the caller draws again when the minute is up. False while the agent
- * works, and with an older core that sends no `workedAtMs`. Desktop: `worked_line_spent` and
- * `wake_when_worked_line_ends` in apps/desktop/src/app/native_chat/working_card.rs.
- *
- * CDXC:Coordinators 2026-11-11 DECISION:
- * User, picking on the chat box bars page: "Worked for 28s" and what changed stay for one minute
- * after the turn ends, then go; an idle chat with a dock shows only the count, and a chat with no
- * dock loses its status bar the same minute later.
- */
-export function useWorkedLineSpent(card: WorkingCardValue | undefined): boolean {
-  const at = card?.phase === 'worked' && typeof card.workedAtMs === 'number' ? card.workedAtMs : null;
-  const [, wake] = useState(0);
-  useEffect(() => {
-    if (at === null) return undefined;
-    const left = at + WORKED_LINE_MS - Date.now();
-    if (left <= 0) return undefined;
-    const timer = setTimeout(() => wake((n) => n + 1), left + 50);
-    return () => clearTimeout(timer);
-  }, [at]);
-  return at !== null && Date.now() - at >= WORKED_LINE_MS;
-}
-
-/**
- * The status the dock's bar carries at its left instead of the card (`WorkCards.tsx` `WorkDock`):
- * the card's value when it would show above the chat box, null when it would not, the transcript
- * draws it as its last row, or its Worked line's minute is up (desktop `dock_status_card`).
- */
-export function dockStatusCard(document: ChatDocument, spent: boolean): WorkingCardValue | null {
-  const card = document.workingCard;
-  if (card === undefined || card.visible !== true || card.label === null) return null;
-  if (card.inTranscript === true || spent) return null;
-  return card;
-}
-
-/**
- * The card's line: the lead glyph and the label, cut with an ellipsis at its end, then a live
- * activity's numbers. The card draws it in its capsule and the dock's bar at its left (desktop
- * `working_line_in_bar`).
- */
-export function WorkingLine({ card }: { card: WorkingCardValue }) {
-  const styles = useStyles();
-  const label = card.label ?? '';
-  const strong = card.labelKind === 'tool' || card.labelKind === 'activity';
-  const parts = card.labelParts ?? [];
-  const textStyle = strong ? styles.labelStrong : styles.label;
-  return (
-    <>
-      <Lead card={card} />
-      <View style={styles.labelSlot}>
-        <Text style={textStyle} numberOfLines={1} ellipsizeMode="tail">
-          {parts.length > 0
-            ? parts.map((part, index) => (
-                <Text key={index} style={part.dim === true ? styles.dim : null}>
-                  {part.text}
-                </Text>
-              ))
-            : label}
-        </Text>
-        {card.labelKind === 'activity' ? <ActivityTrailing activity={obj(card.activity)} /> : null}
-      </View>
-    </>
-  );
-}
-
-/**
- * The dock's bar at its left while the agent has not started or its Worked line's minute is up:
- * the Worked line's look with a plain circle and "Idle", so the bar's left is never empty
- * (desktop `idle_line_in_bar`; CDXC:Coordinators 2026-11-26 in `WorkCards.tsx` `DockHeader`).
- */
-export function IdleLine() {
-  const styles = useStyles();
-  const P = useTranscriptTheme();
-  return (
-    <>
-      <View style={styles.sparkBox}>
-        <Glyph name="circle" size={VISUAL.sparkSize} color={P.muted} />
-      </View>
-      <View style={styles.labelSlot}>
-        <Text style={styles.label} numberOfLines={1} ellipsizeMode="tail">
-          Idle
-        </Text>
-      </View>
-    </>
-  );
-}
-
-export function WorkingCard({
-  document,
-  hidden = false,
-}: {
-  document: ChatDocument;
-  /** The dock's bar carries the status instead, or the Worked line's minute is up. */
-  hidden?: boolean;
-}) {
-  const styles = useStyles();
-  const columnWidth = columnPercentStyle(useTranscriptColumnPercent());
-  const awayFromBottom = useTranscriptBottomStore((store) => store.awayFromBottom);
-  const jumpToBottom = useTranscriptBottomStore((store) => store.jumpToBottom);
-  const [held, setHeld] = useState(false);
-  const card = document.workingCard;
-  if (hidden || card === undefined || card.visible !== true || card.label === null) return null;
-  // Status line in the chat: the line is the transcript's last row instead (`StatusTail`).
-  if (card.inTranscript === true) return null;
-  const showJump = awayFromBottom && jumpToBottom !== null;
-  const label = card.label;
-  return (
-    <View style={styles.row}>
-      <View style={[styles.column, columnWidth, { paddingBottom: cardGap(document) }]}>
-        <Pressable
-          onPress={showJump ? () => jumpToBottom?.() : undefined}
-          onLongPress={() => setHeld(true)}
-          onPressOut={() => setHeld(false)}
-          accessibilityRole="summary"
-          accessibilityLabel={card.ariaLabel}
-          style={styles.card}
-        >
-          <WorkingLine card={card} />
-        </Pressable>
-        {held ? (
-          <View pointerEvents="none" style={styles.bubble}>
-            <Text style={styles.bubbleText}>{label}</Text>
-          </View>
-        ) : null}
-      </View>
-    </View>
-  );
-}
-
-/**
- * Status line in the chat (`chatLook.statusInTranscript`, gx-chat-core `transcript/chat_look.rs`):
- * the card's line drawn as the transcript's last row while the agent works (or a compaction runs),
- * in the quiet style's type (12.5pt on a 20pt line, dim), instead of the capsule above the chat box.
- * When the turn ends the row goes and that reply's Worked line keeps the time. The pills and armed
- * timers stay in the chat box's strip. The spark and the activity's loader animate on the native
+ * The status row: the turning spark and "Thinking…", "Writing…" or a live activity, in a quiet
+ * line's type, the last thing in the chat while the agent works. The spark animates on the native
  * driver inside this row alone, so the transcript's rows never draw again for its frames.
- *
- * CDXC:SessionChat 2026-11-07 SEE-ALSO:
- * packages/gx-chat-core/src/transcript/chat_look.rs (the user decision; an opt-in alternative to the 2026-10-18 DECISION in packages/gx-chat-core/src/extras/working_card.rs, which still describes the default), apps/desktop/src/app/native_chat/status_tail.rs (the desktop's row).
  */
 export const StatusTail = memo(function StatusTail({ document }: { document: ChatDocument }) {
   const styles = useStyles();
-  const P = useTranscriptTheme();
   const card = document.workingCard;
   if (card === undefined || card.label === null) return null;
-  const named = card.labelKind === 'tool' || card.labelKind === 'activity';
   const parts = card.labelParts ?? [];
   const activity = obj(card.activity);
   const percent = num(activity, 'percent');
@@ -246,20 +47,14 @@ export const StatusTail = memo(function StatusTail({ document }: { document: Cha
     .join(', ');
   return (
     <View accessibilityRole="summary" accessibilityLiveRegion="polite" accessibilityLabel={spoken} style={styles.tail}>
-      <Lead card={card} />
-      <View style={[styles.labelSlot, styles.tailSlot]}>
+      <StatusMark />
+      <View style={styles.labelSlot}>
         <Text
-          style={[styles.tailLabel, { color: named ? P.muted : quietDim(P) }]}
+          style={styles.tailLabel}
           numberOfLines={1}
           ellipsizeMode="tail"
         >
-          {parts.length > 0
-            ? parts.map((part, index) => (
-                <Text key={index} style={part.dim === true ? { color: quietDim(P) } : null}>
-                  {part.text}
-                </Text>
-              ))
-            : card.label}
+          {parts.length > 0 ? parts.map((part) => part.text).join('') : card.label}
         </Text>
         {card.labelKind === 'activity' ? <ActivityTrailing activity={activity} /> : null}
       </View>
@@ -269,8 +64,8 @@ export const StatusTail = memo(function StatusTail({ document }: { document: Cha
 
 /**
  * Scroll-to-bottom on its own over the transcript's bottom edge, while the reader is away from the
- * bottom: a round ↓ button at the right, right above the Inbox dock (or the working card or chat box
- * when there is no dock), its right edge on theirs.
+ * bottom: a round ↓ button at the right, right above the Inbox dock (or the chat box when there is
+ * no dock), its right edge on theirs.
  *
  * CDXC:SessionChat 2026-11-26 SEE-ALSO: The user's words ("place it on the right side above the
  * inbox as a button pointing down ... same bg style as the header of the inbox ... outline like
@@ -284,21 +79,23 @@ export const StatusTail = memo(function StatusTail({ document }: { document: Cha
  * the ↓ riding at the strip's left while the strip showed (desktop `render_lone_scroll_bottom` still
  * steps aside for its strip).
  */
-export function LoneScrollBottom() {
+export function LoneScrollBottom({ working }: { working: boolean }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
   const columnWidth = columnPercentStyle(useTranscriptColumnPercent());
   const awayFromBottom = useTranscriptBottomStore((store) => store.awayFromBottom);
+  const statusOutOfSight = useTranscriptBottomStore((store) => store.statusOutOfSight);
   const jumpToBottom = useTranscriptBottomStore((store) => store.jumpToBottom);
   if (!awayFromBottom || jumpToBottom === null) {
     return null;
   }
+  const ring = working && statusOutOfSight;
   return (
     <View pointerEvents="box-none" style={styles.lone}>
       <View pointerEvents="box-none" style={[styles.loneColumn, columnWidth]}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Scroll to bottom"
+          accessibilityLabel={ring ? 'Scroll to bottom, the agent is working' : 'Scroll to bottom'}
           onPress={() => jumpToBottom()}
           hitSlop={8}
           style={styles.jumpDown}
@@ -310,34 +107,44 @@ export function LoneScrollBottom() {
             </>
           )}
         </Pressable>
+        {ring ? <JumpRing /> : null}
       </View>
     </View>
   );
 }
 
-function Lead({ card }: { card: WorkingCardValue }) {
+/** The turning spark in a quiet line's icon place. */
+export function StatusMark() {
+  const styles = useStyles();
+  return (
+    <View style={styles.mark}>
+      <View style={styles.markSpark}>
+        <WorkingSpark />
+      </View>
+    </View>
+  );
+}
+
+/** The turning ring round the ↓ button: two thirds of a turn, or a whole still one with Reduce Motion. */
+function JumpRing() {
   const styles = useStyles();
   const P = useTranscriptTheme();
-  if (card.labelKind === null) return null;
-  if (card.labelKind === 'activity') {
-    return (
-      <View style={styles.sparkBox}>
-        {isTrue(obj(card.activity), 'shellsRunning') ? (
-          <Spinner size={14} color={P.controlPrimary} />
-        ) : (
-          <PulseDot size={6} color={P.controlPrimary} active />
-        )}
-      </View>
-    );
-  }
-  if (card.labelKind === 'worked') {
-    return (
-      <View style={styles.sparkBox}>
-        <Glyph name="check" size={VISUAL.sparkSize} color={P.muted} />
-      </View>
-    );
-  }
-  return card.working ? <WorkingSpark /> : null;
+  const still = useReducedMotion();
+  const turn = useLoop(1600, Easing.linear, !still);
+  const rotate = turn.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
+  return (
+    <Animated.View pointerEvents="none" style={[styles.jumpRing, { transform: [{ rotate }] }]}>
+      <Svg width={28} height={28} viewBox="0 0 28 28">
+        <Path
+          d={still ? 'M14 1a13 13 0 1 1 0 26a13 13 0 1 1 0 -26' : 'M14 1a13 13 0 1 1-11.26 19.5'}
+          fill="none"
+          stroke={still ? P.muted : P.primary}
+          strokeWidth={2}
+          strokeLinecap="round"
+        />
+      </Svg>
+    </Animated.View>
+  );
 }
 
 /** A live activity's progress track, clock, tokens and percent after its label (compaction). */
@@ -363,16 +170,6 @@ function ActivityTrailing({ activity }: { activity: Record<string, unknown> | nu
 }
 
 const useStyles = themedStyles((P) => ({
-  /** Its own row above the cards and the composer, in the rows' column. */
-  row: {
-    width: '100%',
-    alignItems: 'center',
-  },
-  column: {
-    width: '100%',
-    maxWidth: ROW_MAX_WIDTH,
-    paddingHorizontal: 12,
-  },
   /** Scroll-to-bottom alone over the transcript's bottom edge, at the card's right end. */
   lone: {
     position: 'absolute',
@@ -413,65 +210,29 @@ const useStyles = themedStyles((P) => ({
   jumpDownTintPressed: {
     backgroundColor: P.ink(0.035 + 0.08),
   },
-  card: {
-    minHeight: LINE_HEIGHT + HEADER_PAD_Y * 2,
-    paddingHorizontal: 12,
-    paddingVertical: HEADER_PAD_Y,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: VISUAL.gap,
-    // A capsule (desktop working_card.rs).
-    borderRadius: 999,
-    overflow: 'hidden',
-    // The fill of the chat box under it and of your messages.
-    backgroundColor: P.panel,
-  },
-  /** The whole label while the card is held, above the card, so the card keeps its height. */
-  bubble: {
+  /** Over the button, whose own edge is 12 from the column's (`loneColumn`). */
+  jumpRing: {
     position: 'absolute',
-    left: 12,
     right: 12,
-    bottom: '100%',
-    marginBottom: -2,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: P.inputBorder,
-    backgroundColor: P.cardPanel,
+    top: 0,
+    width: 28,
+    height: 28,
   },
-  bubbleText: {
-    color: P.foreground,
-    fontSize: 13,
-    lineHeight: 19.5,
+  mark: {
+    width: MARK,
+    height: MARK,
   },
-  sparkBox: {
-    width: VISUAL.sparkBox,
-    height: VISUAL.sparkBox,
-    alignItems: 'center',
-    justifyContent: 'center',
+  markSpark: {
+    position: 'absolute',
+    left: (MARK - VISUAL.sparkBox) / 2,
+    top: (MARK - VISUAL.sparkBox) / 2,
   },
   labelSlot: {
     flex: 1,
     minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: VISUAL.gap,
-  },
-  label: {
-    flexShrink: 1,
-    color: P.muted,
-    fontSize: VISUAL.fontSize,
-    lineHeight: VISUAL.fontSize * 1.5,
-  },
-  labelStrong: {
-    flexShrink: 1,
-    color: P.foreground,
-    fontSize: VISUAL.fontSize,
-    lineHeight: VISUAL.fontSize * 1.5,
-  },
-  dim: {
-    color: P.muted,
+    gap: QUIET_ICON_GAP,
   },
   numbers: {
     flexShrink: 0,
@@ -491,11 +252,9 @@ const useStyles = themedStyles((P) => ({
     gap: QUIET_ICON_GAP,
     overflow: 'hidden',
   },
-  tailSlot: {
-    gap: QUIET_ICON_GAP,
-  },
   tailLabel: {
     flexShrink: 1,
+    color: P.muted,
     fontSize: QUIET_TEXT_SIZE,
     lineHeight: QUIET_LINE_HEIGHT,
   },

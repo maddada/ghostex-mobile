@@ -48,6 +48,10 @@ export type SheetProps = {
    * sheet that passes one draws it.
    */
   subtitle?: string;
+  /** Drawn in place of the title and its line, right under a slimmer grabber. */
+  header?: ReactNode;
+  /** As tall as `maxHeight` lets it, whatever is in it. */
+  tall?: boolean;
   children: ReactNode;
   /**
    * Sheets opened from this one whose `visible` this one's owner decides. Never put those in `children`.
@@ -79,7 +83,7 @@ export function Sheet(props: SheetProps) {
   // What the panel shows: the live props, then the last ones while it slides away.
   const lastProps = useRef(props);
   if (visible) lastProps.current = props;
-  const { title, wholeTitle, onBack, accessory, subtitle, children, backdrop, maxHeight = '80%' } = lastProps.current;
+  const { title, wholeTitle, onBack, accessory, subtitle, header, tall, children, backdrop, maxHeight = '80%' } = lastProps.current;
   const { fontScale } = useWindowDimensions();
   const drag = useGrabberDrag(visible, onClose);
   return (
@@ -107,6 +111,7 @@ export function Sheet(props: SheetProps) {
             styles.panel,
             {
               maxHeight: foldMaxHeight ?? maxHeight,
+              ...(tall === true ? { height: foldMaxHeight ?? maxHeight } : {}),
               paddingBottom: Math.max(bottomInset, 12),
               transform: [{ translateY: Animated.add(translateY, drag.offset) }],
             },
@@ -117,10 +122,11 @@ export function Sheet(props: SheetProps) {
               {backdrop}
             </View>
           ) : null}
-          <View testID="sheet-grabber" style={styles.grabberArea} {...drag.grabber}>
+          <View testID="sheet-grabber" style={[styles.grabberArea, header !== undefined && styles.slim]} {...drag.grabber}>
             <View style={styles.grabber} />
           </View>
-          {title !== undefined || onBack !== undefined || accessory !== undefined ? (
+          {header}
+          {header === undefined && (title !== undefined || onBack !== undefined || accessory !== undefined) ? (
             <View style={styles.titleRow}>
               {onBack !== undefined ? (
                 <Pressable
@@ -149,7 +155,7 @@ export function Sheet(props: SheetProps) {
               {accessory}
             </View>
           ) : null}
-          {subtitle !== undefined && subtitle.length > 0 ? (
+          {header === undefined && subtitle !== undefined && subtitle.length > 0 ? (
             <Text style={styles.subtitle} numberOfLines={1}>
               {subtitle}
             </Text>
@@ -181,6 +187,7 @@ const useStyles = themedStyles((P) => ({
   },
   // The strip that takes the drag: the grabber with the room above and below it.
   grabberArea: { paddingVertical: 8 },
+  slim: { paddingTop: 6, paddingBottom: 2 },
   grabber: { width: 36, height: 4, borderRadius: 2, backgroundColor: P.grabber, alignSelf: 'center' },
   titleRow: {
     flexDirection: 'row',

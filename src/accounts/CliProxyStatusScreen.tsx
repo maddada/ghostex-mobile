@@ -20,15 +20,17 @@ import Chevron from '../components/common/Chevron';
 import ActionSheet from '../components/common/ActionSheet';
 import { NoticeCard } from '../components/common/NoticeCard';
 import { CliProxyCopy } from '../copy';
+import { cooldownReset } from '../i18n/cooldownReset';
+import { usageReason } from '../i18n/usageReason';
 import { isMachineEnabled, machineDisplayLabel, useMachinesStore } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
 import { machineTargetFor } from '../screens/terminal-screen/session-lookups';
 import { GhostexUiScale, GhostexRadii } from '../theme/palette';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
+import { useHour24 } from '../time/clock';
 import { usageProviderIconColor, usageProviderIconId, usageProviderLabel } from '../usage/usageMeters';
 
 import {
-  formatCooldownReset,
   readCliProxyStatus,
   resetHubAccountCooldown,
   type CliProxyHub,
@@ -426,6 +428,7 @@ function HubAccountRow({
   resetting: boolean;
   onResetCooldown: (() => void) | null;
 }) {
+  useHour24();
   const appearance = useAppearance();
   const broadcastMode = useBroadcastMode();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
@@ -445,7 +448,7 @@ function HubAccountRow({
   const iconId = usageProviderIconId(account.provider);
   const Icon = AGENT_ICONS[iconId];
   const iconColor = usageProviderIconColor(iconId, appearance.light, appearance.foreground);
-  const retryText = formatCooldownReset(account.nextRetryAfter);
+  const retryText = cooldownReset(account.nextRetryAfter);
 
   const badge =
     account.status === 'coolingDown'
@@ -462,7 +465,7 @@ function HubAccountRow({
             }
           : { label: CliProxyCopy.accountReady, color: goodColor };
 
-  const shownUsageError = useWasmMaskedText(account.usageError);
+  const shownUsageError = useWasmMaskedText(usageReason(account.usageError));
   const shownStatusMessage = useWasmMaskedText(account.statusMessage);
   return (
     <View style={[styles.accountRow, account.status === 'disabled' && styles.dim]}>

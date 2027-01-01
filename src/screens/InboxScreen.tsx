@@ -64,6 +64,7 @@ import {
   mainCount,
   needsReply,
   plainTitle,
+  projectLines,
   suggestionsIn,
   urgentIn,
   type InboxEntry,
@@ -79,7 +80,7 @@ import type { InboxPart } from '../inbox/run';
 import {
   answeredOutside,
   answerInboxItem,
-  leaveOutInboxProject,
+  leaveOutInboxProjects,
   muteInboxProject,
   rateSuggestion,
   refreshEveryInbox,
@@ -189,7 +190,7 @@ function entriesOf(inbox: InboxList, flipped: ReadonlySet<string>): Entry[] {
   const snoozed = inbox.projects
     .filter((project) => !project.muted && !project.leftOut)
     .flatMap((project) => project.snoozed.map((item) => ({ project, item })));
-  const muted = inbox.projects.filter((project) => project.muted);
+  const muted = projectLines(inbox.projects.filter((project) => project.muted));
   if (snoozed.length + muted.length > 0) entries.push({ type: 'line', key: 'line:foot' });
   if (snoozed.length > 0) {
     const open = flipped.has('snoozed');
@@ -205,7 +206,7 @@ function entriesOf(inbox: InboxList, flipped: ReadonlySet<string>): Entry[] {
     const open = flipped.has('muted');
     const label = InboxCopy.muted(muted.length);
     entries.push({ type: 'fold', key: 'muted', label, icon: 'alarm-off', finished: null, open });
-    if (open) for (const project of muted) entries.push({ type: 'muted', key: `muted:${project.key}`, project });
+    if (open) for (const [project] of muted) entries.push({ type: 'muted', key: `muted:${project!.key}`, project: project! });
   }
   return entries;
 }
@@ -339,6 +340,7 @@ function SuggestionButtons({
   item,
   title,
   chat,
+  onComment,
   appearance,
 }: {
   project: InboxProject;
@@ -346,17 +348,19 @@ function SuggestionButtons({
   title: string;
   /** Its chat's name, which has the queue it goes to. */
   chat: string;
+  /** Opens its card with the box for the words that go with it. */
+  onComment: () => void;
   appearance: Appearance;
 }) {
   const queue = item.busy ? undefined : item.answers?.find((answer) => answer.queues === true);
   if (queue === undefined) return null;
   const dismiss = suggestionDismiss(item);
-  const button = (icon: GlyphName, answer: InboxAnswer, undo: string) => (
+  const button = (icon: GlyphName, label: string, onPress: () => void) => (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${answer.label}: ${title}`}
+      accessibilityLabel={`${label}: ${title}`}
       hitSlop={{ top: 6, bottom: 6 }}
-      onPress={() => void answerInboxItem(project, item, answer.command, answer.label, undo)}
+      onPress={onPress}
       style={({ pressed }) => [
         styles.rowButton,
         { backgroundColor: pressed ? appearance.neutralFillPressed : appearance.neutralFill },
@@ -365,10 +369,16 @@ function SuggestionButtons({
       <Glyph name={icon} size={16} color={appearance.foreground} />
     </Pressable>
   );
+  const answer = ({ label, command }: InboxAnswer, undo: string) => (): void =>
+    void answerInboxItem(project, item, command, label, `${undo}: ${title}`);
   return (
     <View style={styles.rowButtons}>
-      {button('playlist-add', queue, `${InboxCopy.queuedIn(chat)}: ${title}`)}
-      {dismiss === undefined ? null : button('x', dismiss, `${InboxCopy.dismissed}: ${title}`)}
+      {button('playlist-add', queue.label, answer(queue, InboxCopy.queuedIn(chat)))}
+      {item.pause === null
+        ? null
+        : button('player-pause', item.pause.label, answer(item.pause, InboxCopy.queuedIn(chat)))}
+      {item.comment === null ? null : button('message-plus', InboxCopy.replyAndHandle, onComment)}
+      {dismiss === undefined ? null : button('x', dismiss.label, answer(dismiss, InboxCopy.dismissed))}
     </View>
   );
 }
@@ -522,15 +532,24 @@ export default function InboxScreen({ navigation }: Props) {
     }
     if (menu.kind === 'suggestions') return doing(suggestionActions(inbox.shown));
     if (menu.kind === 'projects') {
-      return inbox.projects.map((project): ContextMenuItem => ({
-        kind: 'item',
-        key: project.key,
-        label: masked(project.name),
-        selected: !project.muted && !project.leftOut,
-        disabled: project.muted,
-        suffix: project.muted ? InboxCopy.mutedMark : severalComputers ? machineNameById(project.machineId) : undefined,
-        onPress: () => leaveOutInboxProject(project, !project.leftOut),
-      }));
+      return projectLines(inbox.projects).map((line): ContextMenuItem => {
+        const project = line[0]!;
+        // A copy that is muted by itself keeps its mute: the line acts on the others.
+        const choices = line.filter((copy) => !copy.muted);
+        const silent = choices.length === 0;
+        const ticked = !silent && choices.every((copy) => !copy.leftOut);
+        const computer = severalComputers && line.length === 1 ? project.machineId : null;
+        return {
+          kind: 'item',
+          key: project.key,
+          label: masked(project.name),
+          selected: ticked,
+          disabled: silent,
+          suffix: silent ? InboxCopy.mutedMark : computer !== null ? machineNameById(computer) : undefined,
+          ...(computer === null ? {} : { trailingIcon: <InboxComputerIcon machineId={computer} color={muted} /> }),
+          onPress: () => leaveOutInboxProjects(choices, ticked),
+        };
+      });
     }
     if (menu.kind === 'project') {
       const project = inbox.shown.find((shown) => shown.key === menu.project.key);
@@ -705,8 +724,10 @@ export default function InboxScreen({ navigation }: Props) {
     if (item.removable) items.push(row('remove', InboxCopy.removeAnswer, () => removeAnswers([{ project, item }])));
     return items;
   }, [flipAll, flipped, sections, machines, menu, more, inbox, masked, muted, navigation, severalComputers]);
-  // Approve and a ping's answers wait from when they show in the open menu, also again; its other rows answer nothing.
-  const answers = (entry: ContextMenuItem) => menu?.kind === 'item' && /^(approve$|answer-)/u.test(entry.key);
+  // Merge, a ping's answers and Merge everything wait from when they show in the open menu, also again; its other rows
+  // answer nothing.
+  const answers = (entry: ContextMenuItem) =>
+    (menu?.kind === 'item' && /^(approve$|answer-)/u.test(entry.key)) || entry.key.startsWith('merge-all:');
   const guard = useAnswerGuard(JSON.stringify(menuItems.filter(answers).map((one) => one.key)), [], menu !== null);
   const guardedItems = menuItems.map((entry) =>
     entry.kind === 'item' && answers(entry) ? { ...entry, onPress: guard.press(entry.onPress) } : entry,
@@ -894,6 +915,10 @@ export default function InboxScreen({ navigation }: Props) {
               item={item}
               title={title}
               chat={masked(item.chat)}
+              onComment={() => {
+                if (openInInboxRun({ item: inboxItemKey(project.machineId, item) }, 'comment'))
+                  navigation.navigate('InboxCatchUp');
+              }}
               appearance={appearance}
             />
           </HeldRow>
@@ -987,8 +1012,8 @@ export default function InboxScreen({ navigation }: Props) {
   };
 
   const pagesWait = useWaitingPages((state) => state.pages.length > 0);
-  const choices = inbox.projects.filter((project) => !project.muted);
-  const ticked = choices.filter((project) => !project.leftOut).length;
+  const choices = projectLines(inbox.projects.filter((project) => !project.muted));
+  const ticked = choices.filter((line) => line.every((project) => !project.leftOut)).length;
   const top = (
     <>
       <View style={styles.top}>

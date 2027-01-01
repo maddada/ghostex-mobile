@@ -26,7 +26,7 @@ import { arr, isTrue, obj, realStr, str, type JsonRecord } from './json';
 import { workActions } from './workActions';
 import { ClearButton, DOCK_HEADER_PAD_R, DockHeaderEnd, HeaderMenu, HeaderMore, HeaderSnooze, snoozeAllRow } from './InboxPings';
 import { InboxRowIcon, InboxRowMarks, inboxRow } from './InboxRow';
-import { SESSION_REPLY_ROW, useReplyDraft, type ReplyDraftScope } from './replyDrafts';
+import { useReplyDraft, type ReplyDraftScope } from './replyDrafts';
 import type { MenuRow } from '../composer/MenuSheet';
 import { Sheet } from '../composer/Sheet';
 import { CardMoreMenu } from './CardMoreMenu';
@@ -43,6 +43,7 @@ import { useDropWaitingReply, useQuestionReplyOwner } from '../transcript/Questi
 import { ratingWords, repeatWords } from '../../../inbox/rating';
 import { noteAge } from './questionAge';
 import { ageWidth, RatingMark, RepeatMark } from '../../../inbox/RatingMark';
+import { toChat } from '../../../inbox/addToChat';
 import { restMark } from '../../../inbox/restMark';
 import { nextSuggestion } from './SuggestionQueue';
 
@@ -161,10 +162,13 @@ export function StatusesSection({
   catchUp = null,
   openOverride,
   onToggle,
+  all,
 }: {
   value: JsonRecord;
   dispatch: (action: never) => void;
   onShow: (key: string) => void;
+  /** All of the section's rows, where `value` has only some of them (the full-screen panel draws each by itself). */
+  all?: JsonRecord[];
   scope?: ReplyDraftScope | null;
   /** Only the header or only its rows, for the Inbox's sticky headers (WorkCards.tsx). */
   part?: 'header' | 'body';
@@ -215,7 +219,7 @@ export function StatusesSection({
     .map(obj)
     .filter((row): row is JsonRecord => row !== null)
     .slice(0, shown);
-  const waiting = review && open && part !== 'header' ? [markAllCommand, rows.map((row) => str(row, 'key'))] : [];
+  const waiting = review && open && part !== 'header' ? [markAllCommand, (all ?? rows).map((row) => str(row, 'key'))] : [];
   const listGuard = useAnswerGuard(JSON.stringify(waiting), []);
   const toggleSection = () => {
     if (onToggle !== undefined) return onToggle();
@@ -326,7 +330,7 @@ export function StatusesSection({
                   animateNextFold();
                   onQueued?.();
                   // The next one opens in its place, as in the dock's sheet.
-                  onOpenRow(nextSuggestion(rows, key));
+                  onOpenRow(nextSuggestion(all ?? rows, key));
                   dispatch(command as never);
                 }}
               />
@@ -427,7 +431,7 @@ function StatusRow({
   row: JsonRecord;
   inFinished: boolean;
   open: boolean;
-  /** What Approve belongs to: all that waits in Review and the rows as they stand, which move when one comes or goes. */
+  /** What Merge belongs to: all that waits in Review and the rows as they stand, which move when one comes or goes. */
   list: AnswerGuard;
   scope: ReplyDraftScope | null;
   dispatch: (action: never) => void;
@@ -515,7 +519,7 @@ function StatusRow({
   );
 }
 
-/** An open row's buttons in Review and Finished: Open, then Approve (or Merge) once it was opened, or Seen. */
+/** An open row's buttons in Review and Finished: Open, then Seen (or Merge) once it was opened. */
 function StatusFoot({
   row,
   thread,
@@ -537,7 +541,7 @@ function StatusFoot({
   const answerCommand = obj(answer?.command);
   const seen = review === null ? obj(row.seen) : null;
   const seenLabel = coreText(str(row, 'seenLabel') || 'Seen');
-  // Approve comes beside Open as soon as that was tapped, so a second quick tap would approve what nobody has seen yet.
+  // It comes beside Open as soon as that was tapped, so a second quick tap would answer what nobody has seen yet.
   const waits = useAnswerGuard(str(row, 'key'), [realStr(answer, 'label')]);
   // A page, or the link of an item in Review (its pull request); without one, its card.
   const target = !isTrue(row, 'note') ? obj(row.open) : review !== null ? obj(obj(row.statusAction)?.command) : null;
@@ -615,7 +619,9 @@ export function SuggestionFoundBy({ row }: { row: JsonRecord }) {
  * suggestion in the same sheet (`onQueue`). Reply is
  * every ping's Reply: it opens the usual Reply sheet (`openWorkReply`, QuestionReply.tsx) on the
  * session's one Reply draft, which sends the words through the suggestion's `send` (the user's
- * 2026-12-08 decision in the main repo's packages/gx-chat-core/src/extras/inbox_statuses.rs). The
+ * 2026-12-08 decision in the main repo's packages/gx-chat-core/src/extras/inbox_statuses.rs). Comment + queue opens the
+ * same sheet on a draft of the suggestion's own and queues it with those words (the user's 2026-12-28 decision there in
+ * extras/suggestion_queue.rs); a gxserver that takes none has no such button. The
  * desktop draws the same foot (apps/desktop/src/app/native_chat/suggestion_card.rs).
  */
 export function SuggestionFoot({
@@ -649,16 +655,20 @@ export function SuggestionFoot({
 }) {
   const styles = useStyles();
   const owner = useQuestionReplyOwner();
-  // Dismiss for good, Later until tomorrow; a snoozed suggestion has no Later.
+  // Discard for good, Tomorrow until then; a snoozed suggestion has no Tomorrow.
   const quiet = [obj(actions.notNow), obj(actions.later)].filter((action): action is JsonRecord => action !== null);
-  const reply = obj(actions.reply);
+  const given = obj(actions.reply);
+  const reply = given === null ? null : toChat(given);
   const doIt = obj(actions.doIt);
-  const guard = useAnswerGuard(card, [...quiet, doIt].map((action) => realStr(action, 'label')));
-  const draft = useReplyDraft(scope, reply !== null ? SESSION_REPLY_ROW : null);
-  const openReply = () => {
-    if (reply === null) return;
+  // Queue & Pause, left of Queue it: absent from a gxserver that would send it.
+  const pause = obj(actions.pause);
+  const pauseCommand = pause === null ? null : obj(pause.command);
+  const guard = useAnswerGuard(card, [...quiet, pause, doIt].map((action) => realStr(action, 'label')));
+  const comment = obj(actions.comment);
+  const commented = useReplyDraft(scope, comment !== null ? str(comment, 'key') : null) || str(comment, 'words');
+  const openReply = (target: JsonRecord) => {
     before?.();
-    const open = () => openWorkReply(reply, owner, scope);
+    const open = () => openWorkReply(target, owner, scope);
     if (afterSheet !== undefined) afterSheet(open);
     else open();
   };
@@ -680,11 +690,32 @@ export function SuggestionFoot({
         {reply !== null ? (
           <WorkButton
             keep
-            label={coreText('Reply')}
+            label={InboxCopy.addToChat}
             icon="arrow-back-up"
-            hasDot={draft.trim().length > 0}
             disabled={busy}
-            onPress={openReply}
+            onPress={() => openReply(reply)}
+          />
+        ) : null}
+        {comment !== null ? (
+          <WorkButton
+            iconOnly
+            icon="message-plus"
+            label={coreText(str(comment, 'label'))}
+            hasDot={commented.trim().length > 0}
+            disabled={busy}
+            onPress={() => openReply(comment)}
+          />
+        ) : null}
+        {pause !== null && pauseCommand !== null ? (
+          <WorkButton
+            iconOnly
+            icon="player-pause"
+            label={coreText(str(pause, 'label'))}
+            disabled={busy}
+            onPress={(queueWaits ? guard.press : guard.tapThrough)(() => {
+              if (onQueue !== undefined) onQueue(pauseCommand);
+              else if (guard.armed()) dispatch(pauseCommand as never);
+            })}
           />
         ) : null}
         {doIt !== null ? (
