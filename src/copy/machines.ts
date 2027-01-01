@@ -222,7 +222,7 @@ export const SshDetailsFormCopy = localized({
   lede: 'Enter the other computer’s address and the username and password you sign in with there.',
   fields: {
     host: 'SSH host',
-    hostPlaceholder: '100.77.81.4',
+    hostPlaceholder: '100.x.y.z',
     username: 'SSH username',
     usernamePlaceholder: 'machine username',
     usernameHint: 'The account you sign in with on the other computer.',

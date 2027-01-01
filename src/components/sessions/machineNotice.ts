@@ -3,7 +3,7 @@
  * gx-core's `machine_notice` (packages/gx-core/src/sidebar_view/machine_connection.rs).
  *
  * CDXC:RemoteMachines 2026-11-12 DECISION:
- * User, on a "madda@100.77.81.4: Cannot reach mac…" pill floating over the first project rows under a
+ * User, on a "madda@100.x.y.z: Cannot reach mac…" pill floating over the first project rows under a
  * "Session refresh failed: …" status line: "error blocks the top rows please fix this best way", then
  * "Also no need to show floating connecting there". Nothing floats over the list any more. What the page does say of a
  * computer (`isSaid`) has one place, the line under the page's title, in the screen's flow: one short line naming the
@@ -39,7 +39,7 @@ export type MachineNotice =
 
 /**
  * The name the line uses: the name the user gave, else the one the computer reported when paired,
- * else its address without the user ("100.77.81.4", not "madda@100.77.81.4").
+ * else its address without the user ("100.x.y.z", not "madda@100.x.y.z").
  */
 export function machineShortName(
   machine: Pick<MachineRecord, 'name' | 'computerName' | 'host' | 'username' | 'transport'>,
