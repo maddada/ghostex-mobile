@@ -7,10 +7,11 @@ afterAll(() => mock.module('../../../../modules/ghostex-native/src', () => real)
 const { wasmCoreBridge } = await import('./bridge');
 const { netRecords } = await import('../../../netlog/netlog');
 
-const before = netRecords().length;
+// The log keeps only so many records, so a place in it is the last record seen, not how many there were.
+const last = netRecords().at(-1);
 const steps = () =>
   netRecords()
-    .slice(before)
+    .slice(netRecords().lastIndexOf(last) + 1)
     .filter(({ name }) => name === 'core.start')
     .map(({ kind, outcome }) => outcome ?? kind);
 
