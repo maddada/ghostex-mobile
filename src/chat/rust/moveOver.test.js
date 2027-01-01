@@ -78,7 +78,7 @@ afterAll(() => {
 });
 
 const { chatMachineLink, chatWritesEnd, onChatLinkSuspect } = await import('./machine-link');
-const { sessionChatRpc } = await import('./transport');
+const { SessionChatStream, sessionChatRpc } = await import('./transport');
 const { readComputerChat } = await import('../../notifications/answerDirect');
 const { letOldFinish, oldConnectionRuns } = await import('../../remote/oldConnection');
 const { lineBroughtAt, linkProgressAt, transferDefers } = await import('../../remote/linkActivity');
@@ -93,9 +93,12 @@ beforeEach(() => {
     constructor(url) {
       this.url = new URL(url);
       this.port = Number(this.url.port);
+      this.sent = [];
       sockets.push(this);
     }
-    send() {}
+    send(text) {
+      this.sent.push(JSON.parse(text));
+    }
     close() {
       this.closed = true;
     }
@@ -583,4 +586,70 @@ test('what the app asks on its own is never something of the person on its way',
   expect(onItsWay('own')).toBe(true);
   for (const request of requests) request.answer({});
   await Promise.all([...asked, stopped]);
+});
+
+/** A chat whose socket opens while its first read is still out, and what it asked that socket for. */
+async function readsFirst(offers) {
+  capabilities = offers;
+  machines += 1;
+  const machine = { id: `moves-${machines}`, transport: 'ssh' };
+  links.push(chatMachineLink(machine));
+  const stream = new SessionChatStream(machine, 'P', 'S', { onFrame: () => {}, onConnection: () => {} });
+  stream.start(40, true);
+  await until(() => sockets.length === 1);
+  sockets[0].onopen();
+  const ready = () => sockets[0].onmessage({ data: '{"type":"eventStreamReady","serverId":"S","protocolVersion":1}' });
+  return { stream, ready, asked: () => sockets[0].sent.map(({ type, limit, resume }) => [type, limit, resume]) };
+}
+const PLACE = { epoch: 7, seq: 3 };
+const FROM_PLACE = [['subscribeSessionChat', 40, { serverId: 'S', ...PLACE }]];
+const WHOLE = [['subscribeSessionChat', 40, undefined]];
+
+test('the live stream goes on from where the first read ends', async () => {
+  const { stream, ready, asked } = await readsFirst(['chatResume', 'firstMessages']);
+  expect(sockets[0].url.searchParams.get('first')).toBeNull();
+  ready();
+  expect(asked()).toEqual([]);
+  stream.goOn(PLACE);
+  expect(asked()).toEqual(FROM_PLACE);
+  stream.goOn();
+  expect(asked().length).toBe(1);
+  stream.stop();
+});
+
+test('a place waits for the socket to say whose it is', async () => {
+  const { stream, ready, asked } = await readsFirst(['chatResume']);
+  stream.goOn(PLACE);
+  expect(asked()).toEqual([]);
+  ready();
+  expect(asked()).toEqual(FROM_PLACE);
+  stream.stop();
+});
+
+test('without a place, or with a computer that knows none, the stream brings the chat itself at once', async () => {
+  const none = await readsFirst(['chatResume']);
+  none.stream.goOn();
+  expect(none.asked()).toEqual(WHOLE);
+  none.stream.stop();
+  sockets = [];
+  const older = await readsFirst([]);
+  older.stream.goOn(PLACE);
+  expect(older.asked()).toEqual(WHOLE);
+  older.stream.stop();
+});
+
+test('a first read that nobody answers does not keep the chat from being live', async () => {
+  const timers = [];
+  const { setTimeout: real } = globalThis;
+  globalThis.setTimeout = (run, ms, ...rest) => (ms === 8_000 ? (timers.push(run), 0) : real(run, ms, ...rest));
+  try {
+    const { stream, asked } = await readsFirst(['chatResume']);
+    expect(timers.length).toBe(1);
+    expect(asked()).toEqual([]);
+    timers[0]();
+    expect(asked()).toEqual(WHOLE);
+    stream.stop();
+  } finally {
+    globalThis.setTimeout = real;
+  }
 });

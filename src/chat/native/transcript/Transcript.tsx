@@ -454,11 +454,17 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
 
   const interruptToast = main ? (document?.interruptToast ?? null) : null;
   const errorTone = theme.light ? SCROLL_BOTTOM.errorTone.light : SCROLL_BOTTOM.errorTone.dark;
-  const hasMore = main && document?.hasMore === true;
+  const olderRowsOwed = main ? document?.olderRowsOwed : undefined;
+  const hasMore = main && (document?.hasMore === true || olderRowsOwed === true);
   const loadingEarlier = document?.loadingEarlier === true;
   const loadEarlier = useCallback(() => {
     if (hasMore && !loadingEarlier) dispatch({ type: 'loadEarlier' });
   }, [dispatch, hasMore, loadingEarlier]);
+
+  // A reader who goes up needs the rows a chat opens without (`rust/olderRows.ts`), and keeps the saved ones till then.
+  useEffect(() => {
+    if (main) dispatch({ type: 'readerPlace', up: awayFromBottom });
+  }, [awayFromBottom, dispatch, main]);
 
   const listOffset = useRef(0);
   const revealFocusedField = useTranscriptFieldReveal(listRef, listOffset);

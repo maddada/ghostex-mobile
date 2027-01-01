@@ -34,6 +34,7 @@ import {
   whileWriting,
   type ChatMachineLink,
   type ChatRoute,
+  type StreamPlace,
 } from './machine-link';
 import { GhostexNative } from '../../../modules/ghostex-native/src';
 import { noteDelivery, untilConnected, whileOut, type SendOut } from './sendsOut';
@@ -54,6 +55,8 @@ const POLL_ERROR_RETRY_MS = 2_000;
  * those iterations is the WebView's hot-loop guard for that version skew.
  */
 const NO_FINGERPRINT_POLL_DELAY_MS = 3_000;
+/** So long the live stream waits for a chat's first read, once there is a way to the computer. */
+const FIRST_READ_MS = 8_000;
 /** The desktop chat's own request timeout (`native_chat/rpc.rs`), plus room for the SSH exec. */
 export const RPC_EXEC_TIMEOUT_MS = 75_000;
 /** gxserver answers a send once it has typed it, up to five minutes per attempt (desktop `native_chat/rpc.rs`). */
@@ -515,6 +518,9 @@ export class SessionChatStream {
   private running = false;
   private mode: 'none' | 'socket' | 'poll' = 'none';
   private unlisten: (() => void) | null = null;
+  /** Where the chat's first read ended, or `waits` while it is still out. */
+  private from: 'waits' | StreamPlace | undefined;
+  private fromTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     machine: MachineConnectionTarget,
@@ -530,10 +536,12 @@ export class SessionChatStream {
     this.onFrame = (frame, rawJson) => callbacks.onFrame(frame, rawJson);
   }
 
-  start(limit: number): void {
+  /** `waits`: the chat's first read is out, and the stream goes on from where it ends (`goOn`). */
+  start(limit: number, waits = false): void {
     this.limit = Math.max(this.limit, limit);
     if (this.running) return;
     this.running = true;
+    this.from = waits ? 'waits' : undefined;
     this.unlisten = this.link.onRouteChange((route) => this.routeChanged(route));
     const known = this.link.current();
     if (known !== null) {
@@ -543,6 +551,16 @@ export class SessionChatStream {
     void this.link.route().then((route) => {
       if (this.running && this.mode === 'none') this.use(route);
     });
+  }
+
+  /** The chat's first read is settled: the stream brings what came after `place`, or the chat itself without one. */
+  goOn(place?: StreamPlace): void {
+    if (this.fromTimer !== null) clearTimeout(this.fromTimer);
+    this.fromTimer = null;
+    if (this.from !== 'waits') return;
+    this.from = place;
+    if (this.mode === 'socket') this.link.followFrom(this.projectId, this.sessionId, place);
+    else if (this.mode === 'poll') this.poll.start(this.limit);
   }
 
   setUnseen(unseen: boolean): void {
@@ -558,6 +576,9 @@ export class SessionChatStream {
 
   stop(): void {
     this.running = false;
+    this.from = undefined;
+    if (this.fromTimer !== null) clearTimeout(this.fromTimer);
+    this.fromTimer = null;
     this.unlisten?.();
     this.unlisten = null;
     this.leave();
@@ -587,12 +608,14 @@ export class SessionChatStream {
   }
 
   private use(route: ChatRoute): void {
+    // A read nobody answers must not keep the chat from being live.
+    if (this.from === 'waits') this.fromTimer ??= setTimeout(() => this.goOn(), FIRST_READ_MS);
     if (route === 'socket' || this.socketOnly) {
       this.mode = 'socket';
-      this.link.follow(this.projectId, this.sessionId, this.limit, this.onFrame, this.unseen);
+      this.link.follow(this.projectId, this.sessionId, this.limit, this.onFrame, this.unseen, this.from);
     } else {
       this.mode = 'poll';
-      this.poll.start(this.limit);
+      if (this.from !== 'waits') this.poll.start(this.limit);
     }
   }
 

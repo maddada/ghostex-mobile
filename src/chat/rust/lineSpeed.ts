@@ -13,7 +13,8 @@
 import { roundTrip } from '../../machines/connectionHealth';
 import { connectionGeneration } from '../../remote/channelBudget';
 import { linkAsked } from '../../remote/linkActivity';
-import { firstRead, type RustChatTarget } from './host';
+import { firstRead } from './firstRead';
+import type { RustChatTarget } from './host';
 import { sessionChatRpc } from './transport';
 
 /**

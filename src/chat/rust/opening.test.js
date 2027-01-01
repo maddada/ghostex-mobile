@@ -14,7 +14,11 @@ const core = {
   starting: () => starting,
   settle: async (events, _context, stored, _last, _now, along) => {
     // The session list goes as a name for the page's own copy of it (`sharedDirectory.ts`).
-    const typeOf = (json) => (json.startsWith('{') ? JSON.parse(json).type : 'sessionDirectoryChanged');
+    const typeOf = (json) => {
+      if (!json.startsWith('{')) return 'sessionDirectoryChanged';
+      const { type, action } = JSON.parse(json);
+      return ['loadOlder', 'readerPlace'].includes(action?.type) ? action.type : type;
+    };
     const lead = [];
     let left = along ? owed : [];
     while (left.length > 0 && stored[left[0].type] !== undefined) lead.push(...stored[left.shift().type]);
@@ -39,7 +43,11 @@ const real = {
   transport: { ...(await import('./transport')) },
   storage: { ...(await import('./storage')) },
   firstFrame: { ...(await import('./firstFrame')) },
+  timing: { ...(await import('../../terminal/openTiming')) },
 };
+/** What the timings heard of the older rows. */
+let later = [];
+mock.module('../../terminal/openTiming', () => ({ ...real.timing, markOlderRows: (_key, was) => later.push(was) }));
 /** What the chat asks the computer for, with a way to answer each, and what the watch over its first frame says. */
 let asked = [];
 let frameHeld = null;
@@ -56,8 +64,10 @@ mock.module('react-native', () => ({
   AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
 }));
 mock.module('./core-backend', () => ({ ...real.backend, createChatCoreBackend: () => core }));
-/** The chat's stream: what `start` was told, and the way in for a frame of the computer. */
+/** The chat's stream: what `start` was told, the way in for a frame, and from where it was told to go on. */
 let stream;
+let waits;
+let wentOn = [];
 mock.module('./transport', () => ({
   ...real.transport,
   sessionChatRpc: (machine, method, params, _timeoutMs, signal) => {
@@ -71,8 +81,14 @@ mock.module('./transport', () => ({
       stream = callbacks;
       if (unseen) log.push('unseen');
     }
-    start(limit) {
+    start(limit, waiting) {
+      waits ??= waiting;
       log.push(`stream ${limit}`);
+    }
+    goOn(place) {
+      wentOn.push(place);
+      // What came since is there at once.
+      if (place !== undefined) stream.onFrame({ type: 'sessionChatAppended' });
     }
     stop() {}
     pause() {}
@@ -113,6 +129,7 @@ afterAll(() => {
   mock.module('./transport', () => real.transport);
   mock.module('./storage', () => real.storage);
   mock.module('./firstFrame', () => real.firstFrame);
+  mock.module('../../terminal/openTiming', () => real.timing);
   mock.module('react-native', () => reactNative);
 });
 
@@ -132,11 +149,14 @@ afterEach(async () => {
   owed = [];
   asked = [];
   frameHeld = null;
+  wentOn = [];
+  waits = undefined;
+  later = [];
 });
 
 test('the computer and the chat page are asked before the tap goes on', () => {
   releases.push(acquireRustChatHost(target()).release);
-  expect(log[0]).toBe('stream 300');
+  expect(log[0]).toBe('stream 40');
   expect(log[1][0]).toBe('start');
 });
 
@@ -161,7 +181,7 @@ test('while the page starts, all of an opening waits for it together', async () 
   releases.push(acquireRustChatHost(target()).release);
   stream.onFrame({ type: 'sessionChatSnapshot' });
   await pause();
-  expect(log).toEqual(['stream 300']);
+  expect(log).toEqual(['stream 40']);
   starting = null;
   up();
   await pause();
@@ -548,7 +568,7 @@ test('a change that fits nothing the chat has starts its core over', async () =>
 });
 
 test('a chat beside the one on screen is only made, until it is started or opened', async () => {
-  const asked = () => log.filter((entry) => entry === 'stream 300').length;
+  const asked = () => log.filter((entry) => entry === 'stream 40').length;
   const beside = target();
   const parked = acquireRustChatHost(beside, true, true);
   await pause();
@@ -583,21 +603,33 @@ test('a chat beside the one on screen is only made, until it is started or opene
   expect(asked()).toBe(2);
 });
 
-/** A chat whose core read one row, got it, and now reads all of them, as its first frame isn't there. */
 const connected = { id: 'two', name: 'Two' };
-const readsAll = async () => {
+const read = (requestId, params) => ({ effects: [{ type: 'sendRpc', requestId, method: 'readSessionChat', params }] });
+/** An open chat of a connected computer, whose last rows were read. */
+const opened = async () => {
   spyOn(chatMachineLink(connected), 'current').mockReturnValue('socket');
-  const read = (requestId, limit) => ({ effects: [{ type: 'sendRpc', requestId, method: 'readSessionChat', params: { limit } }] });
-  let all = read(2, 300);
+  answer = (types) => (types.includes('start') ? read(1, { limit: 40 }) : {});
+  const { host, release } = acquireRustChatHost({ ...target(), machine: connected });
+  releases.push(release);
+  await pause();
+  expect(asked.map(({ limit }) => limit)).toEqual([40]);
+  return host;
+};
+/** One whose core starts over with a read of one row, got it, and now reads its rows: the first frame isn't there. */
+const readsAll = async () => {
+  const host = await opened();
+  asked.shift().resolve({ result: { epoch: 7, seq: 3, messages: [] }, error: null });
+  await pause();
+  log.length = 0;
+  let all = read(3, { limit: 40 });
   answer = (types) => {
-    if (types.includes('start')) return read(1, 1);
+    if (types.includes('action')) return read(2, { limit: 1 });
     if (!types.includes('rpcSettled')) return {};
     const effects = all;
     all = {};
     return effects;
   };
-  const { host, release } = acquireRustChatHost({ ...target(), machine: connected });
-  releases.push(release);
+  host.dispatch({ type: 'retry' });
   await pause();
   expect(asked.map(({ limit }) => limit)).toEqual([1]);
   asked[0].resolve({ result: { epoch: 7, messages: [] }, error: null });
@@ -625,7 +657,7 @@ test('all rows are read, once, when nothing of the first frame comes any more', 
   await readsAll();
   held.resolve();
   await pause();
-  expect(asked.map(({ limit }) => limit)).toEqual([1, 300]);
+  expect(asked.map(({ limit }) => limit)).toEqual([1, 40]);
   asked[1].resolve({ result: { epoch: 7, messages: [] }, error: null });
   await pause();
   expect(asked.length).toBe(2);
@@ -652,7 +684,7 @@ test('a message goes ahead of reading all rows: what is on its way is waited for
   expect(asked.map(({ method }) => method).slice(1)).toEqual(['readSessionChat', 'sendSessionChatMessage']);
   asked[2].resolve({ result: {}, error: null });
   await pause();
-  expect(asked.map(({ limit }) => limit)).toEqual([1, 300, undefined, 300]);
+  expect(asked.map(({ limit }) => limit)).toEqual([1, 40, undefined, 40]);
   // Once: somebody who sends one message after the other gets the rows too.
   await send(4);
   expect(asked[3].signal?.aborted ?? false).toBe(false);
@@ -669,4 +701,134 @@ test('a message whose answer takes long does not hold up the rows', async () => 
   await pause(400);
   expect(asked.length).toBe(2);
   slow.resolve();
+});
+
+test('the stream goes on from where the first read ends, once the core has that read', async () => {
+  for (const [epoch, place] of [
+    [7, { epoch: 7, seq: 3 }],
+    // Nothing followed the chat, so there is no place to go on from.
+    [0, undefined],
+  ]) {
+    wentOn = [];
+    asked = [];
+    await opened();
+    expect(waits).toBe(true);
+    expect(wentOn).toEqual([]);
+    log.length = 0;
+    asked[0].resolve({ result: { epoch, seq: 3, messages: [] }, error: null });
+    await pause();
+    expect(wentOn).toEqual([place]);
+    expect(settledEvents()).toEqual(place === undefined ? ['rpcSettled'] : ['rpcSettled', 'frame']);
+  }
+  wentOn = [];
+  asked = [];
+  await opened();
+  asked[0].resolve({ error: { code: 'unreachable', message: '', endpoint: '' } });
+  await pause();
+  expect(wentOn).toEqual([undefined]);
+});
+
+/** One that shows its last rows, and has older ones to come. */
+const showsLastRows = async () => {
+  const host = await opened();
+  const document = { status: 'ready', olderRowsOwed: true };
+  answer = (types) => {
+    if (types.includes('rpcSettled')) return { frame: { ...rows, snapshot: document } };
+    return types.includes('loadOlder') ? page(2) : {};
+  };
+  asked[0].resolve({ result: { epoch: 7, seq: 3, messages: [] }, error: null });
+  await pause();
+  return host;
+};
+const page = (requestId) => read(requestId, { limit: 60, beforeOffset: 900, historyMode: 'turns' });
+
+test('the older rows are asked for once the last ones show', async () => {
+  const host = await showsLastRows();
+  expect(host.getState().items.length).toBe(1);
+  expect(asked.length).toBe(1);
+  await pause(200);
+  expect(asked.map(({ limit }) => limit)).toEqual([40, 60]);
+  // They are asked for once.
+  await pause(200);
+  expect(asked.length).toBe(2);
+  expect(later).toEqual([]);
+  answer = (types) =>
+    types.includes('rpcSettled') ? { frame: { ...rows, snapshot: { status: 'ready', olderRowsOwed: false } } } : {};
+  asked[1].resolve({ result: { messages: [{}, {}] }, error: null });
+  await pause();
+  expect(later).toEqual([{ rows: 2, bytes: 0, pages: 1 }]);
+});
+
+test('every message goes ahead of the older rows', async () => {
+  const host = await showsLastRows();
+  await pause(200);
+  const say = (requestId) => {
+    answer = (types) =>
+      types.includes('action') ? { effects: [{ type: 'sendRpc', requestId, method: 'sendSessionChatMessage', params: {} }] } : {};
+    host.dispatch({ type: 'test' });
+    return pause();
+  };
+  for (const at of [1, 3]) {
+    await say(at + 10);
+    expect(asked[at].signal.aborted).toBe(true);
+    expect(asked.slice(at).map(({ limit }) => limit)).toEqual([60, undefined]);
+    asked[at + 1].resolve({ result: {}, error: null });
+    await pause();
+    expect(asked[at + 2].limit).toBe(60);
+  }
+  log.length = 0;
+  asked[5].resolve({ result: { messages: [] }, error: null });
+  await pause();
+  expect(settledEvents()).toEqual(['rpcSettled']);
+});
+
+test('also when the computer answers before the core asks for its rows', async () => {
+  let up;
+  starting = new Promise((resolve) => (up = resolve));
+  answer = (types) => (types.includes('start') ? read(1, { limit: 40 }) : {});
+  releases.push(acquireRustChatHost(target()).release);
+  asked[0].resolve({ result: { epoch: 7, seq: 3, messages: [] }, error: null });
+  await pause();
+  expect(wentOn).toEqual([]);
+  starting = null;
+  up();
+  await pause();
+  expect(asked.length).toBe(1);
+  expect(wentOn).toEqual([{ epoch: 7, seq: 3 }]);
+  expect(settledEvents()).toEqual(['rpcSettled', 'frame']);
+});
+
+test('where the reader left off is told with the start, once, and again to a core that starts over', async () => {
+  const told = () => log.filter(Array.isArray).flat().filter((type) => type === 'readerPlace').length;
+  let up;
+  starting = new Promise((resolve) => (up = resolve));
+  const { host, release } = acquireRustChatHost(target());
+  releases.push(release);
+  host.dispatch({ type: 'readerPlace', up: false });
+  host.dispatch({ type: 'readerPlace', up: true });
+  host.dispatch({ type: 'readerPlace', up: true });
+  // It is no tap, so a chat that is left does not stay for it.
+  expect(host.finishing()).toBe(false);
+  starting = null;
+  up();
+  await pause();
+  expect(log[1][0]).toBe('start');
+  expect(log[1]).toContain('readerPlace');
+  expect(told()).toBe(1);
+
+  const warn = spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    log.length = 0;
+    // A change that fits nothing makes it start over.
+    answer = (types) =>
+      types.includes('action')
+        ? { frame: { revision: 9, documentPatch: { base: 7, keys: { title: { to: 'Lost' } }, gone: [] } } }
+        : {};
+    host.dispatch({ type: 'anything' });
+    await pause(20);
+    expect(log).toContain('disposed');
+    expect(told()).toBe(1);
+  } finally {
+    warn.mockRestore();
+  }
 });

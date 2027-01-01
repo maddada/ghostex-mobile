@@ -100,7 +100,16 @@ import {
 } from './storage';
 import { recordOnboardingStep } from '../../analytics/onboarding';
 import { isDemoMachine } from '../../demo/identity';
-import { chatMachineLink, chatWritesEnd, noteChatAttention, TOOL_OUTPUT_CUT_CAPABILITY } from './machine-link';
+import {
+  chatMachineLink,
+  chatWritesEnd,
+  noteChatAttention,
+  readAnswerCost,
+  type StreamPlace,
+} from './machine-link';
+import { cutsToolOutputs, firstRead, WHOLE_WINDOW } from './firstRead';
+import { lineStands } from './lineSpeed';
+import { LAST_ROWS, OlderRows } from './olderRows';
 import { findUploadTokens, uploadPath } from './uploadTokens';
 import {
   KEEP_INLINE_LABEL,
@@ -122,7 +131,7 @@ import { useInventoryStore } from '../../inventory/store';
 import { jsonValuesEqual } from '../../inventory/keepUnchanged';
 import { SessionChatStream, sessionChatRpc, type LongPollCallbacks, type RpcAnswer } from './transport';
 import { netSpan } from '../../netlog/netlog';
-import { markSessionAnswer, markSessionOpen } from '../../terminal/openTiming';
+import { markOlderRows, markSessionAnswer, markSessionOpen } from '../../terminal/openTiming';
 import { arr, asJson, obj, str } from '../native/cards/json';
 import { dictationInserted } from '../native/composer/dictationTarget';
 import {
@@ -308,17 +317,6 @@ function marksDraftSent(effect: ChatCoreEffect | undefined): boolean {
 }
 /** The chat box's words are on their way: nothing on screen changes with it, the box is empty since the tap. */
 const draftSent = (effect: ChatCoreEffect): boolean => effect.type === 'hostAction' && effect.action === 'draftSubmitted';
-/** The rows of a chat's first read (`INITIAL_LIMIT` in gx-chat-core `session/constants.rs`). */
-const FIRST_READ_LIMIT = 300;
-/** Long tool outputs come cut on this computer's socket; the chat's reads ask for the same cut. */
-const cutsToolOutputs = (machine: RustChatTarget['machine']): boolean =>
-  chatMachineLink(machine).capabilities()?.includes(TOOL_OUTPUT_CUT_CAPABILITY) === true;
-
-/** What a chat that opens asks its computer for: the core asks for the same in its seed read. */
-export function firstRead({ machine, projectId, sessionId }: RustChatTarget): Record<string, unknown> {
-  return { projectId, sessionId, limit: FIRST_READ_LIMIT, ...(cutsToolOutputs(machine) ? { cutToolOutputs: true } : {}) };
-}
-
 /**
  * What the chat's computer has switched on: the boot read is this phone's storage, so the computer's answers join it here
  * (`statusLineSwitch.ts`, `toolLinesSwitch.ts`). Rows kept ahead (`textAhead.ts`) are drawn with the same ones, or they
@@ -333,7 +331,7 @@ export function addComputerSettings(read: ComposerBootRead, machineId: string): 
 /** The core's `start`. */
 export function chatStartConfig(
   target: RustChatTarget,
-  { lightSeed = false, cutToolOutputs }: { lightSeed?: boolean; cutToolOutputs: boolean },
+  { lastRows = false, cutToolOutputs }: { lastRows?: boolean; cutToolOutputs: boolean },
 ): Record<string, unknown> {
   const initialPresentation = presentationCache.get(rustChatKey(target));
   return {
@@ -352,7 +350,7 @@ export function chatStartConfig(
     // The warm socket is up (or its socket route is already established and warming in parallel),
     // so its WS snapshot brings the transcript once and the seed read asks for 1 row for metadata
     // (with automatic 2.5s core fallback to full seed if no WS frame arrives).
-    ...(lightSeed ? { lightSeed: true } : {}),
+    ...(lastRows ? { lastRowsFirst: LAST_ROWS } : {}),
     ...(cutToolOutputs ? { cutToolOutputs: true } : {}),
     ...(initialPresentation !== undefined ? { initialPresentation } : {}),
   };
@@ -465,12 +463,6 @@ function fileName(uri: string): string {
   } catch {
     return segment;
   }
-}
-
-/** Whether the lists say this session's agent is not up. */
-function sessionAsleep({ machine, projectId, sessionId }: RustChatTarget): boolean {
-  const sessions = useInventoryStore.getState().inventoriesByMachineId[machine.id]?.summary?.sessions;
-  return sessions?.find((entry) => entry.sessionId === sessionId && entry.projectId === projectId)?.isSleeping === true;
 }
 
 /** How many times a picked file's upload is tried before it shows as failed: once more by itself (Q3274 A). */
@@ -602,7 +594,13 @@ export class RustChatHost {
   private prefetchedRead: PrefetchedRead | null = null;
   /** The frame that brings this opening's rows, and how the read that asks for them instead is called off. */
   private firstFrame: FirstFrame;
-  private readGivesWay: (() => void) | null = null;
+  private readonly givingWay = new Set<() => void>();
+  /** Whether the chat opened with its last rows, and when those above them are asked for (`olderRows.ts`). */
+  private lastRows = false;
+  private older = this.olderRowsOf();
+  private unsubscribeSocket: (() => void) | null = null;
+  /** Whether the reader is further up than the newest rows, for a core that starts over too. */
+  private readerUp = false;
   /** Backfills `theme` / `transparent` / `format` when running against an older bundled `gx-chat-wasm` core. */
   private readonly pageThumbnailRequestedTheme = new Map<string, PageThumbnailTheme>();
   private readonly pageThumbnailRpcMeta = new Map<
@@ -649,6 +647,14 @@ export class RustChatHost {
     this.firstFrame = new FirstFrame(machine);
   }
 
+  private olderRowsOf(): OlderRows {
+    return new OlderRows(
+      () => this.enqueue({ type: 'action', action: { type: 'loadOlder' } }),
+      (later) => markOlderRows(this.openTraceKey, later),
+      () => lineStands(this.target.machine.id) === 'slow',
+    );
+  }
+
   private streamOf({ machine, projectId, sessionId }: RustChatTarget): SessionChatStream {
     const callbacks: LongPollCallbacks = {
       onFrame: (frame, rawJson) => {
@@ -679,20 +685,12 @@ export class RustChatHost {
     this.core = core;
     this.unsubscribeCoreLost = core.onLost(() => this.restartCore(core));
     const link = chatMachineLink(this.target.machine);
-    // Nothing brings a page's box the transcript but the seed read itself.
-    const socketRouteReady =
-      this.target.pageBox === undefined && (link.socketUp() || link.current() === 'socket');
-    /*
-     * CDXC:SessionChat 2026-12-27 WHY: gxserver streams only chats whose session is up
-     * (`is_session_chat_followable_session`). A sleeping one opened with `lightSeed` waited 2.5 s for a snapshot that
-     * never came before it read its messages. Its messages are asked for here, while the core still starts.
-     */
-    const asleep = sessionAsleep(this.target);
-    const lightSeed = socketRouteReady && !asleep;
+    // A page's box shows no transcript, and a computer with an older Ghostex is read over and over as a whole.
+    const lastRows = (this.lastRows = this.target.pageBox === undefined && link.current() !== 'legacy');
     const cutToolOutputs = cutsToolOutputs(this.target.machine);
     this.prefetchedRead = null;
-    if (this.target.pageBox === undefined && !lightSeed && link.current() !== 'legacy') {
-      const params = firstRead(this.target);
+    if (lastRows) {
+      const params = firstRead(this.target, LAST_ROWS);
       const ahead: PrefetchedRead = {
         params,
         answer: sessionChatRpc(this.target.machine, 'readSessionChat', params),
@@ -700,9 +698,12 @@ export class RustChatHost {
       };
       void ahead.answer.then((answer) => {
         ahead.arrived = answer;
-        if (answer.error === null) markSessionAnswer(this.openTraceKey, 'read');
+        if (answer.error === null) this.rowsAnswered(answer);
       });
       this.prefetchedRead = ahead;
+      this.unsubscribeSocket = link.onSocketChange((open) => {
+        if (open) this.older.again();
+      });
     }
     const bootNowMs = Date.now();
     this.sharedRead = sharedWrites;
@@ -721,11 +722,12 @@ export class RustChatHost {
     );
     this.enqueue({
       type: 'start',
-      config: chatStartConfig(this.target, { lightSeed, cutToolOutputs }),
+      config: chatStartConfig(this.target, { lastRows, cutToolOutputs }),
     });
-    // The computer is asked for the chat now, not when the core asks for the stream (its first effect, for as many rows):
-    // the core's answer comes back once the chat's screen is mounted. A page's box has no stream (`subscribe` in `perform`).
-    if (this.target.pageBox === undefined) this.poll.start(FIRST_READ_LIMIT);
+    if (this.readerUp) this.enqueue({ type: 'action', action: { type: 'readerPlace', up: true } });
+    // The socket opens now, not when the core asks for the stream (its first effect): the core's answer comes back once
+    // the chat's screen is mounted. A page's box has no stream (`subscribe` in `perform`).
+    if (this.target.pageBox === undefined) this.poll.start(lastRows ? LAST_ROWS : WHOLE_WINDOW, lastRows);
     // The computer the session runs on: the offline card and the held messages (`computer.ts`).
     const { id: machineId } = this.target.machine;
     this.enqueue({
@@ -958,7 +960,11 @@ export class RustChatHost {
   private teardownCore(): void {
     this.firstFrame.stop();
     this.firstFrame = new FirstFrame(this.target.machine);
-    this.readGivesWay = null;
+    this.older.stop();
+    this.older = this.olderRowsOf();
+    this.unsubscribeSocket?.();
+    this.unsubscribeSocket = null;
+    this.givingWay.clear();
     this.appStateSubscription?.remove();
     this.appStateSubscription = null;
     this.unsubscribeSessionDirectory?.();
@@ -1089,6 +1095,21 @@ export class RustChatHost {
     this.enqueue(event);
   }
 
+  /** A read brought the chat's rows. */
+  private rowsAnswered(answer: RpcAnswer): void {
+    const cost = readAnswerCost(answer);
+    this.older.opened(cost);
+    markSessionAnswer(this.openTraceKey, 'read', cost?.bytes);
+  }
+
+  /** The chat's first read is settled and with the core: what came after it may follow. */
+  private firstReadSettled({ error, result }: RpcAnswer): void {
+    const { epoch, seq } = (error === null ? (result ?? {}) : {}) as Partial<StreamPlace>;
+    // Nothing follows a chat whose place is 0: the stream brings it, and from then on what changes.
+    const place = typeof epoch === 'number' && epoch !== 0 && typeof seq === 'number' ? { epoch, seq } : undefined;
+    this.poll.goOn(place);
+  }
+
   private restartCore(lost: ChatCoreBackend): void {
     if (this.disposed || this.core !== lost) return;
     this.teardownCore();
@@ -1184,6 +1205,13 @@ export class RustChatHost {
 
   /** One user gesture, as desktop's view sends it. */
   dispatch(action: UserAction): void {
+    // No tap: the reader went up from the newest rows, or came back to them.
+    if (action.type === 'readerPlace') {
+      if (action.up === this.readerUp) return;
+      this.readerUp = action.up;
+      this.enqueue({ type: 'action', action });
+      return;
+    }
     if (['setDraftWorktree', 'setDraftCloudBox', 'switchDraftRunLocation'].includes(action.type)) this.composer.startIn(null);
     this.actedAt = Date.now();
     // The core's own command, which `UserAction` does not list.
@@ -2584,12 +2612,12 @@ export class RustChatHost {
     const ahead = liveRead ? this.takePrefetchedRead(fields) : null;
     const oneRow = liveRead && fields.limit === 1;
     if (oneRow) this.firstFrame.expect();
-    if (GO_FIRST.has(method)) this.readGivesWay?.();
-    const pending =
-      ahead?.answer ??
-      (liveRead && !oneRow && this.firstFrame.owed()
-        ? this.readAll(fields)
-        : sessionChatRpc(this.target.machine, method, fields));
+    if (GO_FIRST.has(method)) for (const giveWay of [...this.givingWay]) giveWay();
+    const page = method === 'readSessionChat' && fields.beforeOffset !== undefined && fields.subagent === undefined;
+    let pending = ahead?.answer;
+    if (page && this.lastRows) pending = this.readOlder(fields);
+    else if (liveRead && !oneRow && this.firstFrame.owed()) pending ??= this.readAll(fields);
+    pending ??= sessionChatRpc(this.target.machine, method, fields);
     if (method === 'sendSessionChatMessage') {
       const step = netSpan(this.target.machine.id, 'chat.sendAccepted');
       void pending.then((answer) => step.end(answer.error === null ? 'ok' : 'failed'));
@@ -2601,6 +2629,7 @@ export class RustChatHost {
       const event = this.settled(requestId, ahead.arrived);
       if (ahead.arrived.error === null) this.liveEvents.add(event);
       answers.push(event);
+      this.firstReadSettled(ahead.arrived);
       return;
     }
     void pending.then((answer) => {
@@ -2632,9 +2661,11 @@ export class RustChatHost {
       const event = this.settled(requestId, answer);
       if (liveRead && answer.error === null) {
         this.liveEvents.add(event);
-        markSessionAnswer(this.openTraceKey, 'read');
+        // The one row isn't the chat: its rows come with the first frame, or with the read of all of them.
+        if (!oneRow) this.rowsAnswered(answer);
       }
       this.enqueue(event);
+      if (liveRead) this.firstReadSettled(answer);
     });
   }
 
@@ -2653,12 +2684,33 @@ export class RustChatHost {
     if (!firstFrame.owed()) return came;
     const off = new AbortController();
     const giveWay = (): void => off.abort();
-    this.readGivesWay = giveWay;
+    this.givingWay.add(giveWay);
     const answer = await sessionChatRpc(machine, 'readSessionChat', fields, undefined, off.signal);
-    if (this.readGivesWay === giveWay) this.readGivesWay = null;
+    this.givingWay.delete(giveWay);
     if (!off.signal.aborted || answer.error === null) return answer;
     await writtenOrAfter(machine.id, WRITES_FIRST_MS);
     return firstFrame.owed() ? sessionChatRpc(machine, 'readSessionChat', fields) : came;
+  }
+
+  /**
+   * A page of the chat's rows. What the user writes goes ahead of it each time: a message on its way is waited
+   * for, and one sent later calls the page off, which is then asked for again.
+   */
+  private async readOlder(fields: Record<string, unknown>): Promise<RpcAnswer> {
+    const { machine } = this.target;
+    const { older } = this;
+    for (;;) {
+      await writtenOrAfter(machine.id, WRITES_FIRST_MS);
+      const off = new AbortController();
+      const giveWay = (): void => off.abort();
+      this.givingWay.add(giveWay);
+      const answer = await sessionChatRpc(machine, 'readSessionChat', fields, undefined, off.signal);
+      this.givingWay.delete(giveWay);
+      if (off.signal.aborted && answer.error !== null && this.older === older) continue;
+      const { messages } = (answer.result ?? {}) as { messages?: unknown };
+      if (Array.isArray(messages)) older.page(messages.length, readAnswerCost(answer));
+      return answer;
+    }
   }
 
   /** The read `start` sent ahead, when it is the one the core asks for. */
@@ -2877,8 +2929,11 @@ export class RustChatHost {
     const stale = held || this.masksHeld();
     if (stale !== (this.state.masksStale === true)) next.masksStale = stale;
     if (Object.keys(next).length === 0) return;
-    if (this.live(next)) markSessionOpen(this.openTraceKey, 'livePaint');
-    else if (this.retainedTranscriptLoaded && (next.items?.length ?? 0) > 0)
+    if (this.live(next)) {
+      markSessionOpen(this.openTraceKey, 'livePaint');
+      const owed = (next.document ?? this.state.document)?.olderRowsOwed;
+      if (owed !== undefined) this.older.shown(owed);
+    } else if (this.retainedTranscriptLoaded && (next.items?.length ?? 0) > 0)
       markSessionOpen(this.openTraceKey, 'cachedPaint');
     this.state.stats.framesPublished += 1;
     this.update({ ...next, revision: frame.revision });

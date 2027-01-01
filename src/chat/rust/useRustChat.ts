@@ -80,7 +80,13 @@ const noop = (): void => undefined;
 const noSubscription = (): (() => void) => noop;
 const emptySnapshot = (): null => null;
 /** What the core takes before it has read its store. */
-const AT_ONCE: ReadonlySet<UserAction['type']> = new Set(['retry', 'searchOpen', 'searchQuery', 'searchClose']);
+const AT_ONCE: ReadonlySet<UserAction['type']> = new Set([
+  'retry',
+  'searchOpen',
+  'searchQuery',
+  'searchClose',
+  'readerPlace',
+]);
 
 /** Whether the core has nothing to show yet: no rows, and it does not know that there are none. */
 export function stillLoading(state: RustChatState | null): boolean {
