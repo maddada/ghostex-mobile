@@ -194,6 +194,8 @@ export type NativeChatScreenProps = {
    * keeps it out of sight (`chatPager.tsx`).
    */
   parked?: boolean;
+  /** False for a chat mounted ahead that isn't to ask its computer for anything yet: it shows its saved rows. */
+  starts?: boolean;
   /**
    * Whether the screen this chat is on is the focused one (the navigator's `isFocused`): another screen pushed over it
    * leaves the chat mounted and `visible`, but out of the reader's sight, so it shows no question Reply.
@@ -239,6 +241,7 @@ export default function NativeChatScreen({
   onHostAction,
   visible,
   parked = false,
+  starts = true,
   screenFocused = true,
   openSearchRequestId = 0,
   air = null,
@@ -255,7 +258,7 @@ export default function NativeChatScreen({
   // Mounted ahead for a swipe, it counts as opened once its tab was selected.
   const [seen, setSeen] = useState(!parked);
   if (!parked && !seen) setSeen(true);
-  const chat = useRustChat({ machine, projectId, sessionId }, seen || !parked);
+  const chat = useRustChat({ machine, projectId, sessionId }, seen || !parked, starts || seen || !parked);
   // Share into Ghostex: what another app shared, once the chat picker chose this chat.
   useSharedItemsDelivery(chat, attachSessionKey(machine.id, sessionId));
   const theme = useTranscriptTheme();
