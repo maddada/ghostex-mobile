@@ -91,7 +91,7 @@ import {
   withTagFilter,
 } from '../components/sessions/drawerModel';
 import { ComputersLine, type ComputerRow } from '../components/sessions/ComputersMenu';
-import { useShownComputersStore } from '../components/sessions/shownComputers';
+import { NOTHING_HIDDEN, useShownComputersStore } from '../components/sessions/shownComputers';
 import { useTagFilterStore } from '../components/sessions/tagFilterStore';
 import { enabledVisibleTagFilters, UNTAGGED_TAG_FILTER } from '../contract/sessionTagList';
 import { SESSION_TAG_SECTIONS } from '../contract/sessionTags';
@@ -1377,7 +1377,14 @@ export default function SessionsScreen({ navigation }: Props) {
    */
   const openNewSessionSheet = (menu = false): void => {
     const currentMachineId = machine?.id ?? '';
-    if (openNewSessionMenu({ currentMachineId, selectedSessionKey, unifiedOn: unified.on, menu })) return;
+    const opened = openNewSessionMenu({
+      currentMachineId,
+      selectedSessionKey,
+      unifiedOn: unified.on,
+      hidden: unified.on || computerRows.length === 0 ? NOTHING_HIDDEN : hiddenComputers,
+      menu,
+    });
+    if (opened) return;
     const empty = newSessionEmptyList(newSessionComputersNow());
     if (empty.kind === 'addComputer') navigation.navigate('ConnectChoose');
     else if (empty.kind === 'addProject') openAddProject(currentMachineId);

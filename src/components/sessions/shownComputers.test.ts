@@ -5,7 +5,7 @@ const { expect, test } = require('bun:test');
 
 const { normalizeMobileSummary } = await import('../../contract/mobileSummary');
 const { buildDrawerList } = await import('./drawerModel');
-const { copyKey, hidingOpenedChat } = await import('./shownComputers');
+const { copyKey, hidingOpenedChat, shownCopyOf } = await import('./shownComputers');
 type HiddenComputers = import('./shownComputers').HiddenComputers;
 type MachineRecord = import('../../machines/store').MachineRecord;
 
@@ -130,4 +130,17 @@ test('an opened chat shows its own computer again, and its copy of the project, 
   expect(opened('four-chat')).toEqual({ machines: ['four'], copies: [copyKey('four', 'four-shop')] });
   expect(opened('four-note')).toEqual({ machines: ['four'], copies: [] });
   expect(opened('gone')).toEqual({ machines: [], copies: [] });
+});
+
+test('a new session from a chat on a hidden computer starts on one that shows', () => {
+  const every = machines.map(({ id }) => ({ machineId: id, summary: lists[id as keyof typeof lists].summary }));
+  const from = (machineId: string, projectId: string, hidden: Partial<HiddenComputers>) =>
+    shownCopyOf(every, { machineId, projectId }, { machines: [], copies: [], ...hidden });
+  expect(from('one', 'one-shop', {})).toEqual({ machineId: 'one', projectId: 'one-shop' });
+  // The newest chat's computer, of the ones that show.
+  expect(from('one', 'one-shop', { machines: ['one'] })).toEqual({ machineId: 'seven77', projectId: 'seven77-shop' });
+  expect(from('one', 'one-shop', { machines: ['one', 'seven77'] })).toEqual({ machineId: 'four', projectId: 'four-shop' });
+  expect(from('one', 'one-shop', { copies: [copyKey('one', 'one-shop')] }).machineId).toBe('seven77');
+  // Nobody else has it.
+  expect(from('one', 'one-own', { machines: ['one'] })).toEqual({ machineId: 'one', projectId: 'one-own' });
 });

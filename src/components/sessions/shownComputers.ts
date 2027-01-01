@@ -148,6 +148,34 @@ export function hidingOpenedChat(
   };
 }
 
+/**
+ * Where a new session asked for from a project starts: that copy, or while its computer is hidden the copy on one that
+ * shows, its newest chat's first. A project no shown computer has keeps its own.
+ */
+export function shownCopyOf(
+  computers: readonly MergeComputer[],
+  own: { machineId: string; projectId: string },
+  hidden: HiddenComputers,
+): { machineId: string; projectId: string } {
+  const { machines, copies } = leaveOutComputers(computers, hidden).leftOut;
+  const hides = (machineId: string, projectId: string): boolean =>
+    machines.has(machineId) || copies.has(copyKey(machineId, projectId));
+  if (!hides(own.machineId, own.projectId)) return own;
+  const keys = sameProjectKeys(computers.map(({ machineId, summary }) => ({ machineId, projects: summary.projects })));
+  const key = keys.get(copyKey(own.machineId, own.projectId));
+  if (key === undefined) return own;
+  const shown = computers.flatMap(({ machineId, summary }) =>
+    summary.projects
+      .filter(({ projectId }) => keys.get(copyKey(machineId, projectId)) === key && !hides(machineId, projectId))
+      .map(({ projectId }) => {
+        const chats = summary.sessions.filter((session) => session.projectId === projectId);
+        const newest = Math.max(0, ...chats.map((session) => Date.parse(session.createdAt ?? '') || 0));
+        return { copy: { machineId, projectId }, newest };
+      }),
+  );
+  return shown.sort((a, b) => b.newest - a.newest)[0]?.copy ?? own;
+}
+
 type ShownComputersState = {
   hidden: HiddenComputers;
   hydrate: () => Promise<void>;
