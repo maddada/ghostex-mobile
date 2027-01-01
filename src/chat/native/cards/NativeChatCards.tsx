@@ -14,14 +14,15 @@
  * is typing is a line inside the chat box (`composer/BoxNotes.tsx`), and a failed call the agent
  * keeps no record of is a row at the transcript's end (gx-chat-core `transcript/api_errors.rs`).
  *
- * The stack stands above the Inbox (`PassingLines.tsx`), never between it and the composer.
+ * The stack stands above the Inbox (`PassingLines.tsx`), never between it and the composer. Only a question that takes
+ * the composer's place stands where the composer was, under the Inbox (`QuestionInBoxPlace`).
  *
  * The incoming draft bar and the session note sit in the same stack on desktop but belong to the
  * composer. While a `question` prompt shows, desktop draws this stack instead of the composer; see
  * `questionReplacesComposer`.
  */
 
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { ScrollView, StyleSheet, type ScrollViewInstance } from 'react-native';
 
 import type { ChatDocument } from '../../rust/document';
@@ -32,7 +33,7 @@ import { ComposerCards, composerCardsShown } from './ComposerCards';
 import { ComposerNotReadyCard } from './ComposerNotReadyCard';
 import { arr, obj, str } from './json';
 import { NoticeCard } from './NoticeCard';
-import { CARD_BAND_SHARE, QuestionCard } from './QuestionCard';
+import { CARD_BAND_SHARE, QuestionCard, questionReplacesComposer } from './QuestionCard';
 import { SafetyStopCard } from './SafetyStopCard';
 import { SecretRequestCards, secretCardsApart } from './SecretRequestCard';
 import type { CardHostAction } from './types';
@@ -66,6 +67,15 @@ export function chatErrorCardsShown(document: ChatDocument): boolean {
   );
 }
 
+/** Whether the stack draws the question card: not a question that takes the composer's place. */
+function questionInStack(document: ChatDocument): boolean {
+  return (
+    document.questionCard?.visible === true &&
+    document.approvalInDock !== 'prompt' &&
+    !questionReplacesComposer(document)
+  );
+}
+
 /** Whether the non-error card stack (`NativeChatCards`) draws anything. */
 export function chatCardsShown(document: ChatDocument): boolean {
   const nonErrorNotice =
@@ -78,13 +88,13 @@ export function chatCardsShown(document: ChatDocument): boolean {
     secretCardsApart(document).length > 0 ||
     typeof document.asyncQuestions?.question?.key === 'string' ||
     obj(document.safetyStop) !== null ||
-    (document.questionCard?.visible === true && document.approvalInDock !== 'prompt')
+    questionInStack(document)
   );
 }
 
-/** Whether any card stands under the error banners: the stack, or Branch changed before it (`PassingLines.tsx`). */
+/** Whether any card stands under the error banners: the stack, Branch changed before it (`PassingLines.tsx`), or the question in the composer's place. */
 export function cardsUnderErrorsShown(document: ChatDocument): boolean {
-  return chatCardsShown(document) || composerCardsShown(document, false);
+  return chatCardsShown(document) || composerCardsShown(document, false) || questionReplacesComposer(document);
 }
 
 export type NativeChatCardsProps = {
@@ -154,7 +164,7 @@ export function NativeChatCards({ chat, onHostAction }: NativeChatCardsProps) {
   const nonErrorNotice = document.approvalInDock !== 'notice' && !isErrorTerminalNotice(document);
   return (
     // A phone is short: several cards at once scroll inside a band so the transcript keeps its room.
-    // When the band overflows, the newest card (the blocking question, nearest the composer) stays in view.
+    // When the band overflows, the newest card (nearest the Inbox) stays in view.
     <ScrollView
       ref={band}
       onContentSizeChange={() => band.current?.scrollToEnd({ animated: false })}
@@ -167,8 +177,39 @@ export function NativeChatCards({ chat, onHostAction }: NativeChatCardsProps) {
       {nonErrorNotice ? <NoticeCard chat={chat} document={document} onHostAction={onHostAction} /> : null}
       <SecretRequestCards chat={chat} document={document} />
       <AsyncQuestionsCard chat={chat} document={document} />
-      {document.approvalInDock === 'prompt' ? null : <QuestionCard chat={chat} document={document} />}
+      {questionInStack(document) ? <QuestionCard chat={chat} document={document} /> : null}
       <SafetyStopCard chat={chat} document={document} />
+    </ScrollView>
+  );
+}
+
+/** The question that takes the composer's place, right under the Inbox. `gapBelow`: the room under it. */
+export function QuestionInBoxPlace({
+  chat,
+  document,
+  gapBelow,
+  onHeight,
+}: {
+  chat: RustChat;
+  document: ChatDocument;
+  gapBelow: number;
+  /** Told how tall it is, and 0 as it goes: the open Inbox leaves it that room. */
+  onHeight: (height: number) => void;
+}) {
+  const { height } = useChatViewSize();
+  const band = useRef<ScrollViewInstance>(null);
+  useEffect(() => () => onHeight(0), [onHeight]);
+  return (
+    <ScrollView
+      ref={band}
+      onLayout={(event) => onHeight(Math.round(event.nativeEvent.layout.height))}
+      onContentSizeChange={() => band.current?.scrollToEnd({ animated: false })}
+      style={[styles.band, { maxHeight: height * CARD_BAND_SHARE, flexShrink: 0 }]}
+      contentContainerStyle={[styles.stack, { paddingBottom: gapBelow }]}
+      keyboardShouldPersistTaps="handled"
+      nestedScrollEnabled
+    >
+      <QuestionCard chat={chat} document={document} />
     </ScrollView>
   );
 }

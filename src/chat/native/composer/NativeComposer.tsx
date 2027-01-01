@@ -1724,8 +1724,10 @@ export function NativeComposer({
     dictation.phase !== 'idle' ||
     document?.note.open === true ||
     document?.catchUp?.open === true ||
-    document?.compactBeforeSend?.open === true ||
-    !!document?.suggestions;
+    document?.compactBeforeSend?.open === true;
+  const suggestionsList = document?.suggestions ? (
+    <Suggestions data={document.suggestions} dispatch={dispatchSuggestion} />
+  ) : null;
   const passing = (
     <>
       {document !== null ? <NotePanel note={document.note} dispatch={dispatch} /> : null}
@@ -1733,7 +1735,6 @@ export function NativeComposer({
       {document !== null ? (
         <CompactPromptCard offer={document.compactBeforeSend} composer={input} dispatch={dispatch} />
       ) : null}
-      {document?.suggestions ? <Suggestions data={document.suggestions} dispatch={dispatchSuggestion} /> : null}
       {attachError !== null ? (
         <DictationCard
           icon="alert-circle"
@@ -1782,7 +1783,7 @@ export function NativeComposer({
               dispatch={dispatch}
             />
           ) : null}
-          <PassingFromBox lines={passing} shown={passingShown} />
+          <PassingFromBox lines={passing} shown={passingShown} list={suggestionsList} />
           {document?.runLocation ? <RunLocationRow row={document.runLocation} dispatch={dispatch} /> : null}
           <PhoneDictationSheet
             visible={dictation.choices}

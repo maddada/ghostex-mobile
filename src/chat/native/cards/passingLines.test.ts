@@ -9,7 +9,7 @@ declare const expect: (value: unknown) => { toBe(expected: unknown): void };
 // PillsStrip first, as in noticeOutsideTranscript.test.tsx.
 await import('./PillsStrip');
 const { cardsUnderErrorsShown, chatCardsShown, chatErrorCardsShown } = await import('./NativeChatCards');
-const { passingPlace } = await import('./PassingLines');
+const { passingPlace, restingPlace } = await import('./PassingLines');
 
 const withCard = (tone: string) => ({ composerCards: [{ id: 'branchChanged', tone, title: 'Branch changed' }] }) as never;
 
@@ -24,19 +24,44 @@ test("the chat box's lines reach the place above the Inbox, and an unchanged one
   const place = passingPlace();
   let changes = 0;
   const stop = place.subscribe(() => changes++);
-  place.show('Dictate', true);
-  place.show('Dictate', true);
+  place.show('Dictate', true, null);
+  place.show('Dictate', true, null);
   expect(place.current()).toBe('Dictate');
   expect(place.shown()).toBe(true);
   expect(changes).toBe(1);
   // Closed, a card stays handed over and takes no room.
-  place.show('Dictate', false);
+  place.show('Dictate', false, null);
   expect(place.current()).toBe('Dictate');
   expect(place.shown()).toBe(false);
-  place.show(null, false);
+  place.show(null, false, null);
   expect(place.current()).toBe(null);
   expect(changes).toBe(3);
   stop();
-  place.show('Dictate', true);
+  place.show('Dictate', true, null);
   expect(changes).toBe(3);
+});
+
+test('a question that takes the place of the chat box is not one of the cards above the Inbox', () => {
+  const question = { questionCard: { visible: true }, prompt: { kind: 'question' } } as never;
+  expect(chatCardsShown(question)).toBe(false);
+  expect(cardsUnderErrorsShown(question)).toBe(true);
+  // Another prompt leaves the chat box, so its card stands above the Inbox.
+  const plan = { questionCard: { visible: true }, prompt: { kind: 'plan' } } as never;
+  expect(chatCardsShown(plan)).toBe(true);
+});
+
+test('the suggestions list alone counts as shown, and the other lines take no room for it', () => {
+  const place = passingPlace();
+  place.show('closed cards', false, 'list');
+  expect(place.shown()).toBe(true);
+  expect(place.linesShown()).toBe(false);
+});
+
+test('too tall, the lines rest at their end, but never past the top of the suggestions list', () => {
+  expect(restingPlace(300, 400, null)).toBe(0);
+  expect(restingPlace(500, 200, null)).toBe(300);
+  // The list begins under a card of 120 points and is taller than what is left: its first row is at the top.
+  expect(restingPlace(500, 200, 120)).toBe(120);
+  // It fits: the end, which shows all of it.
+  expect(restingPlace(320, 200, 200)).toBe(120);
 });

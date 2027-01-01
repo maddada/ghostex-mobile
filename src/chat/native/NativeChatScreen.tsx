@@ -125,6 +125,7 @@ import {
   STACK_GAP,
   cardsUnderErrorsShown,
   chatErrorCardsShown,
+  QuestionInBoxPlace,
 } from './cards/NativeChatCards';
 import { PrivatePasteProvider } from './cards/SecretRequestCard';
 import { NativeComposer } from './composer';
@@ -997,7 +998,10 @@ export default function NativeChatScreen({
   // Lines and cards that come and go above the Inbox (`PassingLines.tsx`). It gives them room only where there is none left.
   const [passing] = useState(passingPlace);
   const [passingHeight, setPassingHeight] = useState(0);
-  const dockSpace = columnFrame.height - columnFrame.transcriptTop - Math.max(0, columnFrame.composerHeight);
+  const [questionHeight, setQuestionHeight] = useState(0);
+  // What stands under the Inbox: the chat box, or the question in its place.
+  const underDock = composerShown ? Math.max(0, columnFrame.composerHeight) : questionHeight;
+  const dockSpace = columnFrame.height - columnFrame.transcriptTop - underDock;
   const dockCap =
     columnFrame.height < 0 ? undefined : Math.min(dockHeightCap(dockSpace, keyboardUp), dockSpace - passingHeight);
   const dockShown = document !== null && workDockShown(document);
@@ -1030,7 +1034,7 @@ export default function NativeChatScreen({
       document={document}
       switching={switchingToTerminal ? <SpinnerNotice title="Switching to Terminal-based" gapBelow={0} /> : null}
       onHostAction={hostAction}
-      gapBelow={composerShown && dockShown ? 0 : STACK_GAP - COMPOSER_TOP_PADDING}
+      gapBelow={dockShown || !composerShown ? 0 : STACK_GAP - COMPOSER_TOP_PADDING}
       onHeight={setPassingHeight}
     />
   );
@@ -1156,7 +1160,7 @@ export default function NativeChatScreen({
                     gapBelow={suggestedPromptGapBelow(dockShown)}
                   />
                 ) : null}
-                {composerShown ? passingLines : null}
+                {passingLines}
                 {/* The dock: what needs the reader, under any error banners (`WorkCards.tsx`). The gaps are the desktop's
                   stack (`composer.rs` footer: 8 between members, 8 above the dock). */}
                 <PageHostContext.Provider value={pageHost}>
@@ -1179,7 +1183,14 @@ export default function NativeChatScreen({
                     gapBelow={composerShown ? STACK_GAP - COMPOSER_TOP_PADDING : 0}
                   />
                 </PageHostContext.Provider>
-                {composerShown ? null : passingLines}
+                {composerShown || document === null ? null : (
+                  <QuestionInBoxPlace
+                    chat={chat}
+                    document={document}
+                    gapBelow={STACK_GAP - COMPOSER_TOP_PADDING}
+                    onHeight={setQuestionHeight}
+                  />
+                )}
                 {!composerShown ? null : (
                   <View ref={composer} onLayout={measureColumn}>
                     <PassingPlaceContext.Provider value={passing}>
