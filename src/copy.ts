@@ -1976,15 +1976,17 @@ export const UsageCopy = localized({
           : `Saved ${Math.floor(minutes / 1440)} days ago`,
   /** Under the total while a computer still being read adds its saved figures. */
   notLatest: 'Not the latest yet. Saved figures show until every computer is read.',
-  /** Limits' heading names the computer once (the title is just Usage) and, with several, picks another. */
+  /** Limits' heading names the only computer (the title is just Usage); several are one list and none is named. */
   head: (computer: string) => `Accounts & limits on ${computer}`,
-  pickComputerHint: 'Picks another computer',
-  pickComputer: 'Show limits on',
-  pickComputerSubtitle: 'Usage opens on the computer picked in your chat list.',
-  /** In the accounts' place while the computer shown doesn't answer, above what the other computers know. */
+  headAll: 'Accounts & limits',
+  /** In the accounts' place while the only computer, or every one, doesn't answer. */
   computerOffline: (computer: string) => fill('{computer} is offline', { computer }),
-  computerOfflineOthers: 'Below are the limits your other computers know.',
-  showAnother: 'Show another computer',
+  allOffline: 'Your computers are offline',
+  /** Under the cards, while others answer. */
+  oneOffline: (computer: string) =>
+    fill('{computer} is offline. Accounts that are only on it can be missing here.', { computer }),
+  someOffline: (computers: string) =>
+    fill('{computers} are offline. Accounts that are only on them can be missing here.', { computers }),
   refresh: 'Refresh accounts and usage',
   /** One account's Refresh now: reads that account's usage again on the computer. */
   refreshAccount: (name: string) => `Refresh ${name}'s usage now`,
