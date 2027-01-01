@@ -861,11 +861,19 @@ export default function NativeChatScreen({
    * nobody sees), and its core holds its redraw clocks (`setShown`), while its events keep arriving and applying.
    *
    * After a swipe the next chat's box takes the keyboard over instead, so that it stays where it is (below).
+   *
+   * CDXC:SessionChat 2027-01-01 WHY: only a chat that was in front leaves it. One that is mounted ahead, for a swipe to
+   * it, comes up out of sight, and the keyboard it closed then was the one of the chat in front.
    */
   const { setShown } = chat;
+  const wasInFront = useRef(false);
   useEffect(() => {
+    const leaves = wasInFront.current && parked;
+    wasInFront.current = !parked;
     setShown(!parked);
     if (!parked) return undefined;
+    // A screen that lets go of a host it shared leaves it shown.
+    if (!leaves) return () => setShown(true);
     setDetailsOpen(false);
     setShownPage(null);
     setExporting(false);
