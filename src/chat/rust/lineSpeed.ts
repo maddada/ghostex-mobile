@@ -30,6 +30,11 @@ const WHOLE_CHAT_MS = 500;
 const PACKED = 4;
 /** Below this size an answer's time says more about the computer than about the line. */
 const LEAST_BYTES = 3_000;
+/**
+ * With less than `OWN_WORK_BYTES` on it a try has to take so much longer than the way to show a slow line. In the lab an
+ * uneven computer took up to 74 ms longer on a good one.
+ */
+const UNEVEN_MS = 90;
 /** So many messages try a line: 7 to 20 KB in real chats, enough to tell its speed from the way there and back. */
 const TRY_MESSAGES = 40;
 /** So many go first, 5 to 8 KB. Where a whole chat would take longer than `CLEARLY_SLOW_MS` by them, they are enough. */
@@ -67,6 +72,13 @@ export function clearlySlow(size: number, tookMs: number, wayMs: number): boolea
   // Hardly more than the one message, or the way itself was disturbed: that is no proof.
   if (size < (LEAST_BYTES * PACKED) / 2 || tookMs <= wayMs) return false;
   return wholeChatMs(size, tookMs, wayMs) > CLEARLY_SLOW_MS;
+}
+
+/** Whether a try that was not fast shows a slow line. Otherwise it may have been the computer that took its time. */
+export function showsSlow(size: number, tookMs: number, wayMs: number): boolean {
+  const longerMs = tookMs - wayMs;
+  const bytes = size / PACKED;
+  return longerMs >= LONG_MS || bytes >= OWN_WORK_BYTES || (bytes >= LEAST_BYTES && longerMs > UNEVEN_MS);
 }
 
 /** How long a whole chat would take, by what `fastLine` is told. */
@@ -170,13 +182,11 @@ async function tryOnce(target: RustChatTarget, stopped: () => boolean): Promise<
     asked += 1;
     return timed(target, limit);
   };
-  const conclude = (fast: boolean, tookMs: number, wayMs: number, enough = true): void => {
+  const conclude = (fast: boolean, tookMs: number, wayMs: number, slow = !fast): void => {
     const alone = linkAsked(machine.id) === askedBefore + asked && !stopped();
     if (generation !== connectionGeneration(machine.id)) return;
-    const long = tookMs - wayMs >= LONG_MS;
-    if (!alone && (fast || !long)) return;
-    if (!fast && !enough && !long) {
-      // So little comes at once over any line: it was the computer that took its time.
+    if (!alone && (fast || tookMs - wayMs < LONG_MS)) return;
+    if (!fast && !slow) {
       const restMs = Math.min((unsure.get(machine.id)?.restMs ?? UNSURE_AGAIN_MS / 2) * 2, UNSURE_AGAIN_MAX_MS);
       return void unsure.set(machine.id, { until: Date.now() + restMs, restMs });
     }
@@ -194,7 +204,10 @@ async function tryOnce(target: RustChatTarget, stopped: () => boolean): Promise<
   const few = await ask(FEW_MESSAGES);
   if (few === null) return;
   if (few.size === 0) return conclude(false, few.tookMs, 0);
-  if (clearlySlow(few.size - first.size, few.tookMs, first.tookMs)) return conclude(false, few.tookMs, first.tookMs);
+  const more = few.size - first.size;
+  if (clearlySlow(more, few.tookMs, first.tookMs)) {
+    return conclude(false, few.tookMs, first.tookMs, showsSlow(more, few.tookMs, first.tookMs));
+  }
   if (stopped()) return;
   const large = await ask(TRY_MESSAGES);
   if (large === null) return;
@@ -209,5 +222,6 @@ async function tryOnce(target: RustChatTarget, stopped: () => boolean): Promise<
     size = large.size;
     wayMs = Math.min(await wayOf(machine), await wayOf(machine));
   }
-  conclude(fastLine(size, large.tookMs, wayMs), large.tookMs, wayMs, size >= LEAST_BYTES * PACKED);
+  const fast = fastLine(size, large.tookMs, wayMs);
+  conclude(fast, large.tookMs, wayMs, !fast && showsSlow(size, large.tookMs, wayMs));
 }
