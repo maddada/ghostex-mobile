@@ -29,7 +29,7 @@ export function SavedDraftPill({
   onPress,
 }: {
   pill: SavedDraftPillState;
-  /** The chat box's width (the strip's), 0 before it is measured. */
+  /** The chat box's width (the strip's), or the window's before it is measured. */
   width: number;
   open: boolean;
   onPress: () => void;

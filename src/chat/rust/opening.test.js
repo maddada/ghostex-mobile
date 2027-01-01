@@ -80,7 +80,9 @@ mock.module('./storage', () => ({
     if (key.store === 'sessionOptions') written.push(key.store);
   },
 }));
-const { acquireRustChatHost, anyRustChatOpening, busyChatHostReason, openRustChatAhead } = await import('./host');
+const { acquireRustChatHost, anyRustChatOpening, busyChatHostReason, openRustChatAhead, rustChatKey } = await import(
+  './host'
+);
 afterAll(() => {
   mock.module('../../../modules/ghostex-native/src', () => real.native);
   mock.module('./core-backend', () => real.backend);
@@ -445,10 +447,12 @@ test('a chat of a screen counts as opening until it is live or ten seconds went 
   expect(anyRustChatOpening()).toBe(true);
   await pause();
   expect(anyRustChatOpening()).toBe(false);
-  const screen = acquireRustChatHost(target());
+  const opened = target();
+  const screen = acquireRustChatHost(opened);
   await pause();
   expect(screen.host.live()).toBe(false);
   expect(anyRustChatOpening()).toBe(true);
+  expect(anyRustChatOpening(rustChatKey(opened))).toBe(false);
   const now = Date.now();
   const clock = spyOn(Date, 'now').mockImplementation(() => now + 10_001);
   expect(anyRustChatOpening()).toBe(false);

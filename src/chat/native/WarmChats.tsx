@@ -29,7 +29,7 @@ import { AppState } from 'react-native';
 import type { PanGesture } from 'react-native-gesture-handler';
 
 import type { MachineConnectionTarget } from '../../machines/credentials';
-import { anyRustChatOpening } from '../rust/host';
+import { anyRustChatOpening, rustChatKey } from '../rust/host';
 import { ChatPagerView, ChatSheet, type ChatPager } from './chatPager';
 
 /** How many chats stay mounted: the selected tab's, the two beside it and the ones selected just before it. */
@@ -63,6 +63,8 @@ type Props = {
   selectedKey: string | null;
   /** The selected tab's chat, or null while it has none (a terminal-only tab, a chat shown in a pane). */
   active: WarmChatTarget | null;
+  /** Whether that is a new chat nobody wrote in: no text of it is to come, so the ones beside it don't wait for any. */
+  activeIsNew: boolean;
   /** Whether that chat is on screen, rather than mounted for later behind its terminal. */
   shown: boolean;
   /** The next tab first, then the one before. */
@@ -94,7 +96,13 @@ type Entry = { target: WarmChatTarget; order: number };
  * Which of the chats beside may be mounted now. One after the other, once the chat on screen is there and the phone has
  * nothing else to do; at once when a swipe begins that would show one.
  */
-function useChatsAhead(activeKey: string | null, shown: boolean, beside: readonly TabBeside[], finger: Finger) {
+function useChatsAhead(
+  activeKey: string | null,
+  shown: boolean,
+  beside: readonly TabBeside[],
+  finger: Finger,
+  newChat: string | null,
+) {
   const [ready, setReady] = useState<readonly string[]>([]);
   const wanted = shown ? beside.filter((tab) => tab.chat !== null && tab.ahead) : [];
   const next = wanted.find((tab) => !ready.includes(tab.sessionKey))?.sessionKey ?? null;
@@ -109,7 +117,7 @@ function useChatsAhead(activeKey: string | null, shown: boolean, beside: readonl
     const timer = setInterval(() => {
       const now = Date.now();
       if (AppState.currentState !== 'active' || now - shownAt.current < SETTLED_MS) return;
-      if (now - finger.at < UNTOUCHED_MS || anyRustChatOpening()) return;
+      if (now - finger.at < UNTOUCHED_MS || anyRustChatOpening(newChat)) return;
       startTransition(() => add([next]));
     }, LOOK_MS);
     const swipe = (): void => add(all.split('\n'));
@@ -118,7 +126,7 @@ function useChatsAhead(activeKey: string | null, shown: boolean, beside: readonl
       clearInterval(timer);
       if (finger.swipe === swipe) finger.swipe = null;
     };
-  }, [next, all, finger]);
+  }, [next, all, finger, newChat]);
   const openOnes = ready.filter((key) => wanted.some((tab) => tab.sessionKey === key));
   if (openOnes.length !== ready.length) setReady(openOnes);
   return openOnes;
@@ -157,6 +165,7 @@ export function warmEntries(
 
 export default function WarmChats({
   active,
+  activeIsNew,
   selectedKey,
   shown,
   beside,
@@ -169,7 +178,8 @@ export default function WarmChats({
   render,
   renderEmpty,
 }: Props) {
-  const ahead = useChatsAhead(active?.sessionKey ?? null, shown, beside, finger);
+  const newChat = activeIsNew && active !== null ? rustChatKey(active) : null;
+  const ahead = useChatsAhead(active?.sessionKey ?? null, shown, beside, finger, newChat);
   // Worked out during render, so a selected chat is mounted (or shown) in the same commit as the tab change; the same
   // inputs always give the same list.
   const recent = useRef<Entry[]>([]);

@@ -1845,6 +1845,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
                   }
                 : null
             }
+            activeIsNew={activeSession?.isDraft === true}
             selectedKey={selectedSessionKey}
             openKeys={tabs.map((tab) => tab.sessionKey)}
             excludeKey={paneChatKey}
