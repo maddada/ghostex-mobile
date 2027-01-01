@@ -107,6 +107,12 @@ export async function allHaveOwnKeys(machineIds: readonly string[]): Promise<boo
   return machineIds.every((id) => accepted[id] !== undefined);
 }
 
+/** The computer took `publicKey` with the pairing itself: the first dial uses it, and nothing is left to register. */
+export async function linkKeyTakenWithPairing(machineId: string, publicKey: string): Promise<void> {
+  await saveRegistered((current) => ({ ...current, [machineId]: publicKey }));
+  await applyEasyConnectLinkKey(machineId);
+}
+
 /** The computer was paired again: its rows may be new, so the key is registered again on the next connect. */
 export async function forgetEasyConnectLinkKey(machineId: string): Promise<void> {
   if ((await loadRegistered())[machineId] === undefined) return;

@@ -175,6 +175,8 @@ export type MachineInput = MachinePairingFields & {
   tailscaleSsh?: boolean;
   /** The answer to "Sync settings with this computer?"; absent is no for a new computer and no change for a saved one. */
   syncsSettings?: boolean;
+  /** For a new computer only: the id its own Easy Connect key was made for (pairing.ts). Absent makes one. */
+  newId?: string;
 };
 
 export type MachineValidationErrors = {
@@ -311,7 +313,7 @@ function isDuplicateTarget(
   );
 }
 
-function generateMachineId(): string {
+export function generateMachineId(): string {
   const hex = (length: number): string =>
     Array.from({ length }, () => Math.floor(Math.random() * 16).toString(16)).join('');
   return `${hex(8)}-${hex(4)}-${hex(4)}-${hex(4)}-${hex(12)}`;
@@ -694,7 +696,7 @@ export const useMachinesStore = create<MachinesState>()((set, get) => ({
     const errors = await validateInput(machines, input, null);
     if (errors !== null) return { ok: false, errors };
     const normalized = normalizedInput(input);
-    const id = generateMachineId();
+    const id = input.newId ?? generateMachineId();
     const machine: MachineRecord = {
       id,
       name: normalized.name,

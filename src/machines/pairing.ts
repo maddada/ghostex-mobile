@@ -44,8 +44,13 @@ import type { EasyConnectCode } from './pairingCodes';
 import { matchPin, matchWords, pairingCancelPayload, pairingStatusPayload, samePin, sameWords } from './pairingWords';
 import { notePhonePaired } from './phonePaired';
 import { loadProvenServerKeys } from './provenComputer';
-import { tailcatSyntheticHost, useMachinesStore, type MachineRecord } from './store';
-import { forgetEasyConnectLinkKey } from './easyConnectLinkKeyState';
+import { generateMachineId, tailcatSyntheticHost, useMachinesStore, type MachineRecord } from './store';
+import {
+  forgetEasyConnectLinkKey,
+  forgetSpareKey,
+  linkKeyTakenWithPairing,
+  nativeHasMachineKeys,
+} from './easyConnectLinkKeyState';
 
 /** Mirrors `GXSERVER_PROTOCOL_VERSION` in the gxserver crate. */
 const GXSERVER_PROTOCOL_VERSION = 1;
@@ -90,6 +95,11 @@ export type PairDeviceRequest = {
   sshPublicKey: string;
   /** This phone's Easy Connect client key, so the computer can allow-list it. */
   tailcatClientKey?: string;
+  /**
+   * The key of its own this phone will dial the computer with (easyConnectLinkKeyState.ts). An older computer doesn't
+   * read it, and the phone then registers it after the first connect, which cuts that connection off once.
+   */
+  tailcatLinkKey?: string;
   /** Pairing v2: this phone's own device key. */
   deviceKey: { algorithm: typeof DEVICE_KEY_ALGORITHM; publicKey: string };
   /** This phone shows PINs (replaces word codes). */
@@ -111,6 +121,8 @@ export type PairDeviceResponse = {
   deviceApiToken: string | null;
   /** When that token lapses unless the device key renews it (`deviceToken.ts`). */
   deviceTokenExpiresAtMs: number | null;
+  /** The phone's own key as the computer saved it with the pairing; null from an older Ghostex. */
+  tailcatLinkKey: string | null;
   /** Every address the computer serves, ours first (`easyConnectAddresses.ts`); absent from an older Ghostex. */
   easyConnectAddresses: unknown;
 };
@@ -285,6 +297,7 @@ export function readApprovedPairing(result: Record<string, unknown>): PairDevice
     computerName: result.computerName,
     deviceApiToken: result.deviceApiToken,
     deviceTokenExpiresAtMs: typeof result.deviceTokenExpiresAtMs === 'number' ? result.deviceTokenExpiresAtMs : null,
+    tailcatLinkKey: typeof result.tailcatLinkKey === 'string' ? result.tailcatLinkKey : null,
     easyConnectAddresses: result.easyConnectAddresses,
   };
 }
@@ -480,11 +493,41 @@ async function savedMachineForComputer(address: string, answered: unknown): Prom
   );
 }
 
+/** The entry this phone made a key of its own for before it asked (`isNew`: one not saved yet), and that key. */
+type OwnKey = { machineId: string; isNew: boolean; publicKey: string };
+
+/** The id of a new entry whose pairing came to nothing: the next one takes it, so its key isn't left behind here. */
+let unusedEntryId: string | null = null;
+
+/**
+ * The own key for the entry this pairing will be saved as: a saved one, or a new one, whose id is made here so the key
+ * can go out with the request. Null from an app build without such keys.
+ */
+async function ownKeyForPairing(savedMachineId: string | null): Promise<OwnKey | null> {
+  if (!nativeHasMachineKeys()) return null;
+  const machineId = savedMachineId ?? (unusedEntryId ??= generateMachineId());
+  const publicKey = await GhostexNative.tailcatMachineClientKey!(machineId).catch(() => null);
+  return publicKey === null ? null : { machineId, isNew: savedMachineId === null, publicKey };
+}
+
+/** Whether the computer saved `ownKey` with the pairing and it is the key of `machineId`, the entry this became. */
+function ownKeyTaken(ownKey: OwnKey | null, machineId: string, registration: PairDeviceResponse): ownKey is OwnKey {
+  return ownKey !== null && ownKey.machineId === machineId && registration.tailcatLinkKey === ownKey.publicKey;
+}
+
+/** After the entry was paired again: its own key as this pairing left it, or to be registered on the next connect. */
+async function settleOwnKey(machineId: string, ownKey: OwnKey | null, registration: PairDeviceResponse): Promise<void> {
+  if (!ownKeyTaken(ownKey, machineId, registration)) return forgetEasyConnectLinkKey(machineId);
+  await forgetSpareKey(machineId);
+  await linkKeyTakenWithPairing(machineId, ownKey.publicKey);
+}
+
 async function saveEasyConnectMachine(
   code: EasyConnectCode,
   registration: PairDeviceResponse,
   requestedRePairId: string | null,
   syncsSettings: boolean | undefined,
+  ownKey: OwnKey | null,
 ): Promise<MachineRecord> {
   const rePairMachineId =
     requestedRePairId ?? (await savedMachineForComputer(code.address, registration.easyConnectAddresses));
@@ -513,14 +556,23 @@ async function saveEasyConnectMachine(
     gxserverPort: code.port,
     syncsSettings,
   };
+  const newId = ownKey?.isNew === true ? ownKey.machineId : generateMachineId();
+  // Before the entry is there: it is dialled as soon as it is, and a change of key ends a tunnel already made.
+  if (rePairMachineId === null && ownKeyTaken(ownKey, newId, registration)) {
+    await linkKeyTakenWithPairing(newId, ownKey.publicKey);
+  }
+  if (rePairMachineId === null) unusedEntryId = null;
   const result =
-    rePairMachineId === null ? await store.addMachine(input) : await store.updateMachine(rePairMachineId, input);
+    rePairMachineId === null
+      ? await store.addMachine({ ...input, newId })
+      : await store.updateMachine(rePairMachineId, input);
   if (!result.ok) {
+    if (rePairMachineId === null) await forgetEasyConnectLinkKey(newId);
     const detail = Object.values(result.errors).join(' ');
     throw new PairDeviceError('rejected', `The pairing code could not be saved. ${detail}`);
   }
   // A computer paired again may have new rows for this phone: its own key is registered again on the next connect.
-  if (rePairMachineId !== null) await forgetEasyConnectLinkKey(rePairMachineId);
+  if (rePairMachineId !== null) await settleOwnKey(rePairMachineId, ownKey, registration);
   if (existing !== null) {
     // The address (and possibly the computer behind it) changed, so the host key
     // pinned under this machine's synthetic identity must not reject the new one.
@@ -575,6 +627,8 @@ export async function pairEasyConnect(
     const key = await GhostexNative.generateSshKey('ed25519', SSH_KEY_COMMENT);
     // An app build without the saved key still pairs; the computer just cannot allow-list it.
     const tailcatClientKey = await GhostexNative.tailcatClientPublicKey().catch(() => undefined);
+    const savedId = rePairMachineId ?? (await savedMachineForComputer(code.address, undefined));
+    const ownKey = tailcatClientKey === undefined ? null : await ownKeyForPairing(savedId);
     let localPort: number;
     try {
       ({ localPort } = await GhostexNative.startTailcatForward(PAIRING_FORWARD_ID, code.address, code.port));
@@ -589,6 +643,7 @@ export async function pairEasyConnect(
         platform: pairingPlatform(),
         sshPublicKey: key.publicKey,
         tailcatClientKey,
+        ...(ownKey === null ? {} : { tailcatLinkKey: ownKey.publicKey }),
         deviceKey: { algorithm: DEVICE_KEY_ALGORITHM, publicKey: devicePublicKey },
         supportsPin: true,
         supportsFullPin: true,
@@ -654,7 +709,7 @@ export async function pairEasyConnect(
           ]);
           useMachinesStore.getState().setMachineDeviceId(matched.id, registration.deviceId);
         }
-        await forgetEasyConnectLinkKey(matched.id);
+        await settleOwnKey(matched.id, ownKey, registration);
         await GhostexNative.resetHostKey(tailcatSyntheticHost(matched.id), matched.port);
         if (matched.disabled === true) useMachinesStore.getState().setMachineDisabled(matched.id, false);
         if (options.syncsSettings !== undefined) {
@@ -665,7 +720,7 @@ export async function pairEasyConnect(
         notePhonePaired(matched.id);
         return { ok: true, machine: updated };
       }
-      const machine = await saveEasyConnectMachine(code, registration, matchedId, options.syncsSettings);
+      const machine = await saveEasyConnectMachine(code, registration, matchedId, options.syncsSettings, ownKey);
       await Promise.all([
         setSshKey(machine.id, key.privateKey),
         setPublicKey(machine.id, key.publicKey),
