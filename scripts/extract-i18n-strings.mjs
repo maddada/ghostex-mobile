@@ -36,6 +36,7 @@ const LOWER_CASE_WORDS = [
   'ready soon',
   'resets in {time}',
   'resets {day}',
+  'then',
 ];
 const NATIVE_NAMES = new Set([
   'English',

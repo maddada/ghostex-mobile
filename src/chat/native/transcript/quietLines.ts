@@ -29,6 +29,8 @@ export type QuietLines = {
   answers: ReadonlyMap<string, QuietAnswers>;
   /** The heading over the first row of each day, in a coordinator's chat, by row index. */
   days: ReadonlyMap<number, string>;
+  /** The running line's key while nothing in the chat follows it: shut, it carries the agent's status (desktop `running_line_at_end`). */
+  runningAtEnd: string | null;
   /** The document's work item cards, for the lines that hold some. */
   workCards: readonly JsonRecord[];
 };
@@ -64,10 +66,29 @@ export function quietLinesOf(document: ChatDocument | null): QuietLines | null {
     cards,
     answers: new Map(answers.map((card) => [card.id, card])),
     days,
+    runningAtEnd: null,
     workCards: arr(document?.workCards)
       .map(obj)
       .filter((card): card is JsonRecord => card !== null),
   };
+}
+
+/** The agent works (or a live activity runs) and has words for it (desktop `status_shown`). */
+export function statusShown(document: ChatDocument | null): boolean {
+  const card = document?.workingCard;
+  if (card === undefined || card.visible !== true || card.label === null) return false;
+  return card.working === true || card.labelKind === 'activity';
+}
+
+/**
+ * `lines` with the running line that ends the chat, if one does; `rowsEnd` is the index after the
+ * chat's last row. Apart from `quietLinesOf`, which every message reads: only the list needs this.
+ */
+export function withRunningEnd(lines: QuietLines | null, document: ChatDocument, rowsEnd: number): QuietLines | null {
+  if (lines === null || !statusShown(document) || document.workingCard?.labelKind === 'activity') return lines;
+  const line = lines.rows.get(rowsEnd - 1);
+  if (line?.running !== true || line.hidden === true || line.tail !== undefined) return lines;
+  return { ...lines, runningAtEnd: line.key };
 }
 
 /** `index` without the reply-anchored work item lines a quiet line holds (desktop `quiet_holds_card`). */
@@ -80,6 +101,12 @@ export function withoutHeldCards(index: WorkCardIndex, document: ChatDocument | 
     if (kept.length > 0) byAnchor[anchor] = kept;
   }
   return { ...index, byAnchor };
+}
+
+/** What of `row` stays in view while `line` is shut (gx-chat-core `QuietStretch::tail_at`). */
+export function tailAt(line: QuietStretch, row: number): NonNullable<QuietStretch['tail']> | null {
+  if (line.tail?.row === row) return line.tail;
+  return line.kept?.find((kept) => kept.row === row) ?? null;
 }
 
 /** The work item cards `line` holds. */

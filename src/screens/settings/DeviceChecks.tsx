@@ -15,6 +15,7 @@ import { tailscaleOnPhone } from '../../machines/easyConnectRoute';
 import { usePermissionLabels } from '../../components/permissions/usePermissionLabels';
 import { useSettingsStore } from '../../settings/store';
 import { themeColourSettings, useAppearance, useAppearanceIsLight } from '../../theme/useAppearance';
+import { sentClock } from '../../time/clock';
 import { rememberCheckRows, rowsToCome } from './checkRows';
 import { Caption, useSettingsStyles } from './SettingsControls';
 import { Masked } from '../../broadcast/Masked';
@@ -635,7 +636,7 @@ async function readReport(entry: ConnectionEntry): Promise<Report> {
             result.devices.every((d) => !!d && typeof d === 'object'),
           origin: field(result, 'origin', ''),
           confirmation: result.agentTrial === true ? field(result, 'confirmation', '') : '',
-          summary: `Checked from ${entry.name} · ${field(result, 'checkedAt').slice(11, 16) || 'Unknown'} UTC`,
+          summary: `Checked from ${entry.name} · ${sentClock(field(result, 'checkedAt').slice(11, 16)) || 'Unknown'} UTC`,
           devices: result.devices.filter((d) => d && typeof d === 'object'),
           warnings: Array.isArray(result.warnings) ? result.warnings.filter((s) => typeof s === 'string') : [],
         };

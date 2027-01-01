@@ -1,5 +1,4 @@
 import { useCallback } from 'react';
-import { Linking } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
@@ -7,6 +6,7 @@ import { chatIsLightNow } from '../chat/native/transcript/theme';
 import { DocsCopy } from '../copy';
 import { openComputerFile } from '../docs/openComputerFile';
 import { openChatLink } from '../links/chatLink';
+import { openLinkOutside } from '../links/openLinkOutside';
 import type { RootStackParamList } from '../navigation/types';
 import { classifyMachineLink, withPageTheme } from './machineLinks';
 import { showAlert } from '../components/common/dialog/alert';
@@ -26,7 +26,7 @@ export type OpenMachineLinkOptions = {
  * What a link names is decided once, in `machineLinks.ts`: an address on the computer's loopback
  * opens in the Web preview through a forward (a page the computer's gxserver published shares the
  * chat's forward and follows the chat's theme), a `file://` link opens the computer's file in the
- * file viewer, and only an internet address goes to the phone's browser.
+ * file viewer, and only an internet address leaves Ghostex (`openLinkOutside.ts`).
  */
 export function useOpenMachineLink() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -54,7 +54,7 @@ export function useOpenMachineLink() {
         navigation.navigate('WebPreview', { machineId, scheme, remotePort, host, path: withPageTheme(path, theme) });
         return;
       }
-      void Linking.openURL(link.url).catch(() => undefined);
+      void openLinkOutside(link.url).catch(() => undefined);
     },
     [navigation],
   );

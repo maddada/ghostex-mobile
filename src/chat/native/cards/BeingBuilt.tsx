@@ -62,6 +62,13 @@ export function dockBeingBuilt(document: ChatDocument | null): JsonRecord | null
   return obj(obj(document?.workDock)?.beingBuilt);
 }
 
+/** The group's rows. */
+export function beingBuiltEntries(value: JsonRecord | null): JsonRecord[] {
+  return arr(obj(value?.panel)?.entries)
+    .map(obj)
+    .filter((entry): entry is JsonRecord => entry !== null);
+}
+
 /** A row's icon and the gap after it: where a page's lines start, under its title. */
 const LEAD = inboxRow.icon.width + inboxRow.line.gap;
 
@@ -99,9 +106,7 @@ export function BeingBuiltGroup({
   const open = openOverride ?? isTrue(value, 'open');
   const panel = obj(value.panel);
   const reading = obj(panel?.reading);
-  const entries = arr(panel?.entries)
-    .map(obj)
-    .filter((entry): entry is JsonRecord => entry !== null);
+  const entries = beingBuiltEntries(value);
   const send = (command: JsonRecord | null) => {
     if (command !== null) dispatch(command as never);
   };
@@ -132,7 +137,7 @@ export function BeingBuiltGroup({
   const body = (
     <>
       <ReadingSheet reading={reading} chat={chat} scope={scope} />
-      {open ? entries.map((entry) => <Entry key={str(entry, 'id')} entry={entry} send={send} />) : null}
+      {open ? entries.map((entry) => <BeingBuiltEntry key={str(entry, 'id')} entry={entry} send={send} />) : null}
     </>
   );
   if (part === 'header') return header;
@@ -154,7 +159,7 @@ export function BeingBuiltGroup({
  * the main repo's packages/gx-chat-core/src/extras/being_built.rs; the desktop draws the same row in
  * apps/desktop/src/app/native_chat/being_built.rs.
  */
-function Entry({ entry, send }: { entry: JsonRecord; send: (command: JsonRecord | null) => void }) {
+export function BeingBuiltEntry({ entry, send }: { entry: JsonRecord; send: (command: JsonRecord | null) => void }) {
   const P = useTranscriptTheme();
   const styles = useStyles();
   // A core from before `dot` sends none: the row keeps its icon and its Read message button.

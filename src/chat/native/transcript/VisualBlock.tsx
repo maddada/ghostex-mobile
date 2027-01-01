@@ -20,6 +20,7 @@ import { PageCard } from './PageCard';
 import { chartId } from './chartId';
 import { QuestionFlashFrame } from './OpenQuestions';
 import { arr, num, obj, str, type JsonRecord } from './json';
+import { meridiem, useHour24 } from '../../../time/clock';
 import { MONO_FONT, PROSE_SIZE, type TranscriptTheme } from './theme';
 import { chatTextSheet } from './chatText';
 
@@ -68,10 +69,13 @@ function hexColor(color: string): string | undefined {
   return /^#[0-9a-f]{6}$/i.test(color) ? color : undefined;
 }
 
-/** The chat's own colours for the scene's text and lines; the series palette stays the crate's. */
-function visualTheme(theme: TranscriptTheme): JsonRecord {
+/**
+ * The chat's own colours for the scene's text and lines, and how its times are written (a core from before ignores
+ * that); the series palette stays the crate's.
+ */
+function visualTheme(theme: TranscriptTheme, hour24: boolean): JsonRecord {
   // The scene's text is drawn at the transcript's prose size (desktop `visual.rs` `theme`).
-  const entries: JsonRecord = { light: theme.light, textSize: PROSE_SIZE };
+  const entries: JsonRecord = { light: theme.light, textSize: PROSE_SIZE, hour24, meridiem: meridiem() };
   const set = (key: string, color: string) => {
     const value = hexColor(color);
     if (value !== undefined) entries[key] = value;
@@ -118,12 +122,13 @@ function realPageTitle(realSource: string | undefined): string | undefined {
 
 export function VisualBlock({ source, realSource }: { source: string; realSource?: string }) {
   const { theme } = useTranscriptEnv();
+  const hour24 = useHour24();
   const ui = useOptionalNativeChatUi();
   const [width, setWidth] = useState(0);
   const [showSource, setShowSource] = useState(false);
   const [active, setActive] = useState<{ region: number; x: number; y: number } | null>(null);
   const [copied, setCopied] = useState(false);
-  const scheme = useMemo(() => visualTheme(theme), [theme]);
+  const scheme = useMemo(() => visualTheme(theme, hour24), [theme, hour24]);
   const answer = useMemo(
     () => (ui !== null && width > 0 ? ui.renderVisual(source, width, scheme) : null),
     [scheme, source, ui, width],

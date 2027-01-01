@@ -1604,6 +1604,7 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
       expandedCoordinatorOlderKeys,
       nowMs,
       isActive,
+      input.expandedCoordinatorKeys === undefined ? null : `${input.machineId}\n${projectKey}`,
     );
     const nesting = new Map(tree.nesting);
     const sectionOf = (session: GhostexSession): SessionKindSection =>
@@ -1890,6 +1891,7 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
         expandedCoordinatorOlderKeys,
         nowMs,
         isActive,
+        input.expandedCoordinatorKeys === undefined ? null : `${input.machineId}\n${projectKey}`,
       );
       for (const [key, value] of groupTree.nesting) nesting.set(key, value);
       const collapseKey = groupCollapseKey(projectKey, group.groupId);

@@ -162,10 +162,13 @@ export function StatusesSection({
   catchUp = null,
   openOverride,
   onToggle,
+  all,
 }: {
   value: JsonRecord;
   dispatch: (action: never) => void;
   onShow: (key: string) => void;
+  /** All of the section's rows, where `value` has only some of them (the full-screen panel draws each by itself). */
+  all?: JsonRecord[];
   scope?: ReplyDraftScope | null;
   /** Only the header or only its rows, for the Inbox's sticky headers (WorkCards.tsx). */
   part?: 'header' | 'body';
@@ -216,7 +219,7 @@ export function StatusesSection({
     .map(obj)
     .filter((row): row is JsonRecord => row !== null)
     .slice(0, shown);
-  const waiting = review && open && part !== 'header' ? [markAllCommand, rows.map((row) => str(row, 'key'))] : [];
+  const waiting = review && open && part !== 'header' ? [markAllCommand, (all ?? rows).map((row) => str(row, 'key'))] : [];
   const listGuard = useAnswerGuard(JSON.stringify(waiting), []);
   const toggleSection = () => {
     if (onToggle !== undefined) return onToggle();
@@ -327,7 +330,7 @@ export function StatusesSection({
                   animateNextFold();
                   onQueued?.();
                   // The next one opens in its place, as in the dock's sheet.
-                  onOpenRow(nextSuggestion(rows, key));
+                  onOpenRow(nextSuggestion(all ?? rows, key));
                   dispatch(command as never);
                 }}
               />
@@ -657,7 +660,10 @@ export function SuggestionFoot({
   const given = obj(actions.reply);
   const reply = given === null ? null : toChat(given);
   const doIt = obj(actions.doIt);
-  const guard = useAnswerGuard(card, [...quiet, doIt].map((action) => realStr(action, 'label')));
+  // Queue & Pause, left of Queue it: absent from a gxserver that would send it.
+  const pause = obj(actions.pause);
+  const pauseCommand = pause === null ? null : obj(pause.command);
+  const guard = useAnswerGuard(card, [...quiet, pause, doIt].map((action) => realStr(action, 'label')));
   const comment = obj(actions.comment);
   const commented = useReplyDraft(scope, comment !== null ? str(comment, 'key') : null) || str(comment, 'words');
   const openReply = (target: JsonRecord) => {
@@ -698,6 +704,18 @@ export function SuggestionFoot({
             hasDot={commented.trim().length > 0}
             disabled={busy}
             onPress={() => openReply(comment)}
+          />
+        ) : null}
+        {pause !== null && pauseCommand !== null ? (
+          <WorkButton
+            iconOnly
+            icon="player-pause"
+            label={coreText(str(pause, 'label'))}
+            disabled={busy}
+            onPress={(queueWaits ? guard.press : guard.tapThrough)(() => {
+              if (onQueue !== undefined) onQueue(pauseCommand);
+              else if (guard.armed()) dispatch(pauseCommand as never);
+            })}
           />
         ) : null}
         {doIt !== null ? (

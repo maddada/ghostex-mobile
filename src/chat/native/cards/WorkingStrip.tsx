@@ -7,6 +7,7 @@
 
 import { useState } from 'react';
 import { Animated, Easing, Pressable, Text, View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 
 import type { UserAction } from '../../rust/actions';
 import type { RustChat } from '../../rust/useRustChat';
@@ -41,14 +42,15 @@ export type ArmedAction = { id: 'delayedSend' | 'closeAfterDone'; label: string 
 export function WorkingSpark() {
   const styles = useStyles();
   const P = useTranscriptTheme();
-  const pulse = useLoop(VISUAL.pulseMs, Easing.linear);
-  const spin = useLoop(VISUAL.spinMs, Easing.linear);
+  const still = useReducedMotion();
+  const pulse = useLoop(VISUAL.pulseMs, Easing.linear, !still);
+  const spin = useLoop(VISUAL.spinMs, Easing.linear, !still);
   const breathe = pulse.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, 1, 0] });
   return (
     <View style={styles.sparkBox}>
       <Animated.View
         style={{
-          opacity: breathe.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] }),
+          opacity: still ? 1 : breathe.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] }),
           transform: [
             { rotate: spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) },
             { scale: breathe.interpolate({ inputRange: [0, 1], outputRange: [0.88, 1.12] }) },

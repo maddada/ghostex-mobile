@@ -12,6 +12,7 @@
  */
 
 import { layOutTree, staysUnderCoordinator, TREE_ROOT, type CoordinatorBadge, type FoldedStatus, type RowNesting, type TreeChildren, type TreeSpot } from '../coordinatorTree';
+import { crewOrder, forgetCrewOrder, placeIn, withThreadBelow, type WorkerFacts } from '../workerOrder';
 import type { UnifiedFilter, UnifiedRow, UnifiedSessionInput, UnifiedSettings } from './build';
 import { isIndefinite } from './snooze';
 
@@ -24,6 +25,8 @@ export type UnifiedFolds = {
   olderShown: readonly string[];
   /** The row a reveal is bringing on screen (its `sidebarSessionId`): listed like a busy thread, never saved. */
   reveal?: string;
+  /** Set for the list on screen: it keeps the order of its unfolded coordinators' threads (workerOrder.ts). */
+  keepsOrder?: boolean;
 };
 
 export const NO_UNIFIED_FOLDS: UnifiedFolds = { unfolded: [], olderShown: [] };
@@ -281,6 +284,22 @@ export function nestUnifiedRows<S>(
         approvalsBelow(child),
       0,
     );
+  const threadFacts = (row: UnifiedRow<S>): WorkerFacts => {
+    const session = row.session;
+    const needsUser =
+      session.threadState !== 'done' &&
+      (session.needsUserOnly === true || session.awaitingApproval || session.hasQuestion);
+    const opened = session.isFocused === true || session.isVisible === true || folds.reveal === row.sidebarSessionId;
+    const own: WorkerFacts = {
+      works: session.activity === 'working' || session.threadState === 'working',
+      active: isBusy(session) || needsUser,
+      held: needsUser || opened,
+      recent: isRecent(session, nowMs),
+      atMs: session.lastInteractionMs ?? session.createdMs ?? 0,
+      createdMs: session.createdMs ?? 0,
+    };
+    return row.threads.reduce((facts, child) => withThreadBelow(facts, threadFacts(child)), own);
+  };
   const layOut = (row: UnifiedRow<S>, narrowingHere: boolean, subtreeMatched: boolean): void => {
     const query = narrowing;
     row.subtreeMatched = subtreeMatched;
@@ -292,7 +311,6 @@ export function nestUnifiedRows<S>(
     const unfolded = folds.unfolded.includes(key);
     const olderShown = folds.olderShown.includes(key);
     const narrowed = narrowingHere && !row.matched;
-    const listed = row.threads.filter((child) => child.shown).length;
     const total = row.threads.length;
     const matchBelow = row.threads.some((child) => child.subtreeMatched);
     // A text search opens a folded row whose threads match, even one it matched itself; a filter pick that keeps
@@ -300,6 +318,22 @@ export function nestUnifiedRows<S>(
     const forced = !narrowed && query && !unfolded && matchBelow;
     const open = narrowed ? matchBelow : unfolded || forced;
     const leadParent = row.session.isCoordinator !== true;
+    if (folds.keepsOrder === true && !leadParent) {
+      const orderKey = `unified\n${key}`;
+      if (!open) forgetCrewOrder(orderKey);
+      else if (!narrowed && !forced) {
+        const facts = new Map(row.threads.map((child) => [child.sidebarSessionId, threadFacts(child)]));
+        const order = crewOrder(orderKey, facts, nowMs);
+        for (const child of row.threads) child.shown = order.listed.has(child.sidebarSessionId);
+        const behind = (child: UnifiedRow<S>): number => Number(!olderShown && !child.shown);
+        row.threads.sort(
+          (left, right) =>
+            behind(left) - behind(right) ||
+            placeIn(order, left.sidebarSessionId) - placeIn(order, right.sidebarSessionId),
+        );
+      }
+    }
+    const listed = row.threads.filter((child) => child.shown).length;
     const tally = { total: 0, working: 0, approval: 0 };
     const banner = {
       finished: 0,

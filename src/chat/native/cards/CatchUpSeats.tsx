@@ -10,6 +10,8 @@
  *
  * CDXC:Inbox 2026-12-31 DECISION:
  * User, of a question's bar with Later in grey: "I don't understand why we have "Next," "Later," and "Dismiss." They are all similar ... it's like not allowing me to click it", then picked "Fewer buttons": "I like the one with the four buttons: seen, open, replies, snooze", and "call "discard" instead of "dismiss" ... That's the name everywhere". So: Snooze, Reply, Open or Discard, and last Seen or an arrow that leaves the item in the Inbox. What a card doesn't have is an empty place, never a grey button. Finished work is left there with Skip for now in Snooze's list.
+ *
+ * With `main` (CDXC:Inbox 2026-12-31 on `CatchUpLine.tsx`) the one answer an item has, such as Approve or a page's Send, stands in the same row between the third seat and the last one. Its place is kept on every card, and the widths come from the phone and its language alone (`seatRoom.ts`), so no seat moves and Seen never stands where the next card has Approve. An answer too wide for the place, or a language without room for one, has a row over the seats. Only words that fit beside each other in no way, as Russian ones on a small phone, still take the seats to more rows.
  * SEE-ALSO: the main repo's packages/gx-chat-core/src/extras/inbox_catch_up/seats.rs (which seat says what) and apps/desktop native_chat/inbox_catch_up/seats.rs.
  */
 
@@ -19,6 +21,8 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View, type StyleProp,
 import { ANSWER_TOUCH } from './AnswerGuard';
 import { Glyph } from './icons';
 import { widestWord } from '../../../components/common/wordRoom';
+import { InboxCopy } from '../../../copy';
+import { fitsLast, fitsMain, LABEL_SIZE, MAIN_GAP, SEAT_LEAST, SEAT_SIDE, seatRoom, type SeatRoom } from './seatRoom';
 import { GhostexRadii } from '../../../theme/palette';
 
 export type CatchUpSeat = {
@@ -45,13 +49,9 @@ export type SeatColors = {
   mainFillPressed: string;
 };
 
-const LABEL_SIZE = 14;
 /** The bar's own edge around its seats. */
 const BAR = 3;
 const SIDE = 12;
-const SEAT_SIDE = 3;
-/** No seat is narrower than a thumb needs, the arrow's too. */
-const SEAT_LEAST = 44;
 /** Between the third seat's words and the last seat's fill. */
 const LAST_GAP = 5;
 
@@ -61,10 +61,13 @@ const widestAt = ['', '', 'Discard', ''];
 /** `null` keeps a seat's place with nothing in it. */
 export function CatchUpSeats({
   seats,
+  main,
   colors,
   maxWidth,
 }: {
   seats: readonly (CatchUpSeat | null)[];
+  /** The item's one answer; null keeps its place. Left out, there is none. */
+  main?: CatchUpSeat | null;
   colors: SeatColors;
   maxWidth?: number;
 }): ReactNode {
@@ -79,6 +82,20 @@ export function CatchUpSeats({
   const room = Math.min(windowWidth, maxWidth ?? windowWidth) - 2 * (SIDE + BAR) - LAST_GAP;
   // Words are never cut or shrunk: with words too wide for four equal seats, each seat is as wide as its widest word and
   // an equal part of what is left, and with words too wide for one row the bar has more rows.
+  const places =
+    main !== undefined && seats.length === 4
+      ? seatRoom(
+          room + LAST_GAP,
+          [
+            [InboxCopy.snooze, InboxCopy.skipShort, InboxCopy.back],
+            [InboxCopy.reply, InboxCopy.replied, InboxCopy.addToChat],
+            [InboxCopy.dismiss, InboxCopy.openLink, InboxCopy.read],
+            [InboxCopy.read, InboxCopy.done],
+          ],
+          fontScale,
+        )
+      : null;
+  if (places !== null) return withMain(main ?? null, places);
   const equal = room / seats.length >= Math.max(...needs);
   const fits = (each: number) =>
     needs.every(
@@ -88,6 +105,7 @@ export function CatchUpSeats({
   return (
     <View style={[styles.place, maxWidth !== undefined && { maxWidth }]}>
       <View style={[styles.bar, { backgroundColor: colors.bar }]}>
+        {main === undefined || main === null ? null : drawSeat({ ...main, main: true }, 4, styles.over)}
         {seats.map((_, from) =>
           from % each > 0 ? null : (
             <View key={from} style={styles.row}>
@@ -107,7 +125,39 @@ export function CatchUpSeats({
     </View>
   );
 
-  function drawSeat(seat: CatchUpSeat | null, place: number, width: StyleProp<ViewStyle>): ReactNode {
+  function withMain(main: CatchUpSeat | null, places: SeatRoom): ReactNode {
+    const { widths } = places;
+    const most = places.mostScale ?? undefined;
+    const beside = main !== null && fitsMain(main.label, places, fontScale);
+    // The word that puts a done item back can be longer than any the seat has on other cards: it has a row over them.
+    const own = seats[3] ?? null;
+    const long = main === null && own !== null && own.arrow !== true && !fitsLast(own.label, places, fontScale);
+    const last = long ? null : own;
+    return (
+      <View style={[styles.place, maxWidth !== undefined && { maxWidth }]}>
+        <View style={[styles.bar, { backgroundColor: colors.bar }]}>
+          {main !== null && !beside ? drawSeat({ ...main, main: true }, 4, styles.over, most) : null}
+          {long ? drawSeat(own, 4, styles.over, most) : null}
+          <View style={styles.row}>
+            {[0, 1, 2].map((place) => drawSeat(seats[place] ?? null, place, [styles.fixed, { width: widths[place] }], most))}
+            {places.main === 0 ? null : (
+              <View key="main" style={{ width: places.main, marginLeft: MAIN_GAP }}>
+                {main !== null && beside ? drawSeat({ ...main, main: true }, 4, styles.whole, most) : null}
+              </View>
+            )}
+            {drawSeat(last, 3, [styles.fixed, { width: widths[3], marginLeft: MAIN_GAP }], most)}
+          </View>
+        </View>
+      </View>
+    );
+  }
+
+  function drawSeat(
+    seat: CatchUpSeat | null,
+    place: number,
+    width: StyleProp<ViewStyle>,
+    mostScale?: number,
+  ): ReactNode {
     if (seat === null) return <View key={place} style={width} />;
     const off = seat.onPress === undefined;
     return (
@@ -142,7 +192,10 @@ export function CatchUpSeats({
         {seat.arrow === true ? (
           <Glyph name="arrow-right" size={19} color={colors.foreground} />
         ) : (
-          <Text style={[styles.label, { color: colors.foreground, fontWeight: seat.main === true ? '600' : '500' }]}>
+          <Text
+            maxFontSizeMultiplier={mostScale}
+            style={[styles.label, { color: colors.foreground, fontWeight: seat.main === true ? '600' : '500' }]}
+          >
             {seat.label}
           </Text>
         )}
@@ -158,6 +211,10 @@ const styles = StyleSheet.create({
   // Equal shares of the row, whatever the words: none of them moves another.
   seat: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, paddingHorizontal: SEAT_SIDE },
   last: { marginLeft: LAST_GAP },
+  fixed: { flexShrink: 1, paddingHorizontal: SEAT_SIDE },
+  whole: { flexGrow: 1, paddingHorizontal: SEAT_SIDE },
+  /** An answer without a place in the row. */
+  over: { marginBottom: 4, paddingHorizontal: SIDE, paddingVertical: 8 },
   button: {
     minHeight: 44,
     alignItems: 'center',

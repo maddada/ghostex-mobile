@@ -25,6 +25,7 @@ import {
 } from '../../contract/gbots';
 import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import { SidebarPalette } from '../../theme/palette';
+import { useHour24 } from '../../time/clock';
 import { measureInWindow } from '../common/measureInWindow';
 import type { MenuAnchor } from './ContextMenu';
 import GbotFace, { GbotGhost } from './GbotFace';
@@ -145,6 +146,7 @@ export function GbotRow({
   onToggleOthers: () => void;
   onMenu: (anchor?: MenuAnchor) => void;
 }): ReactElement {
+  useHour24();
   const rowRef = useRef<ViewInstance | null>(null);
   const ink = useSidebarInk();
   const styles = listInkStyles(ink);

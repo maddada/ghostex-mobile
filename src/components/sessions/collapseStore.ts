@@ -278,6 +278,11 @@ export const useCollapseStore = create<CollapseState>()((set, get) => {
     // In memory only: every coordinator starts folded on each launch.
     toggleCoordinator: (machineId, coordinatorKey) => {
       const current = get().expandedCoordinatorsByMachine;
+      // Folded and unfolded, it lists the first ten again (contract/workerOrder.ts).
+      const older = get().expandedCoordinatorOlderByMachine;
+      if ((older[machineId] ?? []).includes(coordinatorKey)) {
+        toggleIn('expandedCoordinatorOlderByMachine', machineId, coordinatorKey);
+      }
       set({
         expandedCoordinatorsByMachine: {
           ...current,

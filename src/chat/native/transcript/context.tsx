@@ -7,7 +7,7 @@
  * viewer and the table preview are `NativeChatOverlays`' (`../cards/overlayStore.ts`).
  */
 
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, type Context, type ReactNode } from 'react';
 
 import type { RustChat } from '../../rust/useRustChat';
 import { ChatShownContext } from '../chatShown';
@@ -861,3 +861,11 @@ export function useImageDisplay(image: ChatImageSource): ImageDisplay {
   if (loaded.status === 'failed') return { state: 'unavailable', reason: loaded.reason };
   return { state: 'ready', uri: `data:${loaded.mediaType};base64,${loaded.base64Data}` };
 }
+
+/** What the views of a chat's Work panel read of the chat, which is not around them (`workPanel/host.tsx`). */
+export const PANEL_CONTEXTS = [
+  UiContext,
+  InViewContext,
+  ForkFromMessageContext,
+  OpenAutopilotSettingsContext,
+] as unknown as readonly Context<unknown>[];

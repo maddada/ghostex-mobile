@@ -14,6 +14,7 @@
  */
 
 import type { GhostexSession, GhostexMobileSummary } from './mobileSummary';
+import { dayAndClock } from '../time/clock';
 
 /**
  * The chat's own name on its row, its menus and the Earlier Chats sheet: "Ghostex AI". The one place
@@ -300,7 +301,7 @@ function chatOf(session: GhostexSession): ChiefEarlierChat {
   };
 }
 
-/** An earlier chat's timestamp in the phone's local time ("22 Nov, 10:58", or with the year when older). */
+/** An earlier chat's timestamp in the phone's local time ("22 Nov, 10:58 AM", or with the year when older). */
 export function formatChiefEarlierChatDate(iso: string | null, nowMs = Date.now()): string {
   if (iso === null || iso.length === 0) return '';
   const time = new Date(iso);
@@ -310,6 +311,5 @@ export function formatChiefEarlierChatDate(iso: string | null, nowMs = Date.now(
     undefined,
     sameYear ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' },
   );
-  const clock = time.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false });
-  return `${day}, ${clock}`;
+  return dayAndClock(day, time);
 }

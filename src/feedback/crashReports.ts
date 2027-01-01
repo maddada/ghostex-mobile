@@ -14,6 +14,7 @@ import { Platform } from 'react-native';
 import GhostexCrashReports from '../../modules/ghostex-native/src/GhostexCrashReports';
 import { shareText, type ShareOutcome, type ShareSheet } from '../files/share';
 import { useMachinesStore, type MachineRecord } from '../machines/store';
+import { dayAndClock } from '../time/clock';
 import { FEEDBACK_BODY_MAX_UNITS } from './feedbackDraft';
 import { scrubPersonalData, scrubShortNames } from './crashReportScrub';
 
@@ -140,11 +141,11 @@ export async function setKeepingCrashReports(keep: boolean): Promise<void> {
   if (!keep && (await listCrashReports()).length > 0) throw new Error('Stored crash reports could not all be deleted.');
 }
 
-/** "Oct 21, 14:03", in the phone's time zone. */
+/** "Oct 21, 2:03 PM", in the phone's time zone. */
 function shortTime(at: number): string {
   const date = new Date(at);
   const month = date.toLocaleString('en-US', { month: 'short' });
-  return `${month} ${date.getDate()}, ${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+  return dayAndClock(`${month} ${date.getDate()}`, date);
 }
 
 function pad2(value: number): string {
@@ -152,7 +153,7 @@ function pad2(value: number): string {
 }
 
 /**
- * "Oct 21, 14:03" for the prompt and the Attach row; null for a MetricKit report, which has only a reporting period, so
+ * "Oct 21, 2:03 PM" for the prompt and the Attach row; null for a MetricKit report, which has only a reporting period, so
  * that no closing time is shown for it.
  */
 export function crashTimeLabel(report: Pick<StoredCrashReport, 'at' | 'period'>): string | null {
@@ -160,8 +161,8 @@ export function crashTimeLabel(report: Pick<StoredCrashReport, 'at' | 'period'>)
 }
 
 /**
- * When a report in Settings happened: "Oct 21, 14:03", or for a MetricKit report the period it was reported in, "Nov 14,
- * 22:10 – Nov 15, 09:41", since iOS names no closer time.
+ * When a report in Settings happened: "Oct 21, 2:03 PM", or for a MetricKit report the period it was reported in, "Nov 14,
+ * 10:10 PM – Nov 15, 9:41 AM", since iOS names no closer time.
  */
 export function crashWhenLabel(report: Pick<StoredCrashReport, 'at' | 'period'>): string {
   return report.period === undefined

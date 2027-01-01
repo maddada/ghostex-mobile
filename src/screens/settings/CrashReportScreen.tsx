@@ -30,6 +30,7 @@ import { appShareSheet } from '../../files/shareSheet';
 import type { RootStackParamList } from '../../navigation/types';
 import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
+import { useHour24 } from '../../time/clock';
 import { SettingsColumnsFrame } from './SettingsColumns';
 import { Caption, NoticeCard, SettingsScreenLayout } from './SettingsControls';
 import { Masked } from '../../broadcast/Masked';
@@ -71,6 +72,7 @@ export default function CrashReportScreen({
   navigation,
   route,
 }: NativeStackScreenProps<RootStackParamList, 'CrashReport'>) {
+  useHour24();
   const { id } = route.params;
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);

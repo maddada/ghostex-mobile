@@ -9,6 +9,7 @@
 
 import { CoordinatorStartCopy } from '../../copy/coordinatorStart';
 import { SessionsPageCopy } from '../../copy/sessionsPage';
+import { BellGlyph, BellOffGlyph } from '../../notifications/icons';
 import { muteProject } from '../../inbox/store';
 import { placeName } from '../../spaces/homeSpace';
 import { muteSpace } from '../../spaces/spacesClient';
@@ -232,6 +233,7 @@ import {
   isSleepableSession,
   isRunningSession as isRunningMenuSession,
   isBrowserSession as isBrowserMenuSession,
+  type ProjectMenuInput,
   type ProjectOwnAction,
   type SidebarMenuCommand,
   type SidebarMenuMessage,
@@ -1292,6 +1294,17 @@ export function useSessionsScreenMenus({
    * CDXC:Sessions 2026-10-08 DECISION:
    * User: "move almost all of the buttons that appear next to an expanded project into the 3 dots menu; just keep the agent picker one and the new agent one." The project's quick actions used to be header buttons; they are this menu's Actions… row. New Terminal stays the header's own button and is not in this menu (CDXC:ContextMenus 2026-12-06 in gx-core sidebar_menu/layout.rs: "Remove terminal button from here please"). (Its Show fewer sessions row went with the compact list on 2026-10-13, CDXC:Projects in contract/grouping.ts.)
    */
+  /** Mute or Unmute of a project, a GBot, Ghostex AI or Chats: all the Inbox can mute (gx-core sidebar_menu/project.rs). */
+  const muteOf = ({ machine, header }: ProjectContext): ProjectMenuInput['mute'] => {
+    const summary = summaryFor(machine.id);
+    if (header.projectId.length === 0 || summary?.capabilities.mutes !== true) return null;
+    const bySpace = summary.projects.some((p) => p.projectId === header.projectId && p.mutedBySpace);
+    return {
+      muted: header.muted === true,
+      spaceName: bySpace ? (mutedSpaceOf(summary, header.projectId)?.name ?? null) : null,
+    };
+  };
+
   const projectMenuView = (
     ctx: ProjectContext,
     menuPath: readonly string[],
@@ -1303,6 +1316,8 @@ export function useSessionsScreenMenus({
      * and Hide beside Configure (Q1605 notes, 2026-12-15). Configure opens the folder its chats start in. That field is on the computer only, so Configure opens it there (screens/settings/search/computerOnlySettings.ts).
      */
     if (header.isNoProject === true) {
+      const mute = muteOf(ctx);
+      const isMuted = mute !== null && (mute.muted || mute.spaceName !== null);
       return {
         items: [
           {
@@ -1317,6 +1332,21 @@ export function useSessionsScreenMenus({
               else setOverlay({ kind: 'agentMenu', ctx });
             },
           },
+          ...(mute === null
+            ? []
+            : [
+                {
+                  kind: 'item' as const,
+                  key: 'mute',
+                  label: isMuted ? `Unmute${mute.spaceName === null ? '' : ` ${mute.spaceName}`}` : 'Mute',
+                  icon: isMuted ? (
+                    <BellGlyph size={14} color={menuIconColor} />
+                  ) : (
+                    <BellOffGlyph size={14} color={menuIconColor} />
+                  ),
+                  onPress: () => runProjectOwn(ctx, 'mute'),
+                },
+              ]),
           {
             kind: 'item',
             key: 'configure',
@@ -1362,14 +1392,7 @@ export function useSessionsScreenMenus({
         autopilot: home || bot === true ? null : (autopilotByMachineId[ctx.machine.id]?.[header.projectId] ?? null),
         folders: home || bot === true ? null : projectFoldersOf(header),
         mute:
-          home || bot === true || header.projectId.length === 0 || summary?.capabilities.mutes !== true
-            ? null
-            : {
-                muted: header.muted === true,
-                spaceName: summary?.projects.some((p) => p.projectId === header.projectId && p.mutedBySpace)
-                  ? (mutedSpaceOf(summary, header.projectId)?.name ?? null)
-                  : null,
-              },
+          muteOf(ctx),
       },
       sessionMenuLayout,
     );

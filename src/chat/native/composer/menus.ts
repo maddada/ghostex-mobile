@@ -26,7 +26,7 @@ import type { SidebarMenuItem } from '../../../screens/sessions-screen/sidebar-m
 const SIDE_CHAT_ALIAS_PREFIX = '/side ';
 
 /** The toolbar controls in desktop's order, which is also the order they fold into More actions
- * (`toolbar.rs`, `COMPOSER_CONTROLS`). Maximize is no button here: the phone's is the Expand row of More actions. Files & Links, Summary mode (under
+ * (`toolbar.rs`, `COMPOSER_CONTROLS`). Expand is not in this list: with a long text it stands left of More actions and never folds, and it is always a row of More actions. Files & Links, Summary mode (under
  * View) and Stash Prompt are always More actions rows; Attach is always a More actions row, and Dictate always shows right before Send and
  * never folds (desktop CDXC:SessionChat 2026-10-20 and 2026-12-22). */
 export const COMPOSER_CONTROLS = [
@@ -243,7 +243,7 @@ export function sendChoiceRows({
   });
   if (canStash) {
     rows.push({
-      label: 'Stash',
+      label: 'Queue & Pause',
       iconPath: 'titlebar/player-pause.svg',
       disabled: !ready,
       command: { type: 'submit', mode: 'stash' },
@@ -535,8 +535,7 @@ export function moreActionsRows({
         /*
          * CDXC:SessionChat 2026-11-28 DECISION:
          * User: "please add the button to expand the chat box to the options of the chat box under 3 dots on mobile".
-         * Desktop's chat box has Maximize on its toolbar (`toolbar.rs`, `maximizeComposer`); the phone's box has no
-         * room for it on its row (a long text shows it at its top right, `composerRows.ts`), so Expand is a row here, with desktop's maximize/minimize glyphs. It
+         * The box itself has the button only with a long text, left of ••• (`NativeComposer.tsx`), so Expand is a row here, with desktop's maximize/minimize glyphs. It
          * grows the box over the transcript (`NativeComposer`'s `expanded`) and reads Collapse while it does.
          */
         if (expanded !== undefined) {

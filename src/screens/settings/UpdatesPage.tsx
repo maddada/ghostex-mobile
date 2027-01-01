@@ -30,6 +30,7 @@ import { Linking, StyleSheet, Text, View } from 'react-native';
 
 import { SetupButton } from '../../components/onboarding/SetupPrimitives';
 import { useAppearance } from '../../theme/useAppearance';
+import { dayAndClock, useHour24 } from '../../time/clock';
 import { formatByteSize, GITHUB_REPO, isNewerVersion } from '../../updates/androidSelfUpdate';
 import {
   availableUpdate,
@@ -113,8 +114,7 @@ function formatDateTime(at: Date): string {
     month: 'short',
     ...(sameYear ? {} : { year: 'numeric' }),
   });
-  const time = at.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  return `${date}, ${time}`;
+  return dayAndClock(date, at);
 }
 
 function formatRelativeTime(at: number): string {
@@ -476,6 +476,7 @@ function ReleaseNotesRow() {
 
 /** The app build, where it came from, and the update it runs. */
 function DetailsSection({ view }: { view: OverTheAirView }) {
+  useHour24();
   const source = useAppUpdateStore((state) => state.source);
   const buildNumber = Application.nativeBuildVersion;
   const appBuild = [Application.nativeApplicationVersion, buildNumber === null ? null : `(${buildNumber})`]

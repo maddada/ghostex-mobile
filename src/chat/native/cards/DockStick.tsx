@@ -16,7 +16,10 @@ import {
   forwardRef,
   isValidElement,
   useContext,
+  useEffect,
+  useImperativeHandle,
   useMemo,
+  useRef,
   useState,
   type ComponentProps,
   type ReactNode,
@@ -35,7 +38,7 @@ import { ScreenArtBackdrop, useHasScreenArtBackdrop } from '../../../theme/Scree
 import { useChatGlassFills } from '../transcript/glassFills';
 import { FOLD_MS } from '../transcript/foldMotion';
 import { PROSE_LINE, useTranscriptTheme } from '../transcript/theme';
-import { roomAtEnd } from './dockEnd';
+import { restAtEnd, roomAtEnd } from './dockEnd';
 
 /** Where the list stands in the chat, and the chat's size: what its artwork fills. */
 export type DockArtPlace = { x: number; y: number; width: number; height: number };
@@ -132,18 +135,46 @@ function HeaderArt({
 /** The Inbox's list, whose `DockStick` children are its sticky headers. It never ends with one half pushed out (`dockEnd.ts`). */
 export const StickyDockScroll = forwardRef<
   ScrollViewInstance,
-  ComponentProps<typeof ScrollView> & { place: DockArtPlace | null }
->(function StickyDockScroll({ children, place, onLayout, ...props }, ref) {
+  ComponentProps<typeof ScrollView> & {
+    place: DockArtPlace | null;
+    /** Told where the list is scrolled to. */
+    onScrolled?: (y: number) => void;
+  }
+>(function StickyDockScroll({ children, place, onLayout, onScrolled, ...props }, ref) {
   const [scrollY] = useState(() => new Animated.Value(0));
   const [tops, setTops] = useState<Readonly<Record<string, number>>>({});
   const [heights, setHeights] = useState<Readonly<Record<string, number>>>({});
   const [viewport, setViewport] = useState(0);
   /** Where the last row ends, which the room under it doesn't move. */
   const [rowsEnd, setRowsEnd] = useState(0);
+  const list = useRef<ScrollViewInstance>(null);
+  useImperativeHandle(ref, () => list.current!, []);
+  /** Where the list stands, and whether a finger holds it. */
+  const offset = useRef(0);
+  const held = useRef(false);
+  const tellScrolled = useRef(onScrolled);
+  tellScrolled.current = onScrolled;
   const onScroll = useMemo(
-    () => Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true }),
+    () =>
+      Animated.event<{ contentOffset: { y: number } }>([{ nativeEvent: { contentOffset: { y: scrollY } } }], {
+        useNativeDriver: true,
+        listener: ({ nativeEvent }) => {
+          offset.current = nativeEvent.contentOffset.y;
+          tellScrolled.current?.(offset.current);
+        },
+      }),
     [scrollY],
   );
+  // Rows that come in above move the titles and, where the list keeps its place, the scroll with them. React Native's
+  // sticky title then stood some 37 points too low until the next scroll (iPhone, 2 of 3 times). It follows a value of
+  // the scroll view's own, out of reach from here: its new sum is made, but on iOS it waits until any animated value is
+  // set. Setting `scrollY`, which only moves the titles' artwork, is that push: now, and after the title's own 64 ms.
+  useEffect(() => {
+    const tell = () => scrollY.setValue(offset.current);
+    tell();
+    const timer = setTimeout(tell, 150);
+    return () => clearTimeout(timer);
+  }, [scrollY, tops, heights]);
   const items = Children.toArray(children);
   const keyOf = (item: ReactNode): string | null =>
     isValidElement(item) && item.type === DockStick ? String(item.key) : null;
@@ -185,13 +216,31 @@ export const StickyDockScroll = forwardRef<
     const [top, height] = [tops[key], heights[key]];
     return top === undefined || height === undefined ? [] : [{ top, height }];
   });
-  const room = roomAtEnd(viewport, rowsEnd + paddingBottom, titles);
+  const content = rowsEnd + paddingBottom;
+  const room = roomAtEnd(viewport, content, titles);
+  // A list that a fold left at its last row goes on into the room under it, once the fold has eased.
+  const settle = useRef<() => void>(() => undefined);
+  settle.current = () => {
+    const to = held.current ? null : restAtEnd(viewport, content, titles, offset.current);
+    if (to !== null) list.current?.scrollTo({ y: to, animated: true });
+  };
+  useEffect(() => {
+    if (room === 0) return;
+    const timer = setTimeout(() => settle.current(), FOLD_MS + 50);
+    return () => clearTimeout(timer);
+  }, [content, room, viewport]);
   return (
     <Animated.ScrollView
       // Bouncing past the end would push the top title out again.
       bounces={false}
       {...props}
-      ref={ref}
+      ref={list}
+      onScrollBeginDrag={() => {
+        held.current = true;
+      }}
+      onScrollEndDrag={() => {
+        held.current = false;
+      }}
       onLayout={(event) => {
         setViewport(event.nativeEvent.layout.height);
         onLayout?.(event);

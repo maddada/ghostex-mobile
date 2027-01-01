@@ -267,7 +267,7 @@ export function AskOption({
           ? styles.optionPicked
           : {
               borderColor: P.controlBorder,
-              backgroundColor: pressed ? P.pressedFill : P.light ? P.background : P.cardRow,
+              backgroundColor: pressed ? P.pressedFill : 'transparent',
             },
         !enabled && !picked && styles.dimmed,
       ]}

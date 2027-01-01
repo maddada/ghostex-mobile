@@ -53,6 +53,10 @@ type Agent = {
 type View_ = {
   setup: {
     work: Partial<Record<'large' | 'hard' | 'simple', WorkPickLabels>>;
+    /** The models after the first one; a computer from before 2027-01-01 answers none. */
+    then?: Partial<Record<'large' | 'hard' | 'simple', WorkPickLabels[]>>;
+    /** Whether a thread whose model runs out goes on with the next one by itself. */
+    carryOn?: boolean;
     lowUsage?: { choice?: string; otherAgent?: string };
   };
   agents: Agent[];
@@ -237,6 +241,12 @@ function CoordinatorsBody({
 }) {
   const agents = view.agents ?? [];
   const low = view.setup.lowUsage ?? {};
+  const then = view.setup.then;
+  const models = KINDS.map(({ key }) => {
+    const first = view.setup.work[key];
+    return first === undefined ? [] : [first, ...(then?.[key] ?? [])];
+  });
+  const several = models.some((list) => list.length > 1);
   const choice = low.choice === 'switch' || low.choice === 'stay' ? low.choice : 'ask';
 
   /** "Continue worker threads after Ghostex closes" as last read or just switched; null when the computer does not answer it. */
@@ -259,13 +269,19 @@ function CoordinatorsBody({
       <SettingsSection name="settings:coordinators:models">
         <SectionHeader
           title="Thread models"
-          help="The agent, model and effort a coordinator starts a thread on, for each kind of work. It uses another only when you ask it to."
+          help={
+            several
+              ? 'The agent, model and effort a coordinator starts a thread on, for each kind of work. The first model with room gets it. It uses another only when you ask it to.'
+              : 'The agent, model and effort a coordinator starts a thread on, for each kind of work. It uses another only when you ask it to.'
+          }
         />
         <SettingsGroup>
           <CoordinatorWorkPickRows
             machine={machine}
             kinds={KINDS}
-            picks={KINDS.map(({ key }) => view.setup.work[key])}
+            picks={models}
+            lists={then !== undefined}
+            set={set}
             icons={Object.fromEntries(agents.map((agent) => [agent.agentId, agent.icon ?? '']))}
             onView={onView}
             onError={onError}
@@ -275,6 +291,14 @@ function CoordinatorsBody({
       <SettingsSection name="settings:coordinators:low-usage">
         <SectionHeader title="When usage runs low" />
         <SettingsGroup>
+          {several ? (
+            <ToggleRow
+              label="Go on with the next model"
+              help="When a thread's model runs out while it works, the thread goes on with the next model in its list. Off, it waits and you pick on its card."
+              value={view.setup.carryOn !== false}
+              onValueChange={(on) => set({ carryOn: on })}
+            />
+          ) : null}
           <SegmentedRow
             label="When an agent runs low"
             help={[

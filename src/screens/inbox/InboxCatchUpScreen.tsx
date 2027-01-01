@@ -9,12 +9,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as Clipboard from 'expo-clipboard';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { inboxAnswerSignsIn } from '../../accounts/relayedSignIn';
 import { CatchUpBackdrop, CatchUpDeckCover, DeckPageCard } from '../../chat/native/cards';
 import { forAgentsRow } from '../../chat/native/cards/InboxStatuses';
-import { askColor } from '../../chat/native/cards/askCard';
 import { CardMoreMenu } from '../../chat/native/cards/CardMoreMenu';
 import {
   commentDraftRow,
@@ -26,7 +25,16 @@ import {
   type ReplyDraftScope,
 } from '../../chat/native/cards/replyDrafts';
 import { CatchUpSeats } from '../../chat/native/cards/CatchUpSeats';
-import { Glyph, type GlyphName } from '../../chat/native/cards/icons';
+import {
+  CatchUpLine,
+  LineButton,
+  LineDetails,
+  ToolsOf,
+  toolsSlot,
+  type ToolsSlot,
+} from '../../chat/native/cards/CatchUpLine';
+import { Glyph } from '../../chat/native/cards/icons';
+import type { PageBar, PageBarHost, PageBarRow } from '../../chat/native/cards/pageBar';
 import type { SheetSize } from '../../chat/native/cards/pageArtBackdrop';
 import type { MenuRow } from '../../chat/native/composer/MenuSheet';
 import { findMachineRecord, useCloudBoxesStore } from '../../cloudBoxes/store';
@@ -34,6 +42,7 @@ import KeyboardAvoidingContainer from '../../components/common/keyboard/Keyboard
 import { useKeyboardTop } from '../../components/common/keyboard/keyboardFrame';
 import { useModalSafeArea } from '../../components/common/modalSafeArea';
 import { InboxCopy } from '../../copy';
+import { coreText } from '../../i18n/coreText';
 import { inboxItemKey } from '../../inbox/list';
 import { inboxMenu, menuAnswer } from '../../inbox/menu';
 import { showToast } from '../../components/common/appToast';
@@ -61,14 +70,13 @@ import { rateSuggestion, useInbox } from '../../inbox/store';
 import { useMachinesStore } from '../../machines/store';
 import type { RootStackParamList } from '../../navigation/types';
 import { attachSessionKey } from '../../terminal/sessions';
-import { GhostexRadii } from '../../theme/palette';
 import { useStatusBarStyle } from '../../theme/statusBar';
 import { useAppearance } from '../../theme/useAppearance';
 import WaitingPage from '../triage/WaitingPage';
 import { InboxProjectIcon, RunButton, useRunMask } from './parts';
 import SecretFoot from './SecretFoot';
-import RunFoot, { RunUndo, seatColors, type RunAnswer } from './RunFoot';
-import RunItem, { Card, RUN_COLUMN, runItemKind } from './RunItem';
+import RunFoot, { runUndo, seatColors, type RunAnswer } from './RunFoot';
+import RunItem, { AgentWaits, Card, ItemDetails, RUN_COLUMN, runItemKind } from './RunItem';
 import RunListSheet from './RunListSheet';
 import { useInboxPagesAhead } from './useInboxPagesAhead';
 
@@ -130,6 +138,14 @@ export default function InboxCatchUpScreen({ navigation }: Props) {
 }
 
 const noop = () => undefined;
+const NO_BAR_ROWS: PageBar['rows'] = [];
+/** Of a page that is not on screen. */
+const NO_BAR: PageBarHost = { onBar: noop, press: { current: null } };
+const PAGE_ICONS: Record<PageBarRow, string> = {
+  count: 'titlebar/list-check.svg',
+  ask: 'titlebar/edit.svg',
+  notes: 'titlebar/note.svg',
+};
 const NO_LEAVING: RefObject<(() => Promise<void>) | null> = { current: null };
 
 function Run({
@@ -166,6 +182,15 @@ function Run({
   const [normalDeckSize, setNormalDeckSize] = useState<SheetSize | null>(null);
   /** What a page keeps before it goes (`PagePlace.leaving`). */
   const leaving = useRef<(() => Promise<void>) | null>(null);
+  /** The ⋯ of the item on screen, for the line; its answers, for its card. */
+  const [tools] = useState(toolsSlot);
+  const [answers] = useState(toolsSlot);
+  /** The item whose details are open behind the line. */
+  const [detailsOn, setDetailsOn] = useState<string | null>(null);
+  const [pageBar, setPageBar] = useState<{ of: string; bar: PageBar } | null>(null);
+  /** The item whose page sent something. */
+  const [sentOn, setSentOn] = useState<string | null>(null);
+  const pressPage = useRef<((id: PageBarRow | 'send') => void) | null>(null);
   useEffect(() => {
     const timer = setInterval(() => setNowMs(Date.now()), CLOCK_TICK_MS);
     return () => clearInterval(timer);
@@ -213,6 +238,8 @@ function Run({
     } else setBox(null);
     setAsks(write?.with === 'askForChanges');
     setChangeBox(false);
+    // Undo brings the same item back, with its Merge.
+    setSentOn(null);
   }, [on]);
   // Clear `pickedKey` once the run moves on from that item.
   useEffect(() => {
@@ -249,7 +276,7 @@ function Run({
     else void keep().then(go);
   }, []);
   const id = step?.id;
-  const answer = ({ mark, label, command, opensChat }: RunAnswer): void => {
+  const answer = ({ mark, label, command, opensChat, waits }: RunAnswer): void => {
     if (id === undefined) return;
     const entry = step?.entries[0];
     // Seen, like Next, tells nobody anything: it takes every tap, however fast they come.
@@ -260,7 +287,7 @@ function Run({
       const taken = answerInInboxRun(id, mark, label, command, opensChat);
       if (taken && comments) commentDraft?.drop();
       if (opensChat === true && entry !== undefined) openChat(run, entry, false);
-    }, mark === 'read');
+    }, mark === 'read' && waits !== true);
   };
   const open = (next: InboxStepId): void => {
     setListOpen(false);
@@ -281,6 +308,13 @@ function Run({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [slots, machines, cloudBoxes],
   );
+  const detailsOpen = detailsOn === on && entry !== undefined;
+  const barOf = activePageSlot?.slotKey ?? '';
+  const barHost = useMemo<PageBarHost>(
+    () => ({ onBar: (bar) => setPageBar(bar === null ? null : { of: barOf, bar }), press: pressPage }),
+    [barOf],
+  );
+  const pageOn = activePageSlot !== null && pageBar?.of === barOf ? pageBar.bar : null;
   const waitingRoom = normalDeckSize ?? currentDeckSize;
   const hiddenWidth = waitingRoom?.width ?? 0;
   const hiddenHeight = waitingRoom?.height ?? 0;
@@ -293,7 +327,11 @@ function Run({
       <Top
         run={run}
         step={step}
+        nowMs={nowMs}
         masked={masked}
+        tools={tools}
+        open={detailsOpen}
+        onOpen={() => setDetailsOn(detailsOpen ? null : on)}
         onLeave={() => move(onLeave, true)}
         onList={() => setListOpen(true)}
         onClear={() => move(clearInboxRun, true)}
@@ -326,7 +364,8 @@ function Run({
                   run={run}
                   step={step}
                   entry={entry}
-                  nowMs={nowMs}
+                  tools={tools}
+                  answers={answers}
                   masked={masked}
                   onAnswer={answer}
                   onSkip={skip}
@@ -356,7 +395,9 @@ function Run({
                     slot={slot}
                     run={run}
                     step={isActive ? step : null}
-                    nowMs={nowMs}
+                    tools={tools}
+                    bar={isActive ? barHost : NO_BAR}
+                    barRows={isActive ? (pageOn?.rows ?? NO_BAR_ROWS) : NO_BAR_ROWS}
                     masked={masked}
                     size={size}
                     roomSize={isActive ? currentDeckSize : waitingRoom}
@@ -372,6 +413,11 @@ function Run({
                 </View>
               );
             })}
+            {detailsOpen ? (
+              <LineDetails onClose={() => setDetailsOn(null)}>
+                <ItemDetails item={entry.item} project={run.project(entry.project)} masked={masked} />
+              </LineDetails>
+            ) : null}
           </View>
           {showFoot && secret ? (
             <SecretFoot
@@ -399,6 +445,14 @@ function Run({
               onNext={() => move(() => changeInboxRun((one) => one.advance()), true)}
               onOpenChat={() => openChat(run, entry, true)}
               onAddToChat={(item, pill) => addToChat(run, entry, item, pill)}
+              inCard={activePageSlot === null ? answers : null}
+              page={pageOn}
+              onPage={() => {
+                if (Date.now() - since.current.at < ANSWER_ARM_MS) return;
+                setSentOn(on);
+                pressPage.current?.('send');
+              }}
+              pageSent={sentOn !== null && sentOn === on}
             />
           ) : null}
         </>
@@ -532,7 +586,8 @@ function NonPageItem({
   run,
   step,
   entry,
-  nowMs,
+  tools,
+  answers,
   masked,
   onAnswer,
   onSkip,
@@ -540,7 +595,8 @@ function NonPageItem({
   run: InboxRun;
   step: InboxRunStep;
   entry: InboxRunEntry;
-  nowMs: number;
+  tools: ToolsSlot;
+  answers: ToolsSlot;
   masked: (text: string) => string;
   onAnswer: (answer: RunAnswer) => void;
   onSkip: (project: string) => void;
@@ -553,7 +609,8 @@ function NonPageItem({
       project={run.project(step.entries[0]?.project ?? '')}
       left={run.toCome()}
       tools={<CardMoreMenu rows={rows} dispatch={(command) => runRow(command)} color={appearance.foreground} />}
-      nowMs={nowMs}
+      slot={tools}
+      answers={answers}
       masked={masked}
       forAgents={agentsShown}
     />
@@ -569,7 +626,9 @@ function PoolPageSlot({
   slot,
   run,
   step,
-  nowMs,
+  tools,
+  bar,
+  barRows,
   masked,
   size,
   roomSize,
@@ -585,7 +644,10 @@ function PoolPageSlot({
   slot: PoolSlot;
   run: InboxRun;
   step: InboxRunStep | null;
-  nowMs: number;
+  tools: ToolsSlot;
+  /** Has the page's Send in the bar under it; its other buttons are rows of its ⋯. */
+  bar: PageBarHost;
+  barRows: PageBar['rows'];
   masked: (text: string) => string;
   size: SheetSize | null;
   roomSize: SheetSize | null;
@@ -600,7 +662,6 @@ function PoolPageSlot({
 }) {
   const onReady = useCallback(() => onSlotReady(slot.slotKey), [onSlotReady, slot.slotKey]);
   const onFailed = useCallback(() => onSlotFailed(slot.slotKey), [onSlotFailed, slot.slotKey]);
-  const appearance = useAppearance();
   const isActive = slot.role === 'active';
   const entry = run.entry(slot.page.itemKey);
   const machines = useMachinesStore((state) => state.machines);
@@ -647,15 +708,24 @@ function PoolPageSlot({
   if (target === null) return null;
   const item = entry?.item;
   const title = item !== undefined ? masked(item.title) : '';
-  const meta = item !== undefined ? runItemKind(item, nowMs) : '';
+  const pageRows: MenuRow[] = [
+    ...barRows.map(({ id, label }) => ({ label: coreText(label), iconPath: PAGE_ICONS[id], command: commandOf(`page:${id}`) })),
+    ...rows,
+  ];
+  const onPageRow = (command: MenuRow): void => {
+    const row = barRows.find(({ id }) => command.op === `page:${id}`);
+    if (row !== undefined) bar.press.current?.(row.id);
+    else runRow(command);
+  };
   return (
     <DeckPageCard
       url={page.url}
       title={title}
-      meta={meta}
       above={
         isActive && step?.urgent === true ? (
-          <Text style={[styles.waits, { color: askColor(appearance.light) }]}>{InboxCopy.agentWaits}</Text>
+          <View style={styles.waits}>
+            <AgentWaits />
+          </View>
         ) : null
       }
       sheetSize={size}
@@ -666,6 +736,8 @@ function PoolPageSlot({
       preloaded={slot.preloaded}
       waiting={!isActive}
       onReady={onReady}
+      tools={tools}
+      bar={bar}
       draw={({ inside, shown, head }) => (
         <WaitingPage
           target={target}
@@ -675,70 +747,61 @@ function PoolPageSlot({
           // Sent, withdrawn or closed by the page itself: it goes like one that was answered.
           onClose={handleClose}
           inside={inside}
-          inline={{ head, shown, rows, onRow: runRow, onChangeBox, asks }}
+          inline={{ head, shown, rows: pageRows, onRow: onPageRow, onChangeBox, asks }}
         />
       )}
     />
   );
 }
 
-/** Whose turn it is, how far the run is, and the way out. */
+/** The line over the card: the way out, what the item is, how far the run is, which opens the list, and the item's ⋯. */
 function Top({
   run,
   step,
+  nowMs,
   masked,
+  tools,
+  open,
+  onOpen,
   onLeave,
   onList,
   onClear,
 }: {
   run: InboxRun;
   step: InboxRunStep | null;
+  nowMs: number;
   masked: (text: string) => string;
+  tools: ToolsSlot;
+  open: boolean;
+  onOpen: () => void;
   onLeave: () => void;
   onList: () => void;
   onClear: () => void;
 }) {
-  const appearance = useAppearance();
-  const { foreground, muted } = appearance;
-  const project = step === null ? undefined : run.project(step.entries[0]?.project ?? '');
+  const entry = step?.entries[0];
+  const project = entry === undefined ? undefined : run.project(entry.project);
   const place = run.place();
-  const button = (name: GlyphName, label: string, press: () => void, testID?: string) => (
-    <Pressable
-      testID={testID}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={press}
-      style={({ pressed }) => [styles.icon, pressed && { backgroundColor: appearance.neutralFill }]}
-    >
-      <Glyph name={name} size={21} color={foreground} />
-    </Pressable>
-  );
   return (
-    <>
-      <View style={styles.top}>
-        {button('x', InboxCopy.stop, onLeave)}
-        <View style={styles.heading}>
-          {project !== undefined ? (
-            <>
-              <InboxProjectIcon project={project} title={masked(project.name)} />
-              <Text numberOfLines={1} style={[styles.name, { color: foreground }]}>
-                {masked(project.name)}
-              </Text>
-            </>
+    <CatchUpLine
+      onClose={onLeave}
+      mark={project === undefined ? undefined : <InboxProjectIcon project={project} title={masked(project.name)} />}
+      words={entry === undefined ? '' : runItemKind(entry.item, nowMs)}
+      after={project === undefined ? '' : masked(project.name)}
+      open={open}
+      onOpen={entry === undefined ? undefined : onOpen}
+      place={place !== null && place.of > 1 ? InboxCopy.place(place.at, place.of) : ''}
+      onPlace={step === null ? undefined : onList}
+      placeLabel={InboxCopy.showList}
+      undo={runUndo(run, masked)}
+      tools={
+        <>
+          {run.clearable().length > 1 ? (
+            <LineButton name="checks" label={InboxCopy.clearAll} onPress={onClear} testID="inbox-run-clear" />
           ) : null}
-        </View>
-        {place !== null && place.of > 1 ? (
-          <Text testID="inbox-run-place" style={[styles.place, { color: muted }]}>
-            {InboxCopy.place(place.at, place.of)}
-          </Text>
-        ) : null}
-        {run.clearable().length > 1 ? button('checks', InboxCopy.clearAll, onClear, 'inbox-run-clear') : null}
-        {step !== null ? button('list', InboxCopy.showList, onList) : null}
-      </View>
-      <View style={[styles.progress, { backgroundColor: appearance.border }]}>
-        <View style={{ height: 2, width: `${run.progress() * 100}%`, backgroundColor: foreground }} />
-      </View>
-    </>
+          <ToolsOf slot={tools} />
+        </>
+      }
+    />
   );
 }
 
@@ -783,11 +846,10 @@ function EndFoot({
           />
         </View>
       ) : null}
-      <RunUndo run={run} masked={masked} />
       <CatchUpSeats
         maxWidth={RUN_COLUMN}
+        main={null}
         seats={[
-          null,
           null,
           null,
           null,
@@ -829,17 +891,11 @@ function End({ run }: { run: InboxRun }) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  deck: { flex: 1, marginTop: 8, overflow: 'hidden' },
+  deck: { flex: 1, overflow: 'hidden' },
   activeLayer: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 2 },
   waitingLayer: { position: 'absolute', top: 0, left: 0, zIndex: 0 },
   waitingUnmeasured: { width: 1, height: 1, opacity: 0 },
-  top: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 48, paddingHorizontal: 6 },
-  icon: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
-  heading: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  name: { flexShrink: 1, fontSize: 15, fontWeight: '600' },
-  place: { fontSize: 13, fontVariant: ['tabular-nums'], paddingHorizontal: 6 },
-  progress: { height: 2 },
-  waits: { fontSize: 13, lineHeight: 18, paddingHorizontal: 16, paddingBottom: 6 },
+  waits: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 4 },
   end: { alignItems: 'center', gap: 8, paddingVertical: 18 },
   endMark: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
   endTitle: { fontSize: 20, lineHeight: 27, fontWeight: '600', textAlign: 'center', paddingTop: 6 },

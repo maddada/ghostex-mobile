@@ -150,6 +150,41 @@ function linkRemoteThreads(sessions: GhostexSession[], origins: Map<GhostexSessi
   }
 }
 
+type ProjectsOf = { machineId: string; projects: readonly GhostexProject[] };
+
+/** What a project of one of `computers` is told apart by: two copies of one project have the same key. */
+function projectKeys(computers: readonly ProjectsOf[]): (project: GhostexProject, machineId: string) => string {
+  const identityOf = (project: GhostexProject) =>
+    repoIdentity(project.gitRemoteOriginUrl, project.path ?? '', null, displayName(project));
+  const canonical = mergeRepoIdentities(
+    computers.flatMap(({ projects }) => projects.filter(mergeable).map(identityOf)),
+  );
+  // CDXC:RemoteMachines 2026-11-16 SEE-ALSO: the DECISION at gx-core merged.rs `key_of`. A project with no git origin
+  // is only itself: its key names its computer and project id, so it never joins a same-named folder or repository.
+  // CDXC:Projects 2026-12-01 SEE-ALSO: the DECISION at gx-core merged.rs `is_one_no_project_entry` ("merge these 3
+  // pls (No project) like we did for Ghostex AI", Q313 "This computer"): every computer's No project is one entry.
+  return (project, machineId) => {
+    if (project.isHome === true) return 'home:';
+    if (project.isNoProject === true) return 'no-project:';
+    const identity = identityOf(project);
+    if (identity.key.startsWith('dir:')) return `${identity.key}@${machineId}#${project.projectId}`;
+    const folder = folderInRepository(project.path ?? '', project.gitRepositoryRootPath);
+    return projectRepoKey(canonical.get(identity.key)?.key ?? identity.key, folder);
+  };
+}
+
+/** The key of every project that can be the same one on several computers (gx-core `same_project_keys`), by `computer:project`. */
+export function sameProjectKeys(computers: readonly ProjectsOf[]): ReadonlyMap<string, string> {
+  const keyOf = projectKeys(computers);
+  return new Map(
+    computers.flatMap(({ machineId, projects }) =>
+      projects
+        .filter((project) => mergeable(project) || project.isHome === true)
+        .map((project) => [`${machineId}:${project.projectId}`, keyOf(project, machineId)] as const),
+    ),
+  );
+}
+
 /**
  * One summary for `computers`, the selected computer first (its projects, order, collections and settings lead).
  * Sessions and projects of the others keep their objects' identity apart through `origins`.
@@ -162,23 +197,7 @@ export function mergeComputers(computers: readonly MergeComputer[]): MergedCompu
   const renamed: Map<string, string>[] = computers.map(() => new Map());
   const rename = (machineIndex: number, projectId: string): string => renamed[machineIndex]?.get(projectId) ?? projectId;
 
-  const identityOf = (project: GhostexProject) =>
-    repoIdentity(project.gitRemoteOriginUrl, project.path ?? '', null, displayName(project));
-  const canonical = mergeRepoIdentities(
-    computers.flatMap(({ summary }) => summary.projects.filter(mergeable).map(identityOf)),
-  );
-  // CDXC:RemoteMachines 2026-11-16 SEE-ALSO: the DECISION at gx-core merged.rs `key_of`. A project with no git origin
-  // is only itself: its key names its computer and project id, so it never joins a same-named folder or repository.
-  // CDXC:Projects 2026-12-01 SEE-ALSO: the DECISION at gx-core merged.rs `is_one_no_project_entry` ("merge these 3
-  // pls (No project) like we did for Ghostex AI", Q313 "This computer"): every computer's No project is one entry.
-  const keyOf = (project: GhostexProject, machineId: string): string => {
-    if (project.isHome === true) return 'home:';
-    if (project.isNoProject === true) return 'no-project:';
-    const identity = identityOf(project);
-    if (identity.key.startsWith('dir:')) return `${identity.key}@${machineId}#${project.projectId}`;
-    const folder = folderInRepository(project.path ?? '', project.gitRepositoryRootPath);
-    return projectRepoKey(canonical.get(identity.key)?.key ?? identity.key, folder);
-  };
+  const keyOf = projectKeys(computers.map(({ machineId, summary }) => ({ machineId, projects: summary.projects })));
 
   // The entries, by key: the first copy's project id, and which computers already gave it a copy.
   const entries = new Map<string, { projectId: string; machines: Set<number> }>();

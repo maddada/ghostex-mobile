@@ -1,6 +1,7 @@
 /** When an account that hit its limit works again, in the app's language. */
 import { fill } from './fill';
 import { currentLanguage, t } from './index';
+import { clockTime } from '../time/clock';
 
 /** "resets in 5m", "resets in 2h 14m" or "resets Fri 9:29 PM" for an ISO time; null when there is none. */
 export function cooldownReset(iso: string, nowMs: number = Date.now()): string | null {
@@ -16,6 +17,5 @@ export function cooldownReset(iso: string, nowMs: number = Date.now()): string |
   }
   const date = new Date(targetMs);
   const weekday = date.toLocaleDateString(currentLanguage(), { weekday: 'short' });
-  const time = date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  return fill('resets {day}', { day: `${weekday} ${time}` });
+  return fill('resets {day}', { day: `${weekday} ${clockTime(date)}` });
 }

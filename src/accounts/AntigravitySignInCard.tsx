@@ -25,6 +25,7 @@ import { useBroadcastMode } from '../settingsSync/broadcastMode';
 import { GhostexUiScale, GhostexRadii } from '../theme/palette';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
 
+import { SignInWho, accountToPick, type SignInAccount } from './SignInWho';
 import type { AntigravitySignIn } from './client';
 
 /** Settings > Accounts' "Needs sign-in" amber on the computer (settings_modal/tabs/accounts/widgets.rs). */
@@ -36,6 +37,7 @@ export type AntigravityCardState = { kind: 'signIn'; signIn: AntigravitySignIn }
 export function AntigravitySignInCard({
   card,
   computer,
+  who,
   sending,
   error,
   reconnect,
@@ -47,6 +49,7 @@ export function AntigravitySignInCard({
 }: {
   card: AntigravityCardState;
   computer: string;
+  who: SignInAccount;
   /** A code is on its way. */
   sending: boolean;
   /** Why the last start or code was refused. */
@@ -70,10 +73,12 @@ export function AntigravitySignInCard({
   );
   const shownFormError = useWasmMaskedText(error ?? '');
 
+  const pick = accountToPick(who, broadcastMode);
   if (card.kind === 'connected') {
     return (
       <View style={styles.card}>
         <Text style={styles.strong}>{AccountsCopy.signingInOn(computer)}</Text>
+        <SignInWho who={who} />
         <Text style={styles.body}>{AccountsCopy.connected}</Text>
         <Pressable accessibilityRole="button" hitSlop={6} onPress={onClose} style={styles.quietButton}>
           <Text style={styles.quietLabel}>{AccountsCopy.done}</Text>
@@ -89,6 +94,7 @@ export function AntigravitySignInCard({
         <Text style={styles.strong}>
           {signIn.codeFailure === 'refused' ? AccountsCopy.codeDidntWork : AccountsCopy.didntFinish}
         </Text>
+        <SignInWho who={who} />
         <Text style={styles.body}>
           {signIn.error.length > 0 ? shownSignInError : AccountsCopy.failed}
         </Text>
@@ -129,6 +135,7 @@ export function AntigravitySignInCard({
   return (
     <View style={styles.card}>
       <Text style={styles.strong}>{AccountsCopy.signingInOn(computer)}</Text>
+      <SignInWho who={who} />
       {checking ? (
         <View style={styles.checking}>
           <ActivityIndicator size="small" color={appearance.muted} />
@@ -136,7 +143,7 @@ export function AntigravitySignInCard({
         </View>
       ) : (
         <>
-          <Text style={styles.paragraph}>{AccountsCopy.antigravityOpenAndPaste}</Text>
+          <Text style={styles.paragraph}>{pick.length > 0 ? AccountsCopy.antigravityOpenAndPasteAs(pick) : AccountsCopy.antigravityOpenAndPaste}</Text>
           {signIn.url.length > 0 ? (
             <>
               <Pressable

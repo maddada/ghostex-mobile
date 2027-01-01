@@ -11,6 +11,7 @@
 
 import { sessionChatRpc } from '../chat/rust/transport';
 import type { MachineConnectionTarget } from '../machines/credentials';
+import { sentClock } from '../time/clock';
 
 export type UsagePeriod = 1 | 7 | 30 | 90;
 export const USAGE_PERIODS: readonly UsagePeriod[] = [1, 7, 30, 90];
@@ -461,10 +462,10 @@ export function share(part: number, whole: number): string {
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** "Nov 4" for a day bucket, "14:00" for an hour bucket. */
+/** "Nov 4" for a day bucket, "2:00 PM" for an hour bucket. */
 export function bucketLabel(bucket: string): string {
   const hour = bucket.split('T')[1];
-  if (hour !== undefined) return `${hour}:00`;
+  if (hour !== undefined) return sentClock(`${hour}:00`);
   const [, month, day] = bucket.split('-').map(Number);
   if (month === undefined || day === undefined || Number.isNaN(month) || Number.isNaN(day)) return bucket;
   return `${MONTHS[month - 1] ?? ''} ${day}`;

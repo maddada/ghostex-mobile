@@ -24,6 +24,7 @@ import { GhostexStrokeWidth } from '../../theme/palette';
 import { useGbotFormStyles } from './GbotFormParts';
 import { Masked } from '../../broadcast/Masked';
 import { useBroadcastMode } from '../../settingsSync/broadcastMode';
+import { useHour24 } from '../../time/clock';
 
 const AMBER = '#f59e0b';
 const RED = '#ef4444';
@@ -45,6 +46,7 @@ function lines(count: number): string {
 }
 
 export default function GbotMemoryView(props: GbotMemoryViewProps): ReactElement {
+  useHour24();
   const { appearance, styles: form } = useGbotFormStyles();
   const broadcastMode = useBroadcastMode();
   const styles = useMemo(

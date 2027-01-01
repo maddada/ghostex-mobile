@@ -17,6 +17,7 @@
 
 import type { ChatImage } from './overlayStore';
 import { MAX_BLURRED_DATA_URI_CHARS, type BlurredArtwork } from './pageArtBackdrop';
+import { readPageBar, type PageBar } from './pageBar';
 
 /**
  * Added to every document the sheet loads (before the content where the WebView can, and again once
@@ -132,10 +133,11 @@ export const PAGE_SCRIPT = `(() => {
     };
   }
   const SKIP = 'a[href],button,label,summary,select,input,textarea,[role=button],[role=link],[role=radio],[role=checkbox],[role=option],[onclick],[contenteditable],gx-option,gx-questions .gx-choice,[data-gx-no-viewer]';
-  // A gallery's picture is a small preview until the reader is near it; data-gx-full is the picture itself.
+  // A gallery's picture is a small preview until the reader is near it, and any large picture comes at the phone's own
+  // size (\`?gx-pictures=1080\`, server/src/visual_pages/phone_pictures.rs); data-gx-full is the picture itself.
   const sourceOf = (img) => {
     const full = img.getAttribute('data-gx-full');
-    try { if (full && isKeptPicture(new URL(full, document.baseURI).href)) return new URL(full, document.baseURI).href; } catch (_) {}
+    try { if (full && isWholePicture(new URL(full, document.baseURI).href)) return new URL(full, document.baseURI).href; } catch (_) {}
     return img.currentSrc || img.src || '';
   };
   const viewable = (img) => {
@@ -151,6 +153,25 @@ export const PAGE_SCRIPT = `(() => {
   // A picture kept beside the page (server/src/visual_pages/parts/media.rs). The viewer loads it by its
   // address, also one the page has not loaded yet: a gallery holds many, too much to hand over drawn.
   const isKeptPicture = (src) => /^https?:\\/\\/[^/]+\\/visual\\/video\\/[0-9a-f]{32}\\/stream$/.test(src);
+  const isWholePicture = (src) => isKeptPicture(src) || isPageAsset(src);
+  // Zoomed in, the pictures on screen are shown at their full size, so they stay sharp.
+  let sharpening = 0;
+  const sharpen = () => {
+    if (visualViewport.scale < 1.25) return;
+    for (const img of document.images) {
+      const full = sourceOf(img);
+      if (!/[?]w=\\d+$/.test(img.src) || !isWholePicture(full)) continue;
+      const box = img.getBoundingClientRect();
+      if (box.bottom < visualViewport.offsetTop || box.top > visualViewport.offsetTop + visualViewport.height) continue;
+      const whole = new Image();
+      whole.crossOrigin = 'anonymous';
+      whole.src = full;
+      whole.decode().then(() => { img.src = full; }, () => {});
+    }
+  };
+  if (window.visualViewport) for (const kind of ['resize', 'scroll']) {
+    visualViewport.addEventListener(kind, () => { clearTimeout(sharpening); sharpening = setTimeout(sharpen, 200); });
+  }
   const nameOf = (src) => {
     if (/^data:/i.test(src)) {
       const type = ((/^data:image\\/([a-z0-9.+-]+)/i.exec(src) || [])[1] || 'png').toLowerCase();
@@ -173,6 +194,7 @@ export const PAGE_SCRIPT = `(() => {
     // The phone's image view draws no SVG, so a vector picture is handed over as a PNG.
     if (/^data:image\\/svg/i.test(src) || /^https:[^?#]*\\.svg(?:[?#]|$)/i.test(src)) return raster(img);
     if (/^https:/i.test(src) || /^data:[^,]*;base64,/i.test(src) || isKeptPicture(src)) return src;
+    if (isPageAsset(src) && img.getAttribute('data-gx-full') !== null) return src;
     if (/^data:/i.test(src)) {
       const comma = src.indexOf(',');
       try { return src.slice(0, comma) + ';base64,' + btoa(unescape(encodeURIComponent(decodeURIComponent(src.slice(comma + 1))))); } catch (_) { return null; }
@@ -248,10 +270,41 @@ export const PAGE_SCRIPT = `(() => {
 })();
 true;`;
 
+/**
+ * The kit's cards without their see-through blur. Put in before the page draws, for every computer's pages, old ones too.
+ *
+ * CDXC:LivePages 2026-12-31 WHY:
+ * User: "Scrolling live page with images on my phone is slow man fix please!!" Each card blurs what is behind it
+ * again in every frame of a scroll. Behind a card in the page is only the page's own backdrop, which is soft
+ * already, so the blur costs time and shows nothing. What floats over text (tips, previews, name lists) keeps it.
+ * SEE-ALSO: server/src/visual_pages/kit.rs and kit/question_card.css in the Ghostex repo (the cards named here).
+ */
+const CARD_BLUR_OFF =
+  '.gx-card,gx-example,gx-question,.gx-notes,.gx-send,.gx-options>.gx-row,.gx-outside-banner,[data-question][data-choice]' +
+  '{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}';
+
+/** Puts {@link CARD_BLUR_OFF} in the page once, as soon as it has an `<html>`. */
+export const LIGHT_CARDS_SCRIPT = `(() => {
+  if (window.top !== window) return;
+  const add = () => {
+    const page = document.documentElement;
+    if (!page || document.getElementById('gx-phone-light-cards')) return !!page;
+    const style = document.createElement('style');
+    style.id = 'gx-phone-light-cards';
+    style.textContent = ${JSON.stringify(CARD_BLUR_OFF)};
+    page.appendChild(style);
+    return true;
+  };
+  if (add()) return;
+  new MutationObserver((_, watch) => { if (add()) watch.disconnect(); }).observe(document, { childList: true });
+})();
+true;`;
+
 /** The most pictures one tap hands the viewer. */
 const IMAGES_MAX = 200;
-/** A picture kept beside a page, through this phone's own way to the computer. No other `http:` address is taken. */
-const KEPT_PICTURE = /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\/visual\/video\/[0-9a-f]{32}\/stream$/;
+/** A picture kept beside a page or split out of it, through this phone's own way to the computer. No other `http:` address is taken. */
+const KEPT_PICTURE =
+  /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\/visual\/(?:video\/[0-9a-f]{32}\/stream|[0-9a-f]{32}\/asset\/[0-9a-f]{32})$/;
 
 /** What a box's microphone asks (`pageDictation.ts`): start or stop, cancel, or Restore after a cancel. */
 export type PageDictateAction = 'toggle' | 'cancel' | 'restore';
@@ -290,6 +343,8 @@ export type PageMessage =
   | { type: 'askPlace'; inBar: boolean }
   /** Whether the page's floating "Write notes" box above the Send bar is open (`kit/setup.js`). */
   | { type: 'notesBox'; open: boolean }
+  /** What is in the bar the page leaves to Catch up (`pageBar.ts`). */
+  | { type: 'pageBar'; bar: PageBar | null }
   /** The page started sending its answers (`body` is what it posts to `/answers`). */
   | { type: 'sending'; body: string }
   /** gxserver refused the answers (anything but stored, already stored, or a 5xx). */
@@ -531,6 +586,7 @@ export function readPageMessage(payload: string): PageMessage | null {
     };
   }
   if (message.type === 'askPlace') return { type: 'askPlace', inBar: message.inBar === true };
+  if (message.type === 'pageBar') return { type: 'pageBar', bar: readPageBar(message.bar) };
   if (message.type === 'notesBox') return { type: 'notesBox', open: message.open === true };
   if (message.type === 'dictate') {
     return message.action === 'toggle' || message.action === 'cancel' || message.action === 'restore'

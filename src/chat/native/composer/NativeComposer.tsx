@@ -254,8 +254,6 @@ const SEND_WIDTH = 32;
 const FOOTER_GAP = 8;
 /** The box's inset on either side, up to the leading icon and to Send. */
 const CARD_PADDING = 14;
-/** The Expand button at a long text's top right. */
-const EXPAND_SIZE = 26;
 const CLEARANCE = 8;
 /** The chat's height before the screen has measured it, for the field's share of it. */
 const CHAT_HEIGHT_ESTIMATE = 640;
@@ -798,9 +796,12 @@ export function NativeComposer({
     !(document !== null && rowFolded(document, 'terminal'));
   const [footerWidth, setFooterWidth] = useState(0);
   const [optionsWidth, setOptionsWidth] = useState(0);
-  // More actions, Terminal View, the headset and Dictate never fold, so their width is fixed with Send's.
+  // More actions, Terminal View, the headset and Dictate never fold, so their width is fixed with Send's. Expand's
+  // counts whether it shows or not, so nothing folds, and no button moves, when a text gets long.
+  const canExpand = onExpandedChange !== undefined && !compact;
   const fixedToolbarWidth =
     (1 +
+      (canExpand ? 1 : 0) +
       (terminalFixed ? 1 : 0) +
       (voiceShown ? 1 : 0) +
       (available('dictate') ? 1 : 0)) *
@@ -943,6 +944,8 @@ export function NativeComposer({
             return;
           }
           onExpandedChange?.(true);
+          // From More actions, whose sheet closed the keyboard; the box's own button leaves the keyboard as it is, so
+          // the button stays under the finger.
           field.current?.focus();
           return;
         case 'terminalView':
@@ -1566,8 +1569,7 @@ export function NativeComposer({
       />
     ) : null;
   const toolbarPanel = compact || !renderStrip ? controlPanel : null;
-  const expandShown =
-    onExpandedChange !== undefined && !compact && (expanded === true || lines >= EXPAND_SHOWS_FROM_LINES);
+  const expandShown = canExpand && (expanded === true || lines >= EXPAND_SHOWS_FROM_LINES);
   const options = (
                       <View
                         style={[
@@ -1597,6 +1599,17 @@ export function NativeComposer({
   const toolbar = (
                       <View style={styles.toolbar}>
                         {toolbarPanel}
+                        {/* Directly left of •••, or where ••• would be (desktop `toolbar.rs`, CDXC:SessionChat 2026-12-31). */}
+                        {expandShown ? (
+                          <ToolbarButton
+                            glyph={expanded === true ? 'minimize' : 'maximize'}
+                            label={expanded === true ? 'Collapse' : 'Expand'}
+                            onPress={() => onExpandedChange?.(expanded !== true)}
+                          />
+                        ) : canExpand && !oneRow ? (
+                          // Its place stays empty while it is away, so the model's name keeps its width.
+                          <View pointerEvents="none" style={styles.expandPlace} />
+                        ) : null}
                         {calm ? null : pageBox ? (
                           <ToolbarButton
                             glyph="paperclip"
@@ -1992,7 +2005,7 @@ export function NativeComposer({
                             placeholder={placeholder}
                             maxHeight={inputMaxHeightFor(bottom)}
                             minHeight={inputMinHeightFor(bottom)}
-                            rightRoom={oneRow ? 0 : CARD_PADDING + (expandShown ? EXPAND_SIZE + FOOTER_GAP : 0)}
+                            rightRoom={oneRow ? 0 : CARD_PADDING}
                             onTextChange={(next) => {
                               pendingSuggestionPickRef.current = false;
                               sendAfterSuggestionPickRef.current = false;
@@ -2054,17 +2067,6 @@ export function NativeComposer({
                             }}
                           />
                         </View>
-                    {expandShown ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={expanded === true ? 'Collapse' : 'Expand'}
-                        hitSlop={8}
-                        onPress={() => performComposerAction('toggleExpanded')}
-                        style={({ pressed }) => [styles.expand, pressed ? styles.controlPressed : null]}
-                      >
-                        <Glyph name={expanded === true ? 'minimize' : 'maximize'} size={16} color={P.muted} />
-                      </Pressable>
-                    ) : null}
                   </View>
                   {oneRow ? (
                     <View pointerEvents="box-none" style={[styles.footer, styles.oneRowFooter]}>
@@ -2286,7 +2288,7 @@ const useStyles = themedStyles((P) => ({
     gap: LIST_GAP,
   },
   /**
-   * CDXC:SessionChat 2026-12-25 DECISION: User, of the computer's chat box: "Why is the scroll bar in the wrong spot here? It used to be always on the very right. Now it's being pushed. This is wrong." The field reaches the box's right edge, where the iPhone draws its scroll bar, and the Expand button stands in the field's own right padding (`rightRoom`), never beside the field. SEE-ALSO: `SCROLLBAR_EDGE` in apps/desktop/src/app/native_chat/composer_rows.rs.
+   * CDXC:SessionChat 2026-12-25 DECISION: User, of the computer's chat box: "Why is the scroll bar in the wrong spot here? It used to be always on the very right. Now it's being pushed. This is wrong." The field reaches the box's right edge, where the iPhone draws its scroll bar, and nothing ever stands beside it: its text ends in its own right padding (`rightRoom`). SEE-ALSO: `SCROLLBAR_EDGE` in apps/desktop/src/app/native_chat/composer_rows.rs.
    */
   editorRow: { flexDirection: 'row', alignItems: 'flex-start', gap: FOOTER_GAP, marginRight: -CARD_PADDING },
   oneRowEditor: {
@@ -2297,16 +2299,7 @@ const useStyles = themedStyles((P) => ({
   },
   // Up into the text's row (`cardBody`'s gap is 6).
   oneRowFooter: { height: ONE_ROW_HEIGHT, marginTop: -(ONE_ROW_HEIGHT + 6) },
-  expand: {
-    position: 'absolute',
-    top: 0,
-    right: CARD_PADDING,
-    width: EXPAND_SIZE,
-    height: EXPAND_SIZE,
-    borderRadius: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  expandPlace: { width: CONTROL_WIDTH },
   grow: { flex: 1, minWidth: 0 },
   /** Pulled up to 4pt under the text (`CONTROLS_GAP` in `composer_rows.rs`), so two rows stay as low as they can. */
   footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: FOOTER_GAP, marginTop: -2 },

@@ -653,13 +653,20 @@ export async function createAgentWithFirstInputDraft(
   const created = await runGhostexCli(machine, command);
   const sessionId = createdSessionId(created);
   if (sessionId === null) throw new Error('Could not create the new agent session.');
-  if (opensInChat) {
-    const answer = await sessionChatRpc(machine, 'claimSessionChatLaunchDraft', { projectId, sessionId });
-    const result = (answer.error === null ? answer.result : null) as { content?: unknown } | null;
-    const content = typeof result?.content === 'string' ? result.content : '';
-    if (content.length > 0) launchDrafts.set(launchDraftKey(machine.id, projectId, sessionId), content);
-  }
+  if (opensInChat) await claimLaunchDraft(machine, projectId, sessionId);
   return sessionId;
+}
+
+/** Takes the draft a chat was created with (`--first-input-draft` with `--defer-start`) for its chat box, before it opens. */
+export async function claimLaunchDraft(
+  machine: MachineConnectionTarget,
+  projectId: string,
+  sessionId: string,
+): Promise<void> {
+  const answer = await sessionChatRpc(machine, 'claimSessionChatLaunchDraft', { projectId, sessionId });
+  const result = (answer.error === null ? answer.result : null) as { content?: unknown } | null;
+  const content = typeof result?.content === 'string' ? result.content : '';
+  if (content.length > 0) launchDrafts.set(launchDraftKey(machine.id, projectId, sessionId), content);
 }
 
 /**

@@ -21,9 +21,8 @@ import { chatMachineLink, STUCK_AFTER_MS } from '../../rust/machine-link';
 import { redialFresh } from '../../../app/autoReconnect';
 import { SINGLE_LINE_CARD, SINGLE_LINE_TITLE, singleLineBoxedShell } from '../transcript/singleLineCard';
 import { useTranscriptTheme } from '../transcript/theme';
-import { STACK_GAP } from './NativeChatCards';
+import { chatCardsShown, COMPOSER_TOP_PADDING, STACK_GAP } from './NativeChatCards';
 import { ChatButton, Spinner } from './primitives';
-import { cardGap, workingCardShown } from './WorkingCard';
 
 /** A quick reconnect stays quiet; Voice mode waits as long before its "Reconnecting to …" line (`voice/readAloud.ts`). */
 const NOTICE_AFTER_MS = 5_000;
@@ -113,13 +112,9 @@ export function SpinnerNotice({
   );
 }
 
-/**
- * The notice's share of the stack's gap under it, like the working card's (`cardGap`): a full
- * `STACK_GAP` above the working card, otherwise what that card would leave above the cards band or
- * the composer.
- */
+/** The notice's share of the stack's gap under it: the cards band brings its own top padding, the composer 6. */
 function gapBelow(document: ChatDocument): number {
-  return workingCardShown(document) ? STACK_GAP : cardGap(document);
+  return chatCardsShown(document, false) ? 0 : STACK_GAP - COMPOSER_TOP_PADDING;
 }
 
 /**

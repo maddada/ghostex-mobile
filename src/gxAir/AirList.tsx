@@ -33,6 +33,7 @@ import { GxAirCopy } from '../copy/gxAir';
 import { useWasmMaskedTexts } from '../broadcast/wasmMask';
 import { useInbox } from '../inbox/store';
 import { useAppearance } from '../theme/useAppearance';
+import { useHour24 } from '../time/clock';
 import { ChatFace, GxAiFace, ProjectFace, type BigFace } from './faces';
 import { useAirFolds } from './store';
 
@@ -429,6 +430,7 @@ function ChatRow({
   nowMs: number;
   actions: AirListActions;
 }) {
+  useHour24();
   const ink = useSidebarInk();
   const styles = airStyles(ink);
   const row = useRef<ViewInstance | null>(null);

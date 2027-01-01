@@ -33,6 +33,8 @@ import type { RustChat } from '../../rust/useRustChat';
 import { useChatInView, useOptionalNativeChatUi, useTranscriptEnv } from './context';
 import { ReplySheet } from './ReplySheet';
 import { withOpenNote } from '../cards/answers';
+import { putWorkPanelAside } from '../workPanel/store';
+import { attachSessionKey } from '../../../terminal/sessions';
 import {
   dropReplyDrafts,
   isOwnDraft,
@@ -300,6 +302,7 @@ export function QuestionReplyHost({ chat }: { chat: RustChat }) {
   useEffect(() => {
     if (!direct || target === null || self === null) return;
     closeQuestionReplyOf(self);
+    putWorkPanelAside(attachSessionKey(self.machineId, self.sessionId));
     // The sheet's kept words stay for its next opening: nothing of them goes in.
     if (pill !== undefined) dispatch({ type: 'appendToDraft', text: pill, draft: chat.state?.composer.text ?? '' });
     else addToChatBox(chat, target, '', null, null);
@@ -342,6 +345,8 @@ export function QuestionReplyHost({ chat }: { chat: RustChat }) {
         // `questions/answer_pills.rs`, CDXC:Coordinators 2026-11-16 DECISION). It goes also with
         // no words yet, to say them in the chat box, beside other answers.
         if (action === 'add') {
+          // The chat box it goes into is under an open Work panel.
+          if (self !== null) putWorkPanelAside(attachSessionKey(self.machineId, self.sessionId));
           if (target.send !== undefined && target.pill !== undefined) {
             if (scope !== null && row !== null) dropReplyDrafts(scope, [row]);
             dispatch({ type: 'appendToDraft', text: `${target.pill}${text}`, draft: chat.state?.composer.text ?? '' });

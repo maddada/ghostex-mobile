@@ -35,6 +35,8 @@ export type ComposerBootRead = {
     toolCards: boolean;
     defaultView: ChatViewLevel;
     statusLineFromComputer: boolean;
+    /** This app draws what threads sent as bubbles a quiet line goes on past (`InboxDelivery.tsx`). */
+    drawsBubbles: boolean;
     /** The computer's Chat Status Line extension; the host sets it (`chat/statusLineSwitch.ts`). */
     statusLine?: boolean;
     /** The chat box's row; the host sets it, since it follows the computer too (`chat/composerRowSettings.ts`). */
@@ -344,6 +346,7 @@ export async function readComposerBoot(sessionKey: string, nowMs: number): Promi
       // carry; this phone's own pins stay for a computer that sends none (gx-chat-core
       // `menus/context/computer_pins.rs`, CDXC:SessionChat 2026-11-12).
       statusLineFromComputer: true,
+      drawsBubbles: true,
       // The phone's own once it has one; without one each chat follows its computer (`quietLinesSettings.ts`).
       ...(settings.chatQuietView === null ? {} : { quietView: settings.chatQuietView }),
     },

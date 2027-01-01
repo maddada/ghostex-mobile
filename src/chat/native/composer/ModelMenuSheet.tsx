@@ -81,6 +81,7 @@ export function ModelMenuSheet({
   dispatch,
   mode,
   header,
+  footer,
   applyLabel,
 }: {
   menu: JsonRecord | null;
@@ -103,6 +104,8 @@ export function ModelMenuSheet({
    * model a later start uses, with an "Automatic" row on top of the fallback's sheet.
    */
   header?: ReactNode;
+  /** Drawn under the button: what else can be done with the pick (`CoordinatorWorkPickRows.tsx`). */
+  footer?: ReactNode;
   applyLabel?: string;
 }) {
   const styles = useStyles();
@@ -592,6 +595,7 @@ export function ModelMenuSheet({
           onApply={apply}
           {...(applyLabel !== undefined ? { label: applyLabel } : {})}
         />
+        {footer}
         {helpOpen ? (
           <ModelMenuHelp
             lineTop={lineTop}

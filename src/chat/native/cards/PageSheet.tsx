@@ -69,6 +69,7 @@ import {
 } from '../../../webPreview/machineLinks';
 import { invalidatePreparedPage } from '../../../inbox/pagesAhead';
 import { LOOPBACK_HOST, localPreviewUrl, parseHttpUrl } from '../../../webPreview/urls';
+import type { PageStep } from '../../rust/document';
 import { chatMachineLink } from '../../rust/machine-link';
 import type { RustChat } from '../../rust/useRustChat';
 import { chatIsLightNow, themedStyles, useTranscriptTheme } from '../transcript/theme';
@@ -90,8 +91,10 @@ import { PAGE_DICTATION_SCRIPT, usePageDictation } from './pageDictation';
 import { SHEET_BAR_MIN_HEIGHT, SHEET_BAR_PADDING_LEFT, SHEET_TITLE_SIZE } from './pageSheetSize';
 import { PageArtBackdropView } from './PageArtBackdropView';
 import { usePageArtBackdrop, type PageOrigin, type SheetSize } from './pageArtBackdrop';
+import { PAGE_BAR_SCRIPT, pageBarPressScript, type PageBarHost } from './pageBar';
 import { useSwipeBack } from './swipeBack';
 import {
+  LIGHT_CARDS_SCRIPT,
   PAGE_BACK_SCRIPT,
   PAGE_LAID_OUT_SCRIPT,
   PAGE_SCRIPT,
@@ -207,17 +210,21 @@ function askMenuScript(inMenu: boolean): string {
 })();true;`;
 }
 
+/** How wide a page's large pictures come, in the screen's own pixels: one of phone_pictures.rs `WIDTHS`. */
+const PICTURE_WIDTH = 1080;
+
 /**
  * `path` asking the page for no Dark / Light switch of its own, which the sheet's ⋯ menu holds
  * (`?gx-theme-menu=1`, server/src/visual_pages/serve.rs `THEME_MENU_QUERY`), and for its large
  * pictures as their own files the WebView caches, which the page script's viewer takes
- * (`?gx-assets=1`, server/src/visual_pages/assets.rs). A gxserver from before either ignores it.
+ * (`?gx-assets=1`, server/src/visual_pages/assets.rs), at the width a phone shows them
+ * (`?gx-pictures=1080`, server/src/visual_pages/phone_pictures.rs). A gxserver from before any of them ignores it.
  */
 function withThemeMenuQuery(path: string): string {
   const hash = path.indexOf('#');
   let base = hash < 0 ? path : path.slice(0, hash);
   const fragment = hash < 0 ? '' : path.slice(hash);
-  for (const wanted of ['gx-theme-menu=1', 'gx-assets=1']) {
+  for (const wanted of ['gx-theme-menu=1', 'gx-assets=1', `gx-pictures=${PICTURE_WIDTH}`]) {
     if (!new RegExp(`[?&]${wanted}(&|$)`, 'u').test(base)) base = `${base}${base.includes('?') ? '&' : '?'}${wanted}`;
   }
   return `${base}${fragment}`;
@@ -261,6 +268,8 @@ export type PagePlace = {
   onReady: () => void;
   /** Set while the page is open: hands over what was typed and not saved yet, before it goes. */
   leaving: RefObject<(() => Promise<void>) | null>;
+  /** Draws the page's bar in its own (`pageBar.ts`). */
+  bar?: PageBarHost;
 };
 
 export type PageSheetProps = {
@@ -277,6 +286,9 @@ export type PageSheetProps = {
    * the sheet has no Hide.
    */
   onHide?: (title: string) => void;
+  /** The page's place in the Chat Resources list it was opened from: the bar has Previous and Next, which `onStep` runs. */
+  step?: PageStep;
+  onStep?: (from: string, back: boolean) => void;
   /**
    * A link the page followed, written as the computer would (`http://127.0.0.1:<port>/…`). The
    * opener decides whether it replaces the page, goes to the phone's browser, or closes the sheet
@@ -328,6 +340,8 @@ export function PageSheet({
   onWaitingState,
   onClose,
   onHide,
+  step,
+  onStep,
   onOpenLink,
 }: PageSheetProps) {
   useHoldAutoReload(page !== null && !waiting, 'live-page');
@@ -489,6 +503,7 @@ export function PageSheet({
     () =>
       [
         pageSleepGuardScript(waiting),
+        LIGHT_CARDS_SCRIPT,
         PAGE_SCRIPT,
         dictation.available ? PAGE_DICTATION_SCRIPT : null,
         artBackdrop.glassScript,
@@ -499,13 +514,32 @@ export function PageSheet({
   );
   const afterContentScript = useMemo(
     () =>
-      `${PAGE_SCRIPT}\n${artBackdrop.glassScript}\n${LINK_LONG_PRESS_SCRIPT}\n${askMenuScript(canAskForChanges)}\nif(window.__gxWaiting){if(window.__gxSetWaiting)window.__gxSetWaiting(true);${PAGE_LAID_OUT_SCRIPT}}\ntrue;`,
+      `${LIGHT_CARDS_SCRIPT}\n${PAGE_SCRIPT}\n${artBackdrop.glassScript}\n${LINK_LONG_PRESS_SCRIPT}\n${askMenuScript(canAskForChanges)}\nif(window.__gxWaiting){if(window.__gxSetWaiting)window.__gxSetWaiting(true);${PAGE_LAID_OUT_SCRIPT}}\ntrue;`,
     [artBackdrop.glassScript, canAskForChanges],
   );
   useEffect(() => {
     if (uri === null || !pageLoaded) return;
     webviewRef.current?.injectJavaScript(askMenuScript(canAskForChanges));
   }, [uri, pageLoaded, canAskForChanges]);
+  // Catch up draws the page's bar in its own: asked again after every load, and once a page that waited
+  // is on screen. One that waits leaves its bar out already, so it comes up without it.
+  const barHost = inside?.bar;
+  const barHostRef = useRef(barHost);
+  barHostRef.current = barHost;
+  const hasBarHost = barHost !== undefined;
+  useEffect(() => {
+    if (!hasBarHost || uri === null || !pageLoaded) return undefined;
+    const press = barHostRef.current?.press;
+    if (press !== undefined)
+      press.current = (id) => {
+        webviewRef.current?.injectJavaScript(pageBarPressScript(id));
+      };
+    webviewRef.current?.injectJavaScript(PAGE_BAR_SCRIPT);
+    return () => {
+      if (press !== undefined) press.current = null;
+      barHostRef.current?.onBar(null);
+    };
+  }, [hasBarHost, waiting, uri, pageLoaded, loadEnds]);
   /** Takes the page's answer to {@link PENDING_DRAFT_SCRIPT} while one is awaited. */
   const draftReplyRef = useRef<((reply: PendingDraft | 'tookBack' | null) => void) | null>(null);
   /** The page as it is open now handed over a draft that is kept (pageDrafts.ts). */
@@ -840,6 +874,22 @@ export function PageSheet({
     });
   }, [keepPendingDraft, onHide, pageId, title]);
 
+  /** Previous or Next: hands over what is not saved yet as Close does, then the next page takes this one's place. */
+  const goStep = (back: boolean) => {
+    if (onStep === undefined || pageId === null || closing.current) return;
+    closing.current = true;
+    setPictures(null);
+    const target = machineRef.current;
+    void keepPendingDraft()
+      .then(() => {
+        onStep(pageId, back);
+        void sendUnsavedDraft(target.id, pageId);
+      })
+      .finally(() => {
+        closing.current = false;
+      });
+  };
+
   const closeChangeBox = useCallback(() => {
     animateNextFold();
     setChangeBox(null);
@@ -1071,6 +1121,7 @@ export function PageSheet({
       else if (message.type === 'askChanges' || message.type === 'askChangesAnswers') changeBoxAsked(message);
       else if (message.type === 'askPlace') setAskInPage(message.inBar);
       else if (message.type === 'notesBox') setNotesBoxOpen(message.open);
+      else if (message.type === 'pageBar') barHostRef.current?.onBar(message.bar);
       else if (message.type === 'dictate') askDictation(message.action);
       else if (message.type === 'blurredArt') receiveBlurredArt(message);
       else if (message.type === 'theme') setPageTheme(message.switchable ? message.theme : null);
@@ -1373,6 +1424,32 @@ export function PageSheet({
     >
       <PageArtBackdropView art={artBackdrop} />
       <View style={[styles.bar, artBackdrop.active && { borderBottomColor: P.ink(0.09) }]}>
+        {step !== undefined && onStep !== undefined ? (
+          <View style={styles.steps}>
+            {([true, false] as const).map((back) => {
+              const ends = back ? step.at <= 1 : step.at >= step.of;
+              return (
+                <Pressable
+                  key={String(back)}
+                  accessibilityRole="button"
+                  accessibilityLabel={back ? 'Previous page' : 'Next page'}
+                  accessibilityHint={`Page ${step.at} of ${step.of}`}
+                  accessibilityState={{ disabled: ends }}
+                  disabled={ends}
+                  onPress={() => goStep(back)}
+                  hitSlop={4}
+                  style={({ pressed }) => [
+                    styles.close,
+                    ends && { opacity: 0.35 },
+                    pressed && { backgroundColor: P.input },
+                  ]}
+                >
+                  <Glyph name={back ? 'chevron-left' : 'chevron-right'} size={18} color={P.primary} />
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
         <View style={styles.heading}>
           {title.length > 0 ? (
             <Text numberOfLines={1} style={styles.title}>
@@ -1446,6 +1523,7 @@ const useStyles = themedStyles((P) => ({
     borderBottomColor: P.border,
   },
   heading: { flex: 1, minWidth: 0, justifyContent: 'center' },
+  steps: { flexDirection: 'row' },
   title: { color: P.foreground, fontSize: SHEET_TITLE_SIZE, fontWeight: '600', includeFontPadding: false },
   refresh: {
     flexDirection: 'row',
