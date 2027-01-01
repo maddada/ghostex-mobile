@@ -163,6 +163,16 @@ function reachableBeside(machineId: string): MachineRecord[] {
     );
 }
 
+/** Whether another of the phone's computers has neither answered nor failed since the app opened. */
+function stillConnecting(machineId: string): boolean {
+  const inventories = useInventoryStore.getState().inventoriesByMachineId;
+  return useMachinesStore.getState().machines.some((machine) => {
+    if (machine.id === machineId || machine.disabled === true || isCloudBoxMachineId(machine.id)) return false;
+    const inventory = inventories[machine.id];
+    return inventory === undefined || ((!inventory.hasLoaded || inventory.fromCache === true) && inventory.lastError === null);
+  });
+}
+
 /** Calls `listener` whenever what the chat's computer looks like changes. */
 export function subscribeSessionComputer(
   machineId: string,
@@ -280,9 +290,12 @@ export async function heldSendRpc(
     }
     holders.delete(chatKey);
   }
+  // Right after the app opened, the one that holds messages may not be connected yet.
+  let unsure = stillConnecting(chatMachineId);
   if (holder === undefined && serverId.length > 0) {
     for (const machine of reachable) {
       const asked = await sessionChatRpc(machine, 'listHeldSessionChatSends', { serverId }, CHECK_TIMEOUT_MS * 2);
+      unsure ||= asked.error?.code === 'unreachable';
       const result = asked.error === null ? (asked.result as { knowsComputer?: unknown } | null) : null;
       if (result?.knowsComputer === true) {
         holder = machine;
@@ -293,7 +306,11 @@ export async function heldSendRpc(
   }
   if (holder === undefined) {
     // Nothing holds anything for this chat: an empty list, and a hold that is refused.
-    if (method === 'listHeldSessionChatSends') return { result: { sends: [] }, error: null };
+    if (method === 'listHeldSessionChatSends') {
+      return unsure
+        ? { error: { code: 'unreachable', message: 'not every computer has answered yet.', endpoint } }
+        : { result: { sends: [] }, error: null };
+    }
     return {
       error: {
         code: 'noHoldComputer',

@@ -108,6 +108,25 @@ test('the held messages of a computer that is away are unknown, not none', async
   expect((await heldSendRpc('chat', 'P:S', 'listHeldSessionChatSends', { serverId: 'server' })).error).toBeNull();
 });
 
+test('while another computer is still connecting, what it holds is unknown, not none', async () => {
+  const list = () => heldSendRpc('just opened', 'P:new', 'listHeldSessionChatSends', { serverId: 'server' });
+  const inventory = (id, hasLoaded, fromCache, lastError = null) => {
+    const { inventoriesByMachineId } = useInventoryStore.getState();
+    const next = { hasLoaded, fromCache, lastError, summary: null };
+    useInventoryStore.setState({ inventoriesByMachineId: { ...inventoriesByMachineId, [id]: next } });
+  };
+  computers(['just opened', 'other']);
+  inventory('other', false, false);
+  expect((await list()).error?.code).toBe('unreachable');
+  inventory('other', true, true);
+  expect((await list()).error?.code).toBe('unreachable');
+  inventory('other', true, false);
+  expect((await list()).error).toBeNull();
+  // It can't be reached: nobody waits for it.
+  inventory('other', true, true, 'no answer');
+  expect((await list()).error).toBeNull();
+});
+
 test('a computer that brings a picture meanwhile is not away, however long its small answer takes', async () => {
   computers(['busy', 'gone']);
   const pause = () => new Promise((resolve) => setTimeout(resolve, 5));
