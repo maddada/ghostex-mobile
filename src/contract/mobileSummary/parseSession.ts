@@ -314,7 +314,9 @@ export function parseSession(value: unknown): GhostexSession | null {
     ...(value.isSubworker === true ? { isSubworker: true as const } : {}),
     isLead: value.isLead === true,
     stuckSince: trimmedValue(value, 'stuckSince'),
-    sideChatParentSessionId: trimmedValue(value, 'sideChatParentSessionId'),
+    sideChatParentSessionId:
+      (isObject(value.sideChatOf) && trimmedValue(value.sideChatOf, 'parentSessionId')) ||
+      trimmedValue(value, 'sideChatParentSessionId'),
     agentSessionId: trimmedValue(value, 'agentSessionId'),
     sendWhenAllProjectSessionsStopActive: boolValue(value, 'sendWhenAllProjectSessionsStopActive', false),
     sendWhenAgentStopsActive: boolValue(value, 'sendWhenAgentStopsActive', false),
