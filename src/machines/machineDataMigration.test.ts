@@ -30,3 +30,16 @@ test('of two unsent texts the later one stays', () => {
   expect(moved(draft('newer', 2), draft('older', 1))).toBe(draft('newer', 2));
   expect(moved(draft('older', 1), draft('newer', 2))).toBe(draft('newer', 2));
 });
+
+test('messages both entries keep for the computer all stay, each once', () => {
+  const unsent = (id: string) => `ghostex.sessionChat.unsend.remote-${id}:P9o0q:G0s7v`;
+  const record = (ids: string[], at: number) => JSON.stringify({ w: at, v: JSON.stringify(ids.map((id) => ({ id, text: id }))) });
+  const plan = planStorageMigration(
+    [
+      [unsent(HIDDEN), record(['a', 'b'], 2)],
+      [unsent(KEPT), record(['b', 'c'], 1)],
+    ],
+    new Map([[HIDDEN, KEPT]]),
+  );
+  expect(plan).toEqual({ set: [[unsent(KEPT), record(['a', 'b', 'c'], 2)]], remove: [unsent(HIDDEN)] });
+});
