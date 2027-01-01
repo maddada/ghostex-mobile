@@ -586,15 +586,12 @@ function CmdRefresh({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
 function CmdRobot({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
-      <Path d="M6 6a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v4a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2l0 -4" stroke={color} />
-      <Path d="M12 2v2" stroke={color} />
-      <Path d="M9 12v9" stroke={color} />
-      <Path d="M15 12v9" stroke={color} />
-      <Path d="M5 16l4 -2" stroke={color} />
-      <Path d="M15 14l4 2" stroke={color} />
-      <Path d="M9 18h6" stroke={color} />
-      <Path d="M10 8v.01" stroke={color} />
-      <Path d="M14 8v.01" stroke={color} />
+      <Path d="M7 8h10a3 3 0 0 1 3 3v6a3 3 0 0 1 -3 3h-10a3 3 0 0 1 -3 -3v-6a3 3 0 0 1 3 -3" stroke={color} />
+      <Path d="M12 8v-4" stroke={color} />
+      <Path d="M2 13v2" stroke={color} />
+      <Path d="M22 13v2" stroke={color} />
+      <Path d="M9 13v2" stroke={color} />
+      <Path d="M15 13v2" stroke={color} />
     </Svg>
   );
 }

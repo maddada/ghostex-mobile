@@ -14,6 +14,7 @@
 
 import type { NotificationSessionRow } from '../../modules/ghostex-native/src/GhostexNative.types';
 import { displayStatus, type GhostexMobileSummary, visibleSessions } from '../contract/mobileSummary';
+import { sideChatNeedsOf } from '../contract/sideChatNeeds';
 import { sessionKey, type AttentionInbox } from '../notifications/attentionRows';
 
 /**
@@ -58,6 +59,20 @@ export function notificationRows(
   const bell = new Map<string, { status: 'attention' | 'done' | 'failed'; order: number }>();
   let order = 0;
   for (const row of inbox.needsYou) bell.set(row.key, { status: 'attention', order: order++ });
+  // The bell opens a side chat directly. Its parent represents it in the notification, at the oldest wait's place.
+  for (const { machineId, summary } of sources) {
+    const needs = sideChatNeedsOf(summary.sessions, summary.capabilities);
+    if (needs.size === 0) continue;
+    for (const parent of summary.sessions) {
+      const side = needs.get(`${parent.projectId}\n${parent.sessionId}`);
+      if (side === undefined) continue;
+      const key = sessionKey(machineId, parent.sessionId);
+      for (const id of side.waitingIds) {
+        const wait = bell.get(sessionKey(machineId, id));
+        if (wait !== undefined && wait.order < (bell.get(key)?.order ?? Infinity)) bell.set(key, wait);
+      }
+    }
+  }
   for (const row of inbox.done) if (!bell.has(row.key)) bell.set(row.key, { status: 'done', order: order++ });
   for (const row of inbox.failed) if (!bell.has(row.key)) bell.set(row.key, { status: 'failed', order: order++ });
   const rows = sources.flatMap(({ machineId, summary }) => notificationRowsFromSummary(machineId, summary));
