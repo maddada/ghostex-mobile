@@ -9,7 +9,7 @@
  * one row with the icon: here the word and the check have the top row and the title up to two lines).
  */
 
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useState, type ReactNode } from 'react';
 import { Pressable, Text, View, type LayoutChangeEvent } from 'react-native';
 
 import { showToast } from '../../../components/common/toastStore';
@@ -23,7 +23,7 @@ import { chatTextSheet } from './chatText';
 import { useTranscriptEnv } from './context';
 import { obj, str, type JsonRecord } from './json';
 import { OWNS_HOLD } from './messageSelection';
-import { QuietLinesContext } from './quietView';
+import { useQuietLines } from './quietLinesSource';
 import { inboxKeyOf, openWaitingCard } from './replyCardStore';
 import { highlightLabel, useRowFind } from './searchHighlight';
 import { SINGLE_LINE_CARD, SINGLE_LINE_TITLE } from './singleLineCard';
@@ -35,7 +35,7 @@ export const DeliveredRow = createContext(false);
 /** `children` under the line that names the thread `message` came from. */
 export function Delivered({ message, children }: { message: ProjectedMessage; children: ReactNode }) {
   // A chat without headings for its days (an older computer) names the day in each time.
-  const headed = (useContext(QuietLinesContext)?.days.size ?? 0) > 0;
+  const headed = useQuietLines((lines) => (lines?.days.size ?? 0) > 0);
   const named = obj(obj(message.delivered)?.card);
   if (named === null) return <>{children}</>;
   const card = headed ? named : { ...named, time: str(obj(message.time) ?? {}, 'label') };
