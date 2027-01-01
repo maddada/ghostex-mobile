@@ -79,6 +79,7 @@ test('while rows come in the read waits, and is not needed once the frame is her
   await pass(50);
   expect(read.is).toBe('came');
   expect(frame.owed()).toBe(false);
+  expect(looks).toEqual([{ at: expect.any(Number), off: true }]);
 });
 
 test('where nothing comes the read goes out at once, as it always did', async () => {
@@ -98,6 +99,8 @@ test('a connection that dies before the read is looked at when it always was', a
   await pass(2_000);
   expect(read.is).toBe('goes');
   expect(read.after).toBeLessThanOrEqual(1_250);
+  // Nothing came, so it still takes place, however soon the read was let go.
+  expect(looks).toEqual([{ at, off: false }]);
 });
 
 test('one that dies while the read waits lets it go within two seconds', async () => {

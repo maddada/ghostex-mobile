@@ -85,7 +85,8 @@ export class FirstFrame {
       this.held = {
         since,
         settle: () => {
-          answered();
+          // With nothing coming any more the look is still due, when it always was.
+          if (this.here) answered();
           resolve();
         },
       };

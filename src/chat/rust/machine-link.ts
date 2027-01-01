@@ -66,7 +66,7 @@ import { protectOpeningHandshake } from '../../remote/stallWatch';
 import { replacedByPhoneSince } from '../../remote/connection';
 import { oldConnectionRuns, readAlsoOverNew } from '../../remote/oldConnection';
 import { earlyOutcomes } from '../../remote/earlyConnect';
-import { isChannelRefusal } from '../../remote/channelBudget';
+import { connectionGeneration, isChannelRefusal } from '../../remote/channelBudget';
 import {
   aheadOfSsh,
   gxserverPort,
@@ -313,6 +313,9 @@ export type LinkAnswer = { kind: 'answered'; answer: RpcAnswer } | { kind: 'fall
 
 /** One HTTP attempt: answered, never sent (no forward), or lost after it may have been sent. */
 type Attempt = { kind: 'answered'; answer: RpcAnswer } | { kind: 'notSent' } | { kind: 'lost'; timedOut: boolean };
+
+/** Whether a heavy read still waits for its way there, such as the end of a dial, and the connection it went out over. */
+type Trip = { waiting: boolean; over: number | null };
 
 /**
  * A socket message's text: a text frame as it is, a binary frame inflated when the socket asked for deflated frames,
@@ -1281,7 +1284,16 @@ class ChatMachineLink {
     if (state.kind !== 'socket') return { kind: 'fallBack' };
     const retrySafe = this.retrySafe(method, params, state.endpoint);
     const askedAt = Date.now();
-    const ask = () => this.attempt(state.endpoint, method, params, timeoutMs, out, signal);
+    const trip: Trip = { waiting: false, over: null };
+    let newest: Promise<Attempt> | null = null;
+    const ask = (): Promise<Attempt> => {
+      // Not sent twice over the new connection: one that still waited for its way goes out there by itself.
+      const goesThere = trip.waiting || trip.over === connectionGeneration(this.machine.id);
+      if (newest === null || !goesThere) {
+        newest = this.attempt(state.endpoint, method, params, timeoutMs, out, signal, trip);
+      }
+      return newest;
+    };
     // A picture nearly here over the connection before is not thrown away, nor waited for when that one is dead.
     const first = HEAVY_READ_METHODS.has(method)
       ? (await readAlsoOverNew(this.machine.id, ask, {
@@ -1428,14 +1440,31 @@ class ChatMachineLink {
     timeoutMs: number,
     out?: SendOut,
     signal?: AbortSignal,
+    trip?: Trip,
   ): Promise<Attempt> {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
       const left = Math.max(1, deadline - Date.now());
-      const result = await this.attemptOnce(endpointInfo, method, params, left, undefined, out, signal);
+      const result = await this.attemptOnce(endpointInfo, method, params, left, undefined, out, signal, trip);
       const retryAfterMs = result.kind === 'answered' ? result.startingRetryAfterMs : undefined;
       if (retryAfterMs === undefined || Date.now() + retryAfterMs >= deadline) return result;
       await new Promise((resolve) => setTimeout(resolve, retryAfterMs));
+    }
+  }
+
+  /** The way there over the connection in use, also when that one took the place of another while this waited for it. */
+  private async newestWay(endpointInfo: Endpoint, trip: Trip): Promise<number> {
+    trip.waiting = true;
+    try {
+      for (;;) {
+        const generation = connectionGeneration(this.machine.id);
+        const localPort = await this.forward(endpointInfo);
+        if (generation !== connectionGeneration(this.machine.id)) continue;
+        trip.over = generation;
+        return localPort;
+      }
+    } finally {
+      trip.waiting = false;
     }
   }
 
@@ -1447,11 +1476,13 @@ class ChatMachineLink {
     observedPort?: number,
     out?: SendOut,
     signal?: AbortSignal,
+    trip?: Trip,
   ): Promise<Attempt & { startingRetryAfterMs?: number }> {
     const endpoint = `/api/${method}`;
     let localPort: number;
     try {
-      localPort = observedPort ?? (await this.forward(endpointInfo));
+      const way = trip === undefined ? () => this.forward(endpointInfo) : () => this.newestWay(endpointInfo, trip);
+      localPort = observedPort ?? (await way());
     } catch {
       return { kind: 'notSent' };
     }
