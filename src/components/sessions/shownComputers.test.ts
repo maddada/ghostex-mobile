@@ -119,6 +119,6 @@ test("a project's choice does not count while it is on one shown computer", () =
 test('with every computer hidden the list says so, and with one computer nothing is hidden', () => {
   const none = blocks({ machines: ['one', 'four', 'seven77'], copies: [] });
   const cards = none.flatMap((block) => (block.kind === 'row' && block.item.type === 'STATE_CARD' ? [block.item] : []));
-  expect(cards.map((card) => [card.title, card.hiddenComputers])).toEqual([['No computer is ticked', true]]);
+  expect(cards.map((card) => [card.title, card.hiddenComputers])).toEqual([['No computer is picked', true]]);
   expect(Object.keys(drawn({ machines: ['one'], copies: [] }, [machines[0]!])).sort()).toEqual(['one notes', 'shop']);
 });

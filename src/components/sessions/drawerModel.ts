@@ -141,7 +141,7 @@ function hiddenComputersBlock(machineId: string, input: Pick<DrawerListInput, 'm
   return rowBlock(machineId, {
     ...stateCardItem(
       'empty',
-      none ? 'No computer is ticked' : 'Nothing on the computers shown here',
+      none ? 'No computer is picked' : 'Nothing on the computers shown here',
       'Choose them in Sort & Filter › Computers.',
       'Show every computer',
     ),
