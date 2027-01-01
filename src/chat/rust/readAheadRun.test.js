@@ -11,6 +11,7 @@ const real = {
   health: { ...(await import('../../machines/connectionHealth')) },
   transport: { ...(await import('./transport')) },
   lookups: { ...(await import('../../screens/terminal-screen/session-lookups')) },
+  native: { ...(await import('../../../modules/ghostex-native/src')) },
 };
 const log = [];
 /** The chats with whose messages the line was tried, once each time. */
@@ -71,6 +72,13 @@ mock.module('react-native', () => ({
   ...reactNative,
   AppState: app,
 }));
+/** All that listen to the connections. */
+const connectionListeners = [];
+const connects = (machineId) => connectionListeners.forEach((listener) => listener({ machineId, state: 'connected' }));
+mock.module('../../../modules/ghostex-native/src', () => ({
+  ...real.native,
+  GhostexNative: { addListener: (_name, listener) => void connectionListeners.push(listener) },
+}));
 mock.module('./host', () => ({
   ...real.host,
   acquireRustChatHost: hold,
@@ -126,9 +134,10 @@ const { useMachinesStore } = await import('../../machines/store');
 
 const machine = { id: 'one', name: 'One' };
 const list = {};
+let loadedAt = 1;
 const publish = () => {
   const sessions = Object.entries(list).map(([sessionId, more]) => ({ projectId: 'p', sessionId, isSleeping: false, isLive: true, activity: 'idle', status: 'idle', lastActiveAt: '1', ...more }));
-  useInventoryStore.setState({ inventoriesByMachineId: { one: { fromCache: false, summary: { sessions } } } });
+  useInventoryStore.setState({ inventoriesByMachineId: { one: { fromCache: false, loadedAt, summary: { sessions } } } });
 };
 const { immediate } = { immediate: setImmediate };
 const pass = async (ms) => {
@@ -163,6 +172,7 @@ afterAll(() => {
   mock.module('../../machines/connectionHealth', () => real.health);
   mock.module('./transport', () => real.transport);
   mock.module('../../screens/terminal-screen/session-lookups', () => real.lookups);
+  mock.module('../../../modules/ghostex-native/src', () => real.native);
   mock.module('react-native', () => reactNative);
 });
 
@@ -460,4 +470,57 @@ test('a day with chats that run ahead', async () => {
   expect(beside('c')).toBe(true);
   await pass(1_100);
   expect(did()).toEqual(['text c']);
+});
+
+test('after a return to the app and on a new connection the line is tried as late as after a new list', async () => {
+  const { endConnectionBudget } = await import('../../remote/channelBudget');
+  [line, takes] = [0, 0];
+  /** After how long the line is tried. What is known of it is too old or of another connection, and rows are wanted. */
+  const triedAfter = async (begin) => {
+    tried.length = 0;
+    begin();
+    for (let gone = 100; gone <= 20_000; gone += 100) {
+      await pass(100);
+      if (tried.length > 0) return gone;
+    }
+    return null;
+  };
+  const connectsAnew = () => {
+    forgotten('one');
+    endConnectionBudget('one');
+    connects('one');
+    publish();
+  };
+  appState('background');
+  await pass(400_000);
+  forgotten('one');
+  const back = await triedAfter(() => appState('active'));
+  expect(back).toBeGreaterThanOrEqual(4_000);
+  expect(back).toBeLessThan(5_000);
+
+  // The same list as before: 4 s after the connection.
+  await pass(400_000);
+  const same = await triedAfter(connectsAnew);
+  expect(same).toBeGreaterThanOrEqual(4_000);
+  expect(same).toBeLessThan(5_000);
+
+  // On a slow line the list comes later than the connection: 4 s after the list.
+  await pass(400_000);
+  const late = await triedAfter(() => {
+    connectsAnew();
+    setTimeout(() => {
+      loadedAt += 1;
+      publish();
+    }, 3_500);
+  });
+  expect(late).toBeGreaterThanOrEqual(7_500);
+  expect(late).toBeLessThan(8_500);
+
+  // Another computer's connection changes nothing here.
+  await pass(400_000);
+  const other = await triedAfter(() => {
+    connectsAnew();
+    setTimeout(() => connects('two'), 3_500);
+  });
+  expect(other).toBeLessThan(5_000);
 });
