@@ -310,6 +310,9 @@ export function dockHeightCap(space: number, keyboardUp: boolean): number {
   return Math.min(DOCK_MAX_HEIGHT, Math.max(0, space) * share);
 }
 
+/** The least an open dock takes: its bar, the least of its rows, its borders and the gap above it. */
+export const DOCK_LEAST_HEIGHT = DOCK_HEAD_HEIGHT + DOCK_MIN_ROWS + DOCK_BORDERS + 8;
+
 /**
  * The dock's overflow line, by what is hidden: "3 more done", "2 more need you · 1 more done". Never
  * says "need you" of a row that does not (a finished row has `needs` false). Same words as

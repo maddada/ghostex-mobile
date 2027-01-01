@@ -83,7 +83,7 @@ import { DetailsToggle } from './cards/DetailsToggle';
 import { ErrorLine } from './cards/ErrorLine';
 import { useCardText } from './cards/primitives';
 import { ToneButton, ToneCard } from './cards/ToneCard';
-import { WorkDock, dockHeightCap, workDockShown } from './cards/WorkCards';
+import { DOCK_LEAST_HEIGHT, WorkDock, dockHeightCap, workDockShown } from './cards/WorkCards';
 import { SuggestedPromptPill, suggestedPromptGapBelow } from './cards/SuggestedPromptPill';
 import { SUGGESTED_PROMPTS_ON_PHONE } from './cards/suggestedPromptsOnPhone';
 import { useChatColumn } from './chatColumn';
@@ -1188,6 +1188,8 @@ export default function NativeChatScreen({
                     chat={chat}
                     document={document}
                     gapBelow={STACK_GAP - COMPOSER_TOP_PADDING}
+                    columnSpace={columnFrame.height < 0 ? undefined : columnFrame.height - columnFrame.transcriptTop}
+                    dockLeast={dockShown ? DOCK_LEAST_HEIGHT : 0}
                     onHeight={setQuestionHeight}
                   />
                 )}

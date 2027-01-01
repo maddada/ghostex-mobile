@@ -10,6 +10,7 @@ declare const expect: (value: unknown) => { toBe(expected: unknown): void };
 await import('./PillsStrip');
 const { cardsUnderErrorsShown, chatCardsShown, chatErrorCardsShown } = await import('./NativeChatCards');
 const { passingPlace, restingPlace } = await import('./PassingLines');
+const { questionRoom } = await import('./QuestionCard');
 
 const withCard = (tone: string) => ({ composerCards: [{ id: 'branchChanged', tone, title: 'Branch changed' }] }) as never;
 
@@ -64,4 +65,13 @@ test('too tall, the lines rest at their end, but never past the top of the sugge
   expect(restingPlace(500, 200, 120)).toBe(120);
   // It fits: the end, which shows all of it.
   expect(restingPlace(320, 200, 200)).toBe(120);
+});
+
+test('a question in the place of the chat box fits over the keyboard, with the least of the Inbox above it', () => {
+  // No keyboard: the band's share of the view.
+  expect(questionRoom(800, 740, 100)).toBe(480);
+  // A keyboard of 300 makes only the column lower.
+  expect(questionRoom(800, 440, 100)).toBe(340);
+  expect(questionRoom(800, 440, 0)).toBe(440);
+  expect(questionRoom(360, 90, 100)).toBe(0);
 });

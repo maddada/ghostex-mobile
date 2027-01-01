@@ -44,12 +44,30 @@ function questionCardMaxHeight(viewHeight: number): number {
   return viewHeight * CARD_BAND_SHARE - 8;
 }
 
+/**
+ * The most the question in the composer's place may take with its gaps: the band's share of the view, or what the chat's
+ * column has left over the least of the Inbox. Only the column gets lower with the keyboard, and the card's answer field
+ * and Send stay in view over it: the question's text and its options scroll.
+ */
+export function questionRoom(viewHeight: number, columnSpace: number, dockLeast: number): number {
+  return Math.max(0, Math.min(viewHeight * CARD_BAND_SHARE, columnSpace - dockLeast));
+}
+
 /** Desktop returns the question card instead of the composer for a `question` prompt. */
 export function questionReplacesComposer(document: ChatDocument | null | undefined): boolean {
   return document?.questionCard?.visible === true && str(document.prompt, 'kind') === 'question';
 }
 
-export function QuestionCard({ chat, document }: { chat: RustChat; document: ChatDocument }) {
+export function QuestionCard({
+  chat,
+  document,
+  maxHeight,
+}: {
+  chat: RustChat;
+  document: ChatDocument;
+  /** The most the card may take, where its place has less room than the cards band. */
+  maxHeight?: number;
+}) {
   const cardText = useCardText();
   const card = document.questionCard;
   if (card?.visible !== true) return null;
@@ -68,15 +86,15 @@ export function QuestionCard({ chat, document }: { chat: RustChat; document: Cha
   if (str(document.prompt, 'kind') === 'approval') {
     return <ApprovalCard chat={chat} document={document} />;
   }
-  return <QuestionPromptCard chat={chat} document={document} />;
+  return <QuestionPromptCard chat={chat} document={document} {...(maxHeight !== undefined ? { room: maxHeight } : {})} />;
 }
 
-function QuestionPromptCard({ chat, document }: { chat: RustChat; document: ChatDocument }) {
+function QuestionPromptCard({ chat, document, room }: { chat: RustChat; document: ChatDocument; room?: number }) {
   const cardText = useCardText();
   const styles = useStyles();
   const P = useTranscriptTheme();
   const { dispatch } = chat;
-  const maxHeight = questionCardMaxHeight(useChatViewSize().height);
+  const maxHeight = Math.min(questionCardMaxHeight(useChatViewSize().height), room ?? Number.POSITIVE_INFINITY);
   const card = document.questionCard;
   const prompt = document.prompt;
   const questions = arr(obj(prompt)?.questions);

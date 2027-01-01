@@ -23,17 +23,18 @@
  */
 
 import { useEffect, useRef } from 'react';
-import { ScrollView, StyleSheet, type ScrollViewInstance } from 'react-native';
+import { ScrollView, StyleSheet, View, type ScrollViewInstance, type ViewInstance } from 'react-native';
 
 import type { ChatDocument } from '../../rust/document';
-import { useChatViewSize } from '../chatPlacement';
+import { useChatPlacement, useChatViewSize } from '../chatPlacement';
+import { useKeyboardInset } from '../composer/useKeyboardInset';
 import type { RustChat } from '../../rust/useRustChat';
 import { AsyncQuestionsCard } from './AsyncQuestionsCard';
 import { ComposerCards, composerCardsShown } from './ComposerCards';
 import { ComposerNotReadyCard } from './ComposerNotReadyCard';
 import { arr, obj, str } from './json';
 import { NoticeCard } from './NoticeCard';
-import { CARD_BAND_SHARE, QuestionCard, questionReplacesComposer } from './QuestionCard';
+import { CARD_BAND_SHARE, QuestionCard, questionReplacesComposer, questionRoom } from './QuestionCard';
 import { SafetyStopCard } from './SafetyStopCard';
 import { SecretRequestCards, secretCardsApart } from './SecretRequestCard';
 import type { CardHostAction } from './types';
@@ -183,34 +184,58 @@ export function NativeChatCards({ chat, onHostAction }: NativeChatCardsProps) {
   );
 }
 
-/** The question that takes the composer's place, right under the Inbox. `gapBelow`: the room under it. */
+/**
+ * The question that takes the composer's place, right under the Inbox, over the keyboard as the composer is: Android makes
+ * the chat's column lower, on the iPhone it lifts itself (`KeyboardLiftedView.tsx` does the same for the composer).
+ */
 export function QuestionInBoxPlace({
   chat,
   document,
   gapBelow,
+  columnSpace,
+  dockLeast,
   onHeight,
 }: {
   chat: RustChat;
   document: ChatDocument;
+  /** The room under it. */
   gapBelow: number;
+  /** The chat's column from the top of the transcript down, once measured. */
+  columnSpace: number | undefined;
+  /** What the Inbox above it keeps. */
+  dockLeast: number;
   /** Told how tall it is, and 0 as it goes: the open Inbox leaves it that room. */
   onHeight: (height: number) => void;
 }) {
   const { height } = useChatViewSize();
+  const { inPane } = useChatPlacement();
   const band = useRef<ScrollViewInstance>(null);
+  const anchor = useRef<ViewInstance>(null);
+  const keyboard = useKeyboardInset(anchor);
+  // A pane ends at the keyboard already. Over it the card keeps the stack's gap.
+  const lift = inPane || keyboard.inset <= 0 ? 0 : keyboard.inset + STACK_GAP - gapBelow;
+  const room = questionRoom(height, (columnSpace ?? height) - lift, dockLeast);
   useEffect(() => () => onHeight(0), [onHeight]);
   return (
-    <ScrollView
-      ref={band}
-      onLayout={(event) => onHeight(Math.round(event.nativeEvent.layout.height))}
-      onContentSizeChange={() => band.current?.scrollToEnd({ animated: false })}
-      style={[styles.band, { maxHeight: height * CARD_BAND_SHARE, flexShrink: 0 }]}
-      contentContainerStyle={[styles.stack, { paddingBottom: gapBelow }]}
-      keyboardShouldPersistTaps="handled"
-      nestedScrollEnabled
+    <View
+      ref={anchor}
+      style={[styles.boxPlace, { paddingBottom: lift }]}
+      onLayout={(event) => {
+        keyboard.onAnchorLayout();
+        onHeight(Math.round(event.nativeEvent.layout.height));
+      }}
     >
-      <QuestionCard chat={chat} document={document} />
-    </ScrollView>
+      <ScrollView
+        ref={band}
+        onContentSizeChange={() => band.current?.scrollToEnd({ animated: false })}
+        style={[styles.band, { maxHeight: room }]}
+        contentContainerStyle={[styles.stack, { paddingBottom: gapBelow }]}
+        keyboardShouldPersistTaps="handled"
+        nestedScrollEnabled
+      >
+        <QuestionCard chat={chat} document={document} maxHeight={Math.max(0, room - STACK_GAP - gapBelow)} />
+      </ScrollView>
+    </View>
   );
 }
 
@@ -222,6 +247,10 @@ export const STACK_GAP = 8;
 export const COMPOSER_TOP_PADDING = 6;
 
 const styles = StyleSheet.create({
+  boxPlace: {
+    width: '100%',
+    flexShrink: 1,
+  },
   band: {
     flexGrow: 0,
     width: '100%',
