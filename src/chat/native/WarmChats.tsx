@@ -29,6 +29,7 @@ import { AppState } from 'react-native';
 import type { PanGesture } from 'react-native-gesture-handler';
 
 import type { MachineConnectionTarget } from '../../machines/credentials';
+import { besideLoadsInSwipe, besideMayLoad } from '../rust/besideAhead';
 import { anyRustChatOpening, rustChatKey } from '../rust/host';
 import { ChatPagerView, ChatSheet, type ChatPager } from './chatPager';
 
@@ -39,6 +40,8 @@ export const WARM_CHAT_LIMIT = 4;
 const SETTLED_MS = 700;
 const UNTOUCHED_MS = 400;
 const LOOK_MS = 250;
+/** Looked at again so much later while they are all behind a slow line (`besideAhead.ts`). */
+const LOOK_LATER_MS = 1_000;
 
 /** One tab's chat: which chat it is, as the selected tab last gave it. */
 export type WarmChatTarget = {
@@ -94,7 +97,7 @@ type Entry = { target: WarmChatTarget; order: number };
 
 /**
  * Which of the chats beside may be mounted now. One after the other, once the chat on screen is there and the phone has
- * nothing else to do; at once when a swipe begins that would show one.
+ * nothing else to do; at once when a swipe begins that would show one. Over a slow line none is.
  */
 function useChatsAhead(
   activeKey: string | null,
@@ -105,28 +108,43 @@ function useChatsAhead(
 ) {
   const [ready, setReady] = useState<readonly string[]>([]);
   const wanted = shown ? beside.filter((tab) => tab.chat !== null && tab.ahead) : [];
-  const next = wanted.find((tab) => !ready.includes(tab.sessionKey))?.sessionKey ?? null;
-  const all = wanted.map((tab) => tab.sessionKey).join('\n');
+  const missing = wanted.filter((tab) => !ready.includes(tab.sessionKey));
+  const next = missing.map((tab) => tab.sessionKey).join('\n');
+  const latest = useRef({ missing, wanted });
+  useLayoutEffect(() => {
+    latest.current = { missing, wanted };
+  });
   const shownAt = useRef(0);
   useEffect(() => {
     shownAt.current = Date.now();
   }, [activeKey, shown]);
   useEffect(() => {
-    if (next === null) return undefined;
+    if (next === '') return undefined;
     const add = (more: readonly string[]): void => setReady((keys) => [...new Set([...keys, ...more])]);
-    const timer = setInterval(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const look = (): void => {
+      timer = setTimeout(look, LOOK_MS);
       const now = Date.now();
       if (AppState.currentState !== 'active' || now - shownAt.current < SETTLED_MS) return;
       if (now - finger.at < UNTOUCHED_MS || anyRustChatOpening(newChat)) return;
-      startTransition(() => add([next]));
-    }, LOOK_MS);
-    const swipe = (): void => add(all.split('\n'));
+      const tabs = latest.current.missing;
+      const ahead = tabs.find((tab) => tab.chat !== null && besideMayLoad(tab.chat));
+      if (ahead !== undefined) return startTransition(() => add([ahead.sessionKey]));
+      if (tabs.some((tab) => tab.chat !== null && besideLoadsInSwipe(tab.chat))) return;
+      clearTimeout(timer);
+      timer = setTimeout(look, LOOK_LATER_MS);
+    };
+    timer = setTimeout(look, LOOK_MS);
+    const swipe = (): void => {
+      const now = latest.current.wanted.filter((tab) => tab.chat !== null && besideLoadsInSwipe(tab.chat));
+      if (now.length > 0) add(now.map((tab) => tab.sessionKey));
+    };
     finger.swipe = swipe;
     return () => {
-      clearInterval(timer);
+      clearTimeout(timer);
       if (finger.swipe === swipe) finger.swipe = null;
     };
-  }, [next, all, finger, newChat]);
+  }, [next, finger, newChat]);
   const openOnes = ready.filter((key) => wanted.some((tab) => tab.sessionKey === key));
   if (openOnes.length !== ready.length) setReady(openOnes);
   return openOnes;

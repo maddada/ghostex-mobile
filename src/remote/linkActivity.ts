@@ -26,7 +26,7 @@ import { currentSlot, machineOfSlot } from '../../modules/ghostex-native/src/con
 
 /** Something asked on one connection: `slot` is the one it was asked on, also after another took its place. */
 type Asked = { slot: string };
-type Transfer = Asked & { until: number; startedAt: number; brings: Brings };
+type Transfer = Asked & { until: number; startedAt: number; pieceAt: number; brings: Brings };
 /**
  * What a heavy transfer brings to the phone: an `answer` (a chat's snapshot), whose bytes show how fast the link must be,
  * a `file` (a picture, a page's source, a document), which can be many times larger, or `nothing`: an upload, whose direction a download says nothing about, or a terminal's open that holds the iPhone's
@@ -112,9 +112,19 @@ export function connectionOwes(slot: string): boolean {
   return commandsOn(machineId, slot) > 0 || transfersOn(machineId, slot).length > 0;
 }
 
-/** The same for the connection `machineId` has now. */
+/** An answer that has brought nothing for this long may never come: a sleeping chat gets no snapshot. */
+const ANSWER_STARTS_MS = 5_000;
+
+/** Whether somebody may be waiting for something asked on `machineId`'s connection. */
 export function linkOwes(machineId: string): boolean {
-  return connectionOwes(currentSlot(machineId));
+  const slot = currentSlot(machineId);
+  const since = Date.now() - ANSWER_STARTS_MS;
+  return (
+    commandsOn(machineId, slot) > 0 ||
+    transfersOn(machineId, slot).some(
+      ({ brings, startedAt, pieceAt }) => brings !== 'answer' || Math.max(startedAt, pieceAt) > since,
+    )
+  );
 }
 
 /** How much was asked on `machineId`'s connections so far: whether anything was asked while something else was timed. */
@@ -244,7 +254,7 @@ export function beginLinkTransfer(
 ): ((delivered: boolean, bytes?: number) => void) & { came(bytes: number): void } {
   transferVersions.set(machineId, (transferVersions.get(machineId) ?? 0) + 1);
   askedCounts.set(machineId, linkAsked(machineId) + 1);
-  const transfer: Transfer = { slot: currentSlot(machineId), until: Date.now() + maxMs, startedAt: Date.now(), brings };
+  const transfer: Transfer = { slot: currentSlot(machineId), until: Date.now() + maxMs, startedAt: Date.now(), pieceAt: 0, brings };
   let set = transfers.get(machineId);
   if (set === undefined) {
     set = new Set();
@@ -275,6 +285,7 @@ export function beginLinkTransfer(
     if (ended) return;
     arrived += bytes;
     transfer.until = Math.max(transfer.until, Date.now() + TRANSFER_SILENCE_MS);
+    transfer.pieceAt = Date.now();
     piecesAt.set(transfer.slot, Date.now());
     spoke(machineId, transfer.slot, arrived);
   };

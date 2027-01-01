@@ -39,7 +39,7 @@ mock.module('../../machines/connectionHealth', () => ({
   },
 }));
 mock.module('../../remote/channelBudget', () => ({ ...real.budget, connectionGeneration: () => generation }));
-const { doubtLine, fastLine, judged, lineIsFast, lineRestsFor, tryLine } = await import('./lineSpeed');
+const { doubtLine, fastLine, judged, lineIsFast, lineRestsFor, lineStands, tryLine } = await import('./lineSpeed');
 afterAll(() => {
   mock.module('./transport', () => real.transport);
   mock.module('../../machines/connectionHealth', () => real.health);
@@ -214,4 +214,43 @@ test('a computer that does not answer has a slow line', async () => {
   }
   expect(fast()).toBe(false);
   expect(lineRestsFor(id, Date.now())).toBeGreaterThan(500_000);
+});
+
+test('a slow line stays one over a new connection until it proves fast, a good one only for its own', async () => {
+  const stands = () => lineStands(id);
+  expect(stands()).toBe('untried');
+  await tries();
+  expect(stands()).toBe('slow');
+  await tries();
+  generation += 1;
+  expect(stands()).toBe('slow');
+  expect(lineRestsFor(id, Date.now())).toBe(0);
+  Object.assign(line, { kbits: 20_000, wayMs: 60 });
+  await tries();
+  expect(stands()).toBe('fine');
+  // Nothing was tried for a while: still a good one.
+  await pass(400_000);
+  expect([fast(), stands()]).toEqual([false, 'fine']);
+  generation += 1;
+  expect(stands()).toBe('untried');
+  await tries();
+  doubtLine(id);
+  expect(stands()).toBe('slow');
+  await tries();
+  expect(stands()).toBe('slow');
+  await tries();
+  expect(stands()).toBe('fine');
+});
+
+test('two that want a line tried at the same time share one try', async () => {
+  Object.assign(line, { kbits: 20_000, wayMs: 60 });
+  const both = [tryLine(target(), () => false), tryLine({ ...target(), sessionId: 'other' }, () => false)];
+  await pass(2_000);
+  expect(await Promise.all(both)).toEqual([true, true]);
+  expect(reads).toEqual([40]);
+  expect(fast()).toBe(true);
+  let asked;
+  void tryLine(target(), () => true).then((value) => (asked = value));
+  await pass(2_000);
+  expect([asked, reads]).toEqual([false, [40]]);
 });

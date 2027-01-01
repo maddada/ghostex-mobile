@@ -291,12 +291,17 @@ function later(ms = QUIET_MS): void {
  * How long nothing comes ahead yet because somebody may be waiting for something: a chat or a page that opens, a finger a
  * moment ago, or anything asked of a computer that has no answer, such as the rest of a chat that just opened or a message.
  */
-function waitsFor(nowMs: number): number {
+function waitsFor(nowMs: number, quietMs = QUIET_MS): number {
   if (anyRustChatOpening()) return QUIET_MS;
   const owed = enabledMachines(useMachinesStore.getState()).some(
     (machine) => chatMachineLink(machine).current() === 'socket' && linkOwes(machine.id),
   );
-  return Math.max(personQuietIn(QUIET_MS, nowMs), owed ? OWED_MS : 0);
+  return Math.max(personQuietIn(quietMs, nowMs), owed ? OWED_MS : 0);
+}
+
+/** Whether somebody may be waiting for something, or had a finger on the screen less than `quietMs` ago. */
+export function somebodyWaits(quietMs: number): boolean {
+  return waitsFor(Date.now(), quietMs) > 0;
 }
 
 async function step(): Promise<void> {

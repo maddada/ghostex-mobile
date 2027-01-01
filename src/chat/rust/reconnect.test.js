@@ -520,3 +520,27 @@ test("a chat's read is one thing asked on the connection, and timing the way the
     delete native.isConnected;
   }
 });
+
+test('a sleeping chat, whose snapshot never comes, counts as unanswered for five seconds only', async () => {
+  const { beginLinkTransfer, linkOwes } = await import('../../remote/linkActivity');
+  const { link } = await resume('asleep');
+  handshake.resolve({ capabilities: [], port: 1234, confirmed: Promise.resolve(true) });
+  await advance(0);
+  sockets[0].onopen();
+  expect(linkOwes('asleep')).toBe(true);
+  await advance(5_000);
+  expect([linkOwes('asleep'), linkTransferring('asleep')]).toEqual([false, true]);
+  // A long answer that comes in pieces counts until the last one, and so does a picture on its way out.
+  const read = beginLinkTransfer('asleep', 30_000);
+  await advance(4_000);
+  read.came(10_000);
+  await advance(4_000);
+  expect(linkOwes('asleep')).toBe(true);
+  read(true);
+  expect(linkOwes('asleep')).toBe(false);
+  const sent = beginLinkTransfer('asleep', 60_000, 'nothing');
+  await advance(20_000);
+  expect(linkOwes('asleep')).toBe(true);
+  sent(true);
+  expect(link.silentSince()).toBeNull();
+});
