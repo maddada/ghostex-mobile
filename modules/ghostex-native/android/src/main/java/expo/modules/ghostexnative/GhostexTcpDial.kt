@@ -26,6 +26,13 @@ import java.util.concurrent.TimeUnit
  * and the system repeats a lost first packet only after 1, 3 and 7 s. With [askAgainMs] an address that stays silent is
  * asked again that often for [ASK_AGAIN_FOR_MS], with at most [MAX_OPEN] tries open. The first at each address always
  * stays, as on a slow link its answer may be on the way; the oldest of the others makes room.
+ *
+ * CDXC:RemoteMachines 2026-12-31 WHY:
+ * Several dials can go to one computer at once: two saved entries, the test of a connection, the one at the start of
+ * the app. OpenSSH refuses a phone for a while after about 15 connections that ended without a sign-in, so at most
+ * [MOST_AT_A_COMPUTER] tries are open there, over all dials, and a connection counts until its sign-in is over
+ * ([leave]). A dial's first try takes the place of the oldest repeat the computer has not answered, whichever dial it
+ * belongs to, and waits only when there is none.
  */
 internal class GhostexTcpDial(
   private val newSocket: () -> Socket,
@@ -38,11 +45,14 @@ internal class GhostexTcpDial(
   private class Failed(val error: IOException, val socket: Socket? = null) : Event
   private object Cancelled : Event
 
-  private class Try(val address: InetAddress, val again: Boolean)
+  private class Try(val dial: GhostexTcpDial, val at: InetSocketAddress, val again: Boolean) {
+    /** Until the computer said anything, a no included. Only such a try makes room for another. */
+    var silent = true
+    var won = false
+  }
 
   private val events = LinkedBlockingQueue<Event>()
-  /** The tries this dial has not ended itself, the oldest first. */
-  private val sockets = LinkedHashMap<Socket, Try>()
+  /** Guarded by [open]. */
   private var over = false
 
   fun connect(host: String, port: Int, timeoutMs: Int): Socket {
@@ -87,24 +97,30 @@ internal class GhostexTcpDial(
           val again = asked >= addresses.size
           asked++
           nextTryAt = now() + if (asked < addresses.size) STAGGER_MS else if (askAgainMs > 0) askAgainMs else RETRY_MS
+          if (!start(InetSocketAddress(address, port), again, (deadline - now()).coerceAtLeast(1).toInt())) {
+            // A repeat is left out, a first try waits.
+            if (!again) {
+              asked--
+              nextTryAt = now() + PLACE_AGAIN_MS
+            }
+            break
+          }
           running++
-          if (again && askAgainMs > 0) makeRoom()
-          start(address, again, port, (deadline - now()).coerceAtLeast(1).toInt())
         }
-        if (running == 0) throw failure ?: timedOut(host)
+        if (running == 0 && nextAddress() == null) throw failure ?: timedOut(host)
         val until = if (nextAddress() == null) deadline else minOf(deadline, nextTryAt)
         when (val event = next(until)) {
           is Connected -> if (keep(event.socket)) return event.socket else running--
           is Failed -> {
             running--
-            val failed = synchronized(sockets) { sockets[event.socket] }
-            // Not one this dial ended itself.
+            val failed = synchronized(open) { open[event.socket] }
+            // Not one that was ended to make room.
             if (failed != null) {
               if (failure == null || failure is SocketTimeoutException) failure = event.error
-              silent.remove(failed.address)
+              silent.remove(failed.at.address)
               // After the computer's own no, tries that got lost would only bring it once more, later.
               val refused = askAgainMs > 0 && event.error.isRefusal()
-              end { it === failed || refused && it.address == failed.address }
+              end { it === failed || refused && it.at == failed.at }
             }
           }
           is Cancelled -> throw cancelled()
@@ -117,61 +133,67 @@ internal class GhostexTcpDial(
     }
   }
 
+  /** The connection this dial made is signed in, or closed: it needs no place at the computer any more. */
+  fun leave() {
+    synchronized(open) { open.values.removeAll { it.dial === this } }
+  }
+
   fun cancel() {
     events.add(Cancelled)
     close()
   }
 
-  private fun start(address: InetAddress, again: Boolean, port: Int, timeoutMs: Int) {
+  /** False when the computer has no place for the try. */
+  private fun start(at: InetSocketAddress, again: Boolean, timeoutMs: Int): Boolean {
     val socket = newSocket()
-    synchronized(sockets) {
-      if (over) return
-      sockets[socket] = Try(address, again)
+    val ended = synchronized(open) {
+      if (over) return true
+      val repeats = open.entries.filter { it.value.again && it.value.silent }
+      val oldest = when {
+        open.values.count { it.at == at } >= MOST_AT_A_COMPUTER ->
+          repeats.firstOrNull { (_, one) -> one.at == at && (one.dial === this || !again) } ?: return false
+        again && askAgainMs > 0 && open.values.count { it.dial === this } >= MAX_OPEN ->
+          repeats.firstOrNull { it.value.dial === this }
+        else -> null
+      }?.key
+      oldest?.let(open::remove)
+      open[socket] = Try(this, at, again)
+      oldest
     }
+    ended?.let(::closeTry)
     background("GhostexTcpDial") {
-      events.add(
-        try {
-          socket.connect(InetSocketAddress(address, port), timeoutMs)
-          Connected(socket)
-        } catch (error: IOException) {
-          Failed(error, socket)
-        }
-      )
+      val said = try {
+        socket.connect(at, timeoutMs)
+        Connected(socket)
+      } catch (error: IOException) {
+        Failed(error, socket)
+      }
+      synchronized(open) { open[socket]?.silent = false }
+      events.add(said)
     }
+    return true
   }
 
   private fun next(until: Long): Event? = events.poll((until - now()).coerceAtLeast(0), TimeUnit.MILLISECONDS)
 
-  /** False when this dial ended the try just before it said that it is up. */
-  private fun keep(socket: Socket): Boolean = synchronized(sockets) {
+  /** False when the try was ended just before it said that it is up. */
+  private fun keep(socket: Socket): Boolean = synchronized(open) {
     if (over) throw cancelled()
-    sockets.remove(socket) != null
-  }
-
-  private fun makeRoom() {
-    val oldest = synchronized(sockets) {
-      if (sockets.size < MAX_OPEN) null else sockets.values.firstOrNull { it.again }
-    }
-    if (oldest != null) end { it === oldest }
+    open[socket]?.also { it.won = true } != null
   }
 
   /** Ends the tries that lost. */
   private fun close() {
-    synchronized(sockets) { over = true }
-    end { true }
+    synchronized(open) { over = true }
+    end { !it.won }
   }
 
+  /** Ends this dial's own tries that are [which]. */
   private fun end(which: (Try) -> Boolean) {
-    val left = synchronized(sockets) {
-      sockets.filterValues(which).keys.toList().onEach { sockets.remove(it) }
+    val left = synchronized(open) {
+      open.filterValues { it.dial === this && which(it) }.keys.toList().onEach { open.remove(it) }
     }
-    for (socket in left) {
-      try {
-        socket.close()
-      } catch (_: IOException) {
-        // It was only a try.
-      }
-    }
+    left.forEach(::closeTry)
   }
 
   companion object {
@@ -183,6 +205,21 @@ internal class GhostexTcpDial(
 
     private const val ASK_AGAIN_FOR_MS = 5_000L
     private const val MAX_OPEN = 4
+
+    /** In [open] at one address and port. */
+    private const val MOST_AT_A_COMPUTER = 8
+    private const val PLACE_AGAIN_MS = 100L
+
+    /** The open tries of all dials and their connections that are not signed in yet, the oldest first. */
+    private val open = LinkedHashMap<Socket, Try>()
+
+    private fun closeTry(socket: Socket) {
+      try {
+        socket.close()
+      } catch (_: IOException) {
+        // It was only a try.
+      }
+    }
 
     private fun now() = System.nanoTime() / 1_000_000
 

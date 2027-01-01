@@ -195,6 +195,8 @@ class GhostexSshConnection(
   private fun dial() {
     var verifier: GhostexPersistedHostKeyVerifier? = null
     var socket: Socket? = null
+    val askAgainMs = config.askAgainMs.takeIf { it > 0 }?.coerceAtLeast(MIN_ASK_AGAIN_MS) ?: 0
+    val tcp = GhostexTcpDial(liveness::newSocket, askAgainMs = askAgainMs.toLong())
     try {
       val preparing = workExecutor.submit(Callable { prepare() })
       val (dialHost, dialPort) = resolveDialTarget()
@@ -203,8 +205,6 @@ class GhostexSshConnection(
       // A shorter TCP connect when asked (a Tailscale head start before Easy Connect); never longer.
       val timeoutMs =
         if (config.dialTimeoutSec > 0) minOf(config.dialTimeoutSec * 1_000, CONNECT_TIMEOUT_MS) else CONNECT_TIMEOUT_MS
-      val askAgainMs = config.askAgainMs.takeIf { it > 0 }?.coerceAtLeast(MIN_ASK_AGAIN_MS) ?: 0
-      val tcp = GhostexTcpDial(liveness::newSocket, askAgainMs = askAgainMs.toLong())
       socket = dialSteps.run("ssh.tcp") {
         stoppable(tcp::cancel) { tcp.connect(dialHost, dialPort, timeoutMs) }
       }
@@ -266,6 +266,8 @@ class GhostexSshConnection(
       }
       Log.w(LOG_TAG, "connect $machineId failed: ${error.message ?: error.javaClass.simpleName}")
       throw mapSshError(error, fallbackCode = GhostexErrorCode.UNREACHABLE)
+    } finally {
+      tcp.leave()
     }
   }
 
