@@ -27,6 +27,7 @@ import type { UserAction } from '../../rust/actions';
 import type { ChatDocument } from '../../rust/document';
 import { chatMachineLink } from '../../rust/machine-link';
 import type { RustChatTarget } from '../../rust/host';
+import { useSettle } from '../../../components/common/useSettle';
 import { MenuSheet, type MenuRow } from '../composer/MenuSheet';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { Glyph } from './icons';
@@ -88,6 +89,7 @@ export function SuggestedPromptPill({
   const dismissRef = useRef(dismiss);
   dismissRef.current = dismiss;
 
+  const settle = useSettle();
   const swipe = useMemo(
     () =>
       PanResponder.create({
@@ -98,21 +100,23 @@ export function SuggestedPromptPill({
         onPanResponderRelease: (_, gesture) => {
           const away = Math.abs(gesture.dx) > DISMISS_DISTANCE || Math.abs(gesture.vx) > DISMISS_VELOCITY;
           if (!away) {
-            Animated.spring(offset, { toValue: 0, useNativeDriver: true, bounciness: 4 }).start();
+            settle(offset, 0, () => Animated.spring(offset, { toValue: 0, useNativeDriver: true, bounciness: 4 }));
             return;
           }
           const side = (gesture.dx === 0 ? gesture.vx : gesture.dx) < 0 ? -1 : 1;
-          Animated.timing(offset, {
-            toValue: side * Math.max(width.current, 320),
-            duration: 160,
-            useNativeDriver: true,
-          }).start(() => dismissRef.current());
+          const toValue = side * Math.max(width.current, 320);
+          settle(
+            offset,
+            toValue,
+            () => Animated.timing(offset, { toValue, duration: 160, useNativeDriver: true }),
+            () => dismissRef.current(),
+          );
         },
         onPanResponderTerminate: () => {
-          Animated.spring(offset, { toValue: 0, useNativeDriver: true }).start();
+          settle(offset, 0, () => Animated.spring(offset, { toValue: 0, useNativeDriver: true }));
         },
       }),
-    [offset],
+    [offset, settle],
   );
 
   const disable = (): void => {

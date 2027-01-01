@@ -18,6 +18,7 @@ import type { RustChat } from '../../rust/useRustChat';
 import { AgentMark } from './agentMark';
 import { Glyph } from './icons';
 import { arr, isTrue, num, obj, str } from './json';
+import { useReduceMotion } from '../../../components/common/reduceMotion';
 import { colorWithOpacity } from '../../../theme/palette';
 import { isLightBackground } from '../../../theme/sidebarAppearance';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
@@ -30,6 +31,7 @@ export function AccountSwitchCard({ chat }: { chat: RustChat }) {
   const placement = useFoldCardPlacement({ avoidsKeyboard: false, measuresLayer: true });
   const card = obj(chat.state?.document?.accountSwitchCard);
   const appear = useRef(new Animated.Value(0)).current;
+  const still = useReduceMotion();
   const id = str(card, 'id');
   useEffect(() => {
     if (id.length === 0) return;
@@ -104,7 +106,7 @@ export function AccountSwitchCard({ chat }: { chat: RustChat }) {
             onLayout={placement.onCardLayout}
             style={[
               styles.card,
-              { transform: [{ translateY: appear.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) }] },
+              { transform: [{ translateY: appear.interpolate({ inputRange: [0, 1], outputRange: [still ? 0 : 14, 0] }) }] },
             ]}
           >
             <View accessibilityRole="text" style={dismissible ? styles.headerWithClose : undefined}>
