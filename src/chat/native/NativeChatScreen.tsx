@@ -965,9 +965,14 @@ export default function NativeChatScreen({
     Keyboard.dismiss();
     openWorkPanel(chatKey);
   }, [chatKey]);
+  // By itself it opens where it was left: an earlier jump must not run again.
+  const openWork = useCallback(() => {
+    setBoardFocus(null);
+    openWorkSheet();
+  }, [openWorkSheet]);
   const onPillMenu = useCallback(
-    (menu: string | null) => (menu === 'board' ? openWorkSheet() : setPillMenu(menu)),
-    [openWorkSheet],
+    (menu: string | null) => (menu === 'board' ? openWork() : setPillMenu(menu)),
+    [openWork],
   );
   // A count beside the Inbox and the Blocked pill open it at their group at once. The core is told too (it unfolds the
   // group for good), but its answer takes a third of a second on a busy chat, so nothing waits for it.
@@ -1278,7 +1283,7 @@ export default function NativeChatScreen({
                     onHostAction={hostAction}
                     projectId={projectId}
                     sessionId={sessionId}
-                    onOpenWork={openWorkSheet}
+                    onOpenWork={openWork}
                     onOpenWorkGroup={openWorkGroup}
                     panelKey={chatKey}
                     panelShown={visible && !parked && selectedChat === chatKey}
