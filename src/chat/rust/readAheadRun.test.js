@@ -13,7 +13,7 @@ const real = {
   lookups: { ...(await import('../../screens/terminal-screen/session-lookups')) },
 };
 const log = [];
-/** The chats with whose messages the line was tried. */
+/** The chats with whose messages the line was tried, once each time. */
 const tried = [];
 /** The chats that run, by session, with what holds them. */
 const hosts = new Map();
@@ -106,7 +106,7 @@ mock.module('./transport', () => ({
   sessionChatRpc: async ({ id }, _method, { sessionId, limit }) => {
     // One message comes before and after them, to time the way.
     if (limit === 1) return onTrip(), noteAsked(id)(true), { result: 'x'.repeat(4_000), error: null };
-    tried.push(sessionId);
+    if (limit === 20) tried.push(sessionId);
     const end = beginLinkTransfer(id, 30_000);
     if (line > 0) await new Promise((resolve) => setTimeout(resolve, line));
     end(true);
@@ -175,7 +175,10 @@ test('a day with chats that run ahead', async () => {
   await pass(2_400);
   // Not while the app still draws its first screens.
   expect(did()).toEqual([]);
-  await pass(3_000);
+  // Most taps come within a few seconds of the list, and even a try of the line is in their way on a slow one.
+  await pass(1_400);
+  expect(tried).toEqual([]);
+  await pass(3_200);
   // A few messages try the line. Then the likeliest one starts, the rows of the others come at once after it, then two more.
   expect(tried.splice(0)).toEqual(['a']);
   expect(did()).toEqual(['start a', 'text c', 'text d', 'text e', 'start b']);
@@ -373,7 +376,7 @@ test('a day with chats that run ahead', async () => {
   expect(hosts.size).toBe(3);
 
   // While somebody may be waiting for something, nothing is asked for, not even the line is tried.
-  const quiet = async (begin, isOver) => {
+  const quiet = async (begin, isOver, still = 0) => {
     appState('background');
     await pass(361_000);
     forgotten('one');
@@ -384,7 +387,9 @@ test('a day with chats that run ahead', async () => {
     await pass(10_000);
     expect([did(), tried.length]).toEqual([[], 0]);
     over?.();
-    await pass(isOver);
+    await pass(still);
+    expect(tried.length).toBe(0);
+    await pass(isOver - still);
     expect(tried.length).toBe(1);
     expect(did().length).toBeGreaterThan(0);
   };
@@ -392,7 +397,8 @@ test('a day with chats that run ahead', async () => {
   await quiet(() => {
     const again = setInterval(notePersonActive, 1_000);
     return () => clearInterval(again);
-  }, 5_000);
+    // The last touch was up to a second before.
+  }, 5_000, 2_900);
   // A Live page that opens.
   await quiet(personStartsWaiting, 5_000);
   // The rest of a chat that just opened, or a message on its way.

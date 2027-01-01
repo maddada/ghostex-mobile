@@ -50,6 +50,11 @@ const CHATS = 3;
 const OPENED_LAST = 2;
 /** The phone is quiet for this long before a chat starts: no finger on it, and no chat of a screen starts either. */
 const QUIET_MS = 2_500;
+/**
+ * A line is tried for the chats of the list this long after the list came, and after the last touch. Most taps come
+ * sooner, and on a slow line even the few messages of a try are in their way.
+ */
+const TRY_QUIET_MS = 4_000;
 /** Something asked of a computer has no answer yet: looked at again so soon. */
 const OWED_MS = 500;
 /** A chat whose text doesn't come ends, and is not tried again before `AGAIN_MS`. */
@@ -269,9 +274,18 @@ let reading: { key: string; activity: string } | null = null;
 let awayTimer: ReturnType<typeof setTimeout> | null = null;
 let busy = false;
 let swappedAt = -Infinity;
+/** When a computer's own list came, in place of the one this phone kept. */
+const listedAt = new Map<string, number>();
 let restUntil = 0;
 /** Ends the start of a chat that only runs ahead, unless it is the one to be opened. */
 let giveWay: ((opened: string) => void) | null = null;
+
+function noteLists(): void {
+  for (const [id, { fromCache }] of Object.entries(useInventoryStore.getState().inventoriesByMachineId)) {
+    if (fromCache) listedAt.delete(id);
+    else if (!listedAt.has(id)) listedAt.set(id, Date.now());
+  }
+}
 
 function later(ms = QUIET_MS): void {
   if (busy || AppState.currentState !== 'active') return;
@@ -388,6 +402,9 @@ async function step(): Promise<void> {
     if (waitMs > 0) return later(waitMs);
     const target = targetOf(ahead);
     if (!lineIsFast(target.machine.id, now)) {
+      const listedMs = now - (listedAt.get(target.machine.id) ?? now);
+      const earlyMs = Math.max(TRY_QUIET_MS - listedMs, personQuietIn(TRY_QUIET_MS, now));
+      if (earlyMs > 0) return later(earlyMs);
       await alone(() => tryLine(target, () => waitsFor(Date.now()) > 0));
       if (!lineIsFast(target.machine.id, Date.now())) rested(now);
       return later(TEXT_QUIET_MS);
@@ -515,8 +532,12 @@ export function initChatReadAhead(): void {
     later();
   });
   void loadNoted().then(() => {
-    useInventoryStore.subscribe(() => later());
+    useInventoryStore.subscribe(() => {
+      noteLists();
+      later();
+    });
     useMachinesStore.subscribe(() => later());
+    noteLists();
     later();
   });
 }
