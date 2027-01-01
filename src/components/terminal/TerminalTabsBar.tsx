@@ -38,6 +38,7 @@ import { colorWithOpacity, GhostexPalette } from '../../theme/palette';
 import { terminalChrome, type TerminalChrome } from '../../theme/terminalColours';
 import { HorizontalFade } from '../../chat/native/transcript/verticalFade';
 import { CloseIcon } from './icons';
+import { TabComputer } from './TabComputer';
 import type { BarId } from './tabDrag/model';
 import type { TabDrag } from './tabDrag/TabDrag';
 import {
@@ -155,6 +156,7 @@ function TabButton({
         onPress={() => onSelect(tab.sessionKey)}
       >
         {dotColor !== null && <View style={[styles.statusDot, { backgroundColor: dotColor }]} />}
+        <TabComputer tab={tab} selected={selected} color={chrome.foreground} />
         <Text style={[styles.tabTitle, { color: chrome.foreground }]} numberOfLines={1}>
           {shownTitle}
         </Text>

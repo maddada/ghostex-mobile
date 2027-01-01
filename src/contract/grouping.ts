@@ -475,7 +475,7 @@ function isGroupedWorking(session: GhostexSession): boolean {
  * a project's plain terminals sit under Terminals, right below Sessions. It asks for no agent at all, not for an icon:
  * one this phone doesn't know yet (a newer computer's) is still a chat.
  */
-function isPlainTerminal(session: GhostexSession): boolean {
+export function isPlainTerminal(session: GhostexSession): boolean {
   return session.kind === 'terminal' && !session.agent && !session.agentIcon && !session.agentName;
 }
 
