@@ -19,6 +19,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState } from 'react-native';
 
+import { GhostexNative } from '../../../modules/ghostex-native/src';
 import { notePersonActive, personQuietIn } from '../../app/personWaits';
 import { isCloudBoxMachineId } from '../../cloudBoxes/types';
 import { displayStatus } from '../../contract/mobileSummary';
@@ -51,7 +52,8 @@ const OPENED_LAST = 2;
 const QUIET_MS = 2_500;
 /**
  * A line is tried for the chats of the list this long after the list came, and after the last touch. Most taps come
- * sooner, and on a slow line even the few messages of a try are in their way.
+ * sooner, and on a slow line even the few messages of a try are in their way. Somebody who comes back to the app, or whose
+ * phone connects anew, taps as soon as with a new list.
  */
 const TRY_QUIET_MS = 4_000;
 /** Something asked of a computer has no answer yet: looked at again so soon. */
@@ -273,16 +275,30 @@ let reading: { key: string; activity: string } | null = null;
 let awayTimer: ReturnType<typeof setTimeout> | null = null;
 let busy = false;
 let swappedAt = -Infinity;
-/** When a computer's own list came, in place of the one this phone kept. */
-const listedAt = new Map<string, number>();
+/**
+ * When a computer's own list came, in place of the one this phone kept, or the wait for a tap began anew. `old`: when the
+ * list loaded that was there then, as the next one begins it once more.
+ */
+const listedAt = new Map<string, { at: number; old?: number | null }>();
 let restUntil = 0;
 /** Ends the start of a chat that only runs ahead, unless it is the one to be opened. */
 let giveWay: ((opened: string) => void) | null = null;
 
 function noteLists(): void {
-  for (const [id, { fromCache }] of Object.entries(useInventoryStore.getState().inventoriesByMachineId)) {
+  for (const [id, { fromCache, loadedAt }] of Object.entries(useInventoryStore.getState().inventoriesByMachineId)) {
+    const listed = listedAt.get(id);
     if (fromCache) listedAt.delete(id);
-    else if (!listedAt.has(id)) listedAt.set(id, Date.now());
+    else if (listed === undefined || (listed.old !== undefined && listed.old !== loadedAt)) {
+      listedAt.set(id, { at: Date.now() });
+    }
+  }
+}
+
+/** The person came back to the app, or a computer's connection is a new one. */
+function listAnew(ids: Iterable<string>): void {
+  const { inventoriesByMachineId } = useInventoryStore.getState();
+  for (const id of ids) {
+    if (listedAt.has(id)) listedAt.set(id, { at: Date.now(), old: inventoriesByMachineId[id]?.loadedAt ?? null });
   }
 }
 
@@ -353,7 +369,7 @@ async function step(): Promise<void> {
     if (waitMs > 0) return later(waitMs);
     const target = targetOf(ahead);
     if (!lineIsFast(target.machine.id, now)) {
-      const listedMs = now - (listedAt.get(target.machine.id) ?? now);
+      const listedMs = now - (listedAt.get(target.machine.id)?.at ?? now);
       const earlyMs = Math.max(TRY_QUIET_MS - listedMs, personQuietIn(TRY_QUIET_MS, now));
       if (earlyMs > 0) return later(earlyMs);
       await alone(() => tryLine(target, () => waitsFor(Date.now()) > 0));
@@ -472,7 +488,11 @@ export function initChatReadAhead(): void {
   AppState.addEventListener('change', (state) => {
     if (awayTimer !== null) clearTimeout(awayTimer);
     awayTimer = state === 'background' ? setTimeout(endAll, AWAY_MS) : null;
+    if (state === 'active') listAnew([...listedAt.keys()]);
     later();
+  });
+  GhostexNative.addListener('onConnectionState', ({ machineId, state }) => {
+    if (state === 'connected') listAnew([machineId]);
   });
   // The page can only start over, and give its memory back, once no chat runs in it.
   wasmCoreBridge.onGrown(() => {
