@@ -1077,7 +1077,8 @@ export function countSectionSessions(
  */
 export function machineSessionCounts(summary: GhostexMobileSummary | null): TileStatusCounts {
   if (summary === null) return { ...NO_TILE_STATUS };
-  return countTileStatus(visibleSessions(summary.sessions), summary.capabilities, workingCrews(summary));
+  const listed = projectListSummary(summary);
+  return countTileStatus(visibleSessions(listed.sessions), listed.capabilities, workingCrews(listed));
 }
 
 export type DrawerBuildInput = {
