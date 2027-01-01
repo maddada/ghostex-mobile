@@ -662,10 +662,14 @@ export class ComposerModel {
   /** `setComposerText` (desktop's `replace_draft`). */
   replace(content: string, caret: number | null, fromHistory: boolean, preserveError = false): void {
     const back = this.cameBack;
-    if (back !== null && content.startsWith(back.text)) {
-      // Sent while these words were on their way: they were joined with a message that left the field since.
-      if (back.onItsWay && back.sent !== undefined && content === `${back.text}\n${back.sent}`) content = back.text;
-      back.onItsWay = false;
+    if (back?.onItsWay === true) {
+      // Sent while these words, or the first of them, were on their way: they were joined with a message that left the
+      // field since.
+      if (back.sent !== undefined && content.endsWith(`\n${back.sent}`)) {
+        const without = content.slice(0, -back.sent.length - 1);
+        if (back.text.startsWith(without)) content = without;
+      }
+      back.onItsWay = !content.startsWith(back.text);
     }
     this.set({
       text: content,
@@ -758,7 +762,7 @@ export class ComposerModel {
         if (leads) current = field.slice(before.text.length + 1);
       }
     }
-    this.cameBack = { text: back, onItsWay: true };
+    this.cameBack = { text: back, onItsWay: true, sent: before?.onItsWay === true ? before.sent : undefined };
     this.hooks.dispatch({ type: 'restoreSubmission', text: back, current });
   }
 
