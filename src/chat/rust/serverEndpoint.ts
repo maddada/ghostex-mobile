@@ -19,7 +19,7 @@ import { execRemoteCommand } from '../../remote/commands';
 import { lastJsonObjectLine } from '../../remote/loginText';
 import { ensureConnected } from '../../inventory/client';
 import { gxserverPort, gxserverPortFailed, isDirectPort, leaveToSsh } from '../../remote/gxserverPort';
-import { linkProgressAt } from '../../remote/linkActivity';
+import { lineBroughtAt } from '../../remote/linkActivity';
 import { getDeviceApiToken, type MachineConnectionTarget } from '../../machines/credentials';
 import { netLinkFlag, netLinkParam } from '../../netlog/netLink';
 import { netSpan, timed } from '../../netlog/netlog';
@@ -357,7 +357,7 @@ async function confirmEndpoint(
         const since = Date.now();
         // A list or a chat still arriving shares the way with the answer: that link is slow, not silent.
         const check = () =>
-          linkProgressAt(machineId) > since && Date.now() - linkProgressAt(machineId) < SILENT_DIRECT_MS
+          lineBroughtAt(machineId) > since && Date.now() - lineBroughtAt(machineId) < SILENT_DIRECT_MS
             ? setTimeout(check, SILENT_DIRECT_MS)
             : resolve(null);
         setTimeout(check, SILENT_DIRECT_MS);

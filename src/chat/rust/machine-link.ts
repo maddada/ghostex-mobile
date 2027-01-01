@@ -50,10 +50,12 @@ import type { SendOut } from './sendsOut';
 import type { ChatRpcProblem } from './core-types';
 import {
   beginLinkTransfer,
+  lineBroughtAt,
   linkProgressAt,
   linkTransferring,
   noteAsked,
   noteLinkProgress,
+  noteOldProgress,
   TRANSFER_SILENCE_MS,
 } from '../../remote/linkActivity';
 import { answerText } from '../../remote/answerText';
@@ -705,7 +707,7 @@ class ChatMachineLink {
   private setSocketOpen(open: boolean): void {
     if (this.socketOpen === open) return;
     this.socketOpen = open;
-    if (open) this.heard();
+    if (open) this.heard(this.moving);
     else if (this.followers.size > 0) this.setSilence(this.silence ?? Date.now());
     for (const listener of this.socketListeners) listener(open);
   }
@@ -812,10 +814,14 @@ class ChatMachineLink {
     );
   }
 
-  /** gxserver answered something. Until the socket is open the chat is not live, so it stays silent. */
-  private heard(): void {
+  /**
+   * gxserver answered something. Until the socket is open the chat is not live, so it stays silent. `overOld`: the
+   * socket is still on the connection before, and what it brings says nothing about the one in use.
+   */
+  private heard(overOld = false): void {
     this.lastHeardAt = Date.now();
-    noteLinkProgress(this.machine.id);
+    if (overOld) noteOldProgress(this.machine.id);
+    else noteLinkProgress(this.machine.id);
     if (this.socketOpen) this.setSilence(null);
   }
 
@@ -828,7 +834,8 @@ class ChatMachineLink {
     const over = Date.now() - this.owedSince >= SNAPSHOT_TRANSFER_MAX_MS && this.lastProgressAt() > this.owedSince;
     if (this.owedSnapshot !== null && !over) return;
     this.owedSince = Date.now();
-    this.owedSnapshot = beginLinkTransfer(this.machine.id, SNAPSHOT_TRANSFER_MAX_MS);
+    // A socket on the connection before asks nothing of the one in use.
+    this.owedSnapshot = this.moving ? () => undefined : beginLinkTransfer(this.machine.id, SNAPSHOT_TRANSFER_MAX_MS);
   }
 
   private settleOwedSnapshot(delivered: boolean): void {
@@ -837,9 +844,9 @@ class ChatMachineLink {
     owed?.(delivered);
   }
 
-  /** When anything last came back from this computer: on this socket or any other call over its connection. */
+  /** When anything last came back over this computer's connection: on this socket (`heard`) or any other call. */
   private lastProgressAt(): number {
-    return Math.max(this.lastHeardAt, linkProgressAt(this.machine.id));
+    return linkProgressAt(this.machine.id);
   }
 
   private quietLimit(): number {
@@ -867,7 +874,8 @@ class ChatMachineLink {
   suspectUnlessAnswered(reason: string): () => void {
     const askedAt = Date.now();
     return lookWhenSilent(this.machine.id, {
-      heardAt: () => this.lastProgressAt(),
+      // On a slow line the answer waits while the connection before still brings its chat.
+      heardAt: () => lineBroughtAt(this.machine.id),
       // What was asked on the connection before says nothing about the one in use.
       counts: () => foreground() && !replacedByPhoneSince(this.machine.id, askedAt),
       suspect: () => {
@@ -1825,12 +1833,10 @@ class ChatMachineLink {
       logAppEvent(`Chat link: ${this.machine.id} moved to a new socket, the old one said nothing`);
       this.closeSocket();
       this.adopt(socket, carried, localPort, endpoint);
+      // Its own connection was replaced as well meanwhile: it moves on once it has brought its chat.
+      this.moving = moves !== this.moves;
       socket.onopen?.(event as unknown as Event);
       for (const each of came) socket.onmessage?.(each as unknown as MessageEvent);
-      if (moves === this.moves) return;
-      // Its own connection was replaced as well meanwhile.
-      this.moving = true;
-      if (this.owedSnapshot === null) this.replaceSocket();
     };
   }
 
@@ -1995,7 +2001,7 @@ class ChatMachineLink {
         this.resumeTimer = null;
       }
       if (!this.moving) this.dropRivals();
-      this.heard();
+      this.heard(this.moving);
       this.receive(text);
       // It brought its chat. The next one resumes from there over the new connection.
       if (this.moving && this.owedSnapshot === null) this.replaceSocket();

@@ -51,6 +51,8 @@ const transferVersions = new Map<string, number>();
 /** Bumped whenever anything is asked on a computer's connection, small or heavy. */
 const askedCounts = new Map<string, number>();
 const lastProgressAt = new Map<string, number>();
+/** When a computer's connection before the one in use last brought something. */
+const oldBroughtAt = new Map<string, number>();
 const progressListeners = new Map<string, Set<() => void>>();
 const idleListeners = new Map<string, Set<() => void>>();
 
@@ -85,6 +87,25 @@ export function onLinkProgress(machineId: string, listener: () => void): () => v
 /** When `machineId`'s connection last delivered anything (0 when never). */
 export function linkProgressAt(machineId: string): number {
   return lastProgressAt.get(machineId) ?? 0;
+}
+
+/**
+ * Something came over `machineId`'s connection before the one in use, which runs on for a chat (oldConnection.ts).
+ *
+ * CDXC:RemoteMachines 2027-01-01 WHY: it counted as a sign of life of the one in use. A new connection that died during
+ * the change was kept for it, and nothing looked at it again for 15 s. Both share the line though: while the old one
+ * still brings its chat on a slow one, what was asked on the new one gets the time it always got (`lineBroughtAt`).
+ */
+export function noteOldProgress(machineId: string): void {
+  oldBroughtAt.set(machineId, Date.now());
+}
+
+/**
+ * When anything last came from `machineId`, also over the connection before the one in use: the computer is there, and
+ * its line may be full. Whether the connection in use lives is `linkProgressAt`'s to say.
+ */
+export function lineBroughtAt(machineId: string): number {
+  return Math.max(linkProgressAt(machineId), oldBroughtAt.get(machineId) ?? 0);
 }
 
 /** The transfers under way on `slot`. */
@@ -229,7 +250,7 @@ export function transferDefers(machineId: string, now = Date.now()): boolean {
   if (set.length === 0) return false;
   let newestStart = 0;
   for (const transfer of set) newestStart = Math.max(newestStart, transfer.startedAt);
-  return now - Math.max(linkProgressAt(machineId), newestStart) < TRANSFER_SILENCE_MS;
+  return now - Math.max(lineBroughtAt(machineId), newestStart) < TRANSFER_SILENCE_MS;
 }
 
 /** Hears of an `answer` still under way that has brought nothing for `TRANSFER_SILENCE_MS` (stallWatch.ts). */
@@ -294,7 +315,7 @@ export function beginLinkTransfer(
     silence = setTimeout(() => {
       // Another connection took over: this one's silence says nothing about it.
       if (transfer.slot !== currentSlot(machineId)) return;
-      const left = Math.max(linkProgressAt(machineId), transfer.startedAt) + TRANSFER_SILENCE_MS - Date.now();
+      const left = Math.max(lineBroughtAt(machineId), transfer.startedAt) + TRANSFER_SILENCE_MS - Date.now();
       if (left > 0) askAfter(left);
       else onAnswerSilent?.(machineId);
     }, ms);
