@@ -1211,8 +1211,6 @@ export default function NativeChatScreen({
                 >
                   <TabSwipeView swipe={tabSwipe}>
                     <NativeTranscript chat={chat} active={visible} sessionKey={attachSessionKey(machine.id, sessionId)} />
-                    {/* A swipe shows this one before it has anything to show. */}
-                    {parked && !coreThere && chat.painted === null ? <ChatTitlePlace title={title} /> : null}
                     {/* Scroll-to-bottom, floating over the transcript's bottom edge. */}
                     {document === null ? null : <LoneScrollBottom working={statusShown(document)} />}
                     {/* "Loading", in the middle at the same height; an interrupt toast takes its place. */}
@@ -1224,6 +1222,9 @@ export default function NativeChatScreen({
                   <ChatToast toast={toast} active={visible && !parked && screenFocused} />
                   {!coreThere && chat.painted?.inbox != null ? <InboxPlaceholder {...chat.painted.inbox} /> : null}
                 </View>
+                {/* A swipe shows this one before it has anything to show. In the middle of the whole chat, not of the text above
+                  the chat box: there it stood before the chat was mounted (the terminal screen's `renderEmpty`). */}
+                {parked && !coreThere && chat.painted === null ? <ChatTitlePlace title={title} /> : null}
                 {/* Error and connection banners sit above the Inbox dock and collapse it to its header
                   row while shown (`NativeChatErrorCards`, `ConnectionLostNotice`). The offline computer
                   is a row of the dock (gx-chat-core `extras/dock_stack.rs`), so "Reconnecting to …"

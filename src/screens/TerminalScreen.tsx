@@ -1916,7 +1916,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
             renderEmpty={(tab) => (
               <View
                 style={[
-                  styles.terminal,
+                  tab.chat === null ? styles.terminal : activeChatStyle,
                   { backgroundColor: tab.chat === null ? terminalSurface.background : chatBackground },
                 ]}
               >
