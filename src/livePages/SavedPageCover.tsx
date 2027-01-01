@@ -7,7 +7,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Image, StyleSheet, useWindowDimensions } from 'react-native';
+import { Animated, Image, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 
 import { VerticalFade } from '../chat/native/transcript/verticalFade';
@@ -28,14 +28,25 @@ const TEXT_MARGIN = 14;
 const FIRST_LINE = 40;
 const FADE_HEIGHT = 72;
 
-/** Says when the copy has been drawn: its pictures may still come. */
-const DRAWN_SCRIPT = `(() => {
+/** How long the copy waits for the pictures at its top, which the card's picture shows already. */
+const PICTURES_MS = 1000;
+
+/** Says when the copy has been drawn; with `pictures`, also those on its first screen. */
+const drawnScript = (pictures: boolean): string => `(() => {
   if (location.protocol === 'about:' && !document.querySelector('meta')) return;
   const say = () => requestAnimationFrame(() => requestAnimationFrame(() => {
     try { window.ReactNativeWebView.postMessage('drawn'); } catch (_) {}
   }));
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', say, { once: true });
-  else say();
+  const wait = () => {
+    const missing = ${pictures} ? [...document.images].filter((one) => !one.complete && one.getBoundingClientRect().top < innerHeight) : [];
+    const there = missing.map((one) => new Promise((done) => {
+      one.addEventListener('load', done, { once: true });
+      one.addEventListener('error', done, { once: true });
+    }));
+    Promise.race([Promise.all(there), new Promise((done) => setTimeout(done, ${PICTURES_MS}))]).then(say);
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wait, { once: true });
+  else wait();
 })();true;`;
 
 const bare = (address: string): string => address.split('#')[0];
@@ -60,18 +71,17 @@ export function SavedPageCover({
   url: string;
   /** The sheet's backdrop inside the page (`pageArtBackdrop.ts`). */
   lookScript: string;
-  /** What the sheet is made of, for the picture's lower end to run into; null over an artwork. */
+  /** What the sheet is made of, behind it all; null over an artwork. */
   surface: string | null;
   /** The page itself stands: this goes. */
   over: boolean;
   onDrawn: () => void;
 }) {
-  const [source, setSource] = useState<{ html: string; baseUrl: string } | null>(null);
+  const [copy, setCopy] = useState<{ source: { html: string; baseUrl: string }; script: string } | null>(null);
+  /** The copy stands: the card's picture goes in the same step, so nothing of the two is ever seen double. */
+  const [copyStands, setCopyStands] = useState(false);
   const { width } = useWindowDimensions();
   const shown = useRef(new Animated.Value(1)).current;
-  /** 0 the picture, 1 the copy. */
-  const copyShown = useRef(new Animated.Value(0)).current;
-  const pictureShown = useRef(copyShown.interpolate({ inputRange: [0, 1], outputRange: [1, 0] })).current;
   const [gone, setGone] = useState(false);
   useEffect(() => {
     if (!over) return undefined;
@@ -96,8 +106,11 @@ export function SavedPageCover({
   const copyComes = page !== null && (slid || !hasPicture);
   useEffect(() => {
     if (!copyComes || page === null) return;
-    setSource((has) => has ?? { html: savedPageHtml(page, light ? 'light' : 'dark', newNonce()), baseUrl: url });
-  }, [copyComes, page, light, url]);
+    const html = savedPageHtml(page, light ? 'light' : 'dark', newNonce());
+    setCopy((has) => has ?? { source: { html, baseUrl: url }, script: drawnScript(hasPicture) });
+    // Made once for each page shown.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [copyComes]);
   const place = useMemo(() => {
     const inColumn = page === null || !/<html[^>]*\sdata-gx-app/iu.test(page.html);
     const wide = inColumn ? (width - 2 * TEXT_MARGIN) / TEXT_SHARE : width;
@@ -109,17 +122,19 @@ export function SavedPageCover({
     };
   }, [page, width]);
 
-  if (gone || (source === null && picture === null)) return null;
+  if (gone || (copy === null && picture === null)) return null;
   return (
     <Animated.View
       testID="page-cover"
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={[StyleSheet.absoluteFill, { opacity: shown }]}
+      // Not see-through, as the picture and the copy are: the page below is painted well before it stands. Over an artwork
+      // the sheet hides the page until then.
+      style={[StyleSheet.absoluteFill, surface !== null && { backgroundColor: surface }, { opacity: shown }]}
     >
-      {picture !== null ? (
-        <Animated.View style={[styles.pictureRoom, { opacity: pictureShown }]}>
+      {picture !== null && !copyStands ? (
+        <View style={styles.pictureRoom}>
           <Image
             source={{ uri: `data:image/${picture.format};base64,${picture.png}` }}
             style={place}
@@ -136,18 +151,18 @@ export function SavedPageCover({
               style={[styles.fade, { top: place.marginTop + place.height - FADE_HEIGHT }]}
             />
           ) : null}
-        </Animated.View>
+        </View>
       ) : null}
-      {source !== null ? (
-        <Animated.View style={[StyleSheet.absoluteFill, { opacity: copyShown }]}>
+      {copy !== null ? (
+        <View style={[StyleSheet.absoluteFill, { opacity: copyStands ? 1 : 0 }]}>
           <WebView<object>
-            source={source}
+            source={copy.source}
             originWhitelist={['*']}
             style={styles.copy}
             injectedJavaScriptBeforeContentLoaded={lookScript}
-            injectedJavaScript={`${lookScript}\n${DRAWN_SCRIPT}`}
+            injectedJavaScript={`${lookScript}\n${copy.script}`}
             onMessage={() => {
-              Animated.timing(copyShown, { toValue: 1, duration: FADE_MS, useNativeDriver: true }).start();
+              setCopyStands(true);
               onDrawn();
             }}
             // Only what was put in it: it goes nowhere.
@@ -157,7 +172,7 @@ export function SavedPageCover({
             scrollEnabled={false}
             mediaPlaybackRequiresUserAction
           />
-        </Animated.View>
+        </View>
       ) : null}
     </Animated.View>
   );
