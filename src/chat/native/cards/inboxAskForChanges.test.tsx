@@ -211,6 +211,7 @@ mockModule(`${common}/keyboard/keyboardFrame`, () => ({ useKeyboardTop: () => nu
 mockModule(`${common}/keyboard/KeyboardAvoidingContainer`, () => ({ default: host('KeyboardAvoidingContainer') }));
 mockModule(`${common}/dialog/AlertHost`, () => ({ AlertOutlet: () => null, closeOrCancelAlert: () => noop }));
 mockModule(`${common}/useGrabberDrag`, () => ({ useGrabberDrag: () => ({ offset: 0, grabber: {} }) }));
+mockModule(`${common}/reduceMotion`, () => ({ useReduceMotion: () => false, isReduceMotionOn: () => false }));
 mockModule('../../../updates/reloadRestore', () => ({
   autoReloadBlockReason: () => null,
   isSafeToAutoReload: () => true,

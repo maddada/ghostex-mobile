@@ -43,7 +43,7 @@ export default function BottomSheet({ visible, onClose, children, scrollRef, scr
   const foldMaxHeight = useFoldSheetMaxHeight({ avoidsKeyboard: true });
   const drag = useGrabberDrag(visible, onClose);
   // The Modal outlives `visible` until the panel has slid away, showing what it showed last.
-  const { mounted, progress, translateY, panelRef, onPanelLayout } = useSheetPresence(visible);
+  const { mounted, progress, translateY, fade, panelRef, onPanelLayout } = useSheetPresence(visible);
   useHoldAutoReload(mounted, 'bottom-sheet');
   const lastChildren = useRef(children);
   if (visible) lastChildren.current = children;
@@ -69,6 +69,7 @@ export default function BottomSheet({ visible, onClose, children, scrollRef, scr
               paddingBottom: Math.max(bottomInset, 16) + 12,
               transform: [{ translateY: Animated.add(translateY, drag.offset) }],
             },
+            fade,
             foldMaxHeight !== undefined && { maxHeight: foldMaxHeight },
           ]}
         >

@@ -5,7 +5,7 @@
  *
  * The slide starts with the sheet's first picture: `panelRef` measures the panel while React puts it on screen, and the
  * animation runs without JavaScript from there. A list too long for that first picture draws the rest after the slide
- * (`useAfterSheetSlide`).
+ * (`useAfterSheetSlide`). With Reduce Motion on the panel fades in and out in its place (`fade`).
  *
  * CDXC:SessionChat 2026-10-25 DECISION: User: "we are showing the backdrop, the black backdrop, animating up. It should fade in the backdrop and the sheet should animate up." The Modal's own "slide" moved backdrop and panel together.
  * CDXC:VoiceMode 2026-11-10 DECISION: User, on Android: "when I click on the settings button on Android, the overlay behind animates up. It should not animate up; it should fade in over the whole screen at one time." The free-form `BottomSheet` (the voice screen's gear, voice and speed sheets, setup's sheets) moves the same way as the chat's `Sheet`, through this hook.
@@ -14,6 +14,8 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, useWindowDimensions, type LayoutChangeEvent, type ViewInstance } from 'react-native';
+
+import { useReduceMotion } from './reduceMotion';
 
 const OPEN_MS = 260;
 const CLOSE_MS = 200;
@@ -25,8 +27,10 @@ export function useSheetPresence(visible: boolean): {
   mounted: boolean;
   /** 0 closed, 1 open: the backdrop's opacity. */
   progress: Animated.Value;
-  /** The panel's slide, from its own height below to its place. */
-  translateY: Animated.AnimatedMultiplication;
+  /** The panel's slide, from its own height below to its place; it stays in its place with Reduce Motion on. */
+  translateY: Animated.AnimatedMultiplication | Animated.Value;
+  /** The panel's own style with Reduce Motion on, null otherwise. */
+  fade: { opacity: Animated.Value } | null;
   /** The panel's `ref`: the slide starts as the panel comes on screen. */
   panelRef: (panel: ViewInstance | null) => void;
   /** The panel's `onLayout`: its height for the way out, and the start of the slide where `panelRef` could not measure. */
@@ -38,10 +42,15 @@ export function useSheetPresence(visible: boolean): {
   const progress = useRef(new Animated.Value(0)).current;
   // How far below its place the closed panel stands: a whole screen until it has been measured.
   const distance = useRef(new Animated.Value(windowHeight)).current;
+  const reduceMotion = useReduceMotion();
   const translateY = useMemo(
-    () => Animated.multiply(distance, progress.interpolate({ inputRange: [0, 1], outputRange: [1, 0] })),
-    [distance, progress],
+    () =>
+      reduceMotion
+        ? new Animated.Value(0)
+        : Animated.multiply(distance, progress.interpolate({ inputRange: [0, 1], outputRange: [1, 0] })),
+    [reduceMotion, distance, progress],
   );
+  const fade = useMemo(() => (reduceMotion ? { opacity: progress } : null), [reduceMotion, progress]);
   /** The panel's height, 0 while it is not on screen. */
   const height = useRef(0);
   /** What the panel last set out for; null before it did. */
@@ -123,7 +132,7 @@ export function useSheetPresence(visible: boolean): {
     };
   }, [visible, mounted, distance, progress]);
 
-  return { mounted, progress, translateY, panelRef, onPanelLayout };
+  return { mounted, progress, translateY, fade, panelRef, onPanelLayout };
 }
 
 /**

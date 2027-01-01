@@ -74,7 +74,7 @@ export function Sheet(props: SheetProps) {
   const bottomInset = useKeyboardTop() === null ? insets.bottom : 0;
   const foldMaxHeight = useFoldSheetMaxHeight({ avoidsKeyboard: true });
   // The Modal outlives `visible` until the panel has slid away (`useSheetPresence`).
-  const { mounted, progress, translateY, panelRef, onPanelLayout } = useSheetPresence(visible);
+  const { mounted, progress, translateY, fade, panelRef, onPanelLayout } = useSheetPresence(visible);
   useHoldAutoReload(mounted, 'sheet');
   // What the panel shows: the live props, then the last ones while it slides away.
   const lastProps = useRef(props);
@@ -111,6 +111,7 @@ export function Sheet(props: SheetProps) {
               paddingBottom: Math.max(bottomInset, 12),
               transform: [{ translateY: Animated.add(translateY, drag.offset) }],
             },
+            fade,
           ]}
         >
           {backdrop !== undefined ? (
