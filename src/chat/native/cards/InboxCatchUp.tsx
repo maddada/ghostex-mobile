@@ -32,7 +32,7 @@
  */
 import { ANSWER_TOUCH, useAnswerGuard, type AnswerGuard } from './AnswerGuard';
 import { Masked } from '../../../broadcast/Masked';
-import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, PanResponder, Platform, Pressable, Text, useWindowDimensions, View } from 'react-native';
 
 import type { ChatDocument } from '../../rust/document';
@@ -67,12 +67,14 @@ import { CatchUpSeats, type CatchUpSeat } from './CatchUpSeats';
 import { answerLines, answersPerLine, ReadOn, shortAnswersPerLine, useLowWindow } from './ReadOn';
 import type { SheetSize } from './pageArtBackdrop';
 import { openWorkReply, WorkDescription } from './workItemParts';
+import { toChat } from '../../../inbox/addToChat';
 import { ApprovalSpansText } from './ApprovalText';
 import { RECOMMENDED_STAR_ROOM, RecommendedStar, spokenAnswer } from './askCard';
 import { AutopilotLine, hasAutopilotLine } from './AutopilotLine';
 import { RequestWords } from './RequestWords';
 import { RelayedAsk, RelayedAskEnd } from './RelayedApprovalCard';
 import { UndoNotice } from '../../../components/common/UndoNotice';
+import { useSettle } from '../../../components/common/useSettle';
 import { reopenReply, useQuestionReplyOwner } from '../transcript/QuestionReply';
 import { SecretPing, secretOfRow } from './SecretRequestCard';
 import { shortAge } from './questionAge';
@@ -160,9 +162,45 @@ export function useCatchUpRun(value: JsonRecord | null, dispatch: Dispatch) {
   }, [wait, command, dispatch]);
 }
 
+/** How long the sheet waits for the run it was opened for. */
+const STARTING_MS = 4_000;
+/** The sheet before the core says what the run begins with: as tall as it will be, its line of counts kept free. */
+const STARTING: JsonRecord = { phase: 'starting', counts: '\u00a0' };
+
+/**
+ * Catch up's sheet comes up on the tap on its ▶, and its first card comes into it when the core has it: the core's answer
+ * takes a third of a second and more on a phone.
+ */
+export function useCatchUpStart(run: JsonRecord | null): { value: JsonRecord | null; started: () => void; end: () => void } {
+  const [starting, setStarting] = useState(false);
+  const there = str(run, 'phase').length > 0;
+  useEffect(() => {
+    if (!starting) return undefined;
+    if (there) {
+      setStarting(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => setStarting(false), STARTING_MS);
+    return () => clearTimeout(timer);
+  }, [starting, there]);
+  const started = useCallback(() => setStarting(true), []);
+  const end = useCallback(() => setStarting(false), []);
+  return { value: there || !starting ? run : STARTING, started, end };
+}
+
 /** The run's card in a sheet: a status, the pause, an ask, or the end. */
-export function CatchUpSheet({ value, chat }: { value: JsonRecord | null; chat: RustChat }) {
+export function CatchUpSheet({
+  value,
+  chat,
+  onEndStart,
+}: {
+  value: JsonRecord | null;
+  chat: RustChat;
+  /** Closed before the run was there. */
+  onEndStart: () => void;
+}) {
   const send = chat.dispatch as Dispatch;
+  const starting = value === STARTING;
   const close = obj(value?.close);
   // An open page hands over what was typed and not saved yet before a button takes it away.
   const leaving = useRef<(() => Promise<void>) | null>(null);
@@ -204,7 +242,12 @@ export function CatchUpSheet({ value, chat }: { value: JsonRecord | null; chat: 
     <Sheet
       visible={visible}
       backdrop={<CatchUpBackdrop open={visible} onSize={setSize} />}
-      onClose={() => close !== null && dispatch(close as never)}
+      onClose={() => {
+        if (starting) {
+          send({ type: 'inboxCatchUp', op: 'close' } as never);
+          onEndStart();
+        } else if (close !== null) dispatch(close as never);
+      }}
       onDismissed={() => {
         const open = replyAfter.current;
         replyAfter.current = null;
@@ -223,7 +266,9 @@ export function CatchUpSheet({ value, chat }: { value: JsonRecord | null; chat: 
       }
       maxHeight="100%"
     >
-      {value !== null ? (
+      {starting ? (
+        <CatchUpRoom />
+      ) : value !== null ? (
         <CatchUpBody
           value={value}
           chat={chat}
@@ -236,6 +281,17 @@ export function CatchUpSheet({ value, chat }: { value: JsonRecord | null; chat: 
       ) : null}
     </Sheet>
   );
+}
+
+/** The height a run's cards take. */
+function useRunHeight(): number {
+  const { height } = useWindowDimensions();
+  // The sheet's title takes more than the rest of a low window.
+  return Math.round(height * (useLowWindow() ? 0.68 : 0.82));
+}
+
+function CatchUpRoom() {
+  return <View style={{ height: useRunHeight() }} />;
 }
 
 function CatchUpBody({
@@ -256,9 +312,7 @@ function CatchUpBody({
   leaving: RefObject<(() => Promise<void>) | null>;
 }) {
   const styles = useStyles();
-  const { height } = useWindowDimensions();
-  // The sheet's title takes more than the rest of a low window.
-  const share = useLowWindow() ? 0.68 : 0.82;
+  const height = useRunHeight();
   const [bodyY, setBodyY] = useState(0);
   const [deckY, setDeckY] = useState(0);
   const phase = str(value, 'phase');
@@ -282,7 +336,7 @@ function CatchUpBody({
   }, [key, isPage, atOnce]);
   return (
     <View
-      style={[styles.body, solo ? { maxHeight: Math.round(height * share) } : { height: Math.round(height * share) }]}
+      style={[styles.body, solo ? { maxHeight: height } : { height }]}
       onLayout={({ nativeEvent }) => setBodyY(nativeEvent.layout.y)}
     >
       <View style={solo ? styles.innerFits : styles.inner}>
@@ -538,7 +592,7 @@ function Why({ why, oneLine = false }: { why: JsonRecord | null; oneLine?: boole
   );
 }
 
-/** The bar at the bottom: the same five seats on every card (`CatchUpSeats`), as the core gives them, and above them the
+/** The bar at the bottom: the same four seats on every card (`CatchUpSeats`), as the core gives them, and above them the
  * few answers no seat is for. Snooze shows its lengths in the bar itself. */
 function Bar({
   value,
@@ -560,7 +614,8 @@ function Bar({
   // The item on the card: every one can be put off (gx-chat-core `extras::row_snooze`).
   const item = phase === 'status' ? obj(value.card) : phase === 'ask' ? ask : null;
   const itemKey = str(item, 'key');
-  const snooze = arr(item?.snooze);
+  // With Skip for now on finished work, which the seat's own list has.
+  const snooze = arr(obj(obj(value.seats)?.snooze)?.lengths ?? item?.snooze);
   // Snooze's lengths cover the bar, whose buttons wait again after them.
   const guard = useItemGuard(item, phase, snoozing === null);
   if (snooze.length > 0 && itemKey.length > 0 && snoozing === itemKey) {
@@ -572,7 +627,7 @@ function Bar({
           .filter((length): length is JsonRecord => length !== null)
           .map((length, index) =>
             length.separator === true ? (
-              <View key="line" style={styles.barLine} />
+              <View key={index} style={styles.barLine} />
             ) : (
               <FilledButton
                 key={index}
@@ -596,8 +651,8 @@ function Bar({
     if (found === null) return null;
     const command = obj(found.command);
     const hint = str(found, 'hint');
-    // Later, Next and Seen take every tap, however fast they come, but no finger that was down before the card came.
-    // Dismiss waits, and so does the last card, which comes up under a tap meant for the one before it.
+    // Skip, the arrow and Seen take every tap, however fast they come, but no finger that was down before the card came.
+    // Discard waits, and so does the last card, which comes up under a tap meant for the one before it.
     const waits = phase === 'end' || ((name === 'fourth' || name === 'more') && !isTrue(found, 'link'));
     const press = waits ? guard.press : guard.tapThrough;
     return {
@@ -605,17 +660,21 @@ function Bar({
       // A link's own words, of any length.
       says: isTrue(found, 'link') ? hint : undefined,
       main: isTrue(found, 'main'),
+      arrow: str(found, 'icon') === 'arrow-right',
       onPress: command === null ? undefined : press(() => run(command)),
     };
   };
   const snoozeSeat = seat('snooze');
   if (snoozeSeat !== null && snooze.length > 0 && itemKey.length > 0) snoozeSeat.onPress = () => setSnoozing(itemKey);
   const replySeat = seat('reply');
-  const reply = obj(obj(seats?.reply)?.reply);
+  const given = obj(obj(seats?.reply)?.reply);
+  const suggested = given !== null && obj(obj(ask?.row)?.suggestion) !== null;
+  const reply = suggested ? toChat(given) : given;
   const replied = str(obj(seats?.reply), 'replied');
+  if (replySeat !== null && suggested && replied.length === 0) replySeat.label = InboxCopy.addToChat;
   if (replySeat !== null && reply !== null && replied.length === 0) replySeat.onPress = () => onReply(reply);
   if (replySeat !== null && replied.length > 0) replySeat.says = `Replied: ${replied}`;
-  const row = [seat('later'), snoozeSeat, replySeat, seat('fourth'), seat('next')];
+  const row = [seat('later') ?? snoozeSeat, replySeat, seat('fourth'), seat('next')];
   // A notice that floats alone has nothing to go on to: only what it has is there.
   const solo = isTrue(value, 'solo');
   const shown = solo ? row.filter((one) => one?.onPress !== undefined) : row;
@@ -792,6 +851,7 @@ function StatusCard({ value, dispatch }: { value: JsonRecord; dispatch: Dispatch
   useEffect(() => {
     tx.setValue(0);
   }, [pageId, tx]);
+  const settle = useSettle();
   const pan = useMemo(
     () =>
       PanResponder.create({
@@ -802,16 +862,21 @@ function StatusCard({ value, dispatch }: { value: JsonRecord; dispatch: Dispatch
           const { read: right, later: left } = actions.current;
           const command = gesture.dx >= SWIPE_AT ? right : gesture.dx <= -SWIPE_AT ? left : null;
           if (command === null) {
-            Animated.spring(tx, { toValue: 0, useNativeDriver: true, bounciness: 4 }).start();
+            settle(tx, 0, () => Animated.spring(tx, { toValue: 0, useNativeDriver: true, bounciness: 4 }));
             return;
           }
-          Animated.timing(tx, { toValue: gesture.dx > 0 ? 480 : -480, duration: 160, useNativeDriver: true }).start(
+          const toValue = gesture.dx > 0 ? 480 : -480;
+          settle(
+            tx,
+            toValue,
+            () => Animated.timing(tx, { toValue, duration: 160, useNativeDriver: true }),
             () => dispatch(command as never),
           );
         },
-        onPanResponderTerminate: () => Animated.spring(tx, { toValue: 0, useNativeDriver: true }).start(),
+        onPanResponderTerminate: () =>
+          settle(tx, 0, () => Animated.spring(tx, { toValue: 0, useNativeDriver: true })),
       }),
-    [dispatch, tx],
+    [dispatch, settle, tx],
   );
   const rotate = tx.interpolate({ inputRange: [-300, 0, 300], outputRange: ['-6deg', '0deg', '6deg'] });
   return (

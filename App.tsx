@@ -19,6 +19,7 @@ import { initAutoReconnect, redialAfterServerStop } from './src/app/autoReconnec
 import { installEasyConnectLinkKeys } from './src/machines/easyConnectLinkKey';
 import { checkForCrashReport, noteCrashRoute } from './src/app/crashReports';
 import { initMobileAnalytics, reportMobileView } from './src/analytics/clientView';
+import { initNetlogSending } from './src/netlog/netlogSending';
 import { flushPendingDeepLink, initDeepLinks, navigationRef } from './src/app/deepLinks';
 import { initShareTarget } from './src/share/shareTarget';
 import { initAppLifecycle } from './src/app/lifecycle';
@@ -75,6 +76,7 @@ import CrashReportPrompt from './src/components/common/CrashReportPrompt';
 import { useBarGeometryStore } from './src/components/common/verticalBar/barGeometry';
 import { useStackHeaderOptions } from './src/components/common/verticalBar/StackHeader';
 import VerticalBarArea, { useTwoColumns } from './src/components/common/verticalBar/VerticalBarArea';
+import { initChatReadAhead } from './src/chat/rust/readAhead';
 import { ChatCoreWebViewHost } from './src/chat/rust/wasm-core/ChatCoreWebView';
 import ExtraKeysEditorScreen from './src/screens/ExtraKeysEditorScreen';
 import FeedbackScreen from './src/screens/FeedbackScreen';
@@ -320,6 +322,8 @@ function AppContent() {
     initTerminalKeepAwake();
     initChatGridClaim();
     initMobileAnalytics();
+    initNetlogSending();
+    initChatReadAhead();
     initPaneLayouts();
     initAppUpdates();
     // 11.8.0 is the last TestFlight build: a TestFlight install is asked once to switch to the App Store.

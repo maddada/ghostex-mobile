@@ -23,6 +23,8 @@ let answersAfterMs = 0;
 let switchMs = 0;
 let switchFails = false;
 let terminals = 0;
+/** What the computer turns every connect down with, or null. */
+let refusal = null;
 /** When the connection in use last got a byte; null when that was long ago. */
 let lastByteAt = null;
 
@@ -37,6 +39,7 @@ const native = {
     asked.push({ id, ms: config.askAgainMs ?? null, through: config.tailcatToken !== undefined });
     calls.push(`connect ${id}${config.dialFor === undefined ? '' : ` for ${config.dialFor}`} ${[config.tailcatToken, ...(config.tailcatMore ?? [])].join('+')}`);
     await after(600);
+    if (refusal !== null) throw Object.assign(new Error(refusal), { code: refusal });
     links.set(id, { dead: false });
     if (config.dialFor === undefined) say(id, 'connected');
   },
@@ -84,13 +87,14 @@ const native = {
   exec: async (id) => (links.get(id)?.dead === false ? { exitCode: 0, stdout: '__GHOSTEX_CONNECTED__', stderr: '' } : never),
 };
 
-const [realNative, channelPressure, serverEndpoint, credentials, dialOrder, netFeatures] = [
+const [realNative, channelPressure, serverEndpoint, credentials, dialOrder, netFeatures, earlyConnect] = [
   { ...(await import('../../modules/ghostex-native/src')) },
   { ...(await import('./channelPressure')) },
   { ...(await import('../chat/rust/serverEndpoint')) },
   { ...(await import('../machines/credentials')) },
   { ...(await import('../machines/easyConnectDial')) },
   { ...(await import('./netFeatures')) },
+  { ...(await import('./earlyConnect')) },
 ];
 const facade = withConnectionSlots(native);
 mock.module('react-native', () => ({ ...reactNative, AppState: { currentState: 'active', addEventListener: () => ({}) } }));
@@ -102,6 +106,9 @@ mock.module('../machines/credentials', () => ({
   ...credentials,
   resolveSshConfig: async () => ({ host: 'pc', port: 22, username: 'me', privateKey: 'k', ...(direct ? {} : { tailcatToken: 'tc1' }) }),
 }));
+/** The computers a connect was kept of, for the next start of the app. */
+const keptFor = [];
+mock.module('./earlyConnect', () => ({ ...earlyConnect, keepEarlyConnect: (id) => keptFor.push(id) }));
 mock.module('../machines/easyConnectDial', () => ({
   ...dialOrder,
   easyConnectDialCandidates: async () => [
@@ -115,12 +122,14 @@ afterAll(() => {
   mock.module('./channelPressure', () => channelPressure);
   mock.module('../chat/rust/serverEndpoint', () => serverEndpoint);
   mock.module('./netFeatures', () => netFeatures);
+  mock.module('./earlyConnect', () => earlyConnect);
   mock.module('../machines/credentials', () => credentials);
   mock.module('../machines/easyConnectDial', () => dialOrder);
   jest.useRealTimers();
 });
 
 const { ensureConnected } = await import('./connection');
+const { useMachinesStore } = await import('../machines/store');
 const { openOwnPorts, switchToDial, takeTunnelSlot } = await import('./slotDial');
 const { noteLinkAnswer } = await import('./linkActivity');
 const flush = globalThis.setImmediate;
@@ -145,9 +154,48 @@ beforeEach(() => {
   switchMs = 0;
   switchFails = false;
   terminals = 0;
+  refusal = null;
   lastByteAt = null;
   forwards.clear();
   asked.length = 0;
+});
+
+test('a computer with one way in connects at the first try, and the next start of the app can connect it early', async () => {
+  const before = useMachinesStore.getState().machines;
+  try {
+    for (const [easyConnect, id] of [[true, 'only-easy'], [false, 'only-ssh']]) {
+      direct = !easyConnect;
+      const machine = { id, name: 'pc', host: easyConnect ? '' : '192.168.1.5', username: 'me', port: 22, ...(easyConnect ? { transport: 'tailcat' } : {}) };
+      useMachinesStore.setState({ machines: [...before, machine] });
+      let ended = 'still under way';
+      ensureConnected(machine).then(
+        () => (ended = 'connected'),
+        (error) => (ended = error),
+      );
+      await advance(2_000);
+      expect(ended).toBe('connected');
+      expect(asked.filter((dial) => dial.id === id).length).toBe(1);
+      expect(keptFor.filter((one) => one === id).length).toBe(1);
+    }
+  } finally {
+    direct = false;
+    useMachinesStore.setState({ machines: before });
+  }
+});
+
+test('a computer with one way in that turns the phone down says why, so that nothing dials on', async () => {
+  for (const code of ['E_HOST_KEY_MISMATCH', 'E_AUTH_FAILED']) {
+    for (const easyConnect of [true, false]) {
+      direct = !easyConnect;
+      refusal = code;
+      const machine = { id: `${code}-${easyConnect}`, host: easyConnect ? '' : '192.168.1.5', username: 'me', port: 22, ...(easyConnect ? { transport: 'tailcat' } : {}) };
+      let said = null;
+      ensureConnected(machine).catch((error) => (said = error));
+      await advance(6_000);
+      expect(said?.code).toBe(code);
+    }
+  }
+  direct = false;
 });
 
 test('a dead connection is replaced over the computer\'s own tunnel, which is never stopped', async () => {
@@ -336,6 +384,47 @@ test('and also with something small still unanswered on the old one', async () =
 test('a terminal that is open keeps the old connection over Tailscale, which answers a little later', async () => {
   terminals = 1;
   expect(await movesOverTailscale({ asked: false })).toEqual({ usedAtOnce: false, kept: true });
+});
+
+/** How long after `sign` the phone dials beside a connection that says nothing, and what is left of the old one once it answers. */
+async function dialsBeside({ sign, answers = null }) {
+  const machine = { id: `beside${(nth += 1)}`, host: '100.64.0.5', username: 'me', port: 22 };
+  direct = true;
+  try {
+    void ensureConnected(machine);
+    await advance(20_000);
+    const old = links.get(machine.id);
+    // Without a network, so nobody has given it up.
+    if (answers === null) old.dead = true;
+    else answersAfterMs = answers;
+    asked.length = 0;
+    const from = Date.now();
+    let dialledAfter = null;
+    void ensureConnected(machine, { verify: true, ...sign, reason: 'asked' }).catch(() => undefined);
+    for (let ms = 0; ms < 3_000; ms += 10) {
+      await advance(10);
+      if (dialledAfter === null && asked.length > 0) dialledAfter = Date.now() - from;
+    }
+    return { dialledAfter, kept: links.get(machine.id) === old, dials: asked.length };
+  } finally {
+    direct = false;
+  }
+}
+
+test('the network is back: a new connection is dialled at once beside the old one, which nobody waits for', async () => {
+  const { dialledAfter, kept } = await dialsBeside({ sign: { networkChanged: true } });
+  // One step of the test's clock is 25 ms.
+  expect(dialledAfter).toBeLessThan(50);
+  expect(kept).toBe(false);
+});
+
+test('and an old one that answers a moment later stays, with that dial called off', async () => {
+  expect(await dialsBeside({ sign: { networkChanged: true }, answers: 200 })).toMatchObject({ kept: true, dials: 1 });
+});
+
+test('without a change of network the old one has its head start', async () => {
+  expect((await dialsBeside({ sign: {} })).dialledAfter).toBeGreaterThanOrEqual(150);
+  expect(await dialsBeside({ sign: {}, answers: 100 })).toMatchObject({ kept: true, dials: 0 });
 });
 
 /** Whether the dial after `sign` sends its request again and again. */

@@ -183,10 +183,10 @@ export function changeInboxRun(run: (run: InboxRun) => void): void {
   change(run);
 }
 
-/** Later: the item stays in the Inbox and the run goes on. */
+/** Skip: the item stays in the Inbox and the run goes on. */
 export function putOffInboxItem(on: InboxStepId): void {
   if (!sameStep(inboxRun()?.current ?? null, on)) return;
-  change((run) => run.take('later', InboxCopy.later, null));
+  change((run) => run.take('later', InboxCopy.skipped, null));
 }
 
 export function skipInboxProject(project: string): void {

@@ -10,17 +10,21 @@
  * packages/gx-chat-core/visual/page-card.json. Change them together.
  */
 
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { Image, Pressable, Text, View, type LayoutChangeEvent } from 'react-native';
 
 import { useMachinesStore } from '../../../machines/store';
 import { useMachineShares, useShareLinksSupported } from '../../../sharing/api';
 import { canSendToClaude, sendPageToClaude } from '../../../sharing/sendToClaude';
 import { ShareLinkSheet } from '../../../sharing/ShareLinkSheet';
-import { useNativeChatUi, useTranscriptEnv, useTranscriptFlags } from './context';
+import { pageCardOnScreen } from '../../../livePages/savedPages';
+import { visualPageAddress } from '../../../webPreview/machineLinks';
+import { useChatInView, useNativeChatUi, useTranscriptEnv, useTranscriptFlags } from './context';
+import { useRowOnScreen } from './rowsOnScreen';
 import { useSmallPageCards } from './replyFolds';
 import { Glyph as ComposerGlyph } from '../composer/icons';
 import { Glyph } from './icons';
+import { DeliveredRow, InboxCard } from './InboxDelivery';
 import { str, type JsonRecord } from './json';
 import { answeredColor } from './PageAnswersCard';
 import { askColor } from '../cards/askCard';
@@ -172,6 +176,11 @@ function PageCardBody({
     isUserWithdrawn ||
     (withdrawnEntry !== undefined && !isUpdating && withdrawnEntry.tags.length >= withdrawnEntry.total);
   const collapsed = !resolved && collapsible && !expanded;
+  // Under the line that names the thread it came from, which has the time; one the reader is done with
+  // is the small card every other delivery is (gx-chat-core `transcript/inbox_deliveries.rs`).
+  const delivered = useContext(DeliveredRow);
+  const seen = canceled && seenOnly;
+  const small = delivered && (answered || (seen && !isReplaced && !isUserWithdrawn));
   const thumbnailTheme: PageThumbnailTheme = theme.light ? 'light' : 'dark';
   const entry = usePageThumbnailStore((state) =>
     pageId.length > 0 ? state.pages[pageThumbnailKey(pageId, answered, thumbnailTheme)] : undefined,
@@ -202,6 +211,18 @@ function PageCardBody({
     return () => clearTimeout(timer);
   }, [collapsed, dispatch, pageId, retryInMs, revision, thumbnailTheme]);
 
+  // While the reader has the card before them, the phone keeps its page ready (`livePages/savedPages.ts`).
+  const onScreen = useRowOnScreen();
+  const inView = useChatInView();
+  const ready = onScreen && inView && pageId.length > 0;
+  useEffect(() => {
+    const address = ready ? visualPageAddress(url) : null;
+    if (address === null || machine === undefined) return undefined;
+    return pageCardOnScreen(machine, pageId, address, title);
+    // The machine record is rebuilt on every connection the inventory records; only its id matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, machine?.id, pageId, url, title, answered]);
+
   // Answered, with the reader's answers card right under it, which names the page and opens it
   // again (Q2995, desktop `answers_right_below`).
   if (answered && flags.answersBelow.has(pageId)) return null;
@@ -209,7 +230,7 @@ function PageCardBody({
   const starred = pageId.length > 0 && flags.starredPages.has(pageId);
   // CDXC:LivePages 2026-12-26 DECISION: User: "if we show 3 dots on hover on the answered page (long press on mobile) so i can do the actions that we have for it in finished ... same for unanswered". Holding a card anywhere opens its menu; the ⋯ stays too (2026-11-16 in CardMoreMenu.tsx).
   const hold = pageId.length > 0 ? { ...steadyHold(() => setHeld(true)), nativeID: OWNS_HOLD } : {};
-  const sentAt = answered || resolved ? undefined : flags.pageSentAt[pageId];
+  const sentAt = answered || resolved || delivered ? undefined : flags.pageSentAt[pageId];
   const menu =
     pageId.length > 0 ? (
       // The rows are `cards/CardMoreMenu.tsx` `pageMenuRows`, with Reference in chat as on the desktop's card.
@@ -229,7 +250,7 @@ function PageCardBody({
         dispatch={dispatch}
         color={theme.muted}
         size={16}
-        button={!collapsed}
+        button={!collapsed && !small}
         held={held}
         onHeldClose={() => setHeld(false)}
         onShare={canShare ? () => setShareOpen(true) : undefined}
@@ -247,6 +268,25 @@ function PageCardBody({
         onClose={() => setShareOpen(false)}
       />
     ) : null;
+  if (small) {
+    const word = answered ? 'Pings' : 'Finished';
+    return (
+      <InboxCard
+        id={cardKey}
+        icon="file"
+        word={word}
+        label={`${word} · Live page`}
+        title={title}
+        happened={answered ? 'You answered' : 'You looked at it'}
+        onPress={open}
+        onHold={() => setHeld(true)}
+        onLayout={onLayout}
+      >
+        {menu}
+        {shareSheet}
+      </InboxCard>
+    );
+  }
   if (collapsed) {
     const countLabel = openQuestions === 1 ? '1 open question' : `${openQuestions} open questions`;
     return (
@@ -398,6 +438,7 @@ function PageCardBody({
     <Pressable
       style={({ pressed }) => [
         styles.card,
+        delivered && styles.delivered,
         { backgroundColor: cardSurface, borderColor: pressed ? theme.muted : theme.border },
       ]}
       onPress={open}
@@ -519,6 +560,8 @@ function PageCardBody({
 
 const styles = chatTextSheet({
   card: { borderWidth: 1, borderRadius: VISUAL.radius, overflow: 'hidden' },
+  // As wide as on the desktop (page_card.rs `DELIVERED_WIDTH`): a phone's chat is narrower than that.
+  delivered: { maxWidth: 460 },
   bar: {
     flexDirection: 'row',
     alignItems: 'center',

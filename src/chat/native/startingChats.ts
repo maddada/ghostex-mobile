@@ -13,6 +13,8 @@ export type StartingChat = {
   /** The computer and project it starts in. */
   place: string;
   title: string;
+  /** It starts as a coordinator: Send works with nothing typed too, as in the chat itself (`coordinatorDrafts.ts`). */
+  coordinator: boolean;
   text: string;
   /** Its field has the keyboard, or is about to: it opens with it. */
   typing: boolean;
@@ -25,7 +27,7 @@ export type StartingChat = {
 type Store = {
   chats: Record<string, StartingChat>;
   /** Takes over what was typed for a chat that could not be made in the same place and was left. */
-  begin: (place: string, title: string) => string;
+  begin: (place: string, title: string, coordinator?: boolean) => string;
   type: (id: string, text: string) => void;
   focus: (id: string, typing: boolean) => void;
   send: (id: string) => void;
@@ -44,13 +46,13 @@ export const useStartingChats = create<Store>()((set, get) => {
   };
   return {
     chats: {},
-    begin: (place, title) => {
+    begin: (place, title, coordinator = false) => {
       const id = `starting-${nextId++}`;
       const all = Object.values(get().chats);
       const left = all.filter((chat) => chat.problem !== null && chat.place === place);
       const kept = all.filter((chat) => !left.includes(chat));
       const text = left.map((chat) => chat.text.trim()).filter((typed) => typed.length > 0).join('\n\n');
-      const chat = { id, place, title, text, typing: true, sending: false, problem: null };
+      const chat = { id, place, title, coordinator, text, typing: true, sending: false, problem: null };
       set({ chats: Object.fromEntries([...kept, chat].map((entry) => [entry.id, entry])) });
       return id;
     },
@@ -61,7 +63,8 @@ export const useStartingChats = create<Store>()((set, get) => {
     focus: (id, typing) => change(id, { typing }),
     send: (id) => {
       const chat = get().chats[id];
-      if (chat !== undefined && chat.problem === null && chat.text.trim().length > 0) change(id, { sending: true });
+      if (chat === undefined || chat.problem !== null) return;
+      if (chat.coordinator || chat.text.trim().length > 0) change(id, { sending: true });
     },
     // The message is the person's again: it goes on their next Send, not by itself after a retry.
     fail: (id, problem) => change(id, { problem, sending: false }),
@@ -69,7 +72,9 @@ export const useStartingChats = create<Store>()((set, get) => {
     settle: (id) => {
       const { [id]: chat, ...chats } = get().chats;
       set({ chats });
-      return chat === undefined || chat.text.trim().length === 0 ? null : { text: chat.text, send: chat.sending };
+      if (chat === undefined) return null;
+      const startsEmpty = chat.coordinator && chat.sending;
+      return chat.text.trim().length === 0 && !startsEmpty ? null : { text: chat.text, send: chat.sending };
     },
   };
 });

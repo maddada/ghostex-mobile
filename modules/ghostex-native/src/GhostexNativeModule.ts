@@ -38,10 +38,23 @@ declare class GhostexNativeModule extends NativeModule<GhostexNativeEvents> {
   isConnected(machineId: string): Promise<boolean>;
 
   /**
+   * iPhone: whether a connection, tunnel or terminal may be left from before the script restarted, answered at once. False
+   * only while the app has dialled nothing since it was started: the start then dials without asking for each. Ask before
+   * the first dial. Absent on Android and in older builds.
+   */
+  holdsConnections?(): boolean;
+
+  /**
    * What this build's connection code can do beyond the 14.3.0 one (`NetFeature`). Absent in older builds. Ask through
    * `src/remote/netFeatures.ts`.
    */
   netFeatures?(): NetFeature[];
+
+  /**
+   * When the app's screen was opened or came back to the front, in ms since 1970; null while there is none, as after a
+   * start for a notification. Right from the script's first line on, when `AppState` may still say `background`. `inFront`.
+   */
+  inFrontSince?(): number | null;
 
   /** The steps of the last `connect` under `id`, for netlog; null when there was none in this run. `dialReport`. */
   dialReport?(id: string): Promise<DialReport | null>;
@@ -382,6 +395,12 @@ declare class GhostexNativeModule extends NativeModule<GhostexNativeEvents> {
 
   /** Whether this device currently owns an active Tailscale IPv4 or IPv6 address. */
   isTailscaleConnected(): Promise<boolean>;
+
+  /**
+   * The same answer at once, for the dial at the start of the app: a promise answers only once the whole script has
+   * loaded. Absent in older builds.
+   */
+  tailscaleOnNow?(): boolean;
 
   /**
    * Evaluates `script` in the react-native-webview WebView whose view tag is `viewTag`, on the UI

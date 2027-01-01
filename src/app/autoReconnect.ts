@@ -64,7 +64,7 @@ import {
   reconnectMachine,
   suspectTunnel,
 } from '../remote/connection';
-import { netEvent } from '../netlog/netlog';
+import { connectionEnded } from '../netlog/moments';
 import { hasNetFeature } from '../remote/netFeatures';
 import { logAppEvent } from './appLog';
 
@@ -433,8 +433,6 @@ export function recoverConnections(
   replaceDials = false,
 ): void {
   const filter = machineIds === undefined ? null : new Set(machineIds);
-  if (replaceDials) netEvent(null, 'net.changed');
-  else if (awayMs !== null) netEvent(null, 'app.resume', { awayMs });
   for (const machine of enabledMachines(useMachinesStore.getState())) {
     if (filter !== null && !filter.has(machine.id)) continue;
     // Back in front, a network change or a new start may reach a computer that did not answer before.
@@ -553,6 +551,9 @@ export function initAutoReconnect(): void {
     logAppEvent(
       `Connection: ${event.machineId} ${event.state}${'errorCode' in event && event.errorCode ? ` (${event.errorCode})` : ''}${ended}`,
     );
+    if (event.state === 'disconnected' || event.state === 'failed') {
+      connectionEnded(event.machineId, event.state === 'disconnected', event.errorCode);
+    }
     // Any change of the connection (up, ending, dialling again) ends what the stall watch held for the one before.
     resetStallWatch(event.machineId);
     if (event.state === 'connected') clearChannelPressure(event.machineId);

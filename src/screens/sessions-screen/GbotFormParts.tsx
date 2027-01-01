@@ -1,7 +1,7 @@
 /**
  * The pieces the New GBot form (NewGbotSheet.tsx) and GBot Settings (GbotSettingsSheet.tsx) share: the card they sit
  * in, a labelled text field, the icon grid, the eight colours and a row of choice chips. The card is the New
- * Orchestrator sheet's (NewCoordinatorSheet.tsx), only taller.
+ * old New Coordinator form's, only taller.
  */
 
 import { useMemo, type ReactElement, type ReactNode } from 'react';

@@ -69,7 +69,7 @@ function ExchangeCard({ exchange }: { exchange: unknown }) {
           : `You answered ${answered} of ${total} questions`;
   } else {
     tone = 'quiet';
-    title = dismissed ? 'Dismissed without answering' : total > 1 ? 'Questions skipped' : 'Question skipped';
+    title = dismissed ? 'Discarded without answering' : total > 1 ? 'Questions skipped' : 'Question skipped';
   }
   let detail = headers.join(' · ');
   if (tone === 'quiet') {
@@ -153,7 +153,7 @@ function ExchangeRow({
   const unanswered =
     picked.length === 0 && other.length === 0
       ? isTrue(answer, 'dismissed')
-        ? 'Dismissed without answering'
+        ? 'Discarded without answering'
         : parsedAnswers
           ? 'Skipped'
           : null

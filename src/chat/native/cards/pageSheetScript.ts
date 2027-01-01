@@ -361,6 +361,8 @@ export type PageMessage =
   | { type: 'unreached' }
   /** What the page had not saved yet ({@link PENDING_DRAFT_SCRIPT}), `null` when nothing. */
   | { type: 'draft'; draft: Record<string, unknown> | null; editedAt: number | null }
+  /** Back closed something in the page ({@link PAGE_BACK_SCRIPT}). */
+  | { type: 'tookBack' }
   /** A box's microphone was pressed, Escape cancelled it, or Restore was pressed (`pageDictation.ts`). */
   | { type: 'dictate'; action: PageDictateAction }
   /** A softened JPEG of the active theme artwork generated once in the WebView (`pageArtBackdrop.ts`). */
@@ -385,6 +387,19 @@ export const PENDING_DRAFT_SCRIPT = `(() => {
   try { window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'draft', draft, editedAt })); } catch (_) {}
 })();
 true;`;
+
+/**
+ * Back: closes the page's own menu (server/src/visual_pages/kit/send_bar.js) or leaves a film's full screen and says so;
+ * else answers as {@link PENDING_DRAFT_SCRIPT}, and the sheet closes.
+ */
+export const PAGE_BACK_SCRIPT = `(() => {
+  const menu = document.querySelector('.gx-bar-more[aria-expanded=true],.gx-split-toggle[aria-expanded=true]');
+  if (menu) menu.click();
+  else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  else return false;
+  try { window.ReactNativeWebView.postMessage('{"type":"tookBack"}'); } catch (_) {}
+  return true;
+})() || ${PENDING_DRAFT_SCRIPT}`;
 
 /**
  * Refresh's reload. The page dropped the `gx-floating=1` the sheet opened it with from its address
@@ -518,6 +533,7 @@ export function readPageMessage(payload: string): PageMessage | null {
       return null;
     return { type: 'liveVideo', action, url, id };
   }
+  if (message.type === 'tookBack') return { type: 'tookBack' };
   if (message.type === 'images') {
     const tapped = message.index;
     if (typeof tapped !== 'number' || !Number.isInteger(tapped) || !Array.isArray(message.images)) return null;

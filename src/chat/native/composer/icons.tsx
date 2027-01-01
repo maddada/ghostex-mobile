@@ -3,6 +3,7 @@
  * `apps/desktop/assets/titlebar/` (and React imports from `@tabler/icons-react`).
  */
 
+import { memo } from 'react';
 import Svg, { Path, Rect } from 'react-native-svg';
 
 import { COORDINATOR_CROWN_PATHS } from '../../../components/sessions/icons';
@@ -119,6 +120,32 @@ const GLYPHS = {
       'M16 19h6',
       'M19 16v6',
     ],
+  },
+  // What a thread sent to the Inbox (`transcript/InboxDelivery.tsx`).
+  'shield-alert': {
+    paths: [
+      'M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z',
+      'M12 8v4',
+      'M12 16h.01',
+    ],
+  },
+  bulb: {
+    paths: [
+      'M3 12h1m8 -9v1m8 8h1m-15.4 -6.4l.7 .7m12.1 -.7l-.7 .7',
+      'M9 16a5 5 0 1 1 6 0a3.5 3.5 0 0 0 -1 3a2 2 0 0 1 -4 0a3.5 3.5 0 0 0 -1 -3',
+      'M9.7 17l4.6 0',
+    ],
+  },
+  checkbox: { paths: ['M9 11l3 3l8 -8', 'M20 12v6a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2h9'] },
+  'circle-minus-filled': {
+    paths: ['M12 2a10 10 0 1 1 0 20a10 10 0 0 1 0 -20zm4 9h-8a1 1 0 0 0 0 2h8a1 1 0 0 0 0 -2z'],
+    filled: true,
+  },
+  'circle-check-filled': {
+    paths: [
+      'M17 3.34a10 10 0 1 1 -14.995 8.984l-.005 -.324l.005 -.324a10 10 0 0 1 14.995 -8.336zm-1.293 5.953a1 1 0 0 0 -1.32 -.083l-.094 .083l-3.293 3.292l-1.293 -1.292l-.094 -.083a1 1 0 0 0 -1.403 1.403l.083 .094l2 2l.094 .083a1 1 0 0 0 1.226 0l.094 -.083l4 -4l.083 -.094a1 1 0 0 0 -.083 -1.32z',
+    ],
+    filled: true,
   },
   'player-stop-filled': {
     paths: ['M17 4h-10a3 3 0 0 0 -3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3 -3v-10a3 3 0 0 0 -3 -3z'],
@@ -623,7 +650,7 @@ export function hasGlyph(name: string): name is GlyphName {
   return Object.prototype.hasOwnProperty.call(GLYPHS, name);
 }
 
-export function Glyph({
+export const Glyph = memo(function Glyph({
   name,
   size,
   color,
@@ -653,7 +680,7 @@ export function Glyph({
       ))}
     </Svg>
   );
-}
+});
 
 /** The permission mode pill's glyphs (`titlebar/mode-advance.svg`, `mode-pause.svg`). */
 export function ModeGlyph({ mode, color }: { mode: 'advance' | 'pause'; color: string }) {

@@ -93,6 +93,7 @@ export type MobileSummaryWireSession = {
     threadState?: string;
     isSubworker?: boolean;
     startedByCoordinator?: boolean;
+    coordinatorStandsIn?: boolean;
   }>;
   /** On a session linked to a lead (server/src/agents/lead_links): the lead's ids; absent otherwise. */
   leadProjectId?: string;

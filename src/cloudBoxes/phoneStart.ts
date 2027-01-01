@@ -16,6 +16,7 @@
 import { cloudKitCapRefusal, cloudKitOf, cloudKitProvider, type CloudKit, type CloudKitProject } from './cloudKit';
 import { gxCloud } from './gxCloud';
 import { ProviderOps, type ExecOutput, type ProviderMachine } from './providerOps';
+import { secureRandomBytes } from './secureRandom';
 import { saveConnectInfo, useCloudBoxesStore, type CloudBoxEntry } from './store';
 import { setProviderBoxOps } from './actions';
 import { setProviderResumer } from './wake';
@@ -243,10 +244,8 @@ export async function startBoxFromPhone(input: PhoneStartInput): Promise<PhoneSt
   if (capped !== null) throw new Error(capped);
   const provider = project.snapshot.provider;
   const ops = await opsFor(input.homeMachineId, provider);
-  const entropy = new Uint8Array(16);
-  globalThis.crypto.getRandomValues(entropy);
   const { boxId, name } = await gxCloud<{ boxId: string; name: string }>('newBoxId', {
-    entropyBase64url: base64url(entropy),
+    entropyBase64url: base64url(secureRandomBytes(16)),
   });
   const size = await gxCloud<{ id: string; usdPerHour?: number }>('size', { provider, size: project.snapshot.size });
   const createdAt = nowIso();

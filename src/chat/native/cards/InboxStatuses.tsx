@@ -26,7 +26,7 @@ import { arr, isTrue, obj, realStr, str, type JsonRecord } from './json';
 import { workActions } from './workActions';
 import { ClearButton, DOCK_HEADER_PAD_R, DockHeaderEnd, HeaderMenu, HeaderMore, HeaderSnooze, snoozeAllRow } from './InboxPings';
 import { InboxRowIcon, InboxRowMarks, inboxRow } from './InboxRow';
-import { SESSION_REPLY_ROW, useReplyDraft, type ReplyDraftScope } from './replyDrafts';
+import { useReplyDraft, type ReplyDraftScope } from './replyDrafts';
 import type { MenuRow } from '../composer/MenuSheet';
 import { Sheet } from '../composer/Sheet';
 import { CardMoreMenu } from './CardMoreMenu';
@@ -43,6 +43,7 @@ import { useDropWaitingReply, useQuestionReplyOwner } from '../transcript/Questi
 import { ratingWords, repeatWords } from '../../../inbox/rating';
 import { noteAge } from './questionAge';
 import { ageWidth, RatingMark, RepeatMark } from '../../../inbox/RatingMark';
+import { toChat } from '../../../inbox/addToChat';
 import { restMark } from '../../../inbox/restMark';
 import { nextSuggestion } from './SuggestionQueue';
 
@@ -159,6 +160,7 @@ export function StatusesSection({
   onQueued,
   onOpened,
   catchUp = null,
+  onCatchUp,
   openOverride,
   onToggle,
 }: {
@@ -177,6 +179,7 @@ export function StatusesSection({
   onOpened?: (row: ViewInstance | null) => void;
   /** The Catch up over what finished (`dockFinishedCatchUp`), for the Finished header's ▶. */
   catchUp?: JsonRecord | null;
+  onCatchUp?: (command: JsonRecord) => void;
   openOverride?: boolean;
   onToggle?: () => void;
 }) {
@@ -261,7 +264,10 @@ export function StatusesSection({
             accessibilityLabel={str(catchUp, 'label')}
             testID="inbox-finished-catch-up"
             hitSlop={{ top: 8, bottom: 8, left: 6, right: 2 }}
-            onPress={() => dispatch(obj(catchUp.command) as never)}
+            onPress={() => {
+              const command = obj(catchUp.command);
+              if (command !== null) onCatchUp?.(command);
+            }}
             style={({ pressed }) => [styles.catchUp, pressed && { backgroundColor: P.neutralFillPressed }]}
           >
             <Glyph name="player-play" size={13} color={P.cardMuted} />
@@ -651,12 +657,12 @@ export function SuggestionFoot({
 }) {
   const styles = useStyles();
   const owner = useQuestionReplyOwner();
-  // Dismiss for good, Later until tomorrow; a snoozed suggestion has no Later.
+  // Discard for good, Tomorrow until then; a snoozed suggestion has no Tomorrow.
   const quiet = [obj(actions.notNow), obj(actions.later)].filter((action): action is JsonRecord => action !== null);
-  const reply = obj(actions.reply);
+  const given = obj(actions.reply);
+  const reply = given === null ? null : toChat(given);
   const doIt = obj(actions.doIt);
   const guard = useAnswerGuard(card, [...quiet, doIt].map((action) => realStr(action, 'label')));
-  const draft = useReplyDraft(scope, reply !== null ? SESSION_REPLY_ROW : null);
   const comment = obj(actions.comment);
   const commented = useReplyDraft(scope, comment !== null ? str(comment, 'key') : null) || str(comment, 'words');
   const openReply = (target: JsonRecord) => {
@@ -683,9 +689,8 @@ export function SuggestionFoot({
         {reply !== null ? (
           <WorkButton
             keep
-            label={coreText('Reply')}
+            label={InboxCopy.addToChat}
             icon="arrow-back-up"
-            hasDot={draft.trim().length > 0}
             disabled={busy}
             onPress={() => openReply(reply)}
           />

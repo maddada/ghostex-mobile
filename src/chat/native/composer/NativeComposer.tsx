@@ -84,6 +84,7 @@ import type { AirBoxActions } from '../../../gxAir/AirDetails';
 import { TalkButton } from '../../../gxAir/TalkButton';
 import { BoxNotes } from './BoxNotes';
 import { CatchUpCard } from '../cards/CatchUpCard';
+import { PassingFromBox } from '../cards/PassingLines';
 import { CompactPromptCard } from '../cards/CompactPromptCard';
 import type { DraftStripToggles } from '../cards/PillsStrip';
 import { sessionDetailsRingOf } from '../cards/SessionDetailsSheet';
@@ -103,11 +104,18 @@ import {
   mainHubMachineChoice,
   NO_PROJECT_NAME,
   NO_PROJECT_REPO_KEY,
-  takeCarryCoordinatorDraft,
   type PendingDraftTarget,
 } from './draftProjectChoices';
 import { carriedWhere, draftWhere, wherePart, type DraftWhere } from './draftWhere';
-import { FIRST_LINE } from '../../../screens/sessions-screen/NewCoordinatorSheet';
+import {
+  coordinatorFirstMessage,
+  promoteDraft,
+  sendAsCoordinator,
+  setCoordinatorDraft,
+  takeCoordinatorHint,
+  useCoordinatorDrafts,
+} from '../coordinatorDrafts';
+import { CoordinatorStartCopy } from '../../../copy/coordinatorStart';
 import { chatBoxFocused } from '../../../components/common/keyboard/letGoOfKeyboard';
 import { attachSessionKey } from '../../../terminal/sessions';
 import { CoordinatorControl, type CoordinatorDraft } from './CoordinatorControl';
@@ -176,6 +184,8 @@ export type NativeComposerProps = {
   focusRequestId?: number;
   /** Called when the chat box takes or loses the caret (the dock folds while it has it, `WorkDock`). */
   onFocusChange?: (focused: boolean) => void;
+  /** Another tab's chat is in front: this one takes no keyboard by itself, such as for a draft from the computer. */
+  away?: boolean;
   /** Called when the text grows past, or back under, the lines the dock folds for (`composerRows.ts`). */
   onLongTextChange?: (long: boolean) => void;
   /**
@@ -363,6 +373,7 @@ export function NativeComposer({
   openAccountsRequestId = 0,
   focusRequestId = 0,
   onFocusChange,
+  away = false,
   onLongTextChange,
   openModelRequestId = 0,
   voiceCallTitle = '',
@@ -405,7 +416,15 @@ export function NativeComposer({
   const lastReplaceSequenceRef = useRef(model?.replaceSequence ?? 0);
   const [control, setControl] = useState<CoordinatorDraft>();
   const opening = control?.firstRequest.trim() ?? '';
-  const [draftCoordinatorMode, setDraftCoordinatorMode] = useState<boolean>(() => takeCarryCoordinatorDraft());
+  /** This chat among the new ones with Coordinator on (`coordinatorDrafts.ts`); a page's own box never is one. */
+  const draftKey = pageBox || chat.machine === null ? '' : attachSessionKey(chat.machine.id, sessionId);
+  const draftCoordinatorMode = useCoordinatorDrafts((store) => store.on[draftKey] === true);
+  const setDraftCoordinatorMode = useCallback(
+    (on: boolean): void => {
+      if (draftKey.length > 0) setCoordinatorDraft(draftKey, on);
+    },
+    [draftKey],
+  );
   const [pendingTarget, setPendingTarget] = useState<PendingDraftTarget | null>(null);
   const [pendingTrayAnswer, setPendingTrayAnswer] = useState<{
     projectId: string;
@@ -431,7 +450,6 @@ export function NativeComposer({
   useEffect(() => {
     if (previousSessionId.current !== sessionId) {
       previousSessionId.current = sessionId;
-      setDraftCoordinatorMode(takeCarryCoordinatorDraft());
       setPendingTarget(null);
       setPendingTrayAnswer(null);
       setPendingWhere(null);
@@ -451,6 +469,21 @@ export function NativeComposer({
     coordinatorTold.current = draftCoordinatorMode;
     dispatch({ type: 'setDraftCoordinator', on: draftCoordinatorMode });
   }, [dispatch, documentReady, draftCoordinatorMode, pageBox, pendingMoveInFlight, sessionId]);
+  // Started on another device since it was left here: it is an ordinary chat now.
+  useEffect(() => {
+    if (chat.machine === null || draftKey.length === 0) return;
+    const summary = useInventoryStore.getState().inventoriesByMachineId[chat.machine.id]?.summary;
+    const known = summary?.sessions.find((entry) => entry.sessionId === sessionId);
+    // A coordinator that is still a draft waits for its first message: the computer's answer to our Send got lost.
+    const begun = known?.isCoordinator === true && known.isDraft !== true;
+    // Not by a missing draft mark alone: an older computer sends none.
+    if (begun || (known?.lastUserMessageAt ?? '').length > 0) setCoordinatorDraft(draftKey, false);
+  }, [chat.machine, draftKey, sessionId]);
+  // Opened with Coordinator: what comes next, as the computer says it. Not in Bots mode, whose small box has no model.
+  useEffect(() => {
+    if (!documentReady || !draftCoordinatorMode || !takeCoordinatorHint(draftKey) || air !== null) return;
+    onHostAction?.('toast', { title: CoordinatorStartCopy.title, message: CoordinatorStartCopy.next });
+  }, [air, documentReady, draftCoordinatorMode, draftKey, onHostAction]);
   const homeProjectId = effectiveMachineId.length > 0 ? homeProjectIdForMachine(effectiveMachineId) : null;
   const noProjectOn = isHome && (pendingTarget?.isMainHub === true || homeProjectId !== null);
   const setPendingTargetHere = useCallback(
@@ -571,7 +604,7 @@ export function NativeComposer({
     const next = !draftCoordinatorMode;
     setDraftCoordinatorMode(next);
     if (next) {
-      onHostAction?.('toast', { message: 'Pick a model, then tap Send to start the coordinator.' });
+      onHostAction?.('toast', { title: CoordinatorStartCopy.title, message: CoordinatorStartCopy.next });
     }
   };
   const projectChipLabel = pendingTarget !== null ? pendingTarget.label : (document?.worktreeTray?.projectName ?? null);
@@ -664,10 +697,12 @@ export function NativeComposer({
   // A secret request's card on screen keeps the keyboard: the composer is not focused for it (`useSecretCardOnScreen`).
   const secretOpen = useRef(false);
   secretOpen.current = useSecretCardOnScreen();
+  const isAway = useRef(away);
+  isAway.current = away;
   useEffect(
     () =>
       chat.onViewRequest((request) => {
-        if (request.kind === 'focusComposer' && !secretOpen.current) field.current?.focus();
+        if (request.kind === 'focusComposer' && !secretOpen.current && !isAway.current) field.current?.focus();
       }),
     [chat.onViewRequest],
   );
@@ -1279,6 +1314,7 @@ export function NativeComposer({
         sendWillQueue: document.sendWillQueue,
         ready: model.ready,
         canQueue: document.queue.capabilities.canQueue === true,
+        canStash: document.queue.capabilities.canStash === true,
         hasDraft:
           model.text.trim().length > 0 || (document.pendingAttachments ?? 0) > 0 || model.failedPictures.length > 0,
         hasText: model.text.trim().length > 0,
@@ -1323,8 +1359,7 @@ export function NativeComposer({
         const agentId = document?.sessionAgentId ?? null;
         if (to === null || agentId === null) return false;
         const fullPrompt = (held: string) => {
-          if (!startingCoordinator) return held;
-          return skillOnlyStart ? FIRST_LINE : [FIRST_LINE, opening, held].filter(Boolean).join('\n\n');
+          return startingCoordinator ? coordinatorFirstMessage(opening, held) : held;
         };
         const selectedOptions = obj(document?.selectedOptions);
         const agentModel = str(obj(selectedOptions?.model), 'value').trim() || null;
@@ -1374,33 +1409,14 @@ export function NativeComposer({
       if (from === null) return false;
       const userPrompt = draftAt.current.text.trim();
       const skillOnlyStart = userPrompt.length === 0 && !opening;
-      const fullPrompt = skillOnlyStart ? FIRST_LINE : [FIRST_LINE, opening, userPrompt].filter(Boolean).join('\n\n');
-      setDraftCoordinatorMode(false);
-      void (async () => {
-        try {
-          const answer = await sessionChatRpc(from, 'promoteCoordinator', {
-            projectId,
-            sessionId,
-            forDraft: true,
-            skillOnlyStart,
-            control,
-          });
-          if (answer.error !== null) {
-            setDraftCoordinatorMode(true);
-            onHostAction?.('toast', { message: answer.error.message, level: 'error' });
-            return;
-          }
-          input.replace(fullPrompt);
-          input.submit('send', options);
-        } catch (error: unknown) {
-          setDraftCoordinatorMode(true);
-          onHostAction?.('toast', {
-            message: error instanceof Error ? error.message : String(error),
-            level: 'error',
-          });
-        }
-      })();
-      return true;
+      return sendAsCoordinator(
+        input,
+        draftKey,
+        () => promoteDraft(from, { projectId, sessionId, skillOnlyStart, control }),
+        (refused) => onHostAction?.('toast', { message: refused, level: 'error' }),
+        opening,
+        options,
+      );
     },
     [
       chat.machine,
@@ -1408,6 +1424,8 @@ export function NativeComposer({
       document?.selectedOptions,
       document?.sessionAgentId,
       draftCoordinatorMode,
+      draftKey,
+      setDraftCoordinatorMode,
       control,
       opening,
       holdSend,
@@ -1691,6 +1709,45 @@ export function NativeComposer({
         })
       : strip;
 
+  // The lines that come and go: above the Inbox in a chat that has one (`PassingLines.tsx`), or else on the box.
+  const passing =
+    attachError === null && !document?.clearArmed && dictation.phase === 'idle' ? null : (
+      <>
+        {attachError !== null ? (
+          <DictationCard
+            icon="alert-circle"
+            hue={toneLook('error', P.light).hue}
+            title="Couldn't attach"
+            text={shownAttachError}
+            onDismiss={() => setAttachError(null)}
+            dismissLabel="Dismiss"
+          />
+        ) : null}
+        {document?.clearArmed ? <ClearArmedLine line={document.clearArmed} dispatch={dispatch} /> : null}
+        <DictationBar
+          phase={dictation.phase}
+          elapsedMs={dictation.phase === 'waiting' ? dictation.waitingMs : dictation.elapsedMs}
+          failure={dictation.failure}
+          retrying={dictation.retrying}
+          onShare={dictation.canShare ? () => void dictation.share() : undefined}
+          engine={dictation.onPhone ? 'This phone' : (dictation.engine?.label ?? null)}
+          fix={dictation.fix}
+          problem={unavailableProblem(dictation.unavailable, machineLabel)}
+          recordingId={dictation.recordingId}
+          notice={dictation.notice}
+          heard={dictation.heard}
+          kept={dictation.kept}
+          onCancel={() => void dictation.cancel()}
+          onRetry={() => void dictation.retry()}
+          onFix={() => {
+            // Open settings: the computer's Dictation settings, where the engine and the keys are.
+            if (chat.machine !== null) host('voiceSettings', { machineId: chat.machine.id });
+          }}
+          onSetUpHex={setUpHex}
+        />
+      </>
+    );
+
   return (
     <KeyboardLiftedView style={styles.root} padBelow={false} floating standsOn={queuePanel.height}>
       {(bottom) => (
@@ -1711,37 +1768,7 @@ export function NativeComposer({
           ) : null}
           {document?.suggestions ? <Suggestions data={document.suggestions} dispatch={dispatchSuggestion} /> : null}
           {document?.runLocation ? <RunLocationRow row={document.runLocation} dispatch={dispatch} /> : null}
-          {attachError !== null ? (
-            <DictationCard
-              icon="alert-circle"
-              hue={toneLook('error', P.light).hue}
-              title="Couldn't attach"
-              text={shownAttachError}
-              onDismiss={() => setAttachError(null)}
-              dismissLabel="Dismiss"
-            />
-          ) : null}
-          <DictationBar
-            phase={dictation.phase}
-            elapsedMs={dictation.phase === 'waiting' ? dictation.waitingMs : dictation.elapsedMs}
-            failure={dictation.failure}
-            retrying={dictation.retrying}
-            onShare={dictation.canShare ? () => void dictation.share() : undefined}
-            engine={dictation.onPhone ? 'This phone' : (dictation.engine?.label ?? null)}
-            fix={dictation.fix}
-            problem={unavailableProblem(dictation.unavailable, machineLabel)}
-            recordingId={dictation.recordingId}
-            notice={dictation.notice}
-            heard={dictation.heard}
-            kept={dictation.kept}
-            onCancel={() => void dictation.cancel()}
-            onRetry={() => void dictation.retry()}
-            onFix={() => {
-              // Open settings: the computer's Dictation settings, where the engine and the keys are.
-              if (chat.machine !== null) host('voiceSettings', { machineId: chat.machine.id });
-            }}
-            onSetUpHex={setUpHex}
-          />
+          <PassingFromBox lines={passing} />
           <PhoneDictationSheet
             visible={dictation.choices}
             computer={machineLabel ?? 'Your computer'}
@@ -1879,7 +1906,6 @@ export function NativeComposer({
               noProject={noProjectOn}
             />
           ) : null}
-          {document?.clearArmed ? <ClearArmedLine line={document.clearArmed} dispatch={dispatch} /> : null}
           {/*
             CDXC:SessionChat 2026-12-26 DECISION:
             User: "Can we please make the chat box not full width? I know I changed this recently, but it feels not right. It

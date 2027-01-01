@@ -199,13 +199,14 @@ test('a computer from before No project keeps its home chats under the row', () 
   expect(shown.underRow).toEqual(['a-earlier', 'a-earlier-awake', 'a-other', 'a-pinned', 'a-worker']);
 });
 
-test('with Ghostex AI in a Space and No project in Other, the home chats go with Chats', () => {
+test('Home has Ghostex AI and the home chats, also when a Space names its project', () => {
   const summary = computer('a', {
     more: { sidebarSpaces: { order: ['work'], spaces: { work: { name: 'Work', memberProjectIds: ['a-home'] } } } },
   });
-  const work = list({ a: summary }, { selectedSpaceId: 'work' });
-  expect(work.row?.item?.session.sessionId).toEqual('a-ai');
-  expect(work.row?.item?.coordinatorBadge?.tone).toEqual('approval');
-  expect(work.all).toEqual([]);
-  expect(list({ a: summary }, { selectedSpaceId: 'other' }).chats).toEqual(inChats('a'));
+  const home = list({ a: summary }, { selectedSpaceId: 'home' });
+  expect(home.row?.item?.session.sessionId).toEqual('a-ai');
+  expect(home.row?.item?.coordinatorBadge?.tone).toEqual('approval');
+  expect(home.chats).toEqual(inChats('a'));
+  expect(list({ a: summary }, { selectedSpaceId: 'work' }).all).toEqual([]);
+  expect(list({ a: summary }, { selectedSpaceId: 'other' }).all).toEqual(['a-code-worker']);
 });

@@ -58,7 +58,7 @@ export type InboxRunSection = {
   entries: InboxRunEntry[];
 };
 
-/** How a section's head reads while the run is on; `done` with its words ("Done", "Later", "2 for later"). */
+/** How a section's head reads while the run is on; `done` with its words ("Done", "Skipped", "2 skipped"). */
 export type InboxSectionState = { kind: 'open' } | { kind: 'skipped' } | { kind: 'done'; words: string };
 
 export type InboxRunStep = { id: InboxStepId; entries: InboxRunEntry[]; urgent: boolean };
@@ -295,7 +295,7 @@ export class InboxRun {
     if (project !== null && this.off.has(project.key)) return { kind: 'skipped' };
     if (entries.some((entry) => entry.mark === null)) return { kind: 'open' };
     const later = entries.filter((entry) => entry.mark === 'later').length;
-    return { kind: 'done', words: later === 0 ? 'Done' : later === entries.length ? 'Later' : `${later} for later` };
+    return { kind: 'done', words: later === 0 ? 'Done' : later === entries.length ? 'Skipped' : `${later} skipped` };
   }
 
   isOff(project: string): boolean {
@@ -781,25 +781,19 @@ export class InboxRun {
         [tally.approved, 'approved'],
         [tally.read, 'seen'],
         [tally.snoozed, 'snoozed'],
-        [tally.notNeeded, 'dismissed'],
+        [tally.notNeeded, 'discarded'],
       ] as const
     )
       .filter(([count]) => count > 0)
       .map(([count, word]) => `${count} ${word}`)
       .join(', ');
-    const why =
-      tally.later > 0 && tally.skipped > 0
-        ? 'skipped or kept for later'
-        : tally.skipped > 0
-          ? 'skipped'
-          : 'kept for later';
     const kept =
       rest > 0
         ? rest === 1
           ? '1 more waits in your Inbox'
           : `${rest} more wait in your Inbox`
         : stays > 0
-          ? `${stays} ${stays === 1 ? 'stays' : 'stay'} in your Inbox, ${why}`
+          ? `${stays} ${stays === 1 ? 'stays' : 'stay'} in your Inbox, skipped`
           : '';
     return { title, done, kept };
   }

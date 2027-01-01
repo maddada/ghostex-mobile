@@ -29,10 +29,6 @@
       "icon": "git-branch",
       "label": "Branches"
     },
-    "bringBackToParent": {
-      "icon": "arrow-back-up",
-      "label": "Bring Back to Parent"
-    },
     "catchUp": {
       "icon": "history",
       "label": "Catch Me Up"
@@ -113,6 +109,11 @@
       "hotkey": "delayedSend",
       "icon": "clock-check",
       "label": "Delayed Send"
+    },
+    "delete": {
+      "danger": true,
+      "icon": "trash",
+      "label": "Delete"
     },
     "deleteWorktree": {
       "danger": true,
@@ -366,6 +367,12 @@
       "icon": "stack-push",
       "label": "Stash Prompt"
     },
+    "stayHere": {
+      "altIcon": "device-desktop",
+      "altLabel": "Let It Move with Its Coordinator",
+      "icon": "device-desktop",
+      "label": "Keep on This Computer"
+    },
     "stopReading": {
       "icon": "player-stop",
       "label": "Stop Reading"
@@ -450,9 +457,6 @@
             "row": "fork"
           },
           {
-            "row": "bringBackToParent"
-          },
-          {
             "row": "fullReload"
           },
           {
@@ -504,6 +508,9 @@
       },
       {
         "row": "close"
+      },
+      {
+        "row": "delete"
       }
     ],
     "phoneChat": [
@@ -600,9 +607,6 @@
                 "row": "sleep"
               },
               {
-                "row": "bringBackToParent"
-              },
-              {
                 "row": "closeAfterDone"
               },
               {
@@ -671,9 +675,6 @@
           },
           {
             "row": "sleep"
-          },
-          {
-            "row": "bringBackToParent"
           },
           {
             "row": "closeAfterDone"
@@ -822,9 +823,6 @@
             "row": "fork"
           },
           {
-            "row": "bringBackToParent"
-          },
-          {
             "row": "fullReload"
           },
           {
@@ -937,9 +935,6 @@
           },
           {
             "row": "fork"
-          },
-          {
-            "row": "bringBackToParent"
           },
           {
             "row": "fullReload"
@@ -1161,9 +1156,6 @@
             "row": "fork"
           },
           {
-            "row": "bringBackToParent"
-          },
-          {
             "row": "fullReload"
           },
           {
@@ -1200,6 +1192,12 @@
             "separator": true
           },
           {
+            "row": "links"
+          },
+          {
+            "row": "stayHere"
+          },
+          {
             "row": "moveToGroup"
           },
           {
@@ -1218,6 +1216,9 @@
       },
       {
         "row": "close"
+      },
+      {
+        "row": "delete"
       }
     ]
   }

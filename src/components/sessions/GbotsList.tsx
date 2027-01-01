@@ -29,6 +29,7 @@ import { measureInWindow } from '../common/measureInWindow';
 import type { MenuAnchor } from './ContextMenu';
 import GbotFace, { GbotGhost } from './GbotFace';
 import { ChevronRightGlyph, CrownGlyph } from './icons';
+import { t } from '../../i18n';
 import { inkStyleSheets, inkWash, useSidebarInk } from './rows';
 
 const FACE = 36;
@@ -153,14 +154,16 @@ export function GbotRow({
   const working = status.workingCount > 0;
   const time = preview.at === null || preview.at <= 0 ? '' : gbotTimeLabel(preview.at);
   const others = row.others.length;
-  const masked = useWasmMaskedTexts([bot.name, preview.text], { chat: true });
+  // "Paused" and "Say hi" are the app's words, a message and a role the bot's.
+  const says = preview.fromMessage || preview.text === bot.title ? preview.text : t(preview.text);
+  const masked = useWasmMaskedTexts([bot.name, says], { chat: true });
   return (
     <Pressable
       ref={rowRef}
       accessibilityRole="button"
       accessibilityLabel={[
         masked(bot.name),
-        masked(preview.text),
+        masked(says),
         unread > 0 ? `${unread} unread` : '',
         waiting ? 'waiting for you' : '',
         working ? 'working' : '',
@@ -194,7 +197,7 @@ export function GbotRow({
           ) : null}
         </View>
         <Text style={styles.preview} numberOfLines={1}>
-          {masked(preview.text)}
+          {masked(says)}
         </Text>
       </View>
       <View style={styles.meta}>

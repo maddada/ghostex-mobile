@@ -5,6 +5,8 @@
 
 import { acquireRustChatHost } from '../rust/host';
 import type { RustChatHost, RustChatTarget } from '../rust/host';
+import { attachSessionKey } from '../../terminal/sessions';
+import { isCoordinatorDraft, promoteDraft, sendAsCoordinator } from './coordinatorDrafts';
 import { useStartingChats } from './startingChats';
 
 /**
@@ -91,18 +93,37 @@ export function whenChatTakesText(
   attempt();
 }
 
-/** Puts the first message into a chat that takes text. What was typed in its own box since it opened stays, under it. */
-export function putFirstMessage(host: RustChatHost, { text, send }: { text: string; send: boolean }): void {
+/**
+ * Puts the first message into a chat that takes text. What was typed in its own box since it opened stays, under it. A
+ * chat with Coordinator on becomes the coordinator before its message goes; `onRefused` hears why the computer said no,
+ * and the message stays in the box with Coordinator still on.
+ */
+export function putFirstMessage(
+  target: RustChatTarget,
+  host: RustChatHost,
+  { text, send }: { text: string; send: boolean },
+  onRefused: (problem: string) => void,
+): void {
   const typed = host.getState()?.composer?.text ?? '';
-  host.composerInput.replace(typed.trim().length > 0 ? `${text}\n\n${typed}` : text);
-  if (send) host.composerInput.submit('send');
+  const message = [text, typed].filter((part) => part.trim().length > 0).join('\n\n');
+  host.composerInput.replace(message);
+  if (!send) return;
+  const key = attachSessionKey(target.machine.id, target.sessionId);
+  if (!isCoordinatorDraft(key)) {
+    host.composerInput.submit('send');
+    return;
+  }
+  const { projectId, sessionId } = target;
+  const draft = { projectId, sessionId, skillOnlyStart: message.trim().length === 0 };
+  sendAsCoordinator(host.composerInput, key, () => promoteDraft(target.machine, draft), onRefused);
 }
 
-/** `onLate` is told when the chat was not ready in time, so the text can be offered again. */
+/** `onLate` is told when the chat was not ready in time, so the text can be offered again; `onRefused` as above. */
 export function handOverFirstMessage(
   target: RustChatTarget,
   message: { text: string; send: boolean },
   onLate: () => void,
+  onRefused: (problem: string) => void,
 ): void {
   const { host, release } = acquireRustChatHost(target);
   let done = false;
@@ -114,7 +135,7 @@ export function handOverFirstMessage(
   const attempt = (): void => {
     if (done || host.getState()?.composer?.ready !== true) return;
     finish();
-    putFirstMessage(host, message);
+    putFirstMessage(target, host, message, onRefused);
     setTimeout(release, SETTLE_MS);
   };
   const unsubscribe = host.subscribe(attempt);

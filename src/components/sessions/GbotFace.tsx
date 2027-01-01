@@ -12,7 +12,9 @@ import { Image, Text, View } from 'react-native';
 import Svg, { Circle, Ellipse, G, Path } from 'react-native-svg';
 
 import { colorWithOpacity } from '../../theme/palette';
-import { gbotFaceLook, type GbotGhostFace } from '../../contract/gbots';
+import { gbotColorHex, gbotFaceLook, type GbotGhostFace } from '../../contract/gbots';
+import type { GhostexGbotsBot } from '../../contract/mobileSummary';
+import { inkWash, useSidebarInk } from './rows';
 
 const FACE_INK = '#161616';
 const PAUSED_OPACITY = 0.55;
@@ -99,6 +101,39 @@ export function GbotGhost({
       <Path d={GHOST_BODY} fill={color} />
       {features ? <Features expression={expression} /> : null}
     </Svg>
+  );
+}
+
+/**
+ * A GBot's face in the grey tile a project's icon has, for its heading among the projects (the desktop's `bot_tile`,
+ * apps/desktop/src/app/native_sidebar/project_tile.rs). A picture fills the tile.
+ */
+export function GbotTile({ bot, size }: { bot: GhostexGbotsBot; size: number }): ReactElement {
+  const ink = useSidebarInk();
+  const paused = bot.paused === true;
+  const look = gbotFaceLook(bot.face, bot.picture, paused);
+  const box = {
+    width: size,
+    height: size,
+    borderRadius: size * (5 / 18),
+    backgroundColor: inkWash(ink, 0.09),
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    overflow: 'hidden' as const,
+    opacity: paused ? PAUSED_OPACITY : 1,
+  };
+  return (
+    <View style={box}>
+      {look.kind === 'picture' ? (
+        <Image accessibilityIgnoresInvertColors source={{ uri: look.uri }} style={{ width: size, height: size }} />
+      ) : look.kind === 'emoji' ? (
+        <Text allowFontScaling={false} style={{ fontSize: size * 0.62, lineHeight: size * 0.84 }}>
+          {look.emoji}
+        </Text>
+      ) : (
+        <GbotGhost color={gbotColorHex(bot.color, bot.colorHex)} expression={look.expression} size={size * 0.84} />
+      )}
+    </View>
   );
 }
 

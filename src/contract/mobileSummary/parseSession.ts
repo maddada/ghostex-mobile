@@ -246,7 +246,6 @@ export function parseSession(value: unknown): GhostexSession | null {
     kind: trimmedValue(value, 'kind'),
     surface: trimmedValue(value, 'surface'),
     createdAt: trimmedValue(value, 'createdAt'),
-    forkedFromSessionId: trimmedValue(value, 'forkedFromSessionId') || undefined,
     isDraft: value.isDraft === true ? true : undefined,
     agentbox: parseAgentbox(value.agentbox),
     cloudBox: parseCloudBox(value.cloudBox),

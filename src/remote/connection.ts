@@ -156,7 +156,8 @@ import {
   type WarmTunnel,
 } from './slotDial';
 import { reachedOverTailscale, refuseWhileTailscaleOff, tailscaleOffFor, tailscaleOffNote } from './tailscaleOff';
-import { netEvent, netSpan, type NetAttrs, type NetOutcome, type NetSpan } from '../netlog/netlog';
+import { connectionReplaced } from '../netlog/moments';
+import { netEvent, netNow, netSpan, type NetAttrs, type NetOutcome, type NetSpan } from '../netlog/netlog';
 import { hasNetFeature } from './netFeatures';
 import { whereTheAppIs } from '../app/foregroundClock';
 
@@ -277,6 +278,23 @@ async function connectedNow(machineId: string): Promise<boolean | 'late'> {
 }
 
 /**
+ * Whether the script or native held up a dial after a change of network. From its beginning: `ms` until native had said
+ * whether the old connection is there, `turnMs` until an answered promise went on, `taskMs` until a timer of 0 ms ran
+ * (null: not yet). `nativeMs`: that question alone. Only `ms` and `nativeMs` late: native. The others too: the script.
+ */
+function whoWaited(machineId: string): (askedAt: number) => void {
+  const beganAt = Date.now();
+  let turnMs: number | null = null;
+  let taskMs: number | null = null;
+  void Promise.resolve().then(() => (turnMs = Date.now() - beganAt));
+  setTimeout(() => (taskMs = Date.now() - beganAt), 0);
+  return (askedAt) => {
+    const now = Date.now();
+    netEvent(machineId, 'dial.asked', { ms: now - beganAt, nativeMs: now - askedAt, turnMs, taskMs });
+  };
+}
+
+/**
  * CDXC:RemoteMachines 2026-09-14 WHY:
  * Inventory, chat and terminal opens share one connection attempt per computer.
  * Explicit Retry supersedes old work so a hung request cannot hold the recovery path hostage.
@@ -380,17 +398,21 @@ export function ensureConnected(
       callOffStandby?.(why);
     },
   };
-  const span = netSpan(machine.id, 'dial.attempt', { reset: attempt.reset, verify: attempt.verify, why: options.reason });
+  // Begun with the dial itself, as before 15.2: a check that was answered is `link.check` and no dial.
+  let span: NetSpan | null = null;
   let result: { outcome: NetOutcome; did: string } = { outcome: 'cancelled', did: 'replaced' };
   let keptAfterAll = (): void => undefined;
   let keysFound = (): void => undefined;
   const dialing = (async () => {
     usualAttemptBegan(machine.id);
+    const told = options.networkChanged === true ? whoWaited(machine.id) : null;
     const inherited = await adoptInherited(machine.id);
     assertCurrent();
     if (attempt.reset) void dropEarlyConnect(machine.id);
     // A connect made as the script started is taken over by the dial below, even when it is up already.
+    const askedAt = Date.now();
     const connected = earlyConnectWaits(machine.id) ? false : await connectedNow(machine.id);
+    told?.(askedAt);
     assertCurrent();
     if (options.suspicion !== undefined && Date.now() < (busyLinkUntil.get(machine.id) ?? 0)) {
       result = { outcome: 'ok', did: 'busy' };
@@ -452,10 +474,14 @@ export function ensureConnected(
             // other one didn't answer when this one was dialled.
             Promise.resolve<Verdict>(keyless || (onEasyConnect() && noTunnelKey()) ? 'dead' : 'unsure')
           : checkInUse(machine.id, isCurrent, { suspicion: options.suspicion !== undefined, beside: !waits });
-      // A tunnel seldom follows the phone to another network, so nothing waits for its check. Tailscale and the network's
-      // own way mostly do, within the head start.
-      const moved = options.networkChanged === true && onEasyConnect() && !noTunnelKey();
-      let verdict: Verdict | 'late' = await withinDeadline(check, moved ? 0 : checkHeadStartMs(machine.id));
+      /**
+       * CDXC:RemoteMachines 2026-12-31 WHY:
+       * On another network, or on any after a time without one, the old connection seldom answers at once: a tunnel does not
+       * follow the phone, Tailscale takes a second or two. Its check used to have a head start all the same, so every return
+       * of the network cost that much more. The new one is dialled beside it, and called off as soon as the old one answers.
+       */
+      const headStart = options.networkChanged === true ? 0 : checkHeadStartMs(machine.id);
+      let verdict: Verdict | 'late' = headStart === 0 ? 'late' : await withinDeadline(check, headStart);
       assertCurrent();
       if (verdict === 'late' && waits) {
         verdict = await check;
@@ -468,7 +494,6 @@ export function ensureConnected(
       if (options.stuck !== true) keptAfterAll = noteRouteSilent(machine.id);
       because = `its check ${verdict === 'dead' ? 'failed' : 'was not answered'}${options.reason ? `, asked by ${options.reason}` : ''}`;
       if (verdict === 'dead') {
-        netEvent(machine.id, 'drop.detected', { ms: Date.now() - checkedAt, why: options.reason });
         check = null;
         ended();
       }
@@ -488,6 +513,8 @@ export function ensureConnected(
       throw waiting;
     }
     const dialStartedAt = Date.now();
+    const dialledFrom = netNow();
+    span = netSpan(machine.id, 'dial.attempt', { reset: attempt.reset, verify: attempt.verify, why: options.reason });
     if (!inUse) {
       const old = currentSlot(machine.id);
       if (slotBusy(old) && !earlyConnectWaits(machine.id)) {
@@ -612,7 +639,7 @@ export function ensureConnected(
         logAppEvent(
           `Connection: ${machine.id} replaced by the phone (${because}; app ${whereTheAppIs()}). ${channelSnapshot(machine.id)}`,
         );
-        if (check !== null) netEvent(machine.id, 'drop.detected', { ms: Date.now() - dialStartedAt, why: options.reason });
+        connectionReplaced(machine.id, dialledFrom, options.reason);
       }
       const wasTailscale = getActiveRoute(machine.id) === 'tailscale';
       const takeBack = keptAfterAll;
@@ -686,7 +713,7 @@ export function ensureConnected(
   attempt.promise = promise;
   attempts.set(machine.id, attempt);
   const clear = (): void => {
-    span.end(result.outcome, { did: result.did });
+    span?.end(result.outcome, { did: result.did });
     if (attempts.get(machine.id) !== attempt) return;
     attempts.delete(machine.id);
     // With Easy Connect only, the next dial goes over the tunnel there is; after a restart of the script the route of the
@@ -880,9 +907,12 @@ async function oldSpeaksUp(
   }
 }
 
-/** The longest gap between two sends that is waited for, and what the answer then needs. */
+/**
+ * The longest gap between two sends that is waited for, and what the answer then needs: generous, as an open terminal is
+ * lost without it and the new connection was dialled right at the change.
+ */
 const LONGEST_RESEND_GAP_MS = 3_000;
-const RESENT_ANSWER_MS = 500;
+const RESENT_ANSWER_MS = 800;
 
 /**
  * Until when the connection in use may still answer what was asked at `askedAt`, now that a new one got through.
@@ -922,7 +952,9 @@ async function checkInUse(
 ): Promise<Verdict> {
   const startedAt = Date.now();
   const ask = hasNetFeature('linkPing') ? pingProbe : echoProbe;
+  const step = netSpan(machineId, 'link.check');
   const checked = await probeConnection(machineId, startedAt, PROBE_TIMEOUT_MS, ask, beside);
+  step.end('ok', { answer: String(checked) });
   // A late check of an attempt that was replaced meanwhile says nothing about the current connection.
   if (!isCurrent()) return 'unsure';
   const probe = judgeUnanswered(machineId, checked);
@@ -1319,7 +1351,7 @@ function entryOf(
     if (ending === null) return;
     if (dialled === null || !hasNetFeature('dialReport')) ending.end(outcome, attrs);
     else
-      void noteNativeSteps(machine.id, dialled.slot, dialled.from, ending).then(
+      void noteNativeSteps(machine.id, dialled, ending).then(
         (told) => ending.end(outcome, { ...attrs, ...told }),
         () => ending.end(outcome, attrs),
       );

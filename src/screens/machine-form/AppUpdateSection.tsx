@@ -175,7 +175,9 @@ export default function AppUpdateSection({ machine }: { machine: MachineConnecti
           >
             <View style={formStyles.rowMain}>
               <Text style={formStyles.rowLabel}>{copy.autoUpdate}</Text>
-              <Text style={formStyles.rowDetail}>{copy.autoUpdateDetail}</Text>
+              <Text style={formStyles.rowDetail}>
+                {view.endsSessions ? copy.autoUpdateDetailWindows : copy.autoUpdateDetail}
+              </Text>
             </View>
             <AppSwitch
               value={view.autoUpdate}

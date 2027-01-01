@@ -124,14 +124,6 @@ export default function ChatPage() {
             help="Shows the first seven lines of code of each edit. Off, an edit shows only the file and how many lines changed."
           />
           <SettingToggle settingKey="sessionChatMutedThinking" label="Grey thinking" />
-          <SettingToggle
-            settingKey="chatToolCallLines"
-            label="Tool call lines (experimental)"
-            help={[
-              'Draws each run of tool calls as one quiet line that says what the agent did. Tap the line to see the calls.',
-              "If the computer's Agent work is Reduced or Quiet, that look is used here instead.",
-            ]}
-          />
           <LinkRow
             title="Marked handovers"
             value={MARKED_HANDOVERS_STYLES.find(({ value }) => value === markedHandoversStyle)?.label}

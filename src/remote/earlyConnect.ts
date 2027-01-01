@@ -19,7 +19,8 @@ import type GhostexNativeModule from '../../modules/ghostex-native/src/GhostexNa
 import type { ConnectionStateEvent, GhostexErrorCode, SshConfig } from '../../modules/ghostex-native/src/GhostexNative.types';
 import { isSignInRefusal } from './signInRefusal';
 import { jsonValuesEqual } from '../inventory/keepUnchanged';
-import { netEvent } from '../netlog/netlog';
+import { addDialSteps } from '../netlog/dialSteps';
+import { netEvent, netNow, netSpan, timed } from '../netlog/netlog';
 import { credentialKey, type CredentialKind } from '../machines/credentialKeys';
 import { ADDRESS_HEAD_START_MS, decodeSavedAddresses, easyConnectDialOrder } from '../machines/easyConnectAddresses';
 import {
@@ -33,7 +34,12 @@ import {
 
 type AppStateModule = { getConstants(): { initialAppState: string } };
 type NativeModules = {
-  GhostexNative: typeof GhostexNativeModule;
+  /** The three that answer at once are only in newer app builds. */
+  GhostexNative: typeof GhostexNativeModule & {
+    inFrontSince?(): number | null;
+    tailscaleOnNow?(): boolean;
+    holdsConnections?(): boolean;
+  };
   ExpoSecureStore: { getValueWithKeySync(key: string, options: object): string | null };
   FileSystem: {
     documentDirectory: string;
@@ -227,15 +233,32 @@ export function dialKeptComputers(): void {
   }
 }
 
+/**
+ * Whether this start is one somebody looks at, and not one for a notification.
+ *
+ * CDXC:RemoteMachines 2026-12-31 WHY:
+ * React Native calls the app "background" until its own part is ready, on Android often later than this script begins. Of
+ * 21 recorded starts 13 dialled only once the whole app had loaded, and their list was fresh 0.3 to 0.4 s later. The
+ * native part knows the screen that was opened, and says so at once.
+ */
+function startedInFront(): boolean {
+  // Since when the app's own screen is open; null in a start for a notification, and for a moment on an iPhone whose
+  // screen is just coming up, so React Native's word is enough too.
+  if (typeof nativeModules().GhostexNative.inFrontSince?.() === 'number') return true;
+  const appState = reactNative().TurboModuleRegistry.get('AppState') as AppStateModule | null;
+  return appState?.getConstants().initialAppState !== 'background';
+}
+
 function dialKept(): void {
   startNativeModules();
+  // Before this run's first dial, or that one would count.
+  noneInherited ||= nativeModules().GhostexNative.holdsConnections?.() === false;
   kept = read();
-  const appState = reactNative().TurboModuleRegistry.get('AppState') as AppStateModule | null;
-  if (appState?.getConstants().initialAppState === 'background') return;
+  if (!startedInFront()) return;
   dialled = true;
-  netEvent(null, 'app.start', { early: kept.computers.length });
   for (const computer of kept.computers) {
-    if (process.env.EXPO_OS !== 'ios') {
+    // Not through a promise, not even one that is answered already: those wait until the whole app has loaded.
+    if (process.env.EXPO_OS !== 'ios' || noneInherited) {
       dialComputer(computer);
       continue;
     }
@@ -251,6 +274,8 @@ function dialKept(): void {
 }
 
 const inherited = new Map<string, Promise<boolean>>();
+/** The iPhone held no connection when this script began, so whatever is found later is this run's own. */
+let noneInherited = false;
 /** How long the iPhone may take to say which connections it still has. */
 const INHERITED_WAIT_MS = 1_000;
 
@@ -259,7 +284,7 @@ const INHERITED_WAIT_MS = 1_000;
  * slot it is in; any other one it left behind is ended. Asked once per run.
  */
 export function adoptInherited(machineId: string): Promise<boolean> {
-  if (process.env.EXPO_OS !== 'ios') return Promise.resolve(false);
+  if (process.env.EXPO_OS !== 'ios' || noneInherited) return Promise.resolve(false);
   let asked = inherited.get(machineId);
   if (asked === undefined) {
     asked = lookForInherited(machineId).catch(() => false);
@@ -349,9 +374,10 @@ function startEarly(
   const beside = sideDials && slot !== machineId;
   // The tunnel first, on its own: the connect loads its sign-in code for about half a second, then joins the tunnel.
   if (config.tailcatToken !== undefined && !sideDials) {
-    void nativeModules()
-      .GhostexNative.startTailcatForward(slot, config.tailcatToken, config.port)
-      .catch(() => undefined);
+    const { tailcatToken, port } = config;
+    void timed(machineId, 'tunnel.start', () => nativeModules().GhostexNative.startTailcatForward(slot, tailcatToken, port), {
+      early: true,
+    }).catch(() => undefined);
   }
   const connect: EarlyConnect = {
     machineId,
@@ -359,10 +385,11 @@ function startEarly(
     ownKey,
     startedAt: Date.now(),
     done: dialOnce(
+      machineId,
       slot,
       { ...config, ...(beside ? { dialFor: machineId } : {}), ...lastForward(machineId) },
       tailscale,
-      () => !tailscale || connect.ending === undefined,
+      () => connect.ending === undefined,
     ),
   };
   connect.done.catch((error: unknown) => (connect.failure = { error }));
@@ -381,11 +408,33 @@ function lastForward(machineId: string): Pick<SshConfig, 'openForwards'> {
   return { openForwards: [{ ...forward, channels: READY_CHANNELS }] };
 }
 
-async function dialOnce(slot: string, config: SshConfig, tailscale: boolean, wanted: () => boolean): Promise<void> {
+async function dialOnce(
+  machineId: string,
+  slot: string,
+  config: SshConfig,
+  tailscale: boolean,
+  wanted: () => boolean,
+): Promise<void> {
   const { GhostexNative } = nativeModules();
-  if (tailscale && !(await GhostexNative.isTailscaleConnected())) throw new Error('Tailscale is off on this phone.');
-  if (!wanted()) throw new Error('Ended before it began.');
-  await GhostexNative.connect(slot, config);
+  if (tailscale) {
+    // Answered at once where the app build can: a promise is kept waiting until the whole app has loaded.
+    const known = GhostexNative.tailscaleOnNow?.();
+    if (!(known ?? (await GhostexNative.isTailscaleConnected()))) throw new Error('Tailscale is off on this phone.');
+    if (known === undefined && !wanted()) throw new Error('Ended before it began.');
+  }
+  const route = config.tailcatToken !== undefined ? 'easyConnect' : tailscale ? 'tailscale' : 'ssh';
+  const span = netSpan(machineId, `dial.${route}`, { early: true });
+  const from = netNow();
+  try {
+    await GhostexNative.connect(slot, config);
+    span.end('ok');
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    span.end(code === 'E_TIMEOUT' ? 'timeout' : 'failed', { code: typeof code === 'string' ? code : 'error' });
+    throw error;
+  } finally {
+    void addDialSteps(GhostexNative, slot, from, span, machineId);
+  }
 }
 
 /** How the early connects that ended by now ended: their events came before most of the app listened. */
@@ -584,4 +633,13 @@ export function forgetEarlyConnect(machineId: string): void {
   save({ computers: kept.computers.filter(({ id }) => id !== machineId) });
 }
 
+const scriptAt = Date.now();
+netEvent(null, 'app.start');
 dialKeptComputers();
+try {
+  // How long the app's screen was open before the script's first line. Only now: the dial starts the native modules.
+  const since = nativeModules().GhostexNative.inFrontSince?.() ?? null;
+  netEvent(null, 'app.inFront', { beforeScriptMs: since === null ? null : scriptAt - since });
+} catch {
+  // Not known.
+}

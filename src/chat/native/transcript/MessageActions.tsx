@@ -331,7 +331,6 @@ function useUserActionItems(message: ProjectedMessage): ActionItem[] {
   const forkFromHere = useForkFromHereItem(message);
   const prompt = typeof message.copyText === 'string' ? message.copyText : '';
   if (prompt.length === 0) return [];
-  const saved = flags.savedPrompts[message.id];
   // A rewind types into this session's own pane, so a subagent's transcript never offers one.
   const rewindable = main && message.canRewind === true && flags.rewindAvailable && flags.rewindEnabled;
   // A message gxserver still holds for the agent can be taken back the way a queued row can
@@ -411,18 +410,14 @@ function useUserActionItems(message: ProjectedMessage): ActionItem[] {
   if (forkFromHere !== null && waitingPromptId === null && !queued && !flags.takeBackIds.has(message.id)) {
     items.push(forkFromHere);
   }
-  if (flags.canSavePrompt) {
+  // CDXC:Boosts 2026-12-30 DECISION:
+  // User (Q3936, "Save as Boost"): replace "Save prompt" in a sent message's menu with
+  // "Save as Boost" (desktop `native_chat/message_actions.rs`).
+  if (flags.canSaveAsBoost && prompt.trim().length > 0) {
     items.push({
-      label:
-        saved === 'saved'
-          ? 'Prompt saved'
-          : saved === 'saving'
-            ? 'Saving prompt'
-            : saved === 'error'
-              ? 'Could not save prompt. Tap to retry.'
-              : 'Save prompt',
-      icon: 'star',
-      run: () => dispatch({ type: 'savePrompt', messageId: message.id, prompt }),
+      label: 'Save as Boost',
+      icon: 'sparkles',
+      run: () => dispatch({ type: 'saveAsBoost', text: prompt }),
     });
   }
   return items;

@@ -44,8 +44,8 @@ function textHash(text: string): number {
   return hash;
 }
 
-/** What a submission does; `interrupt` is Interrupt & Send. */
-export type SubmitMode = 'send' | 'sendNow' | 'queue' | 'compact' | 'handoff' | 'interrupt';
+/** What a submission does; `interrupt` is Interrupt & Send, `stash` queues paused. */
+export type SubmitMode = 'send' | 'sendNow' | 'queue' | 'stash' | 'compact' | 'handoff' | 'interrupt';
 
 export type SubmitOptions = {
   /** Skip the Ask-on-Enter compact-before-sending hold (used by the card's "Send now" button). */
@@ -341,7 +341,8 @@ export class ComposerModel {
    */
   submit(requested: SubmitMode, options?: SubmitOptions): boolean {
     const interrupt = requested === 'interrupt';
-    const mode = interrupt || requested === 'sendNow' ? 'send' : requested;
+    const stash = requested === 'stash';
+    const mode = interrupt || requested === 'sendNow' ? 'send' : stash ? 'queue' : requested;
     const document = this.hooks.document();
     const sendNow =
       requested === 'sendNow' ||
@@ -360,6 +361,7 @@ export class ComposerModel {
     // first one stood (`caret`), the way it writes them at the caret for a send made before the stand-ins existed.
     const { text: sent, firstAt } = stripUploadTokens(this.state.text);
     if (sent.trim().length === 0 && !uploading) return false;
+    if (stash && document?.queue.capabilities.canStash !== true) return false;
     if (mode !== 'send' && mode !== 'handoff' && document?.queue.capabilities.canQueue !== true) return false;
     const blocked = document?.sendBlockedReason ?? null;
     if (blocked !== null) {
@@ -373,7 +375,11 @@ export class ComposerModel {
     // Text that looks like a key waits for a second Send of the same, unedited text (`secretLike.ts`). A second Send
     // within half a second is the same tap (a double tap), and a Retry of text already confirmed does not ask again.
     this.secretReferences = this.secretReferences.filter((path) => this.state.text.includes(`](${path})`));
-    if ((looksLikeSecret(sent) || this.secretReferences.length > 0) && textHash(sent) !== this.secretConfirmed) {
+    if (
+      !stash &&
+      (looksLikeSecret(sent) || this.secretReferences.length > 0) &&
+      textHash(sent) !== this.secretConfirmed
+    ) {
       const held = this.state.secretHeld;
       const warned = held !== null && held.draftId === this.state.draftId && held.revision === this.state.revision;
       if (!warned || held === null) {
@@ -384,7 +390,7 @@ export class ComposerModel {
       this.secretConfirmed = textHash(sent);
     }
     // Long chats whose prompt cache expired offer to compact first (`compact_prompt.rs`, Q4396).
-    if (requested !== 'sendNow' && this.holdCompactBeforeSend(mode, interrupt, sent, options)) return false;
+    if (!stash && requested !== 'sendNow' && this.holdCompactBeforeSend(mode, interrupt, sent, options)) return false;
     // The core strips the stand-ins itself and sends the text as the draft's next revision (gx-chat-core
     // `composer/upload_tokens.rs`): sent here without them under this revision, gxserver refused a draft it had
     // already saved with them ("Two editors changed the same draft revision").
@@ -392,9 +398,10 @@ export class ComposerModel {
       type: mode,
       text: this.state.text,
       draftVersion: this.version(),
-      unsendMs: unsendMs(),
+      unsendMs: stash ? 0 : unsendMs(),
       // This chat box draws the line a waiting `/clear` shows (`native/composer/ClearArmedLine.tsx`).
       ...(mode === 'send' ? { clearArm: true } : {}),
+      ...(stash ? { paused: true } : {}),
       ...(sendNow ? { sendNow } : {}),
       ...(mode === 'send' && this.startsIn !== null ? { worktree: this.startsIn } : {}),
       ...(interrupt ? { interrupt } : {}),

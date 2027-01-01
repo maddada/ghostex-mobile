@@ -23,6 +23,7 @@ import type {
   GhostexSidebarSpace,
   GhostexSummaryCapabilities,
 } from './mobileSummary';
+import { placeName, placesOf } from '../spaces/homeSpace';
 import { homeChatsOf } from './homeChats';
 import { folderInRepository, mergeRepoIdentities, projectRepoKey, repoIdentity } from './unified/repo';
 
@@ -185,10 +186,11 @@ export function mergeComputers(computers: readonly MergeComputer[]): MergedCompu
   const projectOrder: string[] = [];
   const takenIds = new Set<string>();
   computers.forEach(({ machineId, summary }, machineIndex) => {
-    const order = [
-      ...(summary.workspaceGroups?.projectOrder ?? []),
-      ...summary.projects.map((project) => project.projectId),
-    ].filter((id, index, all) => all.indexOf(id) === index);
+    // By its place in its own computer's order; without one, as that computer lists it.
+    const places = placesOf(summary.workspaceGroups?.projectOrder, summary.projects);
+    const placeOf = (id: string): number => places.get(id) ?? Infinity;
+    const order = summary.projects.map((project) => project.projectId);
+    order.sort((left, right) => (placeOf(left) === placeOf(right) ? 0 : placeOf(left) - placeOf(right)));
     const byId = new Map(summary.projects.map((project) => [project.projectId, project]));
     for (const projectId of order) {
       const project = byId.get(projectId);
@@ -213,7 +215,8 @@ export function mergeComputers(computers: readonly MergeComputer[]): MergedCompu
       if (key !== null && entry === undefined) entries.set(key, { projectId: ownId, machines: new Set([machineIndex]) });
       copies.set(ownId, [{ machineId, projectId }]);
       projects.push(ownId === projectId ? project : { ...project, projectId: ownId });
-      projectOrder.push(ownId);
+      // A GBot nobody has placed anywhere stays without a place, which puts it on top.
+      if (project.gbotsBot === undefined || places.has(projectId)) projectOrder.push(placeName(project, ownId));
     }
   });
   // A worktree under another computer's copy hangs under the entry.

@@ -18,7 +18,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { Json } from '../../rust/document';
 import { AgentMark } from '../cards/agentMark';
 import { subagentOpenAction } from '../cards';
-import { useNativeChatUi, useTranscriptEnv, useTranscriptFlags } from './context';
+import { useNativeChatUi, useTranscriptEnv, useWorkflowCards } from './context';
 import { Glyph } from './icons';
 import { arr, obj, str, type JsonRecord } from './json';
 import { Markdown } from './markdown/Markdown';
@@ -47,7 +47,7 @@ function badgeFill(status: string, theme: TranscriptTheme): string {
 
 /** The cards of every Workflow call `ids` names that the document has a run for. */
 export function WorkflowCards({ ids }: { ids: Json | undefined }) {
-  const { workflowCards } = useTranscriptFlags();
+  const workflowCards = useWorkflowCards();
   const cards = arr(ids)
     .filter((id): id is string => typeof id === 'string')
     .map((id) => [id, obj(workflowCards[id])] as const)

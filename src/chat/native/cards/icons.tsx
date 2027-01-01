@@ -3,9 +3,10 @@
  * SVGs (the same files the GPUI cards name, e.g. `titlebar/help-circle.svg`).
  */
 
+import { memo } from 'react';
 import Svg, { Path } from 'react-native-svg';
 
-import { COORDINATOR_CROWN_PATHS, COORDINATOR_CROWN_STROKE } from '../../../components/sessions/icons';
+import { COLLAB_ICON_PATHS, COORDINATOR_CROWN_PATHS, COORDINATOR_CROWN_STROKE } from '../../../components/sessions/icons';
 
 type GlyphSpec = { paths: string[]; strokeWidth?: number; filled?: boolean; fills?: string[] };
 
@@ -31,6 +32,8 @@ const GLYPHS = {
     ],
   },
   'chevron-right': { paths: ['M9 6l6 6l-6 6'] },
+  /** Goes on to the next item of Catch up (desktop `titlebar/arrow-right.svg`). */
+  'arrow-right': { paths: ['M5 12l14 0', 'M13 18l6 -6', 'M13 6l6 6'] },
   /** The Board pill (desktop `titlebar/layout-board-split.svg`). */
   'layout-board-split': {
     paths: [
@@ -98,6 +101,8 @@ const GLYPHS = {
       'M12 21a6 6 0 0 0 3.715 -10.712',
     ],
   },
+  /** Ghostex Collab: the Share pill and its sheet (`COLLAB_ICON_PATHS`, components/sessions/icons.tsx). */
+  collab: { paths: COLLAB_ICON_PATHS },
   'users-group': {
     paths: [
       'M10 13a2 2 0 1 0 4 0a2 2 0 0 0 -4 0',
@@ -808,7 +813,7 @@ const GLYPHS = {
 
 export type GlyphName = keyof typeof GLYPHS;
 
-export function Glyph({
+export const Glyph = memo(function Glyph({
   name,
   size,
   color,
@@ -843,7 +848,7 @@ export function Glyph({
       ))}
     </Svg>
   );
-}
+});
 
 /** The working strip's spark (`sparkPath` in packages/gx-chat-core/visual/working-strip.json). */
 export const SPARK_PATH =

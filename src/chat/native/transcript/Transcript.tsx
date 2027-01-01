@@ -39,13 +39,16 @@ import { NO_BAR_INSETS } from '../../../components/common/verticalBar/layout';
 import { useScrollToBarEdges } from '../../../components/common/verticalBar/VerticalBarArea';
 import { subscribeToasts, toastCovers } from '../../../components/common/toastStore';
 import { useSettingsStore } from '../../../settings/store';
+import { useToolCallLinesOn } from '../../toolLinesSwitch';
 import { useHasScreenArtBackdrop } from '../../../theme/ScreenArtBackdrop';
 import { columnPercentStyle, useTranscriptColumnPercent } from './rowWidth';
 import { transcriptItemKey, type ChatDocument, type TranscriptItem } from '../../rust/document';
 import type { RustChat } from '../../rust/useRustChat';
 import { EmptyTranscript, LoadingNotice } from '../cards';
 import { holdForAnswer, holdsTranscript, releaseAnswerHold, useAnswerHold } from './answerHold';
+import { AwayFromBottom } from './awayFromBottom';
 import { useReaderPlace } from './readerPlace';
+import { createRowsOnScreen, RowOnScreenContext, type RowsOnScreen } from './rowsOnScreen';
 import { QuestionReplyHost } from './QuestionReply';
 import {
   ChatImagesProvider,
@@ -53,7 +56,12 @@ import {
   RowDetailsProvider,
   TranscriptEnvProvider,
   TranscriptFlagsProvider,
+  WorkCardsProvider,
+  WorkflowCardsProvider,
+  replyWorkCards,
+  replyWorkCardsSignature,
   transcriptFlags,
+  transcriptFlagsSignature,
   useDispatchWithAnswerCancel,
   useNativeChatUi,
   useTranscriptEnv,
@@ -81,8 +89,9 @@ import { REPLY_FADE_MS, useReplyArrival } from './replyArrival';
 import { chatLookOf } from './context';
 import { rowGapOf, useRowGap } from './messageSpacing';
 import { StatusTail, statusTailShown } from '../cards/WorkingCard';
+import { placeInList, useDrawnRows, type Row } from './drawnRows';
 import { foldsKeyOf, quietLinesOf } from './quietLines';
-import { QuietItem, QuietLinesContext, QuietRow, useQuietRow } from './quietView';
+import { DayHeading, QuietItem, QuietLinesContext, QuietRow, useQuietRow } from './quietView';
 import { ReplyFoldsProvider, SmallPageCardsProvider, useAboveNewestReply } from './replyFolds';
 import {
   clearActiveTranscriptOffset,
@@ -124,6 +133,7 @@ const ROW_MAX_WIDTH = 768;
 const EMPTY_DETAILS = {};
 const EMPTY_IMAGES = {};
 const EMPTY_FORMS = {};
+const EMPTY_WORKFLOWS = {};
 const NO_ROWS: readonly TranscriptItem[] = [];
 
 export type NativeTranscriptProps = {
@@ -142,8 +152,6 @@ export type NativeTranscriptProps = {
   sessionKey?: string;
 };
 
-type Row = { item: TranscriptItem; index: number };
-
 export { useTranscriptTheme } from './theme';
 
 /** The providers every transcript row reads: how the list draws, the document's row flags, details and images. */
@@ -151,7 +159,7 @@ export function TranscriptScope({ chat, main, children }: { chat: RustChat; main
   const theme = useTranscriptTheme();
   const filePreviews = useSettingsStore((store) => store.settings.sessionChatFileEditPreviews);
   const mutedThinking = useSettingsStore((store) => store.settings.sessionChatMutedThinking);
-  const toolLines = useSettingsStore((store) => store.settings.chatToolCallLines);
+  const toolLines = useToolCallLinesOn(chat.machine?.id);
   const state = chat.state;
   const document = (main ? chat.painted?.document : null) ?? state?.document ?? null;
   // A subagent's transcript uses the normal display, whatever the main chat's mode (desktop DECISION).
@@ -201,48 +209,17 @@ export function TranscriptScope({ chat, main, children }: { chat: RustChat; main
     ],
   );
   // The document is parsed afresh per frame, so the flags are keyed by their content.
-  const flagsSignature =
-    document === null
-      ? ''
-      : JSON.stringify([
-          document.finalIds,
-          document.answeredPages,
-          document.answersBelow,
-          document.pageAnsweredAt,
-          document.pageAnswer,
-          document.pageSentAt,
-          document.withdrawnPages,
-          document.pageOpenQuestions,
-          document.laterQuestions,
-          document.starredPages,
-          document.openQuestions?.sections,
-          document.savedPrompts,
-          document.rewindAvailable,
-          document.rewindEnabled,
-          obj(document.composerActions)?.stash,
-          obj(document.queue)?.capabilities,
-          document.deliveryCards,
-          document.sendFailureCardPromptId,
-          document.queueTakeBackIds,
-          document.queueTakeBackBusy,
-          document.attachingMessages,
-          document.unsending,
-          document.deferredWork,
-          document.markedHeadingStrength,
-          document.chatTextStrength,
-          document.readAloud?.available,
-          document.readAloud?.speakingId,
-          obj(document.coordinatorBoard)?.itemTitles,
-          document.replyCards,
-          document.answersInBox,
-          document.answersGoInChat,
-          document.chatLook,
-        ]);
+  const flagsSignature = transcriptFlagsSignature(document);
   const flags = useMemo(() => transcriptFlags(document), [flagsSignature]); // eslint-disable-line react-hooks/exhaustive-deps
   const chatLook = flags.chatLook;
   // Only the forms read this, and it changes with every pick, so it rides apart from the flags.
   const formsSignature = JSON.stringify(document?.questionForms ?? null);
   const forms = useMemo(() => document?.questionForms ?? EMPTY_FORMS, [formsSignature]); // eslint-disable-line react-hooks/exhaustive-deps
+  const replyCardsSignature = replyWorkCardsSignature(document);
+  const replyCards = useMemo(() => replyWorkCards(document), [replyCardsSignature]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A running workflow's card changes every second, so it rides apart from the flags too.
+  const workflowsSignature = JSON.stringify(document?.workflowCards ?? null);
+  const workflows = useMemo(() => document?.workflowCards ?? EMPTY_WORKFLOWS, [workflowsSignature]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <TranscriptEnvProvider value={env}>
       <TranscriptFlagsProvider value={flags}>
@@ -250,7 +227,11 @@ export function TranscriptScope({ chat, main, children }: { chat: RustChat; main
           <RowDetailsProvider value={state?.rowDetails ?? EMPTY_DETAILS}>
             <ChatImagesProvider value={state?.images ?? EMPTY_IMAGES}>
               <QuestionFormsProvider value={forms}>
-                <ReplyFoldsProvider folds={main ? document?.replyFolds : undefined}>{children}</ReplyFoldsProvider>
+                <WorkflowCardsProvider value={workflows}>
+                  <WorkCardsProvider value={replyCards}>
+                    <ReplyFoldsProvider folds={main ? document?.replyFolds : undefined}>{children}</ReplyFoldsProvider>
+                  </WorkCardsProvider>
+                </WorkflowCardsProvider>
               </QuestionFormsProvider>
             </ChatImagesProvider>
           </RowDetailsProvider>
@@ -296,7 +277,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
   const painted = main && items === undefined ? chat.painted : null;
   const document = painted?.document ?? state?.document ?? null;
   const rows = items ?? painted?.items ?? state?.items ?? NO_ROWS;
-  const firstRow = painted?.from ?? 0;
+  const places = painted?.places ?? null;
   const inert = painted !== null;
   const { dispatch } = chat;
 
@@ -310,6 +291,8 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
   const listEdges = useScrollToBarEdges(undefined, main ? null : NO_BAR_INSETS);
   const hasScreenArt = useHasScreenArtBackdrop(theme.light);
   const [awayFromBottom, setAwayFromBottom] = useState(false);
+  const away = useMemo(() => new AwayFromBottom(SCROLL_BOTTOM.edgeThreshold, setAwayFromBottom), []);
+  useEffect(() => () => away.stop(), [away]);
   const look = chatLookOf(document);
   // Message spacing: the space every row ends with (`messageSpacing.ts`).
   const rowGap = rowGapOf(look);
@@ -320,11 +303,19 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
     () => (main && document !== null ? quietLinesOf(document) : null),
     [main, quietView, workCards], // eslint-disable-line react-hooks/exhaustive-deps
   );
-  const data = useMemo(() => {
-    const reversed: Row[] = [];
-    for (let at = rows.length - 1; at >= 0; at -= 1) reversed.push({ item: rows[at]!, index: firstRow + at });
-    return reversed;
-  }, [firstRow, rows]);
+  const { disclosures } = useNativeChatUi();
+  // Newest first, without the rows a shut line holds (`drawnRows.ts`).
+  const data = useDrawnRows(rows, places, quietLines, disclosures);
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const linesRef = useRef(quietLines);
+  linesRef.current = quietLines;
+  /** Scrolls to the transcript's row `item`, or to the shut line that holds it; false when the list has neither. */
+  const scrollToRow = useCallback((item: number, viewPosition: number, animated: boolean): boolean => {
+    const index = placeInList(dataRef.current, linesRef.current, item);
+    if (index >= 0) listRef.current?.scrollToIndex({ index, viewPosition, animated });
+    return index >= 0;
+  }, []);
 
   // Transcript search: highlight the words that matched in the rows that hold them, and bring the
   // selected one into view once per explicit navigation (`search.rs`).
@@ -349,10 +340,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
     }
     if (activeItem === null || searchRevision === scrolledRevision.current) return;
     scrolledRevision.current = searchRevision;
-    const position = rows.length - 1 - activeItem;
-    if (position >= 0 && position < rows.length) {
-      listRef.current?.scrollToIndex({ index: position, viewPosition: 0.5, animated: true });
-    }
+    scrollToRow(activeItem, 0.5, true);
   }, [activeItem, rows.length, searchOpen, searchRevision]);
 
   // Files and links: a row's jump scrolls to the message (or the turn holding it) once per click
@@ -368,10 +356,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
     }
     if (filesJumpRevision === filesJumped.current) return;
     filesJumped.current = filesJumpRevision;
-    const position = rows.length - 1 - filesJumpItem;
-    if (position >= 0 && position < rows.length) {
-      listRef.current?.scrollToIndex({ index: position, viewPosition: 0.5, animated: true });
-    }
+    scrollToRow(filesJumpItem, 0.5, true);
   }, [filesJumpItem, filesJumpRevision, rows.length]);
 
   // History: a card's jump scrolls to its message once per tap (`composer/sent_history.rs`).
@@ -389,10 +374,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
     if (sentJumpRevision === sentJumped.current) return;
     sentJumped.current = sentJumpRevision;
     setLanded(sentJump?.mark === true ? { item: sentJumpItem, revision: sentJumpRevision } : null);
-    const position = rows.length - 1 - sentJumpItem;
-    if (position >= 0 && position < rows.length) {
-      listRef.current?.scrollToIndex({ index: position, viewPosition: 0.5, animated: true });
-    }
+    scrollToRow(sentJumpItem, 0.5, true);
   }, [sentJump?.mark, sentJumpItem, sentJumpRevision, rows.length]);
 
   // The Previous question pill and Q-tag links: scroll to the reply holding the question once per
@@ -424,13 +406,13 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
     }
     if (questionJump === null || questionJumpRevision === questionJumped.current) return;
     questionJumped.current = questionJumpRevision;
-    const position = rows.length - 1 - questionJump.item;
     const question = questionJump.question ?? null;
-    if (position >= 0 && position < rows.length) {
-      // Not animated, so the row's place can be measured as soon as it is drawn; rows above it
-      // that were never measured do not matter, since the question is measured where it landed.
-      questionRetry.current = true;
-      listRef.current?.scrollToIndex({ index: position, viewPosition: 0, animated: false });
+    // Not animated, so the row's place can be measured as soon as it is drawn; rows above it
+    // that were never measured do not matter, since the question is measured where it landed.
+    questionRetry.current = true;
+    if (!scrollToRow(questionJump.item, 0, false)) {
+      questionRetry.current = false;
+    } else {
       if (settleTimer.current !== null) clearTimeout(settleTimer.current);
       const target = questionJump.target;
       let tries = 0;
@@ -514,8 +496,6 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
   // exact viewport Y once FlatList lays it out so variable-height cards never cause a 1-turn drift.
   const restoredScrollFor = useRef<string | null>(null);
   const restoreTargetRef = useRef<(PendingRestoreScroll & { until: number; snapped: boolean; jumpedIndex: boolean }) | null>(null);
-  const dataRef = useRef(data);
-  dataRef.current = data;
   const applyPendingRestoreScroll = useCallback(() => {
     const target = restoreTargetRef.current;
     if (target === null) return;
@@ -566,7 +546,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
     if (saved === null) return;
     restoredScrollFor.current = sessionKey;
     listOffset.current = saved.offset;
-    setAwayFromBottom(saved.offset > SCROLL_BOTTOM.edgeThreshold);
+    away.placed(saved.offset);
     noteActiveTranscriptOffset(sessionKey, saved.offset);
     restoreTargetRef.current = { ...saved, until: Date.now() + 2_500, snapped: false, jumpedIndex: false };
     // Start with the saved offset right away so FlatList mounts rows around the saved spot.
@@ -606,15 +586,15 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
         } else if (restoring.anchorKey === undefined && Math.abs(offset - restoring.offset) <= 4) {
           restoreTargetRef.current = null;
         } else {
-          setAwayFromBottom(offset > SCROLL_BOTTOM.edgeThreshold);
+          away.placed(offset);
           return;
         }
       }
-      setAwayFromBottom(offset > SCROLL_BOTTOM.edgeThreshold);
+      away.scrolled(offset);
       if (main && active && sessionKey) noteActiveTranscriptOffset(sessionKey, offset);
       place.onScroll();
     },
-    [active, main, place, sessionKey],
+    [active, away, main, place, sessionKey],
   );
   // A notice with a button (the Inbox's Undo) stands over the end of the messages (`ChatToast.tsx`): the last one ends
   // above it for a reader who is there. One who scrolled up keeps their place.
@@ -629,8 +609,13 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
   const onScrollBeginDrag = useCallback(() => {
     restoreTargetRef.current = null;
     releaseHolds();
+    away.held(true);
     place.onDragStart();
-  }, [place, releaseHolds]);
+  }, [away, place, releaseHolds]);
+  const onScrollEndDrag = useCallback(() => {
+    away.held(false);
+    place.onDragEnd();
+  }, [away, place]);
   const onContentSizeChange = useCallback(() => {
     if (restoreTargetRef.current !== null) {
       applyPendingRestoreScroll();
@@ -665,9 +650,17 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
   // take that share of the pane instead of the composer's 768pt column (./rowWidth.ts).
   const rowWidth = useTranscriptColumnPercent(main);
 
+  // What moves in a row stops once the row is scrolled away (`rowsOnScreen.ts`).
+  const [{ rowsOnScreen, rowOnScreen }] = useState(rowsOnScreenOf);
+  const { onViewableItemsChanged: notePlaceRows } = place;
+  const onViewableItemsChanged = useRef((info: { viewableItems: readonly { key: string }[] }) => {
+    notePlaceRows(info);
+    rowsOnScreen.set(info.viewableItems.map((token) => token.key));
+  }).current;
+
   const renderItem = useCallback(
     ({ item: row }: ListRenderItemInfo<Row>) => (
-      <>
+      <RowOnScreenContext.Provider value={rowOnScreen(transcriptItemKey(row.item))}>
       <TranscriptRowFrame
         item={row.item}
         index={row.index}
@@ -686,7 +679,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
         placeRef={place.rowRef(transcriptItemKey(row.item))}
       />
       {landed?.item === row.index ? <LandedMark key={landed.revision} /> : null}
-      </>
+      </RowOnScreenContext.Provider>
     ),
     [
       activeInRow,
@@ -701,6 +694,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
       newestRowRef,
       onNewestLayout,
       place.rowRef,
+      rowOnScreen,
       rowGap,
       rowWidth,
       searchItems,
@@ -792,12 +786,12 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
             : { minIndexForVisible: 0, autoscrollToTopThreshold: SCROLL_BOTTOM.edgeThreshold }
         }
         onScrollBeginDrag={onScrollBeginDrag}
-        onScrollEndDrag={place.onDragEnd}
+        onScrollEndDrag={onScrollEndDrag}
         onMomentumScrollBegin={place.onCoastStart}
         onMomentumScrollEnd={place.onCoastEnd}
         onContentSizeChange={onContentSizeChange}
         onLayout={place.onSizeChange}
-        onViewableItemsChanged={place.onViewableItemsChanged}
+        onViewableItemsChanged={onViewableItemsChanged}
         viewabilityConfig={VIEWABILITY}
         keyboardDismissMode="interactive"
         // Android's scroll-into-view for a focused field is mirrored in an inverted list; the
@@ -981,6 +975,7 @@ const TranscriptRowFrame = memo(function TranscriptRowFrame({
       >
         <RowFindContext.Provider value={find}>
           <SmallPageCardsProvider value={smallPageCards}>
+            <DayHeading index={index} gap={rowGap} />
             {quiet !== null ? (
               <QuietRow item={item} index={index} state={quiet} rowGap={rowGap} />
             ) : (
@@ -1014,7 +1009,22 @@ function StatusTailFrame({
   );
 }
 
-/** Any row with a point on screen counts as on screen (`readerPlace.ts`). */
+/** The list's rows on screen, and one steady context value per row, so a row does not draw again for it. */
+function rowsOnScreenOf() {
+  const rowsOnScreen = createRowsOnScreen();
+  const values = new Map<string, { rows: RowsOnScreen; key: string }>();
+  const rowOnScreen = (key: string) => {
+    let value = values.get(key);
+    if (value === undefined) {
+      value = { rows: rowsOnScreen, key };
+      values.set(key, value);
+    }
+    return value;
+  };
+  return { rowsOnScreen, rowOnScreen };
+}
+
+/** Any row with a point on screen counts as on screen (`readerPlace.ts`, `rowsOnScreen.ts`). */
 const VIEWABILITY = { itemVisiblePercentThreshold: 1 };
 
 const styles = StyleSheet.create({

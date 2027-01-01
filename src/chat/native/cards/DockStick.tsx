@@ -35,11 +35,18 @@ import { ScreenArtBackdrop, useHasScreenArtBackdrop } from '../../../theme/Scree
 import { useChatGlassFills } from '../transcript/glassFills';
 import { FOLD_MS } from '../transcript/foldMotion';
 import { PROSE_LINE, useTranscriptTheme } from '../transcript/theme';
+import { roomAtEnd } from './dockEnd';
 
 /** Where the list stands in the chat, and the chat's size: what its artwork fills. */
 export type DockArtPlace = { x: number; y: number; width: number; height: number };
 
-type Stick = { place: DockArtPlace | null; scrollY: Animated.Value; top: number | undefined; next: number | undefined };
+type Stick = {
+  place: DockArtPlace | null;
+  scrollY: Animated.Value;
+  top: number | undefined;
+  next: number | undefined;
+  onHeight: (height: number) => void;
+};
 const StickContext = createContext<Stick | null>(null);
 /** How far a header reaches into the list's padding on both sides. */
 const REACH = 4;
@@ -53,7 +60,10 @@ export function DockStick({ children }: { children: ReactNode }) {
   return (
     <View
       style={[styles.stick, { backgroundColor: art ? undefined : fill }]}
-      onLayout={(event) => setHeight(event.nativeEvent.layout.height)}
+      onLayout={(event) => {
+        setHeight(event.nativeEvent.layout.height);
+        stick?.onHeight(event.nativeEvent.layout.height);
+      }}
     >
       {art && stick !== null && stick.place !== null && stick.top !== undefined && height > 0 ? (
         <HeaderArt
@@ -119,13 +129,17 @@ function HeaderArt({
   );
 }
 
-/** The Inbox's list, whose `DockStick` children are its sticky headers. */
+/** The Inbox's list, whose `DockStick` children are its sticky headers. It never ends with one half pushed out (`dockEnd.ts`). */
 export const StickyDockScroll = forwardRef<
   ScrollViewInstance,
   ComponentProps<typeof ScrollView> & { place: DockArtPlace | null }
->(function StickyDockScroll({ children, place, ...props }, ref) {
+>(function StickyDockScroll({ children, place, onLayout, ...props }, ref) {
   const [scrollY] = useState(() => new Animated.Value(0));
   const [tops, setTops] = useState<Readonly<Record<string, number>>>({});
+  const [heights, setHeights] = useState<Readonly<Record<string, number>>>({});
+  const [viewport, setViewport] = useState(0);
+  /** Where the last row ends, which the room under it doesn't move. */
+  const [rowsEnd, setRowsEnd] = useState(0);
   const onScroll = useMemo(
     () => Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true }),
     [scrollY],
@@ -150,7 +164,13 @@ export const StickyDockScroll = forwardRef<
       />,
       <StickContext.Provider
         key={key}
-        value={{ place, scrollY, top: tops[key], next: next === undefined ? undefined : tops[next] }}
+        value={{
+          place,
+          scrollY,
+          top: tops[key],
+          next: next === undefined ? undefined : tops[next],
+          onHeight: (height) => setHeights((now) => (now[key] === height ? now : { ...now, [key]: height })),
+        }}
       >
         {item}
       </StickContext.Provider>,
@@ -159,9 +179,29 @@ export const StickyDockScroll = forwardRef<
   drawn.forEach((item, index) => {
     if (isValidElement(item) && item.type === StickContext.Provider) sticky.push(index);
   });
+  const padding = StyleSheet.flatten(props.contentContainerStyle) ?? {};
+  const paddingBottom = Number(padding.paddingBottom ?? padding.paddingVertical ?? padding.padding ?? 0);
+  const titles = headers.flatMap((key) => {
+    const [top, height] = [tops[key], heights[key]];
+    return top === undefined || height === undefined ? [] : [{ top, height }];
+  });
+  const room = roomAtEnd(viewport, rowsEnd + paddingBottom, titles);
   return (
-    <Animated.ScrollView {...props} ref={ref} onScroll={onScroll} scrollEventThrottle={16} stickyHeaderIndices={sticky}>
+    <Animated.ScrollView
+      // Bouncing past the end would push the top title out again.
+      bounces={false}
+      {...props}
+      ref={ref}
+      onLayout={(event) => {
+        setViewport(event.nativeEvent.layout.height);
+        onLayout?.(event);
+      }}
+      onScroll={onScroll}
+      scrollEventThrottle={16}
+      stickyHeaderIndices={sticky}
+    >
       {drawn}
+      <View key="end" style={{ height: room }} onLayout={(event) => setRowsEnd(event.nativeEvent.layout.y)} />
     </Animated.ScrollView>
   );
 });

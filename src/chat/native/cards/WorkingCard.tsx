@@ -49,9 +49,9 @@ const BOX_GAP = 9;
  */
 
 /** Nothing stacks between the card and the chat box: no card band and nothing above the box in the composer. */
-function sitsOnBox(document: ChatDocument): boolean {
+function sitsOnBox(document: ChatDocument, inboxShown: boolean): boolean {
   return (
-    !chatCardsShown(document) &&
+    !chatCardsShown(document, inboxShown) &&
     document.incomingDraft === null &&
     !document.note.open &&
     document.catchUp?.open !== true &&
@@ -61,9 +61,9 @@ function sitsOnBox(document: ChatDocument): boolean {
 }
 
 /** The card's share of the gap under it: the card band brings its own top padding, the composer 6. */
-export function cardGap(document: ChatDocument): number {
-  if (sitsOnBox(document)) return BOX_GAP - COMPOSER_TOP_PADDING;
-  return chatCardsShown(document) ? 0 : STACK_GAP - COMPOSER_TOP_PADDING;
+export function cardGap(document: ChatDocument, inboxShown = false): number {
+  if (sitsOnBox(document, inboxShown)) return BOX_GAP - COMPOSER_TOP_PADDING;
+  return chatCardsShown(document, inboxShown) ? 0 : STACK_GAP - COMPOSER_TOP_PADDING;
 }
 
 /** Whether the working card draws a bar (the same test `WorkingCard` returns null on). */

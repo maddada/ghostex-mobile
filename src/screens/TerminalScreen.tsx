@@ -117,7 +117,8 @@ import { isDemoMachineId } from '../demo/identity';
 import SessionLinksSheet from '../chat/native/SessionLinksSheet';
 import { showSuggestedSessionLinks } from '../chat/native/sessionLinks';
 import type { TabSwipe } from '../chat/native/TabSwipe';
-import WarmChats from '../chat/native/WarmChats';
+import { useChatPager } from '../chat/native/chatPager';
+import WarmChats, { type Finger } from '../chat/native/WarmChats';
 import { useSessionLinksRefresh } from '../chat/native/useSessionLinksRefresh';
 import { useTranscriptTheme } from '../chat/native/transcript/theme';
 import { DuoChromeCopy, PanesCopy, RemoteScreenCopy, RenameCopy, SessionCopy, TerminalHeaderCopy } from '../copy';
@@ -176,6 +177,8 @@ import type { SidebarMenuCommand } from './sessions-screen/sidebar-menus';
 import { styles } from './terminal-screen/styles';
 import { SplitChatPanes, SplitPaneChat, SplitTabsHeader } from './terminal-screen/SplitTabs';
 import { splitView, splitWindow } from '../terminal/tabSplit';
+import TabChat from './terminal-screen/TabChat';
+import { useTabsBeside } from './terminal-screen/chatsBeside';
 import { useTerminalAgentActions } from './terminal-screen/use-agent-actions';
 import { padPlace, useKeyboardEntry } from './terminal-screen/use-keyboard-entry';
 import { useTerminalMenuAction } from './terminal-screen/use-terminal-menu-action';
@@ -205,7 +208,6 @@ const TABS_EDGE_MARGIN = 10;
 const TAB_CLOSE_ARM_MS = 400;
 
 /** A parked chat's Terminal View, which it cannot be asked for (it takes no touches). */
-const NO_CHAT_SWITCH = (): void => undefined;
 
 /** The native chat's More actions rows this screen performs (the terminal menu's own actions). */
 const NATIVE_CHAT_HOST_ACTIONS: readonly string[] = [
@@ -1324,11 +1326,10 @@ export default function TerminalScreen({ navigation, route }: Props) {
    * User: "make the chat box fill the bottom width and not rounded". The chat box is a square dock flush on the
    * screen's bottom edge that keeps the home indicator's or gesture bar's inset inside its own background
    * (`NativeComposer`), so while it shows the spacer goes (supersedes the 2026-10-29 spacing above for the chat box).
-   * A question card standing in its place keeps the spacer.
+   * A question card standing in its place keeps the spacer, inside the chat: each chat beside the others has its own.
    */
-  const [chatComposerShown, setChatComposerShown] = useState(true);
-  const chatBottomSpacer =
-    headerPlacement.kind === 'top' && !(Platform.OS === 'android' && keyboardVisible) && !chatComposerShown;
+  const chatBottomRoom =
+    headerPlacement.kind === 'top' && !(Platform.OS === 'android' && keyboardVisible) ? insets.bottom : 0;
   // The same buttons in the iPhone Duo's side bar (rail) and status band (`useTerminalRailButtons`).
   const railButtons = useTerminalRailButtons({
     appearance,
@@ -1407,6 +1408,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
     () => (airChat ? { owner: airOwner, open: airDetailsOpen, onClose: () => setAirDetailsOpen(false) } : null),
     [airChat, airOwner, airDetailsOpen],
   );
+  const airBeside = useMemo(() => (airChat ? { owner: null, open: false, onClose: () => undefined } : null), [airChat]);
   // After Chat view, or Panes closing the second pane beside a chat, a tab can lie under the finger, often its ×, so
   // the × waits a moment after every such change of the band's row. Opening the second pane puts "More options" there
   // instead. No other phone's row changes under a finger: the × closes at once there.
@@ -1474,9 +1476,9 @@ export default function TerminalScreen({ navigation, route }: Props) {
     ];
   }, [activeSession, agentActionsCapable, beadsOn, docsEnabled, chatTabsOnly]);
 
-  // A sideways swipe on the chat's transcript, or anywhere on the terminal's state screen (Connecting, Connection
-  // Failed, Disconnected: `TerminalStateOverlay`): the tab before or after it in the strip (`TabSwipe.tsx`), taken as
-  // a tap on that tab takes it. Not with two panes, whose edges and contents are their own.
+  // A sideways swipe anywhere on the terminal's state screen (Connecting, Connection Failed, Disconnected:
+  // `TerminalStateOverlay`): the tab before or after it in the strip (`TabSwipe.tsx`), taken as a tap on that tab takes
+  // it. Not with two panes, whose edges and contents are their own.
   const chatTabSwipe = useMemo<TabSwipe | null>(() => {
     if (twoPanes !== null || tabs.length < 2) return null;
     const neighbour = (delta: -1 | 1): TerminalTab | undefined => {
@@ -1494,6 +1496,26 @@ export default function TerminalScreen({ navigation, route }: Props) {
       },
     };
   }, [handleSelectTab, tabs.length, twoPanes]);
+
+  // The chats beside each other (`chat/native/chatPager.tsx`): the same swipe, which there moves the whole chat.
+  const chatsSwipe = chatModeActive && twoPanes === null && sideBySide === null;
+  const tabKeys = useMemo(() => tabs.map((tab) => tab.sessionKey), [tabs]);
+  const tabsBeside = useTabsBeside(tabs, selectedSessionKey, chatsSwipe);
+  const chatFinger = useRef<Finger>({ at: 0, swipe: null });
+  const selectSwipedTab = useCallback(
+    (sessionKey: string): string | null => {
+      if (useTerminalStore.getState().tabs.some((tab) => tab.sessionKey === sessionKey)) handleSelectTab(sessionKey);
+      return useTerminalStore.getState().selectedSessionKey;
+    },
+    [handleSelectTab],
+  );
+  const { pager: chatPager, pan: chatPan } = useChatPager({
+    selectedKey: selectedSessionKey,
+    keys: tabKeys,
+    enabled: chatsSwipe && tabs.length > 1,
+    select: selectSwipedTab,
+    finger: chatFinger.current,
+  });
 
   // What the chat's More actions rows and cards ask of the screen: the terminal menu's own actions, on the selected
   // session (a touch in a chat pane selects its session before its rows are reached). Kill Session and the rows shared
@@ -1538,9 +1560,8 @@ export default function TerminalScreen({ navigation, route }: Props) {
     [navigation],
   );
   /*
-   * The selected tab's chat gets props that keep their identity while nothing in them changed, and its surface is
-   * memoized (`SessionChatSurface`): the screen's renders (a tab change, a session list read, the keyboard) then
-   * redraw the chat only when what it is given changed. The parked chats are drawn once anyway (`WarmChats.tsx`).
+   * The chats get props that keep their identity while nothing in them changed, and each is memoized (`TabChat`): the
+   * screen's renders (a tab change, a session list read, the keyboard) then redraw only what it changed.
    */
   const activeChatHostAction = useMemo(
     () => chatHostActionFor(chatMachineTarget, activeProjectId),
@@ -1550,16 +1571,6 @@ export default function TerminalScreen({ navigation, route }: Props) {
     if (chatModeActive) toggleChatView();
   }, [chatModeActive, toggleChatView]);
   const openLinksSheet = useCallback((): void => setLinksSheetVisible(true), []);
-  const activeSessionLinks = activeSession?.links;
-  const activeSessionShowSuggestedLinks = showSuggestedSessionLinks(activeSession);
-  const activeChatLinks = useMemo(
-    () => ({
-      links: activeSessionLinks,
-      showSuggested: activeSessionShowSuggestedLinks,
-      onOpen: openLinksSheet,
-    }),
-    [activeSessionLinks, activeSessionShowSuggestedLinks, openLinksSheet],
-  );
   const activeChatStyle = useMemo(
     () => (chatFoldInset > 0 ? [styles.terminal, { marginBottom: chatFoldInset }] : styles.terminal),
     [chatFoldInset],
@@ -1692,6 +1703,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
             onClose={closeHeaderTab}
             drag={tabDrag}
             dragBar="single"
+            pager={chatsSwipe ? chatPager : null}
           />
         )}
         {chatTabsOnly && panesAvailable && !airChat ? panesButton(styles.headerButton) : null}
@@ -1833,40 +1845,49 @@ export default function TerminalScreen({ navigation, route }: Props) {
                   }
                 : null
             }
+            activeIsNew={activeSession?.isDraft === true}
+            selectedKey={selectedSessionKey}
             openKeys={tabs.map((tab) => tab.sessionKey)}
             excludeKey={paneChatKey}
-            render={(chat, parked) =>
-              parked ? (
-                <SessionChatSurface
-                  machine={chat.machine}
-                  projectId={chat.projectId}
-                  sessionId={chat.sessionId}
-                  onSwitchToTerminal={NO_CHAT_SWITCH}
-                  visible={false}
-                  parked
-                  style={styles.terminal}
-                />
-              ) : (
-                <SessionChatSurface
-                  machine={chat.machine}
-                  projectId={chat.projectId}
-                  sessionId={chat.sessionId}
-                  onSwitchToTerminal={activeChatSwitchToTerminal}
-                  hostActions={activeChatHostActions}
-                  onHostAction={activeChatHostAction}
-                  visible={chatModeActive && twoPanes === null}
-                  screenFocused={isFocused}
-                  openSearchRequestId={chatSearchRequestId}
-                  openSessionNoteRequestId={chatSessionNoteRequestId}
-                  onQueueCountChange={handleChatQueueCount}
-                  onComposerShownChange={setChatComposerShown}
-                  tabSwipe={chatTabSwipe}
-                  links={activeChatLinks}
-                  air={air}
-                  style={activeChatStyle}
-                />
-              )
-            }
+            shown={chatModeActive && twoPanes === null}
+            beside={tabsBeside}
+            pager={chatPager}
+            pan={chatPan}
+            finger={chatFinger.current}
+            render={(chat, parked) => (
+              <TabChat
+                target={chat}
+                parked={parked}
+                onOpenLinks={openLinksSheet}
+                bottomRoom={chatBottomRoom}
+                air={parked ? airBeside : air}
+                style={activeChatStyle}
+                openSearchRequestId={chatSearchRequestId}
+                openSessionNoteRequestId={chatSessionNoteRequestId}
+                {...(parked
+                  ? {}
+                  : {
+                      onSwitchToTerminal: activeChatSwitchToTerminal,
+                      hostActions: activeChatHostActions,
+                      onHostAction: activeChatHostAction,
+                      visible: chatModeActive && twoPanes === null,
+                      screenFocused: isFocused,
+                      onQueueCountChange: handleChatQueueCount,
+                    })}
+              />
+            )}
+            renderEmpty={(tab) => (
+              <View
+                style={[
+                  styles.terminal,
+                  { backgroundColor: tab.chat === null ? terminalSurface.background : chatBackground },
+                ]}
+              >
+                {tab.chat === null ? null : (
+                  <ScreenArtBackdrop baseColor={chatBackground} area="chat" lightOverride={chatLight} />
+                )}
+              </View>
+            )}
           />
         ) : null}
         {activeTab !== null && !chatModeActive && twoPanes === null && (
@@ -1895,7 +1916,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
         )}
         {twoPanes === null && sideBySide === null ? queuedPill : null}
         {/* With two panes the screen's edges are their title bars' and contents': no edge swipe there. The chat view
-            swipes on its transcript instead (`chatTabSwipe`), clear of the edges. */}
+            swipes on its transcript instead (`chatPager`), clear of the edges. */}
         {twoPanes === null && !chatModeActive && tabs.length > 1 && (
           <EdgeSwipeZones onPrev={() => switchTabBy(-1)} onNext={() => switchTabBy(1)} />
         )}
@@ -2019,10 +2040,10 @@ export default function TerminalScreen({ navigation, route }: Props) {
           // keeps the inset below it with the keyboard down; with the keyboard up
           // on Android the composer's own keyboard gap is the only space left
           // above the keyboard, and on the iPhone Duo the composer's own bottom
-          // margin is the only one (`chatBottomSpacer`).
+          // margin is the only one (`chatBottomRoom`).
           <View
             testID="terminal-bottom-spacer"
-            style={{ height: (chatModeActive ? chatBottomSpacer : !keyboardVisible) ? insets.bottom : 0 }}
+            style={{ height: chatModeActive || keyboardVisible ? 0 : insets.bottom }}
           />
         )}
       </View>

@@ -15,17 +15,30 @@
  * live read still running. The least recently selected beyond the limit closes, as every chat closed before, which
  * bounds what the warm ones hold; a closed tab's chat closes at once.
  *
+ * CDXC:SessionChat 2027-01-01 DECISION: User, of swiping between tabs: "I want it to be very smooth and ready". The
+ * chats of the two tabs right beside the selected one are mounted before anybody goes there (`useChatsAhead`), parked
+ * like the others, and a swipe shows them beside it (`chatPager.tsx`). They count within the same limit, before the
+ * ones selected earlier.
+ *
  * SEE-ALSO: src/screens/TerminalScreen.tsx (what each chat is given), src/chat/rust/host.ts (`setShown`, one host per
- * chat), src/chat/native/TabSwipe.tsx (a warm chat slides in when it is shown again).
+ * chat), src/screens/terminal-screen/chatsBeside.ts (which chats may be mounted ahead).
  */
 
-import { useRef, type ReactElement, type ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { startTransition, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { AppState } from 'react-native';
+import type { PanGesture } from 'react-native-gesture-handler';
 
 import type { MachineConnectionTarget } from '../../machines/credentials';
+import { anyRustChatOpening, rustChatKey } from '../rust/host';
+import { ChatPagerView, ChatSheet, type ChatPager } from './chatPager';
 
-/** How many chats stay mounted: the selected tab's and the ones selected just before it. */
+/** How many chats stay mounted: the selected tab's, the two beside it and the ones selected just before it. */
 export const WARM_CHAT_LIMIT = 4;
+
+/** How long the chat on screen has been open, and how long no finger was on it, before one beside it is mounted. */
+const SETTLED_MS = 700;
+const UNTOUCHED_MS = 400;
+const LOOK_MS = 250;
 
 /** One tab's chat: which chat it is, as the selected tab last gave it. */
 export type WarmChatTarget = {
@@ -36,78 +49,185 @@ export type WarmChatTarget = {
   sessionId: string;
 };
 
+/** The tab before or after the selected one. */
+export type TabBeside = {
+  sessionKey: string;
+  /** Its chat, or null where its terminal shows. */
+  chat: WarmChatTarget | null;
+  /** Whether that chat may be mounted before anybody goes there. */
+  ahead: boolean;
+};
+
 type Props = {
+  /** The selected tab, whatever it shows. */
+  selectedKey: string | null;
   /** The selected tab's chat, or null while it has none (a terminal-only tab, a chat shown in a pane). */
   active: WarmChatTarget | null;
+  /** Whether that is a new chat nobody wrote in: no text of it is to come, so the ones beside it don't wait for any. */
+  activeIsNew: boolean;
+  /** Whether that chat is on screen, rather than mounted for later behind its terminal. */
+  shown: boolean;
+  /** The next tab first, then the one before. */
+  beside: readonly TabBeside[];
   /** The session keys of the open tabs: a chat whose tab closed goes at once. */
   openKeys: readonly string[];
   /** A chat that must not be mounted here (it is shown in a pane, which holds its own screen of it). */
   excludeKey?: string | null;
   limit?: number;
+  pager: ChatPager;
+  pan: PanGesture;
+  /** When a finger last touched the text, and whether a swipe began. */
+  finger: Finger;
   /**
-   * Draws one chat: `parked` for every chat but the selected one. The element must be the same component for a chat
-   * parked or not, so that selecting it again keeps it mounted.
+   * Draws one chat: `parked` for every chat but the selected one. The element must be the same memoized component for a
+   * chat parked or not, so that selecting it again keeps it mounted and a parked one is not drawn again with the screen.
    */
   render: (target: WarmChatTarget, parked: boolean) => ReactNode;
+  /** What a swipe shows of a tab beside whose chat is not mounted: its background. */
+  renderEmpty: (tab: TabBeside) => ReactNode;
 };
+
+/** What `useChatPager` tells of the finger: `at` since when nothing of it came, `swipe` for a swipe that just began. */
+export type Finger = { at: number; swipe: (() => void) | null };
 
 type Entry = { target: WarmChatTarget; order: number };
 
-export default function WarmChats({ active, openKeys, excludeKey = null, limit = WARM_CHAT_LIMIT, render }: Props) {
-  // Most recently selected first. Worked out during render, so a selected chat is mounted (or shown) in the same
-  // commit as the tab change; the same inputs always give the same list.
-  const recent = useRef<Entry[]>([]);
-  const nextOrder = useRef(0);
-  const parkedCache = useRef(new Map<string, ReactElement>());
-  const open = new Set(openKeys);
-  let entries = recent.current.filter(
-    (entry) =>
-      open.has(entry.target.sessionKey) &&
-      entry.target.sessionKey !== excludeKey &&
-      entry.target.sessionKey !== active?.sessionKey,
-  );
-  if (active !== null && active.sessionKey !== excludeKey) {
-    const known = recent.current.find((entry) => entry.target.sessionKey === active.sessionKey);
-    entries = [{ target: active, order: known?.order ?? nextOrder.current++ }, ...entries];
-  }
-  entries = entries.slice(0, Math.max(1, limit));
-  recent.current = entries;
-
-  // A parked chat is drawn once when it parks, and the same element is handed back on every later render: React then
-  // skips it, so the screen's renders (a few per tab change) redraw only the chat on screen, not every warm one.
-  const parkedElements = parkedCache.current;
-  for (const key of parkedElements.keys()) {
-    if (key === active?.sessionKey || !entries.some((entry) => entry.target.sessionKey === key)) {
-      parkedElements.delete(key);
-    }
-  }
-  // In a fixed order (first mounted first), so a switch moves no native view; only the selected one is seen.
-  const mounted = [...entries].sort((left, right) => left.order - right.order);
-  return (
-    <>
-      {mounted.map(({ target }) => {
-        if (target.sessionKey === active?.sessionKey) {
-          return (
-            <View key={target.sessionKey} style={StyleSheet.absoluteFill} pointerEvents="box-none">
-              {render(target, false)}
-            </View>
-          );
-        }
-        let element = parkedElements.get(target.sessionKey);
-        if (element === undefined) {
-          element = (
-            <View key={target.sessionKey} style={styles.parked} pointerEvents="none">
-              {render(target, true)}
-            </View>
-          );
-          parkedElements.set(target.sessionKey, element);
-        }
-        return element;
-      })}
-    </>
-  );
+/**
+ * Which of the chats beside may be mounted now. One after the other, once the chat on screen is there and the phone has
+ * nothing else to do; at once when a swipe begins that would show one.
+ */
+function useChatsAhead(
+  activeKey: string | null,
+  shown: boolean,
+  beside: readonly TabBeside[],
+  finger: Finger,
+  newChat: string | null,
+) {
+  const [ready, setReady] = useState<readonly string[]>([]);
+  const wanted = shown ? beside.filter((tab) => tab.chat !== null && tab.ahead) : [];
+  const next = wanted.find((tab) => !ready.includes(tab.sessionKey))?.sessionKey ?? null;
+  const all = wanted.map((tab) => tab.sessionKey).join('\n');
+  const shownAt = useRef(0);
+  useEffect(() => {
+    shownAt.current = Date.now();
+  }, [activeKey, shown]);
+  useEffect(() => {
+    if (next === null) return undefined;
+    const add = (more: readonly string[]): void => setReady((keys) => [...new Set([...keys, ...more])]);
+    const timer = setInterval(() => {
+      const now = Date.now();
+      if (AppState.currentState !== 'active' || now - shownAt.current < SETTLED_MS) return;
+      if (now - finger.at < UNTOUCHED_MS || anyRustChatOpening(newChat)) return;
+      startTransition(() => add([next]));
+    }, LOOK_MS);
+    const swipe = (): void => add(all.split('\n'));
+    finger.swipe = swipe;
+    return () => {
+      clearInterval(timer);
+      if (finger.swipe === swipe) finger.swipe = null;
+    };
+  }, [next, all, finger, newChat]);
+  const openOnes = ready.filter((key) => wanted.some((tab) => tab.sessionKey === key));
+  if (openOnes.length !== ready.length) setReady(openOnes);
+  return openOnes;
 }
 
-const styles = StyleSheet.create({
-  parked: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, opacity: 0 },
-});
+/** The chats that stay mounted, most wanted first: the selected tab's, those beside it, then the ones selected last. */
+export function warmEntries(
+  before: readonly Entry[],
+  active: WarmChatTarget | null,
+  beside: readonly WarmChatTarget[],
+  keep: (sessionKey: string) => boolean,
+  limit: number,
+  nextOrder: () => number,
+): { entries: Entry[]; recent: Entry[] } {
+  const known = new Map(before.map((entry) => [entry.target.sessionKey, entry]));
+  const entryOf = (target: WarmChatTarget): Entry => ({
+    target,
+    order: known.get(target.sessionKey)?.order ?? nextOrder(),
+  });
+  const entries: Entry[] = active !== null && keep(active.sessionKey) ? [entryOf(active)] : [];
+  const has = (key: string): boolean => entries.some((entry) => entry.target.sessionKey === key);
+  for (const target of beside) {
+    if (!keep(target.sessionKey) || has(target.sessionKey)) continue;
+    entries.push(known.get(target.sessionKey) ?? entryOf(target));
+  }
+  for (const entry of before) if (keep(entry.target.sessionKey) && !has(entry.target.sessionKey)) entries.push(entry);
+  const mounted = entries.slice(0, Math.max(1, limit));
+  // By when each was last selected, which the ones beside don't change.
+  const first = mounted.filter((entry) => entry.target.sessionKey === active?.sessionKey);
+  const earlier = before.flatMap((entry) =>
+    mounted.filter((kept) => kept.target.sessionKey === entry.target.sessionKey && !first.includes(kept)),
+  );
+  const fresh = mounted.filter((entry) => !first.includes(entry) && !earlier.includes(entry));
+  return { entries: mounted, recent: [...first, ...earlier, ...fresh] };
+}
+
+export default function WarmChats({
+  active,
+  activeIsNew,
+  selectedKey,
+  shown,
+  beside,
+  openKeys,
+  excludeKey = null,
+  limit = WARM_CHAT_LIMIT,
+  pager,
+  pan,
+  finger,
+  render,
+  renderEmpty,
+}: Props) {
+  const newChat = activeIsNew && active !== null ? rustChatKey(active) : null;
+  const ahead = useChatsAhead(active?.sessionKey ?? null, shown, beside, finger, newChat);
+  // Worked out during render, so a selected chat is mounted (or shown) in the same commit as the tab change; the same
+  // inputs always give the same list.
+  const recent = useRef<Entry[]>([]);
+  const order = useRef(0);
+  const open = new Set(openKeys);
+  const warm = new Set(recent.current.map((entry) => entry.target.sessionKey));
+  const { entries, recent: byRecency } = warmEntries(
+    recent.current,
+    active,
+    beside.flatMap(({ sessionKey, chat }) =>
+      chat !== null && (ahead.includes(sessionKey) || warm.has(sessionKey)) ? [chat] : [],
+    ),
+    (key) => key !== excludeKey && (open.has(key) || key === active?.sessionKey),
+    limit,
+    () => order.current++,
+  );
+  // Only once it is drawn: a chat that is mounted ahead may be given up half way for something the user did.
+  useLayoutEffect(() => {
+    recent.current = byRecency;
+  });
+
+  // In a fixed order (first mounted first), so a switch moves no native view.
+  const mounted = [...entries].sort((left, right) => left.order - right.order);
+  const swipes = shown && openKeys.length > 1;
+  const empty = !swipes
+    ? []
+    : beside.filter(
+        (tab) => tab.chat === null || !entries.some((entry) => entry.target.sessionKey === tab.sessionKey),
+      );
+  return (
+    <ChatPagerView pager={pager} pan={pan} enabled={swipes}>
+      {empty.map((tab) => (
+        <ChatSheet key={`empty:${tab.sessionKey}`} pager={pager} sessionKey={tab.sessionKey} active={false}>
+          {renderEmpty(tab)}
+        </ChatSheet>
+      ))}
+      {mounted.map(({ target }) => {
+        const key = target.sessionKey;
+        const selected = key === active?.sessionKey;
+        // The chat of a tab that shows its terminal now stays warm, but a swipe to that tab doesn't show it.
+        // Nor does the selected tab itself once it has no chat to show: its terminal stands there.
+        const hidden = empty.some((tab) => tab.sessionKey === key) || (active === null && key === selectedKey);
+        return (
+          <ChatSheet key={key} pager={pager} sessionKey={key} active={selected} hidden={hidden}>
+            {render(target, !selected)}
+          </ChatSheet>
+        );
+      })}
+    </ChatPagerView>
+  );
+}

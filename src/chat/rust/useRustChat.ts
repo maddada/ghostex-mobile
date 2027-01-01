@@ -22,8 +22,17 @@ import type { UserAction } from './actions';
 import type { ChatViewRequest } from './effects';
 import type { ChatMeasurement } from './events';
 import type { ChatCoreQuery } from './core-types';
-import { acquireRustChatHost, rustChatKey, type RustChatHost, type RustChatState, type RustChatTarget } from './host';
+import {
+  acquireRustChatHost,
+  runningRustChatHost,
+  rustChatKey,
+  type RustChatHost,
+  type RustChatState,
+  type RustChatTarget,
+} from './host';
+import { chatMachineLink } from './machine-link';
 import { readPaintedChat, type PaintedChat } from './paintedChat';
+import { markSessionOpen } from '../../terminal/openTiming';
 
 export type RustChat = {
   /** Null while no target is set. */
@@ -71,19 +80,24 @@ const emptySnapshot = (): null => null;
 const AT_ONCE: ReadonlySet<UserAction['type']> = new Set(['retry', 'searchOpen', 'searchQuery', 'searchClose']);
 
 /** Whether the core has nothing to show yet: no rows, and it does not know that there are none. */
-function stillLoading(state: RustChatState | null): boolean {
+export function stillLoading(state: RustChatState | null): boolean {
   if (state === null) return true;
   if (state.status === 'failed' || state.items.length > 0) return false;
   const { document } = state;
   return document === null || (document.loadingStage ?? null) !== null || document.status == null;
 }
 
-export function useRustChat(target: RustChatTarget | null): RustChat {
+/**
+ * `seen`: whether anybody looks at the chat, or did since it is mounted. One mounted ahead for a swipe (`WarmChats.tsx`)
+ * only runs on, as one that is read ahead does (`readAhead.ts`), and counts as opened once its tab is selected.
+ */
+export function useRustChat(target: RustChatTarget | null, seen = true): RustChat {
   const machineId = target?.machine.id ?? '';
   const projectId = target?.projectId ?? '';
   const sessionId = target?.sessionId ?? '';
   const pageBox = target?.pageBox;
-  const [host, setHost] = useState<RustChatHost | null>(null);
+  // The tap started it (`openRustChatAhead`): without it here, the whole chat would render twice.
+  const [host, setHost] = useState<RustChatHost | null>(() => (target === null ? null : runningRustChatHost(target)));
 
   // The machine object changes identity on every store update; only the chat's identity matters.
   const latestTarget = useMemo(() => target, [machineId, projectId, sessionId, pageBox]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -95,12 +109,25 @@ export function useRustChat(target: RustChatTarget | null): RustChat {
    */
   const early = useRef<UserAction[]>([]);
 
+  // Before the other one, so that a chat somebody opens starts as one that is looked at.
+  useEffect(() => {
+    if (latestTarget === null || !seen) return undefined;
+    const held = acquireRustChatHost(latestTarget);
+    const opened = `${latestTarget.machine.id}:${latestTarget.sessionId}`;
+    markSessionOpen(opened, 'mounted');
+    // It ran already (`readAhead.ts`): its newest rows are in this first drawing.
+    if (held.host.live() && chatMachineLink(latestTarget.machine).socketUp()) {
+      markSessionOpen(opened, 'coreAnswer');
+      markSessionOpen(opened, 'livePaint');
+    }
+    return held.release;
+  }, [latestTarget, seen]);
   useEffect(() => {
     if (latestTarget === null) {
       setHost(null);
       return undefined;
     }
-    const held = acquireRustChatHost(latestTarget);
+    const held = acquireRustChatHost(latestTarget, true);
     setHost(held.host);
     return () => {
       setHost(null);
@@ -115,11 +142,16 @@ export function useRustChat(target: RustChatTarget | null): RustChat {
 
   const kept = useMemo(
     () =>
-      latestTarget === null || latestTarget.pageBox !== undefined
+      latestTarget === null ||
+      latestTarget.pageBox !== undefined ||
+      !stillLoading(runningRustChatHost(latestTarget)?.getState() ?? null)
         ? null
         : readPaintedChat(latestTarget.machine.id, rustChatKey(latestTarget)),
     [latestTarget],
   );
+  useEffect(() => {
+    if (kept !== null && seen) markSessionOpen(`${machineId}:${sessionId}`, 'cachedPaint');
+  }, [kept, seen, machineId, sessionId]);
   // Once the core had something to show, its later loading is its own to draw.
   const replaced = useRef<PaintedChat | null>(null);
   if (kept !== null && !stillLoading(state)) replaced.current = kept;

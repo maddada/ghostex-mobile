@@ -572,7 +572,9 @@ export function pillGlyph(id: string, running = false) {
                       ? 'plane'
                       : id === 'threads'
                         ? 'users-group'
-                        : 'users';
+                        : id === 'collab'
+                          ? 'collab'
+                          : 'users';
 }
 
 /**

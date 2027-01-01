@@ -36,6 +36,7 @@ import {
   type CoordinatorBadge,
   type RowNesting,
 } from '../../contract/coordinatorTree';
+import { gbotChatSign } from '../../contract/gbots';
 import type { MachineFoldInfo } from '../../contract/grouping';
 import {
   agentIconColor,
@@ -76,6 +77,7 @@ import {
   CloudGlyph,
   CoordinatorGlyph,
   CrownGlyph,
+  FlowerGlyph,
   FolderGlyph,
   PencilGlyph,
   HeadsetGlyph,
@@ -501,8 +503,11 @@ export type SessionRowProps = {
    * (grouping.ts `foldCrossProjectThreads`): named on the line under the title, before its worktree's branch.
    */
   threadProject?: string;
-  /** A small muted word after the title: "Chief" on a GBot chat Chief of Staff opened (contract/gbots.ts). */
-  openerTag?: string;
+  /**
+   * A GBot's chat, whether Ghostex AI opened it (`gbotChatSign` when left out): it wears Ghostex AI's flower, any other its
+   * agent's logo. No crown on either: every GBot chat is a coordinator (CDXC:GBots 2026-12-30 in the desktop's icons.rs).
+   */
+  gbotChat?: 'byGhostexAi' | 'own';
   /**
    * The computer the session runs on: the row ends with that computer's icon while more than one computer is
    * connected (machines/computerIcons.ts, the desktop's native_sidebar/computer_mark.rs).
@@ -537,7 +542,7 @@ export default function SessionRow({
   voiceCall = false,
   worktree,
   threadProject,
-  openerTag,
+  gbotChat = gbotChatSign(session),
   machineId,
   machineFold,
 }: SessionRowProps) {
@@ -698,14 +703,12 @@ export default function SessionRow({
     // Computer names (`machineRow.machineLabel`) stay real; session titles, branch/project lines, tags and link badges mask.
     if (machineRow === null) values.push(title);
     if (branchLine !== null) values.push(branchLine);
-    if (openerTag !== undefined && openerTag.length > 0) values.push(openerTag);
     if (linksBadge !== null && linksBadge.label.length > 0) values.push(linksBadge.label);
     return values;
-  }, [branchLine, linksBadge, machineRow, openerTag, title]);
+  }, [branchLine, linksBadge, machineRow, title]);
   const maskText = useWasmMaskedTexts(maskInputs);
   const shownTitle = machineRow !== null ? title : maskText(title);
   const shownBranchLine = branchLine !== null ? maskText(branchLine) : null;
-  const shownOpenerTag = openerTag !== undefined && openerTag.length > 0 ? maskText(openerTag) : openerTag;
   const shownLinksBadgeLabel = linksBadge !== null ? maskText(linksBadge.label) : '';
   // An idle coordinator draws no crew badge (threads.rs `coordinator_badge`).
   const shownCoordinatorBadge = coordinatorBadge?.tone === 'idle' ? undefined : coordinatorBadge;
@@ -783,9 +786,13 @@ export default function SessionRow({
               <PencilGlyph size={ds(15)} color={sidebarForeground} />
             ) : session.isCoordinator && nesting?.containsActive === true ? (
               <View style={[styles.containsActiveRing, inkStyle.containsActiveRing]} />
+            ) : gbotChat === 'byGhostexAi' ? (
+              <View accessible accessibilityLabel="Opened by Ghostex AI">
+                <FlowerGlyph size={ds(15)} color={ink.text} />
+              </View>
             ) : session.isCoordinator && session.isChief ? (
               <CrownGlyph size={ds(13)} color={ink.crown} />
-            ) : session.isCoordinator ? (
+            ) : session.isCoordinator && gbotChat === undefined ? (
               /* The crown fills the 15dp slot like the desktop's row (threads.rs `coordinator_icon`); gold on the main coordinator. */
               <CoordinatorGlyph size={ds(15)} color={session.isMainCoordinator ? ink.mainCrown : ink.crown} />
             ) : showAgentIcon ? (
@@ -917,11 +924,6 @@ export default function SessionRow({
               })() : null}
               {shownCoordinatorBadge !== undefined ? <CoordinatorBadgeView badge={shownCoordinatorBadge} /> : null}
               {voiceCall ? <VoiceCallBadge /> : null}
-              {shownOpenerTag !== undefined && shownOpenerTag.length > 0 ? (
-                <Text style={[styles.agentboxLabel, inkStyle.agentboxLabel]} numberOfLines={1}>
-                  {shownOpenerTag}
-                </Text>
-              ) : null}
               {session.agentbox !== undefined ? <AgentboxBadge agentbox={session.agentbox} /> : null}
               {session.cloudBox !== undefined ? <CloudBoxBadge cloudBox={session.cloudBox} /> : null}
               {/* Its computer's icon last before the status, as the desktop's row (computer_mark.rs); while it shows, the status and the time sit in a slot of one width so the icons line up down the list (CDXC:RemoteMachines 2026-11-12 in the desktop's native_sidebar/status.rs). */}

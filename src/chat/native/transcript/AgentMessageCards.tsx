@@ -422,6 +422,24 @@ function AgentMessageBubble({
 }
 
 /** The other session's name in a bubble: its pill (which opens the session), else the card's sentence without `prefix`. */
+/** Whose card or message follows: `lead` ("From"), the agent's logo, its session's name and the time. */
+export function SenderLine({ card, lead }: { card: JsonRecord; lead: string }) {
+  const { theme } = useTranscriptEnv();
+  const time = str(card, 'time');
+  return (
+    <View style={styles.sender}>
+      <Text style={[styles.small, styles.fixed, { color: theme.muted }]}>{lead}</Text>
+      <AgentLogo card={card} size={BUBBLE.logo} />
+      <BubbleName card={card} prefix="" />
+      {time.length > 0 ? (
+        <Text style={[styles.small, styles.time, styles.fixed, { color: theme.muted }]} numberOfLines={1}>
+          {time}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
 function BubbleName({ card, prefix }: { card: JsonRecord; prefix: string }) {
   const { theme } = useTranscriptEnv();
   const pill = obj(card.pill);

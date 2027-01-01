@@ -303,8 +303,12 @@ public class GhostexNativeModule: Module {
         Function("netFeatures") { () -> [String] in
             [
                 "dialReport", "cancelDial", "sideDial", "tunnelRace", "openForward", "linkPing", "linkSilent",
-                "tunnelRepair", "networkKind", "keepOld",
+                "tunnelRepair", "networkKind", "keepOld", "inFront",
             ]
+        }
+
+        Function("inFrontSince") { () -> Double? in
+            GhostexFront.since().map { ($0.timeIntervalSince1970 * 1_000).rounded() }
         }
 
         AsyncFunction("dialReport") { (id: String) -> [String: Any]? in
@@ -353,6 +357,11 @@ public class GhostexNativeModule: Module {
                 return false
             }
             return await connection.isConnected
+        }
+
+        // They outlive a restart of the script, which asks for each of them unless there can be none.
+        Function("holdsConnections") { () -> Bool in
+            GhostexConnectionStore.shared.everDialled
         }
 
         // Saved machines keep their forward alive across disconnects so reconnects skip the
@@ -420,6 +429,7 @@ public class GhostexNativeModule: Module {
         // Off Swift's few shared threads, which the SSH connections need. The dial is made here, in the order of the
         // calls, so a stop that follows ends it even before it began.
         AsyncFunction("startTailcatForward") { (forwardId: String, address: String, remotePort: Int, promise: Promise) in
+            GhostexConnectionStore.shared.noteDialled()
             let dial = TailcatbridgeNewDial(forwardId)
             dial?.addAddress(address)
             DispatchQueue.global(qos: .userInitiated).async {
@@ -490,6 +500,10 @@ public class GhostexNativeModule: Module {
 
         AsyncFunction("approverKeySign") { (payload: String, reason: String) throws -> String in
             try GhostexApproverKey.sign(payload, reason: reason)
+        }
+
+        Function("tailscaleOnNow") { () -> Bool in
+            self.hasTailscaleNetworkAddress()
         }
 
         AsyncFunction("isTailscaleConnected") { () -> Bool in

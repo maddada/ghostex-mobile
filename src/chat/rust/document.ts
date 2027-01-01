@@ -23,6 +23,7 @@
  */
 
 import type { UserAction } from './actions';
+import { changed, type DocumentChange } from './documentChanges';
 
 /** Any JSON value, for the subtrees the Rust core has not typed yet. */
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -152,11 +153,27 @@ export type ChatFrame = {
   revision: number;
   /** The whole view document, present only when `revision` moved past the one you passed. */
   snapshot?: ChatDocument;
+  /** What changed in the view document since the last frame, in place of `snapshot`. Apply it with {@link patchDocument}. */
+  documentPatch?: DocumentPatch;
   /** Always `[]` from the mobile binding: effects come back from `handle()` instead. */
   requests: unknown[];
   /** Milliseconds until the core's next timer, or `null` when none is armed. */
   nextWakeMs: number | null;
 };
+
+/**
+ * What of the view document is not as it was in the frame that last carried the document or a change of it,
+ * which had revision `base`. Frames in between that changed only rows don't count.
+ *
+ * CDXC:SessionChat 2026-12-31 WHY: every frame carried the whole document. A coordinator's is up to 1.5 MB, nearly all of
+ * it work cards that didn't change, and it came about nine times while the chat opened.
+ */
+export type DocumentPatch = { base: number } & DocumentChange;
+
+/** The document after a patch. What didn't change stays the same object, so what is drawn from it isn't drawn again. */
+export function patchDocument(current: ChatDocument, patch: DocumentPatch): ChatDocument {
+  return changed(current, patch) as ChatDocument;
+}
 
 /**
  * Replace `deleteCount` items at `start` with `items` (`ItemsSplice` in `document/frame.rs`).
@@ -384,6 +401,8 @@ export type QuietStretch = {
   /** Opening it would show nothing: it has no arrow and stays shut (gx-chat-core `quiet_contents.rs`,
    *  where the user's decision is). */
   empty?: boolean;
+  /** Not drawn while it is shut: older compactions alone. */
+  hidden?: boolean;
   tail?: { row: number; turns: QuietTurnTail[] };
   /** The keys of the work item lines the line holds, drawn at the top of the opened line. */
   cards?: string[];
@@ -432,6 +451,8 @@ export type QuietAnswers = {
 export type QuietViewDocument = {
   stretches?: QuietStretch[];
   answers?: QuietAnswers[];
+  /** The heading over the first row of each day, in a coordinator's chat. */
+  days?: { row: number; text: string }[];
 };
 
 /** A kind this build does not know, kept verbatim so one new row cannot drop the list. Draw
@@ -550,6 +571,8 @@ export type ProjectedMessage = {
   sideQuestion?: Json;
   /** A system card (compaction, errors, agent messages...), or null. Desktop: `system_cards.rs`. */
   systemCard?: Json;
+  /** The thread a delivery or a Live page came from: `{reference, title, time, card}` (`InboxDelivery.tsx`). */
+  delivered?: Json;
   /** A failed API call the agent recorded: `{kind, title, detail, icon}`, or null. Desktop: `api_error_card.rs`. */
   apiError?: Json;
   /** File change rows. Desktop: `file_change_card.rs`, `file_change_rows` in the core. */
@@ -1162,6 +1185,7 @@ export type Queue = {
 export type QueueCapabilities = {
   supported: boolean;
   canQueue: boolean;
+  canStash?: boolean;
   canEdit: boolean;
   canRemove: boolean;
   canReorder: boolean;
