@@ -10,7 +10,12 @@
  * held while it is offline waits on the gxserver of another of the phone's computers that has been
  * connected to it (`knowsComputer`, server/src/connected_computers/held_sends.rs): the page's "a
  * message held from the phone would go to whichever computer the phone is connected to". With no
- * such computer the hold is refused and the message stays in the chat as "Not sent".
+ * such computer the hold is refused, and the phone keeps the message itself (next).
+ *
+ * CDXC:RemoteMachines 2026-12-31 DECISION: user, asked whether the phone itself should keep a message sent while its
+ * computer is offline: "Keep it on the phone". It says "Sends when <computer> is back" with Cancel, survives closing the
+ * app, goes exactly once when the phone reaches the computer again, and is the chat box's again after 24 hours
+ * (gx-chat-core `session/computer.rs`; `keptSends.ts` for chats that are not open). Supersedes "Not sent" there.
  */
 
 import type { MachineConnectionTarget } from '../../machines/credentials';
@@ -22,7 +27,7 @@ import { onPairingChanged } from '../../machines/pairingEpoch';
 import { linkProgressAt } from '../../remote/linkActivity';
 import { giveUpSend } from './sendsOut';
 import { knownCapabilities } from './serverEndpoint';
-import { RPC_EXEC_TIMEOUT_MS, sessionChatRpc, type RpcAnswer } from './transport';
+import { sessionChatRpc, type RpcAnswer } from './transport';
 
 /** What the core reads (`SessionComputer` in gx-chat-core). */
 export type ChatSessionComputer = {
@@ -38,6 +43,8 @@ export type ChatSessionComputer = {
   answeredAtMs?: number;
   /** How long a message keeps going to the computer itself before it is held (gx-chat-core `send_wait_ms`). */
   sendWaitMs?: number;
+  /** The phone keeps a message itself when no other computer can hold it (gx-chat-core `keeps_sends`). */
+  keepsSends?: boolean;
 };
 
 /** The three calls that go to the computer holding the message, never the session's own. */
@@ -99,21 +106,29 @@ export function sessionComputer(machineId: string, projectId: string, sessionId:
   if (check?.answeredAtMs !== undefined) computer.answeredAtMs = check.answeredAtMs;
   const waitMs = sendWaitMs(machineId);
   if (waitMs !== null) computer.sendWaitMs = waitMs;
+  if (keepsSends(machineId)) computer.keepsSends = true;
   return computer;
 }
 
-/** With one of the phone's computers at hand to hold the message: there it goes out by itself, also with the app closed. */
-const SEND_WAIT_BEFORE_HOLD_MS = 15_000;
+/**
+ * As long as a change of network takes. After that the message is held: by another of the phone's computers, where it
+ * goes out with the app closed too, or by the phone itself. Either way it says that it waits, and goes by itself.
+ */
+const SEND_WAIT_MS = 15_000;
 /** Computers whose gxserver delivers a send at most once per its id; still known while their endpoint is asked for again. */
 const sendsOnce = new Set<string>();
-/** The computer of the phone's that said it can hold messages for this one. */
-const holderOf = new Map<string, string>();
+/** The entry that is being paired with another computer right now. */
+let changingPair: string | null = null;
 onPairingChanged((machineId) => {
   sendsOnce.delete(machineId);
-  holderOf.delete(machineId);
+  // An open chat gives up what it keeps: nothing written for the computer before goes to the next one by itself.
+  changingPair = machineId;
+  for (const listener of [...checkListeners]) listener();
+  changingPair = null;
+  for (const listener of [...checkListeners]) listener();
 });
 
-/** As long as a change of network takes, or else the time a request has anyway. */
+/** {@link SEND_WAIT_MS}, or null for a computer that gets each message only one time. */
 function sendWaitMs(machineId: string): number | null {
   if (isCloudBoxMachineId(machineId)) return null;
   const capabilities = knownCapabilities(machineId);
@@ -122,11 +137,16 @@ function sendWaitMs(machineId: string): number | null {
   else if (capabilities.length > 0) sendsOnce.delete(machineId);
   // Sent again to an older gxserver, the message could be typed twice.
   if (!sendsOnce.has(machineId)) return null;
-  const holder = holderOf.get(machineId);
-  return holder !== undefined && reachableBeside(machineId).some((machine) => machine.id === holder)
-    ? SEND_WAIT_BEFORE_HOLD_MS
-    : // Read here, not as this file loads: transport.ts loads it, and is not done itself by then.
-      RPC_EXEC_TIMEOUT_MS;
+  return SEND_WAIT_MS;
+}
+
+/**
+ * A message this phone keeps goes by itself later, so only to a gxserver that delivers a send once. Not known yet counts
+ * as yes: the core sends nothing before `sendWaitMs` says so. A sleeping Cloud Box is woken by the message itself.
+ */
+function keepsSends(machineId: string): boolean {
+  if (isCloudBoxMachineId(machineId) || changingPair === machineId) return false;
+  return sendsOnce.has(machineId) || knownCapabilities(machineId).length === 0;
 }
 
 /** The phone's other computers whose last sessions read worked. */
@@ -141,6 +161,16 @@ function reachableBeside(machineId: string): MachineRecord[] {
         inventories[machine.id]?.hasLoaded === true &&
         inventories[machine.id]?.lastError === null,
     );
+}
+
+/** Whether another of the phone's computers has neither answered nor failed since the app opened. */
+function stillConnecting(machineId: string): boolean {
+  const inventories = useInventoryStore.getState().inventoriesByMachineId;
+  return useMachinesStore.getState().machines.some((machine) => {
+    if (machine.id === machineId || machine.disabled === true || isCloudBoxMachineId(machine.id)) return false;
+    const inventory = inventories[machine.id];
+    return inventory === undefined || ((!inventory.hasLoaded || inventory.fromCache === true) && inventory.lastError === null);
+  });
 }
 
 /** Calls `listener` whenever what the chat's computer looks like changes. */
@@ -220,6 +250,15 @@ export async function checkComputer(machine: MachineConnectionTarget): Promise<v
 export function computerAnswers(machineId: string): void {
   checks.set(machineId, { silent: false, answeredAtMs: Date.now() });
   for (const listener of [...checkListeners]) listener();
+  for (const listener of [...answerListeners]) listener(machineId);
+}
+
+const answerListeners = new Set<(machineId: string) => void>();
+
+/** Calls `listener` at every {@link computerAnswers}. */
+export function onComputerAnswers(listener: (machineId: string) => void): () => void {
+  answerListeners.add(listener);
+  return () => answerListeners.delete(listener);
 }
 
 /** The phone's computer whose gxserver holds this chat's messages, once one was found. */
@@ -251,22 +290,27 @@ export async function heldSendRpc(
     }
     holders.delete(chatKey);
   }
+  // Right after the app opened, the one that holds messages may not be connected yet.
+  let unsure = stillConnecting(chatMachineId);
   if (holder === undefined && serverId.length > 0) {
     for (const machine of reachable) {
       const asked = await sessionChatRpc(machine, 'listHeldSessionChatSends', { serverId }, CHECK_TIMEOUT_MS * 2);
+      unsure ||= asked.error?.code === 'unreachable';
       const result = asked.error === null ? (asked.result as { knowsComputer?: unknown } | null) : null;
       if (result?.knowsComputer === true) {
         holder = machine;
         holders.set(chatKey, machine.id);
-        holderOf.set(chatMachineId, machine.id);
-        for (const listener of [...checkListeners]) listener();
         break;
       }
     }
   }
   if (holder === undefined) {
     // Nothing holds anything for this chat: an empty list, and a hold that is refused.
-    if (method === 'listHeldSessionChatSends') return { result: { sends: [] }, error: null };
+    if (method === 'listHeldSessionChatSends') {
+      return unsure
+        ? { error: { code: 'unreachable', message: 'not every computer has answered yet.', endpoint } }
+        : { result: { sends: [] }, error: null };
+    }
     return {
       error: {
         code: 'noHoldComputer',

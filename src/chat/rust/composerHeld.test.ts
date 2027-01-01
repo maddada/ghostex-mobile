@@ -54,3 +54,45 @@ test('where a moved chat starts stays with its message until a Send leaves', () 
   expect(model.submit('send')).toBe(true);
   expect(sent[1]?.worktree).toBe(undefined);
 });
+
+/** A day is over the moment another message is sent: that one stood in the chat box too, beside having been sent. */
+test('a message sent while others come back to the chat box does not come back with them', () => {
+  const asked: { type: string; text?: string; current?: string }[] = [];
+  const model = new ComposerModel({
+    onChange() {},
+    dispatch: (action: { type: string; text?: string; current?: string }) => {
+      if (action.type === 'restoreSubmission') asked.push(action);
+    },
+    document: () => null,
+    onFocusRequested() {},
+    onSendBlocked() {},
+  } as unknown as ConstructorParameters<typeof ComposerModel>[0]);
+  const arrives = () => {
+    const action = asked.shift();
+    model.replace([action?.text, action?.current].filter((text) => text).join('\n'), null, false);
+  };
+  model.init({}, 'S1:P1:G1');
+  model.replace('three', null, false);
+  model.failed('one');
+  model.failed('two');
+  expect(model.submit('send')).toBe(true);
+  model.failed('two and a half');
+  arrives();
+  expect(model.state.text).toBe('one');
+  arrives();
+  expect(model.state.text).toBe('one\ntwo');
+  arrives();
+  expect(model.state.text).toBe('one\ntwo\ntwo and a half');
+  // An older message with the same words as the one just sent comes back too, and stays.
+  model.replace('yes', null, false);
+  model.failed('one');
+  expect(model.submit('send')).toBe(true);
+  model.failed('yes');
+  arrives();
+  arrives();
+  expect(model.state.text).toBe('one\nyes');
+  // What is typed while nothing is on its way stays.
+  model.failed('four');
+  arrives();
+  expect(model.state.text).toBe('one\nyes\nfour');
+});

@@ -27,6 +27,7 @@ import { initAppLifecycle } from './src/app/lifecycle';
 import { reconcileInheritedNative } from './src/app/inheritedNative';
 import { preloadStartupStorage } from './src/app/startupStorage';
 import { hydrateRemoteEnvironments } from './src/remote/commands';
+import { initKeptSends } from './src/chat/rust/initKeptSends';
 import { hydrateServerEndpointCache } from './src/chat/rust/serverEndpoint';
 import { initRouteMoveBack } from './src/app/routeMoveBack';
 import { initSettingsSync } from './src/settingsSync/settingsSync';
@@ -312,6 +313,7 @@ function AppContent() {
     initWidgets();
     initPushNotifications();
     initAutoReconnect();
+    initKeptSends();
     initRouteMoveBack();
     // A computer that accepts this phone's own key ends the tunnel on the shared key: dial again on the new one.
     installEasyConnectLinkKeys(redialAfterServerStop);
