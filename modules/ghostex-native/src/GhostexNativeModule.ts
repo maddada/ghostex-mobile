@@ -344,6 +344,16 @@ declare class GhostexNativeModule extends NativeModule<GhostexNativeEvents> {
    */
   saveImageToPhotos(fileUri: string, mimeType?: string): Promise<void>;
 
+  /** Android: whether `saveToDownloads` works on this phone (Android 10 and later). Absent in older apps and on iOS. */
+  canSaveToDownloads?(): boolean;
+
+  /**
+   * Android, only when `canSaveToDownloads()` is true: copies a `file://` file of the app's cache into the phone's
+   * Downloads, needing no permission, and answers its `content://` address. A name that is there already gets a number.
+   * Rejects with `E_SAVE_FAILED` and leaves nothing behind.
+   */
+  saveToDownloads?(fileUri: string, name: string, mimeType: string): Promise<string>;
+
   /**
    * Quick Look for one file of the app's temporary storage (`file://` address), over the current screen: a PDF handed
    * to the phone. Resolves once it has closed; rejects with `E_PREVIEW_UNAVAILABLE` when Quick Look cannot show the

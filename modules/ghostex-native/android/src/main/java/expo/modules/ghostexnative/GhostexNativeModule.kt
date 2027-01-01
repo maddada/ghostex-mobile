@@ -868,6 +868,13 @@ class GhostexNativeModule : Module() {
       GhostexPhoneFiles.saveImage(requireAndroidContext(), fileUri, mimeType ?: "image/png")
     }
 
+    // Whether `saveToDownloads` works on this phone. An app without the function has to ask for a folder.
+    Function("canSaveToDownloads") { GhostexPhoneFiles.canSaveToDownloads() }
+
+    AsyncFunction("saveToDownloads") { fileUri: String, name: String, mimeType: String ->
+      GhostexPhoneFiles.saveToDownloads(requireAndroidContext(), fileUri, name, mimeType)
+    }
+
     AsyncFunction("quitApp") {
       val context = requireAndroidContext().applicationContext
       val activity = appContext.currentActivity
