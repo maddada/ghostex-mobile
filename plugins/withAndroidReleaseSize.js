@@ -33,10 +33,46 @@
  * (modules/ghostex-native/android/proguard-rules.pro). React Native, Expo modules and Play
  * services ship their own consumer rules; this plugin adds only the app-level
  * rules for libraries whose rules are not wired as consumer files.
+ *
+ * CDXC:Release 2026-12-26 WHY: `localeFilters` keeps only the 11 languages the app offers
+ * (`src/i18n/index.ts`: en, id, ru, zh-CN, ja, fr, de, pt-BR, es, pl, tr) plus Android's legacy
+ * `in` (Indonesian) and base `pt`/`zh` library fallbacks, stripping 76 unused AndroidX/Material
+ * locale tables and their global-string-pool entries from `resources.arsc` (~0.67 MiB on v14.2.0).
+ * `libzstd-kmp.so` is deliberately NOT excluded: `expo-updates`'s `CompressionInterceptor`
+ * advertises `Accept-Encoding: zstd, br, gzip` on OTA requests to `ota.ghostex.dev` (Cloudflare)
+ * and decodes `zstd` responses via `libzstd-kmp.so` (bsdiff itself lives in `libexpo-updates.so`).
  */
-const { withDangerousMod, withGradleProperties } = require('expo/config-plugins');
+const { withAppBuildGradle, withDangerousMod, withGradleProperties } = require('expo/config-plugins');
 const fs = require('fs');
 const path = require('path');
+
+/**
+ * Android resource locale filters matching `LANGUAGES` in `src/i18n/index.ts` (11 languages),
+ * including Android's legacy `in` code for Indonesian and base `zh`/`pt` fallbacks used by
+ * AndroidX and Material resource tables.
+ */
+const ANDROID_LOCALE_FILTERS = [
+  'en',
+  'in',
+  'id',
+  'ru',
+  'zh',
+  'zh-rCN',
+  'ja',
+  'fr',
+  'de',
+  'pt',
+  'pt-rBR',
+  'es',
+  'pl',
+  'tr',
+];
+
+const LOCALE_FILTERS_BEGIN = '        // BEGIN plugins/withAndroidReleaseSize.js localeFilters';
+const LOCALE_FILTERS_END = '        // END plugins/withAndroidReleaseSize.js localeFilters';
+const LOCALE_FILTERS_BLOCK = `${LOCALE_FILTERS_BEGIN}
+        localeFilters.addAll([${ANDROID_LOCALE_FILTERS.map((code) => `'${code}'`).join(', ')}])
+${LOCALE_FILTERS_END}`;
 
 const RELEASE_GRADLE_PROPERTIES = {
   'android.enableMinifyInReleaseBuilds': 'true',
@@ -88,6 +124,35 @@ function writeAppProguardRules(file) {
   fs.writeFileSync(file, `${base.trimEnd()}\n\n${APP_RULES}`);
 }
 
+/** Inserts this plugin's `localeFilters` block into `androidResources { ... }` in `app/build.gradle`, idempotently. */
+function writeAndroidLocaleFilters(contents) {
+  const begin = contents.indexOf(LOCALE_FILTERS_BEGIN);
+  const end = contents.indexOf(LOCALE_FILTERS_END);
+  let base = contents;
+  if (begin !== -1 && end !== -1) {
+    const lineStart = base.lastIndexOf('\n', begin);
+    const removeFrom = lineStart === -1 ? begin : lineStart;
+    const afterEnd = end + LOCALE_FILTERS_END.length;
+    base = base.slice(0, removeFrom) + base.slice(afterEnd);
+  }
+  const match = /^[ \t]*androidResources\s*\{/m.exec(base);
+  if (!match) {
+    throw new Error('withAndroidReleaseSize did not find androidResources { in app/build.gradle');
+  }
+  const insertAt = match.index + match[0].length;
+  return `${base.slice(0, insertAt)}\n${LOCALE_FILTERS_BLOCK}${base.slice(insertAt)}`;
+}
+
+function withAndroidLocaleFilters(config) {
+  return withAppBuildGradle(config, (cfg) => {
+    if (cfg.modResults.language !== 'groovy') {
+      throw new Error('withAndroidReleaseSize requires a Groovy app/build.gradle');
+    }
+    cfg.modResults.contents = writeAndroidLocaleFilters(cfg.modResults.contents);
+    return cfg;
+  });
+}
+
 function withAppProguardRules(config) {
   return withDangerousMod(config, [
     'android',
@@ -99,6 +164,8 @@ function withAppProguardRules(config) {
 }
 
 module.exports = function withAndroidReleaseSize(config) {
-  return withAppProguardRules(withReleaseGradleProperties(config));
+  return withAppProguardRules(withAndroidLocaleFilters(withReleaseGradleProperties(config)));
 };
 module.exports.writeAppProguardRules = writeAppProguardRules;
+module.exports.writeAndroidLocaleFilters = writeAndroidLocaleFilters;
+module.exports.ANDROID_LOCALE_FILTERS = ANDROID_LOCALE_FILTERS;
