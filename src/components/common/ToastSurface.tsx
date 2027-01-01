@@ -156,21 +156,21 @@ export function ToastSurface({ children, comesIn = true, leaving, onGone, onHeld
           collapsable={false}
           style={[styles.card, toastShadow(appearance.light), { backgroundColor: solid }, moved]}
         >
-      <View style={styles.clip}>
-        <FloatingGlass
-          frame={
-            column === null || place === null
-              ? null
-              : {
-                  x: column.x + place.x,
-                  y: column.y + place.y,
-                  screenWidth: column.screenWidth,
-                  screenHeight: column.screenHeight,
-                }
-          }
-        />
-        {children}
-      </View>
+          <View style={styles.clip}>
+            <FloatingGlass
+              frame={
+                column === null || place === null
+                  ? null
+                  : {
+                      x: column.x + place.x,
+                      y: column.y + place.y,
+                      screenWidth: column.screenWidth,
+                      screenHeight: column.screenHeight,
+                    }
+              }
+            />
+            {children}
+          </View>
         </Animated.View>
       </GestureDetector>
     </GestureHandlerRootView>
@@ -178,6 +178,7 @@ export function ToastSurface({ children, comesIn = true, leaving, onGone, onHeld
 }
 
 const styles = StyleSheet.create({
+  // As tall as its card: without a style of its own the gesture's root would fill the screen.
   place: {},
   card: { borderRadius: GhostexUiScale.chat },
   clip: { borderRadius: GhostexUiScale.chat, overflow: 'hidden' },
