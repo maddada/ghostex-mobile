@@ -19,7 +19,7 @@ import { useInventoryStore } from '../../inventory/store';
 import { useMachinesStore, type MachineRecord } from '../../machines/store';
 import { isCloudBoxMachineId } from '../../cloudBoxes/types';
 import { onPairingChanged } from '../../machines/pairingEpoch';
-import { linkProgressAt } from '../../remote/linkActivity';
+import { lineBroughtAt } from '../../remote/linkActivity';
 import { giveUpSend } from './sendsOut';
 import { knownCapabilities } from './serverEndpoint';
 import { RPC_EXEC_TIMEOUT_MS, sessionChatRpc, type RpcAnswer } from './transport';
@@ -204,7 +204,7 @@ export async function checkComputer(machine: MachineConnectionTarget): Promise<v
     new Promise<null>((resolve) => setTimeout(() => resolve(null), CHECK_TIMEOUT_MS + 500)),
   ]);
   const answered =
-    (answer !== null && answer.error?.code !== 'unreachable') || linkProgressAt(machine.id) > askedAt;
+    (answer !== null && answer.error?.code !== 'unreachable') || lineBroughtAt(machine.id) > askedAt;
   checks.set(machine.id, answered ? { silent: false, answeredAtMs: Date.now() } : { silent: true });
   for (const listener of [...checkListeners]) listener();
 }

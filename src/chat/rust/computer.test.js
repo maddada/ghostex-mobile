@@ -26,7 +26,7 @@ afterAll(() => {
 });
 const { checkComputer, computerAnswers, heldSendRpc, sessionComputer, subscribeSessionComputer } =
   await import('./computer');
-const { beginLinkTransfer } = await import('../../remote/linkActivity');
+const { beginLinkTransfer, noteOldProgress } = await import('../../remote/linkActivity');
 const { whileOut } = await import('./sendsOut');
 const { useMachinesStore } = await import('../../machines/store');
 const { useInventoryStore } = await import('../../inventory/store');
@@ -128,6 +128,17 @@ test('a computer that brings a picture meanwhile is not away, however long its s
   picture(true);
   await checkComputer({ id: 'gone' });
   expect(sessionComputer('gone', 'P', 'S').offline).toBe(true);
+});
+
+test('nor is one that still brings a chat over the connection before the one in use', async () => {
+  computers(['moving']);
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 5));
+  unanswered = async (id) => {
+    await pause();
+    noteOldProgress(id);
+  };
+  await checkComputer({ id: 'moving' });
+  expect(sessionComputer('moving', 'P', 'S').offline).toBe(false);
 });
 
 test('every sign of the computer reaches its open chats, also when nobody noticed that it was gone', async () => {

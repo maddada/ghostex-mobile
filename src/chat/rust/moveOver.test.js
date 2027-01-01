@@ -77,10 +77,11 @@ afterAll(() => {
   mock.module('../../../modules/ghostex-native/src', () => real.native);
 });
 
-const { chatMachineLink, chatWritesEnd } = await import('./machine-link');
+const { chatMachineLink, chatWritesEnd, onChatLinkSuspect } = await import('./machine-link');
 const { sessionChatRpc } = await import('./transport');
 const { readComputerChat } = await import('../../notifications/answerDirect');
 const { letOldFinish, oldConnectionRuns } = await import('../../remote/oldConnection');
+const { lineBroughtAt, linkProgressAt, transferDefers } = await import('../../remote/linkActivity');
 const original = { WebSocket: globalThis.WebSocket, fetch: globalThis.fetch };
 let sockets = [];
 /** Requests by the port they went over, each with how to answer it. */
@@ -153,6 +154,8 @@ const chat = (seq) => ({
 function change(id, nth) {
   const from = currentSlot(id);
   const old = { closed: false };
+  // It may end only after this test, and then has nothing to do with the next one's.
+  const [ownSockets, ownRequests] = [sockets, requests];
   replacedAt.set(id, Date.now());
   setCurrentSlot(id, `${id}#${nth}`);
   const told = letOldFinish(
@@ -161,12 +164,12 @@ function change(id, nth) {
     () => {
       old.closed = true;
       // Everything on it ends with it.
-      for (const socket of sockets) {
+      for (const socket of ownSockets) {
         if (socket.port !== portOf(from) || socket.closed) continue;
         socket.closed = true;
         socket.onclose?.();
       }
-      for (const request of requests) if (request.port === portOf(from)) request.lose();
+      for (const request of ownRequests) if (request.port === portOf(from)) request.lose();
     },
     () => (old.answered = true),
   );
@@ -320,6 +323,77 @@ test('two changes: the chat nearly here over the middle connection counts, and t
   await until(() => sockets.length === 4);
   expect(sockets.map(({ port, closed }) => [port, closed === true])).toEqual([[1001, true], [1002, true], [1003, true], [1003, false]]);
   await until(() => middle.closed);
+});
+
+test('what still comes over the old connection is no sign that the new one lives', async () => {
+  const { id, frames } = await openChat(['firstMessages'], false);
+  change(id, 2);
+  await until(() => sockets.length === 2);
+  const before = linkProgressAt(id);
+  await settle(20);
+  sockets[0].onmessage({ data: JSON.stringify({ type: 'eventStreamReady' }) });
+  expect(linkProgressAt(id)).toBe(before);
+  sockets[1].onmessage(chat(3));
+  expect(frames).toEqual([3]);
+  expect(linkProgressAt(id)).toBeGreaterThan(before);
+});
+
+test('nor is its chat, not even after the move, but the 15 s for a slow line begin anew with it', async () => {
+  const { id, frames } = await openChat(['firstMessages'], false);
+  change(id, 2);
+  await until(() => sockets.length === 2);
+  const before = linkProgressAt(id);
+  await settle(60);
+  sockets[0].onmessage({ data: JSON.stringify({ type: 'eventStreamReady' }) });
+  const brought = lineBroughtAt(id);
+  expect(brought).toBeGreaterThan(before);
+  // The chat was asked for over the new one 60 ms before.
+  expect(transferDefers(id, brought + 14_990)).toBe(true);
+  expect(transferDefers(id, brought + 15_010)).toBe(false);
+  sockets[0].onmessage(chat(4));
+  expect(frames).toEqual([4]);
+  await until(() => sockets.length === 3);
+  expect(linkProgressAt(id)).toBe(before);
+});
+
+test('after two changes the chat of the middle connection is no sign that the newest one lives', async () => {
+  const { id, frames } = await openChat(['firstMessages'], false);
+  change(id, 2);
+  await until(() => sockets.length === 2);
+  change(id, 3);
+  await until(() => sockets.length === 3);
+  const before = linkProgressAt(id);
+  await settle(20);
+  sockets[1].onmessage(chat(6));
+  expect(frames).toEqual([6]);
+  await until(() => sockets.length === 4);
+  expect(linkProgressAt(id)).toBe(before);
+});
+
+test('a question from before the change does not make the new connection suspect, one from after it does', async () => {
+  native.linkStats = async () => ({ bytesIn: 5_000 });
+  const { id, chats } = await openChat(['firstMessages', 'sendRequestLedger'], false);
+  const suspected = [];
+  const stop = onChatLinkSuspect((machineId) => void (machineId === id && suspected.push(Date.now())));
+  // What must not go out twice stays on the old connection.
+  void chats.rpc('answerSessionChatApproval', { allow: true }, 20_000);
+  await until(() => requests.length === 1);
+  await settle(100);
+  change(id, 2);
+  await settle(1_400);
+  expect(suspected).toEqual([]);
+
+  const askedAt = Date.now();
+  void chats.rpc('answerSessionChatApproval', { allow: true }, 20_000);
+  await settle(300);
+  // On a slow line its answer may wait behind this one. So the look comes a second later, but it does come.
+  sockets[0].onmessage({ data: JSON.stringify({ type: 'eventStreamReady' }) });
+  await settle(1_500);
+  stop();
+  delete native.linkStats;
+  for (const request of requests) request.answer({ allowed: true });
+  expect(suspected.length).toBe(1);
+  expect(suspected[0] - askedAt).toBeGreaterThanOrEqual(1_290);
 });
 
 test('a picture whose pieces keep coming may take longer than its limit, one that brings nothing may not', async () => {
