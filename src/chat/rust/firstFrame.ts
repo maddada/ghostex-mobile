@@ -12,9 +12,9 @@
  *
  * CDXC:SessionChat 2027-01-02 WHY: on a real phone every chat went straight through the computer's Easy Connect tunnel,
  * where nobody counts what came in, and long chats still came twice. There the read is held once the one row was
- * answered over that way, and SSH, which shares the tunnel, is asked for a round trip meanwhile: no request, so it
- * takes none of the five places the phone has for a computer. An answer shows that the way lives, not that the frame is
- * coming, so the read goes out after `MOST_DIRECT_MS` at the latest.
+ * answered over that way, until `MOST_DIRECT_MS` at the latest. Nothing is asked meanwhile: a round trip would show
+ * that the way lives, not that the frame is coming, and a slow answer raises the one that is noted for the line, so that
+ * an outage is noticed later. A dead way is found by the look that begins with the hold.
  *
  * CDXC:SessionChat 2027-01-02 WHY: the one row names no place in a chat that nobody had open for a minute, and the core
  * then reads all rows 250 ms later instead of 2.5 s. That was taken for a sleeping chat, which gets no frame from a
@@ -27,7 +27,7 @@ import { SILENT_MS } from './silentLook';
 import { connectionGeneration } from '../../remote/channelBudget';
 import type { MachineConnectionTarget } from '../../machines/credentials';
 
-/** When counting begins, unless the core wants all rows before that. */
+/** When counting begins. The core may want all rows before that. */
 const LOOK_AFTER_MS = 800;
 const LOOK_MS = 250;
 /** Nothing of it came for so long: it isn't coming. */
@@ -46,24 +46,21 @@ const LOOK_DONE_MS = SILENT_MS + 50;
 const MOST_MS = 20_000;
 /** The same for a sleeping chat that nothing follows: it may never get a frame. */
 const MOST_ASLEEP_MS = 4_000;
-/** The longest on the way straight through the tunnel: 600 KB at 400 kbit/s, about 3 MB of chat. */
+/** The longest on the way straight through the tunnel: 600 KB at 400 kbit/s, about 2.4 MB of chat. */
 const MOST_DIRECT_MS = 12_000;
-/** So long after one round trip the next is asked for. */
-const ASK_AGAIN_MS = 1_000;
 /**
- * So long none needs to be answered: on a slow line the answer waits behind what is on its way of the chat, and right
- * after a start SSH is still signing in. A way that is dead is noticed by the look that begins with the hold.
+ * These times count from here at the earliest: so long the core waits for the frame of a chat that is followed
+ * (`LIGHT_SEED_GRACE_MS`). Of one that nobody had open it wants all rows much sooner.
  */
-const ANSWER_MS = 8_000;
+const GRACE_MS = 2_500;
 /** The core didn't read all rows by then, so it won't. */
 const UNASKED_MS = 10_000;
 
 type Held = {
   since: number;
   connection: number;
-  /** When the way straight through the tunnel last showed that it lives; null for a socket over SSH. */
-  aliveAt: number | null;
-  askAt: number;
+  /** Straight through the tunnel, not over SSH. */
+  direct: boolean;
   settle: () => void;
   callOffLook: () => void;
 };
@@ -128,15 +125,14 @@ export class FirstFrame {
     if (this.timer === null || this.held !== null) return null;
     const link = chatMachineLink(this.machine);
     const direct = link.socketWay() === 'direct';
-    if (direct ? !this.mayWaitDirect() : !this.coming()) return null;
+    if (direct ? !this.rowCame || this.mayGetNone() : !this.coming()) return null;
     const since = Date.now();
     const callOffLook = link.suspectUnlessAnswered('a chat request got no answer');
     return new Promise((resolve) => {
       this.held = {
         since,
         connection: connectionGeneration(this.machine.id),
-        aliveAt: direct ? since : null,
-        askAt: since,
+        direct,
         callOffLook,
         settle: () => {
           // With nothing coming any more the look is still due when it always was. Those after it are the read's own.
@@ -155,24 +151,19 @@ export class FirstFrame {
     return this.grown !== null && Date.now() - this.grown.at < stillMs;
   }
 
-  /** Its frame is coming, and this build can ask whether the way lives. */
-  private mayWaitDirect(): boolean {
-    return this.rowCame && !this.mayGetNone() && GhostexNative.pingConnection !== undefined;
-  }
-
   private mayGetNone(): boolean {
     return this.unfollowed && this.asleep();
   }
 
   /** Whether the read that is held waits on. */
-  private holdsOn({ since, connection, aliveAt }: Held): boolean {
+  private holdsOn({ since, connection, direct }: Held): boolean {
     if (connection !== connectionGeneration(this.machine.id)) return false;
-    if (aliveAt !== null) {
-      if (chatMachineLink(this.machine).socketWay() !== 'direct' || this.mayGetNone()) return false;
-      return Date.now() - aliveAt < ANSWER_MS && Date.now() - since < MOST_DIRECT_MS;
+    const heldMs = Date.now() - Math.max(since, this.beganAt + GRACE_MS);
+    if (direct) {
+      return chatMachineLink(this.machine).socketWay() === 'direct' && !this.mayGetNone() && heldMs < MOST_DIRECT_MS;
     }
-    const [stillMs, mostMs] = this.mayGetNone() ? [STILL_MS, MOST_ASLEEP_MS] : [STILL_HELD_MS, MOST_MS];
-    return this.coming(stillMs) && Date.now() - since < mostMs;
+    if (this.mayGetNone()) return this.coming() && Date.now() - since < MOST_ASLEEP_MS;
+    return this.coming(STILL_HELD_MS) && heldMs < MOST_MS;
   }
 
   private look(afterMs: number): void {
@@ -186,24 +177,9 @@ export class FirstFrame {
     }, afterMs);
   }
 
-  /** One round trip over SSH, which shares the tunnel. */
-  private async askWhetherItLives(held: Held): Promise<void> {
-    if (Date.now() < held.askAt) return;
-    this.asking = true;
-    const lives = await GhostexNative.pingConnection?.(this.machine.id, ANSWER_MS).then(
-      () => true,
-      () => false,
-    );
-    this.asking = false;
-    held.askAt = Date.now() + ASK_AGAIN_MS;
-    if (lives === true) held.aliveAt = Date.now();
-  }
-
   /** One question at a time. One that gets no answer makes the line stand still, which lets the read go. */
   private async measure(): Promise<void> {
     if (this.asking) return;
-    const { held } = this;
-    if (held !== null && held.aliveAt !== null) return this.askWhetherItLives(held);
     this.asking = true;
     const bytes = (await GhostexNative.linkStats?.(this.machine.id).catch(() => null))?.bytesIn;
     this.asking = false;
