@@ -39,11 +39,12 @@ import { useRevealFocusedField } from './fieldReveal';
 import { useAnswerGuard } from '../cards/AnswerGuard';
 import { useEchoedText } from '../cards/useEchoedText';
 import { ErrorLine } from '../cards/ErrorLine';
-import { CardMoreMenu, referenceRows, snoozeRow } from '../cards/CardMoreMenu';
+import { SnoozeSheet, referenceRows } from '../cards/CardMoreMenu';
 import { MenuSheet, type MenuRow } from '../composer/MenuSheet';
 import { questionLink } from '../referenceLabel';
 import { AskCard, AskHead, AskOption, PrimaryButton, SoftButton, answeredColor, askColor } from '../cards/askCard';
 import { useAnswerSlide } from '../cards/askPiece';
+import { InboxCopy } from '../../../copy';
 import { coreText } from '../../../i18n/coreText';
 import { arr, obj, str, type JsonRecord } from './json';
 import { SingleLinePill, SingleLineTile } from './singleLineCard';
@@ -143,6 +144,8 @@ export function QuestionFormCard({
 }) {
   const { theme, dispatch } = useTranscriptEnv();
   const form = obj(useContext(FormsContext)[id]);
+  const flags = useTranscriptFlags();
+  const [snoozing, setSnoozing] = useState(false);
   // What an open form sends. Send's own words are left out: they change with what is picked, under a finger too.
   const guard = useAnswerGuard(JSON.stringify([id, str(form, 'core')]), str(form, 'state') === 'open' ? ['Send'] : []);
   // Send waits for a picture still being saved, so the answers never go without it.
@@ -152,7 +155,7 @@ export function QuestionFormCard({
   }
   const phase = str(form, 'state');
   const enabled = phase === 'open';
-  // Put off For later (gx-chat-core `questions/later.rs`): grey instead of the pink Waiting, and
+  // Snoozed (gx-chat-core `questions/later.rs`): grey instead of the pink Waiting, and
   // still answerable; desktop question_form.rs.
   const later = form.later === true;
   // Removed without an answer (gx-chat-core `questions/later.rs`): it opens to be read, takes no answer.
@@ -184,7 +187,7 @@ export function QuestionFormCard({
                   ? 'Withdrawn'
                   : 'Canceled'
                 : later
-                  ? 'For later'
+                  ? (flags.snoozedWords[id] ?? InboxCopy.snoozedMark)
                   : 'Waiting'
         }
         color={later || canceled ? theme.muted : askColor(theme.light)}
@@ -330,15 +333,14 @@ export function QuestionFormCard({
         <InfoSlot />
       )}
       {enabled ? (
-        // Snooze (a clock under ⋯, `cards/CardMoreMenu.tsx`).
-        <CardMoreMenu rows={[snoozeRow(id)]} dispatch={dispatch} color={theme.foreground} />
-      ) : null}
-      {enabled ? (
-        <SoftButton
-          tight
-          label={later ? 'Not for later' : 'For later'}
-          onPress={() => dispatch({ type: 'questionForLater', id, later: !later })}
-        />
+        <>
+          <SoftButton
+            tight
+            label={later ? InboxCopy.bringBack : InboxCopy.snooze}
+            onPress={() => (later ? dispatch({ type: 'questionForLater', id, later: false }) : setSnoozing(true))}
+          />
+          <SnoozeSheet id={snoozing ? id : null} dispatch={dispatch} onClose={() => setSnoozing(false)} />
+        </>
       ) : null}
       {canceled ? null : (
         <PrimaryButton

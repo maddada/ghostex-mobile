@@ -33,11 +33,11 @@
  * The list now opens from the Resources pill (`chatPills`, right after the ? pill, with its own stack
  * glyph) and the ? pill only steps through the questions (`previousQuestion`); the user's words are on
  * gx-chat-core questions/open_questions.rs. Rows say how long ago (`questionAge.ts`) and offer a For
- * later / Not for later button (`laterAction`).
+ * Snooze / Bring back button (`laterAction`).
  *
  * CDXC:SessionChat 2026-10-28 SEE-ALSO:
- * The ? pill shows only while a question is unanswered and not put off For later (`count`), and a tap
- * steps only through those; answered, withdrawn and For later ones are reached from the Resources
+ * The ? pill shows only while a question is unanswered and not snoozed (`count`), and a tap
+ * steps only through those; answered, withdrawn and snoozed ones are reached from the Resources
  * pill. The user's words are on gx-chat-core questions/open_questions.rs.
  */
 
@@ -53,6 +53,7 @@ import { MenuRowView } from '../composer/MenuSheet';
 import { Sheet } from '../composer/Sheet';
 import { CollabShareMenu } from './CollabShareMenu';
 import { answeredColor } from './askCard';
+import { SnoozeSheet } from './CardMoreMenu';
 import { laterAction, removeAction, rowAge, statusLabel } from './questionAge';
 import type { SessionLinksChatPill } from '../sessionLinks';
 import { Glyph as ComposerGlyph } from '../composer/icons';
@@ -221,6 +222,7 @@ export function QuestionsMenu({
     return () => clearInterval(tick);
   }, []);
   const sections = document.openQuestions?.sections ?? [];
+  const snoozedWords = document.snoozedWords;
   const filters = document.openQuestions?.filters ?? [];
   const picked = document.openQuestions?.filter ?? 'all';
   // The list pages (gx-chat-core `page_sections`): one page, a Show more row, and once it has been
@@ -261,6 +263,8 @@ export function QuestionsMenu({
   const list = useRef<ScrollViewInstance>(null);
   const past = useRef(0);
   const [scrolled, setScrolled] = useState(false);
+  /** The row whose Snooze lengths are open. */
+  const [snoozing, setSnoozing] = useState<string | null>(null);
   const view = useRef(0);
   const placed = useRef(false);
   /** Once the rows are laid out: back to where the list was left, or to the row a page's Previous or Next went to. */
@@ -383,6 +387,8 @@ export function QuestionsMenu({
             lastOpened={lastOpened}
             onShowMore={showMore}
             onToggle={() => toggle(section.id)}
+            snoozedWords={snoozedWords}
+            onSnooze={setSnoozing}
             onLater={(action) => chat.dispatch(action)}
             onPick={(row) => {
               // Either opens where it is and the chat stays put; the core marks the row, and a page gets Previous
@@ -398,6 +404,7 @@ export function QuestionsMenu({
           />
         ))}
       </ScrollView>
+      <SnoozeSheet id={snoozing} dispatch={chat.dispatch} onClose={() => setSnoozing(null)} />
       {filtersOpen ? (
         // The filter's pick list, under its trigger at the sheet header's right end.
         <View style={styles.filterMenu} accessibilityRole="menu">
@@ -466,6 +473,8 @@ function QuestionsSection({
   lastOpened,
   onToggle,
   onShowMore,
+  snoozedWords,
+  onSnooze,
   onLater,
   onPick,
 }: {
@@ -475,6 +484,9 @@ function QuestionsSection({
   lastOpened: string | undefined;
   onShowMore: () => void;
   onToggle: () => void;
+  snoozedWords: { [id: string]: string } | undefined;
+  /** Opens the Snooze lengths for the form or page. */
+  onSnooze: (id: string) => void;
   onLater: (
     action: { type: 'questionForLater'; id: string; later: boolean } | { type: 'questionRemove'; id: string },
   ) => void;
@@ -505,7 +517,7 @@ function QuestionsSection({
             const answered = row.status === 'answered' || row.status === 'seen';
             const withdrawn = row.status === 'withdrawn' || row.status === 'canceled';
             const age = rowAge(row, now);
-            const label = statusLabel(row.status);
+            const label = statusLabel(row.status, snoozedWords?.[row.id]);
             // No hover on a phone, so the buttons always show. They sit before the label and age so
             // every row's age ends at the same right edge.
             const buttons = [
@@ -543,7 +555,7 @@ function QuestionsSection({
                     key={button.label}
                     accessibilityRole="button"
                     accessibilityLabel={button.label}
-                    onPress={() => onLater(button.action)}
+                    onPress={() => (button.action === null ? onSnooze(row.id) : onLater(button.action))}
                     hitSlop={6}
                     style={({ pressed }) => [styles.questionsLater, pressed && styles.pillPressed]}
                   >

@@ -1,7 +1,7 @@
 /**
  * The Chat Resources sheet: a question form (or chart) the reader tapped in the list, shown over
  * the chat so it can be answered, or its answer read, without scrolling to it. The form is the
- * transcript's own card (`QuestionFormCard`), so picking, Other, the notes, Send, For later and
+ * transcript's own card (`QuestionFormCard`), so picking, Other, the notes, Send and
  * Remove are the card's actions on the card's draft; closing the sheet half-filled loses nothing.
  * "Go to chat" scrolls the chat to the form, loading earlier messages first when it is older than
  * the loaded rows (the core does it: gx-chat-core `questions/resource_modal.rs`, where the user's

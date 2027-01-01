@@ -216,7 +216,7 @@ const GLYPHS = {
       'M14 14l3 -3l3 3',
     ],
   },
-  /** "Not for later" on a For later row (desktop `titlebar/arrow-back-up.svg`). */
+  /** Bring back on a snoozed row (desktop `titlebar/arrow-back-up.svg`). */
   /** Mark up's tools (desktop `capture/crop.svg`, `rectangle.svg` and `text.svg`). */
   /** An app on the computer. */
   window: {

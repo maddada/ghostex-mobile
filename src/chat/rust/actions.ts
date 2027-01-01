@@ -167,13 +167,13 @@ export type ActionFields = {
   jumpToQuestion: { id: string; /** From the list itself: marks its row, and a page gets Previous and Next. */ list?: true };
   /** Previous (`back`) or Next on the open page `from`: its neighbour in the list it was opened from (gx-chat-core `step_page`). */
   stepPage: { from: string; back: boolean };
-  /** "For later" (`later: true`) or "Not for later" on a question form or page (gx-chat-core `questions/later.rs`). */
+  /** Bring back (`later: false`) on a snoozed question form or page; `later: true` snoozes it with no end (gx-chat-core `questions/later.rs`). */
   questionForLater: { id: string; later: boolean };
   /** A page card's or sheet's Export: the page's exported file comes back as the `pageExported` host action (gx-chat-core `questions/page_export.rs`). */
   exportPage: { pageId: string };
   /** An exported page's answers JSON, picked or pasted: gxserver gives them to the agent (gx-chat-core `questions/page_import.rs`). */
   importPageAnswers: { text: string };
-  /** The X on a For later row: removes a form or page without answering it; it reads Canceled (gx-chat-core `questions/later.rs`). */
+  /** The X on a snoozed row: removes a form or page without answering it; it reads Canceled (gx-chat-core `questions/later.rs`). */
   questionRemove: { id: string };
   /** Takes the answer to a Live page back: it is open again with everything filled in, and its agent is told nothing (gx-chat-core `extras/page_menu.rs`). */
   takeBackAnswer: { id: string };
@@ -183,7 +183,7 @@ export type ActionFields = {
   pageStar: { id: string; starred: boolean };
   /** The dock's Mark all read: removes every page that waits only to be looked at, as `questionRemove` does; their cards read Seen (gx-chat-core `questions/later.rs` `mark_seen`). */
   markPagesSeen: { ids: string[] };
-  /** Snooze on a form or page: For later for `hours`, until `snoozeUntil` (epoch milliseconds), when gxserver brings it back, or with no end (gx-protocol `snooze.rs`). */
+  /** Snooze on a form or page: for `hours`, until `snoozeUntil` (epoch milliseconds), when gxserver brings it back, or with no end (gx-protocol `snooze.rs`). */
   snoozeQuestion: { id: string; hours?: number; snoozeUntil?: number; snoozeIndefinite?: boolean };
   /** Withdraw a Live page right away (reversible for 10 s via `undoWithdrawPage`). */
   withdrawPage: { id: string; title?: string };

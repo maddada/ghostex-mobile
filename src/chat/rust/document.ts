@@ -714,8 +714,10 @@ export type ChatDocument = {
   /** How many open questions each Live page still asks, by page id
    * (gx-chat-core `questions/open_questions.rs` `page_open_question_counts`). */
   pageOpenQuestions?: { [pageId: string]: number };
-  /** Question pages and forms put off "For later" that still wait (gx-chat-core `questions/later.rs`). */
+  /** Snoozed question pages and forms that still wait (gx-chat-core `questions/later.rs`). */
   laterQuestions?: string[];
+  /** What each of them says, by id: "Snoozed", or "Snoozed · 40m" with an end. */
+  snoozedWords?: { [id: string]: string };
   /** The pages the reader starred, each on the newest version of its file (gx-chat-core `questions::later::starred_page_ids`). */
   starredPages?: string[];
   /** The question forms (```questions blocks) by id (`questions/forms.rs`). */
@@ -1394,7 +1396,7 @@ export type OpenQuestionsState = {
   total?: number;
   /** How many rows `sections` leaves out (the list pages); "Show more" while above zero. */
   remaining?: number;
-  /** The list's header detail: "2 unanswered · 1 for later". */
+  /** The list's header detail: "2 unanswered · 1 snoozed". */
   summary?: string;
   /** The ? pill's list for the picked filter, in order, each only when it has rows (newest first). */
   sections?: QuestionListSection[];
@@ -1455,7 +1457,7 @@ export type QuestionListRow = {
   /** Epoch milliseconds it was asked at, when the transcript says. */
   atMs?: number | null;
   /**
-   * Where it stands: `waiting`, `later` (put off For later, still unanswered), `answered`, `seen`
+   * Where it stands: `waiting`, `later` (snoozed, still unanswered), `answered`, `seen`
    * (a page that only waited to be seen, done with), `withdrawn`, `canceled` (removed by the reader
    * without an answer), `unread` or `opened` (a page that asks nothing and is not marked Seen),
    * or `other` for a chart or any other page.

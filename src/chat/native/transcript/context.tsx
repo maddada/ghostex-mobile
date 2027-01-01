@@ -455,10 +455,12 @@ export type TranscriptFlags = {
   };
   /** How many open questions each Live page still asks, by page id (desktop `page_card.rs`). */
   pageOpenQuestions: { [pageId: string]: number };
-  /** Question pages and forms still unanswered, which offer For later (gx-chat-core `questions/later.rs`). */
+  /** Question pages and forms still unanswered, which offer Snooze (gx-chat-core `questions/later.rs`). */
   unansweredQuestions: ReadonlySet<string>;
-  /** Question pages and forms put off For later, which offer Not for later. */
+  /** Snoozed question pages and forms, which offer Bring back. */
   laterQuestions: ReadonlySet<string>;
+  /** What each of them says, by id: "Snoozed", with the time left when it has an end. */
+  snoozedWords: { [id: string]: string };
   /** The pages the reader starred (`starredPages`): their cards' ⋯ offers Unstar. */
   starredPages: ReadonlySet<string>;
   /** Question pages and forms the reader removed without answering: their cards read Canceled. */
@@ -592,6 +594,7 @@ const EMPTY_FLAGS: TranscriptFlags = {
   pageOpenQuestions: {},
   unansweredQuestions: new Set(),
   laterQuestions: new Set(),
+  snoozedWords: {},
   starredPages: new Set(),
   canceledQuestions: new Set(),
   savedPrompts: {},
@@ -690,6 +693,7 @@ export function transcriptFlags(document: ChatDocument | null): TranscriptFlags 
       ),
     ),
     laterQuestions: new Set(arr(document.laterQuestions).filter((id): id is string => typeof id === 'string')),
+    snoozedWords: document.snoozedWords ?? {},
     starredPages: new Set(arr(document.starredPages).filter((id): id is string => typeof id === 'string')),
     canceledQuestions: new Set(
       (document.openQuestions?.sections ?? []).flatMap((section) =>
@@ -759,6 +763,7 @@ export function transcriptFlagsSignature(document: ChatDocument | null): string 
     document.withdrawnPages,
     document.pageOpenQuestions,
     document.laterQuestions,
+    document.snoozedWords,
     document.starredPages,
     document.openQuestions?.sections,
     document.savedPrompts,

@@ -17,10 +17,10 @@
  * User, of the Light theme row that was a switch here for a day: "make the light theme button not show toggle. should be a button that toggles the theme instead". So it is a plain row named by what a press does, "Light theme" while the page is dark and "Dark theme" while it is light, and the menu closes, as on the desktop (`more_menu_panel.rs` `page_theme_row`).
  *
  * CDXC:SessionChat 2026-11-13 DECISION:
- * User, asked whether the phone gets Snooze for forms and pages (Q2940): "on phone just a clock icon under the 3 dots". So no Snooze button on the card: a ⋯ on the form card, the page card and the page sheet's bar holds Snooze (a clock), which opens its lengths; the page sheet closes once the page is snoozed. Export page and Import answers moved into the page's ⋯ too, as on the desktop (apps/desktop/src/app/window/visual_page_modal/more_menu.rs). A snoozed form or page leaves the dock and the unanswered counts until it comes back, and the agent is told nothing.
+ * User, asked whether the phone gets Snooze for forms and pages (Q2940): "on phone just a clock icon under the 3 dots". The page sheet's ⋯ holds Snooze, which opens its lengths; the sheet closes once the page is snoozed. On the form card and the page card Snooze is a button since 2027-01-01, where For later was (the user picked it drawn that way; CDXC:Snooze on gx-chat-core questions/later.rs), and their ⋯ has it only where the button doesn't. Export page and Import answers moved into the page's ⋯ too, as on the desktop (apps/desktop/src/app/window/visual_page_modal/more_menu.rs). A snoozed form or page leaves the dock and the unanswered counts until it comes back, and the agent is told nothing.
  */
 
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import * as Clipboard from 'expo-clipboard';
 import { Platform, Pressable, StyleSheet } from 'react-native';
 
@@ -32,18 +32,40 @@ import { Glyph } from '../composer/icons';
 import { pageIdOfUrl, pageLink } from '../referenceLabel';
 import { pickExportedAnswers } from './pageExport';
 
-/** The menu's Snooze row: opens the app's Snooze lengths, with Custom… after a line. */
-export function snoozeRow(id: string): MenuRow {
+/** The app's Snooze lengths for a form or page, with Custom… after a line. */
+function snoozeLengths(id: string): MenuRow[] {
   const command = { type: 'snoozeQuestion', id };
-  return {
-    label: 'Snooze',
-    iconPath: 'titlebar/moon.svg',
-    children: [
-      ...SNOOZE_CHOICES.map(({ length, label }) => ({ label, command: withSnoozeLength(command, length) })),
-      { separator: true },
-      { label: CUSTOM_SNOOZE_LABEL, custom: true, command },
-    ],
-  };
+  return [
+    ...SNOOZE_CHOICES.map(({ length, label }) => ({ label, command: withSnoozeLength(command, length) })),
+    { separator: true },
+    { label: CUSTOM_SNOOZE_LABEL, custom: true, command },
+  ];
+}
+
+/** The menu's Snooze row: opens the lengths. */
+export function snoozeRow(id: string): MenuRow {
+  return { label: 'Snooze', iconPath: 'titlebar/moon.svg', children: snoozeLengths(id) };
+}
+
+/** The Snooze lengths of the form or page `id`, as a sheet; `null` closes it. */
+export function SnoozeSheet({
+  id,
+  dispatch,
+  onClose,
+}: {
+  id: string | null;
+  dispatch: (action: UserAction) => void;
+  onClose: () => void;
+}) {
+  const rows = useMemo(() => (id === null ? null : snoozeLengths(id)), [id]);
+  return (
+    <MenuSheet
+      rows={rows}
+      title={InboxCopy.snooze}
+      onClose={onClose}
+      onCommand={(command) => dispatch(command as UserAction)}
+    />
+  );
 }
 
 /** A page's Star row, Unstar once it is starred (gx-chat-core `pageStar`). */

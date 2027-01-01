@@ -13,6 +13,7 @@
 import { useContext, useEffect, useState } from 'react';
 import { Image, Pressable, Text, View, type LayoutChangeEvent } from 'react-native';
 
+import { InboxCopy } from '../../../copy';
 import { useMachinesStore } from '../../../machines/store';
 import { useMachineShares, useShareLinksSupported } from '../../../sharing/api';
 import { canSendToClaude, sendPageToClaude } from '../../../sharing/sendToClaude';
@@ -25,7 +26,7 @@ import { DeliveredRow, InboxCard } from './InboxDelivery';
 import { str, type JsonRecord } from './json';
 import { answeredColor } from './PageAnswersCard';
 import { askColor } from '../cards/askCard';
-import { CardMoreMenu, pageMenuRows } from '../cards/CardMoreMenu';
+import { CardMoreMenu, SnoozeSheet, pageMenuRows } from '../cards/CardMoreMenu';
 import { OWNS_HOLD } from './messageSelection';
 import { steadyHold } from './steadyHold';
 import {
@@ -110,6 +111,7 @@ function PageCardBody({
   const { pages: sharedPages } = useMachineShares(homeMachineId);
   const [shareOpen, setShareOpen] = useState(false);
   const [held, setHeld] = useState(false);
+  const [snoozing, setSnoozing] = useState(false);
   const flags = useTranscriptFlags();
   const url = str(answer, 'url');
   const file = str(answer, 'file');
@@ -161,11 +163,12 @@ function PageCardBody({
                   label: `${withdrawnEntry.tags.length} of ${withdrawnEntry.total} withdrawn`,
                   hint: `${withdrawnEntry.tags.join(', ')}: withdrawn, no answer needed`,
                 };
-  // A page still waiting offers For later; one put off says so on the button that takes it back
+  // A page still waiting offers Snooze; a snoozed one says so on the button that brings it back
   // (gx-chat-core `questions/later.rs`, desktop `page_card.rs`).
   const later = !answered && flags.laterQuestions.has(pageId);
+  const snoozedWord = flags.snoozedWords[pageId] ?? InboxCopy.snoozedMark;
   const waiting = later || (!answered && flags.unansweredQuestions.has(pageId));
-  // Match the desktop row, including Summary view. Updating, For later and partial withdrawals stay open.
+  // Match the desktop row, including Summary view. Updating, snoozed and partial withdrawals stay open.
   const resolved =
     answered ||
     (canceled && !isUpdating) ||
@@ -221,7 +224,8 @@ function PageCardBody({
       // The rows are `cards/CardMoreMenu.tsx` `pageMenuRows`, with Reference in chat as on the desktop's card.
       <CardMoreMenu
         rows={pageMenuRows(pageId, {
-          snooze: waiting,
+          // The card's own button has the lengths until it is snoozed; the folded line has no button.
+          snooze: waiting && (later || collapsed),
           dismiss: waiting,
           unread: canceled && !isReplaced && !isUserWithdrawn,
           starred,
@@ -528,15 +532,20 @@ function PageCardBody({
         <View style={styles.laterRow}>
           <Pressable
             style={({ pressed }) => [styles.later, { backgroundColor: `${theme.foreground}${pressed ? '26' : '1a'}` }]}
-            onPress={() => dispatch({ type: 'questionForLater', id: pageId, later: !later })}
+            onPress={() =>
+              later ? dispatch({ type: 'questionForLater', id: pageId, later: false }) : setSnoozing(true)
+            }
             accessibilityRole="button"
-            accessibilityLabel={later ? 'Not for later' : 'For later'}
+            accessibilityLabel={later ? `${InboxCopy.bringBack}: ${snoozedWord}` : InboxCopy.snooze}
             hitSlop={4}
           >
             {later ? <Glyph name="clock" size={12} color={theme.muted} /> : null}
-            <Text style={[styles.laterText, { color: theme.foreground }]}>For later</Text>
-            {later ? <Glyph name="x" size={12} color={theme.muted} /> : null}
+            <Text style={[styles.laterText, { color: theme.foreground }]}>
+              {later ? snoozedWord : InboxCopy.snooze}
+            </Text>
+            <Glyph name={later ? 'x' : 'chevron-down'} size={12} color={theme.muted} />
           </Pressable>
+          <SnoozeSheet id={snoozing ? pageId : null} dispatch={dispatch} onClose={() => setSnoozing(false)} />
         </View>
       ) : null}
       {shareSheet}
@@ -614,7 +623,7 @@ const styles = chatTextSheet({
   answeredText: { fontSize: 11, fontWeight: '600' },
   open: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 28, paddingHorizontal: 11, borderRadius: 8 },
   openText: { fontSize: 12.5, fontWeight: '600' },
-  /** For later under the footer: the phone's card is too narrow for more buttons beside Open. */
+  /** Snooze under the footer: the phone's card is too narrow for more buttons beside Open. */
   laterRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',

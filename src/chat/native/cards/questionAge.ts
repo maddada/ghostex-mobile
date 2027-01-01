@@ -4,6 +4,7 @@
  * (packages/gx-chat-core/src/transcript/message_time.rs; the user's words are there), so the list can
  * recompute it as the clock moves. A row with no stamp keeps the core's own `age`.
  */
+import { InboxCopy } from '../../../copy';
 import type { QuestionListRow } from '../../rust/document';
 
 export function ageLabel(nowMs: number, atMs: number): string {
@@ -50,28 +51,32 @@ export function noteAge(row: Readonly<Record<string, unknown>> | null | undefine
 export const OPEN_STATUSES: ReadonlySet<string> = new Set(['waiting', 'unread', 'opened']);
 
 /**
- * The action a row's For later button sends (the question cards' own `questionForLater`, so cards
- * and list agree): "For later" on an open form or page (`OPEN_STATUSES`), "Not for later" on one put off (the row's
- * `status`, gx-chat-core `QuestionListRow`); none for any other row. Desktop: `questions_list.rs` `later_action`.
+ * A row's snooze button: on an open form or page (`OPEN_STATUSES`) it opens the Snooze lengths (`action` is `null`),
+ * and it brings a snoozed one back (the row's `status`, gx-chat-core `QuestionListRow`), as the question cards'
+ * own buttons do; none for any other row. Desktop: `questions_list.rs` `later_action`.
  */
 export function laterAction(
   status: string | undefined,
   kind: string,
   id: string,
-): { label: string; glyph: 'clock' | 'arrow-back-up'; action: { type: 'questionForLater'; id: string; later: boolean } } | null {
+): {
+  label: string;
+  glyph: 'clock' | 'arrow-back-up';
+  action: { type: 'questionForLater'; id: string; later: boolean } | null;
+} | null {
   if (kind === 'chart') return null;
   if (status !== undefined && OPEN_STATUSES.has(status)) {
-    return { label: 'For later', glyph: 'clock', action: { type: 'questionForLater', id, later: true } };
+    return { label: InboxCopy.snooze, glyph: 'clock', action: null };
   }
   if (status === 'later') {
-    return { label: 'Not for later', glyph: 'arrow-back-up', action: { type: 'questionForLater', id, later: false } };
+    return { label: InboxCopy.bringBack, glyph: 'arrow-back-up', action: { type: 'questionForLater', id, later: false } };
   }
   return null;
 }
 
 /**
- * The X a For later row offers beside Not for later: removes the question without answering it
- * (`questionRemove`, gx-chat-core `questions/later.rs`). Only a put-off form or page gets it.
+ * The X a snoozed row offers beside Bring back: removes the question without answering it
+ * (`questionRemove`, gx-chat-core `questions/later.rs`). Only a snoozed form or page gets it.
  * Desktop: `questions_list.rs` `remove_action`.
  */
 export function removeAction(
@@ -83,10 +88,10 @@ export function removeAction(
   return { label: 'Remove without answering', glyph: 'x', action: { type: 'questionRemove', id } };
 }
 
-/** The word a row carries before its age: "For later", "Seen" (a page that only waited to be seen,
+/** The word a row carries before its age: `snoozed` on a snoozed one (the document's `snoozedWords`), "Seen" (a page that only waited to be seen,
  * done with: gx-chat-core `SEEN_STATUS`) or "Canceled" (desktop `status_label`). */
-export function statusLabel(status: string | undefined): string | null {
-  if (status === 'later') return 'For later';
+export function statusLabel(status: string | undefined, snoozed: string | undefined): string | null {
+  if (status === 'later') return snoozed ?? InboxCopy.snoozedMark;
   if (status === 'seen') return 'Seen';
   if (status === 'canceled') return 'Canceled';
   return null;

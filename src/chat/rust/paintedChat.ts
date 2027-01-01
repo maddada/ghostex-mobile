@@ -38,6 +38,7 @@ const ROW_FIELDS = [
   'withdrawnPages',
   'pageOpenQuestions',
   'laterQuestions',
+  'snoozedWords',
   'starredPages',
   'questionForms',
   'savedPrompts',
