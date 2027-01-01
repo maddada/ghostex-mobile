@@ -11,9 +11,16 @@
 
 import { netEvent, netSpan, type NetSpan } from '../netlog/netlog';
 
-export type SessionOpenStage = 'navigate' | 'bootRead' | 'coreAnswer' | 'cachedPaint' | 'livePaint' | 'terminalOpen';
+export type SessionOpenStage = 'navigate' | 'mounted' | 'bootRead' | 'coreAnswer' | 'cachedPaint' | 'livePaint' | 'terminalOpen';
 
-type OpenTrace = { startedAt: number; seen: Set<SessionOpenStage>; answer: NetSpan; painted: NetSpan; live: NetSpan };
+type OpenTrace = {
+  startedAt: number;
+  seen: Set<SessionOpenStage>;
+  answer: NetSpan;
+  answered: NetSpan;
+  painted: NetSpan;
+  live: NetSpan;
+};
 
 const traces = new Map<string, OpenTrace>();
 
@@ -22,6 +29,7 @@ export function markSessionOpenTap(sessionKey: string): void {
   const machineId = sessionKey.slice(0, sessionKey.indexOf(':'));
   const left = traces.get(sessionKey);
   left?.answer.end('cancelled');
+  left?.answered.end('cancelled');
   left?.painted.end('cancelled');
   left?.live.end('cancelled');
   netEvent(machineId, 'chat.open');
@@ -29,19 +37,33 @@ export function markSessionOpenTap(sessionKey: string): void {
     startedAt: Date.now(),
     seen: new Set(),
     answer: netSpan(machineId, 'core.answer'),
+    answered: netSpan(machineId, 'chat.answer'),
     painted: netSpan(machineId, 'chat.painted'),
     live: netSpan(machineId, 'chat.live'),
   });
   if (__DEV__) console.info(`[session-open] ${sessionKey} tap`);
 }
 
+/**
+ * The first answer of the computer itself is in the app, not worked in yet: up to here it is the computer and the line,
+ * from here on the phone. `core.answer` before it is the phone's own chat core, which answers the start.
+ */
+export function markSessionAnswer(sessionKey: string, kind: 'read' | 'stream', bytes?: number): void {
+  traces.get(sessionKey)?.answered.end('ok', { kind, bytes });
+}
+
 export function markSessionOpen(sessionKey: string, stage: SessionOpenStage): void {
   const trace = traces.get(sessionKey);
   if (trace === undefined || trace.seen.has(stage)) return;
   trace.seen.add(stage);
+  if (stage === 'mounted') netEvent(sessionKey.slice(0, sessionKey.indexOf(':')), 'chat.mounted');
   if (stage === 'coreAnswer') trace.answer.end('ok');
   // The rows are on screen with the frame after this one.
   if (stage === 'cachedPaint' || stage === 'livePaint') requestAnimationFrame(() => trace.painted.end('ok'));
-  if (stage === 'livePaint') requestAnimationFrame(() => trace.live.end('ok'));
+  if (stage === 'livePaint') {
+    // A chat that ran already has its answer since before the tap.
+    trace.answered.end('ok', { kind: 'before' });
+    requestAnimationFrame(() => trace.live.end('ok'));
+  }
   if (__DEV__) console.info(`[session-open] ${sessionKey} ${stage} +${Date.now() - trace.startedAt}ms`);
 }

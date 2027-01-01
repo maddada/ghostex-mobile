@@ -519,6 +519,8 @@ export class SessionChatStream {
     private readonly projectId: string,
     private readonly sessionId: string,
     callbacks: LongPollCallbacks,
+    /** Nobody looks at this chat (`readAhead.ts`), so its connection isn't asked more often for it. */
+    private unseen = false,
   ) {
     this.link = chatMachineLink(machine);
     this.socketOnly = isCloudBoxMachineId(machine.id);
@@ -541,11 +543,15 @@ export class SessionChatStream {
     });
   }
 
+  setUnseen(unseen: boolean): void {
+    this.unseen = unseen;
+  }
+
   /** The core's own tail reads carry its window; the stream must never answer with fewer rows. */
   widen(limit: number): void {
     if (limit > this.limit) this.limit = limit;
     this.poll.widen(limit);
-    if (this.mode === 'socket') this.link.follow(this.projectId, this.sessionId, this.limit, this.onFrame);
+    if (this.mode === 'socket') this.link.follow(this.projectId, this.sessionId, this.limit, this.onFrame, this.unseen);
   }
 
   stop(): void {
@@ -581,7 +587,7 @@ export class SessionChatStream {
   private use(route: ChatRoute): void {
     if (route === 'socket' || this.socketOnly) {
       this.mode = 'socket';
-      this.link.follow(this.projectId, this.sessionId, this.limit, this.onFrame);
+      this.link.follow(this.projectId, this.sessionId, this.limit, this.onFrame, this.unseen);
     } else {
       this.mode = 'poll';
       this.poll.start(this.limit);

@@ -3,6 +3,7 @@
  * SVGs (the same files the GPUI cards name, e.g. `titlebar/help-circle.svg`).
  */
 
+import { memo } from 'react';
 import Svg, { Path } from 'react-native-svg';
 
 import { COLLAB_ICON_PATHS, COORDINATOR_CROWN_PATHS, COORDINATOR_CROWN_STROKE } from '../../../components/sessions/icons';
@@ -812,7 +813,7 @@ const GLYPHS = {
 
 export type GlyphName = keyof typeof GLYPHS;
 
-export function Glyph({
+export const Glyph = memo(function Glyph({
   name,
   size,
   color,
@@ -847,7 +848,7 @@ export function Glyph({
       ))}
     </Svg>
   );
-}
+});
 
 /** The working strip's spark (`sparkPath` in packages/gx-chat-core/visual/working-strip.json). */
 export const SPARK_PATH =
