@@ -4,7 +4,10 @@ import { afterAll, afterEach, beforeEach, expect, jest, mock, test } from 'bun:t
 const real = {
   native: { ...(await import('../../../modules/ghostex-native/src')) },
   link: { ...(await import('./machine-link')) },
+  budget: { ...(await import('../../remote/channelBudget')) },
 };
+let generation = 1;
+mock.module('../../remote/channelBudget', () => ({ ...real.budget, connectionGeneration: () => generation }));
 let bytesIn = 0;
 let asked = 0;
 let linkStats;
@@ -34,6 +37,7 @@ const { FirstFrame } = await import('./firstFrame');
 afterAll(() => {
   mock.module('../../../modules/ghostex-native/src', () => real.native);
   mock.module('./machine-link', () => real.link);
+  mock.module('../../remote/channelBudget', () => real.budget);
 });
 
 const flush = globalThis.setImmediate;
@@ -90,6 +94,8 @@ test('where nothing comes the read goes out at once, as it always did', async ()
 
 test('a connection that dies before the read is looked at when it always was', async () => {
   frame.expect();
+  // Not followed, so that the read is let go before the look.
+  frame.answered({ epoch: 0 });
   await pass(1_200, SLOW);
   await pass(1_300);
   const at = Date.now();
@@ -105,12 +111,50 @@ test('a connection that dies before the read is looked at when it always was', a
   expect(read.after).toBeLessThanOrEqual(500);
 });
 
-test('one that dies while the read waits lets it go within two seconds', async () => {
+test('the read goes out as soon as another connection takes the place of one that died', async () => {
   frame.expect();
   await pass(2_500, SLOW);
   const read = hold();
   await pass(4_000, SLOW);
-  await pass(1_400);
+  await pass(1_800);
+  expect(read.is).toBe('waits');
+  generation += 1;
+  await pass(300);
+  expect(read.is).toBe('goes');
+});
+
+test('without another one it goes three seconds after the last rows', async () => {
+  frame.expect();
+  await pass(2_500, SLOW);
+  const read = hold();
+  await pass(4_000, SLOW);
+  await pass(2_700);
+  expect(read.is).toBe('waits');
+  await pass(600);
+  expect(read.is).toBe('goes');
+});
+
+test('a packet lost on a very slow line does not let it go', async () => {
+  // As at 200 kbit/s in the lab: nothing from 2.0 to 4.4 s.
+  frame.expect();
+  await pass(2_000, 25_000);
+  await pass(600);
+  const read = hold();
+  await pass(1_800);
+  expect(read.is).toBe('waits');
+  await pass(3_000, 25_000);
+  frame.came();
+  await pass(50);
+  expect(read.is).toBe('came');
+});
+
+test('of a chat the computer does not follow it goes as soon as before', async () => {
+  frame.expect();
+  await pass(1_000, SLOW);
+  frame.answered({ epoch: 0 });
+  await pass(1_500, SLOW);
+  const read = hold();
+  await pass(1_200);
   expect(read.is).toBe('waits');
   await pass(600);
   expect(read.is).toBe('goes');
@@ -125,7 +169,7 @@ test('a short standstill is not the end, and the checks of the connection are no
     await pass(300, SLOW);
   }
   expect(read.is).toBe('waits');
-  await pass(2_000, 200);
+  await pass(3_500, 200);
   expect(read.is).toBe('goes');
 });
 
@@ -180,7 +224,7 @@ test('a question that gets no answer any more lets the read go', async () => {
   await pass(2_500, SLOW);
   const read = hold();
   linkStats = () => new Promise(() => undefined);
-  await pass(2_000, SLOW);
+  await pass(3_500, SLOW);
   expect(read.is).toBe('goes');
 });
 
