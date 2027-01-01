@@ -25,6 +25,8 @@ const DRAWN_SCRIPT = `(() => {
   else say();
 })();true;`;
 
+const bare = (address: string): string => address.split('#')[0];
+
 const newNonce = (): string => Array.from({ length: 4 }, () => Math.random().toString(36).slice(2)).join('');
 
 export function SavedPageCover({
@@ -48,8 +50,10 @@ export function SavedPageCover({
   over: boolean;
   onDrawn: () => void;
 }) {
-  const [html] = useState(() => (page === null ? null : savedPageHtml(page, light ? 'light' : 'dark', newNonce())));
-  const shown = useRef(new Animated.Value(html === null ? 1 : 0)).current;
+  const [source] = useState(() =>
+    page === null ? null : { html: savedPageHtml(page, light ? 'light' : 'dark', newNonce()), baseUrl: url },
+  );
+  const shown = useRef(new Animated.Value(source === null ? 1 : 0)).current;
   const [gone, setGone] = useState(false);
   useEffect(() => {
     if (!over) return undefined;
@@ -59,7 +63,7 @@ export function SavedPageCover({
   }, [over, shown]);
   const theme = light ? 'light' : 'dark';
   const picture = usePageThumbnailStore((state) => {
-    if (html !== null || isBroadcastModeOn()) return null;
+    if (source !== null || isBroadcastModeOn()) return null;
     const has = [true, false].map((answered) => state.pages[pageThumbnailKey(pageId, answered, theme)]);
     return has.find((one) => one?.png != null) ?? null;
   });
@@ -70,7 +74,7 @@ export function SavedPageCover({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasPicture]);
 
-  if (gone || (html === null && picture === null)) return null;
+  if (gone || (source === null && picture === null)) return null;
   return (
     <Animated.View
       testID="page-cover"
@@ -79,9 +83,9 @@ export function SavedPageCover({
       importantForAccessibility="no-hide-descendants"
       style={[StyleSheet.absoluteFill, { opacity: shown }]}
     >
-      {html !== null ? (
+      {source !== null ? (
         <WebView<object>
-          source={{ html, baseUrl: url }}
+          source={source}
           originWhitelist={['*']}
           style={styles.copy}
           injectedJavaScriptBeforeContentLoaded={lookScript}
@@ -91,7 +95,7 @@ export function SavedPageCover({
             onDrawn();
           }}
           // Only what was put in it: it goes nowhere.
-          onShouldStartLoadWithRequest={(request) => request.url === url || request.url.startsWith('about:')}
+          onShouldStartLoadWithRequest={(request) => bare(request.url) === bare(url) || request.url.startsWith('about:')}
           scalesPageToFit={false}
           setSupportMultipleWindows={false}
           scrollEnabled={false}

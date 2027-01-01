@@ -28,7 +28,7 @@ const TIMEOUT_MS = 10_000;
 const LEFT_OUT_MS = 60_000;
 /** In letters: a page with more keeps no copy, and the copies together stay under this. */
 const LARGEST = 3_000_000;
-const ALL = 16_000_000;
+const ALL = 8_000_000;
 
 export type SavedPage = { html: string; /** The phone's address of its computer, `http://127.0.0.1:<port>`. */ origin: string };
 type Kept = SavedPage & { stale: boolean };
@@ -142,14 +142,22 @@ export function savedPage(machineId: string, pageId: string): SavedPage | null {
   return kept.get(keyOf(machineId, pageId)) ?? null;
 }
 
-/** The reader opened a page: nothing is fetched beside it. The answer says that it closed, and its copy is an old one. */
+/**
+ * The reader opened a page: nothing is fetched beside it. The answer says that it closed. Its copy is an old one then, good
+ * until its card comes on the screen anew.
+ */
 export function pageOpened(machineId: string, pageId: string): () => void {
   openPages += 1;
   stopFetching();
   return () => {
     openPages -= 1;
-    const copy = kept.get(keyOf(machineId, pageId));
-    if (copy !== undefined) copy.stale = true;
+    const key = keyOf(machineId, pageId);
+    const copy = kept.get(key);
+    if (copy !== undefined) {
+      copy.stale = true;
+      // Not at once: opened and closed a few times, a page is not fetched each time.
+      wanted.delete(key);
+    }
     next();
   };
 }
