@@ -25,9 +25,8 @@ import {
   StyleSheet,
   Text,
   View,
+  type PressableProps,
   type RefreshControlProps,
-  type StyleProp,
-  type ViewStyle,
 } from 'react-native';
 import { ScrollView as GestureScrollView } from 'react-native-gesture-handler';
 
@@ -559,7 +558,7 @@ export function useExtensionPanels(deps: ExtensionPanelsDeps) {
   );
 
   /** The header's buttons, one per extension mode of the selected computer. */
-  const modeButtons = (style: StyleProp<ViewStyle>, color: string): ReactNode =>
+  const modeButtons = (style: PressableProps['style'], color: string): ReactNode =>
     machine === null
       ? null
       : modes.map((entry) => {
