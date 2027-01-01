@@ -23,13 +23,14 @@
  */
 
 import type { MachineConnectionTarget } from '../../machines/credentials';
-import { machineNameById } from '../../machines/store';
+import { machineNameById, pairingMarkOf, savedMachine } from '../../machines/store';
 import { execRemoteCommand } from '../../remote/commands';
 import { lastJsonObjectLine } from '../../remote/loginText';
 import { ensureConnected } from '../../inventory/client';
 import type { ChatRpcError } from './events';
 import {
   chatMachineLink,
+  mayChange,
   unreachableMessage,
   whileWriting,
   type ChatMachineLink,
@@ -170,6 +171,9 @@ export async function sessionChatRpc(
   if (isCloudBoxMachineId(machine.id)) {
     return whileWriting(machine.id, method, params, () => cloudBoxChatRpc(machine, method, params, timeoutMs));
   }
+  // What the person wrote or changed is for the pairing it was made under (machines/pairingMark.ts).
+  const pairing = pairingMarkOf(machine.id);
+  const goes = (): boolean => !mayChange(method, params) || pairingMarkOf(machine.id) === pairing;
   // Counted from here: a message can wait for its connection and for the way to gxserver before the link has it.
   const send = (sent: unknown): Promise<RpcAnswer> =>
     whileWriting(machine.id, method, sent, () => whileOut(sent, async (out) => {
@@ -192,11 +196,11 @@ export async function sessionChatRpc(
           },
         };
       }
-      const answer = await sessionChatRpcOverSsh(machine, method, sent, timeoutMs, out);
+      const answer = await sessionChatRpcOverSsh(savedMachine(machine), method, sent, timeoutMs, out);
       const lost = answer.error?.code === 'unreachable';
       noteDelivery(machine.id, method, sent, !lost || (await GhostexNative.isConnected(machine.id).catch(() => false)));
       return answer;
-    }));
+    }, goes));
   const answer = await send(params);
   if (answer.error?.code !== 'approvalRequired' || heldAnswerHandler === null) return answer;
   return heldAnswerHandler(machine, method, params, answer, send);

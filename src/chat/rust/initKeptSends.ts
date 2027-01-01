@@ -3,12 +3,11 @@
 import { AppState } from 'react-native';
 
 import { useInventoryStore } from '../../inventory/store';
-import { onPairingChanged } from '../../machines/pairingEpoch';
 import { useMachinesStore } from '../../machines/store';
 import { onComputerAnswers } from './computer';
 import { acquireRustChatHost, rustChatOpen } from './host';
 import { createKeptSends } from './keptSends';
-import { readRecord, scanRecords, writeRecord } from './storage';
+import { readRecord, scanRecords } from './storage';
 
 /** The messages that are not delivered yet (gx-chat-core `composer/unsend.rs`). */
 const STORE = 'unsend';
@@ -30,7 +29,6 @@ export function initKeptSends(): void {
   const kept = createKeptSends({
     scan: (prefix) => scanRecords(STORE, prefix, Date.now()),
     read: (suffix) => readRecord({ store: STORE, suffix }, Date.now()),
-    write: (suffix, record) => writeRecord({ store: STORE, suffix }, record, Date.now()),
     isOpen: (machineId, chat) => {
       const machine = machineOf(machineId);
       return machine !== undefined && rustChatOpen({ machine, ...chat });
@@ -61,5 +59,4 @@ export function initKeptSends(): void {
     if (state !== 'active') return;
     for (const { id } of useMachinesStore.getState().machines) if (isThere(id)) void kept.send(id);
   });
-  onPairingChanged((machineId) => void kept.leaveToPerson(machineId).catch(() => undefined));
 }

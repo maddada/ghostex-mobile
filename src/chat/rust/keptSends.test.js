@@ -13,7 +13,6 @@ function phone(records, deliver = (record) => record.filter((message) => !messag
   const sends = createKeptSends({
     scan: async (prefix) => [...store].filter(([key]) => key.startsWith(prefix)),
     read: async (key) => store.get(key) ?? null,
-    write: async (key, record) => void store.set(key, record),
     isOpen: (_machine, { sessionId }) => it.open.has(sessionId),
     open: (machineId, chat) => {
       it.opened.push(chat.sessionId);
@@ -83,11 +82,6 @@ test('a message that was on its way when the app closed goes too, and not to ano
   const it = phone({ 'remote-pc:P1:S1': [onItsWay] }, (record) => record.filter((message) => !message.goes));
   await it.send('pc');
   expect([it.opened, it.closed]).toEqual([['S1'], 1]);
-  const other = phone({ 'remote-pc:P1:S1': [onItsWay] });
-  await other.leaveToPerson('pc');
-  await other.send('pc');
-  expect(other.opened).toEqual([]);
-  expect(JSON.parse(other.store.get('remote-pc:P1:S1'))).toEqual([{ id: 'a', text: 'a' }]);
 });
 
 test('a second sign meanwhile opens nothing twice, and looks once more afterwards', async () => {
@@ -96,14 +90,6 @@ test('a second sign meanwhile opens nothing twice, and looks once more afterward
   it.store.set('remote-pc:P1:S9', JSON.stringify([kept('z')]));
   await Promise.all([first, it.send('pc')]);
   expect(it.opened.toSorted()).toEqual(['S1', 'S9']);
-});
-
-test('an entry that is another computer now gets nothing by itself', async () => {
-  const it = phone({ 'remote-pc:P1:S1': [kept('a')] });
-  await it.leaveToPerson('pc');
-  await it.send('pc');
-  expect(it.opened).toEqual([]);
-  expect(JSON.parse(it.store.get('remote-pc:P1:S1'))[0].unsent.error).toBe('Not sent.');
 });
 
 test('the chat is read from its key', () => {

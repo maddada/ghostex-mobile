@@ -122,14 +122,8 @@ export function sessionComputer(machineId: string, projectId: string, sessionId:
 const SEND_WAIT_MS = 15_000;
 /** Computers whose gxserver delivers a send at most once per its id; still known while their endpoint is asked for again. */
 const sendsOnce = new Set<string>();
-/** The entry that is being paired with another computer right now. */
-let changingPair: string | null = null;
 onPairingChanged((machineId) => {
   sendsOnce.delete(machineId);
-  // An open chat gives up what it keeps: nothing written for the computer before goes to the next one by itself.
-  changingPair = machineId;
-  for (const listener of [...checkListeners]) listener();
-  changingPair = null;
   for (const listener of [...checkListeners]) listener();
 });
 
@@ -150,7 +144,7 @@ function sendWaitMs(machineId: string): number | null {
  * as yes: the core sends nothing before `sendWaitMs` says so. A sleeping Cloud Box is woken by the message itself.
  */
 function keepsSends(machineId: string): boolean {
-  if (isCloudBoxMachineId(machineId) || changingPair === machineId) return false;
+  if (isCloudBoxMachineId(machineId)) return false;
   return sendsOnce.has(machineId) || knownCapabilities(machineId).length === 0;
 }
 

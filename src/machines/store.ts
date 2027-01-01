@@ -37,6 +37,7 @@ import {
   setSavedPassword,
   setSessionPassword,
   setTailcatToken,
+  type MachineConnectionTarget,
   type MachineTransport,
 } from './credentials';
 import { decodeSavedAddresses } from './easyConnectAddresses';
@@ -164,6 +165,8 @@ export type MachineRecord = {
 export type MachinePairingFields = Pick<MachineRecord, 'deviceId' | 'pairedAt' | 'computerName' | 'gxserverPort'>;
 
 export type MachineInput = MachinePairingFields & {
+  /** The mark of the address this goes back to (`groupTry.ts`): it counts again once that address is saved. */
+  pairingMark?: string;
   name: string;
   /** Ignored for `tailcat`, which derives its synthetic host from the machine id. */
   host: string;
@@ -404,6 +407,8 @@ type MachinesState = {
   hydrate: () => Promise<void>;
   addMachine: (input: MachineInput) => Promise<MachineSaveResult>;
   updateMachine: (id: string, input: MachineInput) => Promise<MachineSaveResult>;
+  /** What answers at this address may be another computer from now on. Resolves once that is saved. */
+  markAddressAnew: (host: string, port: number) => Promise<void>;
   removeMachine: (id: string) => Promise<void>;
   /** Saves the bundled sample computer, or selects it again when it is already saved. */
   addDemoComputer: () => MachineRecord;
@@ -784,7 +789,8 @@ export const useMachinesStore = create<MachinesState>()((set, get) => ({
     const keyOf = (address: string | null): string | null => (address === null ? null : tailcatServerKey(address));
     const computerMayDiffer = keyOf(addressBefore) !== keyOf(addressAfter) || sshTargetChanged;
     const machine: MachineRecord = routeGone ? withoutRoute : edited;
-    if (computerMayDiffer || routeGone) {
+    // Under another user name it is another person's Ghostex.
+    if (computerMayDiffer || routeGone || edited.username !== existing.username) {
       // Before anything of the new address is saved: whatever happens after this, a kept message remembers the pairing
       // it was written under. Without that on the disk, the entry stays as it was.
       machine.pairingMark = newPairingMark();
@@ -797,6 +803,8 @@ export const useMachinesStore = create<MachinesState>()((set, get) => ({
       } catch {
         return { ok: false, errors: { general: MachineCopy.validation.general } };
       }
+      // Saved together with the address below, or after it.
+      if (input.pairingMark !== undefined) machine.pairingMark = input.pairingMark;
     }
     if (routeGone) {
       notePairingChanged(machine.id);
@@ -832,6 +840,17 @@ export const useMachinesStore = create<MachinesState>()((set, get) => ({
     set({ machines: nextMachines });
     persistMachines(nextMachines);
     return { ok: true, machine };
+  },
+
+  markAddressAnew: async (host, port) => {
+    const at = host.trim().toLowerCase();
+    const machines = get().machines.map((machine) =>
+      machine.port === port && machine.host.trim().toLowerCase() === at
+        ? { ...machine, pairingMark: newPairingMark() }
+        : machine,
+    );
+    set({ machines });
+    await persistMachines(machines);
   },
 
   addDemoComputer: () => {
@@ -959,6 +978,16 @@ export const useMachinesStore = create<MachinesState>()((set, get) => ({
     persistMachines(nextMachines);
   },
 }));
+
+/** The entry as it is saved now, for a caller that holds an older copy; that copy for one that isn't saved. */
+export function savedMachine(machine: MachineConnectionTarget): MachineConnectionTarget {
+  return useMachinesStore.getState().machines.find((entry) => entry.id === machine.id) ?? machine;
+}
+
+/** The mark of the entry's pairing now (`pairingMark.ts`). */
+export function pairingMarkOf(machineId: string): string | undefined {
+  return useMachinesStore.getState().machines.find((entry) => entry.id === machineId)?.pairingMark;
+}
 
 /** `machineName` of a saved computer by its id, for a sentence; "the computer" once the phone no longer has it. */
 export function machineNameById(machineId: string): string {

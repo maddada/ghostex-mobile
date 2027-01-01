@@ -20,7 +20,6 @@ export type KeptSendsHost = {
   /** The records of the chats whose key starts so, as `[key, record]`. */
   scan(prefix: string): Promise<[string, string][]>;
   read(key: string): Promise<string | null>;
-  write(key: string, record: string): Promise<void>;
   /** A chat that is open sends its own. */
   isOpen(machineId: string, chat: KeptChat): boolean;
   /** Opens the chat without a screen; null when the phone has no such computer any more. */
@@ -103,25 +102,5 @@ export function createKeptSends(host: KeptSendsHost) {
     }
   }
 
-  /**
-   * This entry may be another computer now: nothing written for the one before goes to it by itself. A chat that is
-   * open hears it from `sessionComputer` (computer.ts) and writes its own record.
-   */
-  async function leaveToPerson(machineId: string): Promise<void> {
-    const prefix = `remote-${machineId}:`;
-    for (const [key] of await host.scan(prefix)) {
-      const chat = chatOfKey(prefix, key);
-      if (chat === null || host.isOpen(machineId, chat)) continue;
-      // As it is now: a chat that was open a moment ago may have written it since.
-      const kept = messages(await host.read(key));
-      if (!kept.some(waits) || host.isOpen(machineId, chat)) continue;
-      for (const message of kept) {
-        if (message.unsent) delete message.unsent.waits;
-        delete message.goes;
-      }
-      await host.write(key, JSON.stringify(kept));
-    }
-  }
-
-  return { send, leaveToPerson };
+  return { send };
 }

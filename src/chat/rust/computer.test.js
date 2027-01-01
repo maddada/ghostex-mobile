@@ -214,13 +214,15 @@ test('a chat hears under which pairing its computer is, and nothing is kept for 
   expect(sessionComputer('pc', 'P', 'S')).not.toHaveProperty('keepsSends');
 });
 
-test('an open chat gives up what it keeps when its entry is paired with another computer', () => {
+test('after a new pairing nothing goes before the phone knows what the computer can do', () => {
   computers(['pc']);
   capabilities = { pc: ['sendRequestLedger'] };
   const told = [];
-  const stop = subscribeSessionComputer('pc', 'P', 'S', (computer) => told.push(computer.keepsSends === true));
+  const stop = subscribeSessionComputer('pc', 'P', 'S', (computer) => told.push(computer));
+  capabilities = {};
   notePairingChanged('pc');
   stop();
-  expect(told).toEqual([false, true]);
-  capabilities = {};
+  expect(told).toHaveLength(1);
+  expect(told[0].keepsSends).toBe(true);
+  expect(told[0].sendWaitMs).toBeUndefined();
 });

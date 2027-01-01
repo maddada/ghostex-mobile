@@ -58,6 +58,8 @@ type Before = {
   address?: Address & {
     /** The one that is tried. */
     tried: string;
+    /** What waits for this computer goes again once it is back at this address (`pairingMark.ts`). */
+    pairingMark?: string;
     easyPrivateKey: string | null;
     easyPublicKey: string | null;
     easyAddresses: string | null;
@@ -69,7 +71,7 @@ const saved = (id: string): MachineRecord | undefined =>
   useMachinesStore.getState().machines.find((entry) => entry.id === id);
 
 async function whatIs(machine: MachineRecord, key: boolean, to?: Address): Promise<Before> {
-  const { id, host, port, deviceId, easyConnectPairedAt } = machine;
+  const { id, host, port, deviceId, easyConnectPairedAt, pairingMark } = machine;
   const [token, expires] = await Promise.all([getDeviceApiToken(id), getDeviceTokenExpiresAt(id)]);
   const before: Before = { deviceId, token, expires };
   if (key) {
@@ -91,6 +93,7 @@ async function whatIs(machine: MachineRecord, key: boolean, to?: Address): Promi
       host,
       port,
       tried: to.host,
+      pairingMark,
       easyPrivateKey,
       easyPublicKey,
       easyAddresses,
@@ -100,11 +103,12 @@ async function whatIs(machine: MachineRecord, key: boolean, to?: Address): Promi
   return before;
 }
 
-async function move(id: string, to: Address): Promise<boolean> {
+async function move(id: string, to: Address & { pairingMark?: string }): Promise<boolean> {
   const machine = saved(id);
   if (machine === undefined) return false;
   const { name, username, savePassword, transport } = machine;
-  const at = { name, username, savePassword, transport, host: to.host, port: to.port };
+  const { host, port, pairingMark } = to;
+  const at = { name, username, savePassword, transport, host, port, pairingMark };
   return (await useMachinesStore.getState().updateMachine(id, at)).ok;
 }
 

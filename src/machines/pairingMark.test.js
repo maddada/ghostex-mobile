@@ -103,6 +103,28 @@ test('an entry that lost its Easy Connect route is paired anew', async () => {
   expect(now().pairingMark).not.toBe('first');
 });
 
+test('back at the address before, the mark before counts again, but not while the way there is saved', async () => {
+  await update({ host: 'another' });
+  saved.length = 0;
+  await update({ host: 'studio', pairingMark: 'first' });
+  expect(now()).toMatchObject({ host: 'studio', pairingMark: 'first' });
+  expect(saved[0][1].host).toBe('another');
+  expect(saved[0][1].pairingMark).not.toBe('first');
+  expect(saved.at(-1)[1]).toMatchObject({ host: 'studio', pairingMark: 'first' });
+});
+
+test('another user name is another Ghostex, and a reset host key may be another computer', async () => {
+  await update({ username: 'you' });
+  const second = now().pairingMark;
+  expect(second).not.toBe('first');
+  const { markAddressAnew } = useMachinesStore.getState();
+  await markAddressAnew('elsewhere', 22);
+  expect(now().pairingMark).toBe(second);
+  await markAddressAnew(' Studio', 22);
+  expect(now().pairingMark).not.toBe(second);
+  expect(saved.at(-1)[1].pairingMark).toBe(now().pairingMark);
+});
+
 test('entries from before get a mark, and the others keep theirs', () => {
   let next = 0;
   const mark = () => `new-${(next += 1)}`;

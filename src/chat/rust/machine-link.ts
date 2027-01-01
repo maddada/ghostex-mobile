@@ -30,7 +30,7 @@ import { AppState, Platform, type AppStateStatus } from 'react-native';
 import { GhostexNative } from '../../../modules/ghostex-native/src';
 import { ensureConnected } from '../../inventory/client';
 import type { MachineConnectionTarget } from '../../machines/credentials';
-import { machineNameById } from '../../machines/store';
+import { machineNameById, savedMachine } from '../../machines/store';
 import {
   ENDPOINT_TIMEOUT_MS,
   forgetCachedServerEndpoint,
@@ -194,7 +194,7 @@ function onlyReads(method: string, params: unknown): boolean {
 }
 
 /** Whether a request may change something. One of the Accounts screen's can carry a sign-in code. */
-function mayChange(method: string, params: unknown): boolean {
+export function mayChange(method: string, params: unknown): boolean {
   return method === 'agentAccounts' || !onlyReads(method, params);
 }
 
@@ -2184,7 +2184,9 @@ export function readRpcProblem(value: Record<string, unknown>): ChatRpcProblem |
   return { title, steps: text('steps'), fixSteps: text('fixSteps') };
 }
 
-export function chatMachineLink(machine: MachineConnectionTarget): ChatMachineLink {
+export function chatMachineLink(asked: MachineConnectionTarget): ChatMachineLink {
+  // An open chat may still know the address from before.
+  const machine = savedMachine(asked);
   let link = links.get(machine.id);
   if (link === undefined) {
     link = new ChatMachineLink(machine);

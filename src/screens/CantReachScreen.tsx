@@ -305,10 +305,14 @@ export default function CantReachScreen({ navigation, route }: Props) {
   const resetHostKey = (): void => {
     if (hostKeyReset === 'resetting') return;
     setHostKeyReset('resetting');
-    void GhostexNative.resetHostKey(machine.host, machine.port).then(
-      () => setHostKeyReset('done'),
-      () => setHostKeyReset('idle'),
-    );
+    void useMachinesStore
+      .getState()
+      .markAddressAnew(machine.host, machine.port)
+      .then(() => GhostexNative.resetHostKey(machine.host, machine.port))
+      .then(
+        () => setHostKeyReset('done'),
+        () => setHostKeyReset('idle'),
+      );
   };
 
   const otherReasons = CantReachCopy.tailscale.otherReasons;
