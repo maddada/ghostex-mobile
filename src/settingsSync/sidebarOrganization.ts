@@ -149,6 +149,7 @@ export function computerSidebarValues(summary: GhostexMobileSummary): Partial<Si
     sidebarActiveProjects: summary.sidebarActiveProjects !== false,
     chiefShowOnAllSpaces: summary.chiefShowOnAllSpaces === true,
     sidebarHideProjectsWithoutSessions: summary.sidebarHideProjectsWithoutSessions === true,
+    groupWorkingSessions: summary.groupWorkingSessions === true,
     enableSessionParking: summary.enableSessionParking !== false,
     pinnedSessionOrder: summary.pinnedSessionOrder === 'recent' ? 'recent' : 'manual',
     unifiedWorkingSection: summary.unifiedWorkingSection !== false,
