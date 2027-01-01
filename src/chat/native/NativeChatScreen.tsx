@@ -762,13 +762,14 @@ export default function NativeChatScreen({
     [hostActions, projectId, sessionId, sessionNotesOn, voiceCallable],
   );
 
-  // The header's requests, one per new value (0 runs nothing).
+  // The header's requests, one per new value (0 runs nothing). One made while another tab's chat is in front is not this
+  // chat's, also not later when it comes to the front.
   const handledSearch = useRef(openSearchRequestId);
   useEffect(() => {
     if (openSearchRequestId === handledSearch.current) return;
     handledSearch.current = openSearchRequestId;
-    if (openSearchRequestId > 0) chat.dispatch({ type: 'searchOpen' });
-  }, [chat, openSearchRequestId]);
+    if (openSearchRequestId > 0 && !parked) chat.dispatch({ type: 'searchOpen' });
+  }, [chat, openSearchRequestId, parked]);
   // A chat-text result picked in Sessions search arms Find on the matched words; start it once
   // this chat is shown (both on a fresh mount and when returning to a parked warm tab).
   useEffect(() => {
@@ -800,10 +801,10 @@ export default function NativeChatScreen({
   useEffect(() => {
     if (openSessionNoteRequestId === handledNote.current) return;
     handledNote.current = openSessionNoteRequestId;
-    if (openSessionNoteRequestId > 0 && sessionNotesOn && document?.note.open !== true) {
+    if (openSessionNoteRequestId > 0 && !parked && sessionNotesOn && document?.note.open !== true) {
       chat.dispatch({ type: 'toggleNote' });
     }
-  }, [chat, document?.note.open, openSessionNoteRequestId, sessionNotesOn]);
+  }, [chat, document?.note.open, openSessionNoteRequestId, parked, sessionNotesOn]);
 
   // The Session details sheet (cards/SessionDetailsSheet.tsx), opened by the ring in the pill strip.
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -1012,6 +1013,11 @@ export default function NativeChatScreen({
   const dockShown = document !== null && workDockShown(document, dockStatus);
   // A chat beside this one looks as it will once its tab is selected, so a swipe ends in nothing that moves.
   const beside = parked && sheet !== null;
+  // Swiped here with the keyboard up, until its box has the caret: it stays folded as it came (`keyboardRequests`).
+  const hadCaret = useRef(false);
+  if (parked) hadCaret.current = false;
+  else if (composerFocused) hadCaret.current = true;
+  const caretComes = !parked && !hadCaret.current && sheetKey !== undefined && arriving?.current === sheetKey;
   const connectionLostShown = useConnectionLostNoticeShown(machine, visible || beside, document);
   const errorCardsShown = document !== null && chatErrorCardsShown(document);
   const errorBannerShown = connectionLostShown || errorCardsShown;
@@ -1196,7 +1202,7 @@ export default function NativeChatScreen({
                     onOpenWork={openWorkSheet}
                     onAskSettled={(title) => show(title, false)}
                     onUndoToast={showUndo}
-                    typing={composerShown && (((composerFocused || beside) && keyboardUp) || composerLong)}
+                    typing={composerShown && (((composerFocused || beside || caretComes) && keyboardUp) || composerLong)}
                     errorShown={errorBannerShown}
                     artFrame={column}
                     moves={visible}
@@ -1234,6 +1240,7 @@ export default function NativeChatScreen({
                       openModelRequestId={modelRequestId}
                       focusRequestId={focusRequestId + promptFocusRequests + keyboardRequests}
                       onFocusChange={setComposerFocused}
+                      away={parked}
                       onLongTextChange={setComposerLong}
                       voiceCallTitle={title}
                       voiceCallGbotName={chatGbot?.name}

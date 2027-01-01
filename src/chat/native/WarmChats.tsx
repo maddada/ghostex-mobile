@@ -59,6 +59,8 @@ export type TabBeside = {
 };
 
 type Props = {
+  /** The selected tab, whatever it shows. */
+  selectedKey: string | null;
   /** The selected tab's chat, or null while it has none (a terminal-only tab, a chat shown in a pane). */
   active: WarmChatTarget | null;
   /** Whether that chat is on screen, rather than mounted for later behind its terminal. */
@@ -155,6 +157,7 @@ export function warmEntries(
 
 export default function WarmChats({
   active,
+  selectedKey,
   shown,
   beside,
   openKeys,
@@ -207,7 +210,8 @@ export default function WarmChats({
         const key = target.sessionKey;
         const selected = key === active?.sessionKey;
         // The chat of a tab that shows its terminal now stays warm, but a swipe to that tab doesn't show it.
-        const hidden = empty.some((tab) => tab.sessionKey === key);
+        // Nor does the selected tab itself once it has no chat to show: its terminal stands there.
+        const hidden = empty.some((tab) => tab.sessionKey === key) || (active === null && key === selectedKey);
         return (
           <ChatSheet key={key} pager={pager} sessionKey={key} active={selected} hidden={hidden}>
             {render(target, !selected)}

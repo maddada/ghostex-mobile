@@ -226,7 +226,6 @@ export default function TerminalTabsBar({
   const { width: windowWidth } = useWindowDimensions();
   const [trackWidth, setTrackWidth] = useState(() => trackWidths.get(windowWidth) ?? 0);
   const scrollRef = useAnimatedRef<ScrollViewInstance>();
-  const scrolledTo = useSharedValue(0);
   const contentWidth = useRef(0);
 
   // The drag measures the track and the tabs when a tab lifts.
@@ -243,10 +242,6 @@ export default function TerminalTabsBar({
   );
   const dragging = drag?.held !== null && drag?.held !== undefined;
 
-  // The strip's scroll offset as it moves, and the one the fades were last drawn for: a scroll only re-renders
-  // the strip when an edge fade appears or goes, not on every frame.
-  const scrollOffset = useRef(0);
-  const [fadeOffset, setFadeOffset] = useState(0);
   const [scrollContentWidth, setScrollContentWidth] = useState(0);
 
   const strip = tabStripLayout(trackWidth, tabs.length);
@@ -258,6 +253,11 @@ export default function TerminalTabsBar({
     const scrolls = selectedIndex > 0 && tabWidth !== undefined;
     return { x: scrolls ? stripScrollOffset(selectedIndex, tabs.length, tabWidth, trackWidth) : 0, y: 0 };
   });
+  // The strip's scroll offset as it moves, and the one the fades were last drawn for: a scroll only re-renders
+  // the strip when an edge fade appears or goes, not on every frame.
+  const scrolledTo = useSharedValue(startsAt.x);
+  const scrollOffset = useRef(startsAt.x);
+  const [fadeOffset, setFadeOffset] = useState(startsAt.x);
   const chrome = terminalChrome(headerColor);
   const fadeColor = stripFadeColor(headerColor, chrome.ink);
   const fades = equalWidth ? { left: false, right: false } : stripFades(fadeOffset, scrollContentWidth, trackWidth);
@@ -273,9 +273,12 @@ export default function TerminalTabsBar({
   // or the track changes, until the user takes the strip into their own hands. A re-render or a reflow with
   // the same active tab never undoes a manual scroll.
   const centerPending = useRef(true);
+  const selectedBefore = useRef(selectedSessionKey);
   useEffect(() => {
     // A swipe brings the strip along itself (`StripPill`).
-    centerPending.current = pager === null || pager.arriving.current !== selectedSessionKey;
+    const swiped = selectedBefore.current !== selectedSessionKey && pager?.arriving.current === selectedSessionKey;
+    selectedBefore.current = selectedSessionKey;
+    centerPending.current = !swiped;
   }, [selectedSessionKey, tabs.length, trackWidth, equalWidth, pager]);
 
   // A held tab near a scrolling strip's end scrolls it (`TabDrag.tsx`): it goes on from where it is, within its ends,

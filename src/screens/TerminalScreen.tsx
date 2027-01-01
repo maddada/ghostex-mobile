@@ -1845,6 +1845,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
                   }
                 : null
             }
+            selectedKey={selectedSessionKey}
             openKeys={tabs.map((tab) => tab.sessionKey)}
             excludeKey={paneChatKey}
             shown={chatModeActive && twoPanes === null}
@@ -1860,6 +1861,8 @@ export default function TerminalScreen({ navigation, route }: Props) {
                 bottomRoom={chatBottomRoom}
                 air={parked ? airBeside : air}
                 style={activeChatStyle}
+                openSearchRequestId={chatSearchRequestId}
+                openSessionNoteRequestId={chatSessionNoteRequestId}
                 {...(parked
                   ? {}
                   : {
@@ -1868,8 +1871,6 @@ export default function TerminalScreen({ navigation, route }: Props) {
                       onHostAction: activeChatHostAction,
                       visible: chatModeActive && twoPanes === null,
                       screenFocused: isFocused,
-                      openSearchRequestId: chatSearchRequestId,
-                      openSessionNoteRequestId: chatSessionNoteRequestId,
                       onQueueCountChange: handleChatQueueCount,
                     })}
               />

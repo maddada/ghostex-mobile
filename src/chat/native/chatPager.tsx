@@ -85,6 +85,10 @@ export function useChatPager({
   const still = useSharedValue(reduceMotion);
   /** The chat that is on its way to the front after the finger let go. */
   const goal = useSharedValue<string | null>(null);
+  /** The side it comes from: 1 is the next tab, -1 the one before. */
+  const turn = useSharedValue(0);
+  /** The tabs as they are by now, when they changed while a chat is on its way: taken once it is there. */
+  const later = useSharedValue<readonly string[] | null>(null);
   const from = useSharedValue(0);
   /** How many swipes selected a tab, here and as far as React has heard: until they agree React's word is an old one. */
   const swipes = useSharedValue(0);
@@ -94,25 +98,33 @@ export function useChatPager({
   const land = useCallback(() => {
     'worklet';
     if (goal.value === null) return;
-    const step = order.value.indexOf(goal.value) - order.value.indexOf(front.value ?? '');
-    shift.value = shift.value + step * width.value;
+    shift.value = shift.value + turn.value * width.value;
     front.value = goal.value;
     goal.value = null;
-  }, [front, goal, order, shift, width]);
+    if (later.value !== null) order.value = later.value;
+    later.value = null;
+  }, [front, goal, later, order, shift, turn, width]);
 
   const settle = useCallback(
     (selected: string | null, tabs: readonly string[], known: number) => {
       runOnUI(() => {
         'worklet';
+        const stands = known !== swipes.value || (goal.value ?? front.value) === selected;
+        // A new chat nobody wrote in closes as it is swiped away, and the two moving are named by the tabs they had.
+        if (stands && goal.value !== null) {
+          later.value = tabs;
+          return;
+        }
         order.value = tabs;
-        if (known !== swipes.value || (goal.value ?? front.value) === selected) return;
+        later.value = null;
+        if (stands) return;
         cancelAnimation(shift);
         goal.value = null;
         front.value = selected;
         shift.value = 0;
       })();
     },
-    [front, goal, order, shift, swipes],
+    [front, goal, later, order, shift, swipes],
   );
 
   const keysId = keys.join('\n');
@@ -178,6 +190,7 @@ export function useChatPager({
       const next = order.value[order.value.indexOf(front.value ?? '') + delta];
       if (next !== undefined && !release.canceled && (turns || Math.abs(offset) >= width.value * 0.5)) {
         goal.value = next;
+        turn.value = delta;
         swipes.value = swipes.value + 1;
         runOnJS(swiped)(next, swipes.value);
         if (still.value) {
@@ -198,7 +211,7 @@ export function useChatPager({
       }
       shift.value = still.value ? 0 : withSpring(0, BACK_SPRING);
     },
-  }), [areas, from, front, goal, land, order, shift, still, swiped, swipes, touched, width]);
+  }), [areas, from, front, goal, land, order, shift, still, swiped, swipes, touched, turn, width]);
   const pan = useSidewaysPan({
     enabled,
     edgeMargin: SWIPE_EDGE_MARGIN,

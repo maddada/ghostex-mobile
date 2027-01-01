@@ -53,11 +53,27 @@ function EasedFold({ open, moves, onMoving, children }: Props) {
   const latest = useRef({ open, onMoving });
   latest.current = { open, onMoving };
 
-  const rested = useCallback((at: boolean) => {
-    if (latest.current.open !== at) return;
-    setRests(at);
-    latest.current.onMoving(false);
+  /** Whether its moving was told and its rest not yet. */
+  const told = useRef(false);
+  const tell = useCallback((moving: boolean) => {
+    told.current = moving;
+    latest.current.onMoving(moving);
   }, []);
+  const rested = useCallback(
+    (at: boolean) => {
+      if (latest.current.open !== at) return;
+      setRests(at);
+      tell(false);
+    },
+    [tell],
+  );
+  // Gone with its last row while it moves: nothing else would tell that it rests.
+  useLayoutEffect(
+    () => () => {
+      if (told.current) tell(false);
+    },
+    [tell],
+  );
   const move = useCallback(
     (to: boolean, full: number) => {
       runOnUI(() => {
@@ -74,13 +90,17 @@ function EasedFold({ open, moves, onMoving, children }: Props) {
     [rested, room],
   );
   useLayoutEffect(() => {
-    if (open === rests && height.current === 0) return;
+    if (open === rests && height.current === 0) {
+      // Shut again before it was there.
+      if (told.current) tell(false);
+      return;
+    }
     if (!eases) {
       room.value = open ? WHOLE : 0;
       rested(open);
       return;
     }
-    latest.current.onMoving(true);
+    tell(true);
     // A list that was not there yet starts once its height is known (`onLayout`).
     if (height.current > 0) move(open, height.current);
     // Only its opening and folding move it.
