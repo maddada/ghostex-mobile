@@ -11,7 +11,10 @@ mock.module('../../remote/channelBudget', () => ({ ...real.budget, connectionGen
 let bytesIn = 0;
 let asked = 0;
 let linkStats;
-let overSsh = true;
+let way = 'ssh';
+/** Answers a round trip over SSH; undefined in an app build that has none. */
+let ping;
+let pings = 0;
 /** Each look at the connection that was begun, and whether it was called off again. */
 let looks = [];
 mock.module('../../../modules/ghostex-native/src', () => ({
@@ -20,12 +23,15 @@ mock.module('../../../modules/ghostex-native/src', () => ({
     get linkStats() {
       return linkStats;
     },
+    get pingConnection() {
+      return ping === undefined ? undefined : (...args) => ((pings += 1), ping(...args));
+    },
   },
 }));
 mock.module('./machine-link', () => ({
   ...real.link,
   chatMachineLink: () => ({
-    socketOverSsh: () => overSsh,
+    socketWay: () => way,
     suspectUnlessAnswered: () => {
       const look = { at: Date.now(), off: false };
       looks.push(look);
@@ -63,7 +69,7 @@ const hold = () => {
 const SLOW = 50_000;
 beforeEach(() => {
   jest.useFakeTimers();
-  [bytesIn, asked, overSsh, looks] = [5_000, 0, true, []];
+  [bytesIn, asked, way, looks, ping, pings] = [5_000, 0, 'ssh', [], undefined, 0];
   linkStats = async () => (asked++, { rttMs: 300, silentMs: 0, bytesIn, bytesOut: 0 });
   frame = new FirstFrame({ id: 'one' });
 });
@@ -212,7 +218,7 @@ test('without a count of what came in, or beside SSH, the read goes out at once'
   }
 
   linkStats = async () => ({ bytesIn });
-  overSsh = false;
+  way = 'direct';
   frame = new FirstFrame({ id: 'one' });
   frame.expect();
   await pass(2_500, SLOW);
@@ -268,4 +274,105 @@ test('a chat that ends tells nobody', async () => {
   frame.stop();
   await pass(3_000);
   expect(read.is).toBe('waits');
+});
+
+const after = (ms) => new Promise((resolve) => setTimeout(() => resolve(ms), ms));
+/** A chat straight through the tunnel, whose one row was answered; SSH counts nothing of it. */
+const direct = async (row = { epoch: 7 }) => {
+  way = 'direct';
+  ping ??= () => after(300);
+  frame.expect();
+  await pass(600);
+  frame.answered(row);
+  await pass(1_900);
+};
+
+test('straight through the tunnel the read waits while the way lives, until the frame is here', async () => {
+  await direct();
+  // Nothing is asked for a chat that comes in time.
+  expect(pings).toBe(0);
+  const read = hold();
+  await pass(6_000);
+  expect(read.is).toBe('waits');
+  // One round trip at a time, a second apart.
+  expect(pings).toBeGreaterThanOrEqual(3);
+  expect(pings).toBeLessThanOrEqual(5);
+  frame.came();
+  await pass(50);
+  expect(read.is).toBe('came');
+  expect(looks).toEqual([{ at: expect.any(Number), off: true }]);
+  const before = pings;
+  await pass(3_000);
+  expect(pings).toBe(before);
+});
+
+test('a way that lives does not show that the frame is coming: the read goes out after 12 s', async () => {
+  await direct();
+  const read = hold();
+  await pass(11_900);
+  expect(read.is).toBe('waits');
+  await pass(500);
+  expect(read.is).toBe('goes');
+});
+
+test('on a slow line the round trip may wait behind the chat, but not for ever', async () => {
+  ping = () => after(6_500);
+  await direct();
+  const read = hold();
+  await pass(10_000);
+  expect(read.is).toBe('waits');
+  frame.stop();
+
+  frame = new FirstFrame({ id: 'two' });
+  ping = (_id, timeoutMs) => after(timeoutMs).then(() => Promise.reject(new Error('E_TIMEOUT')));
+  await direct();
+  const silent = hold();
+  await pass(7_900);
+  expect(silent.is).toBe('waits');
+  await pass(500);
+  expect(silent.is).toBe('goes');
+  await pass(1_000);
+});
+
+test('SSH that is still signing in beside it does not send the read out', async () => {
+  let up = false;
+  ping = () => (up ? after(300) : Promise.reject(new Error('E_NOT_CONNECTED')));
+  await direct();
+  const read = hold();
+  await pass(3_000);
+  up = true;
+  await pass(7_000);
+  expect(read.is).toBe('waits');
+});
+
+test('a chat that sleeps, one whose row did not come, an older app build: the read goes out as always', async () => {
+  await direct({ epoch: 0 });
+  expect(hold()).toEqual({ is: 'goes', after: 0 });
+  frame.stop();
+  frame = new FirstFrame({ id: 'two' });
+  await direct(null);
+  expect(hold()).toEqual({ is: 'goes', after: 0 });
+  frame.stop();
+  frame = new FirstFrame({ id: 'three' });
+  await direct();
+  ping = undefined;
+  expect(hold()).toEqual({ is: 'goes', after: 0 });
+});
+
+test('with the connection replaced or the socket gone the read goes out at once', async () => {
+  await direct();
+  const replaced = hold();
+  await pass(1_000);
+  generation += 1;
+  await pass(300);
+  expect(replaced.is).toBe('goes');
+  frame.stop();
+  frame = new FirstFrame({ id: 'two' });
+  await direct();
+  const gone = hold();
+  await pass(1_000);
+  way = null;
+  await pass(300);
+  expect(gone.is).toBe('goes');
+  await pass(1_000);
 });

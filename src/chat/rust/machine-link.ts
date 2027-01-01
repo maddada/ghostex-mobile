@@ -540,6 +540,8 @@ class ChatMachineLink {
   private connectedAt: number | null = null;
   /** Whether the socket was opened straight through the tunnel before the SSH connection was up. */
   private besideSsh = false;
+  /** The socket goes straight through the tunnel, also once SSH is up beside it. */
+  private direct = false;
   /** The socket is still on the connection before the one in use, for the chat it is about to bring (`moveOver`). */
   private moving = false;
   /** How many times it moved. */
@@ -695,9 +697,13 @@ class ChatMachineLink {
     return this.socketOpen;
   }
 
-  /** Whether the chat socket is open and goes through the SSH connection, which knows how much came in over it. */
-  socketOverSsh(): boolean {
-    return this.socketOpen && !this.besideSsh;
+  /**
+   * The way the open chat socket takes: through the SSH connection, which knows how much came in over it, or straight
+   * through the computer's tunnel. Null without one.
+   */
+  socketWay(): 'ssh' | 'direct' | null {
+    if (!this.socketOpen) return null;
+    return this.direct ? 'direct' : 'ssh';
   }
 
   /** Hears the chat socket open and close. */
@@ -1967,7 +1973,8 @@ class ChatMachineLink {
     const adoptedAt = Date.now();
     const inflater = endpoint.capabilities.includes(LINK_COMPRESSION_CAPABILITY) ? new FrameInflater() : null;
     this.socket = socket;
-    this.besideSsh = isDirectPort(this.machine.id, localPort);
+    this.direct = isDirectPort(this.machine.id, localPort);
+    this.besideSsh = this.direct;
     const step = netSpan(this.machine.id, 'link.socketOpen', {
       stream: 'sessionChat',
       direct: this.besideSsh,
