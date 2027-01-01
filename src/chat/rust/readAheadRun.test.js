@@ -194,6 +194,17 @@ test('a day with chats that run ahead', async () => {
   await pass(3_000);
   expect(did()).toEqual(['text f']);
 
+  // Nor does one that runs end to make room for news.
+  opening = true;
+  await pass(60_000);
+  list.b = { lastActiveAt: '31', activity: 'attention' };
+  publish();
+  await pass(5_000);
+  expect(did()).toEqual([]);
+  opening = false;
+  await pass(5_000);
+  expect(did()).toEqual(['end d', 'start b']);
+
   // A new chat nobody wrote in is left alone: the computer closes it by itself only if nobody else opened it.
   list.n = { lastActiveAt: '40', isDraft: true };
   publish();

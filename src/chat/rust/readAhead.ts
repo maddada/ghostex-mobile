@@ -342,8 +342,9 @@ async function step(): Promise<void> {
   const next = nextWork(awake, text, kept.size, line, starts?.key);
   if (next === null) return;
   if ('waitMs' in next) return later(Math.max(next.waitMs, QUIET_MS));
-  // A chat of a screen that opens comes first.
-  const works = 'text' in next || ('start' in next && next.open !== true);
+  // A chat of a screen that opens comes first. Ending one to make room waits as well: the start it is for would.
+  const works =
+    'text' in next || ('start' in next && next.open !== true) || ('end' in next && next.swap === true);
   if (works && anyRustChatOpening()) return later();
   if (works && restUntil > now) return later(restUntil - now);
   if ('end' in next) {
