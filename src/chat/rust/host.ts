@@ -259,14 +259,17 @@ type Trip = { events: readonly QueuedEvent[]; settled: Promise<Settled | null> }
  * the user's words or must outlast the app (`durable`: a message in its undo time, say): the round's frame shows before
  * it, so rows don't wait for a write. Otherwise, the end of the round.
  *
- * CDXC:SessionChat 2027-01-01 WHY: a message sent shows before its record is written (0.1 to 0.2 s on a phone), as long as
- * the stored draft is marked as sent after the record: closed in between, the app opens with the words in the chat box. A
- * chat core that marks the draft first would lose them, so there the record still comes before the frame.
+ * CDXC:SessionChat 2027-01-01 WHY: a message sent shows before its record is written (0.1 to 0.2 s on a phone) when the
+ * stored draft is marked as sent right behind the record: closed in between, the app opens with the words in the chat
+ * box. A chat core that marks the draft first would lose them, and of two messages in one round the draft has only one:
+ * there the record still comes before the frame.
  */
 export function framePlace(effects: readonly ChatCoreEffect[]): number {
   const record = effects.findIndex((effect) => writes(effect, 'unsend') && effect.durable);
-  const rest = record < 0 ? [] : effects.slice(record + 1);
-  const inDraft = rest.some((effect) => writes(effect, 'drafts')) && rest.some(draftSent);
+  const inDraft =
+    record >= 0 &&
+    marksDraftSent(effects[record + 1]) &&
+    !effects.slice(record + 1).some((effect) => writes(effect, 'unsend'));
   let place = effects.length;
   for (let index = effects.length - 1; index >= 0; index -= 1) {
     const effect = effects[index]!;
@@ -282,6 +285,15 @@ const SILENT_EFFECTS: ReadonlySet<EffectType> = new Set(['setTimer', 'updatePres
 /** Whether `effect` writes words into `store`. */
 const writes = (effect: ChatCoreEffect, store: string): effect is Extract<ChatCoreEffect, { type: 'writeStorage' }> =>
   effect.type === 'writeStorage' && effect.key.store === store && effect.value !== null;
+/** Whether `effect` marks the stored draft as sent, which has the words of the message until then. */
+function marksDraftSent(effect: ChatCoreEffect | undefined): boolean {
+  if (effect === undefined || !writes(effect, 'drafts')) return false;
+  try {
+    return (JSON.parse(effect.value ?? 'null') as { submitted?: unknown } | null)?.submitted === true;
+  } catch {
+    return false;
+  }
+}
 /** The chat box's words are on their way: nothing on screen changes with it, the box is empty since the tap. */
 const draftSent = (effect: ChatCoreEffect): boolean => effect.type === 'hostAction' && effect.action === 'draftSubmitted';
 /** The rows of a chat's first read (`INITIAL_LIMIT` in gx-chat-core `session/constants.rs`). */
