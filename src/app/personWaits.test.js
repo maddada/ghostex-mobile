@@ -20,7 +20,9 @@ test('the person is quiet some time after the last touch, and once what they loo
   second();
   expect(personQuietIn(2_500)).toBe(0);
   // One that never opens doesn't hold for good.
-  personStartsWaiting();
+  const never = personStartsWaiting();
   jest.advanceTimersByTime(15_000);
   expect(personQuietIn(2_500)).toBe(0);
+  // For the tests of other files: on their clock it only just began.
+  never();
 });

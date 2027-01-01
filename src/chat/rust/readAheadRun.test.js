@@ -32,7 +32,6 @@ let line = 0;
 /** What happens at the next question that times the way. */
 let onTrip = () => undefined;
 let grown;
-let appState;
 let opening = false;
 const hold = (target, ahead) => {
   const id = target.sessionId;
@@ -55,15 +54,18 @@ const hold = (target, ahead) => {
   };
   return { host, release, rest: () => undefined };
 };
+/** All that listen: in the whole run, the connection's code signs up after the one that is tested here. */
+const stateListeners = [];
 const app = {
   currentState: 'active',
   addEventListener: (_name, listener) => {
-    appState = (state) => {
-      app.currentState = state;
-      listener(state);
-    };
+    stateListeners.push(listener);
     return { remove() {} };
   },
+};
+const appState = (state) => {
+  app.currentState = state;
+  for (const listener of stateListeners) listener(state);
 };
 mock.module('react-native', () => ({
   ...reactNative,
