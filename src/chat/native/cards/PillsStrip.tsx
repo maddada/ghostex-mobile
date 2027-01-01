@@ -38,7 +38,7 @@ import { BLOCKED_PILL } from './CoordinatorBoard';
 import { INTRO_PILL, coordinatorIntro } from './CoordinatorIntro';
 import type { UserAction } from '../../rust/actions';
 import { stillLoading, type RustChat } from '../../rust/useRustChat';
-import { RemoteScreenCopy } from '../../../copy';
+import { InboxCopy, RemoteScreenCopy } from '../../../copy';
 import type { GhostexSessionLinks } from '../../../contract/mobileSummary';
 import { showAlert } from '../../../components/common/dialog/alert';
 import { MessageGlyph } from '../../../components/sessions/icons';
@@ -197,7 +197,8 @@ export function PillsStrip({
   draftToggles?: DraftStripToggles | null;
   controlPanel?: ReactNode;
   /** This chat was opened from an Inbox item (`SenderLine.tsx`): a tap goes back to it, a long press removes the pill. */
-  wayBack?: { title: string; onPress: () => void; onClose: () => void };
+  /** Without a `title` it goes back to the Work panel, else to the Inbox item of that name. */
+  wayBack?: { title?: string; onPress: () => void; onClose: () => void };
   /** Gx Air: no strip, its pills are the rows of the chat's details instead. */
   air?: (AirDetailsProps & { box: AirBoxActions }) | null;
   /** Where the chat is, for the where pill's lists that move it. */
@@ -478,7 +479,9 @@ export function PillsStrip({
             {wayBack !== undefined ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`Back to the Inbox item: ${wayBack.title}`}
+                accessibilityLabel={
+                  wayBack.title === undefined ? InboxCopy.backToInbox : `Back to the Inbox item: ${wayBack.title}`
+                }
                 accessibilityHint="Hold to remove this button"
                 hitSlop={6}
                 onPress={wayBack.onPress}
@@ -487,7 +490,7 @@ export function PillsStrip({
               >
                 <BackGlyph name="arrow-back-up" size={VISUAL.sparkSize} color={P.cardMuted} />
                 <Text style={styles.armedLabel} numberOfLines={1}>
-                  Back to Inbox item
+                  {wayBack.title === undefined ? InboxCopy.backToInbox : 'Back to Inbox item'}
                 </Text>
               </Pressable>
             ) : null}

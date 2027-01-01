@@ -14,7 +14,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type ReactNode,
   type RefObject,
 } from 'react';
@@ -37,7 +36,6 @@ import { NestedVerticalScroll, useHorizontalSwipeGesture } from '../../../compon
 
 import { NO_BAR_INSETS } from '../../../components/common/verticalBar/layout';
 import { useScrollToBarEdges } from '../../../components/common/verticalBar/VerticalBarArea';
-import { subscribeToasts, toastCovers } from '../../../components/common/toastStore';
 import { useSettingsStore } from '../../../settings/store';
 import { useToolCallLinesOn } from '../../toolLinesSwitch';
 import { useHasScreenArtBackdrop } from '../../../theme/ScreenArtBackdrop';
@@ -88,9 +86,11 @@ import { ROW_GAP } from './cardSpacing';
 import { REPLY_FADE_MS, useReplyArrival } from './replyArrival';
 import { chatLookOf } from './context';
 import { rowGapOf, useRowGap } from './messageSpacing';
-import { StatusTail, statusTailShown } from '../cards/WorkingCard';
+import { StatusTail } from '../cards/WorkingCard';
 import { placeInList, useDrawnRows, type Row } from './drawnRows';
-import { foldsKeyOf, quietLinesOf } from './quietLines';
+import { foldsKeyOf, quietLinesOf, statusShown, withRunningEnd } from './quietLines';
+import { QUIET_LINE_HEIGHT } from './quietWork';
+import { useDisclosure } from './state';
 import { DayHeading, QuietItem, QuietLinesContext, QuietRow, useQuietRow } from './quietView';
 import { ReplyFoldsProvider, SmallPageCardsProvider, useAboveNewestReply } from './replyFolds';
 import {
@@ -101,8 +101,6 @@ import {
   type PendingRestoreScroll,
 } from '../../../updates/reloadRestore';
 
-/** Between the last message and a notice over the chat box, with the gap under the notice. */
-const NOTICE_GAP = 12;
 
 /**
  * `scroll-bottom.json`: the pill's look and how far from the bottom it appears.
@@ -293,15 +291,18 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
   const [awayFromBottom, setAwayFromBottom] = useState(false);
   const away = useMemo(() => new AwayFromBottom(SCROLL_BOTTOM.edgeThreshold, setAwayFromBottom), []);
   useEffect(() => () => away.stop(), [away]);
+  const [statusOutOfSight, setStatusOutOfSight] = useState(false);
   const look = chatLookOf(document);
   // Message spacing: the space every row ends with (`messageSpacing.ts`).
   const rowGap = rowGapOf(look);
   // Quiet View's lines (`quietView.tsx`), in the main transcript only.
   const quietView = document?.quietView;
   const workCards = document?.workCards;
+  const status = main && statusShown(document);
+  const rowsEnd = places === null ? rows.length : (places.at(-1) ?? -1) + 1;
   const quietLines = useMemo(
-    () => (main && document !== null ? quietLinesOf(document) : null),
-    [main, quietView, workCards], // eslint-disable-line react-hooks/exhaustive-deps
+    () => (main && document !== null ? withRunningEnd(quietLinesOf(document), document, rowsEnd) : null),
+    [main, quietView, workCards, rowsEnd, status, document?.workingCard?.labelKind], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const { disclosures } = useNativeChatUi();
   // Newest first, without the rows a shut line holds (`drawnRows.ts`).
@@ -547,6 +548,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
     restoredScrollFor.current = sessionKey;
     listOffset.current = saved.offset;
     away.placed(saved.offset);
+    setStatusOutOfSight(saved.offset > QUIET_LINE_HEIGHT + rowGap);
     noteActiveTranscriptOffset(sessionKey, saved.offset);
     restoreTargetRef.current = { ...saved, until: Date.now() + 2_500, snapped: false, jumpedIndex: false };
     // Start with the saved offset right away so FlatList mounts rows around the saved spot.
@@ -579,6 +581,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
       // Inverted: the offset is the distance from the bottom.
       const offset = contentOffset.y;
       listOffset.current = offset;
+      setStatusOutOfSight(offset > QUIET_LINE_HEIGHT + rowGap);
       const restoring = restoreTargetRef.current;
       if (restoring !== null) {
         if (Date.now() > restoring.until) {
@@ -594,14 +597,8 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
       if (main && active && sessionKey) noteActiveTranscriptOffset(sessionKey, offset);
       place.onScroll();
     },
-    [active, away, main, place, sessionKey],
+    [active, away, main, place, rowGap, sessionKey],
   );
-  // A notice with a button (the Inbox's Undo) stands over the end of the messages (`ChatToast.tsx`): the last one ends
-  // above it for a reader who is there. One who scrolled up keeps their place.
-  const covers = useSyncExternalStore(subscribeToasts, toastCovers);
-  const makesRoom = useRef(false);
-  if (covers === 0) makesRoom.current = !awayFromBottom;
-  const noticeRoom = main && active && covers > 0 && makesRoom.current ? covers + NOTICE_GAP : 0;
   const releaseHolds = useCallback(() => {
     releaseAnswerHold();
     releaseReplyHold();
@@ -629,19 +626,23 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
     listRef.current?.scrollToOffset({ offset: 0, animated: true });
   }, [releaseHolds]);
 
-  // The scroll-to-bottom pill lives on the working card (`cards/WorkingCard.tsx`), outside this list.
+  // The scroll-to-bottom button floats outside this list (`cards/WorkingCard.tsx`).
   const showJump = main && awayFromBottom && rows.length > 0;
   const publishes = main && active;
   useEffect(() => {
     if (!publishes) return;
-    useTranscriptBottomStore.setState({ awayFromBottom: showJump, jumpToBottom });
-  }, [jumpToBottom, publishes, showJump]);
+    useTranscriptBottomStore.setState({
+      awayFromBottom: showJump,
+      statusOutOfSight: showJump && statusOutOfSight,
+      jumpToBottom,
+    });
+  }, [jumpToBottom, publishes, showJump, statusOutOfSight]);
   useEffect(() => {
     if (!publishes) return;
     // Cleared only while it is still this list's: a chat that came on screen in the same pass keeps its own.
     return () => {
       if (useTranscriptBottomStore.getState().jumpToBottom === jumpToBottom) {
-        useTranscriptBottomStore.setState({ awayFromBottom: false, jumpToBottom: null });
+        useTranscriptBottomStore.setState({ awayFromBottom: false, statusOutOfSight: false, jumpToBottom: null });
       }
     };
   }, [jumpToBottom, publishes]);
@@ -759,6 +760,9 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
           alwaysBounceVertical
         >
           {empty}
+          {document !== null && status && document.loadingStage == null && document.status != null ? (
+            <StatusTailFrame document={document} running={null} widthPercent={rowWidth} rowGap={rowGap} />
+          ) : null}
         </NestedVerticalScroll>
       );
   } else {
@@ -802,13 +806,13 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
         maxToRenderPerBatch={8}
         windowSize={11}
         requireToFail={swipePan ?? undefined}
-        // Status line in the chat: the working line is the list's last row while the agent works
-        // (`StatusTail` in `cards/WorkingCard.tsx`); an inverted list draws its header at the bottom.
+        // The agent's status is the list's last row while it works (`StatusTail` in
+        // `cards/WorkingCard.tsx`); an inverted list draws its header at the bottom.
         ListHeaderComponent={
           inert ? (
             <LoadingNotice chat={chat} />
-          ) : main && document !== null && statusTailShown(document, rows.length) ? (
-            <StatusTailFrame document={document} widthPercent={rowWidth} rowGap={rowGap} />
+          ) : document !== null && status ? (
+            <StatusTailFrame document={document} running={quietLines?.runningAtEnd ?? null} widthPercent={rowWidth} rowGap={rowGap} />
           ) : undefined
         }
         ListFooterComponent={
@@ -818,7 +822,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
             </View>
           ) : undefined
         }
-        style={[styles.list, listEdges.scroll, noticeRoom === 0 ? null : { marginBottom: noticeRoom }]}
+        style={[styles.list, listEdges.scroll]}
         contentContainerStyle={listEdges.content}
       />
     );
@@ -988,16 +992,22 @@ const TranscriptRowFrame = memo(function TranscriptRowFrame({
   );
 });
 
-/** The status row in the rows' own column, after the last row's gap and ending with its own. */
+/** The status row in the rows' own column, after the last row's gap and ending with its own; nothing while the running line above it, shut, carries the status. */
 function StatusTailFrame({
   document,
+  running,
   widthPercent,
   rowGap,
 }: {
   document: ChatDocument;
+  /** The running line at the chat's end (`QuietLines.runningAtEnd`). */
+  running: string | null;
   widthPercent: number | null;
   rowGap: number;
 }) {
+  const { disclosures } = useNativeChatUi();
+  const [open] = useDisclosure(disclosures, running ?? '');
+  if (running !== null && !open) return null;
   return (
     <View style={styles.rowOuter}>
       <View

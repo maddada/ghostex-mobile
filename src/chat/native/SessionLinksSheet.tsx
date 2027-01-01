@@ -56,7 +56,7 @@
 
 import { plural } from '../../plural';
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 
@@ -79,6 +79,7 @@ import { ChipGlyph } from '../../components/sessions/WorkChips';
 import type { GhostexSession, GhostexSessionLink, GhostexSessionLinks } from '../../contract/mobileSummary';
 import { SessionCopy } from '../../copy';
 import { useInventoryStore } from '../../inventory/store';
+import { openLinkOutside } from '../../links/openLinkOutside';
 import type { MachineRecord } from '../../machines/store';
 import { runSessionCommand } from '../../sessions/sessionCommands';
 import { useSettingsStore } from '../../settings/store';
@@ -134,7 +135,7 @@ export function openSessionLink(
 ): void {
   if (url.length === 0) return;
   if (openTarget === 'external') {
-    void Linking.openURL(url).catch(() => onError(`Could not open ${url}`));
+    void openLinkOutside(url).catch(() => onError(`Could not open ${url}`));
   } else {
     openInApp(url);
   }

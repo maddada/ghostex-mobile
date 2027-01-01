@@ -11,7 +11,7 @@
  * only what is finished (`InboxRunKind`).
  */
 
-import { inboxItemKey, itemsOf, secretsFirst, type InboxItem, type InboxList, type InboxProject } from './list';
+import { inboxItemKey, byPingOrder, itemsOf, type InboxItem, type InboxList, type InboxProject } from './list';
 import { bySuggestionRating } from './rating';
 
 /** What an item asks for, and the parts the start offers alone. */
@@ -136,8 +136,8 @@ export class InboxRun {
   private below = false;
   /** It is through with what was below, and back at what came in above. */
   private back = false;
-  /** Every item it ever had, by key: one that comes back is not new. */
-  private known = new Set<string>();
+  /** Every item it ever had, by key, in the list's order: one that comes back is not new and stands where it was. */
+  private known: string[] = [];
 
   constructor(kind: InboxRunKind = 'main', within: string | null = null) {
     this.kind = kind;
@@ -166,7 +166,7 @@ export class InboxRun {
     run.only = this.only;
     run.below = this.below;
     run.back = this.back;
-    run.known = new Set(this.known);
+    run.known = [...this.known];
     return run;
   }
 
@@ -184,6 +184,7 @@ export class InboxRun {
     const going = this.phase !== 'start';
     const current = this.currentKeys();
     const listed = new Set<string>();
+    const known = new Set(this.known);
     const came: InboxRunEntry[] = [];
     let last = -1;
     for (const project of list.shown) {
@@ -214,7 +215,7 @@ export class InboxRun {
             urgent: item.urgent,
             mark: null,
             gone: false,
-            fresh: going && !this.known.has(id),
+            fresh: going && !known.has(id),
             leaving: false,
             returning: false,
           });
@@ -227,8 +228,12 @@ export class InboxRun {
         if (settles(entry.mark) && !entry.leaving) entry.mark = null;
       }
     }
-    // The sections keep this order, so what just came stands first in its own.
-    this.entries = [...came, ...this.entries].filter((entry) => {
+    // The sections keep this order, so what just came stands first in its own. One that was gone for a moment is back
+    // where it was: on top it would be above the reader, who never saw it.
+    this.known = [...came.filter(({ key }) => !known.has(key)).map(({ key }) => key), ...this.known];
+    const places = new Map(this.known.map((key, place) => [key, place]));
+    const place = ({ key }: InboxRunEntry): number => places.get(key) ?? 0;
+    this.entries = [...came, ...this.entries].sort((left, right) => place(left) - place(right)).filter((entry) => {
       if (listed.has(entry.key) || entry.returning) return true;
       // Its computer is out of reach for now, which says nothing about the item.
       if (!list.machines.includes(this.project(entry.project)?.machineId ?? '')) return true;
@@ -240,7 +245,6 @@ export class InboxRun {
     });
     // The done one being looked at is open again: Restore, or an answer that did not go through.
     if (this.lookedFrom !== null && this.step()?.entries.some(canOpen) === true) this.lookedFrom = null;
-    for (const { key } of this.entries) this.known.add(key);
     this.projects = this.projects.filter((project) => this.entries.some((entry) => entry.project === project.key));
     // Everything was answered elsewhere before Start was pressed.
     if (this.phase === 'start' && this.entries.length === 0) this.phase = 'end';
@@ -274,7 +278,7 @@ export class InboxRun {
     const urgent = (entry: InboxRunEntry): boolean =>
       entry.urgent && this.entries.length > 1 && !this.isOff(entry.project);
     const sections: InboxRunSection[] = [];
-    const stopped = this.entries.filter(urgent).sort((left, right) => secretsFirst(left.item, right.item));
+    const stopped = this.entries.filter(urgent).sort((left, right) => byPingOrder(left.item, right.item));
     if (stopped.length > 0) sections.push({ group: 'urgent', project: null, entries: stopped });
     const suggestion = (entry: InboxRunEntry): boolean =>
       entry.part === 'suggestion' && !urgent(entry) && !this.isOff(entry.project);
@@ -335,8 +339,7 @@ export class InboxRun {
    * list; what is above it waits for a tap, for Go on or for Catch up, which start at the top. Only what came in
    * meanwhile and was never on screen follows after the last one (see `sync`).
    */
-  private ahead(): InboxRunStep[] {
-    const steps = this.steps();
+  private ahead(steps = this.steps()): InboxRunStep[] {
     const on = this.currentKeys();
     const at = Math.max(
       0,
@@ -492,11 +495,13 @@ export class InboxRun {
     this.forgetGone();
   }
 
-  /** Goes on to the next thing that is left, starting where the reader is. */
-  advance(): void {
-    const steps = this.steps();
+  /**
+   * Goes on to the next thing that is left, starting where the reader is. `steps` is the list as it was on screen, for a
+   * press that moves rows in it: the next one is always the one the reader saw below.
+   */
+  advance(steps = this.steps()): void {
     const placeOf = (id: InboxStepId | null): number => steps.findIndex((step) => sameStep(step.id, id));
-    const [next] = this.ahead();
+    const [next] = this.ahead(steps);
     if (next !== undefined && placeOf(next.id) < placeOf(this.current)) this.back = this.below;
     this.phase = next === undefined ? 'end' : 'item';
     this.current = next?.id ?? null;
@@ -581,10 +586,11 @@ export class InboxRun {
     const project = this.project(key);
     if (project === undefined) return;
     const before = this.before([]);
+    // Its suggestions move up under its own row now, and the reader would move up with the one on screen.
+    const steps = this.steps();
     this.off.add(key);
     this.done.push({ words: `Skipped ${project.name}`, sent: null, mark: null, over: false, before });
-    const here = this.step()?.entries.some((entry) => entry.project === key) ?? false;
-    if (here || this.phase === 'end') this.advance();
+    if (this.step()?.entries.some((entry) => entry.project === key) === true) this.advance(steps);
   }
 
   /** A skipped project's row tapped: it is back in the run. */
@@ -594,8 +600,7 @@ export class InboxRun {
     const first = this.steps().find(({ entries }) =>
       entries.some((entry) => entry.project === key && this.isLeft(entry)),
     );
-    if (first === undefined) this.advance();
-    else this.open(first.id);
+    if (first !== undefined) this.open(first.id);
   }
 
   /** The project Skip leaves out from here, when another one is left to go on with. */
@@ -681,6 +686,7 @@ export class InboxRun {
     this.done.pop();
     if (this.lastDone?.over === true) this.done = [];
     this.lookBack();
+    const here = { phase: this.phase, current: this.current };
     for (const entry of this.entries) {
       entry.fresh ||= undo.before.fresh.includes(entry.key);
       const mark = undo.before.marks.get(entry.key);
@@ -696,8 +702,8 @@ export class InboxRun {
     this.below = undo.before.below;
     this.back = undo.before.back;
     this.current = undo.before.current;
-    // What was on screen then may have been answered elsewhere since.
-    if (this.phase === 'item' && this.step() === null) this.advance();
+    // What was on screen then may have been answered elsewhere since: the reader stays where they are.
+    if (this.phase === 'item' && this.step() === null) Object.assign(this, here);
     return undo.sent;
   }
 

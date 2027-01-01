@@ -1,6 +1,6 @@
 /** Run with `bun test src/chat/native/cards/dockEnd.test.ts`: the Inbox never ends with a sticky title half cut. */
 
-import { roomAtEnd, type StickyTitle } from './dockEnd';
+import { restAtEnd, roomAtEnd, type StickyTitle } from './dockEnd';
 
 declare const test: (name: string, body: () => void) => void;
 declare const expect: (value: unknown) => { toBe(expected: unknown): void };
@@ -63,4 +63,20 @@ test('a list that fits, or that ends with its title whole, gets no room', () => 
   expect(roomAtEnd(content + 50, content, titles)).toBe(0);
   expect(roomAtEnd(content - 40, content, titles)).toBe(0);
   expect(roomAtEnd(50, content, [])).toBe(0);
+});
+
+test('folding the long group at the very end: the list goes on until the next title is whole', () => {
+  // Pings with one row, Review folded, Finished with three rows.
+  const { titles, content } = list(38, [34, 0, 100]);
+  const viewport = content - (titles[1]!.top - 12);
+  const end = content - viewport;
+  expect(cut(viewport, content, titles)).toBe(26);
+  expect(restAtEnd(viewport, content, titles, end)).toBe(titles[1]!.top);
+  // The place it had before it became shorter, if the phone hasn't told the new one yet.
+  expect(restAtEnd(viewport, content, titles, end + 400)).toBe(titles[1]!.top);
+  // Someone reading further up stays there.
+  expect(restAtEnd(viewport, content, titles, end - 5)).toBe(null);
+  // Nothing half cut at the end: nothing moves.
+  expect(restAtEnd(content - titles[1]!.top, content, titles, titles[1]!.top)).toBe(null);
+  expect(restAtEnd(content + 10, content, titles, 0)).toBe(null);
 });

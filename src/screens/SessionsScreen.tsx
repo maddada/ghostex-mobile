@@ -77,6 +77,7 @@ import {
 import { useCollapseStore } from '../components/sessions/collapseStore';
 import { useOpenProjectDraftsOnArrival } from '../components/sessions/useDraftArrivals';
 import { useSessionListClock } from '../components/sessions/useSessionListClock';
+import { holdWorkerOrder } from '../contract/workerOrder';
 import ContextMenu, { type ContextMenuItem } from '../components/sessions/ContextMenu';
 import {
   autopilotEntryStatus,
@@ -311,6 +312,13 @@ const SESSION_MENU_DISMISS_LIMIT_MS = 1500;
 /** A Space the user made, which can be edited and muted; Home and Other are always there. */
 const isOwnSpace = (spaceId: string): boolean => spaceId !== HOME_SPACE_ID && spaceId !== OTHER_SIDEBAR_SPACE_ID;
 
+/** No worker moves under a finger on the list (contract/workerOrder.ts). */
+const HOLDS_WORKER_ORDER = {
+  onTouchStart: () => holdWorkerOrder('finger', true),
+  onTouchEnd: () => holdWorkerOrder('finger', false),
+  onTouchCancel: () => holdWorkerOrder('finger', false),
+};
+
 export default function SessionsScreen({ navigation }: Props) {
   const headerPlacement = useHeaderPlacement();
   const isFocused = useIsFocused();
@@ -406,6 +414,7 @@ export default function SessionsScreen({ navigation }: Props) {
   );
   const setOverlay = useCallback((next: Overlay): void => {
     if (next.kind === 'sessionMenu' && afterSessionMenu.current !== null) return;
+    holdWorkerOrder('menu', next.kind !== NONE.kind);
     setOverlayState(next);
   }, []);
   const closeSessionMenuThen = (work: () => void): void => {
@@ -1312,7 +1321,8 @@ export default function SessionsScreen({ navigation }: Props) {
     attach: (target, session) => attach(target, session),
     launchAgent,
     resolvePrimaryAgent,
-    runCreationFlow: (target, command, message) => runCreationFlow(target, command, message),
+    runCreationFlow: (target, command, message, beforeOpen) =>
+      runCreationFlow(target, command, message, undefined, beforeOpen === undefined ? undefined : { beforeOpen }),
     openSessionMenu: (target, item) => {
       if (item.session.isCoordinator || item.session.isChief) {
         prefetchCoordinatorDetails(target, {
@@ -2768,6 +2778,7 @@ export default function SessionsScreen({ navigation }: Props) {
             unified={
               unified.on
                 ? {
+                    ...HOLDS_WORKER_ORDER,
                     data: unified.items,
                     keyExtractor: unified.keyExtractor,
                     renderItem: unified.renderItem,
@@ -2781,6 +2792,7 @@ export default function SessionsScreen({ navigation }: Props) {
             classicShows={autopilotOn ? 'autopilot' : `${machine?.id ?? ''}:${selectedSpaceId}`}
             classic={{
               ...projectList,
+              ...HOLDS_WORKER_ORDER,
               style: [styles.list, styles.projectList, listEdges.scroll],
               contentContainerStyle: [styles.listContent, listEdges.content, listBottom],
               refreshControl: listRefreshControl,

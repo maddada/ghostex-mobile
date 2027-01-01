@@ -116,6 +116,7 @@ import {
   timerTrailingLabel,
   shouldStartCompletionFlash,
   shownFoldedStatus,
+  type ListRowIndicator,
 } from './sessionStatus';
 import { QuotaCountdownBadge } from './QuotaCountdownBadge';
 
@@ -229,7 +230,7 @@ export function useRenameShake(session: GhostexSession): Animated.Value {
  * apps/desktop/src/app/native_sidebar/status.rs `activity_indicator`: one dot
  * centered in a 19x16 slot.
  */
-function ActivityDot({ kind }: { kind: 'approval' | 'failed' | 'working' | 'attention' | 'backgroundWork' }) {
+function ActivityDot({ kind }: { kind: NonNullable<ListRowIndicator> }) {
   return (
     <View style={styles.indicatorSlot}>
       <View
@@ -242,7 +243,9 @@ function ActivityDot({ kind }: { kind: 'approval' | 'failed' | 'working' | 'atte
                 ? styles.workingDot
                 : kind === 'attention'
                   ? styles.attentionDot
-                  : styles.backgroundWorkDot
+                  : kind === 'news'
+                    ? styles.newsRing
+                    : styles.backgroundWorkDot
         }
       />
     </View>
@@ -1213,6 +1216,13 @@ const styles = StyleSheet.create({
     height: ds(STATUS_DOT_SIZE),
     borderRadius: 999,
     backgroundColor: SidebarPalette.ROW_ATTENTION,
+  },
+  newsRing: {
+    width: ds(STATUS_DOT_SIZE),
+    height: ds(STATUS_DOT_SIZE),
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: SidebarPalette.ROW_ATTENTION,
   },
   backgroundWorkDot: {
     width: ds(STATUS_DOT_SIZE),

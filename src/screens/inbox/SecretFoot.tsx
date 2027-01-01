@@ -20,7 +20,7 @@ import { GhostexRadii, GhostexStrokeWidth, SidebarPalette } from '../../theme/pa
 import { readableSecondaryText } from '../../theme/sidebarAppearance';
 import { useAppearance } from '../../theme/useAppearance';
 import { RunButton } from './parts';
-import { RunSeats, RunUndo, type RunAnswer } from './RunFoot';
+import { RunSeats, type RunAnswer } from './RunFoot';
 import { RUN_COLUMN } from './RunItem';
 
 export default function SecretFoot({
@@ -218,7 +218,6 @@ export default function SecretFoot({
           </View>
         </View>
       )}
-      <RunUndo run={run} masked={masked} />
       <MenuSheet
         title={secret.keepLabel}
         rows={keeping ? secret.keeps.map(({ label }, at) => ({ label, checked: at === keep, command: { at } })) : null}

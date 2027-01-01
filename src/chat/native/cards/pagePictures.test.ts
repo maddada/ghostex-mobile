@@ -64,6 +64,17 @@ describe('the pictures of a Live page', () => {
       ],
     });
   });
+
+  test('a picture shown at the phone’s size opens as the whole one', () => {
+    const assets = `/visual/${TOKEN}/asset/${TOKEN}`;
+    const kept = `/visual/video/${TOKEN}/stream`;
+    const posted = tap([assets, kept].map((full) => ({ src: `http://127.0.0.1:40123${full}?w=1080`, 'data-gx-full': full })), 0);
+    const message = readPageMessage(JSON.stringify(posted));
+    expect(message?.type === 'images' ? message.images.map((image) => image.url) : null).toEqual([
+      `http://127.0.0.1:40123${assets}`,
+      `http://127.0.0.1:40123${kept}`,
+    ]);
+  });
 });
 
 /** Runs the page's script over `pictures` (their attributes) and taps the one at `at`; answers what it sent. */

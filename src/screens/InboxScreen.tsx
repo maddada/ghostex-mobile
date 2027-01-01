@@ -64,6 +64,7 @@ import {
   mainCount,
   needsReply,
   plainTitle,
+  projectLines,
   suggestionsIn,
   urgentIn,
   type InboxEntry,
@@ -79,7 +80,7 @@ import type { InboxPart } from '../inbox/run';
 import {
   answeredOutside,
   answerInboxItem,
-  leaveOutInboxProject,
+  leaveOutInboxProjects,
   muteInboxProject,
   rateSuggestion,
   refreshEveryInbox,
@@ -189,7 +190,7 @@ function entriesOf(inbox: InboxList, flipped: ReadonlySet<string>): Entry[] {
   const snoozed = inbox.projects
     .filter((project) => !project.muted && !project.leftOut)
     .flatMap((project) => project.snoozed.map((item) => ({ project, item })));
-  const muted = inbox.projects.filter((project) => project.muted);
+  const muted = projectLines(inbox.projects.filter((project) => project.muted));
   if (snoozed.length + muted.length > 0) entries.push({ type: 'line', key: 'line:foot' });
   if (snoozed.length > 0) {
     const open = flipped.has('snoozed');
@@ -205,7 +206,7 @@ function entriesOf(inbox: InboxList, flipped: ReadonlySet<string>): Entry[] {
     const open = flipped.has('muted');
     const label = InboxCopy.muted(muted.length);
     entries.push({ type: 'fold', key: 'muted', label, icon: 'alarm-off', finished: null, open });
-    if (open) for (const project of muted) entries.push({ type: 'muted', key: `muted:${project.key}`, project });
+    if (open) for (const [project] of muted) entries.push({ type: 'muted', key: `muted:${project!.key}`, project: project! });
   }
   return entries;
 }
@@ -373,6 +374,9 @@ function SuggestionButtons({
   return (
     <View style={styles.rowButtons}>
       {button('playlist-add', queue.label, answer(queue, InboxCopy.queuedIn(chat)))}
+      {item.pause === null
+        ? null
+        : button('player-pause', item.pause.label, answer(item.pause, InboxCopy.queuedIn(chat)))}
       {item.comment === null ? null : button('message-plus', InboxCopy.replyAndHandle, onComment)}
       {dismiss === undefined ? null : button('x', dismiss.label, answer(dismiss, InboxCopy.dismissed))}
     </View>
@@ -528,15 +532,24 @@ export default function InboxScreen({ navigation }: Props) {
     }
     if (menu.kind === 'suggestions') return doing(suggestionActions(inbox.shown));
     if (menu.kind === 'projects') {
-      return inbox.projects.map((project): ContextMenuItem => ({
-        kind: 'item',
-        key: project.key,
-        label: masked(project.name),
-        selected: !project.muted && !project.leftOut,
-        disabled: project.muted,
-        suffix: project.muted ? InboxCopy.mutedMark : severalComputers ? machineNameById(project.machineId) : undefined,
-        onPress: () => leaveOutInboxProject(project, !project.leftOut),
-      }));
+      return projectLines(inbox.projects).map((line): ContextMenuItem => {
+        const project = line[0]!;
+        // A copy that is muted by itself keeps its mute: the line acts on the others.
+        const choices = line.filter((copy) => !copy.muted);
+        const silent = choices.length === 0;
+        const ticked = !silent && choices.every((copy) => !copy.leftOut);
+        const computer = severalComputers && line.length === 1 ? project.machineId : null;
+        return {
+          kind: 'item',
+          key: project.key,
+          label: masked(project.name),
+          selected: ticked,
+          disabled: silent,
+          suffix: silent ? InboxCopy.mutedMark : computer !== null ? machineNameById(computer) : undefined,
+          ...(computer === null ? {} : { trailingIcon: <InboxComputerIcon machineId={computer} color={muted} /> }),
+          onPress: () => leaveOutInboxProjects(choices, ticked),
+        };
+      });
     }
     if (menu.kind === 'project') {
       const project = inbox.shown.find((shown) => shown.key === menu.project.key);
@@ -999,8 +1012,8 @@ export default function InboxScreen({ navigation }: Props) {
   };
 
   const pagesWait = useWaitingPages((state) => state.pages.length > 0);
-  const choices = inbox.projects.filter((project) => !project.muted);
-  const ticked = choices.filter((project) => !project.leftOut).length;
+  const choices = projectLines(inbox.projects.filter((project) => !project.muted));
+  const ticked = choices.filter((line) => line.every((project) => !project.leftOut)).length;
   const top = (
     <>
       <View style={styles.top}>

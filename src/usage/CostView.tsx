@@ -33,6 +33,7 @@ import { machineTargetFor } from '../screens/terminal-screen/session-lookups';
 import { useBroadcastMode } from '../settingsSync/broadcastMode';
 import { GhostexUiScale, GhostexRadii } from '../theme/palette';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
+import { useHour24 } from '../time/clock';
 
 import {
   bucketLabel,
@@ -85,6 +86,7 @@ export default function CostView({
   /** Full screen: the list scrolls under the side bar to the window's edges, as Limits does. */
   barEdges: boolean;
 }) {
+  useHour24();
   const appearance = useAppearance();
   const broadcastMode = useBroadcastMode();
   const styles = useMemo(() => createStyles(appearance), [appearance]);

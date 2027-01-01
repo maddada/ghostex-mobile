@@ -15,6 +15,7 @@
  * actually 'hide' them please"). Both change only when the user taps them.
  */
 
+import { crewOrder, forgetCrewOrder, placeIn, withThreadBelow, type CrewOrder, type WorkerFacts } from './workerOrder';
 import { hasQuestion, type GhostexSession, type GhostexSummaryCapabilities } from './mobileSummary';
 
 /** Deeper trees are drawn flat past this, as on the desktop. */
@@ -518,7 +519,9 @@ export function ownRowKeys(
  * recent threads before its older ones. A pinned coordinator takes its threads to Pinned, a parked
  * one to Parked. The threads of a folded coordinator (every one not in `expandedCoordinators`), and the older threads of one not in
  * `olderShown`, stay in the list, marked folded, so the section headings above still count them.
- * `capabilities` are the computer's, which a folded stack's question dot reads.
+ * `capabilities` are the computer's, which a folded stack's question dot reads. `orderScope` names the list on
+ * screen, which keeps the order of an unfolded coordinator's workers between two sorts (workerOrder.ts); without it
+ * nothing is kept and the rows stay in the order they came.
  */
 export function nestCoordinatorThreads<S>(
   sessions: readonly GhostexSession[],
@@ -528,6 +531,7 @@ export function nestCoordinatorThreads<S>(
   olderShown: ReadonlySet<string> = new Set<string>(),
   nowMs: number = Date.now(),
   isActive: (session: GhostexSession) => boolean = () => false,
+  orderScope: string | null = null,
 ): NestedSessions<S> {
   const keys = sessions.map(coordinatorRowKey);
   const baseSections = sessions.map(sectionOf);
@@ -543,10 +547,6 @@ export function nestCoordinatorThreads<S>(
   });
   if (children.size === 0) return flat();
 
-  const isOlder = sessions.map((session) => !isRecentThread(session, nowMs, capabilities));
-  for (const [parent, list] of children) {
-    children.set(parent, [...list.filter((child) => !isOlder[child]), ...list.filter((child) => isOlder[child])]);
-  }
   // A coordinator, or a lead (gx-core `SessionRow::folds_threads`), starts folded, on every launch and when a
   // computer's sessions first appear; only the ones the user unfolded during this run (`expandedCoordinators`) are open.
   const isCollapsed = sessions.map(
@@ -555,6 +555,32 @@ export function nestCoordinatorThreads<S>(
       (session.isCoordinator || session.isLead === true) &&
       !expandedCoordinators.has(keys[index]),
   );
+  const isOlder = sessions.map((session) => !isRecentThread(session, nowMs, capabilities));
+  const factsOf = (index: number): WorkerFacts => {
+    const session = sessions[index];
+    const needsUser =
+      session.coordinatorThreadState !== 'done' &&
+      (needsUserOnly(session) ||
+        hasQuestion(session.pendingQuestionCount, capabilities.awaitingAnswer && session.awaitingAnswer));
+    const createdMs = Date.parse(session.createdAt) || 0;
+    const own: WorkerFacts = {
+      works: session.activity === 'working' || session.coordinatorThreadState === 'working',
+      active: isBusyThread(session) || needsUser,
+      held: needsUser || isActive(session),
+      recent: !isOlder[index],
+      atMs: Date.parse(session.lastActiveAt) || createdMs,
+      createdMs,
+    };
+    return (children.get(index) ?? []).reduce((facts, child) => withThreadBelow(facts, factsOf(child)), own);
+  };
+  /** The kept order of each unfolded coordinator's workers (gx-core threads.rs `nest_threads`). */
+  const crews = new Map<number, CrewOrder>();
+  for (const [parent, list] of children) {
+    if (orderScope === null || !sessions[parent].isCoordinator) continue;
+    const orderKey = `${orderScope}\n${keys[parent]}`;
+    if (isCollapsed[parent]) forgetCrewOrder(orderKey);
+    else crews.set(parent, crewOrder(orderKey, new Map(list.map((child) => [keys[child], factsOf(child)])), nowMs));
+  }
   // What a row with threads draws in place of its own dot: a lead's linked sessions with its own, and the red dot
   // while a worker under it waits on the user alone; never a worker's own dot (gx-core threads.rs, `isWorker`). No red
   // dot while a worker waits for approval: the crew badge is red then and says it already (Q477). A coordinator draws
@@ -604,8 +630,18 @@ export function nestCoordinatorThreads<S>(
   // A lead (lead links) folds like a coordinator but has no "N older threads" row, so all its linked sessions stay
   // listed while it is open; only its finished subworkers wait behind one (gx-core threads.rs).
   const leadParent = sessions.map((session) => session.isLead === true && !session.isCoordinator);
-  const tucks = (parent: number, child: number): boolean =>
-    isOlder[child] && (!leadParent[parent] || sessions[child].isSubworker === true);
+  const tucks = (parent: number, child: number): boolean => {
+    const crew = crews.get(parent);
+    if (crew !== undefined) return !crew.listed.has(keys[child]);
+    return isOlder[child] && (!leadParent[parent] || sessions[child].isSubworker === true);
+  };
+  for (const [parent, list] of children) {
+    const crew = crews.get(parent);
+    const behind = (child: number): number =>
+      Number(crew === undefined ? isOlder[child] : !olderShown.has(keys[parent]) && tucks(parent, child));
+    const place = (child: number): number => (crew === undefined ? 0 : placeIn(crew, keys[child]));
+    children.set(parent, [...list].sort((left, right) => behind(left) - behind(right) || place(left) - place(right)));
+  }
   // The coordinator banner's counts over its direct threads, folded or not (a lead has only finished subworkers).
   type Banner = {
     offers: number;

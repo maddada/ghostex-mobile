@@ -14,8 +14,10 @@ import { agentIconColor, resolveAgentIconId, type AgentIconId } from '../contrac
 import { maskAccountSlot } from '../broadcast/mask';
 import { UsageCopy } from '../copy';
 
-/** The managed providers in `accounts` (Claude Swap, Codex Swap, CLIProxyAPI hubs). */
-const MANAGED_PROVIDERS = ['claude', 'codex'] as const;
+/** The managed providers in `accounts` (Claude Swap, Codex Swap, Grok Build's own folders). */
+const MANAGED_PROVIDERS = ['claude', 'codex', 'grok'] as const;
+/** The providers a CLIProxyAPI hub pools. */
+const HUB_PROVIDERS = ['claude', 'codex'] as const;
 /** Known usage-only providers in `usageAccounts` (`server/src/accounts/usage_only/`). */
 const KNOWN_USAGE_ONLY_PROVIDERS = ['antigravity', 'cursor', 'copilot'] as const;
 /**
@@ -288,7 +290,7 @@ export function withHubAccounts(answer: unknown): unknown {
       const provider = str(row, 'provider');
       const name = str(row, 'name');
       const email = name.includes('@') ? name : '';
-      if (!MANAGED_PROVIDERS.some((entry) => entry === provider) || str(row, 'status') === 'disabled') continue;
+      if (!HUB_PROVIDERS.some((entry) => entry === provider) || str(row, 'status') === 'disabled') continue;
       // Hidden from the computer's sidebar meters (its Show usage in the sidebar): not listed here either.
       if (obj(row)?.showInSidebar === false) continue;
       if (swapLogin(provider, email, str(row, 'workspace'))) continue;

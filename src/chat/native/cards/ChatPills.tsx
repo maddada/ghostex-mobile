@@ -42,7 +42,7 @@
  */
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 
 import { Masked } from '../../../broadcast/Masked';
 import { useWasmMaskedText, useWasmMaskedTexts } from '../../../broadcast/wasmMask';
@@ -58,7 +58,7 @@ import type { SessionLinksChatPill } from '../sessionLinks';
 import { Glyph as ComposerGlyph } from '../composer/icons';
 import { Glyph as TranscriptGlyph } from '../transcript/icons';
 import { AgentFleetMenu, AgentTasksMenu, CoordinatorThreadsMenu } from './AgentPanels';
-import { BLOCKED_PILL, CoordinatorBoardMenu, type BoardFocus } from './CoordinatorBoard';
+import { BLOCKED_PILL } from './CoordinatorBoard';
 import { CoordinatorIntroMenu, INTRO_PILL, coordinatorIntro } from './CoordinatorIntro';
 import { SideChatsMenu } from './SideChats';
 import { Glyph } from './icons';
@@ -176,6 +176,17 @@ export function InlineDots({ dots }: { dots: readonly { tone: string; count: str
 /** The groups that start folded: none (the list has two, Unanswered and Earlier; desktop `questions_list.rs`). */
 const FOLDED_BY_DEFAULT: ReadonlySet<string> = new Set();
 
+/** A row's and a section header's height (`questionsRow`, `questionsSection`). */
+const ROW_HEIGHT = 40;
+const SECTION_HEIGHT = 32;
+
+/**
+ * Where each chat's list was left while the app runs: the first row in view and how far it was scrolled past (none at
+ * the very top, where the list shows what is new), and the row that was marked "Last opened" then. `chat` itself is a new
+ * object on every change; its `onViewRequest` is the same one as long as the chat is.
+ */
+const leftAt = new WeakMap<RustChat['onViewRequest'], { row: { id: string; over: number } | null; opened: string | undefined }>();
+
 /**
  * The ? pill's list (Chat Resources): every question form, page and chart in the chat, under the
  * filter the header's dropdown picks, in the core's sections, each folding under its chevron, rows
@@ -201,7 +212,8 @@ export function QuestionsMenu({
   const P = useTranscriptTheme();
   const [toggled, setToggled] = useState<ReadonlySet<string>>(new Set());
   // The core filters the rows on every key (`questionListSearch`); the field keeps its own text.
-  const [query, setQuery] = useState('');
+  // Its words, "Show all" and place stay when it closes (the DECISION on gx-chat-core's `reset_pages`).
+  const [query, setQuery] = useState(document.openQuestions?.query ?? '');
   // The rows' ages are worded from the clock: redraw every 30 s while the list is open.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -212,20 +224,14 @@ export function QuestionsMenu({
   const filters = document.openQuestions?.filters ?? [];
   const picked = document.openQuestions?.filter ?? 'all';
   // The list pages (gx-chat-core `page_sections`): one page, a Show more row, and once it has been
-  // tapped, scrolling to the end adds the next page by itself. Closing the list or picking another
-  // filter starts again from one page (desktop `questions_list.rs`).
+  // tapped, scrolling to the end adds the next page by itself. Another filter or search starts again
+  // from one page (desktop `questions_list.rs`).
   const autoMore = useRef(false);
   const askedAt = useRef<number | null>(null);
   useEffect(() => {
     autoMore.current = false;
     askedAt.current = null;
   }, [picked, query]);
-  useEffect(
-    () => () => {
-      chat.dispatch({ type: 'questionListReset' });
-    },
-    [],
-  );
   const showMore = () => {
     autoMore.current = true;
     askedAt.current = null;
@@ -239,6 +245,54 @@ export function QuestionsMenu({
   const remaining = sections
     .filter((section) => !folded(section))
     .reduce((sum, section) => sum + (section.remaining ?? 0), 0);
+  const lastOpened = document.openQuestions?.lastOpened;
+  const tops: { id: string; top: number }[] = [];
+  let height = 0;
+  for (const section of sections) {
+    if (section.title.length > 0) height += SECTION_HEIGHT;
+    if (folded(section)) continue;
+    for (const row of section.rows) {
+      tops.push({ id: row.id, top: height });
+      height += ROW_HEIGHT;
+    }
+    if ((section.remaining ?? 0) > 0) height += ROW_HEIGHT;
+  }
+  const place = chat.onViewRequest;
+  const list = useRef<ScrollViewInstance>(null);
+  const past = useRef(0);
+  const [scrolled, setScrolled] = useState(false);
+  const view = useRef(0);
+  const placed = useRef(false);
+  /** Once the rows are laid out: back to where the list was left, or to the row a page's Previous or Next went to. */
+  const restore = (content: number) => {
+    if (placed.current || view.current === 0 || content === 0) return;
+    placed.current = true;
+    const left = leftAt.get(place);
+    if (left === undefined) return;
+    const topOf = (id: string | undefined) => tops.find((row) => row.id === id)?.top;
+    const row = topOf(left.row?.id);
+    let y = row === undefined || left.row === null ? 0 : row + left.row.over;
+    const opened = topOf(lastOpened);
+    if (lastOpened !== left.opened && opened !== undefined && (opened < y || opened + ROW_HEIGHT > y + view.current))
+      y = opened - (view.current - ROW_HEIGHT) / 2;
+    y = Math.max(0, Math.min(y, content - view.current));
+    if (y > 0) list.current?.scrollTo({ y, animated: false });
+  };
+  const content = useRef(0);
+  const leaving = useRef({ tops, opened: lastOpened });
+  leaving.current = { tops, opened: lastOpened };
+  const clicked = useRef<string | null>(null);
+  useEffect(
+    () => () => {
+      const y = past.current;
+      const first = leaving.current.tops.filter((row) => row.top <= y).pop() ?? leaving.current.tops[0];
+      leftAt.set(place, {
+        row: y > 1 && first !== undefined ? { id: first.id, over: y - first.top } : null,
+        opened: clicked.current ?? leaving.current.opened,
+      });
+    },
+    [place],
+  );
   const toggle = (id: string) =>
     setToggled((was) => {
       const next = new Set(was);
@@ -247,7 +301,21 @@ export function QuestionsMenu({
     });
   return (
     <View accessibilityLabel="Chat Resources" style={styles.questionsMenu}>
-      <Text style={styles.questionsSummary}>{document.openQuestions?.summary ?? ''}</Text>
+      <View style={styles.questionsHead}>
+        <Text style={styles.questionsSummary}>{document.openQuestions?.summary ?? ''}</Text>
+        {scrolled ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Go to the newest"
+            onPress={() => list.current?.scrollTo({ y: 0, animated: true })}
+            hitSlop={10}
+            style={({ pressed }) => [styles.questionsNewest, pressed && styles.pillPressed]}
+          >
+            <Glyph name="arrow-up" size={13} color={P.cardMuted} />
+            <Text style={styles.questionsSectionLabel}>Newest</Text>
+          </Pressable>
+        ) : null}
+      </View>
       <View style={styles.questionsSearch}>
         <ComposerGlyph name="search" size={14} color={P.cardMuted} />
         <TextInput
@@ -262,14 +330,39 @@ export function QuestionsMenu({
           placeholderTextColor={P.cardMuted}
           autoCorrect={false}
           autoCapitalize="none"
+          selectTextOnFocus
         />
+        {query.length > 0 ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Clear search"
+            onPress={() => {
+              setQuery('');
+              chat.dispatch({ type: 'questionListSearch', text: '' });
+            }}
+            hitSlop={10}
+          >
+            <Glyph name="x" size={14} color={P.cardMuted} />
+          </Pressable>
+        ) : null}
       </View>
       <ScrollView
+        ref={list}
+        onLayout={({ nativeEvent }) => {
+          view.current = nativeEvent.layout.height;
+          restore(content.current);
+        }}
+        onContentSizeChange={(_, size) => {
+          content.current = size;
+          restore(size);
+        }}
         nestedScrollEnabled
         keyboardShouldPersistTaps="handled"
         scrollEventThrottle={64}
         onScroll={({ nativeEvent }) => {
           const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
+          past.current = contentOffset.y;
+          setScrolled(contentOffset.y > ROW_HEIGHT);
           const atEnd = contentOffset.y + layoutMeasurement.height >= contentSize.height - 24;
           if (!autoMore.current || remaining === 0 || !atEnd || askedAt.current === remaining) return;
           askedAt.current = remaining;
@@ -287,14 +380,18 @@ export function QuestionsMenu({
             section={section}
             folded={folded(section)}
             now={now}
+            lastOpened={lastOpened}
             onShowMore={showMore}
             onToggle={() => toggle(section.id)}
             onLater={(action) => chat.dispatch(action)}
             onPick={(row) => {
-              // A form or chart opens in the sheet and the chat stays where it is; a page opens as before.
-              if (row.kind === 'form' || row.kind === 'chart') onOpenResource({ type: 'openResource', id: row.id });
+              // Either opens where it is and the chat stays put; the core marks the row, and a page gets Previous
+              // and Next.
+              clicked.current = row.id;
+              const open = { type: 'jumpToQuestion', id: row.id, list: true } as const;
+              if (row.kind === 'form' || row.kind === 'chart') onOpenResource(open);
               else {
-                chat.dispatch({ type: 'jumpToQuestion', id: row.id });
+                chat.dispatch(open);
                 onDone();
               }
             }}
@@ -366,6 +463,7 @@ function QuestionsSection({
   section,
   folded,
   now,
+  lastOpened,
   onToggle,
   onShowMore,
   onLater,
@@ -374,6 +472,7 @@ function QuestionsSection({
   section: QuestionListSection;
   folded: boolean;
   now: number;
+  lastOpened: string | undefined;
   onShowMore: () => void;
   onToggle: () => void;
   onLater: (
@@ -419,7 +518,11 @@ function QuestionsSection({
                 accessibilityRole="button"
                 accessibilityLabel={`Go to ${row.title}`}
                 onPress={() => onPick(row)}
-                style={({ pressed }) => [styles.questionsRow, pressed && styles.pillPressed]}
+                style={({ pressed }) => [
+                  styles.questionsRow,
+                  row.id === lastOpened && styles.questionsRowLast,
+                  pressed && styles.pillPressed,
+                ]}
               >
                 <KindIcon
                   kind={row.kind}
@@ -451,6 +554,7 @@ function QuestionsSection({
                   // A starred page (gx-chat-core `questions/later.rs` `starred_page_ids`); it stars from its card's ⋯.
                   <Glyph name="star" size={13} color={STAR_YELLOW} />
                 ) : null}
+                {row.id === lastOpened ? <Text style={styles.questionsMeta}>Last opened</Text> : null}
                 {label !== null ? <Text style={styles.questionsMeta}>{label}</Text> : null}
                 {age.length > 0 ? <Text style={styles.questionsMeta}>{age}</Text> : null}
               </Pressable>
@@ -822,7 +926,6 @@ export function PillMenuSheet({
   open,
   onClose,
   onHost,
-  boardFocus = null,
 }: {
   chat: RustChat;
   document: ChatDocument;
@@ -830,8 +933,6 @@ export function PillMenuSheet({
   onClose: () => void;
   /** Runs a host action of the chat screen (Autopilot's "Autopilot settings…" row asks for `autopilotSettings`). */
   onHost?: (action: string) => void;
-  /** The card a board pill in the chat asked to see, which the Board sheet scrolls to. */
-  boardFocus?: BoardFocus | null;
 }) {
   const styles = useStyles();
   const questions = open === 'resources' && (document.openQuestions?.total ?? 0) > 0;
@@ -846,7 +947,7 @@ export function PillMenuSheet({
     : (document.chatPills ?? []).find((pill) => pill.id === open);
   // A panel that went away (the subagents finished) takes its sheet with it.
   useEffect(() => {
-    if (open !== null && open !== 'board' && shown === undefined) onClose();
+    if (open !== null && shown === undefined) onClose();
   }, [open, shown, onClose]);
   const close = () => {
     // The Threads list goes back to its first step, as folding the panel did (desktop `pill_menu_closed`).
@@ -906,9 +1007,7 @@ export function PillMenuSheet({
   const background = obj(document.backgroundTasksPanel);
   return (
     <Sheet
-      // The Work panel also opens from the dock's status line, which stands in for its pill
-      // (`WorkCards.tsx` `WorkDock`).
-      visible={shown !== undefined || open === 'board'}
+      visible={shown !== undefined}
       onClose={close}
       onDismissed={onDismissed}
       title={
@@ -918,11 +1017,7 @@ export function PillMenuSheet({
             ? 'Autopilot'
             : open === QUALITY_PILL
               ? 'Coordinator quality'
-              : open === 'board'
-                ? // The panel's own name: the line under it carries the counts (the Work pill's
-                  // label repeats them, "Work · 9 pings · 1 in progress").
-                  boardTitle(document)
-                : (shown?.label ?? '')
+              : (shown?.label ?? '')
       }
       subtitle={
         open === 'approvals' && shown !== undefined
@@ -948,14 +1043,6 @@ export function PillMenuSheet({
     >
       {open === 'threads' ? (
         <CoordinatorThreadsMenu chat={chat} document={document} onDone={close} />
-      ) : open === 'board' ? (
-        <CoordinatorBoardMenu
-          chat={chat}
-          document={document}
-          onDone={close}
-          afterSheet={replyAfterSheet}
-          focus={boardFocus}
-        />
       ) : open === INTRO_PILL ? (
         <CoordinatorIntroMenu
           chat={chat}
@@ -1193,17 +1280,20 @@ const useStyles = themedStyles((P) => ({
   questionsSearchInput: { flex: 1, minWidth: 0, color: P.primary, fontSize: 14, paddingVertical: 6 },
   questionsSummary: { color: P.cardMuted, fontSize: 13, paddingHorizontal: 4, paddingBottom: 4 },
   /** A section header in the Links card's look: chevron, title and count (desktop `question_section_header`). */
-  questionsSection: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 32, paddingHorizontal: 4 },
+  questionsSection: { flexDirection: 'row', alignItems: 'center', gap: 6, height: SECTION_HEIGHT, paddingHorizontal: 4 },
+  questionsHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  questionsNewest: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 4, borderRadius: 6 },
   questionsSectionLabel: { color: P.cardMuted, fontSize: 13 },
   questionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    minHeight: 40,
+    minHeight: ROW_HEIGHT,
     paddingLeft: 22,
     paddingRight: 4,
     borderRadius: 6,
   },
+  questionsRowLast: { backgroundColor: P.ink(0.08) },
   questionsLater: {
     flexShrink: 0,
     width: 32,
@@ -1256,9 +1346,3 @@ const useStyles = themedStyles((P) => ({
   filterCount: { marginLeft: 'auto', color: P.cardMuted, fontSize: 13, fontVariant: ['tabular-nums'] },
   questionsMeta: { flexShrink: 0, maxWidth: 110, color: P.muted, fontSize: 13, fontVariant: ['tabular-nums'] },
 }));
-
-/** The Work sheet's title: "Work", or "Board" from an older gxserver (gx-chat-core `coordinator_board`). */
-function boardTitle(document: ChatDocument): string {
-  const title = obj(document.coordinatorBoard)?.title;
-  return typeof title === 'string' && title.length > 0 ? title : 'Work';
-}

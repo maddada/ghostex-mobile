@@ -44,6 +44,7 @@ import { holdTerminal } from '../terminal/terminalHold';
 import { revealSessionWorkspace } from '../workspaces/store';
 import { GhostexUiScale, GhostexRadii, GhostexStrokeWidth } from '../theme/palette';
 import type { Appearance } from '../theme/useAppearance';
+import { useHour24 } from '../time/clock';
 import { useAppearanceHeader } from './settings/useAppearanceHeader';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'FindPrompt'>;
@@ -55,6 +56,7 @@ function errorMessage(error: unknown): string {
 }
 
 export default function FindPromptScreen({ navigation, route }: Props) {
+  useHour24();
   const { machineId, promptKey } = route.params;
   const appearance = useAppearanceHeader();
   const broadcastMode = useBroadcastMode();

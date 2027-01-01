@@ -51,6 +51,7 @@ import type { RootStackParamList } from '../navigation/types';
 import type { PaneBarInset } from '../panes/geometry';
 import { machineTargetFor } from '../screens/terminal-screen/session-lookups';
 import { GhostexUiScale, GhostexRadii } from '../theme/palette';
+import { dayAndClock, useHour24 } from '../time/clock';
 
 import SegmentedStrip from '../components/common/SegmentedStrip';
 
@@ -767,6 +768,7 @@ function ResetsFooter({
   ready: boolean;
   onUse: ((reset: LimitReset, requestId: string) => Promise<{ outcome: string; message: string }>) | null;
 }) {
+  useHour24();
   const appearance = useAppearance();
   const broadcastMode = useBroadcastMode();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
@@ -909,7 +911,7 @@ function ResetsFooter({
 function localDate(at: string): string {
   const date = new Date(at);
   if (Number.isNaN(date.getTime())) return '';
-  return `${date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}, ${date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`;
+  return dayAndClock(date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }), date);
 }
 
 /** A bar filled with what is used: muted, full-strength once nearly used up. */

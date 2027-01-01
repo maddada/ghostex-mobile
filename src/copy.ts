@@ -13,6 +13,7 @@ import { localized, t } from './i18n';
 import { fill } from './i18n/fill';
 import { gitHostTerms, type GitHostProvider } from './contract/gitProvider';
 import { plural } from './plural';
+import { shortDayAndClock } from './time/clock';
 import {
   RemoteScreenFilesErrorCopy,
   RemoteScreenKeyboardCopy,
@@ -2168,7 +2169,7 @@ export const LongTokenCopy = localized({
   nightCover: 'Take over when the sign-in ends',
   nightCoverDetail: 'When no other account can take its chats, they carry on with the token until you sign in again.',
   coverSince: (at: string) =>
-    `On its long-lasting token since ${new Date(at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`,
+    `On its long-lasting token since ${shortDayAndClock(new Date(at))}`,
   held: (from: string) => (from ? `Runs on a token from ${from}` : 'Runs on a token'),
   heldDetail: (endsAt: string) =>
     `${endsAt ? `Ends ${tokenDay(endsAt)}. ` : ''}claude.ai connectors and Remote Control don't work with it.`,
@@ -2207,7 +2208,15 @@ export const AccountsCopy = localized({
   addAnAccount: 'Add account',
   /** The Add account sheet's title while nothing is saved yet. */
   chooseAgentTitle: 'Choose your agent',
-  provider: { claude: 'Claude', codex: 'Codex' },
+  provider: { claude: 'Claude', codex: 'Codex', grok: 'Grok' },
+  /** What a Grok chat does at its limit, shown only where the computer offers a choice. */
+  grokAtLimitTitle: 'When a Grok chat reaches its limit',
+  grokAtLimit: { wait: 'Wait for the reset', ask: 'Ask me each time' },
+  /** What removing an account leaves on the computer. */
+  removeKeeps: (computer: string, provider: string) =>
+    provider === 'grok'
+      ? `The sign-in and shared history stay on ${computer}.`
+      : `The Swap login and shared history stay on ${computer}.`,
   usageOnlyHeading: 'One account per computer',
   /** Every account that waits for a sign-in, above the lists. */
   needsYou: 'Needs you',
@@ -2249,6 +2258,21 @@ export const AccountsCopy = localized({
   turnedOff: 'Turned off',
   needsSignIn: 'Sign in needed',
   signingInOn: (computer: string) => `Signing in on ${computer}`,
+  signedInAgainOn: (computer: string) => `Signed in again on ${computer}`,
+  alreadySavedOn: (computer: string) => `Already saved on ${computer}`,
+  accountAddedOn: (computer: string) => `Account added on ${computer}`,
+  signInFailedOn: (computer: string) => `Sign-in failed on ${computer}`,
+  /** Which account a sign-in is for (src/accounts/SignInWho.tsx): one being added, and a saved one's number. */
+  newAccount: (agent: string) => `New ${agent} account`,
+  accountNumber: (number: string) => `Account ${number}`,
+  openingBrowser: 'Opening your browser…',
+  /** Said before the browser opens and while it is open: the account to pick there. */
+  pickAccount: (account: string) => `Pick ${account} in your browser.`,
+  finishInBrowserAs: (account: string) => `Pick ${account} in your browser. If it shows a code, paste it here.`,
+  finishCodexAs: (account: string) => `Open the page, sign in as ${account}, then enter this code there.`,
+  finishCodexAddressAs: (account: string) =>
+    `Sign in as ${account} on the page that opened. Its last page won't load: copy that page's address from the address bar and paste it here.`,
+  resumeSignIn: 'Resume sign-in',
   finishInBrowser: 'Finish in your browser with the account you want. If it shows a code, paste it here.',
   finishCodex: 'Open the page, sign in, then enter this code there.',
   openPage: 'Open the sign-in page',
@@ -2274,6 +2298,9 @@ export const AccountsCopy = localized({
   signedOutOn: (computer: string) => `Signed out on ${computer}, so its usage can't be read.`,
   /** The Antigravity sign-in card (AntigravitySignInCard.tsx), as the phone's chat card words it. */
   antigravityOpenAndPaste: 'Open the sign-in page, sign in with Google, then paste the code its last page shows.',
+  /** The computer keeps whichever Google account is picked, so the one it had is named. */
+  antigravityOpenAndPasteAs: (account: string) =>
+    `Open the sign-in page and pick ${account}, then paste the code its last page shows. Another Google account would replace it.`,
   /** A Switch Google account the computer runs: it stays on the computer from start to finish. */
   switchingTitle: 'Switching Google account',
   antigravitySwitching: (computer: string) => `This happens in Settings on ${computer}. Finish or cancel it there.`,
@@ -2553,6 +2580,8 @@ export const InboxCopy = localized({
   /** The Catch up of what is finished: its ▶ beside the Finished line. */
   catchUpFinished: 'Go through what finished',
   suggestions: 'Suggestions',
+  /** The full-screen Inbox with nothing in it. */
+  nothingOpen: 'Nothing open',
   /** The ⋯ of the whole Inbox and of a project. */
   allActions: 'More for the whole Inbox',
   collapseAll: 'Collapse All',
@@ -2667,6 +2696,7 @@ export const InboxCopy = localized({
     finished: 'Finished',
   },
   stop: 'Stop Catch Up',
+  fullScreen: 'Full screen',
   showList: 'Show the List',
   place: (at: number, of: number) => `${at} of ${of}`,
   snooze: 'Snooze',

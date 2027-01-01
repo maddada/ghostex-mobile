@@ -1711,6 +1711,15 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     catalog: 'language',
     options: ['English', 'Bahasa Indonesia', 'Русский', '简体中文', '日本語', 'Français', 'Deutsch', 'Português (Brasil)', 'Español', 'Polski', 'Türkçe'],
   },
+  {
+    page: 'general',
+    section: 'settings:general:time-format',
+    title: 'Time format',
+    description: 'How Ghostex and your agents write the time of day, on all your computers and your phone.',
+    catalog: 'timeFormat',
+    keywords: ['am', 'pm', 'am pm', '12 hour', '24 hour', '12h', '24h', 'military time', 'clock', 'hours'],
+    options: ['1:30 PM', '13:30'],
+  },
   ...(Platform.OS === 'android'
     ? ([
         {

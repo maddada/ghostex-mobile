@@ -80,6 +80,7 @@ import { useTerminalStore } from '../terminal/sessions';
 import { GhostexPalette, GhostexRadii } from '../theme/palette';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
 import { readableSecondaryText } from '../theme/sidebarAppearance';
+import { useHour24 } from '../time/clock';
 import { Caption, SettingsScreenLayout, ToggleRow, useSettingsStyles } from './settings/SettingsControls';
 import { Masked } from '../broadcast/Masked';
 
@@ -98,6 +99,7 @@ type Step =
   | { kind: 'waiting'; report: WaitingReport; title: string; body: string };
 
 export default function FeedbackScreen() {
+  useHour24();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const route = useRoute<RouteProp<RootStackParamList, 'Feedback'>>();
   const styles = useSettingsStyles();
@@ -691,6 +693,7 @@ function installedVersion(): string | null {
 
 /** The reports that had to wait: when each goes out, or its link. */
 function EarlierReports() {
+  useHour24();
   const styles = useSettingsStyles();
   const appearance = useAppearance();
   const local = useMemo(() => createStyles(appearance), [appearance]);

@@ -1,6 +1,7 @@
 /**
  * One item of Catch up that is no Live page, as a card: what it says.
- * Its answers stand under the card (`RunFoot.tsx`), so they stay in reach while the words scroll.
+ * Its answers (`RunFoot.tsx`) stand at the card's lower end (CDXC:Inbox 2026-12-31 on `CatchUpLine.tsx`); what it is, who sent
+ * it and why are in the line over it and behind that.
  */
 
 import { SenderLine } from '../../chat/native/cards/SenderLine';
@@ -12,6 +13,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ApprovalCommandBox } from '../../chat/native/cards/ApprovalText';
 import { askColor } from '../../chat/native/cards/askCard';
 import { DeckCard } from '../../chat/native/cards';
+import { ToolsOf, ToolsTo, type ToolsSlot } from '../../chat/native/cards/CatchUpLine';
 import { ReadOn } from '../../chat/native/cards/ReadOn';
 import { Glyph } from '../../chat/native/cards/icons';
 import { ageLabel } from '../../chat/native/cards/questionAge';
@@ -60,46 +62,24 @@ export function runItemKind(item: InboxItem, nowMs: number, withRating = true): 
     .join(' · ');
 }
 
-function CardHead({
-  kind,
-  urgent = false,
-  permission = false,
-  tools,
-  rating,
-}: {
-  kind: string;
-  urgent?: boolean;
-  /** Its agent waits for a permission, which is red like its shield. */
-  permission?: boolean;
-  tools: ReactNode;
-  rating: string;
-}) {
-  const { muted, light } = useAppearance();
+/** That its agent waits; for a permission it is red like its shield. */
+export function AgentWaits({ permission = false }: { permission?: boolean }) {
+  const { light } = useAppearance();
   return (
-    <View style={styles.meta}>
-      <RatingMark rating={rating} light={light} muted={muted} />
-      <Text style={[styles.small, { color: muted }]}>{kind}</Text>
-      {urgent ? (
-        <Text
-          numberOfLines={1}
-          style={[styles.small, styles.waits, { color: permission ? SidebarPalette.ROW_APPROVAL : askColor(light) }]}
-        >
-          {InboxCopy.agentWaits}
-        </Text>
-      ) : (
-        <View style={styles.waits} />
-      )}
-      {tools}
-    </View>
+    <Text style={[styles.small, { color: permission ? SidebarPalette.ROW_APPROVAL : askColor(light) }]}>
+      {InboxCopy.agentWaits}
+    </Text>
   );
 }
 
 /** A card of the deck in the middle of the room, which scrolls when it is longer than that. */
-export function Card({ left, children }: { left: number; children: ReactNode }) {
+export function Card({ left, children, fills = false }: { left: number; children: ReactNode; fills?: boolean }) {
   return (
     <ReadOn style={styles.fill} contentContainerStyle={styles.room} edge={CARD_EDGE} column={RUN_COLUMN - 28}>
-      <View style={styles.column}>
-        <DeckCard left={left}>{children}</DeckCard>
+      <View style={[styles.column, fills && styles.fills]}>
+        <DeckCard left={left} fills={fills}>
+          {children}
+        </DeckCard>
       </View>
     </ReadOn>
   );
@@ -110,7 +90,8 @@ export default function RunItem({
   project,
   left,
   tools,
-  nowMs,
+  slot,
+  answers,
   masked,
   forAgents,
 }: {
@@ -119,9 +100,11 @@ export default function RunItem({
   project: InboxRunProject | undefined;
   /** How many cards are still to come. */
   left: number;
-  /** The ⋯ at the end of the card's first line. */
+  /** The item's ⋯, which goes into the line over the card. */
   tools: ReactNode;
-  nowMs: number;
+  slot: ToolsSlot;
+  /** Where its answers come from. */
+  answers: ToolsSlot;
   masked: (text: string) => string;
   /** The item's links and numbers show too, picked in its ⋯. */
   forAgents: boolean;
@@ -131,34 +114,17 @@ export default function RunItem({
   const [first] = step.entries;
   if (first === undefined) return null;
   const { item } = first;
-  const { allows, review, why } = item;
+  const { allows, review } = item;
   const toCheck = review?.what ?? '';
   return (
-    <Card left={left}>
-      <CardHead
-        kind={runItemKind(item, nowMs, false)}
-        rating={item.rating}
-        urgent={step.urgent && !item.nobodyWaits}
-        permission={item.kind === 'approval'}
-        tools={tools}
-      />
+    <Card left={left} fills>
+      <ToolsTo slot={slot} tools={tools} />
+      {step.urgent && !item.nobodyWaits ? <AgentWaits permission={item.kind === 'approval'} /> : null}
       <Text accessibilityRole="header" style={[styles.title, { color: foreground }]}>
         {masked(plainTitle(item))}
       </Text>
-      {item.sender === null && item.from.length > 0 && item.from !== kindOf(item) ? (
-        <Text style={[styles.small, { color: muted }]}>{masked(withoutRating(item.rating, item.from))}</Text>
-      ) : null}
-      {item.sender !== null ? (
-        <SenderLine
-          row={{ sender: { title: masked(item.sender.title), agent: item.sender.agent }, openThread: project === undefined ? null : {} }}
-          onOpen={() =>
-            project !== undefined &&
-            void openInboxSender(project, item).then((opened) => {
-              if (!opened) openInboxChat(project, item);
-            })
-          }
-        />
-      ) : null}
+      {/* Who asks for a permission stays with what it asks. */}
+      {item.kind === 'approval' ? <ItemSender item={item} project={project} masked={masked} /> : null}
       {allows !== null ? (
         <>
           {allows.path.length > 0 ? <Text style={[styles.words, { color: muted }]}>{masked(allows.path)}</Text> : null}
@@ -197,6 +163,59 @@ export default function RunItem({
           <MarkdownBox text={item.forAgents} />
         </View>
       ) : null}
+      <View style={styles.answers}>
+        <ToolsOf slot={answers} />
+      </View>
+    </Card>
+  );
+}
+
+/** Who sent an item, or the words its card had for that. */
+function ItemSender({
+  item,
+  project,
+  masked,
+}: {
+  item: InboxItem;
+  project: InboxRunProject | undefined;
+  masked: (text: string) => string;
+}) {
+  const { muted } = useAppearance();
+  return (
+    <>
+      {item.sender === null && item.from.length > 0 && item.from !== kindOf(item) ? (
+        <Text style={[styles.small, { color: muted }]}>{masked(withoutRating(item.rating, item.from))}</Text>
+      ) : null}
+      {item.sender !== null ? (
+        <SenderLine
+          row={{ sender: { title: masked(item.sender.title), agent: item.sender.agent }, openThread: project === undefined ? null : {} }}
+          onOpen={() =>
+            project !== undefined &&
+            void openInboxSender(project, item).then((opened) => {
+              if (!opened) openInboxChat(project, item);
+            })
+          }
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** Behind the line over the card: whose chat it is, who sent it, and the words that led to it. */
+export function ItemDetails(props: {
+  item: InboxItem;
+  project: InboxRunProject | undefined;
+  masked: (text: string) => string;
+}) {
+  const { item, project, masked } = props;
+  const { foreground, muted } = useAppearance();
+  const { why } = item;
+  return (
+    <>
+      {project !== undefined ? (
+        <Text style={[styles.small, { color: foreground }]}>{masked(project.name)}</Text>
+      ) : null}
+      <ItemSender {...props} />
       {why !== null ? (
         <View style={styles.why}>
           <Text style={[styles.small, { color: muted }]}>{why.label}</Text>
@@ -205,7 +224,7 @@ export default function RunItem({
           </Text>
         </View>
       ) : null}
-    </Card>
+    </>
   );
 }
 
@@ -213,8 +232,8 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   room: { flexGrow: 1, justifyContent: 'center', paddingTop: 12, paddingBottom: 16 },
   column: { width: '100%', maxWidth: RUN_COLUMN, alignSelf: 'center' },
-  meta: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 26, marginRight: -8 },
-  waits: { flex: 1, minWidth: 0 },
+  fills: { flexGrow: 1 },
+  answers: { marginTop: 'auto', paddingTop: 6 },
   title: { fontSize: 20, lineHeight: 27, fontWeight: '600' },
   words: { fontSize: 15, lineHeight: 22 },
   toCheck: { fontWeight: '500' },

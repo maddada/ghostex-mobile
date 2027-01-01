@@ -20,6 +20,7 @@ import type { RootStackParamList } from '../../navigation/types';
 import { useSettingsStore } from '../../settings/store';
 import { GhostexUiScale, GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
+import { useHour24 } from '../../time/clock';
 import {
   answerStep,
   DELETE_ALL_STEP,
@@ -35,6 +36,7 @@ import { LinkRow, NoticeCard, SectionHeader, SettingsGroup, SettingsScreenLayout
 const FAILURE_NOTE_MS = 3000;
 
 export default function CrashReportsPage() {
+  useHour24();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);

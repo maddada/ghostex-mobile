@@ -20,6 +20,7 @@ import { Pressable, Text, View } from 'react-native';
 import type { Json, ProjectedMessage, QuietAnswers, QuietStretch, TranscriptItem } from '../../rust/document';
 import { QuestionExchangeCards } from '../cards';
 import { WorkCardStack } from '../cards/WorkCards';
+import { StatusMark } from '../cards/WorkingCard';
 import { SentAgentMessageCards } from './AgentMessageCards';
 import { useNativeChatUi, useTranscriptEnv } from './context';
 import { DisclosureBody, FoldPlaceProvider } from './Disclosure';
@@ -27,9 +28,9 @@ import { Glyph } from './icons';
 import { MessageRow } from './MessageRow';
 import { PlanCards } from './PlanCard';
 import { WorkflowCards } from './WorkflowCard';
-import { foldPart, hiddenByLine, keptParts, lineCards, type QuietLines } from './quietLines';
+import { foldPart, hiddenByLine, keptParts, lineCards, tailAt, type QuietLines } from './quietLines';
 import { QuietTurnContext } from './quietTurn';
-import { QuietLine, QuietStatusMark, quietDim, type QuietSegment } from './quietWork';
+import { QuietLine, quietDim, type QuietSegment } from './quietWork';
 import { SINGLE_LINE_CARD } from './singleLineCard';
 import { RAIL_ROW_GAP, useRowGap } from './messageSpacing';
 import { AnswersUnderQuietLine } from './PageAnswersCard';
@@ -75,9 +76,10 @@ export function useQuietRow(index: number): QuietRowState | null {
   let bottom: number | null = null;
   if (line !== null) {
     const tailRow = line.tail?.row;
+    const stays = tailAt(line, index) !== null;
     if (open) {
       // The rail runs on through the row gap to the next row of the line (`QuietRow`).
-      if (tailRow !== index && index + 1 < line.end) bottom = 0;
+      if (!stays && index + 1 < line.end) bottom = 0;
     } else if (hiddenByLine(line, index, open)) {
       hidden = true;
     } else if (index === line.start && tailRow !== undefined && tailRow > index) {
@@ -143,8 +145,12 @@ export function QuietRow({
       parts.push({ node: <StretchLine line={line} open={open} onPress={onPress} />, gap: 0 });
     }
     const turnLook = (line.turns ?? []).find((look) => look.row === index) ?? null;
-    const tail = line.tail !== undefined && line.tail.row === index ? line.tail : null;
-    if (open) {
+    const kept = tailAt(line, index);
+    // A bubble the line goes on past is a row of its own, off the rail (desktop `quiet_row_content`).
+    const bubble = kept !== null && kept.turns.length === 0;
+    const tail = bubble ? null : kept;
+    if (bubble) parts.push({ node: <QuietItem item={item} />, gap: parts.length === 0 ? 0 : rowGap });
+    if (open && !bubble) {
       const cards = index === line.start && lines !== null ? lineCards(lines, line) : [];
       const continues = tail === null && index + 1 < line.end;
       parts.push({
@@ -174,7 +180,7 @@ export function QuietRow({
       parts.push({ node: <KeptTail item={item} tail={tail} />, gap });
     }
   }
-  if (state.after !== null) {
+  if (state.after !== null && state.after.hidden !== true) {
     parts.push({
       node: <StretchLine line={state.after} open={state.afterOpen} onPress={state.afterToggle} />,
       gap: LINE_TO_REPLY,
@@ -259,11 +265,15 @@ function StretchLine({ line, open, onPress }: { line: QuietStretch; open: boolea
   // The running turn's calls so far, at the column's right end: the words are cut before them
   // (gx-chat-core `running_words`, CDXC:SessionChat 2026-12-28).
   const calls = open ? '' : (line.calls ?? '');
+  // The chat's one sign of life: on this line while it is the chat's last, else on the status row
+  // under it (`StatusTail` in `cards/WorkingCard.tsx`, desktop `running_line_carries_status`).
+  const lines = useContext(QuietLinesContext);
+  const carriesStatus = !open && lines?.runningAtEnd === line.key;
   return (
     <QuietLine
       icons={(tone) =>
-        line.running === true ? (
-          <QuietStatusMark mark="running" />
+        carriesStatus ? (
+          <StatusMark />
         ) : (
           <Glyph name={time.length > 0 ? 'messages' : 'clock'} size={13} color={tone} />
         )

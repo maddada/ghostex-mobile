@@ -164,7 +164,9 @@ export type ActionFields = {
   /** The Previous question pill: the next older unanswered question, wrapping to the newest. */
   previousQuestion: {};
   /** A row of the ? pill's list: scroll to that form or page and flash it, answered or not. */
-  jumpToQuestion: { id: string };
+  jumpToQuestion: { id: string; /** From the list itself: marks its row, and a page gets Previous and Next. */ list?: true };
+  /** Previous (`back`) or Next on the open page `from`: its neighbour in the list it was opened from (gx-chat-core `step_page`). */
+  stepPage: { from: string; back: boolean };
   /** "For later" (`later: true`) or "Not for later" on a question form or page (gx-chat-core `questions/later.rs`). */
   questionForLater: { id: string; later: boolean };
   /** A page card's or sheet's Export: the page's exported file comes back as the `pageExported` host action (gx-chat-core `questions/page_export.rs`). */
@@ -196,11 +198,11 @@ export type ActionFields = {
   goToResource: { id: string };
   /** The ? pill's list shows what the filter picks: `all`, `html`, `qa` or `charts`. */
   questionListFilter: { filter: string };
-  /** The list's search field: only the rows that match stay (cleared by `questionListReset`). */
+  /** The list's search field: only the rows that match stay, also once the list is closed. */
   questionListSearch: { text: string };
   /** The list's "Show more" (and scrolling to its end after one): one more page of rows (gx-chat-core `questions/open_questions.rs`). */
   questionListMore: {};
-  /** The list closed: back to its first page. */
+  /** Back to the list's first page with nothing searched. */
   questionListReset: {};
   /** A session name's pill on an agent message card: the other session, focused. Desktop: `inter_agent_message.rs`. */
   /** `serverId` names the session's computer (its Global Ref's first part); the core passes it to the host when it is not the chat's own. */
@@ -287,6 +289,7 @@ export type ActionFields = {
   unsend: { messageId?: string };
   /** End a waiting message's countdown and send it now, all of them without `messageId`; `appLeft` sends those the computer keeps no copy of. */
   sendWaitingNow: { messageId?: string; appLeft?: boolean };
+  queueWaiting: { messageId?: string };
 
   // ---- a new coordinator's first message (core `composer/first_message.rs`) ----------------
   /** Start on the card: hand the waiting first message to the agent. */

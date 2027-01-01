@@ -267,6 +267,8 @@ export type GhostexSession = {
    * after its turn ('' when none, or from a computer that predates the field).
    */
   backgroundWorkDetectedAt: string;
+  /** Since when a coordinator has news in its chat the user has not seen; '' or absent when none. */
+  unseenNewsAt?: string;
   /**
    * The line the program running in the session reported about itself (OSC 7501), shown in the
    * session's long-press menu: '' when its reports do not drive the session's status, or when it

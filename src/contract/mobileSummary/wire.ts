@@ -139,6 +139,8 @@ export type MobileSummaryWireSession = {
   awaitingApproval?: boolean;
   /** Present while a background shell or monitor the agent started still runs after its turn. */
   backgroundWorkDetectedAt?: string;
+  /** A coordinator has news in its chat the user has not seen, since then (server/src/coordinators/unseen_news.rs). */
+  unseenNewsAt?: string;
   /** The session's OSC 7501 program status (server/src/program_status/presentation.rs). */
   programStatus?: {
     governs?: boolean;

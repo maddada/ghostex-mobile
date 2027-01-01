@@ -343,8 +343,11 @@ function useUserActionItems(message: ProjectedMessage): ActionItem[] {
   // Still waiting out its Unsend (UnsendControls.tsx): what stands beside it, first in its menu too.
   if (main && flags.unsending.has(message.id)) {
     const messageId = message.id;
+    items.push({ label: t('Unsend'), icon: 'arrow-back-up', run: () => dispatch({ type: 'unsend', messageId }) });
+    if (flags.unsending.get(message.id)?.canQueue === true) {
+      items.push({ label: t('Queue'), icon: 'clock', run: () => dispatch({ type: 'queueWaiting', messageId }) });
+    }
     items.push(
-      { label: t('Unsend'), icon: 'arrow-back-up', run: () => dispatch({ type: 'unsend', messageId }) },
       { label: t('Send now'), icon: 'arrow-up', run: () => dispatch({ type: 'sendWaitingNow', messageId }) },
       turnOffUnsend(),
     );

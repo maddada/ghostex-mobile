@@ -21,6 +21,7 @@ import { Masked } from '../../broadcast/Masked';
 import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import ActionSheet from '../../components/common/ActionSheet';
 import { useAppearance } from '../../theme/useAppearance';
+import { clockTime, useHour24 } from '../../time/clock';
 import { AutopilotSupervisorRows, type SupervisorLabels } from './AutopilotSupervisorRows';
 import { SettingsSection } from './SectionBoundary';
 import { useSettingsSearchFocus } from './search/SettingsSearchAnchor';
@@ -323,13 +324,13 @@ async function call(
   }
 }
 
-/** "14:02" today, "Mon 14:02" this week, else the date. */
+/** The clock time today, the weekday and time this week, else the date and time. */
 function when(at: string | null | undefined): string {
   if (!at) return 'now';
   const date = new Date(at);
   if (Number.isNaN(date.getTime())) return 'now';
   const now = new Date();
-  const time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const time = clockTime(date);
   if (date.toDateString() === now.toDateString()) return time;
   if (now.getTime() - date.getTime() < 6 * 24 * 3600_000)
     return `${date.toLocaleDateString([], { weekday: 'short' })} ${time}`;
@@ -337,6 +338,7 @@ function when(at: string | null | undefined): string {
 }
 
 export default function AutopilotPage() {
+  useHour24();
   const { machine } = useSettingsComputer();
   const [view, setView] = useState<View_ | null>(null);
   const [error, setError] = useState<string | null>(null);

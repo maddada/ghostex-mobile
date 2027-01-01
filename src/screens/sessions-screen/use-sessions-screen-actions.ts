@@ -466,6 +466,8 @@ export function useSessionsScreenActions({
         stillOpen?: () => boolean;
         /** The session exists and opens next. */
         onCreated?: (sessionId: string) => void;
+        /** What the session needs before it opens. */
+        beforeOpen?: (sessionId: string) => Promise<void>;
         /** The agent is not installed there: the asking form says so itself, instead of the notice card. */
         onMissingAgent?: (agentName: string) => void;
       },
@@ -519,6 +521,7 @@ export function useSessionsScreenActions({
         if (sessionId !== null) {
           if (!isDemoMachine(target)) recordOnboardingStep('first_session', target);
           options?.onCreated?.(sessionId);
+          await options?.beforeOpen?.(sessionId);
           await open(sessionId, createdLaunchOptions(result.json));
         } else {
           if (!chatLaunch) await refreshMachine(target);
