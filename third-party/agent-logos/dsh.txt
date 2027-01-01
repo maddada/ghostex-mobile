@@ -1,0 +1,12 @@
+The DeepSeek logo in the Ghostex main repo: packages/core-ui/assets/dsh.svg
+Looked up on 1 January 2027.
+
+Origin:
+DeepSeek's whale. The exact file (50 x 50 units) was not found: not on deepseek.com or in its scripts, not in the npm packages @deepseek-ai/dsh 0.4.0-rc.2 and @deepseek-harness-tui/dsh-tui 0.22.2. It came with commit 68bba54903 (28 October 2026), which names no source.
+
+Compared with the source:
+The silhouette is the whale of the svgl collection (static/library/deepseek.svg; 0.5% of the pixels differ).
+
+Terms:
+https://cdn.deepseek.com/policies/en-US/deepseek-terms-of-use.html
+"Without our permission, you or your end users shall not use any trademarks, service marks, trade names, domain names, website names, company logos (LOGOs), URLs, or other prominent brand features related to the Services"

@@ -26,7 +26,7 @@ import {
   type Collected,
 } from './common';
 import { checkFingerprint, pinnedEntry } from './native';
-import { CRATE_LICENCE_COPIES, RUST_EMBEDDED_FILES, RUST_TOOLCHAINS, type PinnedId } from './pinned';
+import { AGENT_LOGOS, CRATE_LICENCE_COPIES, RUST_EMBEDDED_FILES, RUST_TOOLCHAINS, type PinnedId } from './pinned';
 
 export const CHAT_CORE_CRATE = 'packages/gx-chat-wasm';
 
@@ -228,6 +228,23 @@ function depInfoInputs(text: string): string[] {
   });
 }
 
+/** What to do about a compiled-in file RUST_EMBEDDED_FILES does not list; an agent logo needs its origin written down. */
+export function unknownEmbeddedFile(file: string): string {
+  const found = `The chat core compiles in ${file} of the Ghostex main repo, which the notices generator does not know: `;
+  if (path.posix.dirname(file) === AGENT_LOGOS) {
+    return (
+      `${found}nobody wrote down where this logo comes from. Find its source and the maker's terms, describe both in ` +
+      `third-party/agent-logos/${path.posix.basename(file, '.svg')}.txt, then add an agentLogo entry to PINNED and the ` +
+      'file to RUST_EMBEDDED_FILES, both in scripts/notices/pinned.ts. If the source cannot be found, say so there ' +
+      'with ORIGIN_NOT_FOUND.'
+    );
+  }
+  return (
+    `${found}find the third-party components inside it, put their licence copies under third-party/ and add the file ` +
+    'to RUST_EMBEDDED_FILES in scripts/notices/pinned.ts.'
+  );
+}
+
 /**
  * The entries of the third-party components inside the data files the Ghostex main repo's own crates compile into
  * the chat core. The compiler records every file a crate reads in its dep-info, so a `cargo check` with the target
@@ -270,11 +287,7 @@ function embeddedDataEntries(
   for (const file of [...files].sort()) {
     const known = RUST_EMBEDDED_FILES[file];
     if (known === undefined) {
-      fail(
-        `The chat core compiles in ${file} of the Ghostex main repo, which the notices generator does not know: find ` +
-          'the third-party components inside it, put their licence copies under third-party/ and add the file to ' +
-          'RUST_EMBEDDED_FILES in scripts/notices/pinned.ts.',
-      );
+      fail(unknownEmbeddedFile(file));
     }
     checkFingerprint(
       `${file} of the Ghostex main repo`,

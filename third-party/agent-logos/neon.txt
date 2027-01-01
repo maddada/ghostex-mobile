@@ -1,0 +1,12 @@
+The Neon logo in the Ghostex main repo: packages/core-ui/assets/neon.svg
+Looked up on 1 January 2027.
+
+Origin:
+Neon's brand page, file https://neon.com/brand/neon-logomark-light-color.svg.
+
+Compared with the source:
+The file is identical, byte for byte.
+
+Terms:
+https://neon.com/brand
+"Do not edit, change, distort, recolor, or reconfigure the Neon logo."
