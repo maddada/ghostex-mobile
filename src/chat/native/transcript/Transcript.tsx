@@ -91,7 +91,8 @@ import { placeInList, useDrawnRows, type Row } from './drawnRows';
 import { foldsKeyOf, quietLinesOf, statusShown, withRunningEnd } from './quietLines';
 import { QUIET_LINE_HEIGHT } from './quietWork';
 import { useDisclosure } from './state';
-import { DayHeading, QuietItem, QuietLinesContext, QuietRow, useQuietRow } from './quietView';
+import { QuietLinesContext, useQuietLinesSource } from './quietLinesSource';
+import { DayHeading, QuietItem, QuietRow, useQuietRow } from './quietView';
 import { ReplyFoldsProvider, SmallPageCardsProvider, useAboveNewestReply } from './replyFolds';
 import {
   clearActiveTranscriptOffset,
@@ -306,6 +307,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
   );
   const { disclosures } = useNativeChatUi();
   // Newest first, without the rows a shut line holds (`drawnRows.ts`).
+  const quietSource = useQuietLinesSource(quietLines);
   const data = useDrawnRows(rows, places, quietLines, disclosures);
   const dataRef = useRef(data);
   dataRef.current = data;
@@ -840,7 +842,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
               style={[styles.root, { backgroundColor: main && hasScreenArt ? 'transparent' : theme.background }]}
               accessibilityLabel="Conversation"
             >
-              <QuietLinesContext.Provider value={quietLines}>{body}</QuietLinesContext.Provider>
+              <QuietLinesContext.Provider value={quietSource}>{body}</QuietLinesContext.Provider>
               {interruptToast ? (
                 /*
                  * CDXC:SessionChat 2026-10-15 DECISION:
