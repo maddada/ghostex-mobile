@@ -16,7 +16,7 @@ declare const __dirname: string;
 const { readFileSync } = require('node:fs') as { readFileSync(path: string, encoding: 'utf8'): string };
 const { join } = require('node:path') as { join(...parts: string[]): string };
 
-export const HERMES_VERSION = '260318099.0.4';
+export const HERMES_VERSION = '260318099.0.5';
 
 type AppPromise = PromiseConstructor & {
   /** Called when something is attached to a promise. */
