@@ -145,7 +145,7 @@ function deliver(event: ConnectionStateEvent): void {
   }
 }
 
-/** By slot and port of the computer, the phone port the connection there opened itself (`useOwnPorts`). */
+/** By slot and port of the computer, the phone port the connection there opened itself (`takeOwnPorts`). */
 const ownPorts = new Map<string, Map<number, { host: string; localPort: number }>>();
 
 export type OwnPort = { remotePort: number; host: string; localPort: number };
@@ -161,7 +161,7 @@ export type OwnPort = { remotePort: number; host: string; localPort: number };
  * of its own has none of them.
  * Only until the next one, though: what stays open longer, a page, takes `lastingPort`, the one that goes on.
  */
-export function useOwnPorts(slot: string, ports: readonly OwnPort[]): () => void {
+export function takeOwnPorts(slot: string, ports: readonly OwnPort[]): () => void {
   const before = ownPorts.get(slot);
   ownPorts.set(slot, new Map(ports.map(({ remotePort, host, localPort }) => [remotePort, { host, localPort }])));
   return () => {
@@ -224,7 +224,7 @@ const BY_COMPUTER = new Set<PropertyKey>([
 ]);
 /** The calls that end something of a computer: named by the computer, they end it in each of its slots. */
 const ENDS_ALL = new Set<PropertyKey>(['disconnect', 'stopTailcatForward']);
-/** The calls about a computer's ports, answered with the phone ports of its own (`useOwnPorts`). */
+/** The calls about a computer's ports, answered with the phone ports of its own (`takeOwnPorts`). */
 const PORTS = new Set<PropertyKey>(['startPortForward', 'stopPortForward', 'listPortForwards']);
 /** An Easy Connect key belongs to the computer's own id, whichever slot is in use. */
 const BY_OWN_ID = new Set<PropertyKey>(['tailcatMachineClientKey', 'useTailcatMachineClientKey']);

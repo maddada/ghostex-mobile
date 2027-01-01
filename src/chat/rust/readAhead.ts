@@ -7,20 +7,26 @@
  *
  * CDXC:SessionChat 2026-12-31 WHY: a chat that starts with the tap needs two trips to the chat page and one to the
  * computer, and each waits for Android's main thread, which is busy with the new screen: 0.7 to 0.9 s on an emulator, 1.3 s
- * for the first chat after an app start. A chat that runs already needs none. Its start costs the connection about 30 KB in
- * eleven small questions, so only three run, they start one at a time and only where the computer answers, and one gives
- * its place to another at most once a minute. Keeping a chat's rows costs one question of 3 to 9 KB.
+ * for the first chat after an app start. A chat that runs already needs none. Its start costs the connection its first
+ * read, 54 to 151 KB packed in real chats, and about 20 KB in ten small questions, so only three run, they start one at a
+ * time and only where the computer answers, and one gives its place to another at most once a minute. Keeping a chat's rows
+ * costs the same first read.
+ *
+ * CDXC:SessionChat 2027-01-01 WHY: what is asked for can't be taken back, so nothing comes ahead while somebody may be
+ * waiting for something (`waitsFor`), nor over a line that didn't prove fast (`lineSpeed.ts`). In doubt nothing does.
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState } from 'react-native';
 
+import { GhostexNative } from '../../../modules/ghostex-native/src';
+import { notePersonActive, personQuietIn } from '../../app/personWaits';
 import { isCloudBoxMachineId } from '../../cloudBoxes/types';
 import { displayStatus } from '../../contract/mobileSummary';
 import { isDemoMachineId } from '../../demo/identity';
 import { useInventoryStore } from '../../inventory/store';
-import { roundTrip } from '../../machines/connectionHealth';
 import { enabledMachines, useMachinesStore } from '../../machines/store';
+import { linkOwes } from '../../remote/linkActivity';
 import { sessionOpensInChatView } from '../../screens/terminal-screen/session-lookups';
 import { isBroadcastModeOn } from '../../settingsSync/broadcastMode';
 import { attachSessionKey } from '../../terminal/sessions';
@@ -32,8 +38,10 @@ import {
   rustChatKey,
   type RustChatTarget,
 } from './host';
-import { chatMachineLink } from './machine-link';
+import { doubtLine, lineIsFast, lineRestsFor, tryLine } from './lineSpeed';
+import { chatMachineLink, chatWritesEnd } from './machine-link';
 import { MAX_AGE_MS, onPaintedChatKept, onPaintedChatsForgotten } from './paintedChat';
+import { lastScreenful } from './lastScreenful';
 import { keepChatText } from './textAhead';
 import { wasmCoreBridge } from './wasm-core/bridge';
 
@@ -41,8 +49,16 @@ import { wasmCoreBridge } from './wasm-core/bridge';
 const CHATS = 3;
 /** So many of them are the ones opened last on this phone; the rest have news or an agent at work. */
 const OPENED_LAST = 2;
-/** The phone is quiet for this long before a chat starts: no chat of a screen starts either. */
+/** The phone is quiet for this long before a chat starts: no finger on it, and no chat of a screen starts either. */
 const QUIET_MS = 2_500;
+/**
+ * A line is tried for the chats of the list this long after the list came, and after the last touch. Most taps come
+ * sooner, and on a slow line even the few messages of a try are in their way. Somebody who comes back to the app, or whose
+ * phone connects anew, taps as soon as with a new list.
+ */
+const TRY_QUIET_MS = 4_000;
+/** Something asked of a computer has no answer yet: looked at again so soon. */
+const OWED_MS = 500;
 /** A chat whose text doesn't come ends, and is not tried again before `AGAIN_MS`. */
 const GIVE_UP_MS = 8_000;
 const AGAIN_MS = 3 * 60_000;
@@ -67,44 +83,8 @@ const TEXT_QUIET_MS = 300;
  */
 const REST = 4;
 const MAX_REST_MS = 60_000;
-/**
- * What is on its way can't be taken back, so the chat somebody taps waits behind it. A line that would take longer than
- * this for a whole chat brings none ahead, and the rows of one chat a minute. The rows are the smaller piece (3 to 9 KB),
- * so they are what tries a line nothing is known of.
- */
-const WHOLE_CHAT_MS = 500;
-const WHOLE_CHAT_BYTES = 30_000;
-/** An answer's text is about this many times larger than what travels. */
-const PACKED = 4;
-/** Below this size an answer's time says more about the computer than about the line. */
-const LEAST_BYTES = 3_000;
-/** A line that was fast is taken for that so long; a slow one is tried again after its rest. */
-const FAST_FOR_MS = 5 * 60_000;
-
-type Line = 'fast' | 'slow' | 'unknown';
-/**
- * How a computer's line did last. `slow`: how many times in a row, as the first may have been the computer reading a long
- * chat. `wayMs`: the way there and back when it was tried.
- */
-const lines = new Map<string, { at: number; slow: number; wayMs: number }>();
-
-/** The way there and back, by the second of two questions: the first may have to open what the second and the rows go over. */
-async function wayOf(machine: RustChatTarget['machine']): Promise<number> {
-  if ((await roundTrip(machine)) === null) return 0;
-  return (await roundTrip(machine)) ?? 0;
-}
-
-function lineOf(machineId: string, nowMs: number): Line {
-  const line = lines.get(machineId);
-  if (line === undefined || nowMs - line.at >= (line.slow > 0 ? MAX_REST_MS : FAST_FOR_MS)) return 'unknown';
-  return line.slow === 0 ? 'fast' : line.slow === 1 ? 'unknown' : 'slow';
-}
-
-/** Whether a line brings a whole chat in time, by an answer of `size` characters that took `tookMs`, `roundTripMs` of it the way there and back. */
-export function fastLine(size: number, tookMs: number, roundTripMs: number): boolean {
-  if (size === 0) return false;
-  return (Math.max(0, tookMs - roundTripMs) * WHOLE_CHAT_BYTES) / Math.max(size / PACKED, LEAST_BYTES) <= WHOLE_CHAT_MS;
-}
+/** A first read that took this long came over a line that got slower. */
+const SLOWER_MS = 1_500;
 /** A chat that was opened is kept this soon, even when it is left again at once. */
 const SEEN_MS = 100;
 
@@ -207,22 +187,12 @@ export function nextText(
   return old.length > 0 ? { waitMs: Math.min(...old.map(dueIn)) } : null;
 }
 
-/**
- * The likeliest chat starts first. Then come the rows of all that need them, which take a moment each, then the others that
- * run. `line` is that of `starts`, the chat a start or a swap is for, whose own rows try it when no others are due.
- */
+/** The likeliest chat starts first. Then come the rows of all that need them, which take a moment each, then the others that run. */
 export function nextWork(
   step: Step | null,
   text: ReturnType<typeof nextText>,
   running: number,
-  line: Line = 'fast',
-  starts: string | null = null,
 ): Step | { text: string } | null {
-  const costly = step !== null && ('start' in step ? step.open !== true : 'end' in step && step.swap === true);
-  if (costly && line !== 'fast') {
-    if (text !== null && 'text' in text) return text;
-    return line === 'slow' || starts === null ? { waitMs: MAX_REST_MS } : { text: starts };
-  }
   if (text === null || (step !== null && 'end' in step)) return step;
   if (step !== null && 'start' in step && ('waitMs' in text || running === 0 || step.open === true)) return step;
   if (step !== null && 'waitMs' in step && 'waitMs' in text) return { waitMs: Math.min(step.waitMs, text.waitMs) };
@@ -306,9 +276,32 @@ let reading: { key: string; activity: string } | null = null;
 let awayTimer: ReturnType<typeof setTimeout> | null = null;
 let busy = false;
 let swappedAt = -Infinity;
+/**
+ * When a computer's own list came, in place of the one this phone kept, or the wait for a tap began anew. `old`: when the
+ * list loaded that was there then, as the next one begins it once more.
+ */
+const listedAt = new Map<string, { at: number; old?: number | null }>();
 let restUntil = 0;
 /** Ends the start of a chat that only runs ahead, unless it is the one to be opened. */
 let giveWay: ((opened: string) => void) | null = null;
+
+function noteLists(): void {
+  for (const [id, { fromCache, loadedAt }] of Object.entries(useInventoryStore.getState().inventoriesByMachineId)) {
+    const listed = listedAt.get(id);
+    if (fromCache) listedAt.delete(id);
+    else if (listed === undefined || (listed.old !== undefined && listed.old !== loadedAt)) {
+      listedAt.set(id, { at: Date.now() });
+    }
+  }
+}
+
+/** The person came back to the app, or a computer's connection is a new one. */
+function listAnew(ids: Iterable<string>): void {
+  const { inventoriesByMachineId } = useInventoryStore.getState();
+  for (const id of ids) {
+    if (listedAt.has(id)) listedAt.set(id, { at: Date.now(), old: inventoriesByMachineId[id]?.loadedAt ?? null });
+  }
+}
 
 function later(ms = QUIET_MS): void {
   if (busy || AppState.currentState !== 'active') return;
@@ -325,28 +318,114 @@ function later(ms = QUIET_MS): void {
   }, ms);
 }
 
+/**
+ * How long nothing comes ahead yet because somebody may be waiting for something: a chat or a page that opens, a finger a
+ * moment ago, or anything asked of a computer that has no answer, such as the rest of a chat that just opened or a message.
+ */
+function waitsFor(nowMs: number, quietMs = QUIET_MS): number {
+  if (anyRustChatOpening()) return QUIET_MS;
+  const owed = enabledMachines(useMachinesStore.getState()).some(
+    (machine) => chatMachineLink(machine).current() === 'socket' && linkOwes(machine.id),
+  );
+  return Math.max(personQuietIn(quietMs, nowMs), owed ? OWED_MS : 0);
+}
+
+/** Whether somebody may be waiting for something, or had a finger on the screen less than `quietMs` ago. */
+export function somebodyWaits(quietMs: number): boolean {
+  return waitsFor(Date.now(), quietMs) > 0;
+}
+
+/** How often it is looked whether the person did something meanwhile. */
+const WATCH_MS = 100;
+
+/** Has `work` done if nothing else comes ahead now, and lets nothing else start until it is; null otherwise. */
+export function inTurn<T>(work: () => Promise<T>): Promise<T> | null {
+  if (busy) return null;
+  return alone(work).finally(() => later(TEXT_QUIET_MS));
+}
+
+/**
+ * Brings the kept rows of a chat beside the open one up to date, over a line too slow for more (`besideAhead.ts`): one
+ * question for the last screenful, over the connection that is there. Once the person does something it is called off. Null
+ * when there is nothing to do, or not yet.
+ */
+export function keepLastRows(target: RustChatTarget): Promise<void> | null {
+  const began = Date.now();
+  if (restUntil > began || isBroadcastModeOn()) return null;
+  const key = rustChatKey(target);
+  const chat = chatsNow().filter((listed) => listed.key === key);
+  const due = nextText(chat, noted.textOf, asked, began);
+  if (due === null || 'waitMs' in due) return null;
+  return inTurn(async () => {
+    const { machine } = target;
+    const question = { at: began, kept: false };
+    asked.set(key, question);
+    reading = { key, activity: chat[0]!.activity };
+    const off = new AbortController();
+    const stopped = (): boolean => {
+      // A touch since it began, a chat or a page that opens, a message on its way.
+      const acts = personQuietIn(Date.now() - began) > 0 || anyRustChatOpening() || chatWritesEnd(machine.id) !== null;
+      if (acts && !off.signal.aborted) off.abort();
+      return off.signal.aborted;
+    };
+    const watch = setInterval(stopped, WATCH_MS);
+    try {
+      question.kept = await keepChatText(target, {
+        stopped,
+        ask: (read) => lastScreenful(machine, read, chat[0]!.working, off.signal),
+      });
+    } finally {
+      clearInterval(watch);
+      reading = null;
+    }
+    if (off.signal.aborted) asked.delete(key);
+    rested(began);
+  });
+}
+
 async function step(): Promise<void> {
-  if (AppState.currentState !== 'active') return;
+  if (busy || AppState.currentState !== 'active') return;
   if (wasmCoreBridge.currentPage() === null) return later();
-  const chats = chatsNow();
-  const targetOf = (key: string): RustChatTarget => chats.find((chat) => chat.key === key)!.target;
   const now = Date.now();
-  const awake = nextStep(chats.filter((chat) => !chat.asleep), kept, now, swappedAt);
+  const listed = chatsNow();
+  const restOf = (chat: (typeof listed)[number]): number => lineRestsFor(chat.target.machine.id, now);
+  // Over a slow line nothing comes ahead, as from a computer out of reach. One that a screen has open costs nothing.
+  const chats = listed.map((chat) => (chat.running || restOf(chat) === 0 ? chat : { ...chat, reachable: false }));
+  const lineRests = listed.filter((chat) => chat.reachable && !chat.running).map(restOf).filter((ms) => ms > 0);
+  const targetOf = (key: string): RustChatTarget => chats.find((chat) => chat.key === key)!.target;
+  const upNow = chats.filter((chat) => !chat.asleep);
+  const awake = nextStep(upNow, kept, now, swappedAt);
   // One that starts brings its own rows.
   const others = awake !== null && 'start' in awake ? chats.filter((chat) => chat.key !== awake.start) : chats;
   // Broadcast mode keeps no rows (`paintedChat.ts`).
   const text = isBroadcastModeOn() ? null : nextText(others, noted.textOf, asked, now);
-  const starts = chats.slice(0, CHATS).find((chat) => chat.reachable && !chat.asleep && !kept.has(chat.key)) ?? null;
-  // In Broadcast mode no rows are read that could try a line.
-  const line = starts === null || isBroadcastModeOn() ? 'fast' : lineOf(starts.target.machine.id, now);
-  const next = nextWork(awake, text, kept.size, line, starts?.key);
-  if (next === null) return;
-  if ('waitMs' in next) return later(Math.max(next.waitMs, QUIET_MS));
-  // A chat of a screen that opens comes first. Ending one to make room waits as well: the start it is for would.
-  const works =
-    'text' in next || ('start' in next && next.open !== true) || ('end' in next && next.swap === true);
-  if (works && anyRustChatOpening()) return later();
-  if (works && restUntil > now) return later(restUntil - now);
+  const next = nextWork(awake, text, kept.size);
+  if (next === null || 'waitMs' in next) {
+    const waitMs = Math.min(next?.waitMs ?? Infinity, ...lineRests);
+    return Number.isFinite(waitMs) ? later(Math.max(waitMs, QUIET_MS)) : undefined;
+  }
+  // The chat that is asked for ahead. One is ended to make room only once the one it is for could start.
+  const ahead =
+    'text' in next
+      ? next.text
+      : 'start' in next
+        ? next.open === true ? null : next.start
+        : next.swap === true
+          ? upNow.slice(0, CHATS).find((chat) => chat.reachable && !kept.has(chat.key))!.key
+          : null;
+  if (ahead !== null) {
+    const waitMs = Math.max(waitsFor(now), restUntil - now);
+    if (waitMs > 0) return later(waitMs);
+    const target = targetOf(ahead);
+    if (!lineIsFast(target.machine.id, now)) {
+      const listedMs = now - (listedAt.get(target.machine.id)?.at ?? now);
+      const earlyMs = Math.max(TRY_QUIET_MS - listedMs, personQuietIn(TRY_QUIET_MS, now));
+      if (earlyMs > 0) return later(earlyMs);
+      await alone(() => tryLine(target, () => waitsFor(Date.now()) > 0));
+      if (!lineIsFast(target.machine.id, Date.now())) rested(now);
+      return later(TEXT_QUIET_MS);
+    }
+  }
   if ('end' in next) {
     if (next.swap) swappedAt = Date.now();
     end(next.end);
@@ -365,22 +444,17 @@ async function step(): Promise<void> {
   let gaveWay = false;
   const stopped = (): boolean => (gaveWay ||= anyRustChatOpening());
   const target = targetOf(next.text);
-  const { id } = target.machine;
   await alone(async () => {
-    const wayMs = lineOf(id, now) === 'fast' ? lines.get(id)!.wayMs : await wayOf(target.machine);
-    if (stopped()) return;
     const askedAt = Date.now();
-    const answered = (size: number): void => {
-      const at = Date.now();
-      const slow = fastLine(size, at - askedAt, wayMs) ? 0 : (lines.get(id)?.slow ?? 0) + 1;
-      lines.set(id, { at, slow, wayMs });
+    const answered = (): void => {
+      if (Date.now() - askedAt > SLOWER_MS) doubtLine(target.machine.id);
     };
     question.kept = await keepChatText(target, { answered, stopped });
   });
   // It was not the computer's fault, so it doesn't wait as after one that is too slow.
   if (gaveWay) asked.delete(next.text);
   reading = null;
-  rested(lineOf(id, Date.now()) === 'slow' ? -Infinity : now);
+  rested(now);
   later(TEXT_QUIET_MS);
 }
 
@@ -390,10 +464,10 @@ function rested(began: number): void {
 }
 
 /** One thing at a time: a change of the list meanwhile starts nothing beside it. */
-async function alone(work: () => Promise<unknown>): Promise<void> {
+async function alone<T>(work: () => Promise<T>): Promise<T> {
   busy = true;
   try {
-    await work();
+    return await work();
   } finally {
     busy = false;
   }
@@ -440,6 +514,7 @@ async function start(key: string, target: RustChatTarget): Promise<void> {
 
 export function initChatReadAhead(): void {
   onRustChatSeen((key) => {
+    notePersonActive();
     giveWay?.(key);
     later(SEEN_MS);
     if (noted.opened[0] === key) return;
@@ -462,7 +537,11 @@ export function initChatReadAhead(): void {
   AppState.addEventListener('change', (state) => {
     if (awayTimer !== null) clearTimeout(awayTimer);
     awayTimer = state === 'background' ? setTimeout(endAll, AWAY_MS) : null;
+    if (state === 'active') listAnew([...listedAt.keys()]);
     later();
+  });
+  GhostexNative.addListener('onConnectionState', ({ machineId, state }) => {
+    if (state === 'connected') listAnew([machineId]);
   });
   // The page can only start over, and give its memory back, once no chat runs in it.
   wasmCoreBridge.onGrown(() => {
@@ -473,8 +552,12 @@ export function initChatReadAhead(): void {
     later();
   });
   void loadNoted().then(() => {
-    useInventoryStore.subscribe(() => later());
+    useInventoryStore.subscribe(() => {
+      noteLists();
+      later();
+    });
     useMachinesStore.subscribe(() => later());
+    noteLists();
     later();
   });
 }

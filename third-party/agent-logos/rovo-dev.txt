@@ -1,0 +1,11 @@
+The Rovo Dev logo in the Ghostex main repo: packages/core-ui/assets/rovo-dev.svg
+Looked up on 1 January 2027.
+
+Origin:
+Not found. The file came with commit 789c37c9da (23 May 2026), which names no source. It is a plain letter R.
+
+Compared with the maker's logo:
+No official Rovo Dev logo file was found to compare it with.
+
+Terms:
+None known. Without a known origin nothing says under which terms this drawing may be used.

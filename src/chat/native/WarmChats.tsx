@@ -20,6 +20,11 @@
  * like the others, and a swipe shows them beside it (`chatPager.tsx`). They count within the same limit, before the
  * ones selected earlier.
  *
+ * CDXC:SessionChat 2027-01-01 WHY: one exception from that, chosen by the agent who leads this work, not by the user: over
+ * a line known to be slow the two are mounted but don't load, as a message would wait seconds behind them
+ * (`besideAhead.ts`). A swipe shows the rows the phone keeps of them there, or their title, and they start once their tab
+ * is selected.
+ *
  * SEE-ALSO: src/screens/TerminalScreen.tsx (what each chat is given), src/chat/rust/host.ts (`setShown`, one host per
  * chat), src/screens/terminal-screen/chatsBeside.ts (which chats may be mounted ahead).
  */
@@ -29,6 +34,7 @@ import { AppState } from 'react-native';
 import type { PanGesture } from 'react-native-gesture-handler';
 
 import type { MachineConnectionTarget } from '../../machines/credentials';
+import { besideMayLoad, lineIsSlow } from '../rust/besideAhead';
 import { anyRustChatOpening, rustChatKey } from '../rust/host';
 import { ChatPagerView, ChatSheet, type ChatPager } from './chatPager';
 
@@ -39,6 +45,9 @@ export const WARM_CHAT_LIMIT = 4;
 const SETTLED_MS = 700;
 const UNTOUCHED_MS = 400;
 const LOOK_MS = 100;
+/** How often it is looked whether the line is fast enough, and whether a slow one got faster. */
+const LOOK_LINE_MS = 250;
+const LOOK_SLOW_MS = 1_000;
 
 /** One tab's chat: which chat it is, as the selected tab last gave it. */
 export type WarmChatTarget = {
@@ -81,9 +90,10 @@ type Props = {
   /**
    * Draws one chat: `parked` for every chat but the selected one. The element must be the same memoized component for a
    * chat parked or not, so that selecting it again keeps it mounted and a parked one is not drawn again with the screen.
+   * Until it `starts`, a parked one only shows its saved rows.
    */
   render: (target: WarmChatTarget, parked: boolean, starts: boolean) => ReactNode;
-  /** What a swipe shows of a tab beside whose chat is not mounted: its background. */
+  /** What a swipe shows of a tab beside whose chat is not mounted. */
   renderEmpty: (tab: TabBeside) => ReactNode;
 };
 
@@ -93,58 +103,77 @@ export type Finger = { at: number; swipe: (() => void) | null };
 type Entry = { target: WarmChatTarget; order: number };
 
 /**
- * Which of the chats beside may be mounted now, and which of those may start. One after the other, once the chat on
- * screen stands still and no finger is on it; at once when a swipe begins that would show one.
+ * Which of the chats beside may be mounted now, and which mounted ones may not start yet. One after the other, once the
+ * chat on screen stands still and no finger is on it; at once when a swipe begins that would show one.
  *
  * CDXC:SessionChat 2027-01-01 WHY: they waited for the first answer of the computer to the chat on screen, so that
  * nothing takes its time. A swipe within two seconds after an opening showed an empty place. Drawing them from their
- * saved rows asks the computer for nothing, so only their start waits for that now.
+ * saved rows asks the computer for nothing, so only their start waits for that now, and for a line that isn't slow.
  */
 function useChatsAhead(
   activeKey: string | null,
   shown: boolean,
   beside: readonly TabBeside[],
+  openKeys: readonly string[],
   finger: Finger,
   newChat: string | null,
-  /** Whether the chat is mounted already, and with that started. */
-  isWarm: (sessionKey: string) => boolean,
-) {
+  /** The chat when it is mounted already. */
+  mounted: (sessionKey: string) => WarmChatTarget | undefined,
+): { ahead: readonly string[]; waiting: readonly string[] } {
   const [ready, setReady] = useState<readonly string[]>([]);
-  const [started, setStarted] = useState<readonly string[]>([]);
+  // Mounted ahead and not started. Also once its tab is no longer beside the selected one: it stays mounted for a while.
+  const [waiting, setWaiting] = useState<readonly string[]>([]);
   const wanted = shown ? beside.filter((tab) => tab.chat !== null && tab.ahead) : [];
   const next = wanted.find((tab) => !ready.includes(tab.sessionKey))?.sessionKey ?? null;
-  const nextStart = ready.find((key) => !started.includes(key)) ?? null;
   const all = wanted.map((tab) => tab.sessionKey).join('\n');
+  const waits = waiting.join('\n');
   const shownAt = useRef(0);
   useEffect(() => {
     shownAt.current = Date.now();
   }, [activeKey, shown]);
   useEffect(() => {
-    if (next === null && nextStart === null) return undefined;
+    if (next === null && waits === '') return undefined;
+    const besides = all.split('\n');
     const add = (more: readonly string[]): void => {
-      const there = more.filter(isWarm);
-      if (there.length > 0) setStarted((keys) => [...new Set([...keys, ...there])]);
+      const fresh = more.filter((key) => mounted(key) === undefined);
+      if (fresh.length > 0) setWaiting((keys) => [...new Set([...keys, ...fresh])]);
       setReady((keys) => [...new Set([...keys, ...more])]);
     };
-    const timer = setInterval(() => {
+    /** One that isn't mounted any more is not waited for. */
+    const mayStart = (key: string): boolean => {
+      const chat = mounted(key);
+      return chat === undefined || (besides.includes(key) ? besideMayLoad(chat) : !lineIsSlow(chat));
+    };
+    let timer: ReturnType<typeof setTimeout>;
+    const look = (): void => {
+      timer = setTimeout(look, LOOK_MS);
       const now = Date.now();
       if (AppState.currentState !== 'active' || now - shownAt.current < SETTLED_MS) return;
       if (now - finger.at < UNTOUCHED_MS) return;
-      if (next !== null) startTransition(() => add([next]));
-      else if (nextStart !== null && !anyRustChatOpening(newChat)) setStarted((keys) => [...keys, nextStart]);
-    }, LOOK_MS);
-    const swipe = (): void => add(all.split('\n'));
+      if (next !== null) return startTransition(() => add([next]));
+      if (anyRustChatOpening(newChat)) return;
+      const behind = waits.split('\n');
+      const isBeside = (key: string): boolean => besides.includes(key);
+      const start = [...behind.filter(isBeside), ...behind.filter((key) => !isBeside(key))].find(mayStart);
+      if (start !== undefined) return setWaiting((keys) => keys.filter((key) => key !== start));
+      // It is the line they wait for.
+      const slow = behind.every((key) => lineIsSlow(mounted(key)!));
+      clearTimeout(timer);
+      timer = setTimeout(look, slow ? LOOK_SLOW_MS : LOOK_LINE_MS);
+    };
+    timer = setTimeout(look, LOOK_MS);
+    const swipe = (): void => add(besides);
     finger.swipe = swipe;
     return () => {
-      clearInterval(timer);
+      clearTimeout(timer);
       if (finger.swipe === swipe) finger.swipe = null;
     };
-  }, [next, nextStart, all, finger, newChat, isWarm]);
+  }, [next, waits, all, finger, newChat, mounted]);
   const openOnes = ready.filter((key) => wanted.some((tab) => tab.sessionKey === key));
   if (openOnes.length !== ready.length) setReady(openOnes);
-  const startedOnes = started.filter((key) => openOnes.includes(key));
-  if (startedOnes.length !== started.length) setStarted(startedOnes);
-  return { ahead: openOnes, started: startedOnes };
+  const stillWaiting = waiting.filter((key) => key !== activeKey && openKeys.includes(key));
+  if (stillWaiting.length !== waiting.length) setWaiting(stillWaiting);
+  return { ahead: openOnes, waiting: stillWaiting };
 }
 
 /** The chats that stay mounted, most wanted first: the selected tab's, those beside it, then the ones selected last. */
@@ -194,12 +223,15 @@ export default function WarmChats({
   renderEmpty,
 }: Props) {
   const newChat = activeIsNew && active !== null ? rustChatKey(active) : null;
-  const starts = (key: string): boolean => !ahead.includes(key) || started.includes(key);
   // Worked out during render, so a selected chat is mounted (or shown) in the same commit as the tab change; the same
   // inputs always give the same list.
   const recent = useRef<Entry[]>([]);
-  const isWarm = useCallback((key: string) => recent.current.some(({ target }) => target.sessionKey === key), []);
-  const { ahead, started } = useChatsAhead(active?.sessionKey ?? null, shown, beside, finger, newChat, isWarm);
+  const isMounted = useCallback(
+    (key: string) => recent.current.find(({ target }) => target.sessionKey === key)?.target,
+    [],
+  );
+  const activeKey = active?.sessionKey ?? null;
+  const { ahead, waiting } = useChatsAhead(activeKey, shown, beside, openKeys, finger, newChat, isMounted);
   const order = useRef(0);
   const open = new Set(openKeys);
   const warm = new Set(recent.current.map((entry) => entry.target.sessionKey));
@@ -241,7 +273,7 @@ export default function WarmChats({
         const hidden = empty.some((tab) => tab.sessionKey === key) || (active === null && key === selectedKey);
         return (
           <ChatSheet key={key} pager={pager} sessionKey={key} active={selected} hidden={hidden}>
-            {render(target, !selected, starts(key))}
+            {render(target, !selected, !waiting.includes(key))}
           </ChatSheet>
         );
       })}

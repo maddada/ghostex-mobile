@@ -91,6 +91,8 @@ import { SUGGESTED_PROMPTS_ON_PHONE } from './cards/suggestedPromptsOnPhone';
 import { useChatColumn } from './chatColumn';
 import { useKeptDockCap } from './keptDockCap';
 import { ChatPlacementProvider, type ChatPlacement } from './chatPlacement';
+import ChatTitlePlace from './ChatTitlePlace';
+import { useTitleStands } from './titleStands';
 import { PillMenuSheet } from './cards/ChatPills';
 import { SessionDetailsSheet } from './cards/SessionDetailsSheet';
 import { readExportedPage, shareExportedPage } from './cards/pageExport';
@@ -1072,6 +1074,7 @@ export default function NativeChatScreen({
       ? null
       : columnFrame.between + columnFrame.composerHeight - (chat.painted?.room ?? 0);
   const coreThere = document !== null;
+  const titleStands = useTitleStands(chat, parked);
   // Of that room the chat box takes its strip of pills at once, empty, so that it has its height from the start.
   const stripAhead = !coreThere && !inPane && (chat.painted?.room ?? 0) >= STRIP ? STRIP : 0;
   const roomCounts = visible && !parked && !composerExpanded;
@@ -1221,6 +1224,10 @@ export default function NativeChatScreen({
                   <ChatToast toast={toast} active={visible && !parked && screenFocused} />
                   {!coreThere && chat.painted?.inbox != null ? <InboxPlaceholder {...chat.painted.inbox} /> : null}
                 </View>
+                {/* A swipe shows this one before it has anything to show. In the middle of the whole chat, not of the text above
+                  the chat box: there it stood before the chat was mounted (the terminal screen's `renderEmpty`). The Inbox
+                  could reach that far up. */}
+                {titleStands && !dockShown ? <ChatTitlePlace title={title} /> : null}
                 {/* Error and connection banners sit above the Inbox dock and collapse it to its header
                   row while shown (`NativeChatErrorCards`, `ConnectionLostNotice`). The offline computer
                   is a row of the dock (gx-chat-core `extras/dock_stack.rs`), so "Reconnecting to …"

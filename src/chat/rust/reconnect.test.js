@@ -476,3 +476,164 @@ test('going from one silent chat to the next only stops the count, a longer brea
   await pass(2_000);
   expect(replacements).toEqual(['hop', 'hop']);
 });
+
+test("a chat's read is one thing asked on the connection, and timing the way there is none", async () => {
+  // Otherwise no line would ever prove fast (`lineSpeed.ts`).
+  const { linkAsked, linkOwes } = await import('../../remote/linkActivity');
+  const { roundTrip } = await import('../../machines/connectionHealth');
+  const { link } = await resume('asked');
+  handshake.resolve({ capabilities: [], port: 1234, authToken: 't', confirmed: Promise.resolve(true) });
+  await advance(0);
+  const fetched = globalThis.fetch;
+  const answers = [];
+  native.isConnected = async () => true;
+  globalThis.fetch = (url) =>
+    new Promise((resolve) => {
+      const text = async () => '{"ok":true,"result":{"messages":[]}}';
+      answers.push([String(url), () => resolve({ ok: true, status: 200, headers: new Headers(), text })]);
+    });
+  const settles = async (work) => {
+    let value;
+    void work.then((result) => (value = result));
+    await advance(10);
+    await advance(10);
+    return [() => value, answers.splice(0)];
+  };
+  try {
+    const before = linkAsked('asked');
+    const [way, health] = await settles(roundTrip({ id: 'asked', transport: 'tailcat' }));
+    expect(health.map(([url]) => url)).toEqual(['http://127.0.0.1:1234/api/health']);
+    health[0][1]();
+    await advance(10);
+    expect(way()).toBeGreaterThan(0);
+    expect(linkAsked('asked')).toBe(before);
+    const params = { projectId: 'p', sessionId: 's', limit: 40 };
+    const [read, asked] = await settles(link.request('readSessionChat', params, 30_000));
+    expect(asked.map(([url]) => url)).toEqual(['http://127.0.0.1:1234/api/readSessionChat']);
+    expect([linkAsked('asked'), linkOwes('asked')]).toEqual([before + 1, true]);
+    asked[0][1]();
+    await advance(10);
+    expect(read().kind).toBe('answered');
+    expect([linkAsked('asked'), linkOwes('asked')]).toEqual([before + 1, false]);
+  } finally {
+    globalThis.fetch = fetched;
+    delete native.isConnected;
+  }
+});
+
+test('a read that is called off ends there: nothing is repaired and nothing asked again', async () => {
+  const { link } = await resume('called');
+  handshake.resolve({ capabilities: [], port: 1234, localPort: 1234, confirmed: Promise.resolve(true) });
+  await advance(0);
+  sockets[0].onopen();
+  const fetched = globalThis.fetch;
+  const asked = [];
+  globalThis.fetch = (url, { signal }) =>
+    new Promise((_, no) => {
+      asked.push(String(url));
+      signal.addEventListener('abort', () => no(new Error('Aborted')));
+    });
+  const params = { projectId: 'p', sessionId: 's', limit: 300 };
+  try {
+    const off = new AbortController();
+    let answer;
+    void link.request('readSessionChat', params, 30_000, undefined, off.signal).then((got) => (answer = got));
+    await advance(10);
+    await advance(10);
+    expect(asked.length).toBe(1);
+    off.abort();
+    await advance(10);
+    await advance(10);
+    expect(answer.answer.error.code).toBe('unreachable');
+    // Before it was on its way, the same.
+    answer = undefined;
+    void link.request('readSessionChat', params, 30_000, undefined, off.signal).then((got) => (answer = got));
+    await advance(10);
+    await advance(10);
+    expect(answer.answer.error.code).toBe('unreachable');
+    await advance(1_000);
+    expect([asked.length, sockets.length, link.current(), link.socketUp()]).toEqual([1, 1, 'socket', true]);
+  } finally {
+    globalThis.fetch = fetched;
+  }
+});
+
+/**
+ * A chat's rows asked for while the way there takes `waits` ms and the connection is replaced after `replaced` ms, of which
+ * whoever reads hears `told` ms later. Each connection has its own port, which says where a read went out.
+ */
+async function readDuringDial(id, waits, replaced, told = 0) {
+  const { endConnectionBudget } = await import('../../remote/channelBudget');
+  const { letOldFinish } = await import('../../remote/oldConnection');
+  const { currentSlot, setCurrentSlot } = await import('../../../modules/ghostex-native/src/connectionSlots');
+  const { link } = await openChat(id, 100);
+  const sent = [];
+  globalThis.fetch = (url, { signal }) =>
+    new Promise((resolve, no) => {
+      if (!String(url).endsWith('/api/readSessionChat')) return;
+      const over = String(url).includes(':1235/') ? 'new' : 'old';
+      sent.push(over);
+      signal.addEventListener('abort', () => no(new Error('aborted')));
+      // Nothing comes over the one that was replaced.
+      const text = async () => `{"ok":true,"result":"${over}"}`;
+      if (over === 'new') setTimeout(() => resolve({ ok: true, status: 200, headers: new Headers(), text }), 300);
+    });
+  const before = native.startPortForward;
+  const ready = Date.now() + waits;
+  native.startPortForward = () => {
+    const localPort = currentSlot(id) === 'new' ? 1235 : 1234;
+    return new Promise((resolve) => setTimeout(() => resolve({ localPort }), Math.max(0, ready - Date.now())));
+  };
+  setCurrentSlot(id, 'old');
+  setTimeout(() => {
+    const from = currentSlot(id);
+    endConnectionBudget(id);
+    setCurrentSlot(id, 'new');
+    const tell = letOldFinish(id, from, () => undefined, () => undefined);
+    setTimeout(tell, told);
+  }, replaced);
+  let answer = null;
+  try {
+    void link.rpc('readSessionChat', { projectId: 'p', sessionId: 's', limit: 300 }, 20_000).then((got) => (answer = got));
+    for (let gone = 0; gone < 4_000; gone += 10) await advance(10);
+  } finally {
+    native.startPortForward = before;
+  }
+  return { sent, answer };
+}
+
+test('rows asked for during a dial go out once over the new connection, and those already out are asked again there', async () => {
+  const late = { error: null, result: 'new' };
+  expect(await readDuringDial('dial-first', 900, 900)).toEqual({ sent: ['new'], answer: late });
+  stop();
+  expect(await readDuringDial('dial-over', 950, 900)).toEqual({ sent: ['new'], answer: late });
+  stop();
+  // It went out over the new one before anybody heard that the old one is replaced.
+  expect(await readDuringDial('told-late', 950, 900, 200)).toEqual({ sent: ['new'], answer: late });
+  stop();
+  expect(await readDuringDial('sent-before', 0, 900)).toEqual({ sent: ['old', 'new'], answer: late });
+});
+
+test('a sleeping chat, whose snapshot never comes, counts as unanswered for five seconds only', async () => {
+  const { beginLinkTransfer, linkOwes } = await import('../../remote/linkActivity');
+  const { link } = await resume('asleep');
+  handshake.resolve({ capabilities: [], port: 1234, confirmed: Promise.resolve(true) });
+  await advance(0);
+  sockets[0].onopen();
+  expect(linkOwes('asleep')).toBe(true);
+  await advance(5_000);
+  expect([linkOwes('asleep'), linkTransferring('asleep')]).toEqual([false, true]);
+  // A long answer that comes in pieces counts until the last one, and so does a picture on its way out.
+  const read = beginLinkTransfer('asleep', 30_000);
+  await advance(4_000);
+  read.came(10_000);
+  await advance(4_000);
+  expect(linkOwes('asleep')).toBe(true);
+  read(true);
+  expect(linkOwes('asleep')).toBe(false);
+  const sent = beginLinkTransfer('asleep', 60_000, 'nothing');
+  await advance(20_000);
+  expect(linkOwes('asleep')).toBe(true);
+  sent(true);
+  expect(link.silentSince()).toBeNull();
+});

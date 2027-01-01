@@ -1,0 +1,11 @@
+The Devin logo in the Ghostex main repo: packages/core-ui/assets/devin.svg
+Looked up on 1 January 2027.
+
+Origin:
+Not found. The file came with commit 9871d72ba6 (27 August 2026), which names no source.
+
+Compared with the maker's logo:
+It is not Devin's logo: the maker's symbol (https://devin.ai/favicon.svg) is made of joined hexagons, the file here is a letter D.
+
+Terms:
+None known. Without a known origin nothing says under which terms this drawing may be used.

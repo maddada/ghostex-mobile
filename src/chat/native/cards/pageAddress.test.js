@@ -5,7 +5,7 @@ import {
   announceConnection,
   currentSlot,
   setCurrentSlot,
-  useOwnPorts,
+  takeOwnPorts,
   withConnectionSlots,
 } from '../../../../modules/ghostex-native/src/connectionSlots';
 
@@ -162,7 +162,7 @@ async function changesSlot({ machine, address }) {
 /** The same on 15.2: native's first port goes on with the new connection, which also has one of its own. */
 async function switches({ machine, address }) {
   ports.set((nextPort += 1), true);
-  useOwnPorts(machine.id, [{ remotePort: GXSERVER, host: '127.0.0.1', localPort: nextPort }]);
+  takeOwnPorts(machine.id, [{ remotePort: GXSERVER, host: '127.0.0.1', localPort: nextPort }]);
   await address.connected();
   await settled();
 }

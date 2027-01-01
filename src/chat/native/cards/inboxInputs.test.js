@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { NOT_IN_INBOX, inboxChat, sameInbox } from './inboxInputs';
+import { inboxChat, NOT_IN_INBOX, sameInbox, samePlace, steadyHeight } from './inboxInputs';
 
 const dispatch = () => undefined;
 const workDock = { rows: [] };
@@ -54,4 +54,18 @@ test('a tap in the Inbox sees the chat as it is now, also if the Inbox was not d
   expect(chat.state.composer.text).toBe('half a sentence');
   expect(chat.dispatch).toBe(dispatch);
   expect(chat.machine).toBe('m');
+});
+
+test('a height that only rounds another way is the same height', () => {
+  expect(steadyHeight(34, 34.3)).toBe(34);
+  expect(steadyHeight(34, 33.7)).toBe(34);
+  expect(steadyHeight(34, 35)).toBe(35);
+  expect(steadyHeight(0, 28.2)).toBe(28.2);
+});
+
+test('the artwork is placed again once the Inbox moved, not for a rounding', () => {
+  const was = { x: 0, y: 500, width: 411, height: 800 };
+  expect(samePlace(was, { ...was, y: 500.4 })).toBe(true);
+  expect(samePlace(was, { ...was, y: 512 })).toBe(false);
+  expect(samePlace(was, { ...was, height: 790 })).toBe(false);
 });

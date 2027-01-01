@@ -21,7 +21,7 @@ import libssh2
  * nothing ever bypasses it, or the connection's MAC sequence breaks).
  * - Non-blocking mode (normal operation): the callback writes what the socket takes at once; the rest waits for the
  *   connection's I/O loop, which runs while the queue holds bytes (`SSHConnection.flushSendQueue`).
- * - Blocking mode (handshake, login, opening a terminal): libssh2 waits for the computer's reply without the I/O loop,
+ * - Blocking mode (handshake, login): libssh2 waits for the computer's reply without the I/O loop,
  *   so the callback drains the whole queue itself, earlier bytes first, bounded by the connection timeout.
  * - A failure (socket error, more than `maxQueuedBytes`, no drain progress for `stallSeconds`, the blocking bound)
  *   only shuts the socket down and records why; the callback never frees anything. The connection notices on its next

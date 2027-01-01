@@ -15,7 +15,7 @@ import { GhostexNative } from '../../modules/ghostex-native/src';
 import { chatMachineLink } from '../chat/rust/machine-link';
 import { getDeviceApiToken } from '../machines/credentials';
 import { enabledMachines, useMachinesStore, type MachineRecord } from '../machines/store';
-import { linkProgressAt, linkTransferring } from '../remote/linkActivity';
+import { lineBroughtAt, linkTransferring } from '../remote/linkActivity';
 import { netEvent, netRecords, subscribeNetlog, type NetRecord } from './netlog';
 import { NETLOG_ON, PHONE_NET_LOG_CAPABILITY } from './netlogOn';
 import { NetlogStore, type NetlogFolder, type NetRun } from './netlogStore';
@@ -117,7 +117,7 @@ function heard(record: NetRecord): void {
 /** Whether nothing is being opened or moved on `machineId`'s link. */
 function idle(machineId: string): boolean {
   if (AppState.currentState !== 'active' || linkTransferring(machineId)) return false;
-  if (Date.now() - linkProgressAt(machineId) < QUIET_MS) return false;
+  if (Date.now() - lineBroughtAt(machineId) < QUIET_MS) return false;
   const now = globalThis.performance.now();
   for (const [span, step] of openSteps) {
     if (now - step.since > OPEN_STEP_MS) openSteps.delete(span);

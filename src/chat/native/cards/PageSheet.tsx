@@ -19,6 +19,7 @@
  * SEE-ALSO: screens/WebPreviewScreen.tsx (`livePage`).
  */
 
+import { personStartsWaiting } from '../../../app/personWaits';
 import { Masked } from '../../../broadcast/Masked';
 import {
   createContext,
@@ -69,8 +70,8 @@ import {
   type ComputerAddress,
 } from '../../../webPreview/machineLinks';
 import { invalidatePreparedPage } from '../../../inbox/pagesAhead';
-import { SavedPageCover } from '../../../livePages/SavedPageCover';
-import { pageCardTitle, pageOpened, savedPage } from '../../../livePages/savedPages';
+import { pageCardTitle } from '../../../livePages/cardTitles';
+import { PageCover } from '../../../livePages/PageCover';
 import { withViewerQueries } from '../../../livePages/viewerQueries';
 import { LOOPBACK_HOST, localPreviewUrl, parseHttpUrl } from '../../../webPreview/urls';
 import type { PageStep } from '../../rust/document';
@@ -397,20 +398,16 @@ export function PageSheet({
   const [pageLoaded, setPageLoaded] = useState(false);
   /** The page itself is on screen, not only loaded: until then the sheet's own surface covers it. */
   const [painted, setPainted] = useState(false);
-  // While it loads, the copy the phone kept of it or its card's picture stands in its place (`SavedPageCover.tsx`).
+  // While it loads, its card's picture stands in its place (`PageCover.tsx`).
   const covers = page !== null && pageId !== null && inside === undefined;
   const cover = useMemo(
-    () => (covers ? { key: {}, copy: savedPage(machineRef.current.id, pageId) } : null),
-    // Taken once for each page opened.
+    () => (covers ? { key: {} } : null),
+    // A new one for each page opened.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [covers, page, pageId],
   );
   const [covered, setCovered] = useState<object | null>(null);
   const isCovered = cover !== null && covered === cover.key;
-  useEffect(
-    () => (pageId === null || waiting ? undefined : pageOpened(machineRef.current.id, pageId)),
-    [page, pageId, waiting],
-  );
   /** True once `PAGE_LAID_OUT_SCRIPT` confirmed the waiting page finished laying out. */
   const [laidOut, setLaidOut] = useState(false);
   const [loadEnds, setLoadEnds] = useState(0);
@@ -470,6 +467,9 @@ export function PageSheet({
   }, [pageLoaded, artBackdrop.active, artBackdrop.blurred, blurWaitExpired]);
   const artReady = !artBackdrop.active || artBackdrop.blurred !== null || blurWaitExpired;
   const loading = !pageLoaded || !painted || !artReady;
+  // Somebody looks at it and waits. One that is prepared out of sight (`waiting`) holds up nothing.
+  const waitedFor = page !== null && loading && failure === null && !waiting;
+  useEffect(() => (waitedFor ? personStartsWaiting() : undefined), [waitedFor]);
   const onReady = inside?.onReady;
   useEffect(() => {
     if (!loading || failure !== null) onReady?.();
@@ -1403,13 +1403,10 @@ export function PageSheet({
           </View>
         ) : null}
         {cover !== null && failure === null ? (
-          <SavedPageCover
+          <PageCover
             key={pageId}
-            page={cover.copy}
             pageId={pageId ?? ''}
             light={P.light}
-            url={sheetUri(page, Number(cover.copy?.origin.split(':').at(-1) ?? 0))}
-            lookScript={artBackdrop.glassScript}
             surface={artBackdrop.active ? null : P.background}
             over={!loading}
             onDrawn={() => setCovered(cover.key)}

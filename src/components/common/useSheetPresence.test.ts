@@ -93,6 +93,9 @@ mockModule('./reduceMotion', () => ({ useReduceMotion: () => false, isReduceMoti
 
 const { useSheetPresence } = await import('./useSheetPresence');
 
+/** The hook, run by hand here: React is stood in for. */
+const sheetPresence = useSheetPresence;
+
 /** Draws the sheet as React Native does: the panel's ref is taken away and given back on every render that draws it. */
 function sheet() {
   slots = [];
@@ -107,7 +110,7 @@ function sheet() {
         cursor = 0;
         layout = [];
         later = [];
-        const { mounted, panelRef } = useSheetPresence(visible);
+        const { mounted, panelRef } = sheetPresence(visible);
         attached?.(null as never);
         attached = null;
         if (!mounted) panel = null;

@@ -1,0 +1,11 @@
+The browser logo in the Ghostex main repo: packages/core-ui/assets/browser.svg
+Looked up on 1 January 2027.
+
+Origin:
+Not found. The file came into the Ghostex main repo with commit 6e7f607a60 (4 July 2026), which names no source. It is a plain browser window with three dots, not a company's logo.
+
+Compared:
+Its shapes do not equal any outline in Simple Icons, Lobe Icons or Tabler Icons.
+
+Terms:
+None known. Without a known origin nothing says under which terms this drawing may be used.

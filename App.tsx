@@ -15,6 +15,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import type { RootStackParamList } from './src/navigation/types';
 import { initAlerts } from './src/app/alerts';
+import { notePersonActive } from './src/app/personWaits';
 import { initAutoReconnect, redialAfterServerStop } from './src/app/autoReconnect';
 import { installEasyConnectLinkKeys } from './src/machines/easyConnectLinkKey';
 import { checkForCrashReport, noteCrashRoute } from './src/app/crashReports';
@@ -170,6 +171,7 @@ import { isSettingsRoute } from './src/screens/settings/columnRules';
 import { ArtPage } from './src/theme/ArtPage';
 import { ART_HEADER, isArtPage } from './src/theme/artPages';
 import { useHasScreenArtBackdrop } from './src/theme/ScreenArtBackdrop';
+import { iosScreenStatusBar } from './src/theme/statusBar';
 import { useAppearance } from './src/theme/useAppearance';
 import { useTerminalColours } from './src/theme/useTerminalColours';
 
@@ -387,7 +389,7 @@ function AppContent() {
   }, []);
 
   return (
-    <GestureHandlerRootView style={styles.root}>
+    <GestureHandlerRootView style={styles.root} onTouchStart={notePersonActive}>
       <SafeAreaProvider>
         {/* Syncs natively downloaded OTA updates into overTheAir.ts without rendering UI. */}
         <OverTheAirWatcher />
@@ -434,6 +436,7 @@ function AppContent() {
                 headerStyle: { backgroundColor: appearance.background },
                 headerTintColor: appearance.foreground,
                 contentStyle: { backgroundColor: appearance.background },
+                ...iosScreenStatusBar(appearance.light),
               }}
             >
               {!hasMachines ? (

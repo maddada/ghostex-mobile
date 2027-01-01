@@ -60,7 +60,7 @@ afterAll(() => {
 
 const { ensureConnected, replacedByPhoneSince } = await import('./connection');
 const { GhostexNative } = await import('../../modules/ghostex-native/src');
-const { beginLinkTransfer, noteAsked, noteLinkProgress } = await import('./linkActivity');
+const { beginLinkTransfer, noteAsked, noteLinkProgress, noteOldProgress } = await import('./linkActivity');
 const { emptySlot, freeTunnelKey, keepTunnelForRedial, takeTunnelSlot } = await import('./slotDial');
 const { installStallWatch } = await import('./stallWatch');
 const flush = globalThis.setImmediate;
@@ -181,6 +181,29 @@ test('a slow link that is loading a long chat keeps its connection, however fast
   expect(connects).toBe(2);
   expect(links.get(currentSlot(machine.id))).toBe(link);
   expect(links.size).toBe(1);
+});
+
+test('a dead connection is not kept for what the one before it still brings', async () => {
+  /** Asks about a dead connection while `brings` tells of something that came, twice a second. Whether it was kept. */
+  const keptWhile = async (brings) => {
+    const { machine, link } = await connected();
+    link.dead = true;
+    const end = beginLinkTransfer(machine.id, 30_000);
+    const ask = () => void ensureConnected(machine, { verify: true, suspicion: 1_000, reason: 'no answer' });
+    ask();
+    for (let half = 0; half < 10; half += 1) {
+      await advance(500);
+      brings(machine.id);
+    }
+    // Asked again once nothing comes any more.
+    ask();
+    await advance(5_000);
+    end(false);
+    return links.get(currentSlot(machine.id)) === link;
+  };
+  expect(await keptWhile(noteOldProgress)).toBe(false);
+  // Counted as its own it was kept, and the next question went unheard for 15 s.
+  expect(await keptWhile(noteLinkProgress)).toBe(true);
 });
 
 test('a new connection that ended while it waited for the old one is not taken into use', async () => {

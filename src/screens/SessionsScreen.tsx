@@ -1938,7 +1938,7 @@ export default function SessionsScreen({ navigation }: Props) {
   // Dark draws the hint in its light grey at 72%; light takes the text ink, since the muted ink at 72% fades into the page.
   // A computer short of disk or memory gets its notice at the bottom of the list, above the hint
   // (CDXC:Resources 2026-12-16 in src/machines/computerLoad.ts).
-  const longPressHint = useLongPressHint();
+  const longPressHint = useLongPressHint(isFocused);
   const listFooter = (
     <>
       <ComputerLoadNotices active={isFocused} />

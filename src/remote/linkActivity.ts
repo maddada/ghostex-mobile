@@ -26,7 +26,7 @@ import { currentSlot, machineOfSlot } from '../../modules/ghostex-native/src/con
 
 /** Something asked on one connection: `slot` is the one it was asked on, also after another took its place. */
 type Asked = { slot: string };
-type Transfer = Asked & { until: number; startedAt: number; brings: Brings };
+type Transfer = Asked & { until: number; startedAt: number; pieceAt: number; brings: Brings };
 /**
  * What a heavy transfer brings to the phone: an `answer` (a chat's snapshot), whose bytes show how fast the link must be,
  * a `file` (a picture, a page's source, a document), which can be many times larger, or `nothing`: an upload, whose direction a download says nothing about, or a terminal's open that holds the iPhone's
@@ -48,7 +48,11 @@ const settledListeners = new Map<string, Set<() => void>>();
 const transfers = new Map<string, Set<Transfer>>();
 /** Bumped whenever a heavy transfer starts on a machine, so passive RTT probes can discard overlapped samples. */
 const transferVersions = new Map<string, number>();
+/** Bumped whenever anything is asked on a computer's connection, small or heavy. */
+const askedCounts = new Map<string, number>();
 const lastProgressAt = new Map<string, number>();
+/** When a computer's connection before the one in use last brought something. */
+const oldBroughtAt = new Map<string, number>();
 const progressListeners = new Map<string, Set<() => void>>();
 const idleListeners = new Map<string, Set<() => void>>();
 
@@ -85,6 +89,25 @@ export function linkProgressAt(machineId: string): number {
   return lastProgressAt.get(machineId) ?? 0;
 }
 
+/**
+ * Something came over `machineId`'s connection before the one in use, which runs on for a chat (oldConnection.ts).
+ *
+ * CDXC:RemoteMachines 2027-01-01 WHY: it counted as a sign of life of the one in use. A new connection that died during
+ * the change was kept for it, and nothing looked at it again for 15 s. Both share the line though: while the old one
+ * still brings its chat on a slow one, what was asked on the new one gets the time it always got (`lineBroughtAt`).
+ */
+export function noteOldProgress(machineId: string): void {
+  oldBroughtAt.set(machineId, Date.now());
+}
+
+/**
+ * When anything last came from `machineId`, also over the connection before the one in use: the computer is there, and
+ * its line may be full. Whether the connection in use lives is `linkProgressAt`'s to say.
+ */
+export function lineBroughtAt(machineId: string): number {
+  return Math.max(linkProgressAt(machineId), oldBroughtAt.get(machineId) ?? 0);
+}
+
 /** The transfers under way on `slot`. */
 function transfersOn(machineId: string, slot: string): Transfer[] {
   const set = transfers.get(machineId);
@@ -110,7 +133,27 @@ export function connectionOwes(slot: string): boolean {
   return commandsOn(machineId, slot) > 0 || transfersOn(machineId, slot).length > 0;
 }
 
-/** The same, for what would be lost with the connection: a chat that is loading is simply read again. */
+/** An answer that has brought nothing for this long may never come: a sleeping chat gets no snapshot. */
+const ANSWER_STARTS_MS = 5_000;
+
+/** Whether somebody may be waiting for something asked on `machineId`'s connection. */
+export function linkOwes(machineId: string): boolean {
+  const slot = currentSlot(machineId);
+  const since = Date.now() - ANSWER_STARTS_MS;
+  return (
+    commandsOn(machineId, slot) > 0 ||
+    transfersOn(machineId, slot).some(
+      ({ brings, startedAt, pieceAt }) => brings !== 'answer' || Math.max(startedAt, pieceAt) > since,
+    )
+  );
+}
+
+/** How much was asked on `machineId`'s connections so far: whether anything was asked while something else was timed. */
+export function linkAsked(machineId: string): number {
+  return askedCounts.get(machineId) ?? 0;
+}
+
+/** `connectionOwes` for what would be lost with the connection: a chat that is loading is simply read again. */
 export function connectionWouldLose(slot: string): boolean {
   const machineId = machineOfSlot(slot);
   return commandsOn(machineId, slot) > 0 || transfersOn(machineId, slot).some(({ brings }) => brings !== 'answer');
@@ -207,7 +250,7 @@ export function transferDefers(machineId: string, now = Date.now()): boolean {
   if (set.length === 0) return false;
   let newestStart = 0;
   for (const transfer of set) newestStart = Math.max(newestStart, transfer.startedAt);
-  return now - Math.max(linkProgressAt(machineId), newestStart) < TRANSFER_SILENCE_MS;
+  return now - Math.max(lineBroughtAt(machineId), newestStart) < TRANSFER_SILENCE_MS;
 }
 
 /** Hears of an `answer` still under way that has brought nothing for `TRANSFER_SILENCE_MS` (stallWatch.ts). */
@@ -231,7 +274,8 @@ export function beginLinkTransfer(
   brings: Brings = 'answer',
 ): ((delivered: boolean, bytes?: number) => void) & { came(bytes: number): void } {
   transferVersions.set(machineId, (transferVersions.get(machineId) ?? 0) + 1);
-  const transfer: Transfer = { slot: currentSlot(machineId), until: Date.now() + maxMs, startedAt: Date.now(), brings };
+  askedCounts.set(machineId, linkAsked(machineId) + 1);
+  const transfer: Transfer = { slot: currentSlot(machineId), until: Date.now() + maxMs, startedAt: Date.now(), pieceAt: 0, brings };
   let set = transfers.get(machineId);
   if (set === undefined) {
     set = new Set();
@@ -262,6 +306,7 @@ export function beginLinkTransfer(
     if (ended) return;
     arrived += bytes;
     transfer.until = Math.max(transfer.until, Date.now() + TRANSFER_SILENCE_MS);
+    transfer.pieceAt = Date.now();
     piecesAt.set(transfer.slot, Date.now());
     spoke(machineId, transfer.slot, arrived);
   };
@@ -270,7 +315,7 @@ export function beginLinkTransfer(
     silence = setTimeout(() => {
       // Another connection took over: this one's silence says nothing about it.
       if (transfer.slot !== currentSlot(machineId)) return;
-      const left = Math.max(linkProgressAt(machineId), transfer.startedAt) + TRANSFER_SILENCE_MS - Date.now();
+      const left = Math.max(lineBroughtAt(machineId), transfer.startedAt) + TRANSFER_SILENCE_MS - Date.now();
       if (left > 0) askAfter(left);
       else onAnswerSilent?.(machineId);
     }, ms);
@@ -297,6 +342,7 @@ export async function trackLinkUpload<T>(machineId: string, maxMs: number, task:
  * Ending twice does nothing.
  */
 export function noteAsked(machineId: string): (delivered: boolean, bytes?: number) => void {
+  askedCounts.set(machineId, linkAsked(machineId) + 1);
   const asked: Asked = { slot: currentSlot(machineId) };
   const open = commands.get(machineId) ?? new Set<Asked>();
   commands.set(machineId, open.add(asked));

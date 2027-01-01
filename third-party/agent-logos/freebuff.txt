@@ -1,0 +1,12 @@
+The Freebuff logo in the Ghostex main repo: packages/core-ui/assets/freebuff.svg
+Looked up on 1 January 2027.
+
+Origin:
+Freebuff's mark, as on https://freebuff.com/favicon.svg. The exact file was not found. It came with commit 8dca3f9b24 (4 October 2026), which names no source.
+
+Compared with the source:
+Same mark and same size (77.18 x 77.19 units), but the file here has square corners and the maker's has rounded ones.
+
+Terms:
+https://freebuff.com/terms-of-service
+"You may not use our names, logos, or other trademarks without our prior written permission."

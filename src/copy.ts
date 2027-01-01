@@ -3175,7 +3175,7 @@ export const LicencesCopy = localized({
  */
 /*
 CDXC:RemotePairing 2026-11-09 WHY:
-User (Android, 11.2.1, two tall "Pair this phone with madda@100.77.81.4" / "Pair this phone with W"
+User (Android, 11.2.1, two tall "Pair this phone with madda@100.x.y.z" / "Pair this phone with W"
 cards): "i don't understand as a user what the heck I need to do here". The card now says it
 plainly: this phone isn't approved on that computer yet; Ghostex on the computer (named as the
 person named it, or as the computer names itself, not by its address) shows "Is this your phone?"

@@ -40,6 +40,7 @@ import {
   readServerEndpoint,
   tryFastPathServerEndpoint,
 } from './serverEndpoint';
+import { lookWhenSilent } from './silentLook';
 import { boxForward, boxHandshake, closeBoxForward, type BoxEndpoint } from '../../cloudBoxes/boxLink';
 import { cloudBoxEntryOfMachine, homeMachineOf } from '../../cloudBoxes/store';
 import { isCloudBoxMachineId, isReachable } from '../../cloudBoxes/types';
@@ -49,10 +50,12 @@ import type { SendOut } from './sendsOut';
 import type { ChatRpcProblem } from './core-types';
 import {
   beginLinkTransfer,
+  lineBroughtAt,
   linkProgressAt,
   linkTransferring,
   noteAsked,
   noteLinkProgress,
+  noteOldProgress,
   TRANSFER_SILENCE_MS,
 } from '../../remote/linkActivity';
 import { answerText } from '../../remote/answerText';
@@ -66,7 +69,7 @@ import { protectOpeningHandshake } from '../../remote/stallWatch';
 import { replacedByPhoneSince } from '../../remote/connection';
 import { oldConnectionRuns, readAlsoOverNew } from '../../remote/oldConnection';
 import { earlyOutcomes } from '../../remote/earlyConnect';
-import { isChannelRefusal } from '../../remote/channelBudget';
+import { connectionGeneration, isChannelRefusal } from '../../remote/channelBudget';
 import {
   aheadOfSsh,
   gxserverPort,
@@ -123,8 +126,6 @@ const QUIET_MS = 2_000;
 const CALM_QUIET_MS = 10_000;
 /** How long the link stays quick to ask after a chat opened, the app came back, the network changed or a touch. */
 const ATTENTIVE_MS = 30_000;
-/** How long a request or that question goes unanswered before the connection itself is checked (`onChatLinkSuspect`). */
-const SUSPECT_AFTER_MS = 1_000;
 /** How long that question (`GET /api/health`) may go unanswered before the chat counts as cut off. */
 const PROBE_TIMEOUT_MS = 5_000;
 /** How often a watched link looks at how long it has been quiet while the app is in the background. */
@@ -314,6 +315,9 @@ export type LinkAnswer = { kind: 'answered'; answer: RpcAnswer } | { kind: 'fall
 /** One HTTP attempt: answered, never sent (no forward), or lost after it may have been sent. */
 type Attempt = { kind: 'answered'; answer: RpcAnswer } | { kind: 'notSent' } | { kind: 'lost'; timedOut: boolean };
 
+/** Whether a heavy read still waits for its way there, such as the end of a dial, and the connection it went out over. */
+type Trip = { waiting: boolean; over: number | null };
+
 /**
  * A socket message's text: a text frame as it is, a binary frame inflated when the socket asked for deflated frames,
  * else null (a frame this socket cannot read, or bytes that do not decode).
@@ -437,7 +441,7 @@ export function onChatLinkCutOff(listener: (machineId: string) => void): () => v
 const suspectListeners = new Set<(machineId: string, reason: string) => void>();
 
 /**
- * Hears a computer that left a chat's request or silence check unanswered for `SUSPECT_AFTER_MS`, with nothing else
+ * Hears a computer that left a chat's request or silence check unanswered for `SILENT_MS`, with nothing else
  * coming back from it either, in front. That only asks for a look at the connection, which stays when it answers, so
  * it comes long before the chat counts as cut off (`onChatLinkCutOff`).
  */
@@ -689,6 +693,11 @@ class ChatMachineLink {
     return this.socketOpen;
   }
 
+  /** Whether the chat socket is open and goes through the SSH connection, which knows how much came in over it. */
+  socketOverSsh(): boolean {
+    return this.socketOpen && !this.besideSsh;
+  }
+
   /** Hears the chat socket open and close. */
   onSocketChange(listener: (open: boolean) => void): () => void {
     this.socketListeners.add(listener);
@@ -698,7 +707,7 @@ class ChatMachineLink {
   private setSocketOpen(open: boolean): void {
     if (this.socketOpen === open) return;
     this.socketOpen = open;
-    if (open) this.heard();
+    if (open) this.heard(this.moving);
     else if (this.followers.size > 0) this.setSilence(this.silence ?? Date.now());
     for (const listener of this.socketListeners) listener(open);
   }
@@ -805,10 +814,14 @@ class ChatMachineLink {
     );
   }
 
-  /** gxserver answered something. Until the socket is open the chat is not live, so it stays silent. */
-  private heard(): void {
+  /**
+   * gxserver answered something. Until the socket is open the chat is not live, so it stays silent. `overOld`: the
+   * socket is still on the connection before, and what it brings says nothing about the one in use.
+   */
+  private heard(overOld = false): void {
     this.lastHeardAt = Date.now();
-    noteLinkProgress(this.machine.id);
+    if (overOld) noteOldProgress(this.machine.id);
+    else noteLinkProgress(this.machine.id);
     if (this.socketOpen) this.setSilence(null);
   }
 
@@ -821,7 +834,8 @@ class ChatMachineLink {
     const over = Date.now() - this.owedSince >= SNAPSHOT_TRANSFER_MAX_MS && this.lastProgressAt() > this.owedSince;
     if (this.owedSnapshot !== null && !over) return;
     this.owedSince = Date.now();
-    this.owedSnapshot = beginLinkTransfer(this.machine.id, SNAPSHOT_TRANSFER_MAX_MS);
+    // A socket on the connection before asks nothing of the one in use.
+    this.owedSnapshot = this.moving ? () => undefined : beginLinkTransfer(this.machine.id, SNAPSHOT_TRANSFER_MAX_MS);
   }
 
   private settleOwedSnapshot(delivered: boolean): void {
@@ -830,9 +844,9 @@ class ChatMachineLink {
     owed?.(delivered);
   }
 
-  /** When anything last came back from this computer: on this socket or any other call over its connection. */
+  /** When anything last came back over this computer's connection: on this socket (`heard`) or any other call. */
   private lastProgressAt(): number {
-    return Math.max(this.lastHeardAt, linkProgressAt(this.machine.id));
+    return linkProgressAt(this.machine.id);
   }
 
   private quietLimit(): number {
@@ -856,15 +870,18 @@ class ChatMachineLink {
     }, wait);
   }
 
-  /** Calls the connection suspect unless something comes back within `SUSPECT_AFTER_MS`. Returns how to stop. */
-  private suspectUnlessAnswered(reason: string): () => void {
+  /** Calls the connection suspect when it falls silent before the answer is here. Returns how to stop. */
+  suspectUnlessAnswered(reason: string): () => void {
     const askedAt = Date.now();
-    const timer = setTimeout(() => {
+    return lookWhenSilent(this.machine.id, {
+      // On a slow line the answer waits while the connection before still brings its chat.
+      heardAt: () => lineBroughtAt(this.machine.id),
       // What was asked on the connection before says nothing about the one in use.
-      if (this.lastProgressAt() > askedAt || !foreground() || replacedByPhoneSince(this.machine.id, askedAt)) return;
-      for (const listener of suspectListeners) listener(this.machine.id, reason);
-    }, SUSPECT_AFTER_MS);
-    return () => clearTimeout(timer);
+      counts: () => foreground() && !replacedByPhoneSince(this.machine.id, askedAt),
+      suspect: () => {
+        for (const listener of suspectListeners) listener(this.machine.id, reason);
+      },
+    });
   }
 
   /**
@@ -1246,11 +1263,24 @@ class ChatMachineLink {
    * command (a read retries quietly, a send returns to the composer under the same
    * `sendRequestId`).
    */
-  request(method: string, params: unknown, timeoutMs: number, out?: SendOut): Promise<LinkAnswer> {
-    return whileWriting(this.machine.id, method, params, () => this.carry(method, params, timeoutMs, out));
+  request(
+    method: string,
+    params: unknown,
+    timeoutMs: number,
+    out?: SendOut,
+    /** Calls a read off, which answers as one that took too long. */
+    signal?: AbortSignal,
+  ): Promise<LinkAnswer> {
+    return whileWriting(this.machine.id, method, params, () => this.carry(method, params, timeoutMs, out, signal));
   }
 
-  private async carry(method: string, params: unknown, timeoutMs: number, out?: SendOut): Promise<LinkAnswer> {
+  private async carry(
+    method: string,
+    params: unknown,
+    timeoutMs: number,
+    out?: SendOut,
+    signal?: AbortSignal,
+  ): Promise<LinkAnswer> {
     const endpoint = `/api/${method}`;
     // What the person wrote or changed goes only to a gxserver that confirmed it is the one paired with.
     // While SSH has not checked the computer yet, only a chat is loaded (remote/gxserverPort.ts).
@@ -1263,7 +1293,16 @@ class ChatMachineLink {
     if (state.kind !== 'socket') return { kind: 'fallBack' };
     const retrySafe = this.retrySafe(method, params, state.endpoint);
     const askedAt = Date.now();
-    const ask = () => this.attempt(state.endpoint, method, params, timeoutMs, out);
+    const trip: Trip = { waiting: false, over: null };
+    let newest: Promise<Attempt> | null = null;
+    const ask = (): Promise<Attempt> => {
+      // Not sent twice over the new connection: one that still waited for its way goes out there by itself.
+      const goesThere = trip.waiting || trip.over === connectionGeneration(this.machine.id);
+      if (newest === null || !goesThere) {
+        newest = this.attempt(state.endpoint, method, params, timeoutMs, out, signal, trip);
+      }
+      return newest;
+    };
     // A picture nearly here over the connection before is not thrown away, nor waited for when that one is dead.
     const first = HEAVY_READ_METHODS.has(method)
       ? (await readAlsoOverNew(this.machine.id, ask, {
@@ -1283,7 +1322,7 @@ class ChatMachineLink {
     if (out?.givenUp) return unreachable(endpoint, unreachableMessage(machineNameById(this.machine.id)));
     const repaired = this.state;
     if (repaired.kind === 'socket') {
-      const second = await this.attempt(repaired.endpoint, method, params, timeoutMs, out);
+      const second = await this.attempt(repaired.endpoint, method, params, timeoutMs, out, signal);
       if (second.kind === 'answered') return second;
       if (second.kind === 'lost' && second.timedOut) {
         return unreachable(endpoint, timeoutMessage(machineNameById(this.machine.id)));
@@ -1327,9 +1366,14 @@ class ChatMachineLink {
    * Passive, non-dialing, non-repairing HTTP request over an already-established forward.
    * Never calls `ensureConnected`, `startPortForward`, `boxForward`, or `repair()`, so background
    * prefetches cannot dial offline computers, open new forwards, trigger reconnect storms, or
-   * probe paused/stopped Cloud Boxes.
+   * probe paused/stopped Cloud Boxes. `signal` calls it off.
    */
-  async passiveRequest(method: string, params: unknown, timeoutMs: number): Promise<LinkAnswer> {
+  async passiveRequest(
+    method: string,
+    params: unknown,
+    timeoutMs: number,
+    signal?: AbortSignal,
+  ): Promise<LinkAnswer> {
     const state = this.state;
     if (state.kind !== 'socket') return { kind: 'fallBack' };
     const { port, localPort, box } = state.endpoint;
@@ -1353,7 +1397,8 @@ class ChatMachineLink {
       }
     }
     if (state !== this.state || state.endpoint.localPort !== localPort) return { kind: 'fallBack' };
-    const result = await this.attemptOnce(state.endpoint, method, params, timeoutMs, localPort);
+    if (signal?.aborted) return { kind: 'fallBack' };
+    const result = await this.attemptOnce(state.endpoint, method, params, timeoutMs, localPort, undefined, signal);
     if (state !== this.state || result.kind !== 'answered') return { kind: 'fallBack' };
     return result;
   }
@@ -1403,14 +1448,32 @@ class ChatMachineLink {
     params: unknown,
     timeoutMs: number,
     out?: SendOut,
+    signal?: AbortSignal,
+    trip?: Trip,
   ): Promise<Attempt> {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
       const left = Math.max(1, deadline - Date.now());
-      const result = await this.attemptOnce(endpointInfo, method, params, left, undefined, out);
+      const result = await this.attemptOnce(endpointInfo, method, params, left, undefined, out, signal, trip);
       const retryAfterMs = result.kind === 'answered' ? result.startingRetryAfterMs : undefined;
       if (retryAfterMs === undefined || Date.now() + retryAfterMs >= deadline) return result;
       await new Promise((resolve) => setTimeout(resolve, retryAfterMs));
+    }
+  }
+
+  /** The way there over the connection in use, also when that one took the place of another while this waited for it. */
+  private async newestWay(endpointInfo: Endpoint, trip: Trip): Promise<number> {
+    trip.waiting = true;
+    try {
+      for (;;) {
+        const generation = connectionGeneration(this.machine.id);
+        const localPort = await this.forward(endpointInfo);
+        if (generation !== connectionGeneration(this.machine.id)) continue;
+        trip.over = generation;
+        return localPort;
+      }
+    } finally {
+      trip.waiting = false;
     }
   }
 
@@ -1421,18 +1484,24 @@ class ChatMachineLink {
     timeoutMs: number,
     observedPort?: number,
     out?: SendOut,
+    signal?: AbortSignal,
+    trip?: Trip,
   ): Promise<Attempt & { startingRetryAfterMs?: number }> {
     const endpoint = `/api/${method}`;
     let localPort: number;
     try {
-      localPort = observedPort ?? (await this.forward(endpointInfo));
+      const way = trip === undefined ? () => this.forward(endpointInfo) : () => this.newestWay(endpointInfo, trip);
+      localPort = observedPort ?? (await way());
     } catch {
       return { kind: 'notSent' };
     }
     // Taken back while this waited for the way there, which can take a whole dial.
     if (out?.givenUp) return { kind: 'notSent' };
+    if (signal?.aborted) return { kind: 'lost', timedOut: true };
     const controller = new AbortController();
     let timer = setTimeout(() => controller.abort(), timeoutMs);
+    const calledOff = (): void => controller.abort();
+    signal?.addEventListener('abort', calledOff);
     const askedAt = Date.now();
     const heavy = HEAVY_READ_METHODS.has(method);
     const transfer = heavy
@@ -1522,6 +1591,7 @@ class ChatMachineLink {
     } finally {
       settled();
       ended(false);
+      signal?.removeEventListener('abort', calledOff);
       this.repeatable.delete(cutOff);
       clearTimeout(timer);
     }
@@ -1763,12 +1833,10 @@ class ChatMachineLink {
       logAppEvent(`Chat link: ${this.machine.id} moved to a new socket, the old one said nothing`);
       this.closeSocket();
       this.adopt(socket, carried, localPort, endpoint);
+      // Its own connection was replaced as well meanwhile: it moves on once it has brought its chat.
+      this.moving = moves !== this.moves;
       socket.onopen?.(event as unknown as Event);
       for (const each of came) socket.onmessage?.(each as unknown as MessageEvent);
-      if (moves === this.moves) return;
-      // Its own connection was replaced as well meanwhile.
-      this.moving = true;
-      if (this.owedSnapshot === null) this.replaceSocket();
     };
   }
 
@@ -1933,7 +2001,7 @@ class ChatMachineLink {
         this.resumeTimer = null;
       }
       if (!this.moving) this.dropRivals();
-      this.heard();
+      this.heard(this.moving);
       this.receive(text);
       // It brought its chat. The next one resumes from there over the new connection.
       if (this.moving && this.owedSnapshot === null) this.replaceSocket();

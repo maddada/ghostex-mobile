@@ -1,0 +1,12 @@
+The Grok logo in the Ghostex main repo: packages/core-ui/assets/grok-build.svg
+Looked up on 1 January 2027.
+
+Origin:
+Grok's website icon, https://grok.com/images/favicon.svg.
+
+Compared with the source:
+The outlines equal that file number for number. The file here leaves out the background and is scaled.
+
+Terms:
+https://x.ai/legal/brand-guidelines
+xAI's brand rules could not be read: the page refused the request (403).

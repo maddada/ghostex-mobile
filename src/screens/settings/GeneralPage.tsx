@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 
 import { GxAirCopy } from '../../copy/gxAir';
 import { SaveFileCopy } from '../../copy/savePhoneFile';
-import { downloadFolderName, pickDownloadFolder, readDownloadFolder, useDownloadFolder } from '../../files/downloadFolder';
+import { downloadFolderName, pickDownloadFolder, readDownloadFolder, savesToDownloads, useDownloadFolder } from '../../files/downloadFolder';
 import { useSettingsStore } from '../../settings/store';
 import { setTimeFormat, useTimeFormat } from '../../settingsSync/timeFormat';
 import type { TimeFormat } from '../../time/clock';
@@ -74,7 +74,7 @@ export default function GeneralPage() {
           />
         </SettingsGroup>
       </SettingsSection>
-      {Platform.OS === 'android' ? (
+      {Platform.OS === 'android' && !savesToDownloads() ? (
         <SettingsSection name="settings:general:downloads">
           <SettingsGroup>
             <DownloadFolderRow />
