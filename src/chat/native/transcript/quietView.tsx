@@ -281,6 +281,7 @@ function StretchLine({ line, open, onPress }: { line: QuietStretch; open: boolea
       segments={segments}
       open={open}
       expandable={line.empty !== true}
+      arrowStays={line.arrow === true}
       onPress={onPress}
       trailing={
         calls.length > 0 ? <Text style={[styles.calls, { color: quietDim(theme) }]}>{calls}</Text> : undefined

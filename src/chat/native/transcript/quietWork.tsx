@@ -153,6 +153,7 @@ export function QuietLine({
   segments,
   open,
   expandable,
+  arrowStays = false,
   onPress,
   trailing,
 }: {
@@ -160,6 +161,8 @@ export function QuietLine({
   segments: readonly QuietSegment[];
   open: boolean;
   expandable: boolean;
+  /** The arrow shows while the line is shut too (`QuietStretch.arrow`). */
+  arrowStays?: boolean;
   onPress(): void;
   /** Buttons right after the line, outside its own press (an answers line's open-page button). */
   trailing?: ReactNode;
@@ -188,7 +191,7 @@ export function QuietLine({
                   </Text>
                 ))}
               </Text>
-              {expandable ? <FoldChevron open={open} size={12} color={tone} hideWhenShut /> : null}
+              {expandable ? <FoldChevron open={open} size={12} color={tone} hideWhenShut={!arrowStays} /> : null}
             </>
           );
         }}
