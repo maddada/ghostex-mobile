@@ -27,17 +27,20 @@ import {
   View,
   type ScrollViewInstance,
   type ViewInstance,
+  useWindowDimensions,
 } from 'react-native';
 import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
+import Animated, { useAnimatedRef, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { useWasmMaskedText } from '../../broadcast/wasmMask';
 import type { TerminalTab, TerminalTabState } from '../../terminal/sessions';
 import { colorWithOpacity, GhostexPalette } from '../../theme/palette';
 import { terminalChrome, type TerminalChrome } from '../../theme/terminalColours';
 import { HorizontalFade } from '../../chat/native/transcript/verticalFade';
+import type { ChatPager } from '../../chat/native/chatPager';
 import { CloseIcon } from './icons';
+import { StripPill } from './StripPill';
 import type { BarId } from './tabDrag/model';
 import type { TabDrag } from './tabDrag/TabDrag';
 import {
@@ -45,6 +48,7 @@ import {
   TAB_SPACING,
   TRACK_INNER_PAD,
   TRACK_TINT_ALPHA,
+  equalTabWidth,
   stripFadeColor,
   stripFades,
   stripScrollOffset,
@@ -77,9 +81,20 @@ function statusDotColor(state: TerminalTabState): string | null {
   }
 }
 
+/**
+ * How wide the strip was last, by the window's width. A strip that had to measure itself first drew every tab squeezed
+ * in, then the wide ones of a strip that scrolls, each time a chat was opened.
+ */
+const trackWidths = new Map<number, number>();
+
+/** The selected tab's pill. */
+const selectedFill = (chrome: TerminalChrome): string => colorWithOpacity(chrome.ink, 18);
+
 type TabButtonProps = {
   tab: TerminalTab;
   selected: boolean;
+  /** Whether it draws its own pill when selected; `StripPill` draws the one that goes along with a swipe. */
+  ownPill: boolean;
   /** Fills the track (equal-width tabs), else this many points wide. */
   fill: boolean;
   width?: number;
@@ -98,6 +113,7 @@ type TabButtonProps = {
 function TabButton({
   tab,
   selected,
+  ownPill,
   fill,
   width,
   chrome,
@@ -151,7 +167,7 @@ function TabButton({
       <Pressable
         accessibilityRole="tab"
         accessibilityState={{ selected }}
-        style={[styles.tab, selected && { backgroundColor: colorWithOpacity(chrome.ink, 18) }]}
+        style={[styles.tab, selected && ownPill && { backgroundColor: selectedFill(chrome) }]}
         onPress={() => onSelect(tab.sessionKey)}
       >
         {dotColor !== null && <View style={[styles.statusDot, { backgroundColor: dotColor }]} />}
@@ -193,6 +209,8 @@ export type TerminalTabsBarProps = {
   /** The screen's tab drag (`useTabDrag`) and which bar this is (the only one, or a side's): its tabs drag. */
   drag?: TabDrag | null;
   dragBar?: BarId;
+  /** The chats under the strip that are swiped as a whole: the selected pill goes along with them. */
+  pager?: ChatPager | null;
 };
 
 export default function TerminalTabsBar({
@@ -203,9 +221,12 @@ export default function TerminalTabsBar({
   headerColor = GhostexPalette.TERMINAL_BACKGROUND,
   drag = null,
   dragBar,
+  pager = null,
 }: TerminalTabsBarProps) {
-  const [trackWidth, setTrackWidth] = useState(0);
-  const scrollRef = useRef<ScrollViewInstance>(null);
+  const { width: windowWidth } = useWindowDimensions();
+  const [trackWidth, setTrackWidth] = useState(() => trackWidths.get(windowWidth) ?? 0);
+  const scrollRef = useAnimatedRef<ScrollViewInstance>();
+  const scrolledTo = useSharedValue(0);
   const contentWidth = useRef(0);
 
   // The drag measures the track and the tabs when a tab lifts.
@@ -232,12 +253,18 @@ export default function TerminalTabsBar({
   const equalWidth = strip.equal;
   const tabWidth = strip.equal ? undefined : strip.tabWidth;
   const selectedIndex = tabs.findIndex((entry) => entry.sessionKey === selectedSessionKey);
+  // Where a strip that scrolls starts, so that it isn't drawn at its beginning first.
+  const [startsAt] = useState(() => {
+    const scrolls = selectedIndex > 0 && tabWidth !== undefined;
+    return { x: scrolls ? stripScrollOffset(selectedIndex, tabs.length, tabWidth, trackWidth) : 0, y: 0 };
+  });
   const chrome = terminalChrome(headerColor);
   const fadeColor = stripFadeColor(headerColor, chrome.ink);
   const fades = equalWidth ? { left: false, right: false } : stripFades(fadeOffset, scrollContentWidth, trackWidth);
   const onStripScroll = (event: NativeSyntheticEvent<NativeScrollEvent>): void => {
     const offset = event.nativeEvent.contentOffset.x;
     scrollOffset.current = offset;
+    scrolledTo.value = offset;
     const next = stripFades(offset, scrollContentWidth, trackWidth);
     if (next.left !== fades.left || next.right !== fades.right) setFadeOffset(offset);
   };
@@ -247,8 +274,9 @@ export default function TerminalTabsBar({
   // the same active tab never undoes a manual scroll.
   const centerPending = useRef(true);
   useEffect(() => {
-    centerPending.current = true;
-  }, [selectedSessionKey, tabs.length, trackWidth, equalWidth]);
+    // A swipe brings the strip along itself (`StripPill`).
+    centerPending.current = pager === null || pager.arriving.current !== selectedSessionKey;
+  }, [selectedSessionKey, tabs.length, trackWidth, equalWidth, pager]);
 
   // A held tab near a scrolling strip's end scrolls it (`TabDrag.tsx`): it goes on from where it is, within its ends,
   // and stays where the drag leaves it (as a manual scroll does).
@@ -299,11 +327,28 @@ export default function TerminalTabsBar({
     [selectedSessionKey, centerSelected],
   );
 
+  // A held tab takes its pill along (`TabDrag.tsx`).
+  const slides = pager !== null && !dragging && trackWidth > 0;
+  const pillWidth = tabWidth ?? equalTabWidth(trackWidth, tabs.length);
+  const pill =
+    slides && selectedIndex >= 0 ? (
+      <StripPill
+        pager={pager}
+        tabWidth={pillWidth}
+        count={tabs.length}
+        trackWidth={trackWidth}
+        scroll={equalWidth ? null : scrollRef}
+        offset={scrolledTo}
+        color={selectedFill(chrome)}
+      />
+    ) : null;
+
   const renderTab = (tab: TerminalTab) => (
     <TabButton
       key={tab.sessionKey}
       tab={tab}
       selected={tab.sessionKey === selectedSessionKey}
+      ownPill={!slides}
       fill={equalWidth}
       width={tabWidth}
       chrome={chrome}
@@ -330,11 +375,15 @@ export default function TerminalTabsBar({
         ]}
         onLayout={(event) => {
           setTrackWidth(event.nativeEvent.layout.width);
+          trackWidths.set(windowWidth, event.nativeEvent.layout.width);
           setFadeOffset(scrollOffset.current);
         }}
       >
         {equalWidth ? (
-          <View style={styles.equalRow}>{tabs.map(renderTab)}</View>
+          <View style={styles.equalRow}>
+            {pill}
+            {tabs.map(renderTab)}
+          </View>
         ) : (
           <ScrollView
             ref={scrollRef}
@@ -342,6 +391,7 @@ export default function TerminalTabsBar({
             showsHorizontalScrollIndicator={false}
             scrollEnabled={!dragging}
             contentContainerStyle={styles.scrollRow}
+            contentOffset={startsAt}
             scrollEventThrottle={16}
             onScrollBeginDrag={() => {
               centerPending.current = false;
@@ -354,6 +404,7 @@ export default function TerminalTabsBar({
               centerSelected(false);
             }}
           >
+            {pill}
             {tabs.map(renderTab)}
           </ScrollView>
         )}

@@ -1,10 +1,8 @@
 /**
  * Shared UI-thread horizontal swipe container and nested-scroll helpers for full-height lists/transcripts.
  *
- * A drag that is more sideways than vertical (within 45 degrees of horizontal, past {@link SWIPE_ACTIVATE_SLOP})
- * activates on the UI thread via `react-native-gesture-handler` + `react-native-reanimated`, tracks the finger
- * 1:1 at 60fps (with rubber-band resistance past either end), switches on release past halfway or on a short
- * fast flick, and otherwise springs back to the current page.
+ * The finger's part is `useSidewaysPan` (`sidewaysPan.ts`). The page tracks it 1:1 at 60fps (with rubber-band
+ * resistance past either end), switches on release past halfway or on a short fast flick, and otherwise springs back.
  */
 
 import {
@@ -23,7 +21,6 @@ import {
   GestureDetector,
   GestureStateManager,
   ScrollView as GestureScrollView,
-  usePanGesture,
   type PanGesture,
 } from 'react-native-gesture-handler';
 import Animated, {
@@ -37,19 +34,9 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-/** Strip at each screen edge left to the system back gesture and terminal edge zones. */
-export const SWIPE_EDGE_MARGIN = 28;
-/** Travel (pt) before locking direction: clear of a tap, and gives inner horizontal scrolls / row swipes time to claim first. */
-export const SWIPE_ACTIVATE_SLOP = 12;
-const ACTIVATE_SLOP_SQ = SWIPE_ACTIVATE_SLOP * SWIPE_ACTIVATE_SLOP;
-/** Travel (pt) under this counts as stationary for hold detection. */
-const TAP_SLOP = 8;
-/** Minimum flick speed (pt/s) and travel (pt) that switches even short of halfway. */
-export const SWIPE_FLICK_VELOCITY = 450;
-export const SWIPE_FLICK_MIN_DISTANCE = 24;
-/** Rubber-band give (pt) and stiffness at the first/last page. */
-const EDGE_GIVE = 36;
-const EDGE_RESISTANCE = 0.2;
+import { SWIPE_EDGE_MARGIN, edgeGive, flicked, useSidewaysPan } from './sidewaysPan';
+
+export { SWIPE_ACTIVATE_SLOP, SWIPE_EDGE_MARGIN, SWIPE_FLICK_MIN_DISTANCE, SWIPE_FLICK_VELOCITY } from './sidewaysPan';
 /** Subtle dimming share at full-width drag so the page stays crisp while moving. */
 const DRAG_DIM = 0.12;
 const ENTRANCE_OPACITY = 0.25;
@@ -62,7 +49,7 @@ const ENTRANCE_WINDOW_MS = 1200;
 
 export type EntranceToken = { from: -1 | 1; at: number };
 
-const HorizontalSwipeContext = createContext<PanGesture | null>(null);
+export const HorizontalSwipeContext = createContext<PanGesture | null>(null);
 
 /** The enclosing horizontal swipe pan gesture, for vertical lists (`requireToFail`) and inner horizontal areas. */
 export function useHorizontalSwipeGesture(): PanGesture | null {
@@ -160,17 +147,7 @@ export function HorizontalSwipeView({
     reduceMotionSV.value = reduceMotion;
   }, [windowWidth, canPrev, canNext, reduceMotion, windowWidthSV, canPrevSV, canNextSV, reduceMotionSV]);
 
-  const touchStartX = useSharedValue(0);
-  const touchStartY = useSharedValue(0);
-  const touchStartAt = useSharedValue(0);
-  const touchLastX = useSharedValue(0);
-  const touchTravelled = useSharedValue(false);
-  const touchAfterHold = useSharedValue(false);
-  const heldLast = useSharedValue(false);
-  const touchDecided = useSharedValue(false);
-  const activateDx = useSharedValue(0);
   const dragStartOffset = useSharedValue(0);
-  const isActive = useSharedValue(false);
 
   const localEntranceBus = useRef<EntranceToken | null>(null);
   const busRef = entranceBus ?? localEntranceBus;
@@ -268,98 +245,23 @@ export function HorizontalSwipeView({
   }, [shown, entranceKey, busRef, entranceMaxShift, entranceShiftFraction, reduceMotion, opacity, translateX]);
 
   const swipeEnabled = enabled && (canPrev || canNext);
-  const pan = usePanGesture({
+  const pan = useSidewaysPan({
     enabled: swipeEnabled,
-    manualActivation: true,
-    maxPointers: 1,
-    onTouchesDown: (event) => {
-      'worklet';
-      if (event.numberOfTouches > 1) {
-        touchDecided.value = true;
-        if (!isActive.value) GestureStateManager.fail(event.handlerTag);
-        return;
-      }
-      const touch = event.changedTouches[0] ?? event.allTouches[0];
-      if (touch === undefined) return;
-      const afterHold = holdMs > 0 ? heldLast.value : false;
-      heldLast.value = false;
-      touchStartX.value = touch.absoluteX;
-      touchStartY.value = touch.absoluteY;
-      touchLastX.value = touch.absoluteX;
-      touchStartAt.value = Date.now();
-      touchTravelled.value = false;
-      touchAfterHold.value = afterHold;
-      const inEdge = touch.absoluteX < edgeMargin || touch.absoluteX > windowWidthSV.value - edgeMargin;
-      if (afterHold || inEdge) {
-        touchDecided.value = true;
-        GestureStateManager.fail(event.handlerTag);
-      } else {
-        touchDecided.value = false;
-      }
-    },
-    onTouchesMove: (event) => {
-      'worklet';
-      if (event.numberOfTouches > 1) {
-        if (!touchDecided.value) {
-          touchDecided.value = true;
-          GestureStateManager.fail(event.handlerTag);
-        }
-        return;
-      }
-      const touch = event.changedTouches[0] ?? event.allTouches[0];
-      if (touch === undefined) return;
-      touchLastX.value = touch.absoluteX;
-      const dx = touch.absoluteX - touchStartX.value;
-      const dy = touch.absoluteY - touchStartY.value;
-      const absDx = Math.abs(dx);
-      const absDy = Math.abs(dy);
-      if (holdMs > 0 && !touchTravelled.value && Date.now() - touchStartAt.value > holdMs) {
-        // A hold (words may now be selected): failing ends this touch's events here, so its up never arrives to mark
-        // it; mark it now, so the next touch (a selection handle's drag) is the selection's too.
-        touchDecided.value = true;
-        heldLast.value = true;
-        GestureStateManager.fail(event.handlerTag);
-        return;
-      }
-      if (!touchTravelled.value && (absDx > TAP_SLOP || absDy > TAP_SLOP)) {
-        touchTravelled.value = true;
-      }
-      if (touchDecided.value) return;
-      if (absDx * absDx + absDy * absDy < ACTIVATE_SLOP_SQ) return;
-      touchDecided.value = true;
-      if (absDx > absDy) {
-        GestureStateManager.activate(event.handlerTag);
-      } else {
-        GestureStateManager.fail(event.handlerTag);
-      }
-    },
-    onTouchesUp: () => {
-      'worklet';
-      if (holdMs > 0) {
-        heldLast.value = !touchTravelled.value && Date.now() - touchStartAt.value >= holdMs;
-      }
-    },
-    onTouchesCancel: () => {
-      'worklet';
-      if (holdMs > 0) {
-        heldLast.value = (!touchTravelled.value && Date.now() - touchStartAt.value >= holdMs) || touchAfterHold.value;
-      }
-    },
+    edgeMargin,
+    holdMs,
+    windowWidth: windowWidthSV,
     onBegin: () => {
       'worklet';
       if (resolveBounds !== undefined) runOnJS(refreshBounds)();
     },
-    onActivate: (event) => {
+    onStart: () => {
       'worklet';
       cancelAnimation(translateX);
       cancelAnimation(opacity);
-      isActive.value = true;
-      activateDx.value = event.translationX;
       dragStartOffset.value = translateX.value;
     },
-    onUpdate: (event) => {
+    onDrag: (drag) => {
       'worklet';
-      const drag = event.translationX - activateDx.value;
       const offset = dragStartOffset.value + drag;
       const width = containerWidth.value > 0 ? containerWidth.value : windowWidthSV.value;
       const delta: -1 | 1 = offset < 0 ? 1 : -1;
@@ -368,25 +270,19 @@ export function HorizontalSwipeView({
         translateX.value = offset;
         opacity.value = 1 - DRAG_DIM * Math.min(1, Math.abs(offset) / Math.max(1, width));
       } else {
-        translateX.value = Math.sign(offset) * Math.min(EDGE_GIVE, Math.abs(offset) * EDGE_RESISTANCE);
+        translateX.value = edgeGive(offset);
         opacity.value = 1;
       }
     },
-    onDeactivate: (event) => {
+    onRelease: (release) => {
       'worklet';
-      isActive.value = false;
-      const drag = event.translationX - activateDx.value;
+      const { drag, canceled } = release;
       const offset = dragStartOffset.value + drag;
-      const totalDx = touchLastX.value - touchStartX.value;
       const width = containerWidth.value > 0 ? containerWidth.value : windowWidthSV.value;
       const delta: -1 | 1 = drag !== 0 ? (drag < 0 ? 1 : -1) : offset < 0 ? 1 : -1;
       const canStep = delta === 1 ? canNextSV.value : canPrevSV.value;
       const halfway = Math.abs(offset) >= width * 0.5;
-      const flick =
-        Math.abs(event.velocityX) >= SWIPE_FLICK_VELOCITY &&
-        Math.abs(totalDx) >= SWIPE_FLICK_MIN_DISTANCE &&
-        Math.sign(event.velocityX) === Math.sign(drag);
-      if (!event.canceled && canStep && (halfway || flick)) {
+      if (!canceled && canStep && (halfway || flicked(release))) {
         if (reduceMotionSV.value) {
           translateX.value = 0;
           opacity.value = 1;
@@ -404,11 +300,6 @@ export function HorizontalSwipeView({
         translateX.value = withSpring(0, SNAP_SPRING);
         opacity.value = withTiming(1, { duration: SNAP_OPACITY_MS });
       }
-    },
-    onFinalize: () => {
-      'worklet';
-      isActive.value = false;
-      touchDecided.value = false;
     },
   });
 

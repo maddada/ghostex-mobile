@@ -87,7 +87,11 @@ export function stillLoading(state: RustChatState | null): boolean {
   return document === null || (document.loadingStage ?? null) !== null || document.status == null;
 }
 
-export function useRustChat(target: RustChatTarget | null): RustChat {
+/**
+ * `seen`: whether anybody looks at the chat, or did since it is mounted. One mounted ahead for a swipe (`WarmChats.tsx`)
+ * only runs on, as one that is read ahead does (`readAhead.ts`), and counts as opened once its tab is selected.
+ */
+export function useRustChat(target: RustChatTarget | null, seen = true): RustChat {
   const machineId = target?.machine.id ?? '';
   const projectId = target?.projectId ?? '';
   const sessionId = target?.sessionId ?? '';
@@ -105,13 +109,10 @@ export function useRustChat(target: RustChatTarget | null): RustChat {
    */
   const early = useRef<UserAction[]>([]);
 
+  // Before the other one, so that a chat somebody opens starts as one that is looked at.
   useEffect(() => {
-    if (latestTarget === null) {
-      setHost(null);
-      return undefined;
-    }
+    if (latestTarget === null || !seen) return undefined;
     const held = acquireRustChatHost(latestTarget);
-    setHost(held.host);
     const opened = `${latestTarget.machine.id}:${latestTarget.sessionId}`;
     markSessionOpen(opened, 'mounted');
     // It ran already (`readAhead.ts`): its newest rows are in this first drawing.
@@ -119,6 +120,15 @@ export function useRustChat(target: RustChatTarget | null): RustChat {
       markSessionOpen(opened, 'coreAnswer');
       markSessionOpen(opened, 'livePaint');
     }
+    return held.release;
+  }, [latestTarget, seen]);
+  useEffect(() => {
+    if (latestTarget === null) {
+      setHost(null);
+      return undefined;
+    }
+    const held = acquireRustChatHost(latestTarget, true);
+    setHost(held.host);
     return () => {
       setHost(null);
       early.current = [];
@@ -140,8 +150,8 @@ export function useRustChat(target: RustChatTarget | null): RustChat {
     [latestTarget],
   );
   useEffect(() => {
-    if (kept !== null) markSessionOpen(`${machineId}:${sessionId}`, 'cachedPaint');
-  }, [kept, machineId, sessionId]);
+    if (kept !== null && seen) markSessionOpen(`${machineId}:${sessionId}`, 'cachedPaint');
+  }, [kept, seen, machineId, sessionId]);
   // Once the core had something to show, its later loading is its own to draw.
   const replaced = useRef<PaintedChat | null>(null);
   if (kept !== null && !stillLoading(state)) replaced.current = kept;

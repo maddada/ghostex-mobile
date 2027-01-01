@@ -97,5 +97,17 @@ export function useChatColumn(loaded: boolean) {
   useLayoutEffect(() => {
     if (loaded) read();
   }, [loaded, read]);
-  return { column, transcript, composer, frame, measure: measurements.measure };
+  // While the Inbox opens or folds every frame has another layout: only where it rests counts.
+  const still = useRef(true);
+  const measure = useCallback(() => {
+    if (still.current) measurements.measure();
+  }, [measurements]);
+  const moving = useCallback(
+    (moves: boolean) => {
+      still.current = !moves;
+      measure();
+    },
+    [measure],
+  );
+  return { column, transcript, composer, frame, measure, moving };
 }

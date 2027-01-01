@@ -58,6 +58,7 @@ import { Glyph, type GlyphName } from './icons';
 import { useAnswerGuard } from './AnswerGuard';
 import { ApprovalSpansText, hasApprovalSpans, omittedApprovalChars } from './ApprovalText';
 import { ASKS_GROUP_NAME, ASKS_GROUP_PLURAL, ASKS_GROUP_SINGULAR, INBOX_NAME, asksCountWords } from './inboxLabels';
+import type { InboxPlace } from '../../rust/paintedChat';
 import { arr, isTrue, obj, realStr, str, type JsonRecord } from './json';
 import { SenderLine } from './SenderLine';
 import { nextOptimisticToggle, reconcileOptimisticToggle, type OptimisticToggle } from './optimisticToggle';
@@ -139,6 +140,7 @@ import {
   RestMark,
 } from './InboxStatuses';
 import { SuggestionReports } from './SuggestionReports';
+import { InboxFold } from './InboxFold';
 import { InboxHoldArea, heldKeys, holdRows, mergesDrawn, onlyDrawn, type InboxHold } from './InboxHold';
 import {
   CatchUpButton,
@@ -355,6 +357,9 @@ export function WorkDock({
   maxHeight,
   artFrame,
   gapBelow = 6,
+  moves = true,
+  onMoving,
+  surface,
 }: {
   document: ChatDocument | null;
   chat: RustChat;
@@ -381,6 +386,12 @@ export function WorkDock({
   artFrame?: RefObject<ViewInstance | null>;
   /** The space under it: the stack's gap to the working card, or its share of the gap to the box. */
   gapBelow?: number;
+  /** Whether its list eases open and shut: not in a chat nobody sees. */
+  moves?: boolean;
+  /** Told as the list starts to move and once it rests. */
+  onMoving?: (moving: boolean) => void;
+  /** Its card, for the room that is kept free for it the next time the chat opens. */
+  surface?: RefObject<ViewInstance | null>;
 }) {
   // A row's `hostAction` button opens the app's own sheet instead of going to the chat core.
   const chat = useMemo<RustChat>(
@@ -455,7 +466,10 @@ export function WorkDock({
   // Where the dock stands over the chat's artwork, for the sticky headers, which draw it again (`DockStick.tsx`).
   const dockColumn = useRef<ViewInstance>(null);
   const [artPlace, setArtPlace] = useState<DockArtPlace | null>(null);
+  /** The list opens or folds: the artwork behind the headers is placed once it rests, not in every frame. */
+  const foldMoves = useRef(false);
   const placeArt = () => {
+    if (foldMoves.current) return;
     artFrame?.current?.measureInWindow((left, top, width, height) =>
       dockColumn.current?.measureInWindow((x, y) => {
         const next = { x: x - left + styles.dockColumn.paddingHorizontal, y: y - top, width, height };
@@ -817,7 +831,7 @@ export function WorkDock({
     for (const section of foldSections) if (flip.includes(section.key)) section.press();
   };
   const collapsed = !collapsible || hiddenInCore || (errorShown && !errorPeek) || (typing && !peek && !stays);
-  if (shownCollapsed.current !== null && shownCollapsed.current !== collapsed) animateNextFold();
+  if (moves && shownCollapsed.current !== null && shownCollapsed.current !== collapsed) animateNextFold();
   shownCollapsed.current = collapsed;
   const canFoldAll = !collapsed && foldSections.length > 1;
   const limit = typeof dock?.phoneLimit === 'number' ? dock.phoneLimit : 3;
@@ -890,7 +904,7 @@ export function WorkDock({
             dispatch={dispatch}
             onHeight={setLineHeight}
           />
-          <View style={[styles.dockSurface, { backgroundColor: fills.userBubble }]}>
+          <View ref={surface} style={[styles.dockSurface, { backgroundColor: fills.userBubble }]}>
             <DockHeader
               rows={rows}
               board={board}
@@ -924,7 +938,15 @@ export function WorkDock({
                 if (hiddenInCore) setOptimisticDockHidden(false);
               }}
             />
-            {collapsed ? null : (
+            <InboxFold
+              open={!collapsed}
+              moves={moves}
+              onMoving={(moving) => {
+                foldMoves.current = moving;
+                if (!moving) placeArt();
+                onMoving?.(moving);
+              }}
+            >
               <InboxHoldArea
                 waiting={heldPings.waiting + heldStatusRows.waiting}
                 onHold={holdInbox}
@@ -1195,7 +1217,7 @@ export function WorkDock({
                   ) : null}
                 </StickyDockScroll>
               </InboxHoldArea>
-            )}
+            </InboxFold>
           </View>
         </View>
         <Sheet
@@ -1574,6 +1596,32 @@ function ActivityLine({
  * The Inbox header (Q4680 B + E, Q4688 A): `[inbox icon] Inbox [tappable ghost count chips]`
  * plus Work button and chevron.
  */
+/** The Inbox without its rows, as high as it was last, until the chat core is there. Nothing in it can be pressed. */
+export function InboxPlaceholder({ height, above }: InboxPlace) {
+  const styles = useStyles();
+  const P = useTranscriptTheme();
+  const fills = useChatGlassFills(P);
+  return (
+    <View
+      style={[styles.dockColumn, styles.dockPlaced, { marginTop: above }]}
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      <View style={[styles.dockSurface, { height, backgroundColor: fills.userBubble }]}>
+        <View style={[styles.dockHead, height > DOCK_HEAD_HEIGHT + 2 ? styles.dockHeadOpen : null]}>
+          <View style={styles.dockName}>
+            <View style={styles.inboxTitleSlot}>
+              <Glyph name="inbox" size={14} color={P.foreground} />
+              <Text style={styles.inboxTitleText}>{INBOX_NAME}</Text>
+            </View>
+          </View>
+        </View>
+      </View>
+    </View>
+  );
+}
+
 function DockHeader({
   rows,
   board,
@@ -3337,6 +3385,8 @@ const useStyles = themedStyles((P) => ({
     paddingHorizontal: 12,
     paddingTop: STACK_GAP,
   },
+  // In the room kept free under the text, whose lower edge it hangs from.
+  dockPlaced: { position: 'absolute', top: '100%', paddingTop: 0 },
   // The corners of your sent messages and, as they, no border; its fill is theirs too (`glassFills.ts`).
   dockSurface: { flexShrink: 1, borderRadius: GhostexUiScale.chat, overflow: 'hidden' },
   dockRows: { padding: 4 },

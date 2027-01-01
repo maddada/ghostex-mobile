@@ -22,7 +22,7 @@ import { useNavigation } from '@react-navigation/native';
 import { machineNameById, useMachinesStore } from '../../machines/store';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Clipboard from 'expo-clipboard';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   Keyboard,
@@ -33,6 +33,7 @@ import {
   TextInput,
   View,
   type StyleProp,
+  type ViewInstance,
   type ViewStyle,
 } from 'react-native';
 
@@ -82,7 +83,7 @@ import { DetailsToggle } from './cards/DetailsToggle';
 import { ErrorLine } from './cards/ErrorLine';
 import { useCardText } from './cards/primitives';
 import { ToneButton, ToneCard } from './cards/ToneCard';
-import { WorkDock, dockHeightCap, workDockShown } from './cards/WorkCards';
+import { InboxPlaceholder, WorkDock, dockHeightCap, workDockShown } from './cards/WorkCards';
 import { SuggestedPromptPill, suggestedPromptGapBelow } from './cards/SuggestedPromptPill';
 import { SUGGESTED_PROMPTS_ON_PHONE } from './cards/suggestedPromptsOnPhone';
 import { useChatColumn } from './chatColumn';
@@ -100,7 +101,8 @@ import { ConnectionLostNotice, SpinnerNotice, useConnectionLostNoticeShown } fro
 import type { BoardFocus } from './cards/CoordinatorBoard';
 import { num, obj, str } from './cards/json';
 import { remoteWorkerNotice, remoteWorkerOfAction, signInThereNotice } from './cards/remoteWorker';
-import { PILLS_IN_DOCK_BAR, PillsStrip, type PillsStripLinks } from './cards/PillsStrip';
+import { PILLS_IN_DOCK_BAR, PillsStrip, PillsStripPlace, type PillsStripLinks } from './cards/PillsStrip';
+import { STRIP } from './cards/pillsStripHeight';
 import { SwitchToNativeSheet, SwitchToTerminalSheet } from './cards/SwitchToNativeSheet';
 import { GbotDeskBar } from './cards/GbotDesk';
 import { SideChatBar } from './cards/SideChats';
@@ -155,6 +157,7 @@ import { ChatToast, toastKindOfLevel, type Toast } from './ChatToast';
 import { SavedCopyLine } from './composer/SavedCopyLine';
 import { ChatExtensionSlots } from './extensions/ChatExtensionSlots';
 import { useChatExtensionUndo } from './extensions/useChatExtensionUndo';
+import { useChatSheet } from './chatPager';
 import { TabSwipeView, type TabSwipe } from './TabSwipe';
 import { ReplyCardSheet } from './cards/RecentAnswers';
 import { TranscriptMenuSheet, type TranscriptMenuHost } from './transcript/TranscriptMenu';
@@ -183,9 +186,10 @@ export type NativeChatScreenProps = {
   /** Keeps the chat loading offscreen until chat mode is selected. */
   visible: boolean;
   /**
-   * Kept mounted for a recent tab that is not the selected one (`WarmChats.tsx`), with `visible` false: the chat keeps
-   * its full size, so its rows and its scroll position are there the moment its tab is selected again, but draws
-   * nothing, takes no touches, closes its sheets and the keyboard, and tells the core it is hidden.
+   * Kept mounted for a tab that is not the selected one (`WarmChats.tsx`), with `visible` false: the chat keeps its full
+   * size and its looks, so a swipe shows it as it will stand there, and its rows and its scroll position are there the
+   * moment its tab is selected, but it takes no touches, closes its sheets and tells the core it is hidden. Its sheet
+   * keeps it out of sight (`chatPager.tsx`).
    */
   parked?: boolean;
   /**
@@ -203,10 +207,10 @@ export type NativeChatScreenProps = {
    * the machine reports a queue at all. */
   onQueueCountChange?: (count: number) => void;
   /**
-   * Whether the chat box shows (no question card in its place): it then keeps the bottom inset inside its own
-   * background, so the terminal screen drops its spacer below the chat.
+   * The screen's inset under the chat. The chat box keeps it inside its own background; while a question card stands in
+   * its place, the chat leaves it free.
    */
-  onComposerShownChange?: (shown: boolean) => void;
+  bottomRoom?: number;
   /** The session's links for the working card's Links pill and the tap that opens their sheet. */
   links?: PillsStripLinks | null;
   /**
@@ -216,7 +220,10 @@ export type NativeChatScreenProps = {
   inPane?: boolean;
   /** Bumped when the composer is to take the keyboard (the pane it stands in became the active one); 0 asks nothing. */
   focusRequestId?: number;
-  /** A sideways swipe on the transcript goes to the previous or next tab (`TabSwipe.tsx`); null: no swipe. */
+  /**
+   * A sideways swipe on the transcript goes to the previous or next tab (`TabSwipe.tsx`); null: no swipe. For a chat in
+   * a side of its own; one on a sheet is swiped with the sheet (`chatPager.tsx`).
+   */
   tabSwipe?: TabSwipe | null;
   style?: StyleProp<ViewStyle>;
 };
@@ -235,14 +242,18 @@ export default function NativeChatScreen({
   air = null,
   openSessionNoteRequestId = 0,
   onQueueCountChange,
-  onComposerShownChange,
+  bottomRoom = 0,
   links = null,
   inPane = false,
   focusRequestId = 0,
   tabSwipe = null,
   style,
 }: NativeChatScreenProps) {
-  const chat = useRustChat({ machine, projectId, sessionId });
+  const sheet = useChatSheet();
+  // Mounted ahead for a swipe, it counts as opened once its tab was selected.
+  const [seen, setSeen] = useState(!parked);
+  if (!parked && !seen) setSeen(true);
+  const chat = useRustChat({ machine, projectId, sessionId }, seen || !parked);
   // Share into Ghostex: what another app shared, once the chat picker chose this chat.
   useSharedItemsDelivery(chat, attachSessionKey(machine.id, sessionId));
   const theme = useTranscriptTheme();
@@ -825,11 +836,6 @@ export default function NativeChatScreen({
 
   // An image dropped anywhere on the chat view joins the draft, as the attach button adds one.
   const composerShown = !questionReplacesComposer(document);
-  // The chat box keeps the bottom inset inside its own background (`NativeComposer`'s dock), so the screen keeps none
-  // below the chat while it shows; a question card in its place leaves the screen's spacer as it was.
-  useEffect(() => {
-    onComposerShownChange?.(composerShown);
-  }, [composerShown, onComposerShownChange]);
   // More actions' Expand: the chat box fills the chat (`NativeComposer`'s `expanded`); another session starts collapsed.
   const [composerExpanded, setComposerExpanded] = useState(false);
   useEffect(() => setComposerExpanded(false), [sessionId]);
@@ -850,6 +856,8 @@ export default function NativeChatScreen({
    * instead of closing. Out of sight it must not act like the chat on screen: its sheets close as the chat that
    * unmounted closed them, the keyboard its field held goes down (the field would otherwise keep typing into a chat
    * nobody sees), and its core holds its redraw clocks (`setShown`), while its events keep arriving and applying.
+   *
+   * After a swipe the next chat's box takes the keyboard over instead, so that it stays where it is (below).
    */
   const { setShown } = chat;
   useEffect(() => {
@@ -863,10 +871,29 @@ export default function NativeChatScreen({
     setGbotSettings(null);
     setSavedPromptsOpen(false);
     closePillMenu();
-    if (TextInput.State.currentlyFocusedInput() !== null) Keyboard.dismiss();
+    const field = TextInput.State.currentlyFocusedInput();
+    // The chat in front now had its say by then.
+    if (field !== null) {
+      queueMicrotask(() => {
+        if (TextInput.State.currentlyFocusedInput() === field) Keyboard.dismiss();
+      });
+    }
     // A screen that lets go of a host it shared leaves it shown.
     return () => setShown(true);
   }, [closePillMenu, parked, setShown]);
+  /*
+   * Swiped here with the keyboard up: it stays, and typing goes on in this chat's box. A tab selected in another way
+   * lets it go, as before. Before paint, so the field that had it is not asked to close it first.
+   */
+  const [keyboardRequests, setKeyboardRequests] = useState(0);
+  const sheetKey = sheet?.sessionKey;
+  const arriving = sheet?.pager.arriving;
+  const boxThere = useRef(false);
+  boxThere.current = composerShown && document !== null;
+  useLayoutEffect(() => {
+    if (parked || arriving === undefined || arriving.current !== sheetKey || !boxThere.current) return;
+    if (TextInput.State.currentlyFocusedInput() !== null) setKeyboardRequests((count) => count + 1);
+  }, [arriving, parked, sheetKey]);
   // The dock bar's Work items button: the Work sheet, as the Work pill opens it.
   const openWorkSheet = useCallback(() => {
     setBoardFocus(null);
@@ -926,7 +953,15 @@ export default function NativeChatScreen({
    * does not chase it (`chatColumn.ts`).
    */
   const loaded = !stillLoading(chat.state);
-  const { column, transcript, composer, frame: columnFrame, measure: measureColumn } = useChatColumn(loaded);
+  const {
+    column,
+    transcript,
+    composer,
+    frame: columnFrame,
+    measure: measureColumn,
+    moving: columnMoves,
+  } = useChatColumn(loaded);
+  const inboxSurface = useRef<ViewInstance>(null);
   // In a pane, the chat's own size stands for the window's (`chatPlacement`).
   const [paneSize, setPaneSize] = useState<{ width: number; height: number } | null>(null);
   const placement = useMemo<ChatPlacement>(() => ({ inPane, size: inPane ? paneSize : null }), [inPane, paneSize]);
@@ -936,6 +971,8 @@ export default function NativeChatScreen({
       ? null
       : columnFrame.between + columnFrame.composerHeight - (chat.painted?.room ?? 0);
   const coreThere = document !== null;
+  // Of that room the chat box takes its strip of pills at once, empty, so that it has its height from the start.
+  const stripAhead = !coreThere && !inPane && (chat.painted?.room ?? 0) >= STRIP ? STRIP : 0;
   const roomCounts = visible && !parked && !composerExpanded;
   const composerRoom =
     columnFrame.composerHeight < 0
@@ -952,8 +989,12 @@ export default function NativeChatScreen({
   useEffect(() => {
     // A document that comes before the rows is neither: what stands under them comes with them.
     if (under === null || !roomCounts || keyboardUp || (coreThere && !loaded)) return;
-    notePaintedRoom(rustChatKey({ machine, projectId, sessionId }), under, coreThere);
-  }, [under, roomCounts, keyboardUp, coreThere, loaded, machine, projectId, sessionId]);
+    const text = transcript.current?.getBoundingClientRect();
+    const inbox = inboxSurface.current?.getBoundingClientRect();
+    const place =
+      text === undefined || inbox === undefined ? null : { height: inbox.height, above: inbox.top - text.bottom };
+    notePaintedRoom(rustChatKey({ machine, projectId, sessionId }), under, coreThere, place);
+  }, [under, roomCounts, keyboardUp, coreThere, loaded, machine, projectId, sessionId, transcript]);
   const [composerFocused, setComposerFocused] = useState(false);
   const [composerLong, setComposerLong] = useState(false);
   // A tap on the suggested prompt brings the keyboard up over the words it put in the chat box.
@@ -969,7 +1010,9 @@ export default function NativeChatScreen({
   const workedLineSpent = useWorkedLineSpent(document?.workingCard);
   const dockStatus = document === null ? null : dockStatusCard(document, workedLineSpent);
   const dockShown = document !== null && workDockShown(document, dockStatus);
-  const connectionLostShown = useConnectionLostNoticeShown(machine, visible, document);
+  // A chat beside this one looks as it will once its tab is selected, so a swipe ends in nothing that moves.
+  const beside = parked && sheet !== null;
+  const connectionLostShown = useConnectionLostNoticeShown(machine, visible || beside, document);
   const errorCardsShown = document !== null && chatErrorCardsShown(document);
   const errorBannerShown = connectionLostShown || errorCardsShown;
   const workingBarShown =
@@ -1011,7 +1054,7 @@ export default function NativeChatScreen({
           <ChatPlacementProvider value={placement}>
             {/* An Expo view takes no `pointerEvents`, so the preloading chat's stays on the view inside. */}
             <GhostexImageIntakeView
-              style={[styles.root, style, !visible && (parked ? styles.parked : styles.preloading)]}
+              style={[styles.root, style, !visible && !parked && styles.preloading]}
               dropTarget={visible && composerShown}
               onImages={receiveImages}
               onDropActive={(event) => setDropActive(event.nativeEvent.active)}
@@ -1058,10 +1101,13 @@ export default function NativeChatScreen({
                 <TranscriptSearchBar chat={chat} />
                 <View
                   ref={transcript}
-                  style={[styles.transcript, chat.painted === null ? null : { marginBottom: chat.painted.room }]}
+                  style={[
+                    styles.transcript,
+                    chat.painted === null ? null : { marginBottom: chat.painted.room - stripAhead },
+                  ]}
                   onLayout={measureColumn}
                 >
-                  <TabSwipeView swipe={tabSwipe} shown={!parked}>
+                  <TabSwipeView swipe={tabSwipe}>
                     <NativeTranscript chat={chat} active={visible} sessionKey={attachSessionKey(machine.id, sessionId)} />
                     {/* Scroll-to-bottom, floating over the transcript's bottom edge. */}
                     {document === null ? null : <LoneScrollBottom />}
@@ -1072,6 +1118,7 @@ export default function NativeChatScreen({
                   </TabSwipeView>
                   {/* The chat's toast, just above its controls (ChatToast.tsx). */}
                   <ChatToast toast={toast} active={visible && !parked && screenFocused} />
+                  {!coreThere && chat.painted?.inbox != null ? <InboxPlaceholder {...chat.painted.inbox} /> : null}
                 </View>
                 {/* Error and connection banners sit above the Inbox dock and collapse it to its header
                   row while shown (`NativeChatErrorCards`, `ConnectionLostNotice`). The offline computer
@@ -1085,7 +1132,7 @@ export default function NativeChatScreen({
                 {document?.computerNotice != null ? null : (
                   <ConnectionLostNotice
                     machine={machine}
-                    active={visible}
+                    active={visible || beside}
                     document={document}
                     gapBelow={errorCardsShown || belowErrorsPresent ? 0 : STACK_GAP - COMPOSER_TOP_PADDING}
                   />
@@ -1149,9 +1196,12 @@ export default function NativeChatScreen({
                     onOpenWork={openWorkSheet}
                     onAskSettled={(title) => show(title, false)}
                     onUndoToast={showUndo}
-                    typing={composerShown && ((composerFocused && keyboardUp) || composerLong)}
+                    typing={composerShown && (((composerFocused || beside) && keyboardUp) || composerLong)}
                     errorShown={errorBannerShown}
                     artFrame={column}
+                    moves={visible}
+                    onMoving={columnMoves}
+                    surface={inboxSurface}
                     {...(dockCap !== undefined ? { maxHeight: dockCap } : {})}
                     gapBelow={
                       document === null
@@ -1182,7 +1232,7 @@ export default function NativeChatScreen({
                       hostActions={composerHostActions}
                       openAccountsRequestId={accountsRequestId}
                       openModelRequestId={modelRequestId}
-                      focusRequestId={focusRequestId + promptFocusRequests}
+                      focusRequestId={focusRequestId + promptFocusRequests + keyboardRequests}
                       onFocusChange={setComposerFocused}
                       onLongTextChange={setComposerLong}
                       voiceCallTitle={title}
@@ -1194,6 +1244,7 @@ export default function NativeChatScreen({
                       air={air === null ? null : { color: air.owner?.color ?? null }}
                       onExpandedChange={setComposerExpanded}
                       {...(composerRoom !== undefined ? { room: composerRoom } : {})}
+                      strip={stripAhead > 0 ? <PillsStripPlace /> : undefined}
                       {...(document !== null
                         ? {
                             renderStrip: (draftToggles, controlPanel, box) => (
@@ -1248,6 +1299,7 @@ export default function NativeChatScreen({
                     </PassingPlaceContext.Provider>
                   </View>
                 )}
+                {composerShown || bottomRoom === 0 ? null : <View style={{ height: bottomRoom }} />}
                 {composerShown || document === null ? null : (
                   <QuestionModelSheet chat={chat} document={document} openRequestId={modelRequestId} />
                 )}
@@ -1969,8 +2021,6 @@ const styles = StyleSheet.create({
   transcript: { flex: 1, minHeight: 0 },
   error: { paddingHorizontal: 16, paddingVertical: 12 },
   preloading: { position: 'absolute', top: -2, left: -2, width: 1, height: 1, opacity: 0 },
-  /** A warm chat out of sight keeps its size, so its rows and its scroll position stay laid out (`WarmChats.tsx`). */
-  parked: { opacity: 0 },
   dropHighlight: {
     position: 'absolute',
     top: 6,

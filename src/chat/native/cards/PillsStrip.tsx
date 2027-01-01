@@ -152,6 +152,17 @@ export function pillsStripShown(
   );
 }
 
+/** The strip without its pills, for a chat whose core isn't there yet: the box then has its height from the start. */
+export function PillsStripPlace() {
+  const styles = useStyles();
+  return (
+    <View style={[styles.strip, { height: STRIP }]}>
+      <View style={styles.bandScroll} />
+      <View style={styles.hairline} />
+    </View>
+  );
+}
+
 export function PillsStrip({
   chat,
   document,

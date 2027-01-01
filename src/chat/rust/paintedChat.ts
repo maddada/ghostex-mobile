@@ -68,7 +68,12 @@ export type PaintedChat = {
   places: number[];
   /** The room the chat box and the cards over it took more than they do before the core is there; kept free meanwhile. */
   room: number;
+  /** Where its Inbox stood in that room, for the empty one that holds its place; null without one. */
+  inbox: InboxPlace | null;
 };
+
+/** The Inbox's height, and how far its upper edge was from the text over it. */
+export type InboxPlace = { height: number; above: number };
 
 type Stored = {
   v: number;
@@ -77,6 +82,7 @@ type Stored = {
   /** What an older app wrote instead of `places`: the first row's place, the others right after it. */
   from?: number;
   room: number | null;
+  inbox?: InboxPlace | null;
   document: Record<string, unknown>;
   items: TranscriptItem[];
 };
@@ -114,22 +120,50 @@ export function readPaintedChat(machineId: string, chatKey: string, nowMs = Date
     const places = stored.places ?? (typeof from === 'number' ? items.map((_, at) => from + at) : null);
     if (places?.length !== items.length) return null;
     const room = typeof stored.room === 'number' ? Math.min(Math.max(0, stored.room), MAX_ROOM) : STRIP;
-    return { document: (stored.document ?? {}) as unknown as ChatDocument, items, places, room };
+    const inbox = stored.room === null || stored.room === undefined ? null : placeIn(room, stored.inbox);
+    return { document: (stored.document ?? {}) as unknown as ChatDocument, items, places, room, inbox };
   } catch {
     // Damaged: the chat opens as one never seen here.
     return null;
   }
 }
 
-const MAX_ROOM = 400;
-const rooms = new Map<string, number>();
+/** The highest Inbox (`DOCK_MAX_HEIGHT` in `WorkCards.tsx`), the line over it and the strip of pills. */
+const MAX_ROOM = 520;
+type Room = { room: number; inbox: InboxPlace | null };
+const rooms = new Map<string, Room>();
+/** The chats whose room was measured after their rows were written. */
+const unwritten = new Set<string>();
 /** What stands under the transcript before the core is there, as last measured. */
 let bareUnder: number | null = null;
 
 /** What stands under the transcript now (`PaintedChat.room`). */
-export function notePaintedRoom(chatKey: string, under: number, coreThere: boolean): void {
+export function notePaintedRoom(
+  chatKey: string,
+  under: number,
+  coreThere: boolean,
+  inbox: InboxPlace | null = null,
+): void {
   if (!coreThere) bareUnder = under;
-  else if (bareUnder !== null) rooms.set(chatKey, Math.max(0, under - bareUnder));
+  else if (bareUnder !== null) {
+    const room = Math.max(0, under - bareUnder);
+    const was = rooms.get(chatKey);
+    if (was?.room === room && was.inbox?.height === inbox?.height && was.inbox?.above === inbox?.above) return;
+    rooms.set(chatKey, { room, inbox });
+    unwritten.add(chatKey);
+  }
+}
+
+/** Whether what is written of the chat has another room than it was last seen with. */
+export function paintedRoomUnwritten(chatKey: string): boolean {
+  return unwritten.has(chatKey);
+}
+
+/** The Inbox's place if it fits in the room that is kept free, so that the empty one never lies on the chat box. */
+function placeIn(room: number, inbox: Partial<InboxPlace> | null | undefined): InboxPlace | null {
+  const { height, above } = inbox ?? {};
+  if (typeof height !== 'number' || typeof above !== 'number' || height <= 0 || above < 0) return null;
+  return height + above <= room ? { height, above } : null;
 }
 
 /**
@@ -137,12 +171,12 @@ export function notePaintedRoom(chatKey: string, under: number, coreThere: boole
  * it gets the strip of pills, which every chat with a message has. A guess kept like a measured one stayed: 0, when none
  * had been on screen yet, and the text of such a chat moved up when the core came.
  */
-function keptRoom(file: File): number | null {
+function keptRoom(file: File): { room: number | null; inbox: InboxPlace | null } {
   try {
     const stored = file.exists ? (JSON.parse(file.textSync()) as Partial<Stored> | null) : null;
-    return typeof stored?.room === 'number' ? stored.room : null;
+    return { room: typeof stored?.room === 'number' ? stored.room : null, inbox: stored?.inbox ?? null };
   } catch {
-    return null;
+    return { room: null, inbox: null };
   }
 }
 
@@ -198,7 +232,7 @@ export function writePaintedChat(
     const fields: Record<string, unknown> = {};
     for (const field of ROW_FIELDS) if (document[field] !== undefined) fields[field] = document[field];
     const places = rowsToKeep(document, items);
-    const parts = { v: VERSION, key: chatKey, room: rooms.get(chatKey) ?? keptRoom(file), document: fields };
+    const parts = { v: VERSION, key: chatKey, ...(rooms.get(chatKey) ?? keptRoom(file)), document: fields };
     let chars = JSON.stringify(parts).length;
     const rows: string[] = [];
     for (let at = places.length - 1; at >= 0; at -= 1) {
@@ -216,6 +250,7 @@ export function writePaintedChat(
     const value = `${head.slice(0, -1)},"items":[${rows.join(',')}]}`;
     if (!file.exists) file.create({ intermediates: true, overwrite: true });
     file.write(value);
+    unwritten.delete(chatKey);
     onKept?.(chatKey);
     return true;
   } catch {

@@ -65,3 +65,23 @@ test('what was measured on screen goes first', async () => {
   write(run, 'shown');
   expect(run.readPaintedChat('one', 'shown').room).toBe(60);
 });
+
+test('the Inbox keeps its place, and a room measured after the rows were written is written too', async () => {
+  const run = await started(4);
+  const inbox = { height: 90, above: 40 };
+  run.notePaintedRoom('shown', 100, false);
+  write(run, 'shown');
+  expect(run.paintedRoomUnwritten('shown')).toBe(false);
+  run.notePaintedRoom('shown', 260, true, inbox);
+  expect(run.paintedRoomUnwritten('shown')).toBe(true);
+  write(run, 'shown');
+  expect(run.paintedRoomUnwritten('shown')).toBe(false);
+  run.notePaintedRoom('shown', 260, true, { ...inbox });
+  expect(run.paintedRoomUnwritten('shown')).toBe(false);
+  expect(run.readPaintedChat('one', 'shown')).toMatchObject({ room: 160, inbox });
+
+  // One that would lie on the chat box is left out.
+  run.notePaintedRoom('shown', 200, true, inbox);
+  write(run, 'shown');
+  expect(run.readPaintedChat('one', 'shown')).toMatchObject({ room: 100, inbox: null });
+});

@@ -86,7 +86,7 @@ import { SHARED_DIRECTORY } from './wasm-core/bridgeEncoding';
 import { projectOrigin, subscribeProjectOrigin } from './projectOrigin';
 import { machineChatExtensions, subscribeChatExtensions } from './chatExtensions';
 import { chatsForgotten } from './forgetChats';
-import { writePaintedChat } from './paintedChat';
+import { paintedRoomUnwritten, writePaintedChat } from './paintedChat';
 import {
   onStorageStoreWritten,
   readRecord,
@@ -890,7 +890,8 @@ export class RustChatHost {
     const { status, document, items } = this.getState();
     // A core that is starting again has no rows yet, which says nothing about the chat.
     if (status !== 'running') return;
-    if (this.target.pageBox !== undefined || document === null || items === this.paintedItems) return;
+    if (this.target.pageBox !== undefined || document === null) return;
+    if (items === this.paintedItems && !paintedRoomUnwritten(this.retainedKey)) return;
     if (items.length === 0 && ((document.loadingStage ?? null) !== null || document.status !== 'ready')) return;
     this.paintedItems = items;
     if (chatsForgotten(this.target.machine.id)) return;
