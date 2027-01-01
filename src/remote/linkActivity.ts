@@ -48,6 +48,8 @@ const settledListeners = new Map<string, Set<() => void>>();
 const transfers = new Map<string, Set<Transfer>>();
 /** Bumped whenever a heavy transfer starts on a machine, so passive RTT probes can discard overlapped samples. */
 const transferVersions = new Map<string, number>();
+/** Bumped whenever anything is asked on a computer's connection, small or heavy. */
+const askedCounts = new Map<string, number>();
 const lastProgressAt = new Map<string, number>();
 const progressListeners = new Map<string, Set<() => void>>();
 const idleListeners = new Map<string, Set<() => void>>();
@@ -110,7 +112,17 @@ export function connectionOwes(slot: string): boolean {
   return commandsOn(machineId, slot) > 0 || transfersOn(machineId, slot).length > 0;
 }
 
-/** The same, for what would be lost with the connection: a chat that is loading is simply read again. */
+/** The same for the connection `machineId` has now. */
+export function linkOwes(machineId: string): boolean {
+  return connectionOwes(currentSlot(machineId));
+}
+
+/** How much was asked on `machineId`'s connections so far: whether anything was asked while something else was timed. */
+export function linkAsked(machineId: string): number {
+  return askedCounts.get(machineId) ?? 0;
+}
+
+/** `connectionOwes` for what would be lost with the connection: a chat that is loading is simply read again. */
 export function connectionWouldLose(slot: string): boolean {
   const machineId = machineOfSlot(slot);
   return commandsOn(machineId, slot) > 0 || transfersOn(machineId, slot).some(({ brings }) => brings !== 'answer');
@@ -231,6 +243,7 @@ export function beginLinkTransfer(
   brings: Brings = 'answer',
 ): ((delivered: boolean, bytes?: number) => void) & { came(bytes: number): void } {
   transferVersions.set(machineId, (transferVersions.get(machineId) ?? 0) + 1);
+  askedCounts.set(machineId, linkAsked(machineId) + 1);
   const transfer: Transfer = { slot: currentSlot(machineId), until: Date.now() + maxMs, startedAt: Date.now(), brings };
   let set = transfers.get(machineId);
   if (set === undefined) {
@@ -297,6 +310,7 @@ export async function trackLinkUpload<T>(machineId: string, maxMs: number, task:
  * Ending twice does nothing.
  */
 export function noteAsked(machineId: string): (delivered: boolean, bytes?: number) => void {
+  askedCounts.set(machineId, linkAsked(machineId) + 1);
   const asked: Asked = { slot: currentSlot(machineId) };
   const open = commands.get(machineId) ?? new Set<Asked>();
   commands.set(machineId, open.add(asked));

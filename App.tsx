@@ -15,6 +15,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import type { RootStackParamList } from './src/navigation/types';
 import { initAlerts } from './src/app/alerts';
+import { notePersonActive } from './src/app/personWaits';
 import { initAutoReconnect, redialAfterServerStop } from './src/app/autoReconnect';
 import { installEasyConnectLinkKeys } from './src/machines/easyConnectLinkKey';
 import { checkForCrashReport, noteCrashRoute } from './src/app/crashReports';
@@ -385,7 +386,7 @@ function AppContent() {
   }, []);
 
   return (
-    <GestureHandlerRootView style={styles.root}>
+    <GestureHandlerRootView style={styles.root} onTouchStart={notePersonActive}>
       <SafeAreaProvider>
         {/* Syncs natively downloaded OTA updates into overTheAir.ts without rendering UI. */}
         <OverTheAirWatcher />
