@@ -69,7 +69,7 @@ export default function ViewerDialog({
   const layout = useRemoteScreenLayout();
   const reduceMotion = useReduceMotion();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
-  const { mounted, progress, translateY, onPanelLayout } = useSheetPresence(visible);
+  const { mounted, progress, translateY, panelRef, onPanelLayout } = useSheetPresence(visible);
   const drag = useGrabberDrag(visible, onDismiss);
 
   const snapshot = useRef({ title, shortcutKeys, subtitle, message, icon, iconNode, actions });
@@ -103,6 +103,7 @@ export default function ViewerDialog({
       >
         <Animated.View
           testID={testID ?? 'viewer-dialog'}
+          ref={panelRef}
           onLayout={onPanelLayout}
           style={[
             styles.panel,

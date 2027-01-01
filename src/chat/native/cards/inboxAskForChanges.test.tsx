@@ -179,6 +179,7 @@ mockModule('react-native', () => ({
     View: host('Animated.View'),
     Value,
     add: () => 0,
+    multiply: () => 0,
     timing: () => ({
       start: (done?: (result: { finished: boolean }) => void) => {
         if (done !== undefined) animations.push(() => done({ finished: true }));

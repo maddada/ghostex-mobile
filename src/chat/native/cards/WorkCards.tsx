@@ -348,6 +348,7 @@ export function WorkDock({
   sessionId,
   status = null,
   onOpenWork,
+  onOpenWorkGroup,
   onAskSettled,
   onUndoToast,
   typing = false,
@@ -362,6 +363,8 @@ export function WorkDock({
   status?: WorkingCardValue | null;
   /** Opens the Work sheet, as the Work pill does (the chat screen's pill sheet). */
   onOpenWork?: () => void;
+  /** A count beside the Inbox: the Work sheet at that group. */
+  onOpenWorkGroup?: (group: string) => void;
   /** A row's button that opens something of the app's (`{ type: 'hostAction', action }`, gx-chat-core `extras/dock_stack.rs`): Pick model. */
   onHostAction?: (action: string) => void;
   /** Shows the chat's toast for an ask settled elsewhere while its sheet was open: "Answered" or "Withdrawn". */
@@ -903,7 +906,9 @@ export function WorkDock({
                   ? openBlocked()
                   : group === 'review'
                     ? openReview()
-                    : dispatch({ type: 'showCoordinatorBoardGroup', group } as never)
+                    : onOpenWorkGroup !== undefined
+                      ? onOpenWorkGroup(group)
+                      : dispatch({ type: 'showCoordinatorBoardGroup', group } as never)
               }
               catchUp={catchUpButton}
               onCatchUp={(command) => dispatch(command as never)}

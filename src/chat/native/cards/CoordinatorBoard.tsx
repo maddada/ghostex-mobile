@@ -68,6 +68,7 @@ import { LandedLine, WorkDetails } from './WorkDetails';
 import { HoldHint, workActions } from './workActions';
 import { shortAge } from './questionAge';
 import { showAlert } from '../../../components/common/dialog/alert';
+import { useAfterSheetSlide } from '../../../components/common/useSheetPresence';
 import { runSnoozeChoice } from '../../../components/common/dialog/pickSnoozeEnd';
 
 /** Each group's colour: the sidebar's question pink, approval red and working amber. */
@@ -614,7 +615,13 @@ function ClosedAnswers({
 }
 
 /** A board pill's tap (gx-chat-core `show_item`): the card to show, once per `seq`. */
-export type BoardFocus = { key: string; group?: string; seq: number };
+export type BoardFocus = {
+  key: string;
+  group?: string;
+  seq: number;
+  /** A tap on this phone named the group and the core has not answered yet: the board shows it unfolded already. */
+  asked?: boolean;
+};
 
 type BoardMenuProps = {
   chat: RustChat;
@@ -708,8 +715,35 @@ function GroupBlinkOutline({ light }: { light: boolean }) {
   );
 }
 
+/** A closed card at its lowest, to work out how many fill the sheet. */
+const LOWEST_CARD = 56;
+
 /** The id of the fold at the end of the list. */
 const AGENT_FOLD = 'agent';
+
+/** The folds a tapped count opens before the core answers (`BoardFocus.asked`): its group's, and the fold around it. */
+function askedOpen(document: ChatDocument, focus: BoardFocus | null): Record<string, OptimisticToggle> {
+  const board = obj(document.coordinatorBoard);
+  const asked = focus?.asked === true ? focus.group : undefined;
+  if (board === null || asked === undefined) return {};
+  const fold = obj(board.agentFold);
+  const shut: Record<string, OptimisticToggle> = {};
+  if (arr(fold?.groups).includes(asked) && !isTrue(fold, 'open')) {
+    shut[AGENT_FOLD] = nextOptimisticToggle(undefined, true, false);
+  }
+  const group = arr(board.groups).find((one) => str(one, 'id') === asked);
+  if (group !== undefined && !isTrue(group, 'open')) shut[asked] = nextOptimisticToggle(undefined, true, false);
+  return shut;
+}
+
+/** The same for its "5 more": every row of the group shows. */
+function askedExpanded(document: ChatDocument, focus: BoardFocus | null): Record<string, OptimisticToggle> {
+  const asked = focus?.asked === true ? focus.group : undefined;
+  if (asked === undefined) return {};
+  const group = arr(obj(document.coordinatorBoard)?.groups).find((one) => str(one, 'id') === asked);
+  if (group === undefined || str(group, 'moreLabel') === 'Show fewer') return {};
+  return { [asked]: nextOptimisticToggle(undefined, true, false) };
+}
 
 function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null }: BoardMenuProps) {
   const styles = useStyles();
@@ -725,8 +759,12 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
   // Optimistic Work Items section open/expanded overrides so tapping a heading responds on the
   // next frame using `group.columnRows` while `gx-chat-core` settles in the background (desktop
   // mirror: `CoordinatorBoardView::board_group_open_overrides` & `board_group_expanded_overrides`).
-  const [groupOpenOverrides, setGroupOpenOverrides] = useState<Record<string, OptimisticToggle>>({});
-  const [groupExpandedOverrides, setGroupExpandedOverrides] = useState<Record<string, OptimisticToggle>>({});
+  const [groupOpenOverrides, setGroupOpenOverrides] = useState<Record<string, OptimisticToggle>>(() =>
+    askedOpen(document, focus),
+  );
+  const [groupExpandedOverrides, setGroupExpandedOverrides] = useState<Record<string, OptimisticToggle>>(() =>
+    askedExpanded(document, focus),
+  );
   // The groups the user has no part in sit under one fold at the end (gx-chat-core `work_panel::AGENT_FOLD`, with
   // the user's decision); a chat core from before it lists them by themselves.
   const agentFold = obj(obj(document?.coordinatorBoard)?.agentFold);
@@ -737,8 +775,9 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
   );
   const focusSeq = focus?.seq ?? null;
   const focusGroup = focus?.group ?? null;
+  const focusAsked = focus?.asked === true;
   useEffect(() => {
-    if (focusSeq === null) return;
+    if (focusSeq === null || focusAsked) return;
     setGroupOpenOverrides((prev) => {
       if (Object.keys(prev).length === 0) return prev;
       if (focusGroup) {
@@ -750,7 +789,7 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
       }
       return {};
     });
-  }, [focusSeq, focusGroup]);
+  }, [focusSeq, focusGroup, focusAsked]);
   useEffect(() => {
     setGroupOpenOverrides((prev) => {
       const keys = Object.keys(prev);
@@ -793,15 +832,20 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
     if (focus.group) {
       const groupY = groupTops.current[focus.group];
       if (groupY === undefined) return;
+      // A sheet that opens at a group comes up with it in place; only one that is up already moves to it. The first
+      // group is the top of the list, with the hint over it.
+      const opening = scrolledFor.current === null;
       scrolledFor.current = focus.seq;
-      list.current?.scrollTo({ y: Math.max(0, groupY - 8), animated: true });
+      const first = str(listedGroups[0], 'id') === focus.group;
+      list.current?.scrollTo({ y: first ? 0 : Math.max(0, groupY - 8), animated: !opening });
       return;
     }
     const card = cardTops.current[focus.key];
     const group = card !== undefined ? groupTops.current[card.group] : undefined;
     if (card === undefined || group === undefined) return;
+    const opening = scrolledFor.current === null;
     scrolledFor.current = focus.seq;
-    list.current?.scrollTo({ y: Math.max(0, group + card.y - 8), animated: true });
+    list.current?.scrollTo({ y: Math.max(0, group + card.y - 8), animated: !opening });
   };
   useEffect(() => {
     if (focus === null) return undefined;
@@ -829,7 +873,8 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
   const [chooseFor, setChooseFor] = useState<string | null>(null);
   // The card under a finger: an opened card lights its title line, the part that shuts it.
   const [pressedKey, setPressedKey] = useState<string | null>(null);
-  const { width: screenWidth, fontScale } = useWindowDimensions();
+  const { width: screenWidth, height: screenHeight, fontScale } = useWindowDimensions();
+  const slid = useAfterSheetSlide();
   // The chat the dock registered, so a Reply from here keeps its draft (`replyDrafts.ts`).
   const scope = replyDraftScopeOf(chat.dispatch);
   // A Reply from here opens in this chat.
@@ -877,6 +922,10 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
     setTopicDraft(null);
     if (words !== (board === null ? topicOpenedOn.current : realTopic)) chat.dispatch({ type: 'setWorkTopic', text: words } as unknown as UserAction);
   };
+  // The sheet comes up with the cards that fill it, from the group it opens at, and the rest follow once it stands
+  // (`useAfterSheetSlide`): a long list took longer to draw than the whole slide.
+  let room = slid || (focus !== null && focus.group === undefined) ? Infinity : Math.ceil((screenHeight * 0.8) / LOWEST_CARD);
+  let reached = focus?.group === undefined || !listedGroups.some((group) => str(group, 'id') === focus.group);
   // Puts a card's reference in the chat box so the user can comment on it, and closes the sheet.
   const mention = (reference: string) => {
     if (reference.length === 0) return;
@@ -986,6 +1035,7 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
           {!isTrue(board, 'empty') ? <HoldHint>Touch and hold a title for actions</HoldHint> : null}
           {listedGroups.map((group) => {
             const id = str(group, 'id');
+            if (id === focus?.group) reached = true;
             const coreOpen = isTrue(group, 'open');
             const open = groupOpenOverrides[id]?.target ?? coreOpen;
             const toggleOpen = () => {
@@ -1028,6 +1078,8 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
               groupRows = expanded ? allRows : allRows.slice(0, GROUP_ROWS);
               more = allRows.length <= GROUP_ROWS ? '' : expanded ? 'Show fewer' : `${allRows.length - GROUP_ROWS} more`;
             }
+            if (reached && groupRows.length > room) groupRows = groupRows.slice(0, room);
+            if (reached) room -= groupRows.length;
             const isGroupHighlighted = highlightedGroup === id;
             return (
               <View

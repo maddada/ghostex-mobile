@@ -96,7 +96,7 @@ export default function ViewerSheet({
   const broadcasting = useBroadcastMode();
   const foldMaxHeight = useFoldSheetMaxHeight({ avoidsKeyboard: false });
   const styles = useMemo(() => createStyles(appearance), [appearance]);
-  const { mounted, progress, translateY, onPanelLayout } = useSheetPresence(visible);
+  const { mounted, progress, translateY, panelRef, onPanelLayout } = useSheetPresence(visible);
   const drag = useGrabberDrag(visible, onClose);
 
   const lastChildren = useRef(children);
@@ -185,6 +185,7 @@ export default function ViewerSheet({
         />
         <Animated.View
           testID={testID ?? 'viewer-side-panel'}
+          ref={panelRef}
           onLayout={onPanelLayout}
           style={[
             styles.landscapePanel,
@@ -224,6 +225,7 @@ export default function ViewerSheet({
         {broadcasting ? <View style={{ height: roomForPill(layout) }} pointerEvents="none" /> : null}
         <Animated.View
           testID={testID ?? 'viewer-bottom-sheet'}
+          ref={panelRef}
           onLayout={onPanelLayout}
           style={[
             styles.portraitSheet,
