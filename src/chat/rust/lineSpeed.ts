@@ -16,8 +16,11 @@ import { linkAsked } from '../../remote/linkActivity';
 import { firstRead, type RustChatTarget } from './host';
 import { sessionChatRpc } from './transport';
 
-/** What the computer and the phone may take longer for a try than for one message. Less for a small one. */
-const OWN_WORK_MS = 50;
+/**
+ * What the computer and the phone may take longer for a try than for one message. Less for a small one. By 92 tries in the
+ * lab: with 50 a line of 1.2 Mbit/s counted as fast in 17 of 37, with 10 a good one as slow in 1 of 16.
+ */
+const OWN_WORK_MS = 25;
 const OWN_WORK_BYTES = 7_000;
 /** A chat that starts ahead: the largest first read seen in real chats (151 KB) and its other questions. */
 const WHOLE_CHAT_BYTES = 170_000;
@@ -31,7 +34,7 @@ const LEAST_BYTES = 3_000;
 const TRY_MESSAGES = 40;
 /** So many go first, 5 to 8 KB. Where a whole chat would take longer than `CLEARLY_SLOW_MS` by them, they are enough. */
 const FEW_MESSAGES = 20;
-const CLEARLY_SLOW_MS = 2_000;
+const CLEARLY_SLOW_MS = 2_500;
 const GIVE_UP_MS = 8_000;
 /** A line that was fast is taken for that so long. */
 const FAST_FOR_MS = 5 * 60_000;
