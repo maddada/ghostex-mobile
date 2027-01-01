@@ -119,7 +119,7 @@ import { useInventoryStore } from '../../inventory/store';
 import { jsonValuesEqual } from '../../inventory/keepUnchanged';
 import { SessionChatStream, sessionChatRpc, type LongPollCallbacks, type RpcAnswer } from './transport';
 import { netSpan } from '../../netlog/netlog';
-import { markSessionOpen } from '../../terminal/openTiming';
+import { markSessionAnswer, markSessionOpen } from '../../terminal/openTiming';
 import { arr, asJson, obj, str } from '../native/cards/json';
 import { dictationInserted } from '../native/composer/dictationTarget';
 import {
@@ -618,6 +618,7 @@ export class RustChatHost {
         }
         const event: ChatCoreEvent = { type: 'frame', frame };
         this.liveEvents.add(event);
+        markSessionAnswer(this.openTraceKey, 'stream', rawJson?.length);
         this.enqueue(event, rawJson !== undefined ? formatFrameEventJson(rawJson) : undefined);
       },
       onConnection: (update) => this.enqueue({ type: 'connection', update }),
@@ -653,7 +654,10 @@ export class RustChatHost {
         answer: sessionChatRpc(this.target.machine, 'readSessionChat', params),
         arrived: null,
       };
-      void ahead.answer.then((answer) => (ahead.arrived = answer));
+      void ahead.answer.then((answer) => {
+        ahead.arrived = answer;
+        if (answer.error === null) markSessionAnswer(this.openTraceKey, 'read');
+      });
       this.prefetchedRead = ahead;
     }
     const bootNowMs = Date.now();
@@ -2556,7 +2560,10 @@ export class RustChatHost {
       }
       if (method === 'setSessionChatDraft') this.settleDraftSave(requestId, answer);
       const event = this.settled(requestId, answer);
-      if (liveRead && answer.error === null) this.liveEvents.add(event);
+      if (liveRead && answer.error === null) {
+        this.liveEvents.add(event);
+        markSessionAnswer(this.openTraceKey, 'read');
+      }
       this.enqueue(event);
     });
   }
