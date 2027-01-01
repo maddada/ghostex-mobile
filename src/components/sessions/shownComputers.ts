@@ -130,6 +130,24 @@ export function withoutUnshownProjects(merged: MergedComputers, leftOut: LeftOut
   return { ...merged, leftOut, summary: { ...merged.summary, projects } };
 }
 
+/** What has to show again for an opened chat to stand in the list: its computer, and its copy of its project. */
+export function hidingOpenedChat(
+  { machineId, summary }: MergeComputer,
+  sessionId: string,
+  hidden: HiddenComputers,
+): HiddenComputers {
+  const session = summary.sessions.find((one) => one.sessionId === sessionId);
+  if (session === undefined) return NOTHING_HIDDEN;
+  const place = homeChatsOf(summary).placeOf(session);
+  const project = summary.projects.find((one) => one.projectId === place);
+  if (project?.isHome === true) return NOTHING_HIDDEN;
+  const copy = copyKey(machineId, project?.worktreeParentProjectId || place);
+  return {
+    machines: hidden.machines.filter((id) => id === machineId),
+    copies: hidden.copies.filter((key) => key === copy),
+  };
+}
+
 type ShownComputersState = {
   hidden: HiddenComputers;
   hydrate: () => Promise<void>;

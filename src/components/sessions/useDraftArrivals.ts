@@ -19,6 +19,7 @@ import type { MachineInventory } from '../../inventory/store';
 import { useUnifiedListStore } from '../../screens/sessions-screen/unified-list-store';
 import { useTerminalStore } from '../../terminal/sessions';
 import { useCollapseStore } from './collapseStore';
+import { hidingOpenedChat, useShownComputersStore } from './shownComputers';
 
 function createdMs(createdAt: string): number | null {
   const parsed = Date.parse(createdAt);
@@ -87,6 +88,33 @@ export function useOpenProjectDraftsOnArrival(
       useCollapseStore.getState().openSession(machineId, sessionRevealPlan(summary, session, nowMs));
     }
   }, [inventoriesByMachineId, enabled, selectedSessionKey]);
+}
+
+/**
+ * A chat the user opens shows its computer again where the list left it out, as the desktop's reveal does
+ * (packages/gx-core/src/sidebar_view/reveal.rs). Once for each opening: hiding the computer of the open chat stays.
+ */
+export function useShowOpenedComputer(inventoriesByMachineId: Record<string, MachineInventory>): void {
+  const selectedSessionKey = useTerminalStore((state) => state.selectedSessionKey);
+  const seen = useRef(selectedSessionKey);
+  useEffect(() => {
+    if (selectedSessionKey === seen.current) return;
+    if (selectedSessionKey === null) {
+      seen.current = null;
+      return;
+    }
+    for (const [machineId, { summary }] of Object.entries(inventoriesByMachineId)) {
+      if (summary === null || !selectedSessionKey.startsWith(`${machineId}:`)) continue;
+      const sessionId = selectedSessionKey.slice(machineId.length + 1);
+      if (!summary.sessions.some((session) => session.sessionId === sessionId)) continue;
+      seen.current = selectedSessionKey;
+      const { hidden, change } = useShownComputersStore.getState();
+      const { machines, copies } = hidingOpenedChat({ machineId, summary }, sessionId, hidden);
+      if (machines.length > 0) change('machines', [], machines);
+      if (copies.length > 0) change('copies', [], copies);
+      return;
+    }
+  }, [inventoriesByMachineId, selectedSessionKey]);
 }
 
 /** The Unified list's Drafts shelf. */

@@ -5,7 +5,7 @@ const { expect, test } = require('bun:test');
 
 const { normalizeMobileSummary } = await import('../../contract/mobileSummary');
 const { buildDrawerList } = await import('./drawerModel');
-const { copyKey } = await import('./shownComputers');
+const { copyKey, hidingOpenedChat } = await import('./shownComputers');
 type HiddenComputers = import('./shownComputers').HiddenComputers;
 type MachineRecord = import('../../machines/store').MachineRecord;
 
@@ -121,4 +121,13 @@ test('with every computer hidden the list says so, and with one computer nothing
   const cards = none.flatMap((block) => (block.kind === 'row' && block.item.type === 'STATE_CARD' ? [block.item] : []));
   expect(cards.map((card) => [card.title, card.hiddenComputers])).toEqual([['No computer is picked', true]]);
   expect(Object.keys(drawn({ machines: ['one'], copies: [] }, [machines[0]!])).sort()).toEqual(['one notes', 'shop']);
+});
+
+test('an opened chat shows its own computer again, and its copy of the project, and nothing else', () => {
+  const hidden = { machines: ['four', 'one'], copies: [copyKey('four', 'four-shop'), copyKey('one', 'one-shop')] };
+  const opened = (sessionId: string) =>
+    hidingOpenedChat({ machineId: 'four', summary: lists.four.summary }, sessionId, hidden);
+  expect(opened('four-chat')).toEqual({ machines: ['four'], copies: [copyKey('four', 'four-shop')] });
+  expect(opened('four-note')).toEqual({ machines: ['four'], copies: [] });
+  expect(opened('gone')).toEqual({ machines: [], copies: [] });
 });

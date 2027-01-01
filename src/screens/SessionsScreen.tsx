@@ -75,7 +75,7 @@ import {
   type RailEntry,
 } from '../components/common/verticalBar/VerticalBarArea';
 import { useCollapseStore } from '../components/sessions/collapseStore';
-import { useOpenProjectDraftsOnArrival } from '../components/sessions/useDraftArrivals';
+import { useOpenProjectDraftsOnArrival, useShowOpenedComputer } from '../components/sessions/useDraftArrivals';
 import { useSessionListClock } from '../components/sessions/useSessionListClock';
 import { holdWorkerOrder } from '../contract/workerOrder';
 import ContextMenu, { type ContextMenuItem } from '../components/sessions/ContextMenu';
@@ -1136,6 +1136,7 @@ export default function SessionsScreen({ navigation }: Props) {
     wall: tileColumns === null ? null : { columns: tileColumns, appearance: sidebarAppearance },
   });
   useOpenProjectDraftsOnArrival(inventoriesByMachineId, !unified.on);
+  useShowOpenedComputer(inventoriesByMachineId);
   const pullRefresh = useCallback((): void => {
     if (machine === null) return;
     setPullRefreshing(true);
