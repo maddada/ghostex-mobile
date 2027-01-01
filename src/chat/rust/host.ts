@@ -66,6 +66,7 @@ import {
   type TranscriptItem,
 } from './document';
 import { keeping } from './documentChanges';
+import { FirstFrame } from './firstFrame';
 import type { ChatViewRequest, EffectType } from './effects';
 import { chatClockFormat } from './clockFormat';
 import type { ChatStorageKey } from './events';
@@ -99,7 +100,7 @@ import {
 } from './storage';
 import { recordOnboardingStep } from '../../analytics/onboarding';
 import { isDemoMachine } from '../../demo/identity';
-import { chatMachineLink, noteChatAttention, TOOL_OUTPUT_CUT_CAPABILITY } from './machine-link';
+import { chatMachineLink, chatWritesEnd, noteChatAttention, TOOL_OUTPUT_CUT_CAPABILITY } from './machine-link';
 import { findUploadTokens, uploadPath } from './uploadTokens';
 import {
   KEEP_INLINE_LABEL,
@@ -283,6 +284,16 @@ export function framePlace(effects: readonly ChatCoreEffect[]): number {
   return place;
 }
 const SILENT_EFFECTS: ReadonlySet<EffectType> = new Set(['setTimer', 'updatePresentation']);
+/** The user's messages, which no read of a chat's rows may hold up. */
+const GO_FIRST: ReadonlySet<string> = new Set(['sendSessionChatMessage', 'queueSessionChatPrompt']);
+/** So long that read waits for what the user wrote. Some answers take far longer, with nothing on the line meanwhile. */
+const WRITES_FIRST_MS = 2_000;
+/** Once nothing the user wrote is on its way any more, and after `ms` in any case. */
+async function writtenOrAfter(machineId: string, ms: number): Promise<void> {
+  const written = chatWritesEnd(machineId);
+  if (written !== null) await Promise.race([written, new Promise((resolve) => setTimeout(resolve, ms))]);
+}
+
 /** Whether `effect` writes words into `store`. */
 const writes = (effect: ChatCoreEffect, store: string): effect is Extract<ChatCoreEffect, { type: 'writeStorage' }> =>
   effect.type === 'writeStorage' && effect.key.store === store && effect.value !== null;
@@ -589,6 +600,9 @@ export class RustChatHost {
   private readAhead: { boot?: ComposerBootRead | null; snapshot?: string | null; records?: Record<string, string | null> } = {};
   /** The chat's first read, sent as it opened (`start`); the core asks for it once it has started. */
   private prefetchedRead: PrefetchedRead | null = null;
+  /** The frame that brings this opening's rows, and how the read that asks for them instead is called off. */
+  private firstFrame: FirstFrame;
+  private readGivesWay: (() => void) | null = null;
   /** Backfills `theme` / `transparent` / `format` when running against an older bundled `gx-chat-wasm` core. */
   private readonly pageThumbnailRequestedTheme = new Map<string, PageThumbnailTheme>();
   private readonly pageThumbnailRpcMeta = new Map<
@@ -632,6 +646,7 @@ export class RustChatHost {
       masksStale: false,
     };
     this.poll = this.streamOf(target);
+    this.firstFrame = new FirstFrame(machine);
   }
 
   private streamOf({ machine, projectId, sessionId }: RustChatTarget): SessionChatStream {
@@ -648,6 +663,7 @@ export class RustChatHost {
         this.liveEvents.add(event);
         markSessionAnswer(this.openTraceKey, 'stream', rawJson?.length);
         this.enqueue(event, rawJson !== undefined ? formatFrameEventJson(rawJson) : undefined);
+        if (frame.type === 'sessionChatSnapshot' || frame.type === 'sessionChatReplaced') this.firstFrame.came();
       },
       onConnection: (update) => this.enqueue({ type: 'connection', update }),
     };
@@ -940,6 +956,9 @@ export class RustChatHost {
 
   /** Stops everything `start` began and frees the core; the host can `start` again. */
   private teardownCore(): void {
+    this.firstFrame.stop();
+    this.firstFrame = new FirstFrame(this.target.machine);
+    this.readGivesWay = null;
     this.appStateSubscription?.remove();
     this.appStateSubscription = null;
     this.unsubscribeSessionDirectory?.();
@@ -2563,7 +2582,14 @@ export class RustChatHost {
     }
     const liveRead = method === 'readSessionChat' && fields.beforeOffset === undefined && fields.subagent === undefined;
     const ahead = liveRead ? this.takePrefetchedRead(fields) : null;
-    const pending = ahead?.answer ?? sessionChatRpc(this.target.machine, method, fields);
+    const oneRow = liveRead && fields.limit === 1;
+    if (oneRow) this.firstFrame.expect();
+    if (GO_FIRST.has(method)) this.readGivesWay?.();
+    const pending =
+      ahead?.answer ??
+      (liveRead && !oneRow && this.firstFrame.owed()
+        ? this.readAll(fields)
+        : sessionChatRpc(this.target.machine, method, fields));
     if (method === 'sendSessionChatMessage') {
       const step = netSpan(this.target.machine.id, 'chat.sendAccepted');
       void pending.then((answer) => step.end(answer.error === null ? 'ok' : 'failed'));
@@ -2602,6 +2628,7 @@ export class RustChatHost {
         recordOnboardingStep('first_prompt', this.target.machine);
       }
       if (method === 'setSessionChatDraft') this.settleDraftSave(requestId, answer);
+      if (oneRow) this.firstFrame.answered(answer.result);
       const event = this.settled(requestId, answer);
       if (liveRead && answer.error === null) {
         this.liveEvents.add(event);
@@ -2609,6 +2636,29 @@ export class RustChatHost {
       }
       this.enqueue(event);
     });
+  }
+
+  /**
+   * The read of all rows, which the core asks for when the chat's first frame isn't there in time. It is held while that
+   * frame is still coming in (`firstFrame.ts`), and a message goes ahead of it: what is on its way is waited for, and a
+   * message sent later calls the read off, once.
+   */
+  private async readAll(fields: Record<string, unknown>): Promise<RpcAnswer> {
+    const { machine } = this.target;
+    const { firstFrame } = this;
+    // Not `unreachable`: with the frame there, the core takes this as nothing more to come.
+    const came: RpcAnswer = { error: { code: 'frameCame', message: '', endpoint: '/api/readSessionChat' } };
+    await firstFrame.hold();
+    await writtenOrAfter(machine.id, WRITES_FIRST_MS);
+    if (!firstFrame.owed()) return came;
+    const off = new AbortController();
+    const giveWay = (): void => off.abort();
+    this.readGivesWay = giveWay;
+    const answer = await sessionChatRpc(machine, 'readSessionChat', fields, undefined, off.signal);
+    if (this.readGivesWay === giveWay) this.readGivesWay = null;
+    if (!off.signal.aborted || answer.error === null) return answer;
+    await writtenOrAfter(machine.id, WRITES_FIRST_MS);
+    return firstFrame.owed() ? sessionChatRpc(machine, 'readSessionChat', fields) : came;
   }
 
   /** The read `start` sent ahead, when it is the one the core asks for. */

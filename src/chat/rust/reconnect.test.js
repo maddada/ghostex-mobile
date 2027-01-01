@@ -521,6 +521,43 @@ test("a chat's read is one thing asked on the connection, and timing the way the
   }
 });
 
+test('a read that is called off ends there: nothing is repaired and nothing asked again', async () => {
+  const { link } = await resume('called');
+  handshake.resolve({ capabilities: [], port: 1234, localPort: 1234, confirmed: Promise.resolve(true) });
+  await advance(0);
+  sockets[0].onopen();
+  const fetched = globalThis.fetch;
+  const asked = [];
+  globalThis.fetch = (url, { signal }) =>
+    new Promise((_, no) => {
+      asked.push(String(url));
+      signal.addEventListener('abort', () => no(new Error('Aborted')));
+    });
+  const params = { projectId: 'p', sessionId: 's', limit: 300 };
+  try {
+    const off = new AbortController();
+    let answer;
+    void link.request('readSessionChat', params, 30_000, undefined, off.signal).then((got) => (answer = got));
+    await advance(10);
+    await advance(10);
+    expect(asked.length).toBe(1);
+    off.abort();
+    await advance(10);
+    await advance(10);
+    expect(answer.answer.error.code).toBe('unreachable');
+    // Before it was on its way, the same.
+    answer = undefined;
+    void link.request('readSessionChat', params, 30_000, undefined, off.signal).then((got) => (answer = got));
+    await advance(10);
+    await advance(10);
+    expect(answer.answer.error.code).toBe('unreachable');
+    await advance(1_000);
+    expect([asked.length, sockets.length, link.current(), link.socketUp()]).toEqual([1, 1, 'socket', true]);
+  } finally {
+    globalThis.fetch = fetched;
+  }
+});
+
 test('a sleeping chat, whose snapshot never comes, counts as unanswered for five seconds only', async () => {
   const { beginLinkTransfer, linkOwes } = await import('../../remote/linkActivity');
   const { link } = await resume('asleep');

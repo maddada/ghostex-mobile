@@ -38,7 +38,19 @@ const real = {
   backend: { ...(await import('./core-backend')) },
   transport: { ...(await import('./transport')) },
   storage: { ...(await import('./storage')) },
+  firstFrame: { ...(await import('./firstFrame')) },
 };
+/** What the chat asks the computer for, with a way to answer each, and what the watch over its first frame says. */
+let asked = [];
+let frameHeld = null;
+mock.module('./firstFrame', () => ({
+  ...real.firstFrame,
+  FirstFrame: class extends real.firstFrame.FirstFrame {
+    hold() {
+      return frameHeld;
+    }
+  },
+}));
 mock.module('react-native', () => ({
   ...reactNative,
   AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
@@ -48,7 +60,12 @@ mock.module('./core-backend', () => ({ ...real.backend, createChatCoreBackend: (
 let stream;
 mock.module('./transport', () => ({
   ...real.transport,
-  sessionChatRpc: () => new Promise(() => undefined),
+  sessionChatRpc: (machine, method, params, _timeoutMs, signal) => {
+    const call = { method, limit: params?.limit, signal, ...Promise.withResolvers() };
+    signal?.addEventListener('abort', () => call.resolve({ error: { code: 'unreachable', message: '', endpoint: '' } }));
+    asked.push(call);
+    return whileWriting(machine.id, method, params, () => call.promise);
+  },
   SessionChatStream: class {
     constructor(_machine, _projectId, _sessionId, callbacks, unseen) {
       stream = callbacks;
@@ -89,11 +106,13 @@ const {
   rustChatKey,
   startRustChatHost,
 } = await import('./host');
+const { chatMachineLink, whileWriting } = await import('./machine-link');
 afterAll(() => {
   mock.module('../../../modules/ghostex-native/src', () => real.native);
   mock.module('./core-backend', () => real.backend);
   mock.module('./transport', () => real.transport);
   mock.module('./storage', () => real.storage);
+  mock.module('./firstFrame', () => real.firstFrame);
   mock.module('react-native', () => reactNative);
 });
 
@@ -111,6 +130,8 @@ afterEach(async () => {
   starting = null;
   held = null;
   owed = [];
+  asked = [];
+  frameHeld = null;
 });
 
 test('the computer and the chat page are asked before the tap goes on', () => {
@@ -560,4 +581,92 @@ test('a chat beside the one on screen is only made, until it is started or opene
   await pause();
   expect(runningRustChatHost(passed, true)).toBe(null);
   expect(asked()).toBe(2);
+});
+
+/** A chat whose core read one row, got it, and now reads all of them, as its first frame isn't there. */
+const connected = { id: 'two', name: 'Two' };
+const readsAll = async () => {
+  spyOn(chatMachineLink(connected), 'current').mockReturnValue('socket');
+  const read = (requestId, limit) => ({ effects: [{ type: 'sendRpc', requestId, method: 'readSessionChat', params: { limit } }] });
+  let all = read(2, 300);
+  answer = (types) => {
+    if (types.includes('start')) return read(1, 1);
+    if (!types.includes('rpcSettled')) return {};
+    const effects = all;
+    all = {};
+    return effects;
+  };
+  const { host, release } = acquireRustChatHost({ ...target(), machine: connected });
+  releases.push(release);
+  await pause();
+  expect(asked.map(({ limit }) => limit)).toEqual([1]);
+  asked[0].resolve({ result: { epoch: 7, messages: [] }, error: null });
+  await pause();
+  return host;
+};
+const settledEvents = () => log.filter(Array.isArray).flat().filter((type) => type === 'rpcSettled' || type === 'frame');
+
+test('all rows are not read when the first frame comes after all', async () => {
+  const held = Promise.withResolvers();
+  frameHeld = held.promise;
+  await readsAll();
+  expect(asked.length).toBe(1);
+  stream.onFrame({ type: 'sessionChatSnapshot' });
+  held.resolve();
+  await pause();
+  expect(asked.length).toBe(1);
+  // The core hears of the frame first, then that the read brought nothing.
+  expect(settledEvents()).toEqual(['rpcSettled', 'frame', 'rpcSettled']);
+});
+
+test('all rows are read, once, when nothing of the first frame comes any more', async () => {
+  const held = Promise.withResolvers();
+  frameHeld = held.promise;
+  await readsAll();
+  held.resolve();
+  await pause();
+  expect(asked.map(({ limit }) => limit)).toEqual([1, 300]);
+  asked[1].resolve({ result: { epoch: 7, messages: [] }, error: null });
+  await pause();
+  expect(asked.length).toBe(2);
+  expect(settledEvents()).toEqual(['rpcSettled', 'rpcSettled']);
+});
+
+test('a message goes ahead of reading all rows: what is on its way is waited for, what is sent later calls the read off', async () => {
+  const draft = Promise.withResolvers();
+  void whileWriting('two', 'sendSessionChatMessage', {}, () => draft.promise);
+  const host = await readsAll();
+  expect(asked.length).toBe(1);
+  draft.resolve();
+  await pause();
+  expect(asked.length).toBe(2);
+
+  const send = (requestId) => {
+    answer = (types) =>
+      types.includes('action') ? { effects: [{ type: 'sendRpc', requestId, method: 'sendSessionChatMessage', params: {} }] } : {};
+    host.dispatch({ type: 'test' });
+    return pause();
+  };
+  await send(3);
+  expect(asked[1].signal.aborted).toBe(true);
+  expect(asked.map(({ method }) => method).slice(1)).toEqual(['readSessionChat', 'sendSessionChatMessage']);
+  asked[2].resolve({ result: {}, error: null });
+  await pause();
+  expect(asked.map(({ limit }) => limit)).toEqual([1, 300, undefined, 300]);
+  // Once: somebody who sends one message after the other gets the rows too.
+  await send(4);
+  expect(asked[3].signal?.aborted ?? false).toBe(false);
+  expect(asked.length).toBe(5);
+  asked[4].resolve({ result: {}, error: null });
+});
+
+test('a message whose answer takes long does not hold up the rows', async () => {
+  const slow = Promise.withResolvers();
+  void whileWriting('two', 'sendSessionChatMessage', {}, () => slow.promise);
+  await readsAll();
+  await pause(1_700);
+  expect(asked.length).toBe(1);
+  await pause(400);
+  expect(asked.length).toBe(2);
+  slow.resolve();
 });

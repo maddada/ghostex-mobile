@@ -1,0 +1,222 @@
+// Whether the read of all rows waits for a chat's first frame, and for how long (`firstFrame.ts`).
+import { afterAll, afterEach, beforeEach, expect, jest, mock, test } from 'bun:test';
+
+const real = {
+  native: { ...(await import('../../../modules/ghostex-native/src')) },
+  link: { ...(await import('./machine-link')) },
+};
+let bytesIn = 0;
+let asked = 0;
+let linkStats;
+let overSsh = true;
+/** Each look at the connection that was begun, and whether it was called off again. */
+let looks = [];
+mock.module('../../../modules/ghostex-native/src', () => ({
+  ...real.native,
+  GhostexNative: {
+    get linkStats() {
+      return linkStats;
+    },
+  },
+}));
+mock.module('./machine-link', () => ({
+  ...real.link,
+  chatMachineLink: () => ({
+    socketOverSsh: () => overSsh,
+    suspectUnlessAnswered: () => {
+      const look = { at: Date.now(), off: false };
+      looks.push(look);
+      return () => (look.off = true);
+    },
+  }),
+}));
+const { FirstFrame } = await import('./firstFrame');
+afterAll(() => {
+  mock.module('../../../modules/ghostex-native/src', () => real.native);
+  mock.module('./machine-link', () => real.link);
+});
+
+const flush = globalThis.setImmediate;
+/** Lets `ms` pass while `perSecond` bytes come in every second. */
+const pass = async (ms, perSecond = 0) => {
+  for (let left = ms; left > 0; left -= 50) {
+    bytesIn += perSecond / 20;
+    jest.advanceTimersByTime(50);
+    await new Promise(flush);
+  }
+};
+let frame;
+/** What became of the read of all rows: `waits`, `goes` or `came`, and after how long. */
+const hold = () => {
+  const since = Date.now();
+  const read = { is: 'waits' };
+  const held = frame.hold();
+  if (held === null) return { is: 'goes', after: 0 };
+  void held.then(() => Object.assign(read, { is: frame.owed() ? 'goes' : 'came', after: Date.now() - since }));
+  return read;
+};
+/** A line of 400 kbit/s. */
+const SLOW = 50_000;
+beforeEach(() => {
+  jest.useFakeTimers();
+  [bytesIn, asked, overSsh, looks] = [5_000, 0, true, []];
+  linkStats = async () => (asked++, { rttMs: 300, silentMs: 0, bytesIn, bytesOut: 0 });
+  frame = new FirstFrame({ id: 'one' });
+});
+afterEach(() => {
+  frame.stop();
+  expect(jest.getTimerCount()).toBe(0);
+  jest.useRealTimers();
+});
+
+test('while rows come in the read waits, and is not needed once the frame is here', async () => {
+  frame.expect();
+  await pass(2_500, SLOW);
+  const read = hold();
+  await pass(3_000, SLOW);
+  expect(read.is).toBe('waits');
+  frame.came();
+  await pass(50);
+  expect(read.is).toBe('came');
+  expect(frame.owed()).toBe(false);
+});
+
+test('where nothing comes the read goes out at once, as it always did', async () => {
+  frame.expect();
+  await pass(2_500);
+  expect(hold()).toEqual({ is: 'goes', after: 0 });
+});
+
+test('a connection that dies before the read is looked at when it always was', async () => {
+  frame.expect();
+  await pass(2_000, SLOW);
+  await pass(500);
+  const at = Date.now();
+  const read = hold();
+  // The read itself would have begun this look now.
+  expect(looks).toEqual([{ at, off: false }]);
+  await pass(2_000);
+  expect(read.is).toBe('goes');
+  expect(read.after).toBeLessThanOrEqual(1_250);
+});
+
+test('one that dies while the read waits lets it go within two seconds', async () => {
+  frame.expect();
+  await pass(2_500, SLOW);
+  const read = hold();
+  await pass(4_000, SLOW);
+  await pass(1_400);
+  expect(read.is).toBe('waits');
+  await pass(600);
+  expect(read.is).toBe('goes');
+});
+
+test('a short standstill is not the end, and the checks of the connection are not rows', async () => {
+  frame.expect();
+  await pass(2_500, SLOW);
+  const read = hold();
+  for (let round = 0; round < 3; round += 1) {
+    await pass(1_200);
+    await pass(300, SLOW);
+  }
+  expect(read.is).toBe('waits');
+  await pass(2_000, 200);
+  expect(read.is).toBe('goes');
+});
+
+test('other answers on the line do not hold the read back for ever, and less where no frame may come', async () => {
+  frame.expect();
+  frame.answered({ epoch: 17 });
+  await pass(2_500, SLOW);
+  const followed = hold();
+  await pass(19_900, SLOW);
+  expect(followed.is).toBe('waits');
+  await pass(400, SLOW);
+  expect(followed.is).toBe('goes');
+
+  frame = new FirstFrame({ id: 'one' });
+  frame.expect();
+  await pass(1_000, SLOW);
+  frame.answered({ epoch: 0 });
+  await pass(1_500, SLOW);
+  const asleep = hold();
+  await pass(3_900, SLOW);
+  expect(asleep.is).toBe('waits');
+  await pass(400, SLOW);
+  expect(asleep.is).toBe('goes');
+});
+
+test('without a count of what came in, or beside SSH, the read goes out at once', async () => {
+  linkStats = undefined;
+  frame.expect();
+  expect(frame.owed()).toBe(true);
+  await pass(2_500, SLOW);
+  expect(hold().after).toBe(0);
+
+  for (const none of [async () => null, async () => Promise.reject(new Error('gone')), () => new Promise(() => undefined)]) {
+    linkStats = none;
+    frame = new FirstFrame({ id: 'one' });
+    frame.expect();
+    await pass(2_500, SLOW);
+    expect(hold().after).toBe(0);
+    frame.stop();
+  }
+
+  linkStats = async () => ({ bytesIn });
+  overSsh = false;
+  frame = new FirstFrame({ id: 'one' });
+  frame.expect();
+  await pass(2_500, SLOW);
+  expect(hold().after).toBe(0);
+});
+
+test('a question that gets no answer any more lets the read go', async () => {
+  frame.expect();
+  await pass(2_500, SLOW);
+  const read = hold();
+  linkStats = () => new Promise(() => undefined);
+  await pass(2_000, SLOW);
+  expect(read.is).toBe('goes');
+});
+
+test('a connection that took the place of another counts from its own beginning', async () => {
+  frame.expect();
+  await pass(2_500, SLOW);
+  const read = hold();
+  bytesIn = 0;
+  await pass(3_000, SLOW);
+  expect(read.is).toBe('waits');
+});
+
+test('on a good line nobody asks how much came in, and a chat nobody reads on is not watched for ever', async () => {
+  frame.expect();
+  await pass(300, SLOW);
+  frame.came();
+  frame.expect();
+  await pass(5_000);
+  expect(asked).toBe(0);
+
+  frame = new FirstFrame({ id: 'one' });
+  frame.expect();
+  await pass(12_000);
+  expect(jest.getTimerCount()).toBe(0);
+});
+
+test('a second read beside one that waits goes out, and the first still gets its answer', async () => {
+  frame.expect();
+  await pass(2_500, SLOW);
+  const read = hold();
+  expect(hold()).toEqual({ is: 'goes', after: 0 });
+  frame.came();
+  await pass(50);
+  expect(read.is).toBe('came');
+});
+
+test('a chat that ends tells nobody', async () => {
+  frame.expect();
+  await pass(2_500, SLOW);
+  const read = hold();
+  frame.stop();
+  await pass(3_000);
+  expect(read.is).toBe('waits');
+});

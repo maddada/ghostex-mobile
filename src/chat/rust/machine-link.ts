@@ -689,6 +689,11 @@ class ChatMachineLink {
     return this.socketOpen;
   }
 
+  /** Whether the chat socket is open and goes through the SSH connection, which knows how much came in over it. */
+  socketOverSsh(): boolean {
+    return this.socketOpen && !this.besideSsh;
+  }
+
   /** Hears the chat socket open and close. */
   onSocketChange(listener: (open: boolean) => void): () => void {
     this.socketListeners.add(listener);
@@ -857,7 +862,7 @@ class ChatMachineLink {
   }
 
   /** Calls the connection suspect unless something comes back within `SUSPECT_AFTER_MS`. Returns how to stop. */
-  private suspectUnlessAnswered(reason: string): () => void {
+  suspectUnlessAnswered(reason: string): () => void {
     const askedAt = Date.now();
     const timer = setTimeout(() => {
       // What was asked on the connection before says nothing about the one in use.
@@ -1246,11 +1251,24 @@ class ChatMachineLink {
    * command (a read retries quietly, a send returns to the composer under the same
    * `sendRequestId`).
    */
-  request(method: string, params: unknown, timeoutMs: number, out?: SendOut): Promise<LinkAnswer> {
-    return whileWriting(this.machine.id, method, params, () => this.carry(method, params, timeoutMs, out));
+  request(
+    method: string,
+    params: unknown,
+    timeoutMs: number,
+    out?: SendOut,
+    /** Calls a read off, which answers as one that took too long. */
+    signal?: AbortSignal,
+  ): Promise<LinkAnswer> {
+    return whileWriting(this.machine.id, method, params, () => this.carry(method, params, timeoutMs, out, signal));
   }
 
-  private async carry(method: string, params: unknown, timeoutMs: number, out?: SendOut): Promise<LinkAnswer> {
+  private async carry(
+    method: string,
+    params: unknown,
+    timeoutMs: number,
+    out?: SendOut,
+    signal?: AbortSignal,
+  ): Promise<LinkAnswer> {
     const endpoint = `/api/${method}`;
     // What the person wrote or changed goes only to a gxserver that confirmed it is the one paired with.
     // While SSH has not checked the computer yet, only a chat is loaded (remote/gxserverPort.ts).
@@ -1263,7 +1281,7 @@ class ChatMachineLink {
     if (state.kind !== 'socket') return { kind: 'fallBack' };
     const retrySafe = this.retrySafe(method, params, state.endpoint);
     const askedAt = Date.now();
-    const ask = () => this.attempt(state.endpoint, method, params, timeoutMs, out);
+    const ask = () => this.attempt(state.endpoint, method, params, timeoutMs, out, signal);
     // A picture nearly here over the connection before is not thrown away, nor waited for when that one is dead.
     const first = HEAVY_READ_METHODS.has(method)
       ? (await readAlsoOverNew(this.machine.id, ask, {
@@ -1283,7 +1301,7 @@ class ChatMachineLink {
     if (out?.givenUp) return unreachable(endpoint, unreachableMessage(machineNameById(this.machine.id)));
     const repaired = this.state;
     if (repaired.kind === 'socket') {
-      const second = await this.attempt(repaired.endpoint, method, params, timeoutMs, out);
+      const second = await this.attempt(repaired.endpoint, method, params, timeoutMs, out, signal);
       if (second.kind === 'answered') return second;
       if (second.kind === 'lost' && second.timedOut) {
         return unreachable(endpoint, timeoutMessage(machineNameById(this.machine.id)));
@@ -1409,11 +1427,12 @@ class ChatMachineLink {
     params: unknown,
     timeoutMs: number,
     out?: SendOut,
+    signal?: AbortSignal,
   ): Promise<Attempt> {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
       const left = Math.max(1, deadline - Date.now());
-      const result = await this.attemptOnce(endpointInfo, method, params, left, undefined, out);
+      const result = await this.attemptOnce(endpointInfo, method, params, left, undefined, out, signal);
       const retryAfterMs = result.kind === 'answered' ? result.startingRetryAfterMs : undefined;
       if (retryAfterMs === undefined || Date.now() + retryAfterMs >= deadline) return result;
       await new Promise((resolve) => setTimeout(resolve, retryAfterMs));
@@ -1438,6 +1457,7 @@ class ChatMachineLink {
     }
     // Taken back while this waited for the way there, which can take a whole dial.
     if (out?.givenUp) return { kind: 'notSent' };
+    if (signal?.aborted) return { kind: 'lost', timedOut: true };
     const controller = new AbortController();
     let timer = setTimeout(() => controller.abort(), timeoutMs);
     const calledOff = (): void => controller.abort();

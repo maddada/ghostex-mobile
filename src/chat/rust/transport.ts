@@ -160,6 +160,8 @@ export async function sessionChatRpc(
   requested: string,
   params: unknown,
   timeoutMs = requested === 'sendSessionChatMessage' ? SEND_RPC_TIMEOUT_MS : RPC_EXEC_TIMEOUT_MS,
+  /** Calls a read off on the chat link. */
+  signal?: AbortSignal,
 ): Promise<RpcAnswer> {
   const method = METHOD_ALIASES[requested] ?? requested;
   if (!METHOD_PATTERN.test(method)) {
@@ -174,7 +176,7 @@ export async function sessionChatRpc(
       await untilConnected(machine.id, method, sent, out, RPC_EXEC_TIMEOUT_MS);
       const link = chatMachineLink(machine);
       if ((await link.route()) === 'socket') {
-        const answer = await link.request(method, sent, timeoutMs, out);
+        const answer = await link.request(method, sent, timeoutMs, out, signal);
         if (answer.kind === 'answered') return answer.answer;
       }
       const button = linkOnlyButton(method, sent);
