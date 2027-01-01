@@ -577,8 +577,10 @@ class ChatMachineLink {
       }
       // A new SSH connection means the old forward, and any socket riding it, is gone. One that opened straight
       // through the tunnel while this connection signed in stays.
-      if (this.socket === null) this.reconnectNow();
-      else if (!this.besideSsh) this.moveOver();
+      if (this.socket === null) {
+        this.askAgainOverNew();
+        this.reconnectNow();
+      } else if (!this.besideSsh) this.moveOver();
       this.besideSsh = false;
       // CDXC:RemoteMachines 2026-12-21 WHY: #1924. The first endpoint read shares the iPhone's
       // two slots with the sessions list. A slow echo at 8 + 8 s could kill both before the
@@ -1841,6 +1843,17 @@ class ChatMachineLink {
   }
 
   /**
+   * SSH has a new connection while the one before runs on: what may simply go out again does so over the new one now.
+   *
+   * CDXC:RemoteMachines 2027-01-01 WHY: this took place only where the chat had a socket to move. Without one, five
+   * requests on a connection that had died kept the five places the phone has for a computer, and a message waited
+   * 13.5 s for one.
+   */
+  private askAgainOverNew(): void {
+    if (oldConnectionRuns(this.machine.id)) for (const cutOff of [...this.repeatable]) cutOff();
+  }
+
+  /**
    * SSH has a new connection. What may simply go out again does so over it at once. While the connection before runs on
    * and still owes a chat, its socket stays and a second one opens over the new connection: whichever brings a chat first
    * counts, so a snapshot that is nearly here is not asked for again on every change, and a dead connection holds up
@@ -1850,7 +1863,7 @@ class ChatMachineLink {
   private moveOver(): void {
     const { state } = this;
     this.moves += 1;
-    if (oldConnectionRuns(this.machine.id)) for (const cutOff of [...this.repeatable]) cutOff();
+    this.askAgainOverNew();
     if (
       !oldConnectionRuns(this.machine.id) ||
       this.owedSnapshot === null ||
