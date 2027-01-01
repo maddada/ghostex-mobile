@@ -132,8 +132,7 @@ import { WorktreeTray } from './WorktreeTray';
 import { useOptionalNativeChatUi } from '../transcript/context';
 import { useChatGlassFills } from '../transcript/glassFills';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
-import { LIST_GAP, QueueLine, QueueList, QueuePanelList, queueRows } from './QueueList';
-import { useQueuePanel } from './useQueuePanel';
+import { QueueNextLine, QueueOverlay, QueuePill, queuePillShown, queueRows } from './QueueList';
 import { createDraftReferenceParser, type ComposerReference } from './references';
 import { SendControl } from './SendControl';
 import { StatusLine, statusLineReserved } from './StatusLine';
@@ -204,7 +203,7 @@ export type NativeComposerProps = {
   /** The chat's pill strip (`PillsStrip.tsx`), drawn along the box's top edge inside its border; not in a pane. */
   strip?: ReactNode;
   /** Renders the chat's pill strip with the draft's "No project" and "Coordinator" toggles when active. */
-  renderStrip?: (draftToggles: DraftStripToggles | null, controlPanel: ReactNode, box: AirBoxActions) => ReactNode;
+  renderStrip?: (draftToggles: DraftStripToggles | null, controlPanel: ReactNode, box: AirBoxActions, queuePill: ReactNode) => ReactNode;
   /** Gx Air's plain box: +, the microphone and Send, or a call while there is nothing to send. */
   air?: { color: string | null } | null;
   /** The session sleeps: More actions' Sleep row reads Wake. */
@@ -630,7 +629,7 @@ export function NativeComposer({
   const [frame, setFrame] = useState({ cardTop: -1, content: -1, field: -1 });
   const contentRef = useRef<ViewInstance>(null);
   const fieldRef = useRef<ViewInstance>(null);
-  /** The pill strip's height at the box's top, which the field gives up too. */
+  /** The height of the pill strip and the next queued message at the box's top, which the field gives up too. */
   const [stripHeight, setStripHeight] = useState(0);
   /** The status line's height under the box, inside its background, which the field gives up too. */
   const [statusLineHeight, setStatusLineHeight] = useState(0);
@@ -650,12 +649,28 @@ export function NativeComposer({
   }, []);
   const field = useRef<ComposerInputHandle>(null);
   const focusField = useCallback(() => field.current?.focus(), []);
-  // A Live page's own box has no queue of its own to fold.
-  const queuePanel = useQueuePanel({
-    messages: document === null || pageBox ? 0 : queueRows(document).length,
-    chat: `${projectId}:${sessionId}`,
-    focusField,
-  });
+  /** The chat whose queue's list is open over the Inbox (`QueueList.tsx`): another chat starts with it closed. */
+  const [queueOf, setQueueOf] = useState<string | null>(null);
+  const queueKey = `${projectId}:${sessionId}`;
+  const queuePillOn = document !== null && queuePillShown(document);
+  const queueOpen = queuePillOn && queueOf === queueKey;
+  useEffect(() => {
+    if (!queuePillOn) setQueueOf(null);
+  }, [queuePillOn]);
+  const queuePill =
+    document !== null && queuePillOn ? (
+      <QueuePill document={document} open={queueOpen} onPress={() => setQueueOf(queueOpen ? null : queueKey)} />
+    ) : null;
+  const dispatchQueue = (action: UserAction) => {
+    dispatch(action);
+    // Its words go into the box, to be changed there. One with pictures stays (core `PICTURES_NOT_EDITED`).
+    if (document === null || action.type !== 'removeQueue' || action.edit !== true) return;
+    setQueueOf(null);
+    const edited = queueRows(document).find((prompt) => prompt.id === action.promptId);
+    if ((edited?.images?.length ?? 0) === 0) focusField();
+  };
+  /** The box's own height, which the list stands on. */
+  const [dockHeight, setDockHeight] = useState(0);
   const chatEnterSends = useChatEnterSends();
   const chatAutoList = useChatAutoList();
   const chatMinLines = useSettingsStore((state) => state.settings.chatComposerMinLines);
@@ -1521,7 +1536,7 @@ export function NativeComposer({
       ? shareOfChat
       : room -
         (frame.cardTop +
-          (compact ? 0 : stripHeight) +
+          stripHeight +
           CARD_BORDER * 2 +
           (frame.content - frame.field) +
           (statusLineShown ? statusLineHeight : 0) +
@@ -1714,8 +1729,10 @@ export function NativeComposer({
             str(obj(obj(document?.modelMenu)?.pill), 'label') || str(obj(document?.optionLabels), 'modelDisplay'),
           openModel: () => openPill('model'),
           openMore,
-        })
+        }, queuePill)
       : strip;
+  // Without a row of pills the queue's pill stands on the next message's line.
+  const pillInLine = compact || air !== null || renderStrip === undefined;
 
   // The lines that come and go: above the Inbox in a chat that has one (`PassingLines.tsx`), or else on the box.
   const passing =
@@ -1757,7 +1774,7 @@ export function NativeComposer({
     );
 
   return (
-    <KeyboardLiftedView style={styles.root} padBelow={false} floating standsOn={queuePanel.height}>
+    <KeyboardLiftedView style={styles.root} padBelow={false} floating>
       {(bottom) => (
         <>
           {/* A draft saved elsewhere is offered by the Saved draft pill in the box's pill strip (`cards/SavedDraftPill.tsx`). */}
@@ -1927,17 +1944,19 @@ export function NativeComposer({
               focused ? styles.dockFocused : null,
               { marginBottom: bottom, backgroundColor: glassFills.composerBackground },
             ]}
-            onLayout={(event: LayoutChangeEvent) => measureCardTop(event.nativeEvent.layout.y)}
+            onLayout={(event: LayoutChangeEvent) => {
+              measureCardTop(event.nativeEvent.layout.y);
+              setDockHeight(event.nativeEvent.layout.height);
+            }}
           >
             <View style={styles.card}>
               {/* The chat's pills ride in a strip along the box's top edge, inside its border (`PillsStrip.tsx`); what the box holds under it is unchanged. */}
-              {stripNode !== undefined && !compact ? (
-                <View
-                  onLayout={(event: LayoutChangeEvent) => setStripHeight(Math.round(event.nativeEvent.layout.height))}
-                >
-                  {stripNode}
-                </View>
-              ) : null}
+              <View onLayout={(event: LayoutChangeEvent) => setStripHeight(Math.round(event.nativeEvent.layout.height))}>
+                {compact ? null : stripNode}
+                {document !== null ? (
+                  <QueueNextLine document={document} dispatch={dispatchQueue} pill={pillInLine ? queuePill : null} />
+                ) : null}
+              </View>
               <View>
                 <Pressable
                   ref={contentRef}
@@ -1968,11 +1987,6 @@ export function NativeComposer({
                       onDropFailed={chat.dropFailedPicture}
                     />
                   ) : null}
-                  {document === null ? null : pageBox ? (
-                    <QueueList document={document} dispatch={dispatch} />
-                  ) : queueRows(document).length > 0 ? (
-                    <QueueLine document={document} open={queuePanel.open} onPress={queuePanel.toggle} />
-                  ) : null}
                   <View style={[styles.editorRow, oneRow ? styles.oneRowEditor : null]}>
                         <View
                           ref={fieldRef}
@@ -1986,7 +2000,6 @@ export function NativeComposer({
                               ...input,
                               focused: () => {
                                 setFocused(true);
-                                queuePanel.focused();
                                 if (machineId !== null) chatBoxFocused(attachSessionKey(machineId, sessionId));
                                 onFocusChange?.(true);
                                 input.focused();
@@ -2133,21 +2146,13 @@ export function NativeComposer({
               </View>
             ) : null}
           </View>
-          {document !== null && queuePanel.height > 0 ? (
-            <View style={styles.queuePanel}>
-              <QueuePanelList
-                document={document}
-                dispatch={(action) => {
-                  dispatch(action);
-                  // Its words go into the box, to be changed there. One with pictures stays (core `PICTURES_NOT_EDITED`).
-                  if (action.type !== 'removeQueue' || action.edit !== true) return;
-                  const edited = queueRows(document).find((prompt) => prompt.id === action.promptId);
-                  if ((edited?.images?.length ?? 0) === 0) focusField();
-                }}
-                height={queuePanel.height}
-                bottomInset={insets.bottom}
-              />
-            </View>
+          {document !== null && queueOpen ? (
+            <QueueOverlay
+              document={document}
+              dispatch={dispatchQueue}
+              bottom={bottom + dockHeight}
+              onClose={() => setQueueOf(null)}
+            />
           ) : null}
           <MenuSheet
             rows={menu?.kind === 'rows' ? menu.rows : null}
@@ -2277,7 +2282,6 @@ const useStyles = themedStyles((P) => ({
     overflow: 'hidden',
   },
   dockFocused: { borderColor: P.ring },
-  queuePanel: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   card: { overflow: 'hidden' },
   statusLine: { paddingHorizontal: 10, paddingBottom: 4 },
   /** The box's content under the strip. */
@@ -2285,7 +2289,7 @@ const useStyles = themedStyles((P) => ({
     paddingHorizontal: CARD_PADDING,
     paddingTop: 10,
     paddingBottom: 8,
-    gap: LIST_GAP,
+    gap: 6,
   },
   /**
    * CDXC:SessionChat 2026-12-25 DECISION: User, of the computer's chat box: "Why is the scroll bar in the wrong spot here? It used to be always on the very right. Now it's being pushed. This is wrong." The field reaches the box's right edge, where the iPhone draws its scroll bar, and nothing ever stands beside it: its text ends in its own right padding (`rightRoom`). SEE-ALSO: `SCROLLBAR_EDGE` in apps/desktop/src/app/native_chat/composer_rows.rs.

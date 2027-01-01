@@ -1230,6 +1230,8 @@ export type QueuedPrompt = {
   busy: boolean;
   /** The user paused it: it stays at the bottom of the queue and never sends on its own. Absent from an older gxserver. */
   paused?: boolean;
+  /** The message that goes out next, which stands at the top of the chat box (core `next_in_queue`). */
+  next?: boolean;
   /** What an entry of queued suggestions holds (core `extras::suggestion_queue`); absent for a message. */
   suggestions?: QueuedSuggestion[];
   /** What the row's Delete is called when it is not one: an entry's "Take back". */
