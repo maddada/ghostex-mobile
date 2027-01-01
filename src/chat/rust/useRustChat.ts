@@ -31,7 +31,7 @@ import {
   type RustChatTarget,
 } from './host';
 import { chatMachineLink } from './machine-link';
-import { readPaintedChat, type PaintedChat } from './paintedChat';
+import { onPaintedChatKept, readPaintedChat, type PaintedChat } from './paintedChat';
 import { markSessionOpen } from '../../terminal/openTiming';
 
 export type RustChat = {
@@ -90,8 +90,9 @@ export function stillLoading(state: RustChatState | null): boolean {
 /**
  * `seen`: whether anybody looks at the chat, or did since it is mounted. One mounted ahead for a swipe (`WarmChats.tsx`)
  * only runs on, as one that is read ahead does (`readAhead.ts`), and counts as opened once its tab is selected.
+ * `held`: it doesn't even run, which would load it over a slow line (`besideAhead.ts`), and only shows the rows kept of it.
  */
-export function useRustChat(target: RustChatTarget | null, seen = true): RustChat {
+export function useRustChat(target: RustChatTarget | null, seen = true, held = false): RustChat {
   const machineId = target?.machine.id ?? '';
   const projectId = target?.projectId ?? '';
   const sessionId = target?.sessionId ?? '';
@@ -123,23 +124,32 @@ export function useRustChat(target: RustChatTarget | null, seen = true): RustCha
     return held.release;
   }, [latestTarget, seen]);
   useEffect(() => {
-    if (latestTarget === null) {
+    if (latestTarget === null || held) {
       setHost(null);
       return undefined;
     }
-    const held = acquireRustChatHost(latestTarget, true);
-    setHost(held.host);
+    const taken = acquireRustChatHost(latestTarget, true);
+    setHost(taken.host);
     return () => {
       setHost(null);
       early.current = [];
-      held.release();
+      taken.release();
     };
-  }, [latestTarget]);
+  }, [latestTarget, held]);
 
   const subscribe = useCallback((listener: () => void) => (host ? host.subscribe(listener) : noop), [host]);
   const snapshot = useCallback(() => (host ? host.getState() : null), [host]);
   const state = useSyncExternalStore(host ? subscribe : noSubscription, host ? snapshot : emptySnapshot);
 
+  // While it is held, newer rows may be kept of it than those it shows.
+  const [keptAnew, setKeptAnew] = useState(0);
+  useEffect(() => {
+    if (!held || latestTarget === null) return undefined;
+    const key = rustChatKey(latestTarget);
+    return onPaintedChatKept((chatKey) => {
+      if (chatKey === key) setKeptAnew((times) => times + 1);
+    });
+  }, [held, latestTarget]);
   const kept = useMemo(
     () =>
       latestTarget === null ||
@@ -147,7 +157,7 @@ export function useRustChat(target: RustChatTarget | null, seen = true): RustCha
       !stillLoading(runningRustChatHost(latestTarget)?.getState() ?? null)
         ? null
         : readPaintedChat(latestTarget.machine.id, rustChatKey(latestTarget)),
-    [latestTarget],
+    [latestTarget, keptAnew], // eslint-disable-line react-hooks/exhaustive-deps
   );
   useEffect(() => {
     if (kept !== null && seen) markSessionOpen(`${machineId}:${sessionId}`, 'cachedPaint');

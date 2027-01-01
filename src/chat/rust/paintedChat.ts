@@ -180,12 +180,23 @@ function keptRoom(file: File): { room: number | null; inbox: InboxPlace | null }
   }
 }
 
-let onKept: ((chatKey: string) => void) | null = null;
+const keptListeners = new Set<(chatKey: string) => void>();
+const onKept = (chatKey: string): void => keptListeners.forEach((listener) => listener(chatKey));
 let onForgotten: ((machineId: string) => void) | null = null;
 
 /** Told each time a chat's newest rows were kept, or it had none to keep (`readAhead.ts` knows from it whose are old). */
-export function onPaintedChatKept(listener: (chatKey: string) => void): void {
-  onKept = listener;
+export function onPaintedChatKept(listener: (chatKey: string) => void): () => void {
+  keptListeners.add(listener);
+  return () => void keptListeners.delete(listener);
+}
+
+/** Whether anything is kept of the chat, without reading it. */
+export function paintedChatThere(machineId: string, chatKey: string): boolean {
+  try {
+    return !isBroadcastModeOn() && fileOf(machineId, chatKey).exists;
+  } catch {
+    return false;
+  }
 }
 
 /** Told when a computer's chats have no rows kept any more. */
@@ -226,7 +237,7 @@ export function writePaintedChat(
     const file = fileOf(machineId, chatKey);
     if (items.length === 0) {
       if (file.exists) file.delete();
-      onKept?.(chatKey);
+      onKept(chatKey);
       return true;
     }
     const fields: Record<string, unknown> = {};
@@ -251,7 +262,7 @@ export function writePaintedChat(
     if (!file.exists) file.create({ intermediates: true, overwrite: true });
     file.write(value);
     unwritten.delete(chatKey);
-    onKept?.(chatKey);
+    onKept(chatKey);
     return true;
   } catch {
     // Not kept: the chat opens as it did before.

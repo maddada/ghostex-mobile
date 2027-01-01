@@ -83,7 +83,7 @@ mock.module('./textAhead', () => ({
   keepChatText: async (target, { answered, stopped }) => {
     log.push(`text ${target.sessionId}`);
     if (line > 0) await new Promise((resolve) => setTimeout(resolve, line));
-    answered();
+    answered?.();
     if (takes > 0) await new Promise((resolve) => setTimeout(resolve, takes));
     if (stopped()) return (log.push('stopped'), false);
     if (during?.[0] === target.sessionId) {
@@ -118,7 +118,7 @@ mock.module('./wasm-core/bridge', () => ({
   wasmCoreBridge: { currentPage: () => 1, onGrown: (listener) => void (grown = listener) },
 }));
 mock.module('../../screens/terminal-screen/session-lookups', () => ({ ...real.lookups, sessionOpensInChatView: () => true }));
-const { initChatReadAhead } = await import('./readAhead');
+const { initChatReadAhead, keepLastRows } = await import('./readAhead');
 const { beginLinkTransfer, noteAsked } = await import('../../remote/linkActivity');
 const { notePersonActive, personStartsWaiting } = await import('../../app/personWaits');
 const { useInventoryStore } = await import('../../inventory/store');
@@ -424,4 +424,34 @@ test('a day with chats that run ahead', async () => {
   expect(first.length).toBe(1);
   await pass(60_000);
   expect(did()).toEqual([]);
+
+  // Over that line the last rows of the chats beside the open one come when they are asked for, one chat at a time.
+  const beside = (sessionId) => keepLastRows({ machine, projectId: 'p', sessionId }) !== null;
+  forgotten('one');
+  line = 1_000;
+  expect([beside('b'), beside('c')]).toEqual([true, false]);
+  await pass(1_100);
+  // The line rests four times as long as it took.
+  expect([did(), beside('c')]).toEqual([['text b'], false]);
+  await pass(4_000);
+  // Nothing new in the first one.
+  expect(beside('b')).toBe(false);
+  // Each of these calls it off at once, and it is not taken for asked then.
+  const acts = [
+    () => notePersonActive(),
+    () => void (opening = true),
+    () => void setTimeout(personStartsWaiting(), 300),
+  ];
+  for (const act of acts) {
+    expect(beside('c')).toBe(true);
+    await pass(300);
+    act();
+    await pass(1_000);
+    opening = false;
+    expect(did()).toEqual(['text c', 'stopped']);
+    await pass(6_000);
+  }
+  expect(beside('c')).toBe(true);
+  await pass(1_100);
+  expect(did()).toEqual(['text c']);
 });

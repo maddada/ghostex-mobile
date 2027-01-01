@@ -14,6 +14,10 @@ let quietFor = 10_000;
 let tries = [];
 /** What a try finds out: null for nothing. */
 let proves = null;
+/** The chats whose kept rows are old, and the ones they were read anew of. */
+let old = [];
+let read = [];
+let busy = false;
 mock.module('./host', () => ({
   ...real.host,
   runningRustChatHost: ({ sessionId }) => (running.includes(sessionId) ? {} : null),
@@ -27,7 +31,12 @@ mock.module('./lineSpeed', () => ({
     if (proves !== null) stands[machine.id] = proves;
   },
 }));
-mock.module('./readAhead', () => ({ ...real.readAhead, somebodyWaits: (quietMs) => quietFor < quietMs }));
+mock.module('./readAhead', () => ({
+  ...real.readAhead,
+  somebodyWaits: (quietMs) => quietFor < quietMs,
+  inTurn: (work) => (busy ? null : work()),
+  keepLastRows: ({ sessionId }) => (busy || !old.includes(sessionId) ? null : (read.push(sessionId), Promise.resolve())),
+}));
 const { besideLoadsInSwipe, besideMayLoad } = await import('./besideAhead');
 afterAll(() => {
   mock.module('./host', () => real.host);
@@ -40,6 +49,7 @@ let id;
 beforeEach(() => {
   id = `beside-${(computers += 1)}`;
   [stands, rests, running, quietFor, tries, proves] = [{}, 0, [], 10_000, [], null];
+  [old, read, busy] = [[], [], false];
 });
 const chat = (sessionId = 's') => ({ machine: { id, name: 'One' }, projectId: 'p', sessionId });
 const look = async (target = chat()) => {
@@ -109,4 +119,33 @@ test('a line no try can tell anything about stays unknown, and is tried every tw
   } finally {
     jest.useRealTimers();
   }
+});
+
+test('over a slow line the last rows are read once nobody waits, before the line is tried again', async () => {
+  stands[id] = 'slow';
+  old = ['s'];
+  quietFor = 2_000;
+  expect(await look()).toBe(false);
+  expect(read).toEqual([]);
+  quietFor = 3_000;
+  expect(await look()).toBe(false);
+  expect([read, tries]).toEqual([['s'], []]);
+  // While the line rests from its tries as well.
+  rests = 60_000;
+  await look();
+  expect(read).toEqual(['s', 's']);
+  // On a good line nothing of the kind, the whole chat loads.
+  stands[id] = 'fine';
+  expect(await look()).toBe(true);
+  expect(read.length).toBe(2);
+});
+
+test('nothing is tried while something else comes ahead', async () => {
+  busy = true;
+  old = ['s'];
+  for (const line of ['slow', 'untried']) {
+    stands[id] = line;
+    expect(await look()).toBe(false);
+  }
+  expect([read, tries]).toEqual([[], []]);
 });

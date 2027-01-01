@@ -1327,9 +1327,14 @@ class ChatMachineLink {
    * Passive, non-dialing, non-repairing HTTP request over an already-established forward.
    * Never calls `ensureConnected`, `startPortForward`, `boxForward`, or `repair()`, so background
    * prefetches cannot dial offline computers, open new forwards, trigger reconnect storms, or
-   * probe paused/stopped Cloud Boxes.
+   * probe paused/stopped Cloud Boxes. `signal` calls it off.
    */
-  async passiveRequest(method: string, params: unknown, timeoutMs: number): Promise<LinkAnswer> {
+  async passiveRequest(
+    method: string,
+    params: unknown,
+    timeoutMs: number,
+    signal?: AbortSignal,
+  ): Promise<LinkAnswer> {
     const state = this.state;
     if (state.kind !== 'socket') return { kind: 'fallBack' };
     const { port, localPort, box } = state.endpoint;
@@ -1353,7 +1358,8 @@ class ChatMachineLink {
       }
     }
     if (state !== this.state || state.endpoint.localPort !== localPort) return { kind: 'fallBack' };
-    const result = await this.attemptOnce(state.endpoint, method, params, timeoutMs, localPort);
+    if (signal?.aborted) return { kind: 'fallBack' };
+    const result = await this.attemptOnce(state.endpoint, method, params, timeoutMs, localPort, undefined, signal);
     if (state !== this.state || result.kind !== 'answered') return { kind: 'fallBack' };
     return result;
   }
@@ -1421,6 +1427,7 @@ class ChatMachineLink {
     timeoutMs: number,
     observedPort?: number,
     out?: SendOut,
+    signal?: AbortSignal,
   ): Promise<Attempt & { startingRetryAfterMs?: number }> {
     const endpoint = `/api/${method}`;
     let localPort: number;
@@ -1433,6 +1440,8 @@ class ChatMachineLink {
     if (out?.givenUp) return { kind: 'notSent' };
     const controller = new AbortController();
     let timer = setTimeout(() => controller.abort(), timeoutMs);
+    const calledOff = (): void => controller.abort();
+    signal?.addEventListener('abort', calledOff);
     const askedAt = Date.now();
     const heavy = HEAVY_READ_METHODS.has(method);
     const transfer = heavy
@@ -1522,6 +1531,7 @@ class ChatMachineLink {
     } finally {
       settled();
       ended(false);
+      signal?.removeEventListener('abort', calledOff);
       this.repeatable.delete(cutOff);
       clearTimeout(timer);
     }

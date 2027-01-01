@@ -29,7 +29,7 @@ import { AppState } from 'react-native';
 import type { PanGesture } from 'react-native-gesture-handler';
 
 import type { MachineConnectionTarget } from '../../machines/credentials';
-import { besideLoadsInSwipe, besideMayLoad } from '../rust/besideAhead';
+import { besideHasRows, besideLoadsInSwipe, besideMayLoad } from '../rust/besideAhead';
 import { anyRustChatOpening, rustChatKey } from '../rust/host';
 import { ChatPagerView, ChatSheet, type ChatPager } from './chatPager';
 
@@ -84,9 +84,10 @@ type Props = {
   /**
    * Draws one chat: `parked` for every chat but the selected one. The element must be the same memoized component for a
    * chat parked or not, so that selecting it again keeps it mounted and a parked one is not drawn again with the screen.
+   * A `held` one doesn't load: it shows the rows the phone keeps of it until its tab is selected.
    */
-  render: (target: WarmChatTarget, parked: boolean) => ReactNode;
-  /** What a swipe shows of a tab beside whose chat is not mounted: its background. */
+  render: (target: WarmChatTarget, parked: boolean, held: boolean) => ReactNode;
+  /** What a swipe shows of a tab beside whose chat is not mounted. */
   renderEmpty: (tab: TabBeside) => ReactNode;
 };
 
@@ -95,24 +96,37 @@ export type Finger = { at: number; swipe: (() => void) | null };
 
 type Entry = { target: WarmChatTarget; order: number };
 
+/** The chats that don't load because their line is slow, each with whether the phone keeps rows of it to show. */
+type Held = Readonly<Record<string, boolean>>;
+
+/** `entries` as a new value, or `before` where they say the same. */
+function sameOr(before: Held, entries: readonly (readonly [string, boolean])[]): Held {
+  const after: Held = Object.fromEntries(entries);
+  const keys = Object.keys(after);
+  return keys.length === Object.keys(before).length && keys.every((key) => before[key] === after[key]) ? before : after;
+}
+
 /**
  * Which of the chats beside may be mounted now. One after the other, once the chat on screen is there and the phone has
- * nothing else to do; at once when a swipe begins that would show one. Over a slow line none is.
+ * nothing else to do; at once when a swipe begins that would show one. Over a slow line none loads: one the phone keeps
+ * rows of is `held`, which shows them and nothing more, until its tab is selected or the line got faster.
  */
 function useChatsAhead(
   activeKey: string | null,
   shown: boolean,
   beside: readonly TabBeside[],
+  openKeys: readonly string[],
   finger: Finger,
   newChat: string | null,
-) {
+): { ready: readonly string[]; held: Held } {
   const [ready, setReady] = useState<readonly string[]>([]);
+  const [held, setHeld] = useState<Held>({});
   const wanted = shown ? beside.filter((tab) => tab.chat !== null && tab.ahead) : [];
   const missing = wanted.filter((tab) => !ready.includes(tab.sessionKey));
   const next = missing.map((tab) => tab.sessionKey).join('\n');
-  const latest = useRef({ missing, wanted });
+  const latest = useRef({ missing, held });
   useLayoutEffect(() => {
-    latest.current = { missing, wanted };
+    latest.current = { missing, held };
   });
   const shownAt = useRef(0);
   useEffect(() => {
@@ -120,7 +134,15 @@ function useChatsAhead(
   }, [activeKey, shown]);
   useEffect(() => {
     if (next === '') return undefined;
-    const add = (more: readonly string[]): void => setReady((keys) => [...new Set([...keys, ...more])]);
+    const mount = (load: readonly TabBeside[], hold: readonly TabBeside[]): void => {
+      const loads = load.map((tab) => tab.sessionKey);
+      if (loads.length > 0) setReady((keys) => [...new Set([...keys, ...loads])]);
+      const was = latest.current.held;
+      const rows = hold.flatMap(({ sessionKey, chat }): [string, boolean][] =>
+        chat === null ? [] : [[sessionKey, besideHasRows(chat, was[sessionKey] === true)]],
+      );
+      setHeld((before) => sameOr(before, [...Object.entries(before).filter(([key]) => !loads.includes(key)), ...rows]));
+    };
     let timer: ReturnType<typeof setTimeout>;
     const look = (): void => {
       timer = setTimeout(look, LOOK_MS);
@@ -129,15 +151,18 @@ function useChatsAhead(
       if (now - finger.at < UNTOUCHED_MS || anyRustChatOpening(newChat)) return;
       const tabs = latest.current.missing;
       const ahead = tabs.find((tab) => tab.chat !== null && besideMayLoad(tab.chat));
-      if (ahead !== undefined) return startTransition(() => add([ahead.sessionKey]));
-      if (tabs.some((tab) => tab.chat !== null && besideLoadsInSwipe(tab.chat))) return;
+      if (ahead !== undefined) return startTransition(() => mount([ahead], []));
+      const behind = tabs.filter((tab) => tab.chat !== null && !besideLoadsInSwipe(tab.chat));
+      startTransition(() => mount([], behind));
+      if (behind.length < tabs.length) return;
       clearTimeout(timer);
       timer = setTimeout(look, LOOK_LATER_MS);
     };
     timer = setTimeout(look, LOOK_MS);
     const swipe = (): void => {
-      const now = latest.current.wanted.filter((tab) => tab.chat !== null && besideLoadsInSwipe(tab.chat));
-      if (now.length > 0) add(now.map((tab) => tab.sessionKey));
+      const tabs = latest.current.missing;
+      const load = tabs.filter((tab) => tab.chat !== null && besideLoadsInSwipe(tab.chat));
+      mount(load, tabs.filter((tab) => !load.includes(tab)));
     };
     finger.swipe = swipe;
     return () => {
@@ -147,7 +172,10 @@ function useChatsAhead(
   }, [next, finger, newChat]);
   const openOnes = ready.filter((key) => wanted.some((tab) => tab.sessionKey === key));
   if (openOnes.length !== ready.length) setReady(openOnes);
-  return openOnes;
+  // Also while it is no longer beside the selected one: it stays mounted for a while (`warmEntries`), and would load.
+  const stillHeld = sameOr(held, Object.entries(held).filter(([key]) => key !== activeKey && openKeys.includes(key)));
+  if (stillHeld !== held) setHeld(stillHeld);
+  return { ready: openOnes, held: stillHeld };
 }
 
 /** The chats that stay mounted, most wanted first: the selected tab's, those beside it, then the ones selected last. */
@@ -197,7 +225,8 @@ export default function WarmChats({
   renderEmpty,
 }: Props) {
   const newChat = activeIsNew && active !== null ? rustChatKey(active) : null;
-  const ahead = useChatsAhead(active?.sessionKey ?? null, shown, beside, finger, newChat);
+  const ahead = useChatsAhead(active?.sessionKey ?? null, shown, beside, openKeys, finger, newChat);
+  const isAhead = (key: string): boolean => ahead.ready.includes(key) || ahead.held[key] === true;
   // Worked out during render, so a selected chat is mounted (or shown) in the same commit as the tab change; the same
   // inputs always give the same list.
   const recent = useRef<Entry[]>([]);
@@ -208,7 +237,7 @@ export default function WarmChats({
     recent.current,
     active,
     beside.flatMap(({ sessionKey, chat }) =>
-      chat !== null && (ahead.includes(sessionKey) || warm.has(sessionKey)) ? [chat] : [],
+      chat !== null && (isAhead(sessionKey) || warm.has(sessionKey)) ? [chat] : [],
     ),
     (key) => key !== excludeKey && (open.has(key) || key === active?.sessionKey),
     limit,
@@ -242,7 +271,9 @@ export default function WarmChats({
         const hidden = empty.some((tab) => tab.sessionKey === key) || (active === null && key === selectedKey);
         return (
           <ChatSheet key={key} pager={pager} sessionKey={key} active={selected} hidden={hidden}>
-            {render(target, !selected)}
+            {ahead.held[key] === false
+              ? renderEmpty({ sessionKey: key, chat: target, ahead: true })
+              : render(target, !selected, ahead.held[key] === true)}
           </ChatSheet>
         );
       })}

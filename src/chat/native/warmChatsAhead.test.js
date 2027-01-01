@@ -41,12 +41,20 @@ const hooks = {
 /** What the line allows: every chat beside, or only in a swipe, or none. */
 let line = 'fine';
 let opening = false;
+/** The chats the phone keeps rows of. */
+let rows = [];
+/** The chats whose line is slow while the others' is not. */
+let slowOnes = [];
+/** The chats that run, as every one that was selected does while it is mounted. */
+let runs = [];
+const free = (key) => runs.includes(key);
 mock.module('react', () => ({ ...real.react, ...hooks }));
 mock.module('react-native', () => ({ ...reactNative, AppState: { currentState: 'active' } }));
 mock.module('../rust/besideAhead', () => ({
   ...real.beside,
-  besideMayLoad: () => line === 'fine',
-  besideLoadsInSwipe: () => line !== 'slow',
+  besideMayLoad: ({ sessionId }) => free(sessionId) || (line === 'fine' && !slowOnes.includes(sessionId)),
+  besideLoadsInSwipe: ({ sessionId }) => free(sessionId) || (line !== 'slow' && !slowOnes.includes(sessionId)),
+  besideHasRows: ({ sessionId }) => rows.includes(sessionId),
 }));
 mock.module('../rust/host', () => ({ ...real.host, anyRustChatOpening: () => opening }));
 const { default: WarmChats } = await import('./WarmChats');
@@ -58,24 +66,26 @@ afterAll(() => {
 });
 
 const chat = (key) => ({ sessionKey: key, machine: { id: 'one', name: 'One' }, projectId: 'p', sessionId: key });
-const beside = ['c', 'a'].map((key) => ({ sessionKey: key, chat: chat(key), ahead: true }));
+const tabsBeside = (...keys) => keys.map((key) => ({ sessionKey: key, chat: chat(key), ahead: true }));
+const besides = { b: tabsBeside('c', 'a'), c: tabsBeside('d', 'b') };
 const finger = { at: 0, swipe: null };
+let selected;
 let screen;
-/** Draws until nothing changes; what is mounted, and which tabs only have an empty place. */
+/** Draws until nothing changes: the chats that are mounted (`c held`: without loading), and the tabs with an empty place. */
 const draw = () => {
   do {
     [at, dirty, effects] = [0, false, []];
     const tree = WarmChats({
-      active: chat('b'),
+      active: chat(selected),
       activeIsNew: false,
-      selectedKey: 'b',
+      selectedKey: selected,
       shown: true,
-      beside,
-      openKeys: ['a', 'b', 'c'],
+      beside: besides[selected],
+      openKeys: ['a', 'b', 'c', 'd'],
       pager: {},
       pan: {},
       finger,
-      render: (target) => ({ mounted: target.sessionKey }),
+      render: (target, _parked, held) => ({ mounted: held ? `${target.sessionKey} held` : target.sessionKey }),
       renderEmpty: (tab) => ({ empty: tab.sessionKey }),
     });
     for (const effect of effects) effect();
@@ -96,7 +106,9 @@ const pass = (ms) => {
 };
 beforeEach(() => {
   jest.useFakeTimers();
-  [cells, line, opening, finger.at, finger.swipe] = [[], 'fine', false, 0, null];
+  [cells, line, opening, rows, slowOnes, selected] = [[], 'fine', false, [], [], 'b'];
+  Object.assign(finger, { at: 0, swipe: null });
+  runs = ['b'];
   draw();
 });
 afterEach(() => jest.useRealTimers());
@@ -131,4 +143,43 @@ test('while a line is tried a swipe has both at once', () => {
   expect(pass(3_000).mounted).toEqual(['b']);
   finger.swipe();
   expect(pass(50).mounted).toEqual(['b', 'c', 'a']);
+});
+
+test('over a slow line a chat the phone keeps rows of shows them, and loads once its tab is selected', () => {
+  line = 'slow';
+  rows = ['c'];
+  expect(pass(3_000)).toEqual({ mounted: ['b', 'c held'], empty: ['a'] });
+  // Its rows came meanwhile.
+  rows = ['a', 'c'];
+  expect(pass(1_100)).toEqual({ mounted: ['b', 'c held', 'a held'], empty: [] });
+  selected = 'c';
+  runs = ['b', 'c'];
+  draw();
+  // The one left behind doesn't load now that it is no longer beside the selected one.
+  expect(screen).toEqual({ mounted: ['b', 'c', 'a held'], empty: ['d'] });
+  expect(pass(20_000)).toEqual({ mounted: ['b', 'c', 'a held'], empty: ['d'] });
+  selected = 'b';
+  draw();
+  expect(screen.mounted).toEqual(['b', 'c', 'a held']);
+  line = 'fine';
+  expect(pass(2_000).mounted).toEqual(['b', 'c', 'a']);
+});
+
+test('a swipe that begins early shows the rows at once, and the place is empty again when they are gone', () => {
+  line = 'slow';
+  rows = ['a', 'c'];
+  finger.swipe();
+  expect(pass(50).mounted).toEqual(['b', 'c held', 'a held']);
+  rows = ['a'];
+  // It stays one that doesn't load.
+  expect(pass(2_000)).toEqual({ mounted: ['b', 'a held'], empty: ['c'] });
+  rows = [];
+  expect(pass(2_000)).toEqual({ mounted: ['b'], empty: ['c', 'a'] });
+});
+
+test('the chat of a computer with a fast line loads beside one with a slow line', () => {
+  slowOnes = ['c'];
+  rows = ['c'];
+  pass(3_000);
+  expect([...screen.mounted].sort()).toEqual(['a', 'b', 'c held']);
 });

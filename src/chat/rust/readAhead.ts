@@ -38,8 +38,9 @@ import {
   type RustChatTarget,
 } from './host';
 import { doubtLine, lineIsFast, lineRestsFor, tryLine } from './lineSpeed';
-import { chatMachineLink } from './machine-link';
+import { chatMachineLink, chatWritesEnd } from './machine-link';
 import { MAX_AGE_MS, onPaintedChatKept, onPaintedChatsForgotten } from './paintedChat';
+import { lastScreenful } from './lastScreenful';
 import { keepChatText } from './textAhead';
 import { wasmCoreBridge } from './wasm-core/bridge';
 
@@ -304,8 +305,56 @@ export function somebodyWaits(quietMs: number): boolean {
   return waitsFor(Date.now(), quietMs) > 0;
 }
 
+/** How often it is looked whether the person did something meanwhile. */
+const WATCH_MS = 100;
+
+/** Has `work` done if nothing else comes ahead now, and lets nothing else start until it is; null otherwise. */
+export function inTurn<T>(work: () => Promise<T>): Promise<T> | null {
+  if (busy) return null;
+  return alone(work).finally(() => later(TEXT_QUIET_MS));
+}
+
+/**
+ * Brings the kept rows of a chat beside the open one up to date, over a line too slow for more (`besideAhead.ts`): one
+ * question for the last screenful, over the connection that is there. Once the person does something it is called off. Null
+ * when there is nothing to do, or not yet.
+ */
+export function keepLastRows(target: RustChatTarget): Promise<void> | null {
+  const began = Date.now();
+  if (restUntil > began || isBroadcastModeOn()) return null;
+  const key = rustChatKey(target);
+  const chat = chatsNow().filter((listed) => listed.key === key);
+  const due = nextText(chat, noted.textOf, asked, began);
+  if (due === null || 'waitMs' in due) return null;
+  return inTurn(async () => {
+    const { machine } = target;
+    const question = { at: began, kept: false };
+    asked.set(key, question);
+    reading = { key, activity: chat[0]!.activity };
+    const off = new AbortController();
+    const stopped = (): boolean => {
+      // A touch since it began, a chat or a page that opens, a message on its way.
+      const acts = personQuietIn(Date.now() - began) > 0 || anyRustChatOpening() || chatWritesEnd(machine.id) !== null;
+      if (acts && !off.signal.aborted) off.abort();
+      return off.signal.aborted;
+    };
+    const watch = setInterval(stopped, WATCH_MS);
+    try {
+      question.kept = await keepChatText(target, {
+        stopped,
+        ask: (read) => lastScreenful(machine, read, chat[0]!.working, off.signal),
+      });
+    } finally {
+      clearInterval(watch);
+      reading = null;
+    }
+    if (off.signal.aborted) asked.delete(key);
+    rested(began);
+  });
+}
+
 async function step(): Promise<void> {
-  if (AppState.currentState !== 'active') return;
+  if (busy || AppState.currentState !== 'active') return;
   if (wasmCoreBridge.currentPage() === null) return later();
   const now = Date.now();
   const listed = chatsNow();
@@ -382,10 +431,10 @@ function rested(began: number): void {
 }
 
 /** One thing at a time: a change of the list meanwhile starts nothing beside it. */
-async function alone(work: () => Promise<unknown>): Promise<void> {
+async function alone<T>(work: () => Promise<T>): Promise<T> {
   busy = true;
   try {
-    await work();
+    return await work();
   } finally {
     busy = false;
   }

@@ -194,6 +194,8 @@ export type NativeChatScreenProps = {
    * keeps it out of sight (`chatPager.tsx`).
    */
   parked?: boolean;
+  /** Parked without its core: it only shows the rows the phone keeps of it (`useRustChat`). */
+  held?: boolean;
   /**
    * Whether the screen this chat is on is the focused one (the navigator's `isFocused`): another screen pushed over it
    * leaves the chat mounted and `visible`, but out of the reader's sight, so it shows no question Reply.
@@ -239,6 +241,7 @@ export default function NativeChatScreen({
   onHostAction,
   visible,
   parked = false,
+  held = false,
   screenFocused = true,
   openSearchRequestId = 0,
   air = null,
@@ -255,7 +258,7 @@ export default function NativeChatScreen({
   // Mounted ahead for a swipe, it counts as opened once its tab was selected.
   const [seen, setSeen] = useState(!parked);
   if (!parked && !seen) setSeen(true);
-  const core = useRustChat({ machine, projectId, sessionId }, seen || !parked);
+  const core = useRustChat({ machine, projectId, sessionId }, seen || !parked, held && parked);
   // A tapped link to a Live page opens it at once, wherever in the chat it is (a card, a reply, the Inbox). The core hears
   // of the tap as before, for what it marks as seen, but its word to open the page takes a third of a second and more.
   const pageTapped = useRef<(page: ComputerAddress) => void>(() => undefined);

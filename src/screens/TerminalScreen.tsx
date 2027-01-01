@@ -177,6 +177,7 @@ import type { SidebarMenuCommand } from './sessions-screen/sidebar-menus';
 import { styles } from './terminal-screen/styles';
 import { SplitChatPanes, SplitPaneChat, SplitTabsHeader } from './terminal-screen/SplitTabs';
 import { splitView, splitWindow } from '../terminal/tabSplit';
+import ChatTitlePlace from './terminal-screen/ChatTitlePlace';
 import TabChat from './terminal-screen/TabChat';
 import { useTabsBeside } from './terminal-screen/chatsBeside';
 import { useTerminalAgentActions } from './terminal-screen/use-agent-actions';
@@ -1854,10 +1855,11 @@ export default function TerminalScreen({ navigation, route }: Props) {
             pager={chatPager}
             pan={chatPan}
             finger={chatFinger.current}
-            render={(chat, parked) => (
+            render={(chat, parked, held) => (
               <TabChat
                 target={chat}
                 parked={parked}
+                held={held}
                 onOpenLinks={openLinksSheet}
                 bottomRoom={chatBottomRoom}
                 air={parked ? airBeside : air}
@@ -1884,7 +1886,10 @@ export default function TerminalScreen({ navigation, route }: Props) {
                 ]}
               >
                 {tab.chat === null ? null : (
-                  <ScreenArtBackdrop baseColor={chatBackground} area="chat" lightOverride={chatLight} />
+                  <>
+                    <ScreenArtBackdrop baseColor={chatBackground} area="chat" lightOverride={chatLight} />
+                    <ChatTitlePlace title={tabs.find(({ sessionKey }) => sessionKey === tab.sessionKey)?.title ?? ''} />
+                  </>
                 )}
               </View>
             )}
