@@ -194,7 +194,7 @@ export default function AgentsPage() {
             <PickerRow
               label="New chats start with"
               help="In every project where you haven't picked another agent."
-              options={values.agents.map((agent) => ({ value: agent.agentId, label: agent.name }))}
+              options={values.agents.map((agent) => ({ value: agent.agentId, label: agent.name, verbatim: true }))}
               value={values.defaultAgentId}
               unset="Last one you picked"
               onChange={(next) =>

@@ -343,6 +343,7 @@ function CoordinatorsBody({
             <ToggleRow
               key={computer.name}
               label={computer.name}
+              verbatim
               detail={computer.local ? 'The computer these settings are on' : undefined}
               value={computer.allowed !== false}
               onValueChange={(allowed) => set({ computer: { name: computer.name, allowed } })}
