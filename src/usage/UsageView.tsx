@@ -12,6 +12,10 @@
  * and says why above it. Open means mounted: in a pane while the terminal screen shows the panes (also under a screen
  * opened over it), full screen while the Usage screen is open.
  *
+ * It opens on the computer picked in the chat list. With several computers the heading is a switch to another one (this
+ * view only, the chat list keeps its own), and one that is offline says so at once with the same switch, above what the
+ * other computers know.
+ *
  * A strip at the top switches Limits (all of the above), Cost and Tokens (`CostView`: the computer's Usage dashboard,
  * every paired computer added together). Each pane remembers its last tab (`usageTabStore.ts`); a new one opens on
  * Limits. The accounts are read only while Limits shows.
@@ -38,14 +42,20 @@ import { useBroadcastMode } from '../settingsSync/broadcastMode';
 
 import { randomUuid } from '../chat/rust/host-records';
 import { unreachableMessage } from '../chat/rust/machine-link';
+import ActionSheet from '../components/common/ActionSheet';
+import Chevron from '../components/common/Chevron';
+import { NoticeCard } from '../components/common/NoticeCard';
 import { FoldListFrame } from '../components/common/foldGap';
 import { measureInWindow } from '../components/common/measureInWindow';
 import { ChevronDownGlyph } from '../components/sessions/icons';
 import { useLaptopFold } from '../components/common/verticalBar/laptopFold';
 import { NO_BAR_INSETS } from '../components/common/verticalBar/layout';
 import { useScrollToBarEdges } from '../components/common/verticalBar/VerticalBarArea';
-import { UsageCopy } from '../copy';
+import { ConnectionsCopy, UsageCopy } from '../copy';
 import { usageReason } from '../i18n/usageReason';
+import { useInventoryStore } from '../inventory/store';
+import { useComputersOnce } from '../machines/computersInUse';
+import { inventoryConnectionState, linkStatus } from '../machines/linkStatus';
 import { machineDisplayLabel, machineName, useMachinesStore } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
 import type { PaneBarInset } from '../panes/geometry';
@@ -93,21 +103,29 @@ type Reading = {
 
 const TABS: readonly UsageTab[] = ['limits', 'cost', 'tokens'];
 
-export default function UsageView({
-  machineId,
-  placement,
-  paneKey,
-}: {
+type Props = {
   machineId: string;
   placement: UsagePlacement;
   /** The pane this view is in (`usage:<origin>`), whose last tab it opens on; full screen keeps its pane's. */
   paneKey: string;
-}) {
+};
+
+export default function UsageView({ machineId, ...rest }: Props) {
+  const [shown, setShown] = useState(machineId);
+  return <ComputerUsage key={shown} machineId={shown} onShow={setShown} {...rest} />;
+}
+
+/** The view for one computer: another one starts afresh, so no answer of the last is shown under its name. */
+function ComputerUsage({ machineId, placement, paneKey, onShow }: Props & { onShow: (machineId: string) => void }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const record = useMachinesStore((state) => state.machines.find((machine) => machine.id === machineId) ?? null);
   const computer = record === null ? machineId : machineDisplayLabel(record);
   const known = record !== null;
+  const [picking, setPicking] = useState(false);
+  const computers = useComputersOnce().filter((machine) => machine.transport !== 'demo');
+  const inventories = useInventoryStore((state) => state.inventoriesByMachineId);
+  const canPick = computers.some((machine) => machine.id !== machineId);
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [tab, setTab] = useUsageTab(paneKey);
   const limits = tab === 'limits';
@@ -234,6 +252,13 @@ export default function UsageView({
     reading.accounts,
     READ_EVERY_MS,
   );
+  // Its chat list can't be read either: said at once, where this read only fails after its own wait.
+  const offline =
+    known && inventoryConnectionState(inventories[machineId]) === 'failed' && (accounts === null || error !== null);
+  // Computers that answer first.
+  const choices = computers
+    .map((machine) => ({ machine, status: linkStatus(inventoryConnectionState(inventories[machine.id]), undefined) }))
+    .sort((a, b) => Number(b.status === 'connected') - Number(a.status === 'connected'));
 
   const strip = (
     <View style={[styles.tabs, { paddingLeft: inset.left, paddingRight: inset.right }]}>
@@ -271,9 +296,21 @@ export default function UsageView({
         ]}
       >
         <View style={styles.head}>
-          <Text style={styles.headTitle} accessibilityRole="header">
-            {UsageCopy.head(computer)}
-          </Text>
+          {canPick ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityHint={UsageCopy.pickComputerHint}
+              onPress={() => setPicking(true)}
+              style={({ pressed }) => [styles.headSwitch, pressed && styles.pressed]}
+            >
+              <Text style={styles.headTitle}>{UsageCopy.head(computer)}</Text>
+              <Chevron down />
+            </Pressable>
+          ) : (
+            <Text style={styles.headTitle} accessibilityRole="header">
+              {UsageCopy.head(computer)}
+            </Text>
+          )}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={UsageCopy.refresh}
@@ -289,14 +326,21 @@ export default function UsageView({
             <COMMAND_ICONS.refresh size={17} color={appearance.foreground} />
           </Pressable>
         </View>
-        {error !== null ? (
+        {offline ? (
+          <NoticeCard
+            icon="wifi-off"
+            title={UsageCopy.computerOffline(computer)}
+            detail={accounts === null && others.length > 0 ? UsageCopy.computerOfflineOthers : undefined}
+            action={canPick ? { label: UsageCopy.showAnother, onPress: () => setPicking(true) } : undefined}
+          />
+        ) : error !== null ? (
           <View accessibilityRole="alert" style={styles.alert}>
             <Text style={styles.paragraph}>
               <Masked text={error} />
             </Text>
           </View>
         ) : null}
-        {accounts === null && error === null ? (
+        {accounts === null && error === null && !offline ? (
           <View style={styles.pending}>
             <ActivityIndicator size="small" color={appearance.muted} accessibilityLabel={UsageCopy.loading} />
           </View>
@@ -399,6 +443,23 @@ export default function UsageView({
           </View>
         ) : null}
       </ScrollView>
+      <ActionSheet
+        visible={picking}
+        title={UsageCopy.pickComputer}
+        subtitle={UsageCopy.pickComputerSubtitle}
+        items={choices.map(({ machine, status }) => ({
+          key: machine.id,
+          machineId: machine.id,
+          label: machineDisplayLabel(machine),
+          selected: machine.id === machineId,
+          detail: ConnectionsCopy.status[status],
+          onPress: () => {
+            setPicking(false);
+            onShow(machine.id);
+          },
+        }))}
+        onClose={() => setPicking(false)}
+      />
     </FoldListFrame>
   );
 }
@@ -961,7 +1022,8 @@ const createStyles = (appearance: Appearance) =>
     cards: { gap: 12 },
     head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingLeft: 4 },
     // Takes the room the Refresh button leaves, so a long computer name wraps instead of pushing Refresh off-screen.
-    headTitle: { flex: 1, minWidth: 0, color: appearance.foreground, fontSize: 16, fontWeight: '600' },
+    headSwitch: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 8 },
+    headTitle: { flexShrink: 1, flexGrow: 1, minWidth: 0, color: appearance.foreground, fontSize: 16, fontWeight: '600' },
     refresh: { width: 44, height: 44, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
     pressed: { backgroundColor: appearance.cardActive },
     dim: { opacity: 0.45 },
