@@ -90,17 +90,19 @@ test('where nothing comes the read goes out at once, as it always did', async ()
 
 test('a connection that dies before the read is looked at when it always was', async () => {
   frame.expect();
-  await pass(2_000, SLOW);
-  await pass(500);
+  await pass(1_200, SLOW);
+  await pass(1_300);
   const at = Date.now();
   const read = hold();
   // The read itself would have begun this look now.
   expect(looks).toEqual([{ at, off: false }]);
-  await pass(2_000);
-  expect(read.is).toBe('goes');
-  expect(read.after).toBeLessThanOrEqual(1_250);
-  // Nothing came, so it still takes place, however soon the read was let go.
+  // Nothing came, so it still takes place, however soon the read was let go. Those after it are the read's own.
+  await pass(1_000);
   expect(looks).toEqual([{ at, off: false }]);
+  await pass(1_000);
+  expect(looks).toEqual([{ at, off: true }]);
+  expect(read.is).toBe('goes');
+  expect(read.after).toBeLessThanOrEqual(500);
 });
 
 test('one that dies while the read waits lets it go within two seconds', async () => {
