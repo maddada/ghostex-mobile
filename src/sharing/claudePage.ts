@@ -24,7 +24,7 @@ export type ClaudePage = {
   reason?: string | null;
   accounts: ClaudeAccount[];
   accountId?: string | null;
-  copy?: { url: string; accountId: string; accountName?: string | null; access: string } | null;
+  copy?: { url: string; accountId: string; accountName?: string | null; access: string; older?: boolean } | null;
   job?: { state: 'making' } | { state: 'private'; what: string } | { state: 'failed'; reason: string; signIn: boolean } | null;
   looking?: boolean;
 };

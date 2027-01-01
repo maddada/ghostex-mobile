@@ -302,11 +302,14 @@ export function ClaudeBody({
     );
   }
   const openThere = (): void => void Linking.openURL(copy.url);
+  // The link is that of the page this one is a newer version of.
+  const older = copy.older === true ? <SheetNote text={SharePageCopy.earlierStays} /> : null;
   const who = { public: SharePageCopy.anyone, org: SharePageCopy.organization, users: SharePageCopy.people }[copy.access];
   if (who === undefined) {
     return (
       <>
         <SheetBox title={SharePageCopy.onlyYou} text={SharePageCopy.onlyYouWords} />
+        {older}
         <SheetButton tone="primary" label={SharePageCopy.openClaude} onPress={openThere} />
         <View style={styles.row}>
           <SheetButton grow label={SharePageCopy.update} onPress={update} />
@@ -328,6 +331,7 @@ export function ClaudeBody({
   return (
     <>
       {link(copy.url, who)}
+      {older}
       <View style={styles.row}>
         <SheetButton grow label={SharePageCopy.update} onPress={update} />
         <SheetButton grow tone="quiet" label={SharePageCopy.manage} onPress={openThere} />

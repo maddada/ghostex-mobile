@@ -2527,7 +2527,7 @@ export const SharePageCopy = localized({
   create: 'Create link',
   needsClaude: 'Needs Claude Code on that computer.',
   making: 'Putting the page on claude.ai\u2026',
-  makingWords: 'Usually a few seconds. You can close this window.',
+  makingWords: 'Usually 10 to 20 seconds. You can close this window.',
   cancel: 'Cancel',
   privateTitle: 'The page shows something private',
   nothingYet: 'Nothing is online yet.',
