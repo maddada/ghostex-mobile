@@ -26,7 +26,7 @@ import { currentSlot, machineOfSlot } from '../../modules/ghostex-native/src/con
 
 /** Something asked on one connection: `slot` is the one it was asked on, also after another took its place. */
 type Asked = { slot: string };
-type Transfer = Asked & { until: number; startedAt: number; brings: Brings };
+type Transfer = Asked & { until: number; startedAt: number; pieceAt: number; brings: Brings };
 /**
  * What a heavy transfer brings to the phone: an `answer` (a chat's snapshot), whose bytes show how fast the link must be,
  * a `file` (a picture, a page's source, a document), which can be many times larger, or `nothing`: an upload, whose direction a download says nothing about, or a terminal's open that holds the iPhone's
@@ -48,6 +48,8 @@ const settledListeners = new Map<string, Set<() => void>>();
 const transfers = new Map<string, Set<Transfer>>();
 /** Bumped whenever a heavy transfer starts on a machine, so passive RTT probes can discard overlapped samples. */
 const transferVersions = new Map<string, number>();
+/** Bumped whenever anything is asked on a computer's connection, small or heavy. */
+const askedCounts = new Map<string, number>();
 const lastProgressAt = new Map<string, number>();
 const progressListeners = new Map<string, Set<() => void>>();
 const idleListeners = new Map<string, Set<() => void>>();
@@ -110,7 +112,27 @@ export function connectionOwes(slot: string): boolean {
   return commandsOn(machineId, slot) > 0 || transfersOn(machineId, slot).length > 0;
 }
 
-/** The same, for what would be lost with the connection: a chat that is loading is simply read again. */
+/** An answer that has brought nothing for this long may never come: a sleeping chat gets no snapshot. */
+const ANSWER_STARTS_MS = 5_000;
+
+/** Whether somebody may be waiting for something asked on `machineId`'s connection. */
+export function linkOwes(machineId: string): boolean {
+  const slot = currentSlot(machineId);
+  const since = Date.now() - ANSWER_STARTS_MS;
+  return (
+    commandsOn(machineId, slot) > 0 ||
+    transfersOn(machineId, slot).some(
+      ({ brings, startedAt, pieceAt }) => brings !== 'answer' || Math.max(startedAt, pieceAt) > since,
+    )
+  );
+}
+
+/** How much was asked on `machineId`'s connections so far: whether anything was asked while something else was timed. */
+export function linkAsked(machineId: string): number {
+  return askedCounts.get(machineId) ?? 0;
+}
+
+/** `connectionOwes` for what would be lost with the connection: a chat that is loading is simply read again. */
 export function connectionWouldLose(slot: string): boolean {
   const machineId = machineOfSlot(slot);
   return commandsOn(machineId, slot) > 0 || transfersOn(machineId, slot).some(({ brings }) => brings !== 'answer');
@@ -231,7 +253,8 @@ export function beginLinkTransfer(
   brings: Brings = 'answer',
 ): ((delivered: boolean, bytes?: number) => void) & { came(bytes: number): void } {
   transferVersions.set(machineId, (transferVersions.get(machineId) ?? 0) + 1);
-  const transfer: Transfer = { slot: currentSlot(machineId), until: Date.now() + maxMs, startedAt: Date.now(), brings };
+  askedCounts.set(machineId, linkAsked(machineId) + 1);
+  const transfer: Transfer = { slot: currentSlot(machineId), until: Date.now() + maxMs, startedAt: Date.now(), pieceAt: 0, brings };
   let set = transfers.get(machineId);
   if (set === undefined) {
     set = new Set();
@@ -262,6 +285,7 @@ export function beginLinkTransfer(
     if (ended) return;
     arrived += bytes;
     transfer.until = Math.max(transfer.until, Date.now() + TRANSFER_SILENCE_MS);
+    transfer.pieceAt = Date.now();
     piecesAt.set(transfer.slot, Date.now());
     spoke(machineId, transfer.slot, arrived);
   };
@@ -297,6 +321,7 @@ export async function trackLinkUpload<T>(machineId: string, maxMs: number, task:
  * Ending twice does nothing.
  */
 export function noteAsked(machineId: string): (delivered: boolean, bytes?: number) => void {
+  askedCounts.set(machineId, linkAsked(machineId) + 1);
   const asked: Asked = { slot: currentSlot(machineId) };
   const open = commands.get(machineId) ?? new Set<Asked>();
   commands.set(machineId, open.add(asked));

@@ -476,3 +476,71 @@ test('going from one silent chat to the next only stops the count, a longer brea
   await pass(2_000);
   expect(replacements).toEqual(['hop', 'hop']);
 });
+
+test("a chat's read is one thing asked on the connection, and timing the way there is none", async () => {
+  // Otherwise no line would ever prove fast (`lineSpeed.ts`).
+  const { linkAsked, linkOwes } = await import('../../remote/linkActivity');
+  const { roundTrip } = await import('../../machines/connectionHealth');
+  const { link } = await resume('asked');
+  handshake.resolve({ capabilities: [], port: 1234, authToken: 't', confirmed: Promise.resolve(true) });
+  await advance(0);
+  const fetched = globalThis.fetch;
+  const answers = [];
+  native.isConnected = async () => true;
+  globalThis.fetch = (url) =>
+    new Promise((resolve) => {
+      const text = async () => '{"ok":true,"result":{"messages":[]}}';
+      answers.push([String(url), () => resolve({ ok: true, status: 200, headers: new Headers(), text })]);
+    });
+  const settles = async (work) => {
+    let value;
+    void work.then((result) => (value = result));
+    await advance(10);
+    await advance(10);
+    return [() => value, answers.splice(0)];
+  };
+  try {
+    const before = linkAsked('asked');
+    const [way, health] = await settles(roundTrip({ id: 'asked', transport: 'tailcat' }));
+    expect(health.map(([url]) => url)).toEqual(['http://127.0.0.1:1234/api/health']);
+    health[0][1]();
+    await advance(10);
+    expect(way()).toBeGreaterThan(0);
+    expect(linkAsked('asked')).toBe(before);
+    const params = { projectId: 'p', sessionId: 's', limit: 40 };
+    const [read, asked] = await settles(link.request('readSessionChat', params, 30_000));
+    expect(asked.map(([url]) => url)).toEqual(['http://127.0.0.1:1234/api/readSessionChat']);
+    expect([linkAsked('asked'), linkOwes('asked')]).toEqual([before + 1, true]);
+    asked[0][1]();
+    await advance(10);
+    expect(read().kind).toBe('answered');
+    expect([linkAsked('asked'), linkOwes('asked')]).toEqual([before + 1, false]);
+  } finally {
+    globalThis.fetch = fetched;
+    delete native.isConnected;
+  }
+});
+
+test('a sleeping chat, whose snapshot never comes, counts as unanswered for five seconds only', async () => {
+  const { beginLinkTransfer, linkOwes } = await import('../../remote/linkActivity');
+  const { link } = await resume('asleep');
+  handshake.resolve({ capabilities: [], port: 1234, confirmed: Promise.resolve(true) });
+  await advance(0);
+  sockets[0].onopen();
+  expect(linkOwes('asleep')).toBe(true);
+  await advance(5_000);
+  expect([linkOwes('asleep'), linkTransferring('asleep')]).toEqual([false, true]);
+  // A long answer that comes in pieces counts until the last one, and so does a picture on its way out.
+  const read = beginLinkTransfer('asleep', 30_000);
+  await advance(4_000);
+  read.came(10_000);
+  await advance(4_000);
+  expect(linkOwes('asleep')).toBe(true);
+  read(true);
+  expect(linkOwes('asleep')).toBe(false);
+  const sent = beginLinkTransfer('asleep', 60_000, 'nothing');
+  await advance(20_000);
+  expect(linkOwes('asleep')).toBe(true);
+  sent(true);
+  expect(link.silentSince()).toBeNull();
+});

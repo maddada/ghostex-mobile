@@ -9,9 +9,12 @@ const real = {
   link: { ...(await import('./machine-link')) },
   bridge: { ...(await import('./wasm-core/bridge')) },
   health: { ...(await import('../../machines/connectionHealth')) },
+  transport: { ...(await import('./transport')) },
   lookups: { ...(await import('../../screens/terminal-screen/session-lookups')) },
 };
 const log = [];
+/** The chats with whose messages the line was tried. */
+const tried = [];
 /** The chats that run, by session, with what holds them. */
 const hosts = new Map();
 let seen;
@@ -24,14 +27,11 @@ let during = null;
 let slow = false;
 /** How long a chat takes to start, and its rows to come. */
 let takes = 0;
-/** How long its rows are on their way. */
+/** How long its rows are on their way, and the messages that try the line. */
 let line = 0;
-/** Health questions so far: the first of two has to open a connection, which takes much longer. */
-let trips = 0;
-/** What happens at the next one. */
+/** What happens at the next answer that times the way. */
 let onTrip = () => undefined;
 let grown;
-let appState;
 let opening = false;
 const hold = (target, ahead) => {
   const id = target.sessionId;
@@ -54,15 +54,18 @@ const hold = (target, ahead) => {
   };
   return { host, release, rest: () => undefined };
 };
+/** All that listen: in the whole run, the connection's code signs up after the one that is tested here. */
+const stateListeners = [];
 const app = {
   currentState: 'active',
   addEventListener: (_name, listener) => {
-    appState = (state) => {
-      app.currentState = state;
-      listener(state);
-    };
+    stateListeners.push(listener);
     return { remove() {} };
   },
+};
+const appState = (state) => {
+  app.currentState = state;
+  for (const listener of stateListeners) listener(state);
 };
 mock.module('react-native', () => ({
   ...reactNative,
@@ -80,7 +83,7 @@ mock.module('./textAhead', () => ({
   keepChatText: async (target, { answered, stopped }) => {
     log.push(`text ${target.sessionId}`);
     if (line > 0) await new Promise((resolve) => setTimeout(resolve, line));
-    answered(12_000);
+    answered?.();
     if (takes > 0) await new Promise((resolve) => setTimeout(resolve, takes));
     if (stopped()) return (log.push('stopped'), false);
     if (during?.[0] === target.sessionId) {
@@ -93,14 +96,31 @@ mock.module('./textAhead', () => ({
   },
 }));
 mock.module('./paintedChat', () => ({ ...real.painted, onPaintedChatKept: (listener) => void (kept = listener), onPaintedChatsForgotten: (listener) => void (forgotten = listener) }));
-mock.module('./machine-link', () => ({ ...real.link, chatMachineLink: () => ({ current: () => 'socket' }) }));
-mock.module('../../machines/connectionHealth', () => ({ ...real.health, roundTrip: async () => (onTrip(), (trips += 1) % 2 === 1 ? 5_000 : 0) }));
+mock.module('./machine-link', () => ({
+  ...real.link,
+  chatMachineLink: () => ({ current: () => 'socket', capabilities: () => [] }),
+}));
+mock.module('../../machines/connectionHealth', () => ({ ...real.health, roundTrip: async () => 5 }));
+mock.module('./transport', () => ({
+  ...real.transport,
+  sessionChatRpc: async ({ id }, _method, { sessionId, limit }) => {
+    // One message comes before and after them, to time the way.
+    if (limit === 1) return onTrip(), noteAsked(id)(true), { result: 'x'.repeat(4_000), error: null };
+    tried.push(sessionId);
+    const end = beginLinkTransfer(id, 30_000);
+    if (line > 0) await new Promise((resolve) => setTimeout(resolve, line));
+    end(true);
+    return { result: 'x'.repeat(40_000), error: null };
+  },
+}));
 mock.module('./wasm-core/bridge', () => ({
   ...real.bridge,
   wasmCoreBridge: { currentPage: () => 1, onGrown: (listener) => void (grown = listener) },
 }));
 mock.module('../../screens/terminal-screen/session-lookups', () => ({ ...real.lookups, sessionOpensInChatView: () => true }));
-const { initChatReadAhead } = await import('./readAhead');
+const { initChatReadAhead, keepLastRows } = await import('./readAhead');
+const { beginLinkTransfer, noteAsked } = await import('../../remote/linkActivity');
+const { notePersonActive, personStartsWaiting } = await import('../../app/personWaits');
 const { useInventoryStore } = await import('../../inventory/store');
 const { useMachinesStore } = await import('../../machines/store');
 
@@ -141,6 +161,7 @@ afterAll(() => {
   mock.module('./machine-link', () => real.link);
   mock.module('./wasm-core/bridge', () => real.bridge);
   mock.module('../../machines/connectionHealth', () => real.health);
+  mock.module('./transport', () => real.transport);
   mock.module('../../screens/terminal-screen/session-lookups', () => real.lookups);
   mock.module('react-native', () => reactNative);
 });
@@ -155,8 +176,9 @@ test('a day with chats that run ahead', async () => {
   // Not while the app still draws its first screens.
   expect(did()).toEqual([]);
   await pass(3_000);
-  // The rows of one try the line. Then the likeliest one starts, the rows of the others come at once after it, then two more.
-  expect(did()).toEqual(['text b', 'start a', 'text c', 'text d', 'text e', 'start b']);
+  // A few messages try the line. Then the likeliest one starts, the rows of the others come at once after it, then two more.
+  expect(tried.splice(0)).toEqual(['a']);
+  expect(did()).toEqual(['start a', 'text c', 'text d', 'text e', 'start b']);
   await pass(6_000);
   expect(did()).toEqual(['start c']);
   await pass(120_000);
@@ -318,7 +340,7 @@ test('a day with chats that run ahead', async () => {
     did();
   }
 
-  // A slow line: after two tries one chat's rows a minute, and no whole chat, also when no rows are due.
+  // A slow line: nothing comes ahead over it, only the line is tried again, twice and then once a minute.
   appState('background');
   await pass(61_000);
   takes = 0;
@@ -326,32 +348,110 @@ test('a day with chats that run ahead', async () => {
   // What was known of the line is too old then.
   await pass(300_000);
   did();
+  tried.length = 0;
   appState('active');
-  const pieces = [];
-  for (let second = 0; second < 180; second += 1) {
+  const tries = [];
+  for (let second = 0; second < 400; second += 1) {
     if (second % 3 === 0) publish();
     await pass(1_000);
-    for (const entry of did()) pieces.push([second, entry.split(' ')[0]]);
+    for (const _ of tried.splice(0)) tries.push(second);
   }
-  // Two tries, then one a minute.
-  expect(pieces.map(([, what]) => what)).toEqual(['text', 'text', 'text', 'text']);
-  for (const [index, [at]] of pieces.slice(2).entries()) expect(at - pieces[index + 1][0]).toBeGreaterThanOrEqual(60);
-  // It got faster.
+  expect(did()).toEqual([]);
+  expect(hosts.size).toBe(0);
+  expect(tries.length).toBeGreaterThanOrEqual(4);
+  for (const [index, at] of tries.slice(2).entries()) expect(at - tries[index + 1]).toBeGreaterThanOrEqual(119);
+  // The chat of a screen stays all the same, as it costs nothing more.
+  const close = visit('a');
+  await pass(3_000);
+  close();
+  expect(did()).toEqual(['start a']);
+  expect([...hosts.keys()]).toEqual(['a']);
+  // It got faster, and proves it twice. Nobody has to touch anything for that.
   line = 0;
-  await pass(70_000);
+  await pass(135_000);
+  expect(tried.splice(0).length).toBe(2);
   expect(hosts.size).toBe(3);
 
-  // A tap while the way is timed: the rows aren't even asked for.
+  // While somebody may be waiting for something, nothing is asked for, not even the line is tried.
+  const quiet = async (begin, isOver) => {
+    appState('background');
+    await pass(361_000);
+    forgotten('one');
+    did();
+    tried.length = 0;
+    const over = begin();
+    appState('active');
+    await pass(10_000);
+    expect([did(), tried.length]).toEqual([[], 0]);
+    over?.();
+    await pass(isOver);
+    expect(tried.length).toBe(1);
+    expect(did().length).toBeGreaterThan(0);
+  };
+  // A finger on the screen, again and again.
+  await quiet(() => {
+    const again = setInterval(notePersonActive, 1_000);
+    return () => clearInterval(again);
+  }, 5_000);
+  // A Live page that opens.
+  await quiet(personStartsWaiting, 5_000);
+  // The rest of a chat that just opened, or a message on its way.
+  await quiet(() => {
+    const end = noteAsked('one');
+    return () => end(true);
+  }, 5_000);
+  // A chat that is tapped while the way is timed.
+  await quiet(() => {
+    onTrip = () => void (opening = true);
+    return () => {
+      onTrip = () => undefined;
+      opening = false;
+    };
+  }, 10_000);
+
+  // Rows that took long on a line that was fast: it has to prove itself anew before anything more comes.
   appState('background');
-  await pass(361_000);
+  await pass(61_000);
   forgotten('one');
   did();
-  onTrip = () => void (opening = true);
+  tried.length = 0;
   appState('active');
-  await pass(10_000);
+  await next('start');
+  line = 2_000;
+  expect(tried.length).toBeLessThanOrEqual(1);
+  await pass(20_000);
+  const first = did();
+  expect(first.length).toBe(1);
+  await pass(60_000);
   expect(did()).toEqual([]);
-  onTrip = () => undefined;
-  opening = false;
-  await pass(10_000);
-  expect(did()[0]).toStartWith('text');
+
+  // Over that line the last rows of the chats beside the open one come when they are asked for, one chat at a time.
+  const beside = (sessionId) => keepLastRows({ machine, projectId: 'p', sessionId }) !== null;
+  forgotten('one');
+  line = 1_000;
+  expect([beside('b'), beside('c')]).toEqual([true, false]);
+  await pass(1_100);
+  // The line rests four times as long as it took.
+  expect([did(), beside('c')]).toEqual([['text b'], false]);
+  await pass(4_000);
+  // Nothing new in the first one.
+  expect(beside('b')).toBe(false);
+  // Each of these calls it off at once, and it is not taken for asked then.
+  const acts = [
+    () => notePersonActive(),
+    () => void (opening = true),
+    () => void setTimeout(personStartsWaiting(), 300),
+  ];
+  for (const act of acts) {
+    expect(beside('c')).toBe(true);
+    await pass(300);
+    act();
+    await pass(1_000);
+    opening = false;
+    expect(did()).toEqual(['text c', 'stopped']);
+    await pass(6_000);
+  }
+  expect(beside('c')).toBe(true);
+  await pass(1_100);
+  expect(did()).toEqual(['text c']);
 });

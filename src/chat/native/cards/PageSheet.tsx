@@ -19,6 +19,7 @@
  * SEE-ALSO: screens/WebPreviewScreen.tsx (`livePage`).
  */
 
+import { personStartsWaiting } from '../../../app/personWaits';
 import { Masked } from '../../../broadcast/Masked';
 import {
   createContext,
@@ -470,6 +471,9 @@ export function PageSheet({
   }, [pageLoaded, artBackdrop.active, artBackdrop.blurred, blurWaitExpired]);
   const artReady = !artBackdrop.active || artBackdrop.blurred !== null || blurWaitExpired;
   const loading = !pageLoaded || !painted || !artReady;
+  // Somebody looks at it and waits. One that is prepared out of sight (`waiting`) holds up nothing.
+  const waitedFor = page !== null && loading && failure === null && !waiting;
+  useEffect(() => (waitedFor ? personStartsWaiting() : undefined), [waitedFor]);
   const onReady = inside?.onReady;
   useEffect(() => {
     if (!loading || failure !== null) onReady?.();

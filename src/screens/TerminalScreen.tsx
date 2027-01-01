@@ -120,6 +120,7 @@ import SessionLinksSheet from '../chat/native/SessionLinksSheet';
 import { showSuggestedSessionLinks } from '../chat/native/sessionLinks';
 import type { TabSwipe } from '../chat/native/TabSwipe';
 import { useChatPager } from '../chat/native/chatPager';
+import ChatTitlePlace from '../chat/native/ChatTitlePlace';
 import WarmChats, { type Finger } from '../chat/native/WarmChats';
 import { useSessionLinksRefresh } from '../chat/native/useSessionLinksRefresh';
 import { useTranscriptTheme } from '../chat/native/transcript/theme';
@@ -1920,7 +1921,10 @@ export default function TerminalScreen({ navigation, route }: Props) {
                 ]}
               >
                 {tab.chat === null ? null : (
-                  <ScreenArtBackdrop baseColor={chatBackground} area="chat" lightOverride={chatLight} />
+                  <>
+                    <ScreenArtBackdrop baseColor={chatBackground} area="chat" lightOverride={chatLight} />
+                    <ChatTitlePlace title={tabs.find(({ sessionKey }) => sessionKey === tab.sessionKey)?.title ?? ''} />
+                  </>
                 )}
               </View>
             )}

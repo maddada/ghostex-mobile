@@ -91,6 +91,7 @@ import { SUGGESTED_PROMPTS_ON_PHONE } from './cards/suggestedPromptsOnPhone';
 import { useChatColumn } from './chatColumn';
 import { useKeptDockCap } from './keptDockCap';
 import { ChatPlacementProvider, type ChatPlacement } from './chatPlacement';
+import ChatTitlePlace from './ChatTitlePlace';
 import { PillMenuSheet } from './cards/ChatPills';
 import { SessionDetailsSheet } from './cards/SessionDetailsSheet';
 import { readExportedPage, shareExportedPage } from './cards/pageExport';
@@ -1210,6 +1211,8 @@ export default function NativeChatScreen({
                 >
                   <TabSwipeView swipe={tabSwipe}>
                     <NativeTranscript chat={chat} active={visible} sessionKey={attachSessionKey(machine.id, sessionId)} />
+                    {/* A swipe shows this one before it has anything to show. */}
+                    {parked && !coreThere && chat.painted === null ? <ChatTitlePlace title={title} /> : null}
                     {/* Scroll-to-bottom, floating over the transcript's bottom edge. */}
                     {document === null ? null : <LoneScrollBottom working={statusShown(document)} />}
                     {/* "Loading", in the middle at the same height; an interrupt toast takes its place. */}
