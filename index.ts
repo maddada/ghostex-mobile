@@ -7,7 +7,10 @@ import { StatusBar } from 'expo-status-bar';
 import App from './App';
 import { installCrashReporting } from './src/app/crashReports';
 import { installDrawnMask } from './src/broadcast/drawnMask';
+import { netEvent } from './src/netlog/netlog';
 
+// Measuring only, not for a release.
+netEvent(null, 'app.loaded');
 dialKeptComputers();
 
 // Before the first render: every drawn string follows Broadcast mode from the first frame (src/broadcast/reactNative.tsx).

@@ -249,12 +249,26 @@ function startedInFront(): boolean {
   return appState?.getConstants().initialAppState !== 'background';
 }
 
+/** Measuring only, not for a release: how long each step at the start held up the script, in ms. */
+const held: Record<string, number> = {};
+let heldFrom = netNow();
+function heldUp(name: string): void {
+  const now = netNow();
+  held[name] = Math.round((held[name] ?? 0) + now - heldFrom);
+  heldFrom = now;
+}
+
 function dialKept(): void {
+  heldFrom = netNow();
   startNativeModules();
+  heldUp('modulesMs');
   // Before this run's first dial, or that one would count.
   noneInherited ||= nativeModules().GhostexNative.holdsConnections?.() === false;
+  heldUp('askMs');
   kept = read();
+  heldUp('fileMs');
   if (!startedInFront()) return;
+  heldUp('frontMs');
   dialled = true;
   for (const computer of kept.computers) {
     // Not through a promise, not even one that is answered already: those wait until the whole app has loaded.
@@ -324,10 +338,13 @@ function dialComputer(computer: KeptConnect): void {
     if (computer.ownKey || fallback?.ownKey === true) {
       void GhostexNative.useTailcatMachineClientKey?.(id, true).catch(() => undefined);
     }
+    heldUp('otherMs');
     const config = configOf(computer);
+    heldUp('secretsMs');
     if (config === null) return;
     if (fallback === undefined) {
       const connect = startEarly(id, id, config, computer.ownKey, computer.tailscale);
+      heldUp('connectMs');
       connect.done.then(
         () => outcomes.set(id, { machineId: id, at: Date.now(), state: 'connected' }),
         (error: unknown) => {
@@ -639,7 +656,7 @@ dialKeptComputers();
 try {
   // How long the app's screen was open before the script's first line. Only now: the dial starts the native modules.
   const since = nativeModules().GhostexNative.inFrontSince?.() ?? null;
-  netEvent(null, 'app.inFront', { beforeScriptMs: since === null ? null : scriptAt - since });
+  netEvent(null, 'app.inFront', { beforeScriptMs: since === null ? null : scriptAt - since, ...held });
 } catch {
   // Not known.
 }
