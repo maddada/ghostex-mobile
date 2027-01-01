@@ -10,7 +10,8 @@
  * appears, in key names and inside values. Machine ids are random UUIDs, so a
  * textual match cannot hit anything else. Where the kept machine already has
  * its own entry, that entry wins and the dropped machine's copy is discarded,
- * except for a chat's unsent text (`draftOf`).
+ * except for a chat's unsent text (`draftOf`) and the messages the phone keeps for
+ * the computer, which both go (`joinUnsent`).
  *
  * The planner is pure (`bun test` runs it); `migrateMachineData` applies it.
  */
@@ -84,6 +85,21 @@ function draftReplaces(dropped: string, kept: string | null | undefined): boolea
   return from.unsent && (!to.unsent || from.at > to.at);
 }
 
+/** The messages of a chat that are not delivered yet (gx-chat-core `composer/unsend.rs`, `chat/rust/storage.ts`). */
+const UNSENT_PREFIX = 'ghostex.sessionChat.unsend.';
+
+/** Both entries' messages, each once: losing one record loses what the phone keeps for the computer. */
+function joinUnsent(dropped: string, kept: string): string {
+  try {
+    const [from, to] = [dropped, kept].map((raw) => JSON.parse(raw) as { w?: number; v: string });
+    const [moved, own] = [from.v, to.v].map((value) => JSON.parse(value) as { id?: unknown }[]);
+    const more = moved.filter((message) => !own.some(({ id }) => id === message.id));
+    return JSON.stringify({ ...to, w: Math.max(from.w ?? 0, to.w ?? 0), v: JSON.stringify([...more, ...own]) });
+  } catch {
+    return kept;
+  }
+}
+
 /**
  * What to change in storage given every `[key, value]` row. `skipKeys` are left
  * untouched (the machine list, which the caller writes itself).
@@ -105,6 +121,13 @@ export function planStorageMigration(
       continue;
     }
     plan.remove.push(key);
+    if (nextKey.startsWith(UNSENT_PREFIX)) {
+      const own = existing.get(nextKey);
+      const joined = own == null ? nextValue : joinUnsent(nextValue, own);
+      existing.set(nextKey, joined);
+      plan.set.push([nextKey, joined]);
+      continue;
+    }
     if (!existing.has(nextKey) || (nextKey.startsWith(DRAFT_PREFIX) && draftReplaces(raw, existing.get(nextKey)))) {
       plan.set.push([nextKey, nextValue]);
     }
