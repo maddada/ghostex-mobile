@@ -74,6 +74,7 @@ import { AutopilotLine, hasAutopilotLine } from './AutopilotLine';
 import { RequestWords } from './RequestWords';
 import { RelayedAsk, RelayedAskEnd } from './RelayedApprovalCard';
 import { UndoNotice } from '../../../components/common/UndoNotice';
+import { useSettle } from '../../../components/common/useSettle';
 import { reopenReply, useQuestionReplyOwner } from '../transcript/QuestionReply';
 import { SecretPing, secretOfRow } from './SecretRequestCard';
 import { shortAge } from './questionAge';
@@ -798,6 +799,7 @@ function StatusCard({ value, dispatch }: { value: JsonRecord; dispatch: Dispatch
   useEffect(() => {
     tx.setValue(0);
   }, [pageId, tx]);
+  const settle = useSettle();
   const pan = useMemo(
     () =>
       PanResponder.create({
@@ -808,16 +810,21 @@ function StatusCard({ value, dispatch }: { value: JsonRecord; dispatch: Dispatch
           const { read: right, later: left } = actions.current;
           const command = gesture.dx >= SWIPE_AT ? right : gesture.dx <= -SWIPE_AT ? left : null;
           if (command === null) {
-            Animated.spring(tx, { toValue: 0, useNativeDriver: true, bounciness: 4 }).start();
+            settle(tx, 0, () => Animated.spring(tx, { toValue: 0, useNativeDriver: true, bounciness: 4 }));
             return;
           }
-          Animated.timing(tx, { toValue: gesture.dx > 0 ? 480 : -480, duration: 160, useNativeDriver: true }).start(
+          const toValue = gesture.dx > 0 ? 480 : -480;
+          settle(
+            tx,
+            toValue,
+            () => Animated.timing(tx, { toValue, duration: 160, useNativeDriver: true }),
             () => dispatch(command as never),
           );
         },
-        onPanResponderTerminate: () => Animated.spring(tx, { toValue: 0, useNativeDriver: true }).start(),
+        onPanResponderTerminate: () =>
+          settle(tx, 0, () => Animated.spring(tx, { toValue: 0, useNativeDriver: true })),
       }),
-    [dispatch, tx],
+    [dispatch, settle, tx],
   );
   const rotate = tx.interpolate({ inputRange: [-300, 0, 300], outputRange: ['-6deg', '0deg', '6deg'] });
   return (

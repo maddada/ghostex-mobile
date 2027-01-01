@@ -13,6 +13,7 @@
 import { commandLabel, commandText } from '../../../broadcast/drawnRegistry';
 import { useWasmMaskedText } from '../../../broadcast/wasmMask';
 import {
+  useCallback,
   Children,
   forwardRef,
   isValidElement,
@@ -107,6 +108,7 @@ import {
   workMenuRows,
 } from './workItemParts';
 import { runSnoozeChoice } from '../../../components/common/dialog/pickSnoozeEnd';
+import { useSettle } from '../../../components/common/useSettle';
 import { HoldHint, workActions } from './workActions';
 import { STACK_GAP } from './NativeChatCards';
 import { closeReplyCard, registerInboxItems, useReplyCardStore } from '../transcript/replyCardStore';
@@ -1450,6 +1452,12 @@ function SwipeableInboxRow({
   const callbacksRef = useRef({ canDismiss, canSnooze, onDismiss, onSnooze });
   callbacksRef.current = { canDismiss, canSnooze, onDismiss, onSnooze };
 
+  const settle = useSettle();
+  const settleBack = useCallback(
+    (bounciness: number): void =>
+      settle(tx, 0, () => Animated.spring(tx, { toValue: 0, useNativeDriver: true, bounciness })),
+    [settle, tx],
+  );
   const panResponder = useMemo(
     () =>
       PanResponder.create({
@@ -1471,22 +1479,22 @@ function SwipeableInboxRow({
         onPanResponderRelease: (_evt, gesture) => {
           const { canDismiss: d, canSnooze: s, onDismiss: dismiss, onSnooze: snooze } = callbacksRef.current;
           if (gesture.dx <= -threshold && d) {
-            Animated.spring(tx, { toValue: 0, useNativeDriver: true, bounciness: 0 }).start();
+            settleBack(0);
             dismiss();
             return;
           }
           if (gesture.dx >= threshold && s) {
-            Animated.spring(tx, { toValue: 0, useNativeDriver: true, bounciness: 0 }).start();
+            settleBack(0);
             snooze();
             return;
           }
-          Animated.spring(tx, { toValue: 0, useNativeDriver: true, bounciness: 4 }).start();
+          settleBack(4);
         },
         onPanResponderTerminate: () => {
-          Animated.spring(tx, { toValue: 0, useNativeDriver: true, bounciness: 4 }).start();
+          settleBack(4);
         },
       }),
-    [tx],
+    [settleBack, tx],
   );
 
   if (!canDismiss && !canSnooze) return <>{children}</>;
