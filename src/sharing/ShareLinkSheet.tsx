@@ -380,7 +380,9 @@ export function ShareLinkSheet({
         <Text style={[styles.switchTitle, { color: c.text }]}>Require passcode</Text>
         <Switch value={passcodeOn} onValueChange={setPasscodeOn} disabled={busy} />
       </SwitchRow>
-      {activePlace !== null ? <SheetNote text={SharePageCopy.replaces(SharePageCopy.place[activePlace])} /> : null}
+      {activePlace !== null ? (
+        <SheetNote text={activePlace === 'github' ? SharePageCopy.replacesGithub : SharePageCopy.replacesComputer} />
+      ) : null}
       <SheetButton tone="primary" busy={busy} label={busy ? 'Creating link…' : SharePageCopy.create} onPress={createShare} />
     </>
   );

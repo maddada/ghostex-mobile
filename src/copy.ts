@@ -2503,16 +2503,16 @@ export const PageAnswersCopy = localized({
   tooLate: 'Your answer was already sent.',
 } as const);
 
-/** The Share sheet (`sharing/ShareLinkSheet.tsx`), in the desktop's words (share_link_popover/view.rs). */
+/** The Share sheet (`sharing/ShareLinkSheet.tsx`), in the desktop's words (share_link_popover/view.rs) for a computer that is somewhere else. */
 export const SharePageCopy = localized({
   row: 'Share\u2026',
   title: 'Share',
   where: 'Get a link. Where should the page live?',
-  place: localized({ computer: 'This computer', github: 'GitHub', claude: 'claude.ai' } as const),
+  place: localized({ computer: 'Your computer', github: 'GitHub', claude: 'claude.ai' } as const),
   whileOn: "While it's on",
   anyTime: 'Any time',
   fact: localized({
-    computer: 'Opens while this computer is on. Answers come back to the chat.',
+    computer: 'Opens while your computer is on. Answers come back to the chat.',
     github:
       'Opens any time. It sits in your public GitHub repository as a locked file that only the link opens. Answers come back to the chat.',
     claude:
@@ -2520,7 +2520,8 @@ export const SharePageCopy = localized({
   } as const),
   firstOnGithub:
     "Ghostex makes that repository with this first link. The address is public, so don't use this for private content.",
-  replaces: (place: string) => t('The link from {place} stops working then.').replace('{place}', () => place),
+  replacesComputer: 'The link from your computer stops working then.',
+  replacesGithub: 'The link from GitHub stops working then.',
   stopping: 'Stopping takes up to ten minutes, and people who had the link may still open the old copy.',
   account: 'Claude account',
   create: 'Create link',
