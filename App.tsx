@@ -15,7 +15,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import type { RootStackParamList } from './src/navigation/types';
 import { initAlerts } from './src/app/alerts';
-import { initAutoReconnect, redialAfterServerStop } from './src/app/autoReconnect';
+import { initAutoReconnect, redialAfterServerStop, redialFresh } from './src/app/autoReconnect';
 import { installEasyConnectLinkKeys } from './src/machines/easyConnectLinkKey';
 import { checkForCrashReport, noteCrashRoute } from './src/app/crashReports';
 import { initMobileAnalytics, reportMobileView } from './src/analytics/clientView';
@@ -312,7 +312,7 @@ function AppContent() {
     initAutoReconnect();
     initRouteMoveBack();
     // A computer that accepts this phone's own key ends the tunnel on the shared key: dial again on the new one.
-    installEasyConnectLinkKeys(redialAfterServerStop);
+    installEasyConnectLinkKeys((id) => void redialFresh(id, 'its own Easy Connect key'), redialAfterServerStop);
     initSettingsSync();
     initBroadcastScreenCapture();
     initBroadcastWasmKnownValues();
