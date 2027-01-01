@@ -37,12 +37,18 @@ export function signInAnswer(
 ): SignInAnswer | null {
   if (account.usageOnly || account.disabled || account.signInIgnored || account.status === 'loading') return null;
   const copy = SignInAnswerCopy;
+  if (account.needsSignIn && account.syncedFrom !== '') {
+    const detail = copy.notYetDetail(account.syncedFrom, computer);
+    return { tone: 'act', title: copy.notYet(computer), detail, button: copy.signIn };
+  }
   if (account.needsSignIn) {
     return account.signedOut
       ? { tone: 'act', title: copy.signedOut(computer), detail: copy.signedOutDetail, button: copy.signIn }
       : { tone: 'act', title: copy.needed(computer), detail: '', button: copy.signInAgain };
   }
-  const running = account.longToken;
+  const running =
+    account.longToken ??
+    (account.oneYear?.use === 'now' ? { from: '', endsAt: account.oneYear.endsAt, coverSince: '', endedAt: '' } : null);
   if (running !== null && running.coverSince !== '') {
     return { tone: 'fine', title: copy.tookOver, detail: copy.tookOverDetail(running.endedAt), button: copy.signInAgain };
   }
@@ -56,16 +62,21 @@ export function signInAnswer(
   }
   const ends = Date.parse(account.signInEndsAt);
   const known = !Number.isNaN(ends);
-  const spareEnds = token === null ? Number.NaN : Date.parse(token.endsAt);
-  // It takes over by itself, and lasts longer than the sign-in it stands in for.
+  // One that takes over by itself: '' when its day isn't known, null without one.
+  const spareAt =
+    account.oneYear?.use === 'atTheEnd'
+      ? account.oneYear.endsAt
+      : token !== null && token.state === 'ready' && token.nightCover === true
+        ? token.endsAt
+        : null;
+  const spareEnds = Date.parse(spareAt ?? '');
+  // It counts when it lasts longer than the sign-in it stands in for.
   const spare =
-    token !== null &&
-    token.state === 'ready' &&
-    token.nightCover === true &&
+    spareAt !== null &&
     (Number.isNaN(spareEnds) || (spareEnds - nowMs > SOON_MS && (!known || spareEnds > ends)));
   if (spare) {
     const detail = known && ends > nowMs ? copy.thenOneYear(account.signInEndsAt) : copy.oneYearTakesOver;
-    const title = Number.isNaN(spareEnds) ? copy.fine : copy.fineUntil(token.endsAt);
+    const title = Number.isNaN(spareEnds) ? copy.fine : copy.fineUntil(spareAt);
     return { tone: 'fine', title, detail, button: null };
   }
   if (!known) return { tone: 'fine', title: copy.signedIn(computer), detail: '', button: null };

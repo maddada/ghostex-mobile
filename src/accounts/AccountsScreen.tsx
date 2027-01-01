@@ -729,7 +729,7 @@ export function AccountsBody({
       : signInAnswer(selected, oneYearRead ? oneYear.token : null, computer, Date.now());
   // Until its one-year sign-in is read, the day could be the wrong one.
   const answer =
-    worked !== null && hasOneYear && !oneYearRead && !selected?.needsSignIn && selected?.longToken === null
+    worked !== null && hasOneYear && !oneYearRead && !selected?.needsSignIn && selected?.longToken === null && selected.oneYear === null
       ? 'checking'
       : worked;
   const focus = opening !== null || activeJob || antigravityBusy;
@@ -1552,9 +1552,10 @@ function AccountRow({
               : 'Hidden from the sidebar. New chats, switches and usage checks skip this account. Open chats keep running.'}
           </Text>
         ) : null}
-        {/* A login that ended is said by the line above; any other reason is worth its own words. */}
+        {/* A login that ended, or never was on this computer, is said by the line above; any other reason is worth its own words. */}
         {!account.disabled &&
         account.usageError.length > 0 &&
+        !(answer != null && account.needsSignIn && account.syncedFrom !== '') &&
         (signInState === null || account.status !== 'loginRequired') ? (
           <Text style={styles.paragraph}>{shownUsageError}</Text>
         ) : null}

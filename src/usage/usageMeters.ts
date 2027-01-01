@@ -93,6 +93,8 @@ export type LastReset = {
   readonly name: string;
   /** The title of the agent's chat, or ''. */
   readonly chat: string;
+  /** The computer it was used through, or '' for the one shown: each only knows its own. */
+  readonly computer: string;
 };
 
 /** One limit on a Limits card, as the chat core's `limitsCards` gives it (gx-chat-core `menus/limits_cards.rs`). */
@@ -445,11 +447,11 @@ export function orderByLimitsCards(accounts: readonly UsageAccount[], cards: unk
   return ordered;
 }
 
-function lastReset(row: unknown): LastReset | null {
+export function lastReset(row: unknown, computer = ''): LastReset | null {
   const value = obj(row)?.lastReset;
   const at = str(value, 'at');
   if (Number.isNaN(Date.parse(at))) return null;
-  return { at, by: str(value, 'by'), name: str(value, 'name').trim(), chat: str(value, 'chat').trim() };
+  return { at, by: str(value, 'by'), name: str(value, 'name').trim(), chat: str(value, 'chat').trim(), computer };
 }
 
 function limitReset(value: unknown): LimitReset | null {

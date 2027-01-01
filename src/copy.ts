@@ -2037,22 +2037,33 @@ export const UsageCopy = localized({
     expiresIn === null
       ? fill('Expires {day}', { day: weekdayAndClock(at) })
       : fill('Expires {day}, in {time}', { day: weekdayAndClock(at), time: expiresIn }),
-  /** Under the list: who used the account's last reset through Ghostex, and when; in the app, its computer. */
-  lastReset: ({ at, by, name, chat }: { at: string; by: string; name: string; chat: string }, computer: string) => {
+  /** Under the list: who used the account's last reset through Ghostex, and when. `shown` is the computer shown. */
+  lastReset: (
+    { at, by, name, chat, computer }: { at: string; by: string; name: string; chat: string; computer: string },
+    shown: string,
+  ) => {
     const day = weekdayAndClock(at);
     if (by === 'phone') {
       return name
         ? fill('Last used {day}, from the phone {name}', { day, name })
         : fill('Last used {day}, from a phone', { day });
     }
+    if (by === 'agent' && chat) {
+      return computer
+        ? fill('Last used {day}, by an agent in the chat “{chat}”, on {computer}', { day, chat, computer })
+        : fill('Last used {day}, by an agent in the chat “{chat}”', { day, chat });
+    }
     if (by === 'agent') {
-      return chat
-        ? fill('Last used {day}, by an agent in the chat “{chat}”', { day, chat })
+      return computer
+        ? fill('Last used {day}, by an agent, on {computer}', { day, computer })
         : fill('Last used {day}, by an agent', { day });
     }
-    return by === 'autopilot'
-      ? fill('Last used {day}, by Autopilot', { day })
-      : fill('Last used {day}, from {computer}', { day, computer });
+    if (by === 'autopilot') {
+      return computer
+        ? fill('Last used {day}, by Autopilot, on {computer}', { day, computer })
+        : fill('Last used {day}, by Autopilot', { day });
+    }
+    return fill('Last used {day}, from {computer}', { day, computer: computer || shown });
   },
   /** "Expires in 2d 4h · Fable": a reset that only covers one model names it first; an all-usage reset shows no label. */
   resetScoped: (scope: string | null, words: string) => (scope !== null ? `${words} · ${scope}` : words),
@@ -2135,11 +2146,14 @@ const tokenDay = (at: string) =>
 /** The day and month alone, in this phone's region. */
 const signInDay = (at: string) => new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 
+/** `signInDay`, with the year once it is more than 180 days away. */
+const farDay = (at: string) => (Date.parse(at) - Date.now() > 180 * 86_400_000 ? tokenDay(at) : signInDay(at));
+
 /** The first line of an account's page (src/accounts/signInAnswer.ts): the computer's words, naming the computer. */
 export const SignInAnswerCopy = localized({
   checking: 'Checking its sign-in…',
   fine: 'Nothing to do for now',
-  fineUntil: (at: string) => fill('Nothing to do until {day}', { day: tokenDay(at) }),
+  fineUntil: (at: string) => fill('Nothing to do until {day}', { day: farDay(at) }),
   signedIn: (computer: string) => fill('Signed in on {computer}', { computer }),
   thenOneYear: (at: string) =>
     fill('Signed in until {day}, then the one-year one takes over by itself.', { day: signInDay(at) }),
@@ -2170,6 +2184,9 @@ export const SignInAnswerCopy = localized({
     'Sign in once more and it lasts about 30 days. With a one-year sign-in it would take care of itself.',
   signedOut: (computer: string) => fill('Signed out on {computer}', { computer }),
   signedOutDetail: 'Sign in to use this account there again. Your chats and settings stay.',
+  notYet: (computer: string) => fill('Not signed in on {computer} yet', { computer }),
+  notYetDetail: (from: string, computer: string) =>
+    fill('Added from {from}. Sign-ins stay on each computer, so sign in on {computer} once.', { from, computer }),
   needed: (computer: string) => fill('{computer} needs a new sign-in', { computer }),
   tookOver: 'Chats go on with the one-year sign-in',
   tookOverDetail: (endedAt: string) =>

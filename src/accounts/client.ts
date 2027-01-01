@@ -90,6 +90,13 @@ export type ManagedAccount = UsageAccount & {
     /** RFC 3339: when the sign-in it stands in for ended (`longToken.nightCover.signInEndedAt`), or ''. */
     readonly endedAt: string;
   } | null;
+  /**
+   * The one-year sign-in this computer has for the account (gxserver's `oneYear`): `use` is `now`, or `atTheEnd` while it
+   * waits for the normal one to end.
+   */
+  readonly oneYear: { readonly use: string; readonly endsAt: string } | null;
+  /** The computer a synced account came from, which never signed in on this one (`syncedFrom`), or ''. */
+  readonly syncedFrom: string;
   /** It ends within a week (`signInEndsSoon`): the row offers Sign in again before it does. */
   readonly signInEndsSoon: boolean;
 };
@@ -282,6 +289,10 @@ export async function readManagedAccounts(
             endedAt: str(obj(obj(row)?.longToken)?.nightCover, 'signInEndedAt'),
           }
         : null,
+      oneYear: obj(obj(row)?.oneYear)
+        ? { use: str(obj(row)?.oneYear, 'use'), endsAt: str(obj(row)?.oneYear, 'endsAt') }
+        : null,
+      syncedFrom: str(row, 'syncedFrom').trim(),
       signInEndsSoon: !usageOnly && !disabled && status === 'ready' && isTrue(row, 'signInEndsSoon'),
     };
   };
