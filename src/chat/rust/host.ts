@@ -652,7 +652,11 @@ export class RustChatHost {
       masksStale: false,
     };
     this.poll = this.streamOf(target);
-    this.firstFrame = new FirstFrame(machine);
+    this.firstFrame = this.firstFrameOf(target);
+  }
+
+  private firstFrameOf(target: RustChatTarget): FirstFrame {
+    return new FirstFrame(target.machine, () => sessionAsleep(target));
   }
 
   private streamOf({ machine, projectId, sessionId }: RustChatTarget): SessionChatStream {
@@ -963,7 +967,7 @@ export class RustChatHost {
   /** Stops everything `start` began and frees the core; the host can `start` again. */
   private teardownCore(): void {
     this.firstFrame.stop();
-    this.firstFrame = new FirstFrame(this.target.machine);
+    this.firstFrame = this.firstFrameOf(this.target);
     this.readGivesWay = null;
     this.appStateSubscription?.remove();
     this.appStateSubscription = null;

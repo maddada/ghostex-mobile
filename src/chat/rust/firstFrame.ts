@@ -15,6 +15,10 @@
  * answered over that way, and SSH, which shares the tunnel, is asked for a round trip meanwhile: no request, so it
  * takes none of the five places the phone has for a computer. An answer shows that the way lives, not that the frame is
  * coming, so the read goes out after `MOST_DIRECT_MS` at the latest.
+ *
+ * CDXC:SessionChat 2027-01-02 WHY: the one row names no place in a chat that nobody had open for a minute, and the core
+ * then reads all rows 250 ms later instead of 2.5 s. That was taken for a sleeping chat, which gets no frame from a
+ * computer before 15.1.0, so a new chat still came twice in 3 of 3 lab runs. Only the phone's list says that it sleeps.
  */
 
 import { GhostexNative } from '../../../modules/ghostex-native/src';
@@ -23,7 +27,7 @@ import { SILENT_MS } from './silentLook';
 import { connectionGeneration } from '../../remote/channelBudget';
 import type { MachineConnectionTarget } from '../../machines/credentials';
 
-/** The core reads all rows 2.5 s after the one at the earliest, if its answer named a place in the chat. */
+/** When counting begins, unless the core wants all rows before that. */
 const LOOK_AFTER_MS = 800;
 const LOOK_MS = 250;
 /** Nothing of it came for so long: it isn't coming. */
@@ -40,8 +44,8 @@ const ROWS_BYTES = 1_024;
 const LOOK_DONE_MS = SILENT_MS + 50;
 /** The longest it is waited for: other answers on the connection bring bytes too. */
 const MOST_MS = 20_000;
-/** The same where the computer said that nothing follows the chat yet: a sleeping one never gets a frame. */
-const MOST_UNFOLLOWED_MS = 4_000;
+/** The same for a sleeping chat that nothing follows: it may never get a frame. */
+const MOST_ASLEEP_MS = 4_000;
 /** The longest on the way straight through the tunnel: 600 KB at 400 kbit/s, about 3 MB of chat. */
 const MOST_DIRECT_MS = 12_000;
 /** So long after one round trip the next is asked for. */
@@ -74,10 +78,15 @@ export class FirstFrame {
   private beganAt = 0;
   /** How much had come in when it last grew by rows, and when that was seen; null while nothing is known. */
   private grown: { bytes: number; at: number } | null = null;
+  private counted = false;
   private asking = false;
   private held: Held | null = null;
 
-  constructor(private readonly machine: MachineConnectionTarget) {}
+  constructor(
+    private readonly machine: MachineConnectionTarget,
+    /** Whether the phone's list says that the chat sleeps. */
+    private readonly asleep: () => boolean = () => false,
+  ) {}
 
   /** The core read one row: the frame is to bring the others. */
   expect(): void {
@@ -140,23 +149,29 @@ export class FirstFrame {
   }
 
   private coming(stillMs = STILL_MS): boolean {
-    if (this.grown === null || chatMachineLink(this.machine).socketWay() !== 'ssh') return false;
-    return Date.now() - this.grown.at < stillMs;
+    if (chatMachineLink(this.machine).socketWay() !== 'ssh') return false;
+    // The core can want all rows before the count began.
+    if (!this.counted) return this.rowCame && Date.now() - this.beganAt < LOOK_AFTER_MS + STILL_MS;
+    return this.grown !== null && Date.now() - this.grown.at < stillMs;
   }
 
-  /** The computer follows the chat, so its frame was sent, and this build can ask whether the way lives. */
+  /** Its frame is coming, and this build can ask whether the way lives. */
   private mayWaitDirect(): boolean {
-    return this.rowCame && !this.unfollowed && GhostexNative.pingConnection !== undefined;
+    return this.rowCame && !this.mayGetNone() && GhostexNative.pingConnection !== undefined;
+  }
+
+  private mayGetNone(): boolean {
+    return this.unfollowed && this.asleep();
   }
 
   /** Whether the read that is held waits on. */
   private holdsOn({ since, connection, aliveAt }: Held): boolean {
     if (connection !== connectionGeneration(this.machine.id)) return false;
     if (aliveAt !== null) {
-      if (chatMachineLink(this.machine).socketWay() !== 'direct') return false;
+      if (chatMachineLink(this.machine).socketWay() !== 'direct' || this.mayGetNone()) return false;
       return Date.now() - aliveAt < ANSWER_MS && Date.now() - since < MOST_DIRECT_MS;
     }
-    const [stillMs, mostMs] = this.unfollowed ? [STILL_MS, MOST_UNFOLLOWED_MS] : [STILL_HELD_MS, MOST_MS];
+    const [stillMs, mostMs] = this.mayGetNone() ? [STILL_MS, MOST_ASLEEP_MS] : [STILL_HELD_MS, MOST_MS];
     return this.coming(stillMs) && Date.now() - since < mostMs;
   }
 
@@ -192,6 +207,7 @@ export class FirstFrame {
     this.asking = true;
     const bytes = (await GhostexNative.linkStats?.(this.machine.id).catch(() => null))?.bytesIn;
     this.asking = false;
+    this.counted = true;
     if (typeof bytes !== 'number') this.grown = null;
     // Fewer than before: another connection took its place.
     else if (this.grown === null || bytes < this.grown.bytes || bytes - this.grown.bytes >= ROWS_BYTES) {
