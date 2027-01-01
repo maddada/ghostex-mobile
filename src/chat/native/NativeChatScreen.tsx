@@ -365,6 +365,7 @@ export default function NativeChatScreen({
     setGbotSettings,
     parked,
   );
+  const showSettled = useCallback((title: string) => show(title, false), [show]);
   // A chat extension's answer that changed the draft raises its Undo toast once (gx-chat-core `chatExtensionUndo`).
   useChatExtensionUndo(chat, document?.chatExtensionUndo ?? null, showUndo);
   const openPageLink = usePageLinks(machine, projectId, setPage, show);
@@ -985,9 +986,9 @@ export default function NativeChatScreen({
       askedGroup.current = group;
       setBoardFocus({ key: '', group, seq: -Date.now(), asked: true });
       openWorkSheet();
-      chat.dispatch({ type: 'showCoordinatorBoardGroup', group } as unknown as UserAction);
+      dispatch({ type: 'showCoordinatorBoardGroup', group } as unknown as UserAction);
     },
-    [chat, openWorkSheet],
+    [dispatch, openWorkSheet],
   );
   // Of two chats side by side the active one's panel is the one over the screen.
   const selectedChat = useTerminalStore((store) => store.selectedSessionKey);
@@ -1291,7 +1292,7 @@ export default function NativeChatScreen({
                     panelKey={chatKey}
                     panelShown={visible && !parked && selectedChat === chatKey}
                     focus={boardFocus}
-                    onAskSettled={(title) => show(title, false)}
+                    onAskSettled={showSettled}
                     onUndoToast={showUndo}
                     typing={composerShown && (((composerFocused || beside || caretComes) && keyboardUp) || composerLong)}
                     // Not with the keyboard up: a reply may be written in the Inbox itself.
@@ -1301,6 +1302,7 @@ export default function NativeChatScreen({
                     moves={visible}
                     onMoving={columnMoves}
                     surface={inboxSurface}
+                    minute={Math.floor(Date.now() / 60_000)}
                     {...(dockCap !== undefined ? { maxHeight: dockCap } : {})}
                     gapBelow={
                       document === null
