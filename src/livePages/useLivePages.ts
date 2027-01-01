@@ -71,6 +71,13 @@ export function withPart(computer: Computer, part: LivePagesAnswer | Missing): C
   return { ...computer, pages, answer: added.length === 0 ? { ...part, total: pages.length } : part };
 }
 
+/** The list with one computer's answer in it; the computers still to answer keep what they have in `before`. */
+export function withAnswer(ids: readonly string[], answer: Computer, before: readonly Computer[]): Computer[] {
+  return ids.flatMap((id) =>
+    id === answer.machineId ? [answer] : before.filter((computer) => computer.machineId === id),
+  );
+}
+
 /** Every computer's projects with pages, the ones with the most first. */
 export function projectChoices(computers: readonly Pick<Computer, 'machineId' | 'answer'>[]): ProjectChoice[] {
   const choices: { name: string; ids: Record<string, string>; count: number }[] = [];
@@ -117,6 +124,10 @@ export function useLivePages(machines: readonly MachineRecord[], filter: LivePag
   /** The newest question; an answer to one before it is dropped. */
   const question = useRef(0);
   const askingMore = useRef(false);
+  /** The question whose answers are listed. */
+  const listed = useRef<unknown>(null);
+  /** What each computer last answered with no project picked. */
+  const withProjects = useRef<readonly Computer[]>([]);
   const latest = useRef({ machines, computers });
   latest.current = { machines, computers };
 
@@ -145,24 +156,39 @@ export function useLivePages(machines: readonly MachineRecord[], filter: LivePag
       const asked = latest.current.machines.filter(
         (machine) => project === null || project.ids[machine.id] !== undefined,
       );
-      const answers = asked.map(async (machine): Promise<Computer> => {
-        const none = { machineId: machine.id, pages: [], answer: null };
-        try {
-          const answer = await ask(machine, 0);
-          return typeof answer === 'string'
-            ? { ...none, missing: answer }
-            : { machineId: machine.id, pages: answer.pages, answer, missing: null };
-        } catch {
-          return { ...none, missing: 'silent' };
-        }
-      });
-      void Promise.all(answers).then((found) => {
-        if (now !== question.current) return;
-        setComputers(found);
-        // The list of projects stays whole while one of them is picked.
-        if (project === null) setProjects(projectChoices(found));
+      const askedIds = asked.map((machine) => machine.id);
+      let waitingFor = asked.length;
+      if (waitingFor === 0) {
+        setComputers([]);
+        if (project === null) setProjects([]);
         setLoading(false);
-      });
+      }
+      // Each computer's pages show as it answers: a sleeping one does so after minutes.
+      const show = (found: Computer): void => {
+        if (now !== question.current) return;
+        waitingFor -= 1;
+        const sameQuestion = listed.current === ask;
+        listed.current = ask;
+        setComputers((before) => withAnswer(askedIds, found, sameQuestion ? before : []));
+        // The list of projects stays whole while one of them is picked.
+        if (project === null) {
+          withProjects.current = withAnswer(askedIds, found, withProjects.current);
+          setProjects(projectChoices(withProjects.current));
+        }
+        if (waitingFor === 0 || found.pages.length > 0) setLoading(false);
+      };
+      for (const machine of asked) {
+        const none = { machineId: machine.id, pages: [], answer: null };
+        void ask(machine, 0).then(
+          (answer) =>
+            show(
+              typeof answer === 'string'
+                ? { ...none, missing: answer }
+                : { machineId: machine.id, pages: answer.pages, answer, missing: null },
+            ),
+          () => show({ ...none, missing: 'silent' }),
+        );
+      }
     }, TYPING_MS);
     return () => clearTimeout(timer);
     // `machines` changes on every inventory poll; asked again only when the computers or the question change.

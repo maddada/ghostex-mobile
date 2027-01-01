@@ -13,6 +13,7 @@ import {
   type GhostexSession,
   type GhostexSummaryCapabilities,
 } from '../mobileSummary';
+import { sideChatNeedsOf, type SideChatNeeds } from '../sideChatNeeds';
 import { CHATS_LABEL } from '../chief';
 import { needsUserOnly } from '../coordinatorTree';
 import { withListedGbots } from '../gbotsFilter';
@@ -52,34 +53,6 @@ function millis(value: string | undefined): number | null {
 
 export function isBrowserSession(session: GhostexSession): boolean {
   return session.kind === 'browser' || session.surface === 'browser';
-}
-
-/** What a main session's hidden side chats wait on (gx-core sidebar_view/rows.rs `SideChatNeeds`). */
-export type SideChatNeeds = { questions: number; awaitingAnswer: boolean; approval: boolean; sinceMs: number };
-
-/**
- * The questions and approvals each main session's side chats wait on, by `<projectId>\n<sessionId>` of the main
- * session (gx-core rows.rs `side_chat_needs`). A side chat is not a row of the list, so its main session's row counts
- * them as its own, as the desktop's row does (CDXC:SideChats 2026-11-02 there).
- */
-export function sideChatNeedsOf(
-  sessions: readonly GhostexSession[],
-  capabilities: GhostexSummaryCapabilities,
-): Map<string, SideChatNeeds> {
-  const needs = new Map<string, SideChatNeeds>();
-  for (const session of sessions) {
-    if (session.sideChatParentSessionId === '') continue;
-    const question = hasQuestion(session.pendingQuestionCount, capabilities.awaitingAnswer && session.awaitingAnswer);
-    if (!question && session.awaitingApproval !== true) continue;
-    const key = `${session.projectId ?? ''}\n${session.sideChatParentSessionId}`;
-    const entry = needs.get(key) ?? { questions: 0, awaitingAnswer: false, approval: false, sinceMs: 0 };
-    entry.questions += session.pendingQuestionCount;
-    entry.awaitingAnswer ||= session.awaitingAnswer;
-    entry.approval ||= session.awaitingApproval === true;
-    entry.sinceMs = Math.max(entry.sinceMs, waitingSinceMs(session) ?? 0, millis(session.lastInteractionAt) ?? 0);
-    needs.set(key, entry);
-  }
-  return needs;
 }
 
 /**
