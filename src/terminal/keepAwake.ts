@@ -58,11 +58,9 @@ type HeldSessions = Map<string, Map<string, string>>;
 
 let installed = false;
 let renewTimer: ReturnType<typeof setInterval> | undefined;
-let renewing = false;
-/** A hold set that changed mid-renewal; the in-flight pass re-runs for it. */
-let renewAgain = false;
-let holderId: string | null = null;
-let holderIdPromise: Promise<string> | null = null;
+/** Computers being renewed now; true when their holds were wanted again meanwhile, so they go once more. */
+const renewing = new Map<string, boolean>();
+let holderId: Promise<string> | null = null;
 /** What the daemon has been told, so tabs that go away can be released. */
 const heldByMachineId: HeldSessions = new Map();
 /** Machines whose Ghostex predates `hold-sessions-awake`; asking again is noise. */
@@ -70,36 +68,31 @@ const unsupportedMachineIds = new Set<string>();
 
 /**
  * Stable per-install holder id. It scopes the lease to THIS device so two phones
- * on one session cannot release each other's hold.
+ * on one session cannot release each other's hold. Read once: computers renewed side by side share it.
  */
 function resolveHolderId(): Promise<string> {
-  if (holderId !== null) return Promise.resolve(holderId);
-  if (holderIdPromise !== null) return holderIdPromise;
-  holderIdPromise = (async () => {
-    try {
-      const stored = await AsyncStorage.getItem(HOLDER_STORAGE_KEY);
-      if (stored !== null && stored.trim().length > 0) {
-        const trimmed = stored.trim();
-        const migrated = trimmed.startsWith(LEGACY_HOLDER_PREFIX)
-          ? `${HOLDER_PREFIX}${trimmed.slice(LEGACY_HOLDER_PREFIX.length)}`
-          : trimmed;
-        holderId = migrated;
-        if (migrated !== trimmed) {
-          void AsyncStorage.setItem(HOLDER_STORAGE_KEY, migrated).catch(() => undefined);
-        }
-        return holderId;
+  return (holderId ??= readHolderId());
+}
+
+async function readHolderId(): Promise<string> {
+  try {
+    const stored = await AsyncStorage.getItem(HOLDER_STORAGE_KEY);
+    if (stored !== null && stored.trim().length > 0) {
+      const trimmed = stored.trim();
+      const migrated = trimmed.startsWith(LEGACY_HOLDER_PREFIX)
+        ? `${HOLDER_PREFIX}${trimmed.slice(LEGACY_HOLDER_PREFIX.length)}`
+        : trimmed;
+      if (migrated !== trimmed) {
+        void AsyncStorage.setItem(HOLDER_STORAGE_KEY, migrated).catch(() => undefined);
       }
-    } catch {
-      // An unreadable store just means a fresh id for this app run.
+      return migrated;
     }
-    const generated = `${HOLDER_PREFIX}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
-    holderId = generated;
-    void AsyncStorage.setItem(HOLDER_STORAGE_KEY, generated).catch(() => undefined);
-    return generated;
-  })().finally(() => {
-    holderIdPromise = null;
-  });
-  return holderIdPromise;
+  } catch {
+    // An unreadable store just means a fresh id for this app run.
+  }
+  const generated = `${HOLDER_PREFIX}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+  void AsyncStorage.setItem(HOLDER_STORAGE_KEY, generated).catch(() => undefined);
+  return generated;
 }
 
 function machineTarget(machineId: string): MachineConnectionTarget | null {
@@ -192,44 +185,40 @@ async function runHoldCommand(
 
 /** Renew every live hold and release the ones whose tabs are gone. */
 export async function renewKeepAwakeHolds(): Promise<void> {
-  if (renewing) {
+  const machineIds = new Set([...desiredHolds().keys(), ...heldByMachineId.keys()]);
+  await Promise.all([...machineIds].map(renewHoldsOn));
+}
+
+/** Each computer by itself: one that sleeps answers after minutes, and the others' leases would run out meanwhile. */
+async function renewHoldsOn(machineId: string): Promise<void> {
+  if (renewing.has(machineId)) {
     // A tab closed (or opened) while the previous pass was mid-flight. Dropping
     // this would leave the release waiting for the next tick.
-    renewAgain = true;
+    renewing.set(machineId, true);
     return;
   }
-  renewing = true;
   try {
-    const desired = desiredHolds();
-    const machineIds = new Set([...desired.keys(), ...heldByMachineId.keys()]);
-    // Renew and release per computer in parallel so one sleeping computer never lets online
-    // computers pass their keep-awake TTL.
-    await Promise.all(
-      [...machineIds].map(async (machineId) => {
-        const wanted = desired.get(machineId) ?? new Map<string, string>();
-        const held = heldByMachineId.get(machineId) ?? new Map<string, string>();
-        const dropped = [...held.entries()]
-          .filter(([sessionId]) => !wanted.has(sessionId))
-          .map(([sessionId, projectId]) => ({ projectId, sessionId }));
-        const renew = [...wanted.entries()].map(([sessionId, projectId]) => ({
-          projectId,
-          sessionId,
-        }));
-        if (wanted.size > 0) {
-          heldByMachineId.set(machineId, wanted);
-        } else {
-          heldByMachineId.delete(machineId);
-        }
-        await runHoldCommand(machineId, renew, false);
-        await runHoldCommand(machineId, dropped, true);
-      }),
-    );
+    do {
+      renewing.set(machineId, false);
+      const wanted = desiredHolds().get(machineId) ?? new Map<string, string>();
+      const held = heldByMachineId.get(machineId) ?? new Map<string, string>();
+      const dropped = [...held.entries()]
+        .filter(([sessionId]) => !wanted.has(sessionId))
+        .map(([sessionId, projectId]) => ({ projectId, sessionId }));
+      const renew = [...wanted.entries()].map(([sessionId, projectId]) => ({
+        projectId,
+        sessionId,
+      }));
+      if (wanted.size > 0) {
+        heldByMachineId.set(machineId, wanted);
+      } else {
+        heldByMachineId.delete(machineId);
+      }
+      await runHoldCommand(machineId, renew, false);
+      await runHoldCommand(machineId, dropped, true);
+    } while (renewing.get(machineId) === true);
   } finally {
-    renewing = false;
-  }
-  if (renewAgain) {
-    renewAgain = false;
-    await renewKeepAwakeHolds();
+    renewing.delete(machineId);
   }
 }
 

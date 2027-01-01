@@ -148,17 +148,16 @@ let stored: Stored | null = null;
  */
 let entriesKnown = false;
 
-let saveChain: Promise<void> = Promise.resolve();
+/** The saves go one after the other, so the newest entries are written last. */
+let saving: Promise<void> = Promise.resolve();
 
 /** Saves the entries, unless they came from a failed read that no computer has answered since (`entriesKnown`). */
 function saveStored(state: Stored): Promise<void> {
   if (!entriesKnown) return Promise.resolve();
   const payload = JSON.stringify(state);
-  const next = saveChain
-    .catch(() => undefined)
-    .then(() => AsyncStorage.setItem(STORAGE_KEY, payload));
-  saveChain = next;
-  return next;
+  const save = () => AsyncStorage.setItem(STORAGE_KEY, payload);
+  saving = saving.then(save, save);
+  return saving;
 }
 let running = false;
 let inflightRound: Promise<boolean> | null = null;
@@ -279,9 +278,13 @@ function round(): Promise<boolean> {
   running = true;
   const run = (async () => {
     let reachedAll = true;
+    let computers = 0;
+    let newer = false;
+    const passesOn = passOnNext;
+    passOnNext = false;
     try {
       const state = await load();
-      const eligible = useMachinesStore.getState().machines.flatMap((machine) => {
+      const connected = useMachinesStore.getState().machines.flatMap((machine) => {
         if (isCloudBoxMachineId(machine.id)) return [];
         if (!mayExchange(machine.id)) {
           forgetExchanges(state, machine.id);
@@ -295,10 +298,11 @@ function round(): Promise<boolean> {
         }
         return [{ machine, peer, link }];
       });
-      // Exchange with each connected computer in parallel so one sleeping or slow computer never
-      // stalls settings sync (including Broadcast mode) for the remaining online computers.
+      computers = connected.length;
+      // Side by side: a sleeping computer takes the whole time limit, and the others' edits (Broadcast mode too)
+      // waited behind it. What one brings, the others get in the round that follows.
       await Promise.all(
-        eligible.map(async ({ machine, peer, link }) => {
+        connected.map(async ({ machine, peer, link }) => {
           const snapshot = Object.values(state.entries);
           const sent = new Map(snapshot.map((entry) => [entry.key, entry.hlc]));
           const answer = await link.rpc(
@@ -323,14 +327,13 @@ function round(): Promise<boolean> {
             // What the computer was sent comes back merged; an edit made here since then stays.
             if (categories.has(categoryOf(key)) && sent.get(key) === entry.hlc) delete state.entries[key];
           }
-          let deliveredNewer = false;
           for (const entry of result.entries ?? []) {
             if (!entry || typeof entry.key !== 'string' || isPermissionEntry(entry.key)) continue;
             // An edit made on this phone while the exchange was under way is newer than what came back.
             const current = state.entries[entry.key];
             if (current !== undefined && current.hlc > entry.hlc) continue;
             const sentHlc = sent.get(entry.key);
-            if (sentHlc === undefined || entry.hlc > sentHlc) deliveredNewer = true;
+            if (sentHlc === undefined || entry.hlc > sentHlc) newer = true;
             state.entries[entry.key] = entry;
           }
           state.categories[machine.id] = [...categories];
@@ -342,9 +345,6 @@ function round(): Promise<boolean> {
           useSettingsSyncStore.setState({ lastSyncAt: { ...state.lastSyncAt }, refused: { ...state.refused } });
           publishEntries(state);
           void saveStored(state).catch(() => {});
-          if (eligible.length > 1 && deliveredNewer) {
-            againAfterRound = true;
-          }
         }),
       );
       // A computer removed from the phone leaves no server id behind (sessionOrderComputer.ts finds the primary by it).
@@ -364,6 +364,11 @@ function round(): Promise<boolean> {
     } finally {
       running = false;
       inflightRound = null;
+      // Once: a value a computer brings every time but another never keeps would go round for good.
+      if (newer && !passesOn && computers > 1) {
+        passOnNext = true;
+        againAfterRound = true;
+      }
       if (againAfterRound) {
         againAfterRound = false;
         syncSoon();
@@ -381,6 +386,8 @@ export async function syncNow(): Promise<boolean> {
 }
 
 let againAfterRound = false;
+/** The next round hands on what a computer brought in the last one. */
+let passOnNext = false;
 let soonTimer: ReturnType<typeof setTimeout> | null = null;
 
 /** One exchange shortly (an edit made here, or a computer whose list shows a value the phone doesn't hold yet). */
