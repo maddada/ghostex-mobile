@@ -74,20 +74,31 @@ function EasedFold({ open, moves, onMoving, children }: Props) {
     },
     [tell],
   );
+  /** What it was last asked for, so that a start that still waits doesn't open a list that was folded again. */
+  const goal = useSharedValue(open);
   const move = useCallback(
-    (to: boolean, full: number) => {
+    (to: boolean, full: number, fresh: boolean) => {
       runOnUI(() => {
         'worklet';
-        if (!to) room.value = Math.min(room.value, full);
-        room.value = withTiming(to ? full : 0, MOTION, (finished) => {
+        goal.value = to;
+        const start = (): void => {
           'worklet';
-          if (finished !== true) return;
-          if (to) room.value = WHOLE;
-          runOnJS(rested)(to);
-        });
+          if (goal.value !== to) return;
+          if (!to) room.value = Math.min(room.value, full);
+          room.value = withTiming(to ? full : 0, MOTION, (finished) => {
+            'worklet';
+            if (finished !== true) return;
+            if (to) room.value = WHOLE;
+            runOnJS(rested)(to);
+          });
+        };
+        // The rows of a list that was not there come onto the screen in the next frame, which can take as long as the
+        // whole movement: a clock that ran meanwhile showed only its end.
+        if (fresh) requestAnimationFrame(() => requestAnimationFrame(start));
+        else start();
       })();
     },
-    [rested, room],
+    [goal, rested, room],
   );
   useLayoutEffect(() => {
     if (open === rests && height.current === 0) {
@@ -96,13 +107,14 @@ function EasedFold({ open, moves, onMoving, children }: Props) {
       return;
     }
     if (!eases) {
+      goal.value = open;
       room.value = open ? WHOLE : 0;
       rested(open);
       return;
     }
     tell(true);
     // A list that was not there yet starts once its height is known (`onLayout`).
-    if (height.current > 0) move(open, height.current);
+    if (height.current > 0) move(open, height.current, false);
     // Only its opening and folding move it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -126,7 +138,7 @@ function EasedFold({ open, moves, onMoving, children }: Props) {
           onLayout={(event) => {
             const first = height.current === 0;
             height.current = event.nativeEvent.layout.height;
-            if (first && open && moving && eases) move(true, height.current);
+            if (first && open && moving && eases) move(true, height.current, true);
           }}
         >
           {shown.current}

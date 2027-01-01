@@ -1,4 +1,6 @@
-import { expect, mock, test } from 'bun:test';
+import { afterAll, expect, mock, test } from 'bun:test';
+
+import { reactNative } from '../../../../test/setup';
 
 const heard = {};
 let field = null;
@@ -7,6 +9,7 @@ mock.module('react-native', () => ({
   TextInput: { State: { currentlyFocusedInput: () => field } },
 }));
 const { keyboardPutAway } = await import('./keyboardPutAway');
+afterAll(() => mock.module('react-native', () => reactNative));
 
 test('a keyboard is put away while its field keeps the caret, until it is up again or another field has the caret', () => {
   const box = {};

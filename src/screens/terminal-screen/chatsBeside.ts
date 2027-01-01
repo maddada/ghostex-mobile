@@ -18,15 +18,23 @@ import { machineTargetFor, sessionProjectIdFor, sessionRecordFor, tabChatCapable
 type Beside = { sessionKey: string; machineId: string; projectId: string; sessionId: string; ahead: boolean } | string;
 
 /**
- * Whether mounting the chat does nothing but read it: not one whose session sleeps, runs in a Cloud Box (a running chat
- * would keep it awake) or is a draft (its computer notes who reads it), and only where the computer answers.
+ * Whether mounting the chat does nothing but read it: not one whose session runs in a Cloud Box (a running chat would
+ * keep it awake) or is a draft (its computer notes who reads it), and only where the computer answers.
+ *
+ * CDXC:SessionChat 2027-01-01 WHY: a sleeping session's chat is mounted ahead as well. Reading it doesn't wake the
+ * session, only a send does, and with those left out a swipe to one showed an empty place for half a second. Most
+ * tabs somebody swipes through are chats that sleep.
  */
-function runsAhead(tab: TerminalTab, summary: GhostexMobileSummary | null | undefined, fromCache: boolean): boolean {
+export function runsAhead(
+  tab: TerminalTab,
+  summary: GhostexMobileSummary | null | undefined,
+  fromCache: boolean,
+): boolean {
   if (isDemoMachineId(tab.machineId)) return true;
   const session = sessionRecordFor(tab, summary);
   const machine = machineTargetFor(tab.machineId);
   if (session === null || machine === null || fromCache || isCloudBoxMachineId(tab.machineId)) return false;
-  if (session.isSleeping || session.isDraft === true || session.agentbox !== undefined) return false;
+  if (session.isDraft === true || session.agentbox !== undefined) return false;
   return chatMachineLink(machine).current() === 'socket';
 }
 
