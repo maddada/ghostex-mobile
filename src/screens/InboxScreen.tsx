@@ -583,7 +583,7 @@ export default function InboxScreen({ navigation }: Props) {
       items.push({ kind: 'separator', key: 'answer-line' });
     }
     if (item.allows !== null) {
-      items.push(...approvalMenuItems(item.allows, masked));
+      items.push(...approvalMenuItems(item.allows, masked, item.step));
     }
     if (!item.finished && !item.busy && item.answers !== null) {
       item.answers.forEach((answer, index) => {

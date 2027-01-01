@@ -3,6 +3,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 
 import { ApprovalCommandBox } from '../../chat/native/cards/ApprovalText';
+import { PlainStep } from '../../chat/native/cards/PlainStep';
 import { nameWithBreaks } from '../../components/common/nameBreaks';
 import type { ContextMenuItem } from '../../components/sessions/ContextMenu';
 import { InboxCopy } from '../../copy';
@@ -12,19 +13,28 @@ import { useAppearance } from '../../theme/useAppearance';
 type Allows = NonNullable<InboxItem['allows']>;
 
 /** `masked`: the menu masks its own words in Broadcast mode, but not what is drawn here. */
-export function approvalMenuItems(allows: Allows, masked: (words: string) => string): ContextMenuItem[] {
+export function approvalMenuItems(
+  allows: Allows,
+  masked: (words: string) => string,
+  step: InboxItem['step'],
+): ContextMenuItem[] {
   return [
     {
       kind: 'custom',
       key: 'allows',
-      render: () => (
-        <WhatItAllows
-          code={masked(allows.code)}
-          path={masked(allows.path)}
-          more={masked(allows.more)}
-          why={masked(allows.why)}
-        />
-      ),
+      render: () =>
+        step !== null ? (
+          <View style={styles.column}>
+            <PlainStep step={step} masked={masked} />
+          </View>
+        ) : (
+          <WhatItAllows
+            code={masked(allows.code)}
+            path={masked(allows.path)}
+            more={masked(allows.more)}
+            why={masked(allows.why)}
+          />
+        ),
     },
     { kind: 'separator', key: 'allows-line' },
   ];

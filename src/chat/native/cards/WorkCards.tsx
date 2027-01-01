@@ -52,6 +52,7 @@ import { useMachinesStore } from '../../../machines/store';
 import { SidebarPalette, GhostexUiScale } from '../../../theme/palette';
 import { permissionMark } from './permissionMark';
 import { ApprovalCommand } from './ApprovalCommand';
+import { PlainStep, stepFolds, stepOf } from './PlainStep';
 import { ApprovalWhy } from './ApprovalWhy';
 import { Glyph, type GlyphName } from './icons';
 import { useAnswerGuard } from './AnswerGuard';
@@ -2083,6 +2084,7 @@ function plainNotice(row: JsonRecord): JsonRecord {
     path: null,
     command: null,
     commandLines: null,
+    step: null,
     autopilot: null,
     reply: null,
     error: null,
@@ -2581,7 +2583,12 @@ function DockRow({
                   {line}
                 </Text>
               ))}
-            {!isTrue(row, 'commandLines') && str(row, 'command').trim().length > 0 ? (
+            {stepOf(row) !== null ? (
+              <View style={{ marginTop: description.length > 0 ? 8 : bodyLead }}>
+                <PlainStep step={stepOf(row)} />
+              </View>
+            ) : null}
+            {!isTrue(row, 'commandLines') && !stepFolds(stepOf(row)) && str(row, 'command').trim().length > 0 ? (
               <View style={{ marginTop: description.length > 0 ? 8 : bodyLead }}>
                 <CommandStrip row={row} dispatch={chat.dispatch} computerName={computerName} />
               </View>
@@ -2593,7 +2600,7 @@ function DockRow({
           the sheet body above, so clicking "Run on <computer>" keeps the sheet open for live status). */}
       {isTrue(row, 'commandLines') ? (
         <ApprovalCommand row={row} />
-      ) : !opened && str(row, 'command').trim().length > 0 ? (
+      ) : !opened && !stepFolds(stepOf(row)) && str(row, 'command').trim().length > 0 ? (
         <CommandStrip row={row} dispatch={chat.dispatch} computerName={computerName} compact />
       ) : null}
       {/* The row stays its title and command; an opened approval also says which level asked. */}

@@ -83,6 +83,9 @@ export type TypedApprovalTarget = {
   commandCut?: string | null;
   /** `gx-chat-core` prose display projection for `reason`. */
   reasonDisplay?: ApprovalDisplay | null;
+  /** What it asks in plain words, and what stands under it (`PlainStep`); null from an older computer. */
+  question?: string | null;
+  step?: Record<string, unknown> | null;
 };
 
 export type SnapshotRequestParams = {
@@ -273,6 +276,8 @@ export function parseTypedApproval(value: unknown): TypedApprovalTarget | null {
     commandDisplay: parseApprovalDisplay(r.commandDisplay),
     commandCut: str(r.commandCut),
     reasonDisplay: parseApprovalDisplay(r.reasonDisplay),
+    question: str(r.question),
+    step: typeof r.step === 'object' && r.step !== null ? (r.step as Record<string, unknown>) : null,
   };
 }
 

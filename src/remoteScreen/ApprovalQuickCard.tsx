@@ -15,6 +15,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { useAnswerGuard } from '../chat/native/cards/AnswerGuard';
 import { ApprovalCommandBox, ApprovalSpansText } from '../chat/native/cards/ApprovalText';
+import { PlainStep, stepFolds } from '../chat/native/cards/PlainStep';
 import { isShellTool } from '../chat/native/cards/ToneCard';
 import { useTranscriptTheme } from '../chat/native/transcript/theme';
 import { GhostexStrokeWidth } from '../theme/palette';
@@ -126,6 +127,7 @@ export default function ApprovalQuickCard({
     );
   }
 
+  const step = approval.step ?? null;
   const submitting = state.kind === 'submitting';
   const submittingDecision = state.kind === 'submitting' ? state.decision : null;
   const failedDecision = resolveFailedRetryDecision(state);
@@ -149,12 +151,16 @@ export default function ApprovalQuickCard({
       <View style={styles.header}>
         <RemoteScreenIcon name="shield-check" size={18} color={REMOTE_SCREEN_COLORS.confirm} strokeWidth={1.9} />
         <View style={styles.headerText}>
-          <Text style={styles.title}>{SnapshotCopy.approvalTitle(actor, isShellTool(approval.tool))}</Text>
+          <Text style={styles.title}>
+            {approval.question ?? SnapshotCopy.approvalTitle(actor, isShellTool(approval.tool))}
+          </Text>
           <Text style={styles.caption}>{SnapshotCopy.approvalSub(approval.tool, approval.projectName)}</Text>
         </View>
       </View>
 
-      {approval.summary !== null && approval.summary.length > 0 ? (
+      {step !== null ? <PlainStep step={step} theme={darkTranscriptTheme} /> : null}
+
+      {!stepFolds(step) && approval.summary !== null && approval.summary.length > 0 ? (
         <View testID="snapshot-approval-command" style={styles.commandWrap}>
           <ApprovalCommandBox
             display={commandDisplay}

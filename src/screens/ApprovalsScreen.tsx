@@ -10,6 +10,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'reac
 import { useIsFocused } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
+
+import { ApprovalCommandBox } from '../chat/native/cards/ApprovalText';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useWasmMaskedTexts } from '../broadcast/wasmMask';
@@ -65,6 +67,11 @@ export default function ApprovalsScreen({ navigation, route }: Props) {
       if (ask === null) values.push(askerNames(request));
       else if (ask.body !== null) values.push(ask.body);
       if (ask === null && request.detail) values.push(request.detail);
+      if (request.step !== undefined) {
+        const { targets, why, note, command } = request.step;
+        values.push(...(targets ?? []), why ?? '', command ?? '');
+        if (note) values.push(`The agent's own note: “${note}”`);
+      }
       if (ask?.check) values.push(ask.check);
     }
     return values;
@@ -170,7 +177,21 @@ export default function ApprovalsScreen({ navigation, route }: Props) {
               <Text style={styles.meta}>{maskText(ask.body)}</Text>
             ) : null}
             <PairingCode pin={pin} words={words} size="card" />
-            {ask === null && request.detail ? <Text style={styles.meta}>{maskText(request.detail)}</Text> : null}
+            {request.step !== undefined ? (
+              <>
+                {(request.step.targets ?? []).map((target, index) => (
+                  <Text key={index} style={styles.meta}>
+                    {maskText(target)}
+                  </Text>
+                ))}
+                <Text style={styles.meta}>{maskText(request.step.why ?? '')}</Text>
+                {request.step.note ? (
+                  <Text style={styles.meta}>{maskText(`The agent's own note: “${request.step.note}”`)}</Text>
+                ) : null}
+                <ApprovalCommandBox display={null} command={maskText(request.step.command ?? '')} shell={false} />
+              </>
+            ) : null}
+            {ask === null && request.step === undefined && request.detail ? <Text style={styles.meta}>{maskText(request.detail)}</Text> : null}
             {ask?.check ? <Text style={styles.meta}>{maskText(ask.check)}</Text> : null}
             {maskedOut ? (
               <Text style={styles.meta}>Turn off Broadcast mode to read and approve this Executor request.</Text>

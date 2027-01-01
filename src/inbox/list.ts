@@ -93,6 +93,8 @@ export type InboxItem = {
   detail: string;
   /** What an approval would allow; null for everything else. */
   allows: { code: string; path: string; more: string; why: string } | null;
+  /** The same in plain words with its command folded (`PlainStep`); null from an older computer. */
+  step: Record<string, unknown> | null;
   /** The Live page it is about, by id and address; null for everything else. */
   page: { id: string; url: string } | null;
   busy: boolean;
@@ -332,6 +334,7 @@ function itemOf(row: Fields): InboxItem {
       typeof row.allows === 'object' && row.allows !== null
         ? { code: text(allows.code), path: text(allows.path), more: text(allows.more), why: text(allows.why) }
         : null,
+    step: fields(row.step).folds === true ? fields(row.step) : null,
     page:
       text(page.pageId).length > 0 && text(page.url).length > 0 ? { id: text(page.pageId), url: text(page.url) } : null,
     busy: row.busy === true,

@@ -3,6 +3,7 @@
 import { useMemo, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { stepTexts } from '../../chat/native/cards/PlainStep';
 import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import { answeredColor, askColor, tint } from '../../chat/native/cards/askCard';
 import { Glyph, type GlyphName } from '../../chat/native/cards/icons';
@@ -100,6 +101,7 @@ export function useRunMask(run: InboxRun): (text: string) => string {
           item.secret?.replied ?? '',
           item.review?.what ?? '',
           ...Object.values(item.allows ?? {}),
+          ...stepTexts(item.step),
           ...[...(item.answers ?? []), ...item.choices].flatMap((answer) => [answer.label, answer.description ?? '']),
         ]),
       ],

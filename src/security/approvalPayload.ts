@@ -47,6 +47,8 @@ export type ApprovalRequest = {
   choices?: { id: string; label: string }[];
   /** What Approve reads as where there are others. */
   approveLabel?: string;
+  /** A step Autopilot held, in plain words, with its exact command (not part of the signed payload). */
+  step?: { question: string; targets?: string[]; why?: string; note?: string; command?: string };
 };
 
 /** The PIN its card shows, as the device that asks shows it. */

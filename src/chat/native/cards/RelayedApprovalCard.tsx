@@ -24,6 +24,7 @@ import { noticeOfCard, relayedCards } from './relayedApprovals';
 import { ApprovalAnswers } from './ApprovalAnswers';
 import { ANSWER_TOUCH, useAnswerGuard, type AnswerGuard } from './AnswerGuard';
 import { ApprovalCommandBox, ApprovalSpansText } from './ApprovalText';
+import { PlainStep, stepFolds, stepOf } from './PlainStep';
 import { CARD_TEXT_SIZE } from './primitives';
 import { AutoBlockLine, PendingAnswerNote, ToneButton, ToneCard, ToneDismiss, dimPending } from './ToneCard';
 import { AutopilotLine, hasAutopilotLine } from './AutopilotLine';
@@ -211,12 +212,15 @@ export function RelayedAsk({ card }: { card: JsonRecord }) {
   const shownPath = useWasmMaskedText(str(card, 'path'));
   const code = str(card, 'code');
   const reason = str(obj(card.reason), 'text');
+  const step = stepOf(card);
+  const folds = stepFolds(step);
   return (
     <>
-      {str(card, 'path').length > 0 ? (
+      <PlainStep step={step} />
+      {!folds && str(card, 'path').length > 0 ? (
         <ApprovalSpansText display={card.pathDisplay} fallback={shownPath} style={styles.path} />
       ) : null}
-      {code.length > 0 ? (
+      {!folds && code.length > 0 ? (
         <ApprovalCommandBox
           display={card.codeDisplay}
           command={code}
@@ -228,7 +232,7 @@ export function RelayedAsk({ card }: { card: JsonRecord }) {
         />
       ) : null}
       {/* The computer's own cut of the command ("12 more lines in the terminal"), as on the thread's own card. */}
-      {code.length > 0 && str(card, 'codeCut').length > 0 ? (
+      {!folds && code.length > 0 && str(card, 'codeCut').length > 0 ? (
         <Text style={styles.tip}>{str(card, 'codeCut')}</Text>
       ) : null}
       {reason.length > 0 ? (

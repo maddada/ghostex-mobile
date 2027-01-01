@@ -11,6 +11,7 @@ import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ApprovalCommandBox } from '../../chat/native/cards/ApprovalText';
+import { PlainStep } from '../../chat/native/cards/PlainStep';
 import { askColor } from '../../chat/native/cards/askCard';
 import { DeckCard } from '../../chat/native/cards';
 import { ToolsOf, ToolsTo, type ToolsSlot } from '../../chat/native/cards/CatchUpLine';
@@ -114,7 +115,7 @@ export default function RunItem({
   const [first] = step.entries;
   if (first === undefined) return null;
   const { item } = first;
-  const { allows, review } = item;
+  const { allows, review, step: plain } = item;
   const toCheck = review?.what ?? '';
   return (
     <Card left={left} fills>
@@ -125,7 +126,8 @@ export default function RunItem({
       </Text>
       {/* Who asks for a permission stays with what it asks. */}
       {item.kind === 'approval' ? <ItemSender item={item} project={project} masked={masked} /> : null}
-      {allows !== null ? (
+      {plain !== null ? <PlainStep step={plain} masked={masked} /> : null}
+      {allows !== null && plain === null ? (
         <>
           {allows.path.length > 0 ? <Text style={[styles.words, { color: muted }]}>{masked(allows.path)}</Text> : null}
           <ApprovalCommandBox display={null} command={masked(allows.code)} shell={false} cut={allows.more} />
@@ -134,7 +136,7 @@ export default function RunItem({
       ) : null}
       {item.body.length > 0 ? (
         <MarkdownBox text={item.body} />
-      ) : item.detail.length > 0 ? (
+      ) : item.detail.length > 0 && plain === null ? (
         <Text style={[styles.words, { color: foreground }]}>{masked(item.detail)}</Text>
       ) : null}
       {toCheck.length > 0 ? (

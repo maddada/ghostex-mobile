@@ -58,6 +58,7 @@ import { withoutRating } from '../../../inbox/rating';
 import { RatingMark } from '../../../inbox/RatingMark';
 import { permissionMark } from './permissionMark';
 import { ApprovalCommand } from './ApprovalCommand';
+import { PlainStep, stepOf } from './PlainStep';
 import { ApprovalWhy } from './ApprovalWhy';
 import {
   StatusActionButton,
@@ -906,6 +907,7 @@ function AskCard({ ask, chat, dispatch }: { ask: JsonRecord; chat: RustChat; dis
       <RowContent row={row} dispatch={dispatch} />
       {/* What this chat's own approval allows. A thread's says it in its own card below. */}
       {approval === null && isTrue(row, 'commandLines') ? <ApprovalCommand row={row} inCard /> : null}
+      {approval === null ? <PlainStep step={stepOf(row)} /> : null}
       <ApprovalWhy why={approval?.approvalWhy ?? row.approvalWhy} dispatch={dispatch} />
       {approval !== null ? (
         <>

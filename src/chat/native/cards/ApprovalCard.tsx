@@ -13,7 +13,8 @@ import { APPROVAL_ASK_FALLBACK, APPROVAL_TITLE_FALLBACK, RECONNECTING_NOTE, appr
 import { useAnswerGuard } from './AnswerGuard';
 import { ApprovalCommandBox, ApprovalSpansText } from './ApprovalText';
 import { Glyph } from './icons';
-import { realOf, str } from './json';
+import { PlainStep, stepFolds } from './PlainStep';
+import { obj, realOf, str } from './json';
 import { useCardText } from './primitives';
 import { PendingAnswerNote, ToneButton, ToneCard, ToneDismiss, dimPending, isShellTool, toneLook } from './ToneCard';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
@@ -45,8 +46,10 @@ export function ApprovalCard({ chat, document }: { chat: RustChat; document: Cha
   const tool = str(prompt, 'tool');
   const reason = (card.approvalReason ?? '').trim() || str(prompt, 'reason');
   const display = card.approvalDisplay;
-  const body =
-    summary.length > 0
+  const step = obj(card.approvalStep);
+  const body = stepFolds(step)
+    ? []
+    : summary.length > 0
       ? [
           <ApprovalCommandBox
             key="command"
@@ -61,6 +64,7 @@ export function ApprovalCard({ chat, document }: { chat: RustChat; document: Cha
             {card.approvalAsk || APPROVAL_ASK_FALLBACK}
           </Text>,
         ];
+  if (step !== null) body.unshift(<PlainStep key="step" step={step} />);
   if (reason.length > 0) {
     const look = toneLook('warning', P.light);
     const hue = look.hue ?? P.muted;
