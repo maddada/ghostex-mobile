@@ -46,6 +46,7 @@ import { transcriptItemKey, type ChatDocument, type TranscriptItem } from '../..
 import type { RustChat } from '../../rust/useRustChat';
 import { EmptyTranscript, LoadingNotice } from '../cards';
 import { holdForAnswer, holdsTranscript, releaseAnswerHold, useAnswerHold } from './answerHold';
+import { AwayFromBottom } from './awayFromBottom';
 import { useReaderPlace } from './readerPlace';
 import { createRowsOnScreen, RowOnScreenContext, type RowsOnScreen } from './rowsOnScreen';
 import { QuestionReplyHost } from './QuestionReply';
@@ -290,6 +291,8 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
   const listEdges = useScrollToBarEdges(undefined, main ? null : NO_BAR_INSETS);
   const hasScreenArt = useHasScreenArtBackdrop(theme.light);
   const [awayFromBottom, setAwayFromBottom] = useState(false);
+  const away = useMemo(() => new AwayFromBottom(SCROLL_BOTTOM.edgeThreshold, setAwayFromBottom), []);
+  useEffect(() => () => away.stop(), [away]);
   const look = chatLookOf(document);
   // Message spacing: the space every row ends with (`messageSpacing.ts`).
   const rowGap = rowGapOf(look);
@@ -543,7 +546,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
     if (saved === null) return;
     restoredScrollFor.current = sessionKey;
     listOffset.current = saved.offset;
-    setAwayFromBottom(saved.offset > SCROLL_BOTTOM.edgeThreshold);
+    away.placed(saved.offset);
     noteActiveTranscriptOffset(sessionKey, saved.offset);
     restoreTargetRef.current = { ...saved, until: Date.now() + 2_500, snapped: false, jumpedIndex: false };
     // Start with the saved offset right away so FlatList mounts rows around the saved spot.
@@ -583,15 +586,15 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
         } else if (restoring.anchorKey === undefined && Math.abs(offset - restoring.offset) <= 4) {
           restoreTargetRef.current = null;
         } else {
-          setAwayFromBottom(offset > SCROLL_BOTTOM.edgeThreshold);
+          away.placed(offset);
           return;
         }
       }
-      setAwayFromBottom(offset > SCROLL_BOTTOM.edgeThreshold);
+      away.scrolled(offset);
       if (main && active && sessionKey) noteActiveTranscriptOffset(sessionKey, offset);
       place.onScroll();
     },
-    [active, main, place, sessionKey],
+    [active, away, main, place, sessionKey],
   );
   // A notice with a button (the Inbox's Undo) stands over the end of the messages (`ChatToast.tsx`): the last one ends
   // above it for a reader who is there. One who scrolled up keeps their place.
@@ -606,8 +609,13 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
   const onScrollBeginDrag = useCallback(() => {
     restoreTargetRef.current = null;
     releaseHolds();
+    away.held(true);
     place.onDragStart();
-  }, [place, releaseHolds]);
+  }, [away, place, releaseHolds]);
+  const onScrollEndDrag = useCallback(() => {
+    away.held(false);
+    place.onDragEnd();
+  }, [away, place]);
   const onContentSizeChange = useCallback(() => {
     if (restoreTargetRef.current !== null) {
       applyPendingRestoreScroll();
@@ -778,7 +786,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
             : { minIndexForVisible: 0, autoscrollToTopThreshold: SCROLL_BOTTOM.edgeThreshold }
         }
         onScrollBeginDrag={onScrollBeginDrag}
-        onScrollEndDrag={place.onDragEnd}
+        onScrollEndDrag={onScrollEndDrag}
         onMomentumScrollBegin={place.onCoastStart}
         onMomentumScrollEnd={place.onCoastEnd}
         onContentSizeChange={onContentSizeChange}
