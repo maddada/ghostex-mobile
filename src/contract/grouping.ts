@@ -5,6 +5,7 @@
  * Android reference implementation (GhostexDrawerItem.buildItems).
  */
 
+import { projectListSummary } from './sideChatNeeds';
 import { CHATS_LABEL } from './chief';
 import type { GhostexAiStatus } from './ghostexAiElsewhere';
 import { folderProblemOf, type FolderProblemView } from './folderProblem';
@@ -1444,20 +1445,21 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
   } = input;
   // Autopilot's supervisor projects are never drawn as projects either; their sessions are lifted into Main Hub's
   // Autopilot section.
+  const listed = projectListSummary(input.summary);
   const autopilotProjects = new Map<string, GhostexProject>();
-  for (const project of input.summary.projects) {
+  for (const project of listed.projects) {
     if (isAutopilotProject(project)) autopilotProjects.set(project.projectId, project);
   }
   const autopilotIds = new Set(autopilotProjects.keys());
   const autopilotSessions =
     autopilotIds.size > 0
-      ? visibleSessions(input.summary.sessions).filter((session) => autopilotIds.has(session.projectId))
+      ? visibleSessions(listed.sessions).filter((session) => autopilotIds.has(session.projectId))
       : [];
   const autopilotKeys =
     autopilotRows === undefined
       ? new Set<string>()
-      : autopilotRowKeys(visibleSessions(input.summary.sessions), autopilotIds);
-  const summary = withListedGbots(input.summary);
+      : autopilotRowKeys(visibleSessions(listed.sessions), autopilotIds);
+  const summary = withListedGbots(listed);
   const isActive = (session: GhostexSession): boolean => session.sessionId === activeSessionId;
   const crews = workingCrews(summary);
   const badges = coordinatorBadges(summary.sessions, summary.capabilities, nowMs);
