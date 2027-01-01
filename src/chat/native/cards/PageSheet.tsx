@@ -1322,6 +1322,7 @@ export function PageSheet({
             light={P.light}
             url={sheetUri(page, Number(cover.copy?.origin.split(':').at(-1) ?? 0))}
             lookScript={artBackdrop.glassScript}
+            surface={artBackdrop.active ? null : P.background}
             over={!loading}
             onDrawn={() => setCovered(cover.key)}
           />

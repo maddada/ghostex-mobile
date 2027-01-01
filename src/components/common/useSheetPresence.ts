@@ -56,6 +56,8 @@ export function useSheetPresence(visible: boolean): {
   /** What the panel last set out for; null before it did. */
   const heading = useRef<'open' | 'closed' | null>(null);
   const wanted = useRef(visible);
+  /** The panel measured last. */
+  const onScreen = useRef<ViewInstance | null>(null);
 
   const slideIn = useCallback(() => {
     if (!wanted.current || height.current <= 0 || heading.current === 'open') return;
@@ -81,11 +83,12 @@ export function useSheetPresence(visible: boolean): {
 
   const panelRef = useCallback(
     (panel: ViewInstance | null) => {
-      if (panel === null) {
-        height.current = 0;
-        if (wanted.current) heading.current = null;
-        return;
-      }
+      // React Native hands the ref out anew on every render that builds the panel's moving style again, as null and then
+      // the same panel: only another panel is one that comes on screen.
+      if (panel === null || panel === onScreen.current) return;
+      onScreen.current = panel;
+      height.current = 0;
+      if (wanted.current) heading.current = null;
       // Answers before this returns, with the layout of the picture React is about to show.
       panel.measure?.((_x, _y, _width, measured) => {
         if (!(measured > 0)) return;
@@ -121,7 +124,8 @@ export function useSheetPresence(visible: boolean): {
       easing: Easing.in(Easing.cubic),
       useNativeDriver: true,
     }).start(() => {
-      if (!current) return;
+      // Opened again meanwhile, it is on its way back in.
+      if (!current || heading.current !== 'closed') return;
       setMounted(false);
       // The next open measures its own content.
       heading.current = null;
