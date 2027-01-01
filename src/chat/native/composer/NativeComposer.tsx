@@ -1717,44 +1717,57 @@ export function NativeComposer({
         })
       : strip;
 
-  // The lines that come and go: above the Inbox in a chat that has one (`PassingLines.tsx`), or else on the box.
-  const passing =
-    attachError === null && !document?.clearArmed && dictation.phase === 'idle' ? null : (
-      <>
-        {attachError !== null ? (
-          <DictationCard
-            icon="alert-circle"
-            hue={toneLook('error', P.light).hue}
-            title="Couldn't attach"
-            text={shownAttachError}
-            onDismiss={() => setAttachError(null)}
-            dismissLabel="Dismiss"
-          />
-        ) : null}
-        {document?.clearArmed ? <ClearArmedLine line={document.clearArmed} dispatch={dispatch} /> : null}
-        <DictationBar
-          phase={dictation.phase}
-          elapsedMs={dictation.phase === 'waiting' ? dictation.waitingMs : dictation.elapsedMs}
-          failure={dictation.failure}
-          retrying={dictation.retrying}
-          onShare={dictation.canShare ? () => void dictation.share() : undefined}
-          engine={dictation.onPhone ? 'This phone' : (dictation.engine?.label ?? null)}
-          fix={dictation.fix}
-          problem={unavailableProblem(dictation.unavailable, machineLabel)}
-          recordingId={dictation.recordingId}
-          notice={dictation.notice}
-          heard={dictation.heard}
-          kept={dictation.kept}
-          onCancel={() => void dictation.cancel()}
-          onRetry={() => void dictation.retry()}
-          onFix={() => {
-            // Open settings: the computer's Dictation settings, where the engine and the keys are.
-            if (chat.machine !== null) host('voiceSettings', { machineId: chat.machine.id });
-          }}
-          onSetUpHex={setUpHex}
+  // The lines and cards that come and go, drawn above the Inbox (`PassingLines.tsx`) or, on a Live page, on the box.
+  const passingShown =
+    attachError !== null ||
+    !!document?.clearArmed ||
+    dictation.phase !== 'idle' ||
+    document?.note.open === true ||
+    document?.catchUp?.open === true ||
+    document?.compactBeforeSend?.open === true ||
+    !!document?.suggestions;
+  const passing = (
+    <>
+      {document !== null ? <NotePanel note={document.note} dispatch={dispatch} /> : null}
+      {document !== null ? <CatchUpCard catchUp={document.catchUp} dispatch={dispatch} /> : null}
+      {document !== null ? (
+        <CompactPromptCard offer={document.compactBeforeSend} composer={input} dispatch={dispatch} />
+      ) : null}
+      {document?.suggestions ? <Suggestions data={document.suggestions} dispatch={dispatchSuggestion} /> : null}
+      {attachError !== null ? (
+        <DictationCard
+          icon="alert-circle"
+          hue={toneLook('error', P.light).hue}
+          title="Couldn't attach"
+          text={shownAttachError}
+          onDismiss={() => setAttachError(null)}
+          dismissLabel="Dismiss"
         />
-      </>
-    );
+      ) : null}
+      {document?.clearArmed ? <ClearArmedLine line={document.clearArmed} dispatch={dispatch} /> : null}
+      <DictationBar
+        phase={dictation.phase}
+        elapsedMs={dictation.phase === 'waiting' ? dictation.waitingMs : dictation.elapsedMs}
+        failure={dictation.failure}
+        retrying={dictation.retrying}
+        onShare={dictation.canShare ? () => void dictation.share() : undefined}
+        engine={dictation.onPhone ? 'This phone' : (dictation.engine?.label ?? null)}
+        fix={dictation.fix}
+        problem={unavailableProblem(dictation.unavailable, machineLabel)}
+        recordingId={dictation.recordingId}
+        notice={dictation.notice}
+        heard={dictation.heard}
+        kept={dictation.kept}
+        onCancel={() => void dictation.cancel()}
+        onRetry={() => void dictation.retry()}
+        onFix={() => {
+          // Open settings: the computer's Dictation settings, where the engine and the keys are.
+          if (chat.machine !== null) host('voiceSettings', { machineId: chat.machine.id });
+        }}
+        onSetUpHex={setUpHex}
+      />
+    </>
+  );
 
   return (
     <KeyboardLiftedView style={styles.root} padBelow={false} floating standsOn={queuePanel.height}>
@@ -1762,11 +1775,6 @@ export function NativeComposer({
         <>
           {/* A draft saved elsewhere is offered by the Saved draft pill in the box's pill strip (`cards/SavedDraftPill.tsx`). */}
           {/* A refused operation's error line is the card band's (`ComposerNotReadyCard`), where desktop draws it; drawing it here too showed it twice. */}
-          {document !== null ? <NotePanel note={document.note} dispatch={dispatch} /> : null}
-          {document !== null ? <CatchUpCard catchUp={document.catchUp} dispatch={dispatch} /> : null}
-          {document !== null ? (
-            <CompactPromptCard offer={document.compactBeforeSend} composer={input} dispatch={dispatch} />
-          ) : null}
           {document !== null ? (
             <FilesLinksCard
               filesLinks={document.filesLinks}
@@ -1774,9 +1782,8 @@ export function NativeComposer({
               dispatch={dispatch}
             />
           ) : null}
-          {document?.suggestions ? <Suggestions data={document.suggestions} dispatch={dispatchSuggestion} /> : null}
+          <PassingFromBox lines={passing} shown={passingShown} />
           {document?.runLocation ? <RunLocationRow row={document.runLocation} dispatch={dispatch} /> : null}
-          <PassingFromBox lines={passing} />
           <PhoneDictationSheet
             visible={dictation.choices}
             computer={machineLabel ?? 'Your computer'}

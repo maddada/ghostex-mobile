@@ -1,7 +1,6 @@
 /**
  * Run with `bun test src/chat/native/cards/passingLines.test.ts`. Nothing that comes and goes stands between the Inbox
- * and the chat box (`PassingLines.tsx`): with an Inbox the band under it leaves those cards out, and the chat box's own
- * lines go to the place above it.
+ * and the chat box (`PassingLines.tsx`): the cards and the chat box's own lines all go to the place above the Inbox.
  */
 
 declare const test: (name: string, body: () => void) => void;
@@ -9,14 +8,15 @@ declare const expect: (value: unknown) => { toBe(expected: unknown): void };
 
 // PillsStrip first, as in noticeOutsideTranscript.test.tsx.
 await import('./PillsStrip');
-const { chatCardsShown, chatErrorCardsShown } = await import('./NativeChatCards');
+const { cardsUnderErrorsShown, chatCardsShown, chatErrorCardsShown } = await import('./NativeChatCards');
 const { passingPlace } = await import('./PassingLines');
 
 const withCard = (tone: string) => ({ composerCards: [{ id: 'branchChanged', tone, title: 'Branch changed' }] }) as never;
 
-test('a passing card is under the Inbox in no chat, and by the box in a chat without an Inbox', () => {
-  expect(chatCardsShown(withCard('info'), true)).toBe(false);
-  expect(chatCardsShown(withCard('info'), false)).toBe(true);
+test('Branch changed stands before the cards that wait for the user, under the error banners', () => {
+  expect(chatCardsShown(withCard('info'))).toBe(false);
+  expect(cardsUnderErrorsShown(withCard('info'))).toBe(true);
+  expect(cardsUnderErrorsShown(withCard('warning'))).toBe(false);
   expect(chatErrorCardsShown(withCard('warning'))).toBe(true);
 });
 
@@ -24,14 +24,19 @@ test("the chat box's lines reach the place above the Inbox, and an unchanged one
   const place = passingPlace();
   let changes = 0;
   const stop = place.subscribe(() => changes++);
-  place.show('Dictate');
-  place.show('Dictate');
+  place.show('Dictate', true);
+  place.show('Dictate', true);
   expect(place.current()).toBe('Dictate');
+  expect(place.shown()).toBe(true);
   expect(changes).toBe(1);
-  place.show(null);
+  // Closed, a card stays handed over and takes no room.
+  place.show('Dictate', false);
+  expect(place.current()).toBe('Dictate');
+  expect(place.shown()).toBe(false);
+  place.show(null, false);
   expect(place.current()).toBe(null);
-  expect(changes).toBe(2);
+  expect(changes).toBe(3);
   stop();
-  place.show('Dictate');
-  expect(changes).toBe(2);
+  place.show('Dictate', true);
+  expect(changes).toBe(3);
 });

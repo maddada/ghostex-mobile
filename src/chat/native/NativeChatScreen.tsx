@@ -78,7 +78,7 @@ import GbotSettingsHost from '../../screens/sessions-screen/GbotSettingsHost';
 import type { GbotSettingsTab } from '../../screens/sessions-screen/GbotSettingsSheet';
 import { useKeyboardTop } from '../../components/common/keyboard/keyboardFrame';
 import { useArmedActions } from './armedActions';
-import { NativeChatCards, NativeChatOverlays, PageHostContext, PageSheet, ResourceSheet, questionReplacesComposer } from './cards';
+import { NativeChatOverlays, PageHostContext, PageSheet, ResourceSheet, questionReplacesComposer } from './cards';
 import { DetailsToggle } from './cards/DetailsToggle';
 import { ErrorLine } from './cards/ErrorLine';
 import { useCardText } from './cards/primitives';
@@ -96,7 +96,7 @@ import { undoPage } from './cards/pageAnswers';
 import { onPageReopened } from './cards/pageReopen';
 import { isOwnDraft, keepReplyDraft, SESSION_REPLY_ROW } from './cards/replyDrafts';
 import { PageAnswersWaiting } from './cards/PageAnswersWaiting';
-import { PassingLines, PassingPlaceContext, passingPlace } from './cards/PassingLines';
+import { PassingLines, PassingPlaceContext, passingPlace, useBoxLinesShown } from './cards/PassingLines';
 import { ConnectionLostNotice, SpinnerNotice, useConnectionLostNoticeShown } from './cards/ConnectionLostNotice';
 import type { BoardFocus } from './cards/CoordinatorBoard';
 import {
@@ -123,7 +123,7 @@ import {
   COMPOSER_TOP_PADDING,
   NativeChatErrorCards,
   STACK_GAP,
-  chatCardsShown,
+  cardsUnderErrorsShown,
   chatErrorCardsShown,
 } from './cards/NativeChatCards';
 import { PrivatePasteProvider } from './cards/SecretRequestCard';
@@ -994,7 +994,7 @@ export default function NativeChatScreen({
   const [composerLong, setComposerLong] = useState(false);
   // A tap on the suggested prompt brings the keyboard up over the words it put in the chat box.
   const [promptFocusRequests, setPromptFocusRequests] = useState(0);
-  // Lines that come and go above the Inbox (`PassingLines.tsx`). It gives them room only where there is none left.
+  // Lines and cards that come and go above the Inbox (`PassingLines.tsx`). It gives them room only where there is none left.
   const [passing] = useState(passingPlace);
   const [passingHeight, setPassingHeight] = useState(0);
   const dockSpace = columnFrame.height - columnFrame.transcriptTop - Math.max(0, columnFrame.composerHeight);
@@ -1004,8 +1004,8 @@ export default function NativeChatScreen({
   const connectionLostShown = useConnectionLostNoticeShown(machine, visible, document);
   const errorCardsShown = document !== null && chatErrorCardsShown(document);
   const errorBannerShown = connectionLostShown || errorCardsShown;
-  const belowErrorsPresent =
-    dockShown || (document !== null && chatCardsShown(document, dockShown));
+  const boxLinesShown = useBoxLinesShown(passing);
+  const belowErrorsPresent = dockShown || boxLinesShown || (document !== null && cardsUnderErrorsShown(document));
 
   // A prompt's or a reply's Fork from here, where this screen forks (More actions' Fork).
   const forkFromMessage = useMemo(
@@ -1020,6 +1020,20 @@ export default function NativeChatScreen({
   const renderSubagentRow = useSubagentRowRenderer(chat);
   // While the subagent viewer is open its modal carries the transcript menu (see `TranscriptMenuSheet`).
   const subagentOpen = document?.subagent !== undefined && document.subagent !== null;
+
+  // Above the Inbox, so nothing ever stands between it and the chat box. A question that takes the chat box's place stands
+  // where the chat box was, under the Inbox.
+  const passingLines = (
+    <PassingLines
+      place={passing}
+      chat={chat}
+      document={document}
+      switching={switchingToTerminal ? <SpinnerNotice title="Switching to Terminal-based" gapBelow={0} /> : null}
+      onHostAction={hostAction}
+      gapBelow={composerShown && dockShown ? 0 : STACK_GAP - COMPOSER_TOP_PADDING}
+      onHeight={setPassingHeight}
+    />
+  );
 
   return (
     <NativeChatUiProvider
@@ -1142,18 +1156,7 @@ export default function NativeChatScreen({
                     gapBelow={suggestedPromptGapBelow(dockShown)}
                   />
                 ) : null}
-                {document !== null && dockShown ? (
-                  <PassingLines
-                    place={passing}
-                    chat={chat}
-                    document={document}
-                    switching={
-                      switchingToTerminal ? <SpinnerNotice title="Switching to Terminal-based" gapBelow={0} /> : null
-                    }
-                    onHostAction={hostAction}
-                    onHeight={setPassingHeight}
-                  />
-                ) : null}
+                {composerShown ? passingLines : null}
                 {/* The dock: what needs the reader, under any error banners (`WorkCards.tsx`). The gaps are the desktop's
                   stack (`composer.rs` footer: 8 between members, 8 above the dock). */}
                 <PageHostContext.Provider value={pageHost}>
@@ -1173,104 +1176,95 @@ export default function NativeChatScreen({
                     errorShown={errorBannerShown}
                     artFrame={column}
                     {...(dockCap !== undefined ? { maxHeight: dockCap } : {})}
-                    gapBelow={
-                      document === null
-                        ? STACK_GAP - COMPOSER_TOP_PADDING
-                        : chatCardsShown(document, true)
-                          ? 0
-                          : STACK_GAP - COMPOSER_TOP_PADDING
-                    }
+                    gapBelow={composerShown ? STACK_GAP - COMPOSER_TOP_PADDING : 0}
                   />
                 </PageHostContext.Provider>
-                <NativeChatCards chat={chat} onHostAction={hostAction} inboxShown={dockShown} />
-                {switchingToTerminal && !dockShown ? (
-                  <SpinnerNotice title="Switching to Terminal-based" gapBelow={STACK_GAP - COMPOSER_TOP_PADDING} />
-                ) : null}
+                {composerShown ? null : passingLines}
                 {!composerShown ? null : (
                   <View ref={composer} onLayout={measureColumn}>
-                    <PassingPlaceContext.Provider value={dockShown ? passing : null}>
-                    <NativeComposer
-                      projectId={projectId}
-                      sessionId={sessionId}
-                      chat={chat}
-                      onHostAction={hostAction}
-                      hostActions={composerHostActions}
-                      openAccountsRequestId={accountsRequestId}
-                      openModelRequestId={modelRequestId}
-                      focusRequestId={focusRequestId + promptFocusRequests}
-                      onFocusChange={setComposerFocused}
-                      onLongTextChange={setComposerLong}
-                      voiceCallTitle={title}
-                      voiceCallGbotName={chatGbot?.name}
-                      sleeping={sleeping}
-                      voiceAgent={voiceAgent}
-                      holdSend={switchingToTerminal}
-                      expanded={composerExpanded}
-                      air={air === null ? null : { color: air.owner?.color ?? null }}
-                      onExpandedChange={setComposerExpanded}
-                      {...(composerRoom !== undefined ? { room: composerRoom } : {})}
-                      {...(document !== null
-                        ? {
-                            renderStrip: (draftToggles, controlPanel, box) => (
-                              <PillsStrip
-                                chat={chat}
-                                document={document}
-                                draftToggles={draftToggles}
-                                controlPanel={controlPanel}
-                                air={air === null ? null : { ...air, box }}
-                                menu={pillMenu}
-                                onMenuChange={onPillMenu}
-                                armed={armed}
-                                links={links}
-                                hiddenPages={hiddenPages}
-                                {...(panelBack !== null && panelBack.kind !== 'close'
-                                  ? {
-                                      wayBack: {
-                                        onPress: () =>
-                                          runWorkPanelBack(panelBack, chatKey, useTerminalStore.getState().selectTab),
-                                        onClose: () =>
-                                          panelBack.kind === 'raise'
-                                            ? closeWorkPanel(chatKey)
-                                            : forgetWayToWorkPanel(chatKey),
-                                      },
-                                    }
-                                  : wayBack !== null
-                                  ? {
-                                      wayBack: {
-                                        title: wayBack.title,
-                                        onPress: () => {
-                                          setWayBack(null);
-                                          void returnToInboxItem(machine, wayBack).catch(() =>
-                                            show('Open it from your chat list.', true, "Couldn't go back"),
-                                          );
+                    <PassingPlaceContext.Provider value={passing}>
+                      <NativeComposer
+                        projectId={projectId}
+                        sessionId={sessionId}
+                        chat={chat}
+                        onHostAction={hostAction}
+                        hostActions={composerHostActions}
+                        openAccountsRequestId={accountsRequestId}
+                        openModelRequestId={modelRequestId}
+                        focusRequestId={focusRequestId + promptFocusRequests}
+                        onFocusChange={setComposerFocused}
+                        onLongTextChange={setComposerLong}
+                        voiceCallTitle={title}
+                        voiceCallGbotName={chatGbot?.name}
+                        sleeping={sleeping}
+                        voiceAgent={voiceAgent}
+                        holdSend={switchingToTerminal}
+                        expanded={composerExpanded}
+                        air={air === null ? null : { color: air.owner?.color ?? null }}
+                        onExpandedChange={setComposerExpanded}
+                        {...(composerRoom !== undefined ? { room: composerRoom } : {})}
+                        {...(document !== null
+                          ? {
+                              renderStrip: (draftToggles, controlPanel, box) => (
+                                <PillsStrip
+                                  chat={chat}
+                                  document={document}
+                                  draftToggles={draftToggles}
+                                  controlPanel={controlPanel}
+                                  air={air === null ? null : { ...air, box }}
+                                  menu={pillMenu}
+                                  onMenuChange={onPillMenu}
+                                  armed={armed}
+                                  links={links}
+                                  hiddenPages={hiddenPages}
+                                  {...(panelBack !== null && panelBack.kind !== 'close'
+                                    ? {
+                                        wayBack: {
+                                          onPress: () =>
+                                            runWorkPanelBack(panelBack, chatKey, useTerminalStore.getState().selectTab),
+                                          onClose: () =>
+                                            panelBack.kind === 'raise'
+                                              ? closeWorkPanel(chatKey)
+                                              : forgetWayToWorkPanel(chatKey),
                                         },
-                                        onClose: () => setWayBack(null),
-                                      },
-                                    }
-                                  : {})}
-                                {...(dockShown && air === null ? { omitPills: PILLS_IN_DOCK_BAR } : {})}
-                                onShowPage={showHiddenPage}
-                                onClosePage={closeHiddenPage}
-                                onSessionDetailsPress={openDetails}
-                                place={place}
-                                onRemoteScreen={() => voiceNavigation.navigate('RemoteScreen', { machineId: machine.id })}
-                                onSwitchToNative={(offer) => openSwitchToNative(offer, false, 'pill')}
-                                onCancelSwitchToNative={cancelSwitchToNative}
-                                onDismissNativeSwitch={dismissNativeSwitch}
-                                // The where pill's Open folder: the screen's Files browser for this project
-                                // (the terminal menu's Files, `handleTerminalMenuAction('docs')`).
-                                {...(onHostAction !== undefined
-                                  ? { onOpenFolder: () => onHostAction('docs', {}) }
-                                  : {})}
-                                {...(sessionId.length > 0 && projectId.length > 0
-                                  ? { onStashedPress: () => hostAction('stashedPrompts') }
-                                  : {})}
-                                {...(openDelayedActions !== undefined ? { onArmedPress: openDelayedActions } : {})}
-                              />
-                            ),
-                          }
-                        : {})}
-                    />
+                                      }
+                                    : wayBack !== null
+                                    ? {
+                                        wayBack: {
+                                          title: wayBack.title,
+                                          onPress: () => {
+                                            setWayBack(null);
+                                            void returnToInboxItem(machine, wayBack).catch(() =>
+                                              show('Open it from your chat list.', true, "Couldn't go back"),
+                                            );
+                                          },
+                                          onClose: () => setWayBack(null),
+                                        },
+                                      }
+                                    : {})}
+                                  {...(dockShown && air === null ? { omitPills: PILLS_IN_DOCK_BAR } : {})}
+                                  onShowPage={showHiddenPage}
+                                  onClosePage={closeHiddenPage}
+                                  onSessionDetailsPress={openDetails}
+                                  place={place}
+                                  onRemoteScreen={() => voiceNavigation.navigate('RemoteScreen', { machineId: machine.id })}
+                                  onSwitchToNative={(offer) => openSwitchToNative(offer, false, 'pill')}
+                                  onCancelSwitchToNative={cancelSwitchToNative}
+                                  onDismissNativeSwitch={dismissNativeSwitch}
+                                  // The where pill's Open folder: the screen's Files browser for this project
+                                  // (the terminal menu's Files, `handleTerminalMenuAction('docs')`).
+                                  {...(onHostAction !== undefined
+                                    ? { onOpenFolder: () => onHostAction('docs', {}) }
+                                    : {})}
+                                  {...(sessionId.length > 0 && projectId.length > 0
+                                    ? { onStashedPress: () => hostAction('stashedPrompts') }
+                                    : {})}
+                                  {...(openDelayedActions !== undefined ? { onArmedPress: openDelayedActions } : {})}
+                                />
+                              ),
+                            }
+                          : {})}
+                      />
                     </PassingPlaceContext.Provider>
                   </View>
                 )}
