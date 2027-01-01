@@ -55,6 +55,7 @@ import { SidebarPalette, GhostexUiScale } from '../../../theme/palette';
 import { permissionMark } from './permissionMark';
 import { ApprovalCommand } from './ApprovalCommand';
 import { ApprovalWhy } from './ApprovalWhy';
+import { ConnectCard } from './ConnectCard';
 import { Glyph, type GlyphName } from './icons';
 import { useAnswerGuard } from './AnswerGuard';
 import { ApprovalSpansText, hasApprovalSpans, omittedApprovalChars } from './ApprovalText';
@@ -2818,6 +2819,11 @@ function CommandStrip({
     return () => clearTimeout(timer);
   }, [copied]);
 
+  const connect = obj(row.connect);
+  if (connect !== null) {
+    const card = <ConnectCard card={connect} body={body} dispatch={dispatch} computerName={computerName} />;
+    return compact ? <View style={styles.commandStripLine}>{card}</View> : card;
+  }
   const rawCommand = str(row, 'command').trim();
   if (rawCommand.length === 0) return null;
   const copyCommand = str(row, 'copyCommand').trim() || undefined;
