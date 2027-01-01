@@ -39,6 +39,13 @@ import { listAnswers } from '../../inventory/listAnswers';
 import type { MachineInventory } from '../../inventory/store';
 import { machineDisplayLabel, machineName, type MachineRecord } from '../../machines/store';
 import { ACTIVE_SPACE_ID } from '../../spaces/activeProjects';
+import {
+  copyKey,
+  leaveOutComputers,
+  NOTHING_HIDDEN,
+  withoutUnshownProjects,
+  type HiddenComputers,
+} from './shownComputers';
 import { filterSummaryForSpace } from '../../spaces/spaceFilter';
 import { filterSummaryForWorkspace } from '../../workspaces/workspaceFilter';
 
@@ -90,6 +97,8 @@ export type DrawerListInput = {
   tagFilters?: readonly string[];
   /** The tag filter's labels, for its empty card ("No sessions tagged Bug."). */
   tagFilterLabel?: string;
+  /** The computers the user hid (./shownComputers.ts); absent hides none. */
+  hiddenComputers?: HiddenComputers;
   collapse: DrawerCollapseInput;
   /** The Autopilot list (`autopilotBlocks`) in place of the Project list. */
   autopilot?: boolean;
@@ -123,6 +132,21 @@ export function withTagFilter(
     sessions,
     projects: summary.projects.filter((project) => withSessions.has(project.projectId)),
   };
+}
+
+/** The empty card while hidden computers leave nothing (gx-core assemble.rs `empty_state`). */
+function hiddenComputersBlock(machineId: string, input: Pick<DrawerListInput, 'machines' | 'hiddenComputers'>): DrawerBlock {
+  const hidden = new Set(input.hiddenComputers?.machines);
+  const none = input.machines.every((machine) => hidden.has(machine.id));
+  return rowBlock(machineId, {
+    ...stateCardItem(
+      'empty',
+      none ? 'No computer is ticked' : 'Nothing on the computers shown here',
+      'Choose them in Sort & Filter › Computers.',
+      'Show every computer',
+    ),
+    hiddenComputers: true,
+  });
 }
 
 /** The empty card while the tag filter leaves nothing (gx-core assemble.rs's "No sessions tagged X."). */
@@ -442,7 +466,10 @@ function givesRows(inventory: MachineInventory | undefined, listSummary: Ghostex
  * list alone.
  */
 export function everyComputerList(
-  input: Pick<DrawerListInput, 'machines' | 'inventoriesByMachineId' | 'selectedWorkspaceId' | 'workspaceIdOf' | 'selectedSpaceId'>,
+  input: Pick<
+    DrawerListInput,
+    'machines' | 'inventoriesByMachineId' | 'selectedWorkspaceId' | 'workspaceIdOf' | 'selectedSpaceId' | 'hiddenComputers'
+  >,
   selected: MachineRecord,
 ): MergedComputers | null {
   const ownInventory = input.inventoriesByMachineId[selected.id];
@@ -467,7 +494,7 @@ export function everyComputerList(
   const inWorkspace = (summary: GhostexMobileSummary, workspaceId: string | null) =>
     workspaceId === null ? summary : filterSummaryForWorkspace(summary, workspaceId);
   const ownShown = inWorkspace(own, input.selectedWorkspaceId);
-  const merged = mergeComputers([
+  const computers = [
     { machineId: selected.id, summary: ownShown },
     ...others.map((machine) => ({
       machineId: machine.id,
@@ -477,7 +504,12 @@ export function everyComputerList(
         ownShown,
       ),
     })),
-  ]);
+  ];
+  const hidden = input.hiddenComputers ?? NOTHING_HIDDEN;
+  const hides = hidden.machines.length + hidden.copies.length > 0 && input.machines.length > 1;
+  const shown = hides ? leaveOutComputers(computers, hidden) : null;
+  const every = mergeComputers(shown?.computers ?? computers);
+  const merged = shown === null ? every : withoutUnshownProjects(every, shown.leftOut);
   // The left-out selected computer gives the list nothing, so it is not one of the computers project headers name.
   return ownOffline ? { ...merged, computerCount: others.length } : merged;
 }
@@ -600,9 +632,16 @@ function withOrigins(
       // sidebar_view/merged.rs).
       const everyCopy = merged.copies.get(item.projectId) ?? [];
       const machineIds = [...new Set(everyCopy.map((copy) => copy.machineId))];
+      const { leftOut } = merged;
+      const computers = everyCopy
+        .filter((copy) => leftOut?.machines.has(copy.machineId) !== true)
+        .map((copy) => {
+          const key = copyKey(copy.machineId, copy.projectId);
+          return { ...copy, hidden: leftOut?.copies.has(key) === true, wait: leftOut?.copyWaits.get(key) ?? null };
+        });
       const withMachines =
         machineIds.length > 1 || (machineIds.length > 0 && merged.computerCount > 1)
-          ? { ...item, machineIds, everyCopy }
+          ? { ...item, machineIds, everyCopy, computers }
           : item;
       const copy = creatingCopy(merged, item.projectId, answers);
       if (copy === null || (copy.machineId === listMachineId && copy.projectId === item.projectId)) return withMachines;
@@ -610,7 +649,7 @@ function withOrigins(
       return {
         ...withMachines,
         actionTarget: copy,
-        closeTarget: merged.copies.get(item.projectId)?.[0],
+        closeTarget: computers[0] ?? everyCopy[0],
         agents: theirs?.agents ?? item.agents,
         quickActions: theirs?.quickActionsByProject[copy.projectId] ?? [],
       };
@@ -701,6 +740,7 @@ function mergedBlocks(input: DrawerListInput, selected: MachineRecord, merged: M
     const unknown = unansweredBlock(selected, input.machines, input.inventoriesByMachineId);
     if (unknown !== null) return [unknown];
     if ((input.tagFilters?.length ?? 0) > 0) return [tagFilterEmptyBlock(selected.id, input.tagFilterLabel)];
+    if ((merged.leftOut?.machines.size ?? 0) > 0) return [hiddenComputersBlock(selected.id, input)];
     const copy = input.selectedSpaceId === ACTIVE_SPACE_ID ? StateCardCopy.activeProjectsEmpty : StateCardCopy.empty;
     return [rowBlock(selected.id, stateCardItem('empty', copy.title, copy.body, 'actionHint' in copy ? copy.actionHint : ''))];
   }
@@ -710,9 +750,15 @@ function mergedBlocks(input: DrawerListInput, selected: MachineRecord, merged: M
     selected.id,
     input.inventoriesByMachineId,
   );
+  // Ghostex AI's row stays whatever is hidden; alone it says nothing of why no project is here.
+  const onlyGhostexAi = restored.every((item) => item.type !== 'PROJECT_HEADER' || item.isHome === true);
+  const note =
+    onlyGhostexAi && (merged.leftOut?.machines.size ?? 0) > 0 && (input.tagFilters?.length ?? 0) === 0
+      ? [hiddenComputersBlock(selected.id, input)]
+      : [];
   const main = input.mainMachineId ?? null;
   const connected = main !== null && input.inventoriesByMachineId[main]?.lastError === null;
-  return withOneChiefRow(blocksFromItems(selected.id, restored), {
+  const blocks = withOneChiefRow(blocksFromItems(selected.id, restored), {
     leadMachineId: selected.id,
     mainMachineId: connected ? main : null,
     summaryOf: (machineId) => input.inventoriesByMachineId[machineId]?.summary ?? null,
@@ -720,6 +766,7 @@ function mergedBlocks(input: DrawerListInput, selected: MachineRecord, merged: M
     merged,
     nowMs,
   });
+  return [...blocks, ...note];
 }
 
 /**

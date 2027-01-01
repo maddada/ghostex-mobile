@@ -5,6 +5,7 @@
  * Android reference implementation (GhostexDrawerItem.buildItems).
  */
 
+import type { ListedComputer } from '../components/sessions/shownComputers';
 import { CHATS_LABEL } from './chief';
 import type { GhostexAiStatus } from './ghostexAiElsewhere';
 import { folderProblemOf, type FolderProblemView } from './folderProblem';
@@ -64,6 +65,8 @@ export type StateCardItem = {
   variant: StateCardVariant;
   /** The tag filter's empty card, whose button clears the filter. */
   tagFilter?: boolean;
+  /** The empty card while computers are hidden, whose button shows them all. */
+  hiddenComputers?: boolean;
 };
 
 /**
@@ -155,6 +158,8 @@ export type ProjectHeaderItem = {
   everyCopy?: ActionTarget[];
   /** In the one list of every computer: the computers whose copies the entry holds, when more than one. */
   machineIds?: string[];
+  /** Those of them the list shows, for its menu's Computers and the "2 of 3" after its name. */
+  computers?: (ListedComputer & { projectId: string })[];
   /** In the one list of every computer: the computers its chats run on; absent without chats. */
   chatsOn?: string[];
   /** The home project: drawn as Ghostex AI's one row (`chiefRow`), with no header of its own. */

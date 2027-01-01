@@ -90,6 +90,8 @@ import {
   listMachine,
   withTagFilter,
 } from '../components/sessions/drawerModel';
+import { ComputersLine, type ComputerRow } from '../components/sessions/ComputersMenu';
+import { useShownComputersStore } from '../components/sessions/shownComputers';
 import { useTagFilterStore } from '../components/sessions/tagFilterStore';
 import { enabledVisibleTagFilters, UNTAGGED_TAG_FILTER } from '../contract/sessionTagList';
 import { SESSION_TAG_SECTIONS } from '../contract/sessionTags';
@@ -608,6 +610,7 @@ export default function SessionsScreen({ navigation }: Props) {
     () => (unifiedShown ? withoutSessions(inventoriesByMachineId) : inventoriesByMachineId),
     [unifiedShown, inventoriesByMachineId],
   );
+  const hiddenComputers = useShownComputersStore((state) => state.hidden);
   const everyComputer = useMemo(
     () =>
       machine === null
@@ -619,12 +622,34 @@ export default function SessionsScreen({ navigation }: Props) {
               selectedWorkspaceId,
               workspaceIdOf,
               selectedSpaceId: '',
+              hiddenComputers,
             },
             machine,
           ),
-    [machine, machines, spaceInventories, selectedWorkspaceId, workspaceIdOf],
+    [machine, machines, spaceInventories, selectedWorkspaceId, workspaceIdOf, hiddenComputers],
   );
   const listSummary = everyComputer?.summary ?? selectedSummary;
+  /** What Sort & Filter › Computers offers, while the list is one of several computers (./shownComputers.ts). */
+  const computerRows = useMemo(
+    (): ComputerRow[] =>
+      everyComputer === null || machines.length < 2
+        ? []
+        : machines.map((entry) => {
+            const inventory = inventoriesByMachineId[entry.id];
+            return {
+              machineId: entry.id,
+              label: machineDisplayLabel(entry),
+              connected: inventory !== undefined && inventory.summary !== null && inventory.lastError === null,
+              hidden: hiddenComputers.machines.includes(entry.id),
+              wait: everyComputer.leftOut?.waits.get(entry.id) ?? null,
+            };
+          }),
+    [everyComputer, machines, inventoriesByMachineId, hiddenComputers],
+  );
+  const showEveryComputer = useCallback(
+    () => useShownComputersStore.getState().change('machines', [], useShownComputersStore.getState().hidden.machines),
+    [],
+  );
   const machineSpaces = useMemo(
     () =>
       listSummary === null ? EMPTY_SIDEBAR_SPACES : hiddenShown ? listSummary.sidebarSpaces : rowSpaces(listSummary),
@@ -827,6 +852,7 @@ export default function SessionsScreen({ navigation }: Props) {
    */
   const storedTagFilters = useTagFilterStore((state) => state.filters);
   useEffect(() => void useTagFilterStore.getState().hydrate(), []);
+  useEffect(() => void useShownComputersStore.getState().hydrate(), []);
   // Session Tags off on the computer (`sessions/sessionTagsSwitch.ts`): no tag rows, and a stored filter filters
   // nothing until it is turned back on.
   const sessionTagsOn = sessionTagsOnIn(selectedSummary);
@@ -890,6 +916,7 @@ export default function SessionsScreen({ navigation }: Props) {
         workspaceIdOf,
         tagFilters,
         tagFilterLabel: tagFilters.map(tagLabel).join(' or '),
+        hiddenComputers,
         autopilot: autopilotOn,
         pickedShortNames,
         collapse: {
@@ -911,6 +938,7 @@ export default function SessionsScreen({ navigation }: Props) {
       selectedSpaceId,
       selectedWorkspaceId,
       workspaceIdOf,
+      hiddenComputers,
       tagFilters,
       tagLabel,
       collapse.expandedProjectsByMachine,
@@ -1170,6 +1198,7 @@ export default function SessionsScreen({ navigation }: Props) {
         selectedSessionKey,
         nowMs: Math.max(sessionListNowMs, spaceCountsNowMs),
         tagFilters: shownTagFilters,
+        hiddenComputers: autopilotOn ? undefined : hiddenComputers,
       },
       machine,
     );
@@ -1187,6 +1216,7 @@ export default function SessionsScreen({ navigation }: Props) {
     spaceCountsNowMs,
     autopilotOn,
     tagFilters,
+    hiddenComputers,
     unified.on,
     unified.view,
     machines,
@@ -1805,6 +1835,8 @@ export default function SessionsScreen({ navigation }: Props) {
         : withMachine(machineId, (target) =>
             setOverlay({ kind: 'projectMenu', ctx: { machine: target, header }, menuPath: [] }),
           ),
+    projectComputers: (machineId, header) =>
+      withMachine(machineId, (target) => setOverlay({ kind: 'projectComputers', ctx: { machine: target, header } })),
     collectionMenu: (machineId, header) =>
       withMachine(machineId, (target) =>
         setOverlay({ kind: 'collectionMenu', ctx: { machine: target, header }, view: 'root' }),
@@ -1855,7 +1887,8 @@ export default function SessionsScreen({ navigation }: Props) {
     stateCard: (machineId, item) => {
       // The card's main button: the tag filter's empty card clears the filter, an empty list starts a session,
       // no computer adds one, and a connection that needs attention opens the computer's recovery menu.
-      if (tagFilters.length > 0 && item.variant === 'empty') useTagFilterStore.getState().clear();
+      if (item.hiddenComputers === true) showEveryComputer();
+      else if (tagFilters.length > 0 && item.variant === 'empty') useTagFilterStore.getState().clear();
       else if (item.variant === 'empty') openNewSessionSheet();
       else if (item.variant === 'noMachines') navigation.navigate('ConnectChoose');
       else setOverlay({ kind: 'recovery', machine: machineById(machineId) });
@@ -2791,7 +2824,18 @@ export default function SessionsScreen({ navigation }: Props) {
               style: [styles.list, styles.projectList, listEdges.scroll],
               contentContainerStyle: [styles.listContent, listEdges.content, listBottom],
               refreshControl: listRefreshControl,
-              ListHeaderComponent: <View style={styles.projectListEnds}>{extensionPanels.sections('projectsTop')}</View>,
+              ListHeaderComponent: (
+                <View style={styles.projectListEnds}>
+                  {!autopilotOn && computerRows.some((row) => row.hidden) ? (
+                    <ComputersLine
+                      rows={computerRows}
+                      onOpen={() => setOverlay({ kind: 'sortFilterComputers' })}
+                      onShowAll={showEveryComputer}
+                    />
+                  ) : null}
+                  {extensionPanels.sections('projectsTop')}
+                </View>
+              ),
               ListFooterComponent: (
                 <View style={styles.projectListEnds}>
                   {visibleEntries.emptyProjects > 0 ? (
@@ -2981,7 +3025,14 @@ export default function SessionsScreen({ navigation }: Props) {
         actions={actions}
         menus={menus}
         unified={unified}
-        sortFilter={{ summary: selectedSummary, hideProjects, offeredTagFilters, tagFilters, tagLabel }}
+        sortFilter={{
+          summary: selectedSummary,
+          hideProjects,
+          offeredTagFilters,
+          tagFilters,
+          tagLabel,
+          computers: computerRows,
+        }}
         machines={machines}
         machine={machine}
         selectMachine={selectMachine}

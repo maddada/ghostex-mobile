@@ -110,6 +110,10 @@ export type Overlay =
   | { kind: 'sortFilter'; order?: 'session' | 'pinned' }
   /** Sort & Filter › Show only tagged: the Project list's tag filter rows (./sort-filter-tags.tsx). */
   | { kind: 'sortFilterTags' }
+  /** Sort & Filter › Computers: which computers the list shows (components/sessions/ComputersMenu.tsx). */
+  | { kind: 'sortFilterComputers' }
+  /** A project's menu › Computers: which of its computers it shows. */
+  | { kind: 'projectComputers'; ctx: ProjectContext }
   /** The ☰ menu's Links: the phone's saved links (src/links/LinksSheet.tsx). */
   | { kind: 'links' }
   | { kind: 'recentProjects'; machine: MachineRecord }

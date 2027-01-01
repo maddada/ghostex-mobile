@@ -28,6 +28,7 @@ import { showToast } from '../../components/common/appToast';
 import { AGENT_ICONS } from '../../assets/agentIcons.generated';
 import { isSessionChatSupportedAgent } from '../../chat/session-chat-helpers';
 import { runGhostexCli } from '../../components/sessions/cli';
+import { computersShown } from '../../components/sessions/ComputersMenu';
 import { loadCoordinatorPlaybook as loadPlaybook } from './CoordinatorPlaybookSheet';
 import { type ContextMenuItem, type MenuAnchor } from '../../components/sessions/ContextMenu';
 import type { WorkChipActions } from '../../components/sessions/WorkChips';
@@ -149,6 +150,7 @@ import { setProjectAutopilot, useProjectAutopilotStore } from '../../machines/pr
 import {
   enabledMachines,
   isMachineEnabled,
+  machineDisplayLabel,
   machineName,
   useMachinesStore,
   type MachineRecord,
@@ -1210,11 +1212,22 @@ export function useSessionsScreenMenus({
   };
 
   /** One of the phone's own project menu rows (./sidebar-menus.ts `ProjectOwnAction`). */
+  /** A project's Computers row, while more than one computer is in the list. */
+  const projectComputersRow = ({ header }: ProjectContext): { on: string } | { shown: string } | null => {
+    const rows = header.computers ?? [];
+    if (rows.length > 1) return { shown: computersShown(rows) };
+    const only = useMachinesStore.getState().machines.find((entry) => entry.id === rows[0]?.machineId);
+    return only === undefined ? null : { on: machineDisplayLabel(only) };
+  };
+
   const runProjectOwn = (ctx: ProjectContext, action: ProjectOwnAction): void => {
     const { header } = ctx;
     switch (action) {
       case 'projectActions':
         setOverlay({ kind: 'actionsMenu', ctx });
+        return;
+      case 'computers':
+        setOverlay({ kind: 'projectComputers', ctx });
         return;
       case 'renameProject':
         setOverlay(NONE);
@@ -1389,6 +1402,7 @@ export function useSessionsScreenMenus({
         collections: summary?.projectCollections ?? [],
         own,
         ownDisabled,
+        computers: projectComputersRow(ctx),
         autopilot: home || bot === true ? null : (autopilotByMachineId[ctx.machine.id]?.[header.projectId] ?? null),
         folders: home || bot === true ? null : projectFoldersOf(header),
         mute:

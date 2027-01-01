@@ -1328,6 +1328,7 @@ export function buildSessionMenu(input: SessionMenuInput, layout: SessionMenuLay
 /** The phone's own project menu rows, by their place in the project menu's layout. */
 export type ProjectOwnAction =
   | 'projectActions'
+  | 'computers'
   | 'renameProject'
   | 'files'
   | 'automations'
@@ -1359,6 +1360,8 @@ export type ProjectMenuInput = {
   own: readonly ProjectOwnAction[];
   /** Own rows drawn but greyed (Move Project Up on the first project…). */
   ownDisabled: readonly ProjectOwnAction[];
+  /** What its Computers row says: the one it is on, or how many of them show; null while it has no row. */
+  computers: { on: string } | { shown: string } | null;
   /** Whether Autopilot covers the project; null where it has no row (../../machines/projectAutopilot.ts). */
   autopilot: boolean | null;
   /** Null where nothing can be muted. In a muted Space, the Space is what is unmuted. */
@@ -1533,6 +1536,16 @@ export function buildProjectMenu(input: ProjectMenuInput, layout: SessionMenuLay
         if (!input.own.includes(action)) return [];
         return [
           { ...layoutRow(layout, id, { type: 'projectOwn', action }), disabled: input.ownDisabled.includes(action) },
+        ];
+      }
+      case 'computers': {
+        const { computers } = input;
+        if (computers === null) return [];
+        const item = layoutRow(layout, 'computers', { type: 'projectOwn', action: 'computers' });
+        return [
+          'on' in computers
+            ? { ...item, label: `On ${computers.on}`, disabled: true }
+            : { ...item, suffix: `${computers.shown} ›` },
         ];
       }
       case 'copyPath':

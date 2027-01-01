@@ -377,6 +377,33 @@ export function RotateClockwiseGlyph({ size, color }: GlyphProps) {
   );
 }
 
+/** Tabler checks: Select all. */
+export function ChecksGlyph({ size, color }: GlyphProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M7 12l5 5l10 -10M2 12l5 5m5 -5l5 -5" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  );
+}
+
+/** Tabler square-minus: Deselect all. */
+export function SquareMinusGlyph({ size, color }: GlyphProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M9 12h6M3 5a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2z" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  );
+}
+
+/** Tabler switch-horizontal: Invert the selection. */
+export function SwitchHorizontalGlyph({ size, color }: GlyphProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M16 3l4 4l-4 4M10 7h10M8 13l-4 4l4 4M4 17h9" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  );
+}
+
 /** X cross (desktop IconX, Close/Kill rows). */
 export function XGlyph({ size, color }: GlyphProps) {
   return (
