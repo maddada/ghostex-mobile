@@ -19,6 +19,7 @@ const SOURCES = [
   'src/chat/native/transcript/UnsendControls.tsx',
   'src/copy.ts',
   'src/copy',
+  'src/coordinators/workKinds.ts',
   'src/i18n/cooldownReset.ts',
   'src/i18n/usageReason.ts',
   'src/screens/SettingsScreen.tsx',

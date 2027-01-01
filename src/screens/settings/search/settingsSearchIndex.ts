@@ -1413,6 +1413,14 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   },
   {
     page: 'coordinators',
+    section: 'settings:coordinators:models',
+    group: 'Thread models',
+    title: 'Add kind of work',
+    description: 'Your own kinds of work, each with its models, another provider than the work, and its computer.',
+    keywords: ['review', 'another provider', 'most left to use', 'own kind'],
+  },
+  {
+    page: 'coordinators',
     section: 'settings:coordinators:low-usage',
     group: 'When usage runs low',
     title: 'When an agent runs low',
