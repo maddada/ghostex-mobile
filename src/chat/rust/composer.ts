@@ -414,6 +414,7 @@ export class ComposerModel {
         if (state === 'uploading' && !kept.has(Number(token))) this.droppedTokens.add(Number(token));
       }
     }
+    if (this.cameBack?.onItsWay === true) this.cameBack.sent = this.state.text;
     this.set({
       pendingSend: true,
       text: '',
@@ -660,7 +661,16 @@ export class ComposerModel {
 
   /** `setComposerText` (desktop's `replace_draft`). */
   replace(content: string, caret: number | null, fromHistory: boolean, preserveError = false): void {
-    if (this.cameBack !== null && content.startsWith(this.cameBack.text)) this.cameBack.onItsWay = false;
+    const back = this.cameBack;
+    if (back?.onItsWay === true) {
+      // Sent while these words, or the first of them, were on their way: they were joined with a message that left the
+      // field since.
+      if (back.sent !== undefined && content.endsWith(`\n${back.sent}`)) {
+        const without = content.slice(0, -back.sent.length - 1);
+        if (back.text.startsWith(without)) content = without;
+      }
+      back.onItsWay = !content.startsWith(back.text);
+    }
     this.set({
       text: content,
       revision: this.state.revision + 1,
@@ -728,8 +738,11 @@ export class ComposerModel {
     this.hooks.onFocusRequested();
   }
 
-  /** The messages that came back and still lead the field, or are on their way to it (`failed`). */
-  private cameBack: { text: string; onItsWay: boolean } | null = null;
+  /**
+   * The messages that came back and still lead the field, or are on their way to it (`failed`), and the message that
+   * left the field meanwhile.
+   */
+  private cameBack: { text: string; onItsWay: boolean; sent?: string } | null = null;
 
   /**
    * `submissionFailed`: the core merges the failed text back with what was typed since. One that comes back right after
@@ -749,7 +762,7 @@ export class ComposerModel {
         if (leads) current = field.slice(before.text.length + 1);
       }
     }
-    this.cameBack = { text: back, onItsWay: true };
+    this.cameBack = { text: back, onItsWay: true, sent: before?.onItsWay === true ? before.sent : undefined };
     this.hooks.dispatch({ type: 'restoreSubmission', text: back, current });
   }
 

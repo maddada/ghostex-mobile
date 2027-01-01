@@ -28,6 +28,7 @@ const { checkComputer, computerAnswers, heldSendRpc, sessionComputer, subscribeS
   await import('./computer');
 const { beginLinkTransfer } = await import('../../remote/linkActivity');
 const { whileOut } = await import('./sendsOut');
+const { notePairingChanged } = await import('../../machines/pairingEpoch');
 const { useMachinesStore } = await import('../../machines/store');
 const { useInventoryStore } = await import('../../inventory/store');
 
@@ -53,10 +54,10 @@ test('a message is sent again only to a computer that delivers it once', () => {
   computers(['old', 'new']);
   capabilities = { new: ['sendRequestLedger'] };
   expect(waits('old')).toBeUndefined();
-  expect(waits('new')).toBe(75_000);
+  expect(waits('new')).toBe(15_000);
   // Its endpoint is asked for again while the connection is made: it is still the same computer.
   capabilities = {};
-  expect(waits('new')).toBe(75_000);
+  expect(waits('new')).toBe(15_000);
   // Its Ghostex went back to a version that can't.
   capabilities = { new: ['linkCompression'] };
   expect(waits('new')).toBeUndefined();
@@ -64,17 +65,17 @@ test('a message is sent again only to a computer that delivers it once', () => {
   expect(waits('new')).toBeUndefined();
 });
 
-test('where another computer can hold the message it waits only as long as a change of network takes', async () => {
+test('a message waits only as long as a change of network takes, whether another computer can hold it or the phone keeps it', async () => {
   capabilities = { chat: ['sendRequestLedger'] };
   computers(['chat', 'other']);
   await heldSendRpc('chat', 'P:S', 'listHeldSessionChatSends', { serverId: 'server' });
-  expect(waits('chat')).toBe(75_000);
+  expect(waits('chat')).toBe(15_000);
   holders = ['other'];
   await heldSendRpc('chat', 'P:S', 'listHeldSessionChatSends', { serverId: 'server' });
   expect(waits('chat')).toBe(15_000);
   // Gone as well, it holds nothing.
   computers(['chat', 'other'], ['other']);
-  expect(waits('chat')).toBe(75_000);
+  expect(waits('chat')).toBe(15_000);
 });
 
 test('a message taken back stops trying, whether another computer holds it or its text is in the box again', async () => {
@@ -105,6 +106,25 @@ test('the held messages of a computer that is away are unknown, not none', async
   // Taken off the phone, it is not waited for any more.
   computers(['chat']);
   expect((await heldSendRpc('chat', 'P:S', 'listHeldSessionChatSends', { serverId: 'server' })).error).toBeNull();
+});
+
+test('while another computer is still connecting, what it holds is unknown, not none', async () => {
+  const list = () => heldSendRpc('just opened', 'P:new', 'listHeldSessionChatSends', { serverId: 'server' });
+  const inventory = (id, hasLoaded, fromCache, lastError = null) => {
+    const { inventoriesByMachineId } = useInventoryStore.getState();
+    const next = { hasLoaded, fromCache, lastError, summary: null };
+    useInventoryStore.setState({ inventoriesByMachineId: { ...inventoriesByMachineId, [id]: next } });
+  };
+  computers(['just opened', 'other']);
+  inventory('other', false, false);
+  expect((await list()).error?.code).toBe('unreachable');
+  inventory('other', true, true);
+  expect((await list()).error?.code).toBe('unreachable');
+  inventory('other', true, false);
+  expect((await list()).error).toBeNull();
+  // It can't be reached: nobody waits for it.
+  inventory('other', true, true, 'no answer');
+  expect((await list()).error).toBeNull();
 });
 
 test('a computer that brings a picture meanwhile is not away, however long its small answer takes', async () => {
@@ -155,4 +175,29 @@ test('every sign of the computer reaches its open chats, also when nobody notice
   stop();
   computerAnswers('back');
   expect(told).toHaveLength(1);
+});
+
+test('the phone keeps a message for every computer but one known to type it twice, or a Cloud Box', () => {
+  const keeps = (id) => sessionComputer(id, 'P', 'S').keepsSends === true;
+  computers(['unknown', 'once', 'before']);
+  capabilities = { once: ['sendRequestLedger'], before: ['linkCompression'] };
+  expect([keeps('unknown'), keeps('once'), keeps('before')]).toEqual([true, true, false]);
+  expect(waits('unknown')).toBeUndefined();
+  // Asked for again while the connection is made, and then an older version.
+  capabilities = {};
+  expect(keeps('once')).toBe(true);
+  capabilities = { once: ['linkCompression'] };
+  expect(keeps('once')).toBe(false);
+  capabilities = {};
+});
+
+test('an open chat gives up what it keeps when its entry is paired with another computer', () => {
+  computers(['pc']);
+  capabilities = { pc: ['sendRequestLedger'] };
+  const told = [];
+  const stop = subscribeSessionComputer('pc', 'P', 'S', (computer) => told.push(computer.keepsSends === true));
+  notePairingChanged('pc');
+  stop();
+  expect(told).toEqual([false, true]);
+  capabilities = {};
 });
