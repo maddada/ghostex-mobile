@@ -2707,6 +2707,8 @@ export class RustChatHost {
   private async read(key: ChatStorageKey, nowMs: number): Promise<string | null> {
     try {
       if (key.store === 'composerHistory') return await composerHistory(nowMs);
+      // Read as absent, the messages kept for the computer would be gone with the next one's record.
+      if (key.store === 'unsend') return await readRecord(key, nowMs).catch(() => readRecord(key, nowMs));
       return await readRecord(key, nowMs);
     } catch {
       this.state.stats.storageRefused += 1;

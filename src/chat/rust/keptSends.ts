@@ -109,10 +109,12 @@ export function createKeptSends(host: KeptSendsHost) {
    */
   async function leaveToPerson(machineId: string): Promise<void> {
     const prefix = `remote-${machineId}:`;
-    for (const [key, record] of await host.scan(prefix)) {
-      const kept = messages(record);
+    for (const [key] of await host.scan(prefix)) {
       const chat = chatOfKey(prefix, key);
-      if (!kept.some(waits) || chat === null || host.isOpen(machineId, chat)) continue;
+      if (chat === null || host.isOpen(machineId, chat)) continue;
+      // As it is now: a chat that was open a moment ago may have written it since.
+      const kept = messages(await host.read(key));
+      if (!kept.some(waits) || host.isOpen(machineId, chat)) continue;
       for (const message of kept) {
         if (message.unsent) delete message.unsent.waits;
         delete message.goes;
