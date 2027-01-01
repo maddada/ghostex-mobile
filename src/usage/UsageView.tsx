@@ -12,6 +12,10 @@
  * and says why above it. Open means mounted: in a pane while the terminal screen shows the panes (also under a screen
  * opened over it), full screen while the Usage screen is open.
  *
+ * It opens on the computer picked in the chat list. With several computers the heading is a switch to another one (this
+ * view only, the chat list keeps its own), and one that is offline says so at once with the same switch, above what the
+ * other computers know.
+ *
  * A strip at the top switches Limits (all of the above), Cost and Tokens (`CostView`: the computer's Usage dashboard,
  * every paired computer added together). Each pane remembers its last tab (`usageTabStore.ts`); a new one opens on
  * Limits. The accounts are read only while Limits shows.
@@ -38,20 +42,26 @@ import { useBroadcastMode } from '../settingsSync/broadcastMode';
 
 import { randomUuid } from '../chat/rust/host-records';
 import { unreachableMessage } from '../chat/rust/machine-link';
+import ActionSheet from '../components/common/ActionSheet';
+import Chevron from '../components/common/Chevron';
+import { NoticeCard } from '../components/common/NoticeCard';
 import { FoldListFrame } from '../components/common/foldGap';
 import { measureInWindow } from '../components/common/measureInWindow';
 import { ChevronDownGlyph } from '../components/sessions/icons';
 import { useLaptopFold } from '../components/common/verticalBar/laptopFold';
 import { NO_BAR_INSETS } from '../components/common/verticalBar/layout';
 import { useScrollToBarEdges } from '../components/common/verticalBar/VerticalBarArea';
-import { UsageCopy } from '../copy';
+import { ConnectionsCopy, UsageCopy } from '../copy';
 import { usageReason } from '../i18n/usageReason';
+import { useInventoryStore } from '../inventory/store';
+import { useComputersOnce } from '../machines/computersInUse';
+import { inventoryConnectionState, linkStatus } from '../machines/linkStatus';
 import { machineDisplayLabel, machineName, useMachinesStore } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
 import type { PaneBarInset } from '../panes/geometry';
 import { machineTargetFor } from '../screens/terminal-screen/session-lookups';
 import { GhostexUiScale, GhostexRadii } from '../theme/palette';
-import { dayAndClock, useHour24 } from '../time/clock';
+import { useHour24, weekdayAndClock } from '../time/clock';
 
 import SegmentedStrip from '../components/common/SegmentedStrip';
 
@@ -62,16 +72,15 @@ import { cardUnderFinger, orderAfterDrop, type CardFrame } from './limitsDrag';
 import CostView from './CostView';
 import { useUsageTab, type UsageTab } from './usageTabStore';
 import {
+  NEEDS_SIGN_IN_AMBER,
   usageProviderIconColor,
   usageProviderIconId,
   usageProviderLabel,
   type LimitBar,
+  type LastReset,
   type LimitReset,
   type LimitsAccount,
 } from './usageMeters';
-
-/** Settings > Accounts' "Needs sign-in" amber on the computer (settings_modal/tabs/accounts/widgets.rs). */
-const NEEDS_SIGN_IN_AMBER = { dark: '#fcd34d', light: '#b45309' } as const;
 
 /** How long a card is held before it lifts and follows the finger, as a Session Tags row's handle. */
 const LIFT_HOLD_MS = 250;
@@ -94,21 +103,29 @@ type Reading = {
 
 const TABS: readonly UsageTab[] = ['limits', 'cost', 'tokens'];
 
-export default function UsageView({
-  machineId,
-  placement,
-  paneKey,
-}: {
+type Props = {
   machineId: string;
   placement: UsagePlacement;
   /** The pane this view is in (`usage:<origin>`), whose last tab it opens on; full screen keeps its pane's. */
   paneKey: string;
-}) {
+};
+
+export default function UsageView({ machineId, ...rest }: Props) {
+  const [shown, setShown] = useState(machineId);
+  return <ComputerUsage key={shown} machineId={shown} onShow={setShown} {...rest} />;
+}
+
+/** The view for one computer: another one starts afresh, so no answer of the last is shown under its name. */
+function ComputerUsage({ machineId, placement, paneKey, onShow }: Props & { onShow: (machineId: string) => void }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const record = useMachinesStore((state) => state.machines.find((machine) => machine.id === machineId) ?? null);
   const computer = record === null ? machineId : machineDisplayLabel(record);
   const known = record !== null;
+  const [picking, setPicking] = useState(false);
+  const computers = useComputersOnce().filter((machine) => machine.transport !== 'demo');
+  const inventories = useInventoryStore((state) => state.inventoriesByMachineId);
+  const canPick = computers.some((machine) => machine.id !== machineId);
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [tab, setTab] = useUsageTab(paneKey);
   const limits = tab === 'limits';
@@ -235,6 +252,13 @@ export default function UsageView({
     reading.accounts,
     READ_EVERY_MS,
   );
+  // Its chat list can't be read either: said at once, where this read only fails after its own wait.
+  const offline =
+    known && inventoryConnectionState(inventories[machineId]) === 'failed' && (accounts === null || error !== null);
+  // Computers that answer first.
+  const choices = computers
+    .map((machine) => ({ machine, status: linkStatus(inventoryConnectionState(inventories[machine.id]), undefined) }))
+    .sort((a, b) => Number(b.status === 'connected') - Number(a.status === 'connected'));
 
   const strip = (
     <View style={[styles.tabs, { paddingLeft: inset.left, paddingRight: inset.right }]}>
@@ -272,9 +296,21 @@ export default function UsageView({
         ]}
       >
         <View style={styles.head}>
-          <Text style={styles.headTitle} accessibilityRole="header">
-            {UsageCopy.head(computer)}
-          </Text>
+          {canPick ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityHint={UsageCopy.pickComputerHint}
+              onPress={() => setPicking(true)}
+              style={({ pressed }) => [styles.headSwitch, pressed && styles.pressed]}
+            >
+              <Text style={styles.headTitle}>{UsageCopy.head(computer)}</Text>
+              <Chevron down />
+            </Pressable>
+          ) : (
+            <Text style={styles.headTitle} accessibilityRole="header">
+              {UsageCopy.head(computer)}
+            </Text>
+          )}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={UsageCopy.refresh}
@@ -290,14 +326,21 @@ export default function UsageView({
             <COMMAND_ICONS.refresh size={17} color={appearance.foreground} />
           </Pressable>
         </View>
-        {error !== null ? (
+        {offline ? (
+          <NoticeCard
+            icon="wifi-off"
+            title={UsageCopy.computerOffline(computer)}
+            detail={accounts === null && others.length > 0 ? UsageCopy.computerOfflineOthers : undefined}
+            action={canPick ? { label: UsageCopy.showAnother, onPress: () => setPicking(true) } : undefined}
+          />
+        ) : error !== null ? (
           <View accessibilityRole="alert" style={styles.alert}>
             <Text style={styles.paragraph}>
               <Masked text={error} />
             </Text>
           </View>
         ) : null}
-        {accounts === null && error === null ? (
+        {accounts === null && error === null && !offline ? (
           <View style={styles.pending}>
             <ActivityIndicator size="small" color={appearance.muted} accessibilityLabel={UsageCopy.loading} />
           </View>
@@ -400,6 +443,23 @@ export default function UsageView({
           </View>
         ) : null}
       </ScrollView>
+      <ActionSheet
+        visible={picking}
+        title={UsageCopy.pickComputer}
+        subtitle={UsageCopy.pickComputerSubtitle}
+        items={choices.map(({ machine, status }) => ({
+          key: machine.id,
+          machineId: machine.id,
+          label: machineDisplayLabel(machine),
+          selected: machine.id === machineId,
+          detail: ConnectionsCopy.status[status],
+          onPress: () => {
+            setPicking(false);
+            onShow(machine.id);
+          },
+        }))}
+        onClose={() => setPicking(false)}
+      />
     </FoldListFrame>
   );
 }
@@ -651,6 +711,8 @@ function AccountSection({
         <ResetsFooter
           count={account.resets}
           resets={account.limitResets}
+          lastReset={account.lastReset}
+          computer={computer}
           ready={account.status === 'ready'}
           onUse={onUseReset}
         />
@@ -753,18 +815,23 @@ function LimitsList({ limits }: { limits: readonly LimitBar[] }) {
 
 /**
  * A Limits card's footer (Q688 in gx-chat-core `menus/limits_cards.rs`): "N limit resets left" and, behind a chevron
- * alone, the account's resets, each with when it expires and its own Use. Use asks "Use this reset now?" in place with
+ * alone, the account's resets, each with what it clears, when it expires and its own Use, and under them who used the
+ * last one (shown without opening anything when none is left). Use asks "Use this reset now?" in place with
  * what the reset clears and how many are left after it; Reset uses it on the computer, as the computer's own Limits card
  * does (usage_window/limits_resets.rs).
  */
 function ResetsFooter({
   count,
   resets,
+  lastReset,
+  computer,
   ready,
   onUse,
 }: {
   count: number;
   resets: readonly LimitReset[];
+  lastReset: LastReset | null;
+  computer: string;
   ready: boolean;
   onUse: ((reset: LimitReset, requestId: string) => Promise<{ outcome: string; message: string }>) | null;
 }) {
@@ -835,13 +902,33 @@ function ResetsFooter({
                     <Text style={styles.resetNumberText}>{index + 1}</Text>
                   </View>
                   <View style={styles.resetText}>
-                    <Text style={styles.resetExpires} numberOfLines={1}>
-                      {UsageCopy.resetScoped(
-                        reset.scope,
-                        reset.expiresIn !== null ? UsageCopy.resetExpiresIn(reset.expiresIn) : UsageCopy.resetNoExpiry,
-                      )}
-                    </Text>
-                    {reset.expiresAt !== null ? <Text style={styles.resetDate}>{localDate(reset.expiresAt)}</Text> : null}
+                    {/* CDXC:AgentProviders 2027-01-01 DECISION: User (Q4167 "Yes, both", on "A clearer account page"):
+                        each reset says what it clears, above when it expires. It names the one model a reset may be
+                        for, so it stands without the scope's label. A chat core from before it keeps the old lines. */}
+                    {reset.clears !== null ? (
+                      <>
+                        <Text style={styles.resetExpires}>{reset.clears}</Text>
+                        <Text style={styles.resetDate}>
+                          {reset.expiresAt !== null
+                            ? UsageCopy.resetExpiresOn(reset.expiresAt, reset.expiresIn)
+                            : UsageCopy.resetNoExpiry}
+                        </Text>
+                      </>
+                    ) : (
+                      <>
+                        <Text style={styles.resetExpires} numberOfLines={1}>
+                          {UsageCopy.resetScoped(
+                            reset.scope,
+                            reset.expiresIn !== null
+                              ? UsageCopy.resetExpiresIn(reset.expiresIn)
+                              : UsageCopy.resetNoExpiry,
+                          )}
+                        </Text>
+                        {reset.expiresAt !== null ? (
+                          <Text style={styles.resetDate}>{weekdayAndClock(reset.expiresAt)}</Text>
+                        ) : null}
+                      </>
+                    )}
                     {reset.note !== null ? <Text style={styles.resetNote}>{reset.note}</Text> : null}
                   </View>
                   {running ? (
@@ -898,6 +985,9 @@ function ResetsFooter({
           })}
         </View>
       ) : null}
+      {lastReset !== null && (listOpen || shown.length === 0) ? (
+        <Text style={styles.resetDate}>{UsageCopy.lastReset(lastReset, computer)}</Text>
+      ) : null}
       {result !== null ? (
         <Text style={[styles.resetResult, result.outcome === 'success' && { color: appearance.foreground }]}>
           {result.message}
@@ -905,13 +995,6 @@ function ResetsFooter({
       ) : null}
     </View>
   );
-}
-
-/** "Tue, Dec 8, 9:00 PM" in the phone's time zone. */
-function localDate(at: string): string {
-  const date = new Date(at);
-  if (Number.isNaN(date.getTime())) return '';
-  return dayAndClock(date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }), date);
 }
 
 /** A bar filled with what is used: muted, full-strength once nearly used up. */
@@ -939,7 +1022,8 @@ const createStyles = (appearance: Appearance) =>
     cards: { gap: 12 },
     head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingLeft: 4 },
     // Takes the room the Refresh button leaves, so a long computer name wraps instead of pushing Refresh off-screen.
-    headTitle: { flex: 1, minWidth: 0, color: appearance.foreground, fontSize: 16, fontWeight: '600' },
+    headSwitch: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 8 },
+    headTitle: { flexShrink: 1, flexGrow: 1, minWidth: 0, color: appearance.foreground, fontSize: 16, fontWeight: '600' },
     refresh: { width: 44, height: 44, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
     pressed: { backgroundColor: appearance.cardActive },
     dim: { opacity: 0.45 },

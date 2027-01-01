@@ -37,6 +37,7 @@ const LOWER_CASE_WORDS = [
   'resets in {time}',
   'resets {day}',
   'then',
+  "claude.ai connectors and Remote Control don't work with it.",
 ];
 const NATIVE_NAMES = new Set([
   'English',

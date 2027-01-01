@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { machineDisplayLabel, useMachinesStore } from '../machines/store';
 import { machineTargetFor } from '../screens/terminal-screen/session-lookups';
-import { BORROWED_PROVIDERS, readAccountMeters } from './client';
+import { BORROWED_PROVIDERS, readAccountMeters, readLastResets } from './client';
 import { onMeterChange } from './meterChanges';
-import type { LimitsAccount } from './usageMeters';
+import type { LastReset, LimitsAccount } from './usageMeters';
 
 type Snapshot = { rows: LimitsAccount[]; offline: boolean };
 
@@ -24,6 +24,7 @@ export function useAccountReadings(
     : [];
   const ids = JSON.stringify(peers.map((machine) => machine.id));
   const [snapshots, setSnapshots] = useState<Record<string, Snapshot>>({});
+  const [lastResets, setLastResets] = useState<Record<string, ReadonlyMap<string, LastReset>>>({});
 
   const refreshPeers = useRef<() => void>(() => {});
 
@@ -46,7 +47,23 @@ export function useAccountReadings(
         }));
       });
     }
-    refreshPeers.current = () => targets.forEach(poll);
+    let live = true;
+    // Each computer only knows the resets used through itself: asked when the view opens and on Refresh.
+    const askLastReset = (id: string) => {
+      const machine = machineTargetFor(id);
+      const record = useMachinesStore.getState().machines.find((entry) => entry.id === id);
+      if (!machine || !record) return;
+      void readLastResets(machine, machineDisplayLabel(record)).then(
+        (found) => {
+          if (live) setLastResets((previous) => ({ ...previous, [id]: found }));
+        },
+        () => undefined,
+      );
+    };
+    refreshPeers.current = () => {
+      targets.forEach(poll);
+      targets.forEach(askLastReset);
+    };
     refreshPeers.current();
     const timer = setInterval(() => targets.forEach(poll), interval);
     const unsubscribe = onMeterChange((id) => {
@@ -57,6 +74,7 @@ export function useAccountReadings(
       poll(id);
     });
     return () => {
+      live = false;
       refreshPeers.current = () => {};
       pending.clear();
       clearInterval(timer);
@@ -78,7 +96,18 @@ export function useAccountReadings(
       });
     }
   }
-  const accounts = local?.map((account) => {
+  const newestReset = (account: LimitsAccount): LastReset | null =>
+    account.hub
+      ? account.lastReset
+      : peers
+          .map((peer) => lastResets[peer.id]?.get(account.id) ?? null)
+          .reduce(
+            (newest, last) =>
+              last !== null && (newest === null || Date.parse(last.at) > Date.parse(newest.at)) ? last : newest,
+            account.lastReset,
+          );
+  const accounts = local?.map((own) => {
+    const account = { ...own, lastReset: newestReset(own) };
     if (!BORROWED_PROVIDERS.includes(account.provider) || account.hub) return account;
     const source = best.get(account.id);
     best.delete(account.id);
