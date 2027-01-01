@@ -87,6 +87,8 @@ export type ManagedAccount = UsageAccount & {
      * ''. The status stays ready meanwhile, so the row offers Sign in again by this.
      */
     readonly coverSince: string;
+    /** RFC 3339: when the sign-in it stands in for ended (`longToken.nightCover.signInEndedAt`), or ''. */
+    readonly endedAt: string;
   } | null;
   /** It ends within a week (`signInEndsSoon`): the row offers Sign in again before it does. */
   readonly signInEndsSoon: boolean;
@@ -260,6 +262,7 @@ export async function readManagedAccounts(
       signedOut: isSignedOut(row),
       signInIgnored: usageOnly ? false : isSignInIgnored(row),
       resets: usageOnly ? null : resetCount(row),
+      lastReset: projected?.lastReset ?? null,
       usageOnly,
       status,
       plan: usageOnly ? str(row, 'plan').trim() : '',
@@ -276,6 +279,7 @@ export async function readManagedAccounts(
             from: str(obj(row)?.longToken, 'from'),
             endsAt: str(obj(row)?.longToken, 'endsAt'),
             coverSince: str(obj(obj(row)?.longToken)?.nightCover, 'since'),
+            endedAt: str(obj(obj(row)?.longToken)?.nightCover, 'signInEndedAt'),
           }
         : null,
       signInEndsSoon: !usageOnly && !disabled && status === 'ready' && isTrue(row, 'signInEndsSoon'),

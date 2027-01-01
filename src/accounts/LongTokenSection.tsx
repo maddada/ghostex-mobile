@@ -1,6 +1,6 @@
 /**
- * "Long-lasting token" on a Claude account's page: whether it takes over when the sign-in ends, which computers without
- * a screen may use it, pasting a token the user already has, and End token.
+ * "One-year sign-in" on a Claude account's page: whether it takes over when the sign-in ends, which computers without
+ * a screen may use it, pasting a token the user already has, and End it.
  *
  * CDXC:AgentProviders 2026-12-27 WHY: a new token is made on the computer, never here. Claude's approval page returns to
  * `localhost` on the computer that asked, so approving it in the phone's browser could never finish.
@@ -33,10 +33,13 @@ export function LongTokenSection({
   machineId,
   computer,
   account,
+  onToken,
 }: {
   machineId: string;
   computer: string;
   account: ManagedAccount;
+  /** The account's own one-year sign-in as it was last read; null without one, or when it could not be read. */
+  onToken: (token: LongToken | null) => void;
 }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
@@ -49,6 +52,11 @@ export function LongTokenSection({
   const [madeOn, setMadeOn] = useState<Date | null>(null);
   const live = useRef(true);
   const changing = useRef(false);
+  const read = useRef(false);
+  const report = useRef(onToken);
+  useEffect(() => {
+    report.current = onToken;
+  });
 
   const run = useCallback(
     async (change: LongTokenChange) => {
@@ -71,12 +79,15 @@ export function LongTokenSection({
       else if (changing.current) return;
       if (answer.ok) {
         setToken(answer.token);
+        read.current = true;
+        report.current(answer.token);
         if (isPaste) setPasting(false);
       }
       // The dialog stays open with the reason and what was pasted.
       else if (isPaste) setPasteIssue(answer.message);
       // An older computer has no tokens: the section stays away.
       else if (isChange) setIssue(answer.message);
+      else if (!read.current) report.current(null);
     },
     [machineId, account.id],
   );
@@ -102,7 +113,7 @@ export function LongTokenSection({
         <Text style={styles.heading}>{LongTokenCopy.title}</Text>
         <View style={styles.card}>
           <Text style={styles.strong}>{LongTokenCopy.held(account.longToken.from)}</Text>
-          <Text style={styles.paragraph}>{LongTokenCopy.heldDetail(account.longToken.endsAt)}</Text>
+          <Text style={styles.paragraph}>{LongTokenCopy.heldDetail}</Text>
         </View>
       </>
     );
@@ -151,7 +162,7 @@ export function LongTokenSection({
     <>
       <Text style={styles.heading}>{LongTokenCopy.title}</Text>
       <View style={styles.card}>
-        <Text style={styles.strong}>{ending ? LongTokenCopy.endTitle : LongTokenCopy.state(token.state)}</Text>
+        <Text style={styles.strong}>{ending ? LongTokenCopy.endTitle : LongTokenCopy.state(token)}</Text>
         <Text style={styles.paragraph}>{ending ? LongTokenCopy.endDetail : LongTokenCopy.detail(token, computer)}</Text>
         {token.state === 'waiting' ? (
           button(LongTokenCopy.cancel, () => void run({ operation: 'longTokenCancel', id: account.id }))
@@ -211,7 +222,7 @@ export function LongTokenSection({
       </View>
       <PromptDialog
         visible={pasting}
-        title={LongTokenCopy.paste}
+        title={LongTokenCopy.pasteTitle}
         body={LongTokenCopy.pasteBody}
         placeholder={LongTokenCopy.pastePlaceholder}
         secureTextEntry

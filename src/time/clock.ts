@@ -106,6 +106,13 @@ export function shortDayAndClock(date: Date): string {
   return dayAndClock(date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }), date);
 }
 
+/** "Tue, Dec 8, 9:00 PM" in the phone's time zone, or '' when `at` is no time. */
+export function weekdayAndClock(at: string): string {
+  const date = new Date(at);
+  if (Number.isNaN(date.getTime())) return '';
+  return dayAndClock(date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }), date);
+}
+
 /** Lower case without spaces and without the dots of "p. m."; the dot in "1.30" is a colon. */
 function squeezed(text: string): string {
   return text

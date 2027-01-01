@@ -51,7 +51,7 @@ import type { RootStackParamList } from '../navigation/types';
 import type { PaneBarInset } from '../panes/geometry';
 import { machineTargetFor } from '../screens/terminal-screen/session-lookups';
 import { GhostexUiScale, GhostexRadii } from '../theme/palette';
-import { dayAndClock, useHour24 } from '../time/clock';
+import { useHour24, weekdayAndClock } from '../time/clock';
 
 import SegmentedStrip from '../components/common/SegmentedStrip';
 
@@ -62,16 +62,15 @@ import { cardUnderFinger, orderAfterDrop, type CardFrame } from './limitsDrag';
 import CostView from './CostView';
 import { useUsageTab, type UsageTab } from './usageTabStore';
 import {
+  NEEDS_SIGN_IN_AMBER,
   usageProviderIconColor,
   usageProviderIconId,
   usageProviderLabel,
   type LimitBar,
+  type LastReset,
   type LimitReset,
   type LimitsAccount,
 } from './usageMeters';
-
-/** Settings > Accounts' "Needs sign-in" amber on the computer (settings_modal/tabs/accounts/widgets.rs). */
-const NEEDS_SIGN_IN_AMBER = { dark: '#fcd34d', light: '#b45309' } as const;
 
 /** How long a card is held before it lifts and follows the finger, as a Session Tags row's handle. */
 const LIFT_HOLD_MS = 250;
@@ -651,6 +650,8 @@ function AccountSection({
         <ResetsFooter
           count={account.resets}
           resets={account.limitResets}
+          lastReset={account.lastReset}
+          computer={computer}
           ready={account.status === 'ready'}
           onUse={onUseReset}
         />
@@ -753,18 +754,23 @@ function LimitsList({ limits }: { limits: readonly LimitBar[] }) {
 
 /**
  * A Limits card's footer (Q688 in gx-chat-core `menus/limits_cards.rs`): "N limit resets left" and, behind a chevron
- * alone, the account's resets, each with when it expires and its own Use. Use asks "Use this reset now?" in place with
+ * alone, the account's resets, each with what it clears, when it expires and its own Use, and under them who used the
+ * last one (shown without opening anything when none is left). Use asks "Use this reset now?" in place with
  * what the reset clears and how many are left after it; Reset uses it on the computer, as the computer's own Limits card
  * does (usage_window/limits_resets.rs).
  */
 function ResetsFooter({
   count,
   resets,
+  lastReset,
+  computer,
   ready,
   onUse,
 }: {
   count: number;
   resets: readonly LimitReset[];
+  lastReset: LastReset | null;
+  computer: string;
   ready: boolean;
   onUse: ((reset: LimitReset, requestId: string) => Promise<{ outcome: string; message: string }>) | null;
 }) {
@@ -835,13 +841,33 @@ function ResetsFooter({
                     <Text style={styles.resetNumberText}>{index + 1}</Text>
                   </View>
                   <View style={styles.resetText}>
-                    <Text style={styles.resetExpires} numberOfLines={1}>
-                      {UsageCopy.resetScoped(
-                        reset.scope,
-                        reset.expiresIn !== null ? UsageCopy.resetExpiresIn(reset.expiresIn) : UsageCopy.resetNoExpiry,
-                      )}
-                    </Text>
-                    {reset.expiresAt !== null ? <Text style={styles.resetDate}>{localDate(reset.expiresAt)}</Text> : null}
+                    {/* CDXC:AgentProviders 2027-01-01 DECISION: User (Q4167 "Yes, both", on "A clearer account page"):
+                        each reset says what it clears, above when it expires. It names the one model a reset may be
+                        for, so it stands without the scope's label. A chat core from before it keeps the old lines. */}
+                    {reset.clears !== null ? (
+                      <>
+                        <Text style={styles.resetExpires}>{reset.clears}</Text>
+                        <Text style={styles.resetDate}>
+                          {reset.expiresAt !== null
+                            ? UsageCopy.resetExpiresOn(reset.expiresAt, reset.expiresIn)
+                            : UsageCopy.resetNoExpiry}
+                        </Text>
+                      </>
+                    ) : (
+                      <>
+                        <Text style={styles.resetExpires} numberOfLines={1}>
+                          {UsageCopy.resetScoped(
+                            reset.scope,
+                            reset.expiresIn !== null
+                              ? UsageCopy.resetExpiresIn(reset.expiresIn)
+                              : UsageCopy.resetNoExpiry,
+                          )}
+                        </Text>
+                        {reset.expiresAt !== null ? (
+                          <Text style={styles.resetDate}>{weekdayAndClock(reset.expiresAt)}</Text>
+                        ) : null}
+                      </>
+                    )}
                     {reset.note !== null ? <Text style={styles.resetNote}>{reset.note}</Text> : null}
                   </View>
                   {running ? (
@@ -898,6 +924,9 @@ function ResetsFooter({
           })}
         </View>
       ) : null}
+      {lastReset !== null && (listOpen || shown.length === 0) ? (
+        <Text style={styles.resetDate}>{UsageCopy.lastReset(lastReset, computer)}</Text>
+      ) : null}
       {result !== null ? (
         <Text style={[styles.resetResult, result.outcome === 'success' && { color: appearance.foreground }]}>
           {result.message}
@@ -905,13 +934,6 @@ function ResetsFooter({
       ) : null}
     </View>
   );
-}
-
-/** "Tue, Dec 8, 9:00 PM" in the phone's time zone. */
-function localDate(at: string): string {
-  const date = new Date(at);
-  if (Number.isNaN(date.getTime())) return '';
-  return dayAndClock(date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }), date);
 }
 
 /** A bar filled with what is used: muted, full-strength once nearly used up. */

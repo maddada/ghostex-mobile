@@ -71,6 +71,8 @@ export type UsageAccount = {
    * my claude accounts". The phone's usage pane and Accounts screen name how many are left under the meters.
    */
   readonly resets: number | null;
+  /** The last reset used on this login through Ghostex, or null: none, or a computer too old to say (`lastReset`). */
+  readonly lastReset: LastReset | null;
   /** True for usage-only accounts from `usageAccounts` (Cursor, Copilot, etc.). */
   readonly usageOnly: boolean;
   /** gxserver's status (`ready`, `loading`, `loginRequired`, `unavailable`, `disabled`, ...). */
@@ -79,6 +81,18 @@ export type UsageAccount = {
   readonly plan: string;
   /** Labelled details under a usage-only account's meters (Cursor Auto/API/spend, Copilot pools). */
   readonly details: readonly UsageDetail[];
+};
+
+/** Who used an account's last limit reset, and when (gxserver's `lastReset`, out of its security log). */
+export type LastReset = {
+  /** RFC 3339. */
+  readonly at: string;
+  /** `app`, `phone`, `agent` or `autopilot`; anything else is a newer computer's and reads as `app`. */
+  readonly by: string;
+  /** The phone that used it, or ''. */
+  readonly name: string;
+  /** The title of the agent's chat, or ''. */
+  readonly chat: string;
 };
 
 /** One limit on a Limits card, as the chat core's `limitsCards` gives it (gx-chat-core `menus/limits_cards.rs`). */
@@ -103,6 +117,8 @@ export type LimitReset = {
   readonly key: string;
   /** What `redeemReset` takes as `creditId`. */
   readonly id: string;
+  /** "Clears 5 hours and Week", or null from a chat core built before it. It names what `scope` does. */
+  readonly clears: string | null;
   /** When it expires (RFC 3339), or null. */
   readonly expiresAt: string | null;
   /** The bare countdown to its expiry ("2d 4h"), or null. */
@@ -131,6 +147,9 @@ export type LimitsAccount = UsageAccount & {
   /** The card's name in the computer's saved Limits order (the core's `limits_card_key`); empty when it has none. */
   readonly limitsKey: string;
 };
+
+/** Settings > Accounts' "Needs sign-in" amber on the computer (settings_modal/tabs/accounts/widgets.rs). */
+export const NEEDS_SIGN_IN_AMBER = { dark: '#fcd34d', light: '#b45309' } as const;
 
 /** Maps an account provider (`claude`, `codex`, `cursor`, `copilot`, ...) to its agent icon id. */
 export function usageProviderIconId(provider: string): AgentIconId {
@@ -426,6 +445,13 @@ export function orderByLimitsCards(accounts: readonly UsageAccount[], cards: unk
   return ordered;
 }
 
+function lastReset(row: unknown): LastReset | null {
+  const value = obj(row)?.lastReset;
+  const at = str(value, 'at');
+  if (Number.isNaN(Date.parse(at))) return null;
+  return { at, by: str(value, 'by'), name: str(value, 'name').trim(), chat: str(value, 'chat').trim() };
+}
+
 function limitReset(value: unknown): LimitReset | null {
   const key = str(value, 'key');
   const id = str(value, 'id');
@@ -434,6 +460,7 @@ function limitReset(value: unknown): LimitReset | null {
   return {
     key,
     id,
+    clears: orNull(str(value, 'clears').trim()),
     expiresAt: orNull(str(value, 'expiresAt')),
     expiresIn: orNull(str(value, 'expiresIn')),
     note: orNull(str(value, 'note')),
@@ -480,6 +507,7 @@ export function buildUsageMeters(answer: unknown, columns: unknown, nowMs: numbe
       signedOut: isSignedOut(row),
       signInIgnored: usageOnly ? false : isSignInIgnored(row),
       resets: usageOnly ? null : resetCount(row),
+      lastReset: usageOnly ? null : lastReset(row),
       usageOnly,
       status: str(row, 'status'),
       plan: usageOnly ? str(row, 'plan').trim() : '',

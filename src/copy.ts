@@ -13,7 +13,7 @@ import { localized, t } from './i18n';
 import { fill } from './i18n/fill';
 import { gitHostTerms, type GitHostProvider } from './contract/gitProvider';
 import { plural } from './plural';
-import { shortDayAndClock } from './time/clock';
+import { shortDayAndClock, weekdayAndClock } from './time/clock';
 import {
   RemoteScreenFilesErrorCopy,
   RemoteScreenKeyboardCopy,
@@ -2032,6 +2032,28 @@ export const UsageCopy = localized({
   /** A reset in that list: when it expires, and its button. */
   resetExpiresIn: (expiresIn: string) => `Expires in ${expiresIn}`,
   resetNoExpiry: 'No expiry reported',
+  /** Under what a reset clears: the day and the time left in one line. `expiresIn` is null under a minute. */
+  resetExpiresOn: (at: string, expiresIn: string | null) =>
+    expiresIn === null
+      ? fill('Expires {day}', { day: weekdayAndClock(at) })
+      : fill('Expires {day}, in {time}', { day: weekdayAndClock(at), time: expiresIn }),
+  /** Under the list: who used the account's last reset through Ghostex, and when; in the app, its computer. */
+  lastReset: ({ at, by, name, chat }: { at: string; by: string; name: string; chat: string }, computer: string) => {
+    const day = weekdayAndClock(at);
+    if (by === 'phone') {
+      return name
+        ? fill('Last used {day}, from the phone {name}', { day, name })
+        : fill('Last used {day}, from a phone', { day });
+    }
+    if (by === 'agent') {
+      return chat
+        ? fill('Last used {day}, by an agent in the chat “{chat}”', { day, chat })
+        : fill('Last used {day}, by an agent', { day });
+    }
+    return by === 'autopilot'
+      ? fill('Last used {day}, by Autopilot', { day })
+      : fill('Last used {day}, from {computer}', { day, computer });
+  },
   /** "Expires in 2d 4h · Fable": a reset that only covers one model names it first; an all-usage reset shows no label. */
   resetScoped: (scope: string | null, words: string) => (scope !== null ? `${words} · ${scope}` : words),
   useReset: 'Use',
@@ -2110,30 +2132,92 @@ export const CliProxyCopy = localized({
 const tokenDay = (at: string) =>
   new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
+/** The day and month alone, in this phone's region. */
+const signInDay = (at: string) => new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+
+/** The first line of an account's page (src/accounts/signInAnswer.ts): the computer's words, naming the computer. */
+export const SignInAnswerCopy = localized({
+  checking: 'Checking its sign-in…',
+  fine: 'Nothing to do for now',
+  fineUntil: (at: string) => fill('Nothing to do until {day}', { day: tokenDay(at) }),
+  signedIn: (computer: string) => fill('Signed in on {computer}', { computer }),
+  thenOneYear: (at: string) =>
+    fill('Signed in until {day}, then the one-year one takes over by itself.', { day: signInDay(at) }),
+  oneYearTakesOver: 'When the sign-in ends, the one-year one takes over by itself.',
+  thenOnceMore: 'Then you sign in once more, and it lasts about 30 days.',
+  runsOnOneYear: (from: string) =>
+    from
+      ? fill('It runs on the one-year sign-in from {computer}.', { computer: from })
+      : 'It runs on a one-year sign-in.',
+  /** `leftMs` can be past zero: it ended. */
+  oneYearEnds: (leftMs: number) => {
+    const days = Math.floor(leftMs / 86_400_000);
+    if (leftMs <= 0) return 'The one-year sign-in ended';
+    if (days < 1) return 'The one-year sign-in ends within a day';
+    return days === 1 ? 'The one-year sign-in ends in 1 day' : fill('The one-year sign-in ends in {days} days', { days });
+  },
+  ends: (computer: string, leftMs: number) => {
+    const days = Math.floor(leftMs / 86_400_000);
+    if (days < 1) return fill('The sign-in on {computer} ends within a day', { computer });
+    return days === 1
+      ? fill('The sign-in on {computer} ends in 1 day', { computer })
+      : fill('The sign-in on {computer} ends in {days} days', { computer, days });
+  },
+  ended: (computer: string, at: string) =>
+    fill('The sign-in on {computer} ended {day}', { computer, day: signInDay(at) }),
+  onceMore: 'Sign in once more and it lasts about 30 days.',
+  onceMoreOrOneYear:
+    'Sign in once more and it lasts about 30 days. With a one-year sign-in it would take care of itself.',
+  signedOut: (computer: string) => fill('Signed out on {computer}', { computer }),
+  signedOutDetail: 'Sign in to use this account there again. Your chats and settings stay.',
+  needed: (computer: string) => fill('{computer} needs a new sign-in', { computer }),
+  tookOver: 'Chats go on with the one-year sign-in',
+  tookOverDetail: (endedAt: string) =>
+    endedAt
+      ? fill('The normal one ended {day}. claude.ai connectors and Remote Control wait until you sign in again.', {
+          day: signInDay(endedAt),
+        })
+      : 'The normal one ended. claude.ai connectors and Remote Control wait until you sign in again.',
+  signIn: 'Sign in',
+  signInAgain: 'Sign in again',
+});
+
 export const LongTokenCopy = localized({
-  title: 'Long-lasting token',
-  state: (state: string) =>
-    state === 'ready'
-      ? 'Token'
-      : state === 'waiting'
+  title: 'One-year sign-in',
+  state: (token: { state: string; endsAt: string }) =>
+    token.state === 'ready'
+      ? token.endsAt
+        ? fill('Until {day}', { day: tokenDay(token.endsAt) })
+        : 'Ready'
+      : token.state === 'waiting'
         ? 'Waiting for the approval'
-        : state === 'ended'
-          ? 'Token ended'
-          : state === 'error'
-            ? 'No token made'
-            : 'No token yet',
+        : token.state === 'ended'
+          ? 'It ended'
+          : token.state === 'error'
+            ? 'It could not be made'
+            : 'Not set up',
   detail: (
     token: { state: string; madeAt: string; addedAt: string; endsAt: string; detail: string; boxes: boolean },
     computer: string,
   ) =>
     token.state === 'ready'
-      ? `${token.endsAt ? `Made ${tokenDay(token.madeAt)}, ends ${tokenDay(token.endsAt)}.` : `${token.addedAt ? `Added ${tokenDay(token.addedAt)}. ` : ''}Ghostex doesn't know its end day, so it can't remind you.`}${token.boxes ? ' Cloud boxes use it too.' : ''} claude.ai connectors and Remote Control don't work with it.`
+      ? [
+          t('A spare, so chats go on when a sign-in ends.'),
+          token.endsAt
+            ? ''
+            : `${token.addedAt ? `${fill('Added {day}.', { day: tokenDay(token.addedAt) })} ` : ''}${t("Ghostex doesn't know its end day, so it can't remind you.")}`,
+          token.boxes ? t('Cloud boxes use it too.') : '',
+          t("claude.ai connectors and Remote Control don't work with it."),
+        ]
+          .filter((part) => part.length > 0)
+          .join(' ')
       : token.state === 'waiting'
-        ? `Approve it in the browser on ${computer}.`
-        : `${token.state === 'error' && token.detail ? `${token.detail} ` : ''}Paste one you have, or make a new one on ${computer}, in Settings › Accounts on this account's page.`,
-  paste: 'Paste a token',
+        ? fill('Approve it in the browser on {computer}.', { computer })
+        : `${token.state === 'error' && token.detail ? `${token.detail} ` : ''}${fill("A spare, so chats go on when a sign-in ends. Paste one you have, or make a new one on {computer}, in Settings › Accounts on this account's page.", { computer })}`,
+  paste: 'Paste one',
   pasteAnother: 'Paste another',
-  pasteBody: "Claude doesn't say which account a token is for, so check that it's this one.",
+  pasteTitle: 'Paste a one-year sign-in',
+  pasteBody: "It's the token that starts with sk-ant-oat. Claude doesn't say which account it is for, so check that it's this one.",
   pastePlaceholder: 'sk-ant-oat…',
   madeDay: 'Day it was made (optional)',
   madeOn: (day: Date) => `Made ${tokenDay(day.toISOString())}`,
@@ -2142,18 +2226,17 @@ export const LongTokenCopy = localized({
   save: 'Save',
   checking: 'Checking…',
   nightCover: 'Take over when the sign-in ends',
-  nightCoverDetail: 'When no other account can take its chats, they carry on with the token until you sign in again.',
+  nightCoverDetail: 'When no other account can take its chats, they carry on with it until you sign in again.',
   coverSince: (at: string) =>
-    `On its long-lasting token since ${shortDayAndClock(new Date(at))}`,
-  held: (from: string) => (from ? `Runs on a token from ${from}` : 'Runs on a token'),
-  heldDetail: (endsAt: string) =>
-    `${endsAt ? `Ends ${tokenDay(endsAt)}. ` : ''}claude.ai connectors and Remote Control don't work with it.`,
-  askEnd: 'End token…',
-  endTitle: 'End this token?',
+    fill('On its one-year sign-in since {day}', { day: shortDayAndClock(new Date(at)) }),
+  held: (from: string) => (from ? fill('From {computer}', { computer: from }) : 'In use'),
+  heldDetail: "claude.ai connectors and Remote Control don't work with it.",
+  askEnd: 'End it…',
+  endTitle: 'End this one-year sign-in?',
   endDetail: 'Your computers and boxes stop using it. Delete it at Claude too, or it keeps working.',
   openClaude: 'Open Claude',
   cancel: 'Cancel',
-  end: 'End token',
+  end: 'End it',
 });
 
 export const AccountsCopy = localized({
