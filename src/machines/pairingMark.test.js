@@ -103,14 +103,35 @@ test('an entry that lost its Easy Connect route is paired anew', async () => {
   expect(now().pairingMark).not.toBe('first');
 });
 
-test('back at the address before, the mark before counts again, but not while the way there is saved', async () => {
-  await update({ host: 'another' });
+test('back at the address before, the mark before counts again once that address is saved', async () => {
+  await update({ host: 'another', addressTry: 'starts' });
   saved.length = 0;
-  await update({ host: 'studio', pairingMark: 'first' });
+  await update({ host: 'studio', addressTry: 'goesBack' });
+  expect(saved.map(([, entry]) => entry.pairingMark)).not.toContain('first');
+  await useMachinesStore.getState().endAddressTry('pc');
   expect(now()).toMatchObject({ host: 'studio', pairingMark: 'first' });
-  expect(saved[0][1].host).toBe('another');
-  expect(saved[0][1].pairingMark).not.toBe('first');
   expect(saved.at(-1)[1]).toMatchObject({ host: 'studio', pairingMark: 'first' });
+  expect(saved.at(-1)[1]).not.toHaveProperty('markBefore');
+});
+
+test('a try that stays keeps its own mark, and a later way back is a new pairing', async () => {
+  await update({ host: 'another', addressTry: 'starts' });
+  const tried = now().pairingMark;
+  await useMachinesStore.getState().endAddressTry('pc');
+  expect(now().pairingMark).toBe(tried);
+  await update({ host: 'studio', addressTry: 'goesBack' });
+  await useMachinesStore.getState().endAddressTry('pc');
+  expect(['first', tried]).not.toContain(now().pairingMark);
+});
+
+test('a Save that changes no address, but ends after the entry went back, does not keep the mark before', async () => {
+  await update({ host: 'another', addressTry: 'starts' });
+  const renaming = update({ name: 'Office', host: 'another' });
+  const back = useMachinesStore.getState().machines.map((entry) => ({ ...entry, host: 'studio' }));
+  useMachinesStore.setState({ machines: back.map((entry) => ({ ...entry, pairingMark: 'first', markBefore: undefined })) });
+  await renaming;
+  expect(now()).toMatchObject({ name: 'Office', host: 'another' });
+  expect(now().pairingMark).not.toBe('first');
 });
 
 test('another user name is another Ghostex, and a reset host key may be another computer', async () => {

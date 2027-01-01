@@ -58,8 +58,6 @@ type Before = {
   address?: Address & {
     /** The one that is tried. */
     tried: string;
-    /** What waits for this computer goes again once it is back at this address (`pairingMark.ts`). */
-    pairingMark?: string;
     easyPrivateKey: string | null;
     easyPublicKey: string | null;
     easyAddresses: string | null;
@@ -71,7 +69,7 @@ const saved = (id: string): MachineRecord | undefined =>
   useMachinesStore.getState().machines.find((entry) => entry.id === id);
 
 async function whatIs(machine: MachineRecord, key: boolean, to?: Address): Promise<Before> {
-  const { id, host, port, deviceId, easyConnectPairedAt, pairingMark } = machine;
+  const { id, host, port, deviceId, easyConnectPairedAt } = machine;
   const [token, expires] = await Promise.all([getDeviceApiToken(id), getDeviceTokenExpiresAt(id)]);
   const before: Before = { deviceId, token, expires };
   if (key) {
@@ -93,7 +91,6 @@ async function whatIs(machine: MachineRecord, key: boolean, to?: Address): Promi
       host,
       port,
       tried: to.host,
-      pairingMark,
       easyPrivateKey,
       easyPublicKey,
       easyAddresses,
@@ -103,12 +100,11 @@ async function whatIs(machine: MachineRecord, key: boolean, to?: Address): Promi
   return before;
 }
 
-async function move(id: string, to: Address & { pairingMark?: string }): Promise<boolean> {
+async function move(id: string, { host, port }: Address, addressTry: 'starts' | 'goesBack'): Promise<boolean> {
   const machine = saved(id);
   if (machine === undefined) return false;
   const { name, username, savePassword, transport } = machine;
-  const { host, port, pairingMark } = to;
-  const at = { name, username, savePassword, transport, host, port, pairingMark };
+  const at = { name, username, savePassword, transport, host, port, addressTry };
   return (await useMachinesStore.getState().updateMachine(id, at)).ok;
 }
 
@@ -118,6 +114,7 @@ async function endTry(id: string, given: boolean): Promise<void> {
     const text = await getCredentialsBefore(id);
     if (!text) return;
     if (!given) await putBack(id, JSON.parse(text) as Before);
+    await useMachinesStore.getState().endAddressTry(id);
     await setCredentialsBefore(id, '');
   });
   const machine = saved(id);
@@ -133,7 +130,7 @@ async function putBack(id: string, { deviceId, token, expires, key, address }: B
   // What the person changed since stays: the address, the key and Easy Connect.
   if (address !== undefined) {
     // The address first: a new one takes the Easy Connect route away.
-    if (saved(id)?.host === address.tried) await move(id, address);
+    if (saved(id)?.host === address.tried) await move(id, address, 'goesBack');
     const { host, easyConnectPairedAt: pairedAt } = saved(id) ?? {};
     if (host === address.host && (pairedAt === undefined || pairedAt === address.easyPairedAt)) {
       await Promise.all([
@@ -183,7 +180,7 @@ export async function goOn(
       if (card !== null) {
         await Promise.all([setSshKey(id, card.privateKey), setPublicKey(id, card.publicKey), setPassphrase(id, '')]);
       }
-      return to === undefined || (await move(id, to));
+      return to === undefined || (await move(id, to, 'starts'));
     });
     if (made.ran && made.value) {
       const link = chatMachineLink(saved(id) ?? machine);
