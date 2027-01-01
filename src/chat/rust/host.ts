@@ -258,12 +258,20 @@ type Trip = { events: readonly QueuedEvent[]; settled: Promise<Settled | null> }
  * The first effect of a round that takes the phone's storage its time while nothing after it changes the screen, sends
  * the user's words or must outlast the app (`durable`: a message in its undo time, say): the round's frame shows before
  * it, so rows don't wait for a write. Otherwise, the end of the round.
+ *
+ * CDXC:SessionChat 2027-01-01 WHY: a message sent shows before its record is written (0.1 to 0.2 s on a phone), as long as
+ * the stored draft is marked as sent after the record: closed in between, the app opens with the words in the chat box. A
+ * chat core that marks the draft first would lose them, so there the record still comes before the frame.
  */
-function framePlace(effects: readonly ChatCoreEffect[]): number {
+export function framePlace(effects: readonly ChatCoreEffect[]): number {
+  const record = effects.findIndex((effect) => writes(effect, 'unsend') && effect.durable);
+  const rest = record < 0 ? [] : effects.slice(record + 1);
+  const inDraft = rest.some((effect) => writes(effect, 'drafts')) && rest.some(draftSent);
   let place = effects.length;
   for (let index = effects.length - 1; index >= 0; index -= 1) {
     const effect = effects[index]!;
-    if (effect.type === 'writeStorage' && effect.durable) break;
+    if (inDraft && index > record && (effect.type === 'sendRpc' || draftSent(effect))) continue;
+    if (effect.type === 'writeStorage' && effect.durable && !(inDraft && index === record)) break;
     if (effect.type === 'writeStorageBatch' && effect.writes.some((write) => write.durable)) break;
     if (STORING_EFFECTS.has(effect.type)) place = index;
     else if (effect.type === 'sendRpc' ? !/^(read|list|agentAccounts$)/.test(effect.method) : !SILENT_EFFECTS.has(effect.type)) break;
@@ -271,6 +279,11 @@ function framePlace(effects: readonly ChatCoreEffect[]): number {
   return place;
 }
 const SILENT_EFFECTS: ReadonlySet<EffectType> = new Set(['setTimer', 'updatePresentation']);
+/** Whether `effect` writes words into `store`. */
+const writes = (effect: ChatCoreEffect, store: string): effect is Extract<ChatCoreEffect, { type: 'writeStorage' }> =>
+  effect.type === 'writeStorage' && effect.key.store === store && effect.value !== null;
+/** The chat box's words are on their way: nothing on screen changes with it, the box is empty since the tap. */
+const draftSent = (effect: ChatCoreEffect): boolean => effect.type === 'hostAction' && effect.action === 'draftSubmitted';
 /** The rows of a chat's first read (`INITIAL_LIMIT` in gx-chat-core `session/constants.rs`). */
 const FIRST_READ_LIMIT = 300;
 /** Long tool outputs come cut on this computer's socket; the chat's reads ask for the same cut. */
