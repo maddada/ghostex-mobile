@@ -496,8 +496,11 @@ async function savedMachineForComputer(address: string, answered: unknown): Prom
 /** The entry this phone made a key of its own for before it asked (`isNew`: one not saved yet), and that key. */
 type OwnKey = { machineId: string; isNew: boolean; publicKey: string };
 
-/** The id of a new entry whose pairing came to nothing: the next one takes it, so its key isn't left behind here. */
+/** The id of a new entry whose pairing was clearly refused: the next one takes it, so its key isn't left over. */
 let unusedEntryId: string | null = null;
+
+/** With these the computer saved nothing. After any other end it may have, and one key never goes to two computers. */
+const NOTHING_SAVED: readonly EasyConnectPairingFailure[] = ['denied', 'expired', 'unreachable'];
 
 /**
  * The own key for the entry this pairing will be saved as: a saved one, or a new one, whose id is made here so the key
@@ -505,7 +508,9 @@ let unusedEntryId: string | null = null;
  */
 async function ownKeyForPairing(savedMachineId: string | null): Promise<OwnKey | null> {
   if (!nativeHasMachineKeys()) return null;
-  const machineId = savedMachineId ?? (unusedEntryId ??= generateMachineId());
+  const machineId = savedMachineId ?? unusedEntryId ?? generateMachineId();
+  // Taken: another pairing that begins meanwhile makes its own.
+  if (savedMachineId === null) unusedEntryId = null;
   const publicKey = await GhostexNative.tailcatMachineClientKey!(machineId).catch(() => null);
   return publicKey === null ? null : { machineId, isNew: savedMachineId === null, publicKey };
 }
@@ -561,7 +566,6 @@ async function saveEasyConnectMachine(
   if (rePairMachineId === null && ownKeyTaken(ownKey, newId, registration)) {
     await linkKeyTakenWithPairing(newId, ownKey.publicKey);
   }
-  if (rePairMachineId === null) unusedEntryId = null;
   const result =
     rePairMachineId === null
       ? await store.addMachine({ ...input, newId })
@@ -621,6 +625,7 @@ export async function pairEasyConnect(
     };
   }
 
+  let ownKey: OwnKey | null = null;
   try {
     const secret = code.secret;
     const devicePublicKey = await deviceKeyPublic();
@@ -628,7 +633,7 @@ export async function pairEasyConnect(
     // An app build without the saved key still pairs; the computer just cannot allow-list it.
     const tailcatClientKey = await GhostexNative.tailcatClientPublicKey().catch(() => undefined);
     const savedId = rePairMachineId ?? (await savedMachineForComputer(code.address, undefined));
-    const ownKey = tailcatClientKey === undefined ? null : await ownKeyForPairing(savedId);
+    if (tailcatClientKey !== undefined) ownKey = await ownKeyForPairing(savedId);
     let localPort: number;
     try {
       ({ localPort } = await GhostexNative.startTailcatForward(PAIRING_FORWARD_ID, code.address, code.port));
@@ -746,6 +751,7 @@ export async function pairEasyConnect(
     }
   } catch (error) {
     if (error instanceof PairDeviceError) {
+      if (ownKey?.isNew === true && NOTHING_SAVED.includes(error.reason)) unusedEntryId = ownKey.machineId;
       return { ok: false, reason: error.reason, message: error.message, waitedMs: error.waitedMs };
     }
     const message = error instanceof Error ? error.message : String(error);

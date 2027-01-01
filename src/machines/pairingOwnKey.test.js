@@ -81,6 +81,7 @@ globalThis.fetch = async (url, { body }) => {
   }
   computer.whileWaiting?.();
   if (computer.denies) return answer({ status: 'denied' });
+  if (computer.forgot) return answer({ status: 'expired' });
   return answer({
     status: 'approved',
     deviceId: 'device-1',
@@ -161,6 +162,17 @@ test('a pairing that was denied leaves nothing, and the next one takes its key',
   const second = (await scan({ address: OTHER })).machine;
   expect(second.id).not.toBe(first.id);
   expect(requests[2].tailcatLinkKey).toBe(`nodekey:${second.id}`);
+});
+
+test('no two computers get one key: not after an answer that was lost, and not at the same time', async () => {
+  // Such a computer may have saved the pairing before it forgot the request.
+  computer = { forgot: true };
+  expect(await scan()).toMatchObject({ ok: false });
+  computer = { address: HOME, takes };
+  expect((await scan()).ok).toBe(true);
+  computer = { denies: true };
+  await Promise.all([scan({ address: OTHER }), scan({ address: OTHER })]);
+  expect(new Set(requests.map(({ tailcatLinkKey }) => tailcatLinkKey)).size).toBe(4);
 });
 
 test('a saved computer paired again keeps its key, and no tunnel is cut off for it', async () => {
