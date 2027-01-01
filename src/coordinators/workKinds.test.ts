@@ -1,6 +1,8 @@
-import { describe, expect, test } from 'bun:test';
-
 import { kindsOf, ownRowChanges, panelRows, putKind, withOwnRows, type WorkKind } from './workKinds';
+
+// The repo has no types for `bun:test`.
+declare const require: (name: string) => any;
+const { describe, expect, test } = require('bun:test');
 
 const model = (agent: string, name: string) => ({ agent, model: name, modelLabel: name, effort: 'high' });
 const settings: WorkKind[] = [
