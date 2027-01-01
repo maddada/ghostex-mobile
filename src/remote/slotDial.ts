@@ -35,7 +35,7 @@ import {
   slotId,
   spareKeySlot,
   takeSlot,
-  useOwnPorts,
+  takeOwnPorts,
   type OwnPort,
 } from '../../modules/ghostex-native/src/connectionSlots';
 import { stepName } from '../netlog/dialSteps';
@@ -389,7 +389,7 @@ export async function switchToDial(
   occupySlot(machineId);
   expectSwitch(machineId, true);
   // Already before: they work, and nobody asks for the old one's in between.
-  const portsAsBefore = useOwnPorts(machineId, ports);
+  const portsAsBefore = takeOwnPorts(machineId, ports);
   try {
     const switched = keepOld
       ? GhostexNative.switchConnection!(slot, machineId, slot)
