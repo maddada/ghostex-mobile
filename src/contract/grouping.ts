@@ -588,24 +588,20 @@ export function groupsForProject(summary: GhostexMobileSummary, projectId: strin
 }
 
 /**
- * In-project display ordering, mirroring the desktop sidebar's default
- * "lastActivity" layout (packages/shared/active-sessions-sort.ts): browser-kind →
- * pinned (saved order) → drafts → new sessions newest-first → attention(2) > working(1) > idle(0) → most recent
- * lastInteractionAt → parked. The wire order (server sortOrder) is the stable
- * base, which matches the desktop's saved manual order.
+ * CDXC:Sidebar 2027-01-01 DECISION:
+ * The phone follows the computer's project session order. Manual uses the group's own member order inside a named group.
+ * SEE-ALSO: packages/gx-core/src/sidebar_view/ordering.rs (order_kind).
  */
-export function compareForSidebarOrder(
+function compareForSidebarOrder(
   left: GhostexSession,
   right: GhostexSession,
-  nowMs: number = Date.now(),
-  pinnedOrder: 'manual' | 'recent' = 'manual',
-  /** Enable session parking: off, a parked row is ordered as an ordinary one. */
-  parking: boolean = true,
-  /** Autopilot supervisor project ids, ordered in their Autopilot section right after Pinned. */
-  autopilotIds?: ReadonlySet<string>,
-  /** The computer's Session order (`projectSessionOrder`) for the unpinned rows. */
-  sessionOrder: ProjectSessionOrder = 'recent',
+  nowMs: number,
+  rules: SectionRules,
+  pinnedOrder: 'manual' | 'recent',
+  sessionOrder: ProjectSessionOrder,
+  inGroup: boolean,
 ): number {
+  const { parking, autopilotProjectIds: autopilotIds } = rules;
   // A GBot's main chat, the one its name opens, leads its chats.
   const mainDelta = Number(right.gbotsChat?.main === true) - Number(left.gbotsChat?.main === true);
   if (mainDelta !== 0) return mainDelta;
@@ -613,8 +609,9 @@ export function compareForSidebarOrder(
   if (kindDelta !== 0) return kindDelta;
   // gx-core `order_kind` (sidebar_view/ordering.rs): a snoozed row goes to Snoozed ahead of every other section
   // (a snoozed parked row too), and Snoozed is drawn last, after Parked.
-  const snoozedDelta = Number(isSnoozedSession(left, nowMs)) - Number(isSnoozedSession(right, nowMs));
-  if (snoozedDelta !== 0) return snoozedDelta;
+  const leftSnoozed = isSnoozedSession(left, nowMs);
+  const rightSnoozed = isSnoozedSession(right, nowMs);
+  if (leftSnoozed || rightSnoozed) return Number(leftSnoozed) - Number(rightSnoozed);
   const leftParked = parking && left.isParked === true;
   const rightParked = parking && right.isParked === true;
   const parkedDelta = Number(leftParked) - Number(rightParked);
@@ -623,7 +620,7 @@ export function compareForSidebarOrder(
   if (leftParked && rightParked) {
     return (
       parseTimestamp(right.lastInteractionAt) - parseTimestamp(left.lastInteractionAt) ||
-      left.sessionId.localeCompare(right.sessionId)
+      compareCodePoints(left.sessionId, right.sessionId)
     );
   }
   const leftAutopilot = autopilotIds?.has(left.projectId) === true;
@@ -632,15 +629,17 @@ export function compareForSidebarOrder(
     if (leftAutopilot && rightAutopilot) {
       return (
         parseTimestamp(right.lastInteractionAt) - parseTimestamp(left.lastInteractionAt) ||
-        left.sessionId.localeCompare(right.sessionId)
+        compareCodePoints(left.sessionId, right.sessionId)
       );
     }
     const other = leftAutopilot ? right : left;
     const otherIsPinned = other.isPinned && !isSidebarDraftSectionSession(other, nowMs);
     return leftAutopilot ? (otherIsPinned ? 1 : -1) : otherIsPinned ? -1 : 1;
   }
-  const leftDraft = sessionKindSection(left, nowMs, { parking, groupWorking: false, autopilotProjectIds: autopilotIds }) === 'drafts';
-  const rightDraft = sessionKindSection(right, nowMs, { parking, groupWorking: false, autopilotProjectIds: autopilotIds }) === 'drafts';
+  const leftSection = sessionKindSection(left, nowMs, rules);
+  const rightSection = sessionKindSection(right, nowMs, rules);
+  const leftDraft = leftSection === 'drafts';
+  const rightDraft = rightSection === 'drafts';
   if (leftDraft !== rightDraft) {
     return leftDraft ? (right.isPinned ? 1 : -1) : left.isPinned ? -1 : 1;
   }
@@ -656,7 +655,7 @@ export function compareForSidebarOrder(
   if (left.isPinned && right.isPinned && chiefDelta !== 0) return chiefDelta;
   if (left.isPinned && right.isPinned) {
     if (pinnedOrder === 'recent') {
-      return pinnedCameBackMs(right) - pinnedCameBackMs(left) || left.sessionId.localeCompare(right.sessionId);
+      return pinnedCameBackMs(right) - pinnedCameBackMs(left) || compareCodePoints(left.sessionId, right.sessionId);
     }
     return (left.sidebarOrder ?? Number.MAX_SAFE_INTEGER) - (right.sidebarOrder ?? Number.MAX_SAFE_INTEGER);
   }
@@ -667,26 +666,34 @@ export function compareForSidebarOrder(
   // CDXC:Sidebar 2026-12-22 SEE-ALSO: gx-core sidebar_view/ordering.rs `manual_session_cmp` and gxserver's
   // domain/repository/session_manual_order.rs: a session's first message puts it at `sidebarOrder` 0 with
   // `sidebarOrderAt`, and rows at the same number sort by that moment, newest first, else by `createdAt`.
-  if (sessionOrder !== 'recent' && !isSnoozedSession(left, nowMs) && !isSnoozedSession(right, nowMs)) {
-    const created = parseTimestamp(right.createdAt) - parseTimestamp(left.createdAt);
+  const workingDelta = Number(rightSection === 'working') - Number(leftSection === 'working');
+  if (workingDelta !== 0) return workingDelta;
+  const terminalDelta = Number(leftSection === 'terminals') - Number(rightSection === 'terminals');
+  if (terminalDelta !== 0) return terminalDelta;
+  if (sessionOrder !== 'recent') {
+    if (sessionOrder === 'created') return parseTimestamp(right.createdAt) - parseTimestamp(left.createdAt);
+    if (sessionOrder === 'manual' && inGroup) return 0;
     const id = compareCodePoints(left.sessionId, right.sessionId);
     if (sessionOrder === 'alphabetical') {
       return compareCodePoints(left.displayTitle.toLowerCase(), right.displayTitle.toLowerCase()) || id;
     }
-    if (sessionOrder === 'created') return created || id;
-    const placed = (session: GhostexSession) => parseTimestamp(session.sidebarOrderAt || session.createdAt);
+    const placed = (session: GhostexSession) => timestampOr(session.sidebarOrderAt, session.createdAt);
     return (left.sidebarOrder ?? 0) - (right.sidebarOrder ?? 0) || placed(right) - placed(left) || id;
   }
-  const leftNew = sessionKindRank(left) !== 0 && isNewSidebarSession(left, nowMs);
-  const rightNew = sessionKindRank(right) !== 0 && isNewSidebarSession(right, nowMs);
-  if (leftNew !== rightNew) return Number(rightNew) - Number(leftNew);
-  if (leftNew && rightNew) return parseTimestamp(right.createdAt) - parseTimestamp(left.createdAt);
-  const priorityDelta = activityPriority(right) - activityPriority(left);
-  if (priorityDelta !== 0) return priorityDelta;
-  const timeDelta = parseTimestamp(right.lastInteractionAt) - parseTimestamp(left.lastInteractionAt);
-  if (timeDelta > 0) return 1;
-  if (timeDelta < 0) return -1;
-  return 0;
+  if (leftSection === 'sessions') {
+    const leftNew = isNewSidebarSession(left, nowMs);
+    const rightNew = isNewSidebarSession(right, nowMs);
+    if (leftNew !== rightNew) return Number(rightNew) - Number(leftNew);
+    if (leftNew) return parseTimestamp(right.createdAt) - parseTimestamp(left.createdAt);
+  }
+  const a = activityKey(left);
+  const b = activityKey(right);
+  return b.priority - a.priority || b.time - a.time;
+}
+
+function timestampOr(value: string | null | undefined, fallback: string): number {
+  const ms = Date.parse(value ?? '');
+  return Number.isFinite(ms) ? ms : parseTimestamp(fallback);
 }
 
 /** When a session last came back to the user, as gx-core `came_back_ms` reads it (the Unified list's clock). */
@@ -694,7 +701,7 @@ function pinnedCameBackMs(session: GhostexSession): number {
   const created = parseTimestamp(session.createdAt);
   const moment =
     session.activity === 'working'
-      ? parseTimestamp(session.workingStartedAt ?? session.lastInteractionAt)
+      ? timestampOr(session.workingStartedAt, session.lastInteractionAt)
       : parseTimestamp(session.lastInteractionAt);
   return Math.max(created, moment);
 }
@@ -707,16 +714,17 @@ function pinnedRank(session: GhostexSession): number {
   return session.isPinned ? 0 : 1;
 }
 
-/** Plain terminals stand last in a session group too (gx-core `order_rows_for_display`). */
-function terminalRank(session: GhostexSession): number {
-  return isPlainTerminal(session) ? 1 : 0;
-}
-
-function activityPriority(session: GhostexSession): number {
-  const status = displayStatus(session);
-  if (status === 'attention') return 2;
-  if (status === 'working') return 1;
-  return 0;
+/** gx-core sort_by_activity: a new working stint takes priority once the interaction clock catches up. */
+function activityKey(session: GhostexSession): { priority: number; time: number } {
+  const interaction = Date.parse(session.lastInteractionAt);
+  const time = Number.isFinite(interaction) ? interaction : 0;
+  if (session.activity === 'attention') return { priority: 2, time };
+  if (session.activity === 'working') {
+    const started = Date.parse(session.workingStartedAt);
+    if (!Number.isFinite(started)) return { priority: 1, time };
+    if (!Number.isFinite(interaction) || interaction >= started) return { priority: 1, time: started };
+  }
+  return { priority: 0, time };
 }
 
 function parseTimestamp(value: string): number {
@@ -1492,26 +1500,6 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
   const movedThreads = foldCrossProjectThreads(summary, sessionsByProjectKey);
   if (input.keepWorkerFolders !== true) leaveOutWorkerFolders(summary, sessionsByProjectKey, worktreeOf, copiesOf);
 
-  // Desktop display layout: the wire order (server sortOrder) is the stable
-  // manual base; browser-first/pinned-first/autopilot/draft-first/activity sorting is applied on top
-  // exactly like the gpui sidebar's default "lastActivity" mode.
-  for (const [key, bucket] of sessionsByProjectKey) {
-    sessionsByProjectKey.set(
-      key,
-      stableSort(bucket, (left, right) =>
-        compareForSidebarOrder(
-          left,
-          right,
-          nowMs,
-          summary.pinnedSessionOrder ?? 'manual',
-          summary.enableSessionParking !== false,
-          autopilotIds,
-          summary.projectSessionOrder ?? 'recent',
-        ),
-      ),
-    );
-  }
-
   // What every number of sessions counts, each project's list by itself.
   const ownRows = new Set<string>();
   for (const bucket of sessionsByProjectKey.values()) {
@@ -1550,12 +1538,30 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
     if (autopilotRows === 'only' && project?.isHome !== true) return;
     // Ghostex Help's chats stand in Chats, so its own project shows only where the computer has no Chats.
     if (project?.isHelpHome === true && bucketSessions.length === 0) return;
-    const allProjectSessions =
+    const listedSessions =
       autopilotRows === undefined || project?.isHome !== true
         ? bucketSessions
         : bucketSessions.filter(
             (session) => autopilotKeys.has(coordinatorRowKey(session)) === (autopilotRows === 'only'),
           );
+    // The synced Enable session parking and Group working sessions (settingsSync/sidebarOrganization.ts).
+    const rules: SectionRules = {
+      parking: summary.enableSessionParking !== false,
+      groupWorking: summary.groupWorkingSessions === true,
+      held: summary.groupWorkingSessions === true ? heldOutOfWorking(listedSessions, isActive) : undefined,
+      autopilotProjectIds: autopilotIds,
+    };
+    const compare = (inGroup: boolean) => (left: GhostexSession, right: GhostexSession) =>
+      compareForSidebarOrder(
+        left,
+        right,
+        nowMs,
+        rules,
+        summary.pinnedSessionOrder ?? 'manual',
+        summary.projectSessionOrder ?? 'recent',
+        inGroup,
+      );
+    const allProjectSessions = stableSort(listedSessions, compare(false));
     const first = allProjectSessions.length > 0 ? allProjectSessions[0] : null;
 
     const projectId = project !== null ? project.projectId : first === null ? '' : first.projectId;
@@ -1574,18 +1580,10 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
 
     const namedGroups = withMovedThreads(groupsForProject(summary, projectId), allProjectSessions, movedThreads);
     const groupedSessionIds = new Set(namedGroups.flatMap((group) => group.sessionIds));
-    // The synced Enable session parking and Group working sessions (settingsSync/sidebarOrganization.ts).
-    const rules: SectionRules = {
-      parking: summary.enableSessionParking !== false,
-      groupWorking: summary.groupWorkingSessions === true,
-      held: summary.groupWorkingSessions === true ? heldOutOfWorking(allProjectSessions, isActive) : undefined,
-      autopilotProjectIds: autopilotIds,
-    };
     const inNamedGroup = (session: GhostexSession): boolean => {
       const section = sessionKindSection(session, nowMs, rules);
       return (
         !SECTIONS_APART.includes(section) &&
-        section !== 'working' &&
         section !== 'autopilot' &&
         groupedSessionIds.has(session.sessionId)
       );
@@ -1621,7 +1619,6 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
       ...ordinarySessions.filter((session) => sectionOf(session) !== 'terminals'),
       // Right below Sessions, as gx-core's section order.
       ...ordinarySessions.filter((session) => sectionOf(session) === 'terminals'),
-      ...allProjectSessions.filter(inNamedGroup),
     ];
     /*
      * What a section heading counts from: every session of that section, including
@@ -1840,33 +1837,23 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
       emitSessionsWithKindLabels(workingSessions, '');
     };
 
-    if (namedGroups.length === 0) {
-      /**
-       * CDXC:Projects 2026-10-13 DECISION: User: "remove this feature, no more show less / show
-       * more." A project and the Chats collection always list every session; the 6-row collapse,
-       * its "Show N more" row and the saved collapsed lists are gone (gx-core sidebar_view/sections.rs
-       * holds the desktop's half). Section headings still collapse.
-       */
-      emitSessionsWithKindLabels(shownProjectSessions, legacyGroupId);
-      emitDraftSection();
-      emitSessionsWithKindLabels(parkedSessions, '');
-      emitSessionsWithKindLabels(snoozedSessions, '');
-      return;
-    }
-
-    // Grouped project: ungrouped "main" sessions first, then named groups in
-    // order with subsection ordering and new sessions first inside Sessions; other members keep sessionIds order.
-    const sessionsById = new Map<string, GhostexSession>();
-    for (const session of projectSessions) sessionsById.set(session.sessionId, session);
-    const claimedSessionIds = new Set<string>();
-    for (const group of namedGroups) {
-      for (const sessionId of group.sessionIds) claimedSessionIds.add(sessionId);
-    }
-    emitSessionsWithKindLabels(
-      projectSessions.filter((session) => !claimedSessionIds.has(session.sessionId)),
-      legacyGroupId,
-    );
+    /**
+     * CDXC:Projects 2026-10-13 DECISION: User: "remove this feature, no more show less / show
+     * more." A project and the Chats collection always list every session; the 6-row collapse,
+     * its "Show N more" row and the saved collapsed lists are gone (gx-core sidebar_view/sections.rs
+     * holds the desktop's half). Section headings still collapse.
+     */
+    emitSessionsWithKindLabels(shownProjectSessions, legacyGroupId);
     emitDraftSection();
+    emitSessionsWithKindLabels(parkedSessions, '');
+    emitSessionsWithKindLabels(snoozedSessions, '');
+    if (namedGroups.length === 0) return;
+
+    // The group supplies the stable base order for the same sort as the project.
+    const sessionsById = new Map<string, GhostexSession>();
+    for (const session of allProjectSessions) {
+      if (inNamedGroup(session)) sessionsById.set(session.sessionId, session);
+    }
     for (const group of namedGroups) {
       const groupSessions: GhostexSession[] = [];
       for (const sessionId of group.sessionIds) {
@@ -1874,15 +1861,7 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
         if (session !== undefined) groupSessions.push(session);
       }
       if (groupSessions.length === 0) continue;
-      groupSessions.sort(
-        (left, right) =>
-          sessionKindRank(left) - sessionKindRank(right) ||
-          pinnedRank(left) - pinnedRank(right) ||
-          terminalRank(left) - terminalRank(right) ||
-          (isNewSidebarSession(left, nowMs) || isNewSidebarSession(right, nowMs)
-            ? compareForSidebarOrder(left, right, nowMs)
-            : 0),
-      );
+      groupSessions.sort(compare(true));
       const groupTree = nestCoordinatorThreads(
         groupSessions,
         summary.capabilities,
@@ -1917,8 +1896,6 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
         items.push({ ...sessionItem(session, group.groupId), inSessionGroup: true });
       }
     }
-    emitSessionsWithKindLabels(parkedSessions, '');
-    emitSessionsWithKindLabels(snoozedSessions, '');
   };
 
   /*
