@@ -3,7 +3,7 @@
  * already, then the copy it kept of the page (`savedPages.ts`), drawn with Ghostex's page kit alone. It takes no touches,
  * and fades once the page is there.
  *
- * The picture comes first because a copy is a web view too: that starts after the tap and takes a part of a second.
+ * The picture comes first because a copy is a web view too: that takes a part of a second, and would hold up the sheet.
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -12,6 +12,7 @@ import { WebView } from 'react-native-webview';
 
 import { VerticalFade } from '../chat/native/transcript/verticalFade';
 import { pageThumbnailKey, usePageThumbnailStore } from '../chat/native/transcript/pageThumbnails';
+import { useAfterSheetSlide } from '../components/common/useSheetPresence';
 import { isBroadcastModeOn } from '../settingsSync/broadcastMode';
 import { savedPageHtml, type SavedPage } from './savedPages';
 
@@ -65,9 +66,7 @@ export function SavedPageCover({
   over: boolean;
   onDrawn: () => void;
 }) {
-  const [source] = useState(() =>
-    page === null ? null : { html: savedPageHtml(page, light ? 'light' : 'dark', newNonce()), baseUrl: url },
-  );
+  const [source, setSource] = useState<{ html: string; baseUrl: string } | null>(null);
   const { width } = useWindowDimensions();
   const shown = useRef(new Animated.Value(1)).current;
   /** 0 the picture, 1 the copy. */
@@ -92,6 +91,13 @@ export function SavedPageCover({
     // Said once per page shown.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasPicture]);
+  // Never with the sheet's first picture, which a web view holds up: behind the card's picture it comes after the slide.
+  const slid = useAfterSheetSlide();
+  const copyComes = page !== null && (slid || !hasPicture);
+  useEffect(() => {
+    if (!copyComes || page === null) return;
+    setSource((has) => has ?? { html: savedPageHtml(page, light ? 'light' : 'dark', newNonce()), baseUrl: url });
+  }, [copyComes, page, light, url]);
   const place = useMemo(() => {
     const inColumn = page === null || !/<html[^>]*\sdata-gx-app/iu.test(page.html);
     const wide = inColumn ? (width - 2 * TEXT_MARGIN) / TEXT_SHARE : width;
