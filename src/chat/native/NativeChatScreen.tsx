@@ -242,7 +242,22 @@ export default function NativeChatScreen({
   tabSwipe = null,
   style,
 }: NativeChatScreenProps) {
-  const chat = useRustChat({ machine, projectId, sessionId });
+  const core = useRustChat({ machine, projectId, sessionId });
+  // A tapped link to a Live page opens it at once, wherever in the chat it is (a card, a reply, the Inbox). The core hears
+  // of the tap as before, for what it marks as seen, but its word to open the page takes a third of a second and more.
+  const pageTapped = useRef<(page: ComputerAddress) => void>(() => undefined);
+  const { dispatch: coreDispatch } = core;
+  const dispatch = useCallback(
+    (action: UserAction) => {
+      if (action.type === 'openMarkdownLink' && action.external !== true && typeof action.href === 'string') {
+        const page = visualPageAddress(action.href);
+        if (page !== null) pageTapped.current(page);
+      }
+      coreDispatch(action);
+    },
+    [coreDispatch],
+  );
+  const chat = useMemo(() => ({ ...core, dispatch }), [core, dispatch]);
   // Share into Ghostex: what another app shared, once the chat picker chose this chat.
   useSharedItemsDelivery(chat, attachSessionKey(machine.id, sessionId));
   const theme = useTranscriptTheme();
@@ -282,6 +297,21 @@ export default function NativeChatScreen({
     },
     [hiddenChat],
   );
+  // What a tap opened already, until the core says to open it too.
+  const tappedPage = useRef<{ path: string; at: number } | null>(null);
+  pageTapped.current = (next) => {
+    tappedPage.current = { path: next.path, at: Date.now() };
+    setPage(next);
+  };
+  const setCorePage = useCallback(
+    (next: ComputerAddress | null) => {
+      const tapped = tappedPage.current;
+      tappedPage.current = null;
+      if (next !== null && tapped?.path === next.path && Date.now() - tapped.at < CORE_ANSWER_MS) return;
+      setPage(next);
+    },
+    [setPage],
+  );
   // The GBot whose settings the "GBot added" card's Open settings opened (the core's `openGbotSettings`).
   // A "Routine set" card's Edit opens the same sheet on its Routines tab (`editGbotRoutine`).
   const [gbotSettings, setGbotSettings] = useState<{ botId: string; tab?: GbotSettingsTab } | null>(null);
@@ -298,7 +328,7 @@ export default function NativeChatScreen({
     requestSwitchToTerminal,
     openHandoff,
     openChiefAgentChange,
-    setPage,
+    setCorePage,
     setGbotSettings,
     parked,
   );
@@ -1387,6 +1417,8 @@ export default function NativeChatScreen({
 }
 
 const NO_HOST_ACTIONS: readonly string[] = [];
+/** How long after a tap on a page's link the core's own word to open that page still means the same tap. */
+const CORE_ANSWER_MS = 10_000;
 /** The Work sheet's document while the chat's masks are held: nothing of the chat. */
 const HELD_DOCUMENT = {} as ChatDocument;
 
