@@ -180,7 +180,6 @@ import { styles } from './terminal-screen/styles';
 import { SplitChatPanes, SplitPaneChat, SplitTabsHeader } from './terminal-screen/SplitTabs';
 import { splitView, splitWindow } from '../terminal/tabSplit';
 import TabChat from './terminal-screen/TabChat';
-import { usePreparedChats } from './terminal-screen/preparedChats';
 import { useTabsBeside } from './terminal-screen/chatsBeside';
 import { useTerminalAgentActions } from './terminal-screen/use-agent-actions';
 import { padPlace, useKeyboardEntry } from './terminal-screen/use-keyboard-entry';
@@ -264,6 +263,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
   const settings = useSettingsStore((state) => state.settings);
   const gxAir = useGxAirShown();
 
+  const isFocused = useIsFocused();
   const [tapKeyboardHint, setTapKeyboardHint] = useState(false);
   // The "More options" menu; on the iPhone Duo at its button as it is now.
   const {
@@ -303,12 +303,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
   const [layerHeight, setLayerHeight] = useState(0);
 
   const openMachineLink = useOpenMachineLink();
-  const isFocused = useIsFocused();
-  // Made ready behind the list (`preparedChats.ts`), it is a screen without tabs until it is opened.
-  const [opened, setOpened] = useState(isFocused);
-  if (isFocused && !opened) setOpened(true);
-  const preparedChats = usePreparedChats(opened);
-  const activeTab = (opened && tabs.find((tab) => tab.sessionKey === selectedSessionKey)) || null;
+  const activeTab = tabs.find((tab) => tab.sessionKey === selectedSessionKey) ?? null;
   // Whether the active tab's computer has a saved SSH password, so a failed connection names the
   // right fix (it always claimed a saved password was rejected; CDXC:Notices 2026-11-06, Q1415).
   const activeMachineId = activeTab?.machineId ?? null;
@@ -484,9 +479,9 @@ export default function TerminalScreen({ navigation, route }: Props) {
   // Usage analytics: Native Chat and the terminal count as two screens (`mobile_chat`, `mobile_terminal`).
   const surfaceMachineId = activeTab?.machineId ?? null;
   useEffect(() => {
-    if (opened) reportTerminalSurface({ machineId: surfaceMachineId, chat: chatModeActive });
-  }, [opened, surfaceMachineId, chatModeActive]);
-  useEffect(() => (opened ? () => reportTerminalSurface(null) : undefined), [opened]);
+    reportTerminalSurface({ machineId: surfaceMachineId, chat: chatModeActive });
+  }, [surfaceMachineId, chatModeActive]);
+  useEffect(() => () => reportTerminalSurface(null), []);
   // iOS terminal mode: the terminal view keeps its size, so its grid and the pty stay put, and slides with
   // the keyboard instead (terminal-screen.md §2), on every iPhone (decision Q761 in terminalKeyboardSlide.ts).
   // With two panes the panes take the keyboard so, whatever the active one shows: a chat in a pane ends where its pane
@@ -582,21 +577,18 @@ export default function TerminalScreen({ navigation, route }: Props) {
   const titleBroadcastMode = useBroadcastMode();
   const routeTitle = route.params.title;
   useLayoutEffect(() => {
-    // One that is only made ready may not set options: it throws.
-    if (!opened) return;
-    navigation.setOptions({ title: titleBroadcastMode ? 'Terminal' : (routeTitle ?? 'Terminal') });
-  }, [opened, navigation, titleBroadcastMode, routeTitle]);
+    navigation.setOptions({ headerShown: false, title: titleBroadcastMode ? 'Terminal' : (routeTitle ?? 'Terminal') });
+  }, [navigation, titleBroadcastMode, routeTitle]);
 
   // Adopt the routed tab once; in-screen switching then owns selection.
   useEffect(() => {
-    if (!opened) return;
     const store = useTerminalStore.getState();
     const routed = route.params.sessionKey;
     if (store.tabs.some((tab) => tab.sessionKey === routed) && store.selectedSessionKey !== routed) {
       store.selectTab(routed);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [opened]);
+  }, []);
 
   // Keep the display awake only while this terminal screen is active.
   useEffect(() => {
@@ -680,8 +672,8 @@ export default function TerminalScreen({ navigation, route }: Props) {
 
   // No tabs left (last one closed) → leave the terminal screen.
   useEffect(() => {
-    if (opened && tabs.length === 0) showSessions();
-  }, [opened, tabs.length, showSessions]);
+    if (tabs.length === 0) showSessions();
+  }, [tabs.length, showSessions]);
 
   const showKeyboard = useCallback((): void => {
     const sessionKey = useTerminalStore.getState().selectedSessionKey;
@@ -1894,7 +1886,6 @@ export default function TerminalScreen({ navigation, route }: Props) {
             excludeKey={paneChatKey}
             shown={chatModeActive && twoPanes === null}
             beside={tabsBeside}
-            prepared={preparedChats}
             pager={chatPager}
             pan={chatPan}
             finger={chatFinger.current}

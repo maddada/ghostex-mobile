@@ -249,7 +249,6 @@ import { restoreClosedSession } from '../sessions/closedSessions';
 import { filterSummaryForWorkspace, resolveWorkspaceId, workspaceSwitchTarget } from '../workspaces/workspaceFilter';
 import { useSettingsStore, type SessionListView } from '../settings/store';
 import { attachSessionKey, useTerminalStore } from '../terminal/sessions';
-import { noteListMoves, usePreparedChatScreen } from './terminal-screen/preparedChats';
 import { GhostexPalette } from '../theme/palette';
 import { useStatusBarStyle } from '../theme/statusBar';
 import { useAppearance } from '../theme/useAppearance';
@@ -323,7 +322,6 @@ const HOLDS_WORKER_ORDER = {
 export default function SessionsScreen({ navigation }: Props) {
   const headerPlacement = useHeaderPlacement();
   const isFocused = useIsFocused();
-  usePreparedChatScreen(navigation, isFocused);
   // Only machines the user keeps visible reach the tab strip, the drawer, and
   // the polling loop; hidden ones stay in Machines and are never connected to.
   const machines = useComputersOnce();
@@ -2373,8 +2371,6 @@ export default function SessionsScreen({ navigation }: Props) {
         styles.container,
         { backgroundColor: sidebarAppearance.background, overflow: 'hidden', paddingTop: inRail ? contentTop : contentTop + styles.container.padding },
       ]}
-      onTouchStart={noteListMoves}
-      onTouchEnd={noteListMoves}
     >
       <ScreenArtBackdrop baseColor={sidebarAppearance.background} area="sidebar" lightOverride={sidebarAppearance.light} />
       {oneTitle && machine !== null ? (

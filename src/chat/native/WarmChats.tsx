@@ -69,8 +69,6 @@ type Props = {
   shown: boolean;
   /** The next tab first, then the one before. */
   beside: readonly TabBeside[];
-  /** Chats held ready before this screen is opened (`preparedChats.ts`), which may have no tab yet. */
-  prepared?: readonly WarmChatTarget[];
   /** The session keys of the open tabs: a chat whose tab closed goes at once. */
   openKeys: readonly string[];
   /** A chat that must not be mounted here (it is shown in a pane, which holds its own screen of it). */
@@ -93,7 +91,6 @@ type Props = {
 export type Finger = { at: number; swipe: (() => void) | null };
 
 type Entry = { target: WarmChatTarget; order: number };
-const NONE: readonly WarmChatTarget[] = [];
 
 /**
  * Which of the chats beside may be mounted now, and which of those may start. One after the other, once the chat on
@@ -187,7 +184,6 @@ export default function WarmChats({
   selectedKey,
   shown,
   beside,
-  prepared = NONE,
   openKeys,
   excludeKey = null,
   limit = WARM_CHAT_LIMIT,
@@ -198,25 +194,21 @@ export default function WarmChats({
   renderEmpty,
 }: Props) {
   const newChat = activeIsNew && active !== null ? rustChatKey(active) : null;
-  const starts = (key: string): boolean =>
-    !prepared.some((chat) => chat.sessionKey === key) && (!ahead.includes(key) || started.includes(key));
+  const starts = (key: string): boolean => !ahead.includes(key) || started.includes(key);
   // Worked out during render, so a selected chat is mounted (or shown) in the same commit as the tab change; the same
   // inputs always give the same list.
   const recent = useRef<Entry[]>([]);
   const isWarm = useCallback((key: string) => recent.current.some(({ target }) => target.sessionKey === key), []);
   const { ahead, started } = useChatsAhead(active?.sessionKey ?? null, shown, beside, finger, newChat, isWarm);
   const order = useRef(0);
-  const open = new Set([...openKeys, ...prepared.map((chat) => chat.sessionKey)]);
+  const open = new Set(openKeys);
   const warm = new Set(recent.current.map((entry) => entry.target.sessionKey));
   const { entries, recent: byRecency } = warmEntries(
     recent.current,
     active,
-    [
-      ...beside.flatMap(({ sessionKey, chat }) =>
-        chat !== null && (ahead.includes(sessionKey) || warm.has(sessionKey)) ? [chat] : [],
-      ),
-      ...prepared,
-    ],
+    beside.flatMap(({ sessionKey, chat }) =>
+      chat !== null && (ahead.includes(sessionKey) || warm.has(sessionKey)) ? [chat] : [],
+    ),
     (key) => key !== excludeKey && (open.has(key) || key === active?.sessionKey),
     limit,
     () => order.current++,
