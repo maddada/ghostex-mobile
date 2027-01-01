@@ -35,7 +35,7 @@ export type DateTimeRequest = {
   readonly title: string;
   /** The button that takes the picked time, "Set" when not given. */
   readonly confirm?: string;
-  /** The line above the wheels reads "Back Thu 24 Dec, 09:00": when something put away returns. */
+  /** The line above the wheels reads "Back Thu 24 Dec, 9:00 AM": when something put away returns. */
   readonly returns?: boolean;
   /** Only a time of day, without a day. */
   readonly timeOnly?: boolean;

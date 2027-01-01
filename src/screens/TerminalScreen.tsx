@@ -111,6 +111,8 @@ import { terminalObstruction, terminalSlideOffset } from '../components/terminal
 import { useCommandPad } from '../components/terminal/useCommandPad';
 import { useKeyboardMetrics } from '../components/terminal/useKeyboardMetrics';
 import { isSessionChatSupportedAgent } from '../chat/session-chat-helpers';
+import { WorkPanelHost } from '../chat/native/workPanel/host';
+import { closeWorkPanel, runWorkPanelBack, useWorkPanels, workPanelBack } from '../chat/native/workPanel/store';
 import SessionChatSurface from '../demo/SessionChatSurface';
 import DemoTerminalView from '../demo/DemoTerminalView';
 import { isDemoMachineId } from '../demo/identity';
@@ -642,17 +644,30 @@ export default function TerminalScreen({ navigation, route }: Props) {
     navigation.popTo(routes.at(-2)?.name === 'Inbox' ? 'Inbox' : 'Sessions');
   }, [dismissKeyboard, navigation]);
 
+  /** Whether the selected tab shows its chat, not its terminal; set where that is known. */
+  const chatOnScreen = useRef(false);
+  // A chat's Work panel over the screen, or the one this chat was opened from, takes the back first.
+  const backInWorkPanel = useCallback((): boolean => {
+    const { selectedSessionKey: chat, tabs: open, selectTab: select } = useTerminalStore.getState();
+    const keys = open.map((tab) => tab.sessionKey);
+    const back = workPanelBack(useWorkPanels.getState(), chat, keys, chatOnScreen.current);
+    if (chat === null || back === null) return false;
+    dismissKeyboard();
+    runWorkPanelBack(back, chat, select);
+    return true;
+  }, [dismissKeyboard]);
+
   // Android Back always switches to Sessions (or the Inbox the chat was opened from) and is never allowed to fall
   // through to the system app-exit behavior.
   useFocusEffect(
     useCallback(() => {
       if (Platform.OS !== 'android') return undefined;
       const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-        showSessions();
+        if (!backInWorkPanel()) showSessions();
         return true;
       });
       return () => subscription.remove();
-    }, [showSessions]),
+    }, [backInWorkPanel, showSessions]),
   );
 
   // No tabs left (last one closed) → leave the terminal screen.
@@ -1032,7 +1047,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
   // screen's very left edge reads neither once the touch is down; the toggle's place on the left stands farther in to
   // stay clear of it (`PAD_LEFT_MARGIN`). At every other time the swipe works as before.
   const {
-    goBack,
+    goBack: goBackFromChat,
     activatePane,
     pickPaneSession,
     openAttentionTarget,
@@ -1066,6 +1081,25 @@ export default function TerminalScreen({ navigation, route }: Props) {
     padOpen: keyboardEntry.padOpen,
     touchSelected: keyboardEntry.touchSelected,
   });
+  chatOnScreen.current = chatModeActive || (paneChatKey !== null && paneChatKey === selectedSessionKey);
+  // While one back leads to a Work panel or closes one, the iPhone's swipe back would leave for Sessions past it.
+  const workPanelBackStands = useWorkPanels(
+    (panels) =>
+      workPanelBack(panels, selectedSessionKey, tabs.map((tab) => tab.sessionKey), chatOnScreen.current) !== null,
+  );
+  useLayoutEffect(() => {
+    if (!workPanelBackStands) return undefined;
+    holdSwipeBack(true);
+    return () => holdSwipeBack(false);
+  }, [workPanelBackStands, holdSwipeBack]);
+  const goBack = useCallback((): void => {
+    if (!backInWorkPanel()) goBackFromChat();
+  }, [backInWorkPanel, goBackFromChat]);
+  // A closed tab's panel does not come back with the chat.
+  useEffect(() => {
+    const open = new Set(tabs.map((tab) => tab.sessionKey));
+    for (const chat of Object.keys(useWorkPanels.getState().panels)) if (!open.has(chat)) closeWorkPanel(chat);
+  }, [tabs]);
   // The Panes button over a question a link opened brings the panes back (those that waited, else as Panes opens them).
   const openPanes = panes.openPanes;
   const pressPanes = useCallback((): void => {
@@ -1617,6 +1651,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
 
   return (
     <ChatArtTopContext.Provider value={chatArtTop}>
+    <WorkPanelHost onSwipeBack={workPanelBackStands ? backInWorkPanel : null}>
     <View
       style={[
         styles.container,
@@ -2179,6 +2214,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
 
       <ProgressOverlay visible={agentProgress !== null} message={shownAgentProgress} />
     </View>
+    </WorkPanelHost>
     </ChatArtTopContext.Provider>
   );
 }

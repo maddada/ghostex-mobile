@@ -325,6 +325,7 @@ export function parseSession(value: unknown): GhostexSession | null {
         ? Math.max(0, Math.floor(value.pendingQuestionCount))
         : 0,
     backgroundWorkDetectedAt: trimmedValue(value, 'backgroundWorkDetectedAt'),
+    unseenNewsAt: trimmedValue(value, 'unseenNewsAt'),
     awaitingApproval: boolValue(value, 'awaitingApproval', false),
     awaitingAnswer: boolValue(value, 'awaitingAnswer', false),
     programStatusLine: programStatusLine(value.programStatus),

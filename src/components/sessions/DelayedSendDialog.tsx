@@ -7,6 +7,7 @@
 
 import { useMemo, useEffect, useRef, useState } from 'react';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
+import { clockTime, useHour24 } from '../../time/clock';
 
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -87,6 +88,7 @@ export default function DelayedSendDialog({
   onToggleCloseAfterDone,
   onCancel,
 }: DelayedSendDialogProps) {
+  useHour24();
   const appearance = useAppearance();
   useHoldAutoReload(visible, 'delayed-send');
   const styles = useMemo(() => createStyles(appearance), [appearance]);
@@ -331,7 +333,7 @@ export default function DelayedSendDialog({
                                   onPress={() => setPickerOpen(true)}
                                 >
                                   <Text style={styles.dateTimeValue}>
-                                    {specificTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                    {clockTime(specificTime)}
                                   </Text>
                                 </Pressable>
                               </View>

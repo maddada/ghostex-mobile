@@ -24,6 +24,7 @@
  */
 
 import type { ChatCoreEffect } from './core-types';
+import type { PageStep } from './document';
 
 export type { ChatCoreEffect } from './core-types';
 
@@ -54,7 +55,7 @@ export type ChatViewRequest =
   /** Open a URL, or a machine file at an optional position. */
   | {
       kind: 'open';
-      target: { kind: 'url'; url: string } | { kind: 'file'; path: string; line?: number; column?: number };
+      target: { kind: 'url'; url: string; step?: PageStep } | { kind: 'file'; path: string; line?: number; column?: number };
     }
   /** A Save to Markdown finished on the machine: copy `path` and say "Saved to Markdown". */
   | { kind: 'markdownSaved'; path: string }

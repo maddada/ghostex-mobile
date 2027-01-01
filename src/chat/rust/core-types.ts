@@ -24,6 +24,7 @@
  */
 
 import type { ChatCoreClockFormat } from './clockFormat';
+import type { PageStep } from './document';
 
 /** A client-storage record the chat owns: the catalog store id plus the per-session suffix. */
 export type ChatStorageKey = { store: string; suffix: string };
@@ -186,7 +187,7 @@ export type ChatCoreContext = {
   randomUnits?: [number, number];
   /** Two UUID strings (or 32-hex-digit strings). Omit to let the core draw them. */
   randomIds?: [string, string];
-  /** The device's date order and 24-hour clock for chat times; omit for the old day/month, 12-hour look. */
+  /** The device's date order, and Settings' Time format, for chat times; omit for the old day/month, 12-hour look. */
   clockFormat?: ChatCoreClockFormat;
   /** How long an answer from the Inbox, Catch up or a notice waits behind its Undo; 0 while Unsend is off. */
   undoMs?: number;
@@ -240,7 +241,7 @@ export type ChatCoreEffect =
   | { type: 'swapComposerText'; expected: string; content: string }
   | {
       type: 'open';
-      target: { kind: 'url'; url: string } | { kind: 'file'; path: string; line?: number; column?: number };
+      target: { kind: 'url'; url: string; step?: PageStep } | { kind: 'file'; path: string; line?: number; column?: number };
     }
   | { type: 'copy'; text: string }
   | { type: 'toast'; level: string; message: string }

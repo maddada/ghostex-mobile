@@ -19,15 +19,17 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { visualPageAddress } from '../../../webPreview/machineLinks';
 import { useChatGlassFills } from '../transcript/glassFills';
 import { themedStyles, useTranscriptTheme, PROSE_SIZE } from '../transcript/theme';
-import { Glyph } from './icons';
+import type { MenuRow } from '../composer/MenuSheet';
 import { PageArtBackdropView } from './PageArtBackdropView';
 import { usePageArtBackdrop, type SheetSize } from './pageArtBackdrop';
+import { ToolsTo, type ToolsSlot } from './CatchUpLine';
+import type { PageBarHost } from './pageBar';
 import { PageHostContext, PageSheet, type InlinePage, type PagePlace } from './PageSheet';
 
 const ARRIVE_MS = 280;
@@ -41,8 +43,8 @@ const GROW_ANYWAY_MS = 2_500;
 const EASE = Easing.bezier(0.22, 1, 0.36, 1);
 /** A page's card before it grows. */
 const SMALL_HEIGHT = 168;
-const HEAD_HEIGHT = 46;
 const nowhere = () => undefined;
+const NO_ROWS: MenuRow[] = [];
 
 /** The light layer that lifts a page's card off the background. */
 const pageWash = (light: boolean) => (light ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.034)');
@@ -148,15 +150,24 @@ function useArrive(skip = false) {
 }
 
 /** One item's card. Give it the item's key, so the next item's card comes in anew. */
-export function DeckCard({ left, children }: { left: number; children: ReactNode }) {
+export function DeckCard({
+  left,
+  children,
+  fills = false,
+}: {
+  left: number;
+  children: ReactNode;
+  /** As tall as its room under few words, so what stands at its lower end always stands there. */
+  fills?: boolean;
+}) {
   const P = useTranscriptTheme();
   const styles = useStyles();
   const arrive = useArrive();
   // The Inbox's own fill, your sent messages' (`glassFills.ts`).
   const fill = useChatGlassFills(P).userBubble;
   return (
-    <Animated.View style={arrive}>
-      <View style={[styles.card, { backgroundColor: fill }]}>{children}</View>
+    <Animated.View style={[fills && styles.fills, arrive]}>
+      <View style={[styles.card, fills && styles.fills, { backgroundColor: fill }]}>{children}</View>
       <Behind left={left} />
     </Animated.View>
   );
@@ -166,7 +177,6 @@ export function DeckCard({ left, children }: { left: number; children: ReactNode
 export function DeckPageCard({
   url,
   title,
-  meta,
   above,
   sheetSize,
   roomSize,
@@ -176,13 +186,16 @@ export function DeckPageCard({
   preloaded = false,
   waiting = false,
   onReady: notifyReady,
-  onOpenFull,
+  tools: toolsSlot,
+  bar,
+  rows = NO_ROWS,
+  onRow = nowhere,
+  onChangeBox = nowhere,
   draw,
 }: {
   url: string;
   title: string;
-  meta: string;
-  /** Lines between the title and the page: a notice, "You asked for this". */
+  /** Lines over the page: a notice. */
   above: ReactNode;
   sheetSize: SheetSize | null;
   /** Optional already-measured deck room size so the WebView mounts without an extra layout pass. */
@@ -198,7 +211,15 @@ export function DeckPageCard({
   waiting?: boolean;
   /** Notifies the caller once the page is ready (or failed to load). */
   onReady?: () => void;
-  onOpenFull?: () => void;
+  /** The line over the card, which has the page's own buttons and its ⋯ (`CatchUpLine.tsx`). */
+  tools: ToolsSlot;
+  /** Catch up's bar, which has the page's Send. */
+  bar?: PageBarHost;
+  /** The first rows of that ⋯, and what runs the command of one. */
+  rows?: MenuRow[];
+  onRow?: (command: MenuRow) => void;
+  /** The page's "Ask for changes" box, which stands under it, opened or closed. */
+  onChangeBox?: (open: boolean) => void;
   /**
    * Draws the page itself where this chat's page would be drawn, for a Catch up outside a chat (`screens/inbox/`):
    * at its place, with how far it has come in and the line over it, which holds the page's own buttons.
@@ -214,7 +235,7 @@ export function DeckPageCard({
   const arrive = useArrive(skipArrive);
   const [measuredRoom, setMeasuredRoom] = useState<SheetSize | null>(null);
   const room = roomSize !== undefined && roomSize !== null ? roomSize : measuredRoom;
-  const [head, setHead] = useState(HEAD_HEIGHT);
+  const [head, setHead] = useState(0);
   const [ready, setReady] = useState(preloaded);
   const [late, setLate] = useState(false);
   const fullNow = waiting || atOnce || still;
@@ -304,12 +325,7 @@ export function DeckPageCard({
   ]);
   const top = (tools: ReactNode) => (
     <Animated.View style={headWidth} onLayout={({ nativeEvent: { layout } }) => setHead(layout.height)}>
-      <View style={styles.pageHead}>
-        <Text style={styles.pageMeta} numberOfLines={1}>
-          {meta}
-        </Text>
-        {tools}
-      </View>
+      {waiting ? null : <ToolsTo slot={toolsSlot} tools={tools} />}
       {above}
     </Animated.View>
   );
@@ -329,6 +345,7 @@ export function DeckPageCard({
           wash: pageWash(P.light),
           onReady,
           leaving,
+          bar,
         };
   return (
     <Animated.View
@@ -349,29 +366,7 @@ export function DeckPageCard({
             </View>
           ) : (
             <>
-              {top(
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Open page"
-                  hitSlop={8}
-                  onPress={onOpenFull}
-                  style={({ pressed }) => [styles.pageOpen, pressed && { backgroundColor: P.ink(0.08) }]}
-                >
-                  <Glyph name="external-link" size={16} color={P.cardMuted} />
-                </Pressable>,
-              )}
-              <Animated.View
-                style={[
-                  {
-                    position: 'absolute',
-                    left: 0,
-                    top: head,
-                    width: full.width,
-                    height: Math.max(0, full.height - head),
-                  },
-                  shown,
-                ]}
-              >
+              <View style={{ position: 'absolute', left: 0, top: 0, width: full.width - 2, height: full.height - 2 }}>
                 {place !== null && host !== null ? (
                   <PageSheet
                     chat={host.chat}
@@ -382,9 +377,12 @@ export function DeckPageCard({
                     onClose={nowhere}
                     onOpenLink={host.onOpenLink}
                     inside={place}
+                    inline={{ head: top, shown, rows, onRow, onChangeBox, asks: false }}
                   />
-                ) : null}
-              </Animated.View>
+                ) : (
+                  top(null)
+                )}
+              </View>
             </>
           )}
           {waiting ? null : (
@@ -410,6 +408,7 @@ const useStyles = themedStyles((P) => ({
     paddingBottom: 20,
     borderRadius: 18,
   },
+  fills: { flexGrow: 1 },
   behind: {
     height: 9,
     borderWidth: 1,
@@ -428,11 +427,8 @@ const useStyles = themedStyles((P) => ({
     borderWidth: 1,
     borderColor: P.ink(P.light ? 0.12 : 0.1),
   },
-  pageHead: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: HEAD_HEIGHT, paddingLeft: 16, paddingRight: 8 },
   // As a card's title (InboxCatchUp.tsx `askTitle`): it gives way to the page's own.
   pageTitle: { fontSize: 18, lineHeight: 25, fontWeight: '600', color: P.foreground },
   pageOpening: { marginTop: 8, fontSize: PROSE_SIZE, lineHeight: 20, color: P.cardMuted },
-  pageMeta: { flex: 1, minWidth: 0, fontSize: PROSE_SIZE, color: P.cardMuted },
-  pageOpen: { width: 34, height: 34, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
-  waiting: { position: 'absolute', left: 0, right: 0, paddingHorizontal: 17, paddingTop: 4 },
+  waiting: { position: 'absolute', left: 0, right: 0, paddingHorizontal: 17, paddingTop: 16 },
 }));

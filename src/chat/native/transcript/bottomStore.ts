@@ -9,7 +9,13 @@ import { create } from 'zustand';
 
 type TranscriptBottom = {
   awayFromBottom: boolean;
+  /** Scrolled so far up that the agent's status, the chat's last row, is out of sight. */
+  statusOutOfSight: boolean;
   jumpToBottom: (() => void) | null;
 };
 
-export const useTranscriptBottomStore = create<TranscriptBottom>(() => ({ awayFromBottom: false, jumpToBottom: null }));
+export const useTranscriptBottomStore = create<TranscriptBottom>(() => ({
+  awayFromBottom: false,
+  statusOutOfSight: false,
+  jumpToBottom: null,
+}));

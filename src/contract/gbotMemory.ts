@@ -5,6 +5,8 @@
  * SEE-ALSO: the desktop's window/gbot_settings_modal/memory_model.rs (the same answer, parsed for the Memory tab).
  */
 
+import { shortDayAndClock } from '../time/clock';
+
 export type GbotMemoryLevel = 'ok' | 'amber' | 'red';
 
 export type GbotMemoryChange = {
@@ -102,11 +104,9 @@ export function gbotMemoryGaugeLabel(memory: GbotMemory): string {
   )} KB`;
 }
 
-/** A journal time as the phone's local "9 Nov, 14:05". */
+/** A journal time as the phone's local "9 Nov, 2:05 PM". */
 export function gbotMemoryWhen(iso: string): string {
   const time = new Date(iso);
   if (Number.isNaN(time.getTime())) return iso;
-  const day = time.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-  const clock = time.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false });
-  return `${day}, ${clock}`;
+  return shortDayAndClock(time);
 }

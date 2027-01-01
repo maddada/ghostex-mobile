@@ -11,6 +11,7 @@ import { create } from 'zustand';
 
 import { showToast } from '../components/common/toastStore';
 import { FeedbackCopy } from '../copy';
+import { clockTime } from '../time/clock';
 import { postFeedback, type FeedbackRequest } from './feedbackRelay';
 import { type CancelOutcome, createOutbox, mayBePosted, type SendOutcome, type WaitingReport } from './outbox';
 
@@ -83,7 +84,7 @@ export function waitingLine(report: WaitingReport): string {
   if (mayBePosted(report)) return FeedbackCopy.waitsUnsure;
   if (report.state.is !== 'waiting' || report.state.roomAt === null) return FeedbackCopy.waitsForService;
   const at = new Date(report.state.roomAt);
-  const clock = at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const clock = clockTime(at);
   const when = at.toDateString() === new Date().toDateString() ? clock : FeedbackCopy.tomorrowAt(clock);
   if (report.state.hold === 'day') return FeedbackCopy.waitsForDay(when);
   return report.state.hold === 'ownDay' ? FeedbackCopy.waitsForOwnDay(when) : FeedbackCopy.waitsForMinute(when);

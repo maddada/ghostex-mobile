@@ -12,6 +12,8 @@
 
 import * as Application from 'expo-application';
 
+import { clockTime } from '../time/clock';
+
 export const GITHUB_REPO = 'maddada/Ghostex';
 export const LATEST_RELEASE_URL = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
 export const APK_ASSET_NAME = 'ghostex-android.apk';
@@ -76,10 +78,6 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function formatClockTime(date: Date): string {
-  return date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-}
-
 function describeGitHubFailure(response: Response): string {
   const remaining = response.headers.get('x-ratelimit-remaining');
   const reset = response.headers.get('x-ratelimit-reset');
@@ -87,7 +85,7 @@ function describeGitHubFailure(response: Response): string {
     const resetAt = reset === null ? null : new Date(Number(reset) * 1000);
     return resetAt === null || Number.isNaN(resetAt.getTime())
       ? 'GitHub rate limit reached. Try again later.'
-      : `GitHub rate limit reached. Try again after ${formatClockTime(resetAt)}.`;
+      : `GitHub rate limit reached. Try again after ${clockTime(resetAt)}.`;
   }
   if (response.status === 404) {
     return `GitHub has no published release for ${GITHUB_REPO}.`;

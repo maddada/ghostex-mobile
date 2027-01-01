@@ -24,3 +24,17 @@ export function roomAtEnd(viewport: number, content: number, titles: readonly St
   }
   return 0;
 }
+
+/**
+ * Where a list goes whose rows just changed, or null to stay. Folding a long group shortens the list first, so it ends
+ * up at its last row, and the room above is added under it afterwards: a list that stands there goes on into the room.
+ */
+export function restAtEnd(
+  viewport: number,
+  content: number,
+  titles: readonly StickyTitle[],
+  offset: number,
+): number | null {
+  const room = roomAtEnd(viewport, content, titles);
+  return room > 0 && offset > content - viewport - 1 ? content - viewport + room : null;
+}

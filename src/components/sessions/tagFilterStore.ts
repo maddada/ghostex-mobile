@@ -7,6 +7,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 
+import { forgetCrewOrders } from '../../contract/workerOrder';
+
 const STORAGE_KEY = 'sessions.tagFilters';
 
 type TagFilterState = {
@@ -18,6 +20,7 @@ type TagFilterState = {
 
 export const useTagFilterStore = create<TagFilterState>()((set, get) => {
   const save = (filters: string[]) => {
+    forgetCrewOrders();
     set({ filters });
     void AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(filters)).catch(() => undefined);
   };

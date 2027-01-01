@@ -294,7 +294,9 @@ function ChatRow(props: ChatRowProps) {
       <View
         style={[
           styles.dot,
-          { backgroundColor: indicator === null ? SidebarPalette.ROW_QUESTION : DOT_COLOR[indicator] },
+          indicator === 'news'
+            ? { borderWidth: 1.5, borderColor: SidebarPalette.ROW_ATTENTION }
+            : { backgroundColor: indicator === null ? SidebarPalette.ROW_QUESTION : DOT_COLOR[indicator] },
         ]}
       />
     ) : null;

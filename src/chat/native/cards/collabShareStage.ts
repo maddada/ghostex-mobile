@@ -4,6 +4,8 @@
  * popover (apps/desktop/src/app/window/share_popover_view.rs).
  */
 
+import { clockTime } from '../../../time/clock';
+
 export const MODES = [
   { value: 'send', label: 'Send' },
   { value: 'approve', label: 'Ask me' },
@@ -107,8 +109,7 @@ export function liveSubtitle(share: Share_, connected: boolean): string {
   if (waiting > 0) return waiting === 1 ? '1 message waits for you' : `${waiting} messages wait for you`;
   const who = share.viewers.length === 0 ? 'Nobody is watching yet' : `${share.viewers.length} watching`;
   if (share.expiresAtMs === null) return `${who} · stays live until you stop it`;
-  const at = new Date(share.expiresAtMs);
-  return `${who} · ends ${at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+  return `${who} · ends ${clockTime(new Date(share.expiresAtMs))}`;
 }
 
 export function endsIn(expiresAtMs: number | null, now = Date.now()): string {

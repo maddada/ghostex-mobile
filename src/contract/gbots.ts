@@ -39,6 +39,7 @@ import {
   type GhostexProject,
   type GhostexSession,
 } from './mobileSummary';
+import { clockTime } from '../time/clock';
 
 /** The section's heading and the product's name for them. */
 export const GBOTS_LABEL = 'GBots';
@@ -329,7 +330,7 @@ export function gbotTimeLabel(atMs: number, nowMs: number = Date.now()): string 
   const now = new Date(nowMs);
   const day = (date: Date): number => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
   const days = Math.round((day(now) - day(when)) / 86_400_000);
-  if (days <= 0) return `${when.getHours()}:${String(when.getMinutes()).padStart(2, '0')}`;
+  if (days <= 0) return clockTime(when);
   if (days < 7) return when.toLocaleDateString(undefined, { weekday: 'short' });
   return when.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }

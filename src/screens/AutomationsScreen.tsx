@@ -89,6 +89,7 @@ import {
 import type { RootStackParamList } from '../navigation/types';
 import { GhostexUiScale, GhostexRadii, GhostexStrokeWidth, colorWithOpacity } from '../theme/palette';
 import { type Appearance } from '../theme/useAppearance';
+import { useHour24 } from '../time/clock';
 import { useAppearanceHeader } from './settings/useAppearanceHeader';
 import { machineTargetFor } from './terminal-screen/session-lookups';
 import { useWasmMaskedTexts } from '../broadcast/wasmMask';
@@ -137,6 +138,7 @@ function initialScope(params: RootStackParamList['Automations']): AutomationsSco
 }
 
 export default function AutomationsScreen({ navigation, route }: Props) {
+  const hour24 = useHour24();
   const appearance = useAppearanceHeader();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const insets = useSafeAreaInsets();
@@ -759,6 +761,8 @@ export default function AutomationsScreen({ navigation, route }: Props) {
       currentState.runs,
       handleOpenUnreadForAutomation,
       handleToggleEnabled,
+      // The rows' times are written by it.
+      hour24,
       masked,
       nowMs,
       projectNameById,

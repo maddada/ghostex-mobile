@@ -20,6 +20,7 @@ import type { MachineRecord } from '../../machines/store';
 import { useSettingsComputer } from '../../settings/settingsComputer';
 import { GhostexRadii } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
+import { clockTime, useHour24 } from '../../time/clock';
 import type { ServerDictation } from '../../voice/dictation';
 import {
   hasFailed,
@@ -232,6 +233,7 @@ function RecordingRow({
   onCopy: (text: string) => void;
   onTranscribe: () => void;
 }) {
+  useHour24();
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [open, setOpen] = useState(false);
@@ -285,7 +287,7 @@ function RecordingRow({
           <View style={styles.body}>
             <View style={styles.head}>
               <Text style={styles.when} numberOfLines={1}>
-                {`${clock(dictation.createdAt)} · ${length(dictation.durationMs)}`}
+                {`${clockTime(new Date(dictation.createdAt))} · ${length(dictation.durationMs)}`}
               </Text>
               {text.length > 0 ? (
                 <IconButton
@@ -381,10 +383,6 @@ function dayName(date: Date): string {
   const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
   if (date.toDateString() === yesterday.toDateString()) return Copy.yesterday;
   return date.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
-}
-
-function clock(createdAt: number): string {
-  return new Date(createdAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 }
 
 /** "0:34", "12:05". */

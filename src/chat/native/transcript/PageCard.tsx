@@ -176,9 +176,9 @@ function PageCardBody({
     isUserWithdrawn ||
     (withdrawnEntry !== undefined && !isUpdating && withdrawnEntry.tags.length >= withdrawnEntry.total);
   const collapsed = !resolved && collapsible && !expanded;
-  // Under the line that names the thread it came from, which has the time; one the reader is done with
-  // is the small card every other delivery is (gx-chat-core `transcript/inbox_deliveries.rs`).
-  const delivered = useContext(DeliveredRow);
+  // Beside its thread's icon; one the reader is done with is the bubble every other delivery is, with
+  // its picture on top (gx-chat-core `transcript/inbox_deliveries.rs`).
+  const delivered = useContext(DeliveredRow) !== null;
   const seen = canceled && seenOnly;
   const small = delivered && (answered || (seen && !isReplaced && !isUserWithdrawn));
   const thumbnailTheme: PageThumbnailTheme = theme.light ? 'light' : 'dark';
@@ -269,15 +269,16 @@ function PageCardBody({
       />
     ) : null;
   if (small) {
+    const shown = entry?.png ? entry : unansweredEntry;
     const word = answered ? 'Pings' : 'Finished';
     return (
       <InboxCard
         id={cardKey}
         icon="file"
-        word={word}
         label={`${word} · Live page`}
         title={title}
         happened={answered ? 'You answered' : 'You looked at it'}
+        picture={shown?.png ? `data:image/${shown.format ?? 'png'};base64,${shown.png}` : undefined}
         onPress={open}
         onHold={() => setHeld(true)}
         onLayout={onLayout}

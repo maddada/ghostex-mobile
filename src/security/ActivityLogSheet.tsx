@@ -13,6 +13,7 @@ import { ActivityLogCopy } from '../copy/activityLog';
 import { machineDisplayLabel, useMachinesStore } from '../machines/store';
 import { GhostexStrokeWidth } from '../theme/palette';
 import { useAppearance } from '../theme/useAppearance';
+import { shortDayAndClock, useHour24 } from '../time/clock';
 import { readActivityLog, type ActivityEntry, type ActivityLog } from './activityLog';
 
 function outcomeWords(outcome: string): string {
@@ -20,26 +21,21 @@ function outcomeWords(outcome: string): string {
   return words[outcome] ?? ActivityLogCopy.outcomes.recorded;
 }
 
-/** "Done · Asked by Pixel 9 · … · 24 Dec, 14:46", in the computer's order. */
+/** "Done · Asked by Pixel 9 · … · 24 Dec, 2:46 PM", in the computer's order. */
 function entryDetail(entry: ActivityEntry): string {
-  const when = new Date(entry.atMs).toLocaleString(undefined, {
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
   return [
     outcomeWords(entry.outcome),
     entry.askedBy === null ? null : `${ActivityLogCopy.askedBy} ${entry.askedBy}`,
     entry.target,
     entry.reason,
-    when,
+    shortDayAndClock(new Date(entry.atMs)),
   ]
     .filter((part) => part !== null)
     .join(' · ');
 }
 
 export default function ActivityLogSheet({ machineId, onClose }: { machineId: string | null; onClose: () => void }) {
+  useHour24();
   const appearance = useAppearance();
   const machine = useMachinesStore((state) => state.machines.find((entry) => entry.id === machineId));
   const [log, setLog] = useState<ActivityLog | null>(null);

@@ -1,12 +1,13 @@
 /**
  * Find row and header labels, ported from the terminal picker so every surface
- * reads the same ("6m ago", "Today", "3 days ago", "last active Aug 18 23:47 UTC"),
+ * reads the same ("6m ago", "Today", "3 days ago", "last active Aug 18 11:47 PM UTC"),
  * and the match highlighting that turns the matcher's byte offsets into text runs.
  *
  * SEE-ALSO: packages/find/src/tui/ (the terminal picker), apps/desktop/src/app/window/find_prompts/model.rs (the desktop port).
  */
 
 import type { FindPromptMeta } from './promptSearch';
+import { clockOf } from '../time/clock';
 
 const SECONDS_PER_DAY = 86_400;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
@@ -55,8 +56,7 @@ export function formatDayHeader(dayKey: number, now: number): string {
 export function formatLastActiveFull(ts: number): string {
   if (!Number.isFinite(ts) || ts <= 0) return 'last active unknown';
   const { day, hour, minute, month } = utcParts(ts);
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return `last active ${month} ${day} ${pad(hour)}:${pad(minute)} UTC`;
+  return `last active ${month} ${day} ${clockOf(hour, minute)} UTC`;
 }
 
 /** The compact usage and model line under a prompt. */

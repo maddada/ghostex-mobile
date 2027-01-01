@@ -16,9 +16,11 @@ import { CrashReportCopy } from '../../copy';
 import { crashTimeLabel } from '../../feedback/crashReports';
 import { useMachinesStore } from '../../machines/store';
 import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
+import { useHour24 } from '../../time/clock';
 import { SetupButton } from '../onboarding/SetupPrimitives';
 
 export default function CrashReportPrompt() {
+  useHour24();
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const pending = useCrashPromptStore((state) => state.pending);

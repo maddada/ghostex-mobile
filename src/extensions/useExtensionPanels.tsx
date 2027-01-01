@@ -32,6 +32,7 @@ import { ScrollView as GestureScrollView } from 'react-native-gesture-handler';
 
 import { Masked } from '../broadcast/Masked';
 import { chatMachineLink } from '../chat/rust/machine-link';
+import { claimLaunchDraft, opensInChatFor } from '../chat/native/sessionShell';
 import { createAgentCommand } from '../commands/ghostexCli';
 import { addToChatDraftWhenReady } from './coordinatorDraft';
 import ContextMenu, { type ContextMenuItem, type MenuAnchor } from '../components/sessions/ContextMenu';
@@ -93,7 +94,12 @@ export type ExtensionPanelsDeps = {
     byItself?: boolean,
   ) => void;
   resolvePrimaryAgent: (header: ProjectHeaderItem) => GhostexAgentLauncher | null;
-  runCreationFlow: (target: MachineRecord, command: string, message: string) => Promise<unknown>;
+  runCreationFlow: (
+    target: MachineRecord,
+    command: string,
+    message: string,
+    beforeOpen?: (sessionId: string) => Promise<void>,
+  ) => Promise<unknown>;
   openSessionMenu: (target: MachineRecord, item: SessionItem) => void;
   openProjectMenu: (target: MachineRecord, header: ProjectHeaderItem) => void;
   notify: (title: string, message: string) => void;
@@ -326,12 +332,15 @@ export function useExtensionPanels(deps: ExtensionPanelsDeps) {
             deps.launchAgent(target, header, agent, named === undefined);
             return;
           }
-          // The draft waits in the new agent's input, not sent (`--first-input-draft`).
+          // The draft waits in the new agent's input, not sent (`--first-input-draft`). A chat takes it into its own
+          // box before it opens; an agent started at once would take it into its terminal, where the chat can't see it.
+          const inChat = opensInChatFor(agent);
           const name = agent.name !== undefined && agent.name.length > 0 ? agent.name : agent.agentId;
           void deps.runCreationFlow(
             target,
-            createAgentCommand(agent.agentId, header.projectId, action.draft, false, true),
+            createAgentCommand(agent.agentId, header.projectId, action.draft, inChat, true),
             ProgressCopy.startingAgent(name, header.title),
+            inChat ? (sessionId) => claimLaunchDraft(target, header.projectId, sessionId) : undefined,
           );
           return;
         }

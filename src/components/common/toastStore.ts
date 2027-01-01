@@ -61,13 +61,9 @@ export type ShownNotice = { readonly notice: Notice; readonly leaving: boolean; 
  */
 let stack: readonly ShownNotice[] = [];
 let nextId = 1;
-let height = 0;
-/** How much of the view under them the notices with a button cover, from where they stand up; 0 without one. */
-let covers = 0;
 const listeners = new Set<() => void>();
 
 function notify(): void {
-  covers = stack.some(({ notice, leaving }) => notice.action !== undefined && !leaving) ? height : 0;
   for (const listener of listeners) listener();
 }
 
@@ -128,14 +124,6 @@ export function replaceToastMessage(id: number, message: string): void {
 export function clearToast(id: number): void {
   if (!stack.some((shown) => shown.notice.id === id && !shown.leaving)) return;
   setStack(stack.map((shown) => (shown.notice.id === id ? { ...shown, leaving: true } : shown)));
-}
-
-export const toastCovers = (): number => covers;
-
-/** The notices are `next` tall now. */
-export function setToastHeight(next: number): void {
-  height = next;
-  notify();
 }
 
 /** It has faded out or was swiped away. */

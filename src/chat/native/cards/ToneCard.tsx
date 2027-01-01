@@ -14,6 +14,7 @@ import { Glyph, type GlyphName } from './icons';
 import { ApprovalSpansText, hasApprovalSpans } from './ApprovalText';
 import { MONO_FONT, themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { GhostexUiScale } from '../../../theme/palette';
+import { clockTime, useHour24 } from '../../../time/clock';
 
 /** `packages/gx-chat-core/visual/notice-tone.json`. */
 const TONES: Record<string, { icon: GlyphName; dark: string | null; light: string | null }> = {
@@ -476,10 +477,11 @@ export function dimPending(body: ReactNode[], pending: boolean): ReactNode[] {
 
 /** When Claude Code blocks an unattended prompt by itself (`autoBlockAt`), as one still line with the clock time. */
 export function AutoBlockLine({ at }: { at: string }) {
+  useHour24();
   const P = useTranscriptTheme();
   const when = new Date(at);
   if (Number.isNaN(when.getTime())) return null;
-  const time = when.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const time = clockTime(when);
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
       <Glyph name="clock" size={13} color={P.muted} />

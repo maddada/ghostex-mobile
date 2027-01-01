@@ -41,7 +41,16 @@ type RowSession = Pick<
 >;
 
 /** The dot in the row's status slot (apps/desktop/src/app/native_sidebar/status.rs `activity_indicator`). */
-export type RowActivityIndicator = 'approval' | 'failed' | 'working' | 'attention' | 'backgroundWork' | null;
+export type RowActivityIndicator =
+  | 'approval'
+  | 'failed'
+  | 'working'
+  | 'attention'
+  | 'backgroundWork'
+  | null;
+
+/** The same in the sessions list, whose rows also say that a coordinator has news: a quiet blue ring. */
+export type ListRowIndicator = RowActivityIndicator | 'news';
 
 /**
  * CDXC:SessionStatus 2026-10-27 DECISION:
@@ -159,16 +168,19 @@ export function unsentDotLabel(session: Pick<GhostexSession, 'queuedPromptCount'
   return session.hasComposerDraft === true ? SessionCopy.unsentDraft : null;
 }
 
-type SendingSession = RowSession & Pick<GhostexSession, 'sendFailed'>;
+type SendingSession = RowSession & Pick<GhostexSession, 'sendFailed' | 'unseenNewsAt'>;
 
 /**
  * The dot of a row in the sessions list: `rowActivityIndicator`, and red while gxserver says a message could not be sent
  * (`sendFailure`, which Dismiss on the chat's card takes away), as on the desktop's row (gx-core rows.rs `failure`).
+ * With none of these, a coordinator with news the user has not seen has a quiet blue ring (desktop `news_indicator`).
  */
-export function sessionRowIndicator(session: SendingSession): RowActivityIndicator {
+export function sessionRowIndicator(session: SendingSession): ListRowIndicator {
   const dot = rowActivityIndicator(session);
   const failed = session.sendFailed === true && session.quotaWaitState !== 'waiting';
-  return failed && dot !== 'approval' ? 'failed' : dot;
+  if (failed && dot !== 'approval') return 'failed';
+  const quiet = dot === null && session.muted !== true && session.quotaWaitState !== 'waiting';
+  return quiet && (session.unseenNewsAt ?? '').length > 0 ? 'news' : dot;
 }
 
 /**

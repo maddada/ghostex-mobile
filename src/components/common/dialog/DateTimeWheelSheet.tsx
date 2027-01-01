@@ -25,6 +25,7 @@ import * as Haptics from 'expo-haptics';
 
 import { useAppearance, type Appearance } from '../../../theme/useAppearance';
 import { GhostexRadii } from '../../../theme/palette';
+import { clockTime, dayAndClock, hourOf, useHour24 } from '../../../time/clock';
 import DialogSheet from './DialogSheet';
 import { DialogButton, DialogButtons, DialogMessage, DialogTitle } from './DialogParts';
 
@@ -33,11 +34,6 @@ const VISIBLE_ROWS = 5;
 const MINUTE_STEP = 5;
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
-
-/** A time as this phone writes it: "09:00" or "9:00 AM". */
-export function phoneClock(date: Date): string {
-  return clockLabel(date, uses24HourClock());
-}
 
 export type DateTimeWheelSheetProps = {
   visible: boolean;
@@ -52,20 +48,15 @@ export type DateTimeWheelSheetProps = {
   inline?: boolean;
   /** The primary button, "Set" when not given. */
   confirm?: string;
-  /** The line above the wheels says when something comes back ("Back Thu 24 Dec, 09:00"). */
+  /** The line above the wheels says when something comes back ("Back Thu 24 Dec, 9:00 AM"). */
   returns?: boolean;
-  /** Only a time of day ("Daily at 09:00"): no day wheel and no quick picks, and `min` and `max` don't apply. */
+  /** Only a time of day ("Daily at 9:00 AM"): no day wheel and no quick picks, and `min` and `max` don't apply. */
   timeOnly?: boolean;
   /** Only a day from `min` to `max` ("Sat 3 May 2026"), which may be past: no time wheels and no quick picks. */
   dayOnly?: boolean;
   onShow?: () => void;
   onClosed?: () => void;
 };
-
-/** Whether this phone's locale writes the time with a 24-hour clock. */
-function uses24HourClock(): boolean {
-  return !/[ap]\.?\s?m/iu.test(new Date(2020, 0, 1, 13, 0).toLocaleTimeString([], { hour: 'numeric' }));
-}
 
 function startOfDay(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
@@ -97,19 +88,15 @@ function dayLabel(day: Date, today: Date): string {
   return day.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
 }
 
-function clockLabel(date: Date, hour24: boolean): string {
-  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: !hour24 });
-}
-
-/** "Thu 24 Dec, 09:00", with the year when it is another one. */
-function returnLabel(target: Date, now: Date, hour24: boolean): string {
+/** "Thu 24 Dec, 9:00 AM", with the year when it is another one. */
+function returnLabel(target: Date, now: Date): string {
   const day = target.toLocaleDateString(undefined, {
     weekday: 'short',
     day: 'numeric',
     month: 'short',
     ...(target.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
   });
-  return `${day}, ${clockLabel(target, hour24)}`;
+  return dayAndClock(day, target);
 }
 
 function inLabel(target: Date, now: Date): string {
@@ -139,7 +126,8 @@ export default function DateTimeWheelSheet({
 }: DateTimeWheelSheetProps) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
-  const hour24 = useMemo(uses24HourClock, []);
+  // The quick picks and the wheel are kept until it changes.
+  const hour24 = useHour24();
   const seed = (): Date =>
     dayOnly ? startOfDay(value) : timeOnly ? floorToStep(value) : clampToRange(ceilToStep(value), min, max);
   const [draft, setDraft] = useState(seed);
@@ -184,13 +172,13 @@ export default function DateTimeWheelSheet({
     ];
     const tonight = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 21, 0);
     if (tonight.getTime() - now.getTime() > 30 * MINUTE_MS) {
-      picks.push({ label: `Tonight ${clockLabel(tonight, hour24)}`, at: tonight });
+      picks.push({ label: `Tonight ${clockTime(tonight)}`, at: tonight });
     }
     const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9, 0);
-    picks.push({ label: `Tomorrow ${clockLabel(tomorrow, hour24)}`, at: tomorrow });
+    picks.push({ label: `Tomorrow ${clockTime(tomorrow)}`, at: tomorrow });
     const nextWeek = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7, 9, 0);
     picks.push({
-      label: `Next ${nextWeek.toLocaleDateString(undefined, { weekday: 'short' })} ${clockLabel(nextWeek, hour24)}`,
+      label: `Next ${nextWeek.toLocaleDateString(undefined, { weekday: 'short' })} ${clockTime(nextWeek)}`,
       at: nextWeek,
     });
     return picks.filter((entry) => entry.at.getTime() <= max.getTime());
@@ -199,17 +187,11 @@ export default function DateTimeWheelSheet({
   const summary = dayOnly
     ? draft.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
     : timeOnly
-      ? clockLabel(draft, hour24)
+      ? clockTime(draft)
       : returns
-        ? `Back ${returnLabel(draft, min, hour24)}`
-        : `${dayLabel(draft, today)} at ${clockLabel(draft, hour24)}, ${inLabel(draft, min)}`;
-  const hourLabels = useMemo(
-    () =>
-      Array.from({ length: 24 }, (_, hour) =>
-        hour24 ? String(hour).padStart(2, '0') : `${hour % 12 === 0 ? 12 : hour % 12} ${hour < 12 ? 'AM' : 'PM'}`,
-      ),
-    [hour24],
-  );
+        ? `Back ${returnLabel(draft, min)}`
+        : `${dayLabel(draft, today)} at ${clockTime(draft)}, ${inLabel(draft, min)}`;
+  const hourLabels = useMemo(() => Array.from({ length: 24 }, (_, hour) => hourOf(hour)), [hour24]);
   const minuteLabels = useMemo(
     () => Array.from({ length: 60 / MINUTE_STEP }, (_, index) => String(index * MINUTE_STEP).padStart(2, '0')),
     [],
@@ -268,7 +250,7 @@ export default function DateTimeWheelSheet({
           <>
             <Wheel
               label="Hour"
-              flex={1}
+              flex={hour24 ? 1 : 1.3}
               labels={hourLabels}
               index={hourIndex}
               onPick={(index) => pick(days[dayIndex] ?? days[0], index, minuteIndex * MINUTE_STEP)}
