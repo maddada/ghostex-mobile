@@ -53,6 +53,8 @@ export type ActionFields = {
   runNeedsYouCommand: { key: string; item: string; ask?: string };
   /** Stop an in-flight Needs you command running on the connected computer. */
   stopNeedsYouCommand: { key: string; item: string; ask?: string };
+  /** A connect card's step whose page this phone just opened (gx-chat-core `extras/connect_card.rs`). */
+  openConnectStep: { key: string; item: string; ask?: string; step: string };
   /** "Don't show again" on the coordinator tips: gxserver drops their pill from every coordinator. Desktop: `coordinator_intro.rs`. */
   hideCoordinatorIntro: {};
   /** A coordinator's How to use pill: gxserver publishes (or reuses) the coordinator flow page and the core opens it (gx-chat-core `extras/coordinator_intro.rs` `open_flow_page`). */
