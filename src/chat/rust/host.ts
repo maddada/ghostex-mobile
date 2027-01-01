@@ -65,6 +65,7 @@ import {
   type RowDetails,
   type TranscriptItem,
 } from './document';
+import { keeping } from './documentChanges';
 import type { ChatViewRequest, EffectType } from './effects';
 import { chatClockFormat } from './clockFormat';
 import type { ChatStorageKey } from './events';
@@ -258,12 +259,23 @@ type Trip = { events: readonly QueuedEvent[]; settled: Promise<Settled | null> }
  * The first effect of a round that takes the phone's storage its time while nothing after it changes the screen, sends
  * the user's words or must outlast the app (`durable`: a message in its undo time, say): the round's frame shows before
  * it, so rows don't wait for a write. Otherwise, the end of the round.
+ *
+ * CDXC:SessionChat 2027-01-01 WHY: a message sent shows before its record is written (0.1 to 0.2 s on a phone) when the
+ * stored draft is marked as sent right behind the record: closed in between, the app opens with the words in the chat
+ * box. A chat core that marks the draft first would lose them, and of two messages in one round the draft has only one:
+ * there the record still comes before the frame.
  */
-function framePlace(effects: readonly ChatCoreEffect[]): number {
+export function framePlace(effects: readonly ChatCoreEffect[]): number {
+  const record = effects.findIndex((effect) => writes(effect, 'unsend') && effect.durable);
+  const inDraft =
+    record >= 0 &&
+    marksDraftSent(effects[record + 1]) &&
+    !effects.slice(record + 1).some((effect) => writes(effect, 'unsend'));
   let place = effects.length;
   for (let index = effects.length - 1; index >= 0; index -= 1) {
     const effect = effects[index]!;
-    if (effect.type === 'writeStorage' && effect.durable) break;
+    if (inDraft && index > record && (effect.type === 'sendRpc' || draftSent(effect))) continue;
+    if (effect.type === 'writeStorage' && effect.durable && !(inDraft && index === record)) break;
     if (effect.type === 'writeStorageBatch' && effect.writes.some((write) => write.durable)) break;
     if (STORING_EFFECTS.has(effect.type)) place = index;
     else if (effect.type === 'sendRpc' ? !/^(read|list|agentAccounts$)/.test(effect.method) : !SILENT_EFFECTS.has(effect.type)) break;
@@ -271,6 +283,20 @@ function framePlace(effects: readonly ChatCoreEffect[]): number {
   return place;
 }
 const SILENT_EFFECTS: ReadonlySet<EffectType> = new Set(['setTimer', 'updatePresentation']);
+/** Whether `effect` writes words into `store`. */
+const writes = (effect: ChatCoreEffect, store: string): effect is Extract<ChatCoreEffect, { type: 'writeStorage' }> =>
+  effect.type === 'writeStorage' && effect.key.store === store && effect.value !== null;
+/** Whether `effect` marks the stored draft as sent, which has the words of the message until then. */
+function marksDraftSent(effect: ChatCoreEffect | undefined): boolean {
+  if (effect === undefined || !writes(effect, 'drafts')) return false;
+  try {
+    return (JSON.parse(effect.value ?? 'null') as { submitted?: unknown } | null)?.submitted === true;
+  } catch {
+    return false;
+  }
+}
+/** The chat box's words are on their way: nothing on screen changes with it, the box is empty since the tap. */
+const draftSent = (effect: ChatCoreEffect): boolean => effect.type === 'hostAction' && effect.action === 'draftSubmitted';
 /** The rows of a chat's first read (`INITIAL_LIMIT` in gx-chat-core `session/constants.rs`). */
 const FIRST_READ_LIMIT = 300;
 /** Long tool outputs come cut on this computer's socket; the chat's reads ask for the same cut. */
@@ -2782,7 +2808,9 @@ export class RustChatHost {
         return;
       }
       this.sent = { document: patchDocument(this.sent.document, patch), revision: frame.revision };
-    } else if (frame.snapshot) this.sent = { document: frame.snapshot, revision: frame.revision };
+    } else if (frame.snapshot) {
+      this.sent = { document: keeping(this.sent?.document ?? null, frame.snapshot), revision: frame.revision };
+    }
     this.lastRevision = frame.revision;
     // Answers that read the core's state may have changed with it; argument-only ones stay.
     for (const key of [...this.queryCache.keys()]) {
@@ -2997,6 +3025,8 @@ type HostEntry = {
   seenAt?: number;
   /** Somebody looked at it at least once. */
   used?: true;
+  /** It was made but not started (`later` in `acquireRustChatHost`). */
+  waits?: true;
 };
 
 const hosts = new Map<string, HostEntry>();
@@ -3054,6 +3084,24 @@ function hostKey(machineId: string, projectId: string, sessionId: string): strin
   return JSON.stringify([machineId, projectId, sessionId]);
 }
 
+function startHost(entry: HostEntry): void {
+  entry.waits = undefined;
+  entry.host.start();
+  for (const listener of entry.pageBox ? [] : hostStartedListeners) {
+    try {
+      listener(entry.machineId, entry.host);
+    } catch {
+      // Keep chat startup isolated from listeners.
+    }
+  }
+}
+
+/** Starts a chat that was only made so far (`later` in `acquireRustChatHost`). */
+export function startRustChatHost(target: RustChatTarget): void {
+  const entry = hosts.get(rustChatKey(target));
+  if (entry?.waits) startHost(entry);
+}
+
 /**
  * The host for a chat, created and started on first use and shared by every caller until the last
  * one releases it (a dev shadow and the future native screen can hold the same chat at once). The last
@@ -3061,10 +3109,14 @@ function hostKey(machineId: string, projectId: string, sessionId: string): strin
  * again by then: a chat screen that moves to another place in one React commit (the terminal screen's chat into one of the iPhone Duo's panes and
  * back, `src/panes/`) releases its host and takes it again in the same effects pass, and keeps its
  * transcript, its composer and its live read rather than starting over.
+ *
+ * `later` only makes it: the chat beside the one that opens is drawn from its saved rows (`paintedChat.ts`) and asks
+ * for nothing until it is started, by `startRustChatHost` or by whoever takes it without `later`.
  */
 export function acquireRustChatHost(
   target: RustChatTarget,
   unseen = false,
+  later = false,
 ): { host: RustChatHost; release: () => void; rest: () => void } {
   const key = rustChatKey(target);
   let entry = hosts.get(key);
@@ -3072,15 +3124,9 @@ export function acquireRustChatHost(
     const pageBox = target.pageBox !== undefined;
     entry = { host: new RustChatHost(target, unseen), references: 0, seen: 0, machineId: target.machine.id, pageBox, key };
     hosts.set(key, entry);
-    entry.host.start();
-    for (const listener of pageBox ? [] : hostStartedListeners) {
-      try {
-        listener(target.machine.id, entry.host);
-      } catch {
-        // Keep chat startup isolated from listeners.
-      }
-    }
-  }
+    if (later) entry.waits = true;
+    else startHost(entry);
+  } else if (!later && entry.waits) startHost(entry);
   entry.references += 1;
   if (!unseen) {
     noteChatAttention();
@@ -3131,10 +3177,13 @@ export function onRustChatSeen(listener: (key: string) => void): void {
   seenListeners.add(listener);
 }
 
-/** The chat's host when it runs already, for a screen's first render; the screen still acquires it to keep it. */
-export function runningRustChatHost(target: RustChatTarget): RustChatHost | null {
+/**
+ * The chat's host when it runs already, for a screen's first render; the screen still acquires it to keep it. With
+ * `orWaits` also one that was only made so far.
+ */
+export function runningRustChatHost(target: RustChatTarget, orWaits = false): RustChatHost | null {
   const entry = hosts.get(rustChatKey(target));
-  return entry === undefined || entry.closing === true ? null : entry.host;
+  return entry === undefined || entry.closing === true || (entry.waits && !orWaits) ? null : entry.host;
 }
 
 /** A chat of a screen that isn't live by then waits for its computer, and holds up nothing else on the phone. */
@@ -3145,8 +3194,8 @@ const OPENING_MS = 10_000;
  * to come. `but` is the key of a chat that isn't asked about, such as a new one, which has no text to come.
  */
 export function anyRustChatOpening(but: string | null = null): boolean {
-  return [...hosts].some(([key, { host, seen, seenAt = 0, closing }]) => {
-    if (key === but) return false;
+  return [...hosts].some(([key, { host, seen, seenAt = 0, closing, waits }]) => {
+    if (key === but || waits) return false;
     const { status } = host.getState();
     // Left already: nobody waits for it.
     if (closing === true) return false;

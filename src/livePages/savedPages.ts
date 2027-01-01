@@ -1,7 +1,8 @@
 /**
- * Copies of Live pages kept on the phone, so a page shows at once while it loads (`SavedPageCover.tsx`).
+ * Copies of Live pages kept on the phone, so a page shows at once while it loads (`SavedPageCover.tsx`), for pages whose
+ * card has no picture: one just made, or from a computer that makes none. With a picture that stands there instead.
  *
- * A page whose card stands on the screen of an open chat is fetched once, as text: nothing of it is drawn and none of its
+ * Such a page whose card stands on the screen of an open chat is fetched once, as text: nothing of it is drawn and none of its
  * code runs before the reader opens it. When it opens, the copy is drawn with Ghostex's own page kit alone ({@link
  * savedPageHtml}) until the page itself stands over it. Pages opened before keep their copy, and a fresh one is fetched
  * once their card is seen again.
@@ -110,16 +111,18 @@ function stopFetching(key?: string): void {
   stop.abort();
 }
 
-/** A page's card is on the screen of the chat the reader sees. The answer says that it left. */
+/** A page's card is on the screen of the chat the reader sees. The answer says that it left, or that its picture came. */
 export function pageCardOnScreen(
   machine: MachineConnectionTarget,
   pageId: string,
   page: ComputerAddress,
   title: string,
+  withoutPicture: boolean,
 ): () => void {
   const key = keyOf(machine.id, pageId);
-  const want = { machine, page, since: Date.now() };
   titles.set(key, title);
+  if (!withoutPicture) return () => undefined;
+  const want = { machine, page, since: Date.now() };
   wanted.delete(key);
   wanted.set(key, want);
   next();

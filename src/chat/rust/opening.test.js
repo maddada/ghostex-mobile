@@ -80,9 +80,15 @@ mock.module('./storage', () => ({
     if (key.store === 'sessionOptions') written.push(key.store);
   },
 }));
-const { acquireRustChatHost, anyRustChatOpening, busyChatHostReason, openRustChatAhead, rustChatKey } = await import(
-  './host'
-);
+const {
+  acquireRustChatHost,
+  anyRustChatOpening,
+  busyChatHostReason,
+  openRustChatAhead,
+  runningRustChatHost,
+  rustChatKey,
+  startRustChatHost,
+} = await import('./host');
 afterAll(() => {
   mock.module('../../../modules/ghostex-native/src', () => real.native);
   mock.module('./core-backend', () => real.backend);
@@ -518,4 +524,40 @@ test('a change that fits nothing the chat has starts its core over', async () =>
   } finally {
     warn.mockRestore();
   }
+});
+
+test('a chat beside the one on screen is only made, until it is started or opened', async () => {
+  const asked = () => log.filter((entry) => entry === 'stream 300').length;
+  const beside = target();
+  const parked = acquireRustChatHost(beside, true, true);
+  await pause();
+  // Its stream was made for a chat nobody sees, but never started, and no core was: it asked its computer for nothing.
+  // Nobody waits for it or takes it for one that runs.
+  expect(log).toEqual(['unseen']);
+  expect(anyRustChatOpening()).toBe(false);
+  expect(runningRustChatHost(beside)).toBe(null);
+  expect(runningRustChatHost(beside, true)).toBe(parked.host);
+  startRustChatHost(beside);
+  startRustChatHost(beside);
+  expect(asked()).toBe(1);
+  expect(runningRustChatHost(beside)).toBe(parked.host);
+  parked.release();
+
+  // A tap on it, or a swipe to it, starts it too, and it is the same chat.
+  const tapped = target();
+  const waiting = acquireRustChatHost(tapped, true, true);
+  openRustChatAhead(tapped);
+  expect(asked()).toBe(2);
+  const screen = acquireRustChatHost(tapped);
+  expect(screen.host).toBe(waiting.host);
+  expect(asked()).toBe(2);
+  waiting.release();
+  releases.push(screen.release);
+
+  // One that goes unopened leaves nothing behind.
+  const passed = target();
+  acquireRustChatHost(passed, true, true).release();
+  await pause();
+  expect(runningRustChatHost(passed, true)).toBe(null);
+  expect(asked()).toBe(2);
 });

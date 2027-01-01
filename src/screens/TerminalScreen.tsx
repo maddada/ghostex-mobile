@@ -1889,10 +1889,11 @@ export default function TerminalScreen({ navigation, route }: Props) {
             pager={chatPager}
             pan={chatPan}
             finger={chatFinger.current}
-            render={(chat, parked) => (
+            render={(chat, parked, starts) => (
               <TabChat
                 target={chat}
                 parked={parked}
+                starts={starts}
                 onOpenLinks={openLinksSheet}
                 bottomRoom={chatBottomRoom}
                 air={parked ? airBeside : air}

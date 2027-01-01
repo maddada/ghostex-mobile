@@ -211,17 +211,18 @@ function PageCardBody({
     return () => clearTimeout(timer);
   }, [collapsed, dispatch, pageId, retryInMs, revision, thumbnailTheme]);
 
-  // While the reader has the card before them, the phone keeps its page ready (`livePages/savedPages.ts`).
+  // While the reader has the card before them: without a picture the phone keeps its page ready (`livePages/savedPages.ts`).
   const onScreen = useRowOnScreen();
   const inView = useChatInView();
   const ready = onScreen && inView && pageId.length > 0;
+  const withoutPicture = (entry?.png ?? unansweredEntry?.png) == null;
   useEffect(() => {
     const address = ready ? visualPageAddress(url) : null;
     if (address === null || machine === undefined) return undefined;
-    return pageCardOnScreen(machine, pageId, address, title);
+    return pageCardOnScreen(machine, pageId, address, title, withoutPicture);
     // The machine record is rebuilt on every connection the inventory records; only its id matters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, machine?.id, pageId, url, title, answered]);
+  }, [ready, machine?.id, pageId, url, title, answered, withoutPicture]);
 
   // Answered, with the reader's answers card right under it, which names the page and opens it
   // again (Q2995, desktop `answers_right_below`).

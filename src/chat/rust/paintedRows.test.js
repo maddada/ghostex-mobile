@@ -62,6 +62,21 @@ test('long rows: as many of the newest as fit, and a chat with none is not told 
   expect([told, wrote]).toEqual([0, false]);
 });
 
+test('a chat drawn ahead hears of newer rows, and only when some were kept', () => {
+  let heard = 0;
+  const stop = painted.onPaintedVersion(() => (heard += 1));
+  const before = painted.paintedVersion('chat');
+  keep({}, rows(3));
+  expect([painted.paintedVersion('chat') - before, heard]).toEqual([1, 1]);
+  // Its rows don't fit, so there is nothing new to draw.
+  keep({}, rows(3, 300_000));
+  expect(painted.paintedVersion('chat') - before).toBe(1);
+  expect(painted.paintedVersion('another')).toBe(0);
+  stop();
+  keep({}, rows(4));
+  expect(heard).toBe(1);
+});
+
 test('the rows an older app kept are still read', () => {
   keep({}, rows(1));
   const [name, text] = [...contents][0];

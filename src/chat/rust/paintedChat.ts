@@ -188,6 +188,24 @@ export function onPaintedChatKept(listener: (chatKey: string) => void): void {
   onKept = listener;
 }
 
+const versions = new Map<string, number>();
+const versionListeners = new Set<() => void>();
+function noteKept(chatKey: string): void {
+  onKept?.(chatKey);
+  versions.set(chatKey, paintedVersion(chatKey) + 1);
+  for (const listener of versionListeners) listener();
+}
+
+/** Another number each time this chat's rows were kept: one drawn ahead reads them again then (`useRustChat.ts`). */
+export function paintedVersion(chatKey: string): number {
+  return versions.get(chatKey) ?? 0;
+}
+
+export function onPaintedVersion(listener: () => void): () => void {
+  versionListeners.add(listener);
+  return () => void versionListeners.delete(listener);
+}
+
 /** Told when a computer's chats have no rows kept any more. */
 export function onPaintedChatsForgotten(listener: (machineId: string) => void): void {
   onForgotten = listener;
@@ -226,7 +244,7 @@ export function writePaintedChat(
     const file = fileOf(machineId, chatKey);
     if (items.length === 0) {
       if (file.exists) file.delete();
-      onKept?.(chatKey);
+      noteKept(chatKey);
       return true;
     }
     const fields: Record<string, unknown> = {};
@@ -251,7 +269,7 @@ export function writePaintedChat(
     if (!file.exists) file.create({ intermediates: true, overwrite: true });
     file.write(value);
     unwritten.delete(chatKey);
-    onKept?.(chatKey);
+    noteKept(chatKey);
     return true;
   } catch {
     // Not kept: the chat opens as it did before.

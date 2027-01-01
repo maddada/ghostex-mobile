@@ -26,17 +26,20 @@ import {
   acquireRustChatHost,
   runningRustChatHost,
   rustChatKey,
+  startRustChatHost,
   type RustChatHost,
   type RustChatState,
   type RustChatTarget,
 } from './host';
 import { chatMachineLink } from './machine-link';
-import { readPaintedChat, type PaintedChat } from './paintedChat';
+import { onPaintedVersion, paintedVersion, readPaintedChat, type PaintedChat } from './paintedChat';
 import { markSessionOpen } from '../../terminal/openTiming';
 
 export type RustChat = {
   /** Null while no target is set. */
   state: RustChatState | null;
+  /** `state` as it is now, for a tap in a part that isn't drawn with every change. Stable per chat. */
+  latest(): RustChatState | null;
   /** The rows this chat last showed, until the core has its own (`paintedChat.ts`); null from then on. */
   painted: PaintedChat | null;
   dispatch(action: UserAction): void;
@@ -89,15 +92,18 @@ export function stillLoading(state: RustChatState | null): boolean {
 
 /**
  * `seen`: whether anybody looks at the chat, or did since it is mounted. One mounted ahead for a swipe (`WarmChats.tsx`)
- * only runs on, as one that is read ahead does (`readAhead.ts`), and counts as opened once its tab is selected.
+ * only runs on, as one that is read ahead does (`readAhead.ts`), and counts as opened once its tab is selected. Until
+ * `starts` it doesn't even run: it shows its saved rows, and follows nothing but those.
  */
-export function useRustChat(target: RustChatTarget | null, seen = true): RustChat {
+export function useRustChat(target: RustChatTarget | null, seen = true, starts = true): RustChat {
   const machineId = target?.machine.id ?? '';
   const projectId = target?.projectId ?? '';
   const sessionId = target?.sessionId ?? '';
   const pageBox = target?.pageBox;
   // The tap started it (`openRustChatAhead`): without it here, the whole chat would render twice.
-  const [host, setHost] = useState<RustChatHost | null>(() => (target === null ? null : runningRustChatHost(target)));
+  const [host, setHost] = useState<RustChatHost | null>(() =>
+    target === null ? null : runningRustChatHost(target, true),
+  );
 
   // The machine object changes identity on every store update; only the chat's identity matters.
   const latestTarget = useMemo(() => target, [machineId, projectId, sessionId, pageBox]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -127,19 +133,42 @@ export function useRustChat(target: RustChatTarget | null, seen = true): RustCha
       setHost(null);
       return undefined;
     }
-    const held = acquireRustChatHost(latestTarget, true);
+    const held = acquireRustChatHost(latestTarget, true, !starts);
     setHost(held.host);
     return () => {
       setHost(null);
       early.current = [];
       held.release();
     };
+    // `starts` only counts for a chat that is new here; the next effect starts one that is there.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [latestTarget]);
+  useEffect(() => {
+    if (starts && latestTarget !== null) startRustChatHost(latestTarget);
+  }, [starts, latestTarget]);
 
-  const subscribe = useCallback((listener: () => void) => (host ? host.subscribe(listener) : noop), [host]);
-  const snapshot = useCallback(() => (host ? host.getState() : null), [host]);
+  // CDXC:SessionChat 2027-01-01 WHY: a chat drawn ahead stands still until it starts, also when it runs already. Nobody
+  // sees it, and one whose agent works would be drawn every second, in the time of the list that is scrolled over it.
+  // Its first drawing in front has the newest of everything.
+  const drawn = useMemo(() => host?.getState() ?? null, [host]);
+  const subscribe = useCallback(
+    (listener: () => void) => (host !== null && starts ? host.subscribe(listener) : noop),
+    [host, starts],
+  );
+  const snapshot = useCallback(
+    () => (host === null ? null : starts ? host.getState() : drawn),
+    [host, starts, drawn],
+  );
   const state = useSyncExternalStore(host ? subscribe : noSubscription, host ? snapshot : emptySnapshot);
 
+  // Rows the phone kept meanwhile are drawn ahead too, or the tap would show old ones first. Not once it started: what
+  // a core that starts again loads is its own to draw (`replaced`).
+  const version = useSyncExternalStore(starts ? noSubscription : onPaintedVersion, () =>
+    starts || latestTarget === null ? 0 : paintedVersion(rustChatKey(latestTarget)),
+  );
+  const ahead = useRef(version);
+  if (!starts) ahead.current = version;
+  const keptVersion = ahead.current;
   const kept = useMemo(
     () =>
       latestTarget === null ||
@@ -147,7 +176,8 @@ export function useRustChat(target: RustChatTarget | null, seen = true): RustCha
       !stillLoading(runningRustChatHost(latestTarget)?.getState() ?? null)
         ? null
         : readPaintedChat(latestTarget.machine.id, rustChatKey(latestTarget)),
-    [latestTarget],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [latestTarget, keptVersion],
   );
   useEffect(() => {
     if (kept !== null && seen) markSessionOpen(`${machineId}:${sessionId}`, 'cachedPaint');
@@ -171,6 +201,7 @@ export function useRustChat(target: RustChatTarget | null, seen = true): RustCha
     },
     [host], // eslint-disable-line react-hooks/exhaustive-deps
   );
+  const latest = useCallback(() => host?.getState() ?? null, [host]);
   const retryCore = useCallback(() => host?.retryCore(), [host]);
   const measure = useCallback((measurement: ChatMeasurement) => host?.measure(measurement), [host]);
   const setTitle = useCallback((title: string | null) => host?.setTitle(title), [host]);
@@ -215,6 +246,7 @@ export function useRustChat(target: RustChatTarget | null, seen = true): RustCha
   return useMemo<RustChat>(
     () => ({
       state,
+      latest,
       painted,
       dispatch,
       retryCore,
@@ -236,6 +268,7 @@ export function useRustChat(target: RustChatTarget | null, seen = true): RustCha
     [
       host,
       state,
+      latest,
       painted,
       dispatch,
       retryCore,
