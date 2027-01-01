@@ -27,7 +27,7 @@ import { onPairingChanged } from '../../machines/pairingEpoch';
 import { linkProgressAt } from '../../remote/linkActivity';
 import { giveUpSend } from './sendsOut';
 import { knownCapabilities } from './serverEndpoint';
-import { RPC_EXEC_TIMEOUT_MS, sessionChatRpc, type RpcAnswer } from './transport';
+import { sessionChatRpc, type RpcAnswer } from './transport';
 
 /** What the core reads (`SessionComputer` in gx-chat-core). */
 export type ChatSessionComputer = {
@@ -110,17 +110,17 @@ export function sessionComputer(machineId: string, projectId: string, sessionId:
   return computer;
 }
 
-/** With one of the phone's computers at hand to hold the message: there it goes out by itself, also with the app closed. */
-const SEND_WAIT_BEFORE_HOLD_MS = 15_000;
+/**
+ * As long as a change of network takes. After that the message is held: by another of the phone's computers, where it
+ * goes out with the app closed too, or by the phone itself. Either way it says that it waits, and goes by itself.
+ */
+const SEND_WAIT_MS = 15_000;
 /** Computers whose gxserver delivers a send at most once per its id; still known while their endpoint is asked for again. */
 const sendsOnce = new Set<string>();
-/** The computer of the phone's that said it can hold messages for this one. */
-const holderOf = new Map<string, string>();
 /** The entry that is being paired with another computer right now. */
 let changingPair: string | null = null;
 onPairingChanged((machineId) => {
   sendsOnce.delete(machineId);
-  holderOf.delete(machineId);
   // An open chat gives up what it keeps: nothing written for the computer before goes to the next one by itself.
   changingPair = machineId;
   for (const listener of [...checkListeners]) listener();
@@ -128,7 +128,7 @@ onPairingChanged((machineId) => {
   for (const listener of [...checkListeners]) listener();
 });
 
-/** As long as a change of network takes, or else the time a request has anyway. */
+/** {@link SEND_WAIT_MS}, or null for a computer that gets each message only one time. */
 function sendWaitMs(machineId: string): number | null {
   if (isCloudBoxMachineId(machineId)) return null;
   const capabilities = knownCapabilities(machineId);
@@ -137,11 +137,7 @@ function sendWaitMs(machineId: string): number | null {
   else if (capabilities.length > 0) sendsOnce.delete(machineId);
   // Sent again to an older gxserver, the message could be typed twice.
   if (!sendsOnce.has(machineId)) return null;
-  const holder = holderOf.get(machineId);
-  return holder !== undefined && reachableBeside(machineId).some((machine) => machine.id === holder)
-    ? SEND_WAIT_BEFORE_HOLD_MS
-    : // Read here, not as this file loads: transport.ts loads it, and is not done itself by then.
-      RPC_EXEC_TIMEOUT_MS;
+  return SEND_WAIT_MS;
 }
 
 /**
@@ -291,8 +287,6 @@ export async function heldSendRpc(
       if (result?.knowsComputer === true) {
         holder = machine;
         holders.set(chatKey, machine.id);
-        holderOf.set(chatMachineId, machine.id);
-        for (const listener of [...checkListeners]) listener();
         break;
       }
     }

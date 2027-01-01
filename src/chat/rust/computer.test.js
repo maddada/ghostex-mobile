@@ -54,10 +54,10 @@ test('a message is sent again only to a computer that delivers it once', () => {
   computers(['old', 'new']);
   capabilities = { new: ['sendRequestLedger'] };
   expect(waits('old')).toBeUndefined();
-  expect(waits('new')).toBe(75_000);
+  expect(waits('new')).toBe(15_000);
   // Its endpoint is asked for again while the connection is made: it is still the same computer.
   capabilities = {};
-  expect(waits('new')).toBe(75_000);
+  expect(waits('new')).toBe(15_000);
   // Its Ghostex went back to a version that can't.
   capabilities = { new: ['linkCompression'] };
   expect(waits('new')).toBeUndefined();
@@ -65,17 +65,17 @@ test('a message is sent again only to a computer that delivers it once', () => {
   expect(waits('new')).toBeUndefined();
 });
 
-test('where another computer can hold the message it waits only as long as a change of network takes', async () => {
+test('a message waits only as long as a change of network takes, whether another computer can hold it or the phone keeps it', async () => {
   capabilities = { chat: ['sendRequestLedger'] };
   computers(['chat', 'other']);
   await heldSendRpc('chat', 'P:S', 'listHeldSessionChatSends', { serverId: 'server' });
-  expect(waits('chat')).toBe(75_000);
+  expect(waits('chat')).toBe(15_000);
   holders = ['other'];
   await heldSendRpc('chat', 'P:S', 'listHeldSessionChatSends', { serverId: 'server' });
   expect(waits('chat')).toBe(15_000);
   // Gone as well, it holds nothing.
   computers(['chat', 'other'], ['other']);
-  expect(waits('chat')).toBe(75_000);
+  expect(waits('chat')).toBe(15_000);
 });
 
 test('a message taken back stops trying, whether another computer holds it or its text is in the box again', async () => {
