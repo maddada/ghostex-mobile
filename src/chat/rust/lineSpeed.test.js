@@ -47,7 +47,9 @@ mock.module('../../machines/connectionHealth', () => ({
   },
 }));
 mock.module('../../remote/channelBudget', () => ({ ...real.budget, connectionGeneration: () => generation }));
-const { clearlySlow, doubtLine, fastLine, judged, lineIsFast, lineRestsFor, lineStands, tryLine } = await import('./lineSpeed');
+const { clearlySlow, doubtLine, fastLine, judged, lineIsFast, lineRestsFor, lineStands, showsSlow, tryLine } = await import(
+  './lineSpeed'
+);
 afterAll(() => {
   mock.module('./transport', () => real.transport);
   mock.module('../../machines/connectionHealth', () => real.health);
@@ -99,7 +101,14 @@ test('a line counts as fast when the largest chat would take half a second', () 
       expect(kbits(10_000, kilobytes, wayMs)).toBe(true);
     }
     // What the computer and the phone do for 7 to 20 KB is not the line's fault.
-    for (const kilobytes of [7, 13, 20]) expect(kbits(50_000, kilobytes, wayMs, 50)).toBe(true);
+    for (const kilobytes of [7, 13, 20]) expect(kbits(50_000, kilobytes, wayMs, 40)).toBe(true);
+    // The 40 messages of real chats, 9.5 to 13.3 KB: at 1.2 Mbit/s they take 60 ms and more longer than the way.
+    for (const kilobytes of [9.5, 11, 13.3]) {
+      const real = (ms) => fastLine(kilobytes * 3_300, wayMs + ms, wayMs);
+      const onLine = (rate) => (kilobytes * 8_000) / rate;
+      expect([real(onLine(1_200)), real(onLine(1_200) + 20), real(onLine(400))]).toEqual([false, false, false]);
+      expect([real(43), real(onLine(5_000) + 15)]).toEqual([true, true]);
+    }
     // The larger the try, the closer to what was meant: 170 KB in half a second.
     expect([kbits(1_000, 13, wayMs), kbits(1_400, 20, wayMs), kbits(3_000, 20, wayMs)]).toEqual([false, false, true]);
   }
@@ -339,4 +348,39 @@ test('once somebody waits nothing more goes out, after the few messages and afte
   };
   expect(await stopsAfter(20)).toEqual([[20], 1]);
   expect(await stopsAfter(40)).toEqual([[20, 40], 1]);
+});
+
+test('at home a short chat never makes the line slow, however uneven the computer is', async () => {
+  // All of a chat of 1 to 8 KB, answered up to 74 ms later than the way takes.
+  for (const kilobytes of [1, 2, 3, 4, 5, 6, 8]) {
+    for (const lateMs of [15, 30, 50, 74]) {
+      id = `line-${(computers += 1)}`;
+      Object.assign(line, { kbits: 50_000, wayMs: 10, freeAt: 0 });
+      messages = 20;
+      messageBytes = (kilobytes * 1_000) / messages;
+      workMs = (lateMs - (kilobytes * 8_000) / line.kbits) / messages;
+      void tryLine(target(), () => false);
+      await pass(1_000);
+      // Fast or not to be told: it is never left alone for a minute.
+      expect(lineStands(id)).not.toBe('slow');
+      expect(lineRestsFor(id, Date.now())).toBeLessThanOrEqual(10_000);
+      await pass(10_000);
+      void tryLine(target(), () => false);
+      await pass(1_000);
+      expect(lineStands(id)).not.toBe('slow');
+      expect(lineRestsFor(id, Date.now())).toBeLessThanOrEqual(20_000);
+    }
+  }
+}, 30_000);
+
+test('how much longer than the way a try takes shows a slow line, by what is on it', () => {
+  const shows = (kilobytes, longerMs) => showsSlow(kilobytes * 4_000, 300 + longerMs, 300);
+  // Less than 3 KB never, unless it took a second.
+  expect([shows(2.9, 300), shows(2.9, 1_000)]).toEqual([false, true]);
+  // Up to 7 KB more than an uneven computer takes; 400 kbit/s needs 100 ms for 5 KB.
+  expect([shows(3, 80), shows(5, 80), shows(5, 100), shows(6.9, 138)]).toEqual([false, false, true, true]);
+  // The way took longer than the answer: it was disturbed.
+  expect(shows(5, -4)).toBe(false);
+  // With more on it, what `fastLine` says is enough.
+  expect(shows(9.5, 60)).toBe(true);
 });
