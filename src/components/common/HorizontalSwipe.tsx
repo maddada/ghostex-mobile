@@ -12,6 +12,7 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
+  useState,
   type ComponentProps,
   type MutableRefObject,
   type ReactNode,
@@ -56,18 +57,47 @@ export function useHorizontalSwipeGesture(): PanGesture | null {
   return useContext(HorizontalSwipeContext);
 }
 
+/** Whether a sideways row shows all it has: `content` and `room` are its widths (pt), null until they are measured. */
+export function fitsSideways(content: number | null, room: number | null): boolean {
+  return content !== null && room !== null && content <= room + 0.5;
+}
+
 /**
- * A horizontal `ScrollView` inside a swipable transcript (code block, table, image strip, file diff):
- * once its native scroll activates, it fails the outer tab swipe on the UI thread so wide content scrolls
- * freely while non-overflowing content still lets tab swipes through.
+ * A horizontal `ScrollView` inside a swipable transcript (code block, table, image strip, file diff): once its native
+ * scroll activates, it fails the outer tab swipe on the UI thread so wide content scrolls freely.
+ *
+ * CDXC:SessionChat 2027-01-01 WHY: what fits the screen doesn't scroll at all. Android's sideways scroll view takes the
+ * drag also when it has nothing to scroll, so a swipe that started on a single photo, or on a short code block, did
+ * nothing: neither the row nor the chat moved.
  */
-export function NestedHorizontalScroll({ onActivate, ...props }: ComponentProps<typeof GestureScrollView>) {
+export function NestedHorizontalScroll({
+  onActivate,
+  onLayout,
+  onContentSizeChange,
+  scrollEnabled = true,
+  ...props
+}: ComponentProps<typeof GestureScrollView>) {
   const parentPan = useHorizontalSwipeGesture();
   const parentTag = parentPan?.handlerTag ?? 0;
+  const widths = useRef<{ content: number | null; room: number | null }>({ content: null, room: null });
+  const [fits, setFits] = useState(false);
+  const measured = (more: { content?: number; room?: number }): void => {
+    Object.assign(widths.current, more);
+    setFits(fitsSideways(widths.current.content, widths.current.room));
+  };
   return (
     <GestureScrollView
       {...props}
       horizontal
+      scrollEnabled={scrollEnabled && !fits}
+      onLayout={(event) => {
+        measured({ room: event.nativeEvent.layout.width });
+        onLayout?.(event);
+      }}
+      onContentSizeChange={(width, height) => {
+        measured({ content: width });
+        onContentSizeChange?.(width, height);
+      }}
       onActivate={(event) => {
         'worklet';
         if (parentTag > 0) GestureStateManager.fail(parentTag);
