@@ -179,7 +179,9 @@ function Room({ open, eases, opens, onStart, onRest, children }: RoomProps) {
 }
 
 const styles = StyleSheet.create({
-  clip: { flexShrink: 1, overflow: 'hidden' },
+  // `scroll` cuts off what is over it as `hidden` does, and lets the list keep its own height. `hidden` squeezes it
+  // into the frame: in one of no height the list's height was told as 0, and there was nothing to open.
+  clip: { flexShrink: 1, overflow: 'scroll' },
   // The list inside scrolls in what is left of it (WorkCards.tsx `dockColumn`).
   shrinks: { flexShrink: 1 },
 });
