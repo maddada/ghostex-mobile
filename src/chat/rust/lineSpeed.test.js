@@ -21,12 +21,15 @@ let messages = 400;
 /** What the computer and the phone take for each message. */
 let workMs = 0;
 let reads = [];
+/** The questions for one message, which time the way. */
+let singles = 0;
 let refused = false;
 mock.module('./transport', () => ({
   ...real.transport,
   sessionChatRpc: async (machine, method, params) => {
     const some = Math.min(params.limit, messages);
     if (params.limit > 1) reads.push(params.limit);
+    else singles += 1;
     const end = beginLinkTransfer(machine.id, 30_000);
     await comes(refused ? 100 : 2_000 + some * messageBytes);
     if (workMs > 0) await new Promise((resolve) => setTimeout(resolve, some * workMs));
@@ -44,7 +47,7 @@ mock.module('../../machines/connectionHealth', () => ({
   },
 }));
 mock.module('../../remote/channelBudget', () => ({ ...real.budget, connectionGeneration: () => generation }));
-const { doubtLine, fastLine, judged, lineIsFast, lineRestsFor, lineStands, tryLine } = await import('./lineSpeed');
+const { clearlySlow, doubtLine, fastLine, judged, lineIsFast, lineRestsFor, lineStands, tryLine } = await import('./lineSpeed');
 afterAll(() => {
   mock.module('./transport', () => real.transport);
   mock.module('../../machines/connectionHealth', () => real.health);
@@ -67,6 +70,7 @@ beforeEach(() => {
   [messageBytes, messages, workMs] = [300, 400, 0];
   refused = false;
   reads = [];
+  singles = 0;
 });
 afterEach(() => jest.useRealTimers());
 const target = () => ({ machine: { id, name: 'One' }, projectId: 'p', sessionId: 's' });
@@ -122,7 +126,8 @@ test('one slow try says little, two let the line rest, and then it takes two fas
 
 test('a few messages try a line, and it is left alone after two slow tries', async () => {
   await tries();
-  expect(reads).toEqual([40]);
+  // So few are enough where they took long, and nothing more goes out.
+  expect([reads, singles]).toEqual([[20], 1]);
   expect(fast()).toBe(false);
   expect(lineRestsFor(id, Date.now())).toBe(0);
   await tries();
@@ -258,11 +263,11 @@ test('two that want a line tried at the same time share one try', async () => {
   const both = [tryLine(target(), () => false), tryLine({ ...target(), sessionId: 'other' }, () => false)];
   await pass(2_000);
   await Promise.all(both);
-  expect(reads).toEqual([40]);
+  expect(reads).toEqual([20, 40]);
   expect(fast()).toBe(true);
   void tryLine(target(), () => true);
   await pass(2_000);
-  expect(reads).toEqual([40]);
+  expect(reads).toEqual([20, 40]);
 });
 
 test('at home a line is fast although the computer and the phone need their time', async () => {
@@ -273,14 +278,65 @@ test('at home a line is fast although the computer and the phone need their time
   expect(fast()).toBe(true);
 });
 
-test('a short chat tells a slow line from a fast one as well', async () => {
+test('a short chat proves a fast line, but a slow one only when it takes really long', async () => {
   messages = 2;
-  await tries();
-  expect(lineStands(id)).toBe('untried');
-  await tries();
-  expect([fast(), lineStands(id)]).toEqual([false, 'slow']);
-  id = `line-${(computers += 1)}`;
   Object.assign(line, { kbits: 50_000, wayMs: 10 });
   await tries();
   expect(fast()).toBe(true);
+  id = `line-${(computers += 1)}`;
+  Object.assign(line, { kbits: 400, wayMs: 300 });
+  await tries(6);
+  expect([fast(), lineStands(id)]).toEqual([false, 'untried']);
+  id = `line-${(computers += 1)}`;
+  Object.assign(line, { kbits: 15, wayMs: 300 });
+  await tries(2);
+  expect(lineStands(id)).toBe('slow');
+});
+
+test('a computer that is uneven for a moment does not make a good line slow when the chat is short', async () => {
+  Object.assign(line, { kbits: 50_000, wayMs: 33 });
+  [messages, messageBytes] = [3, 0];
+  // Seen in the lab: 65 and 107 ms for a sleeping chat of 1.2 KB where the way took 33.
+  workMs = 25;
+  void tryLine(target(), () => false);
+  await pass(1_000);
+  expect([fast(), lineStands(id)]).toEqual([false, 'untried']);
+  const rests = lineRestsFor(id, Date.now());
+  expect(rests).toBeGreaterThan(8_000);
+  expect(rests).toBeLessThanOrEqual(10_000);
+  await pass(rests);
+  expect(lineRestsFor(id, Date.now())).toBe(0);
+  // Once more, and it rests twice as long.
+  void tryLine(target(), () => false);
+  await pass(1_000);
+  expect(lineRestsFor(id, Date.now())).toBeGreaterThan(18_000);
+  expect(lineStands(id)).toBe('untried');
+  await pass(20_000);
+  // A longer chat tells it at once.
+  [messages, messageBytes, workMs] = [400, 300, 0];
+  await tries();
+  expect(fast()).toBe(true);
+});
+
+test('few messages say that a line is slow only when they took far longer than an uneven computer does', () => {
+  // 3.5 to 5.5 KB more than one message, as 20 bring them in real chats.
+  for (const kilobytes of [3.5, 4.5, 5.5]) {
+    const few = (rate, workMs) => clearlySlow(kilobytes * 3_300, 300 + workMs + (kilobytes * 8_000) / rate, 300);
+    expect([few(100, 5), few(400, 5), few(10_000, 5), few(20_000, 50)]).toEqual([true, true, false, false]);
+  }
+  // Less than that proves nothing, nor does a way that was disturbed itself.
+  expect(clearlySlow(5_000, 900, 300)).toBe(false);
+  expect(clearlySlow(14_000, 590, 600)).toBe(false);
+});
+
+test('once somebody waits nothing more goes out, after the few messages and after the many', async () => {
+  Object.assign(line, { kbits: 2_000, wayMs: 100 });
+  const stopsAfter = async (limit) => {
+    [id, reads, singles] = [`line-${(computers += 1)}`, [], 0];
+    await tries(1, () => reads.includes(limit));
+    expect([fast(), lineStands(id)]).toEqual([false, 'untried']);
+    return [reads, singles];
+  };
+  expect(await stopsAfter(20)).toEqual([[20], 1]);
+  expect(await stopsAfter(40)).toEqual([[20, 40], 1]);
 });
