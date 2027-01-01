@@ -652,7 +652,8 @@ export function forgetEarlyConnect(machineId: string): void {
 
 const scriptAt = Date.now();
 netEvent(null, 'app.start');
-dialKeptComputers();
+// Measuring only, not for a release: the dial waits until the script has loaded (index.ts).
+startNativeModules();
 try {
   // How long the app's screen was open before the script's first line. Only now: the dial starts the native modules.
   const since = nativeModules().GhostexNative.inFrontSince?.() ?? null;
