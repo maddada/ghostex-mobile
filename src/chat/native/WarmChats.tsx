@@ -20,6 +20,10 @@
  * like the others, and a swipe shows them beside it (`chatPager.tsx`). They count within the same limit, before the
  * ones selected earlier.
  *
+ * CDXC:SessionChat 2027-01-01 WHY: one exception from that, chosen by the agent who leads this work, not by the user: over
+ * a line known to be slow the two don't load ahead, as a message would wait seconds behind them (`besideAhead.ts`). A swipe
+ * shows the rows the phone keeps of them there, or their title, and they start once their tab is selected.
+ *
  * SEE-ALSO: src/screens/TerminalScreen.tsx (what each chat is given), src/chat/rust/host.ts (`setShown`, one host per
  * chat), src/screens/terminal-screen/chatsBeside.ts (which chats may be mounted ahead).
  */
