@@ -23,6 +23,7 @@ import { useComputerLook } from '../machines/computerIcons';
 import { inboxAnswerSignsIn } from '../accounts/relayedSignIn';
 import { useWasmMaskedTexts } from '../broadcast/wasmMask';
 import { AgentMark } from '../chat/native/cards/agentMark';
+import { stepTargets, stepTexts } from '../chat/native/cards/PlainStep';
 import { useAnswerGuard } from '../chat/native/cards/AnswerGuard';
 import { useScreenGlassFills } from '../chat/native/transcript/glassFills';
 import { answeredColor, RecommendedStar } from '../chat/native/cards/askCard';
@@ -482,6 +483,7 @@ export default function InboxScreen({ navigation }: Props) {
             item.allows?.code ?? '',
             item.allows?.path ?? '',
             item.allows?.why ?? '',
+            ...stepTexts(item.step),
           ]),
           ...project.snoozed.map((item) => item.title),
         ]),
@@ -853,7 +855,9 @@ export default function InboxScreen({ navigation }: Props) {
       case 'item': {
         const { project, item, named } = entry;
         const mark = inboxMark(item, appearance.light);
-        const title = masked(item.notice || plainTitle(item));
+        // What a held step touches stands beside its question, as on a waiting approval's row.
+        const touches = item.notice ? [] : stepTargets(item.step).map(masked);
+        const title = [masked(item.notice || plainTitle(item)), touches.join(', ')].filter(Boolean).join(' ');
         // CDXC:Inbox 2026-12-29 WHY: A suggestion's icon alone says what it is about here: with the word, its rating, its project and two buttons, a phone's row had room for one word of the title. The word is in its menu, in Catch up and in what a screen reader says.
         // CDXC:Inbox 2026-12-26 DECISION: User: "i want every item in the inbox to just be 1 line item pls". So who answered and its project stand beside the title, never under it (desktop native_inbox/rows.rs).
         const answered = item.answeredBy === '' ? '' : InboxCopy.answeredBy(masked(item.answeredBy));

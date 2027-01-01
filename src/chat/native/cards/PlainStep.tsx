@@ -30,13 +30,18 @@ export function stepFolds(step: JsonRecord | null): boolean {
   return step !== null && isTrue(step, 'folds');
 }
 
+/** What it touches, as the box shows it. */
+export function stepTargets(step: JsonRecord | null): string[] {
+  return step === null ? [] : arr(step.targets).map((target) => str(target, 'fullText'));
+}
+
 /** Every text it draws, for a screen that masks them itself in Broadcast mode. */
 export function stepTexts(step: JsonRecord | null): string[] {
   if (step === null) return [];
   return [
     str(step, 'why'),
     str(step.note, 'fullText'),
-    ...arr(step.targets).map((target) => str(target, 'fullText')),
+    ...stepTargets(step),
     str(step.commandDisplay, 'fullText'),
   ].filter((text) => text.length > 0);
 }
