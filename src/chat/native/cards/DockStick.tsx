@@ -132,15 +132,19 @@ function HeaderArt({
   );
 }
 
-/** The Inbox's list, whose `DockStick` children are its sticky headers. It never ends with one half pushed out (`dockEnd.ts`). */
+/**
+ * The Inbox's list, whose `DockStick` children are its sticky headers. It never ends with one half pushed out
+ * (`dockEnd.ts`). With `sticks` off they move with the rows: in a list as low as one title, one would cover every row.
+ */
 export const StickyDockScroll = forwardRef<
   ScrollViewInstance,
   ComponentProps<typeof ScrollView> & {
     place: DockArtPlace | null;
+    sticks?: boolean;
     /** Told where the list is scrolled to. */
     onScrolled?: (y: number) => void;
   }
->(function StickyDockScroll({ children, place, onLayout, onScrolled, ...props }, ref) {
+>(function StickyDockScroll({ children, place, sticks = true, onLayout, onScrolled, ...props }, ref) {
   const [scrollY] = useState(() => new Animated.Value(0));
   const [tops, setTops] = useState<Readonly<Record<string, number>>>({});
   const [heights, setHeights] = useState<Readonly<Record<string, number>>>({});
@@ -184,6 +188,9 @@ export const StickyDockScroll = forwardRef<
     const key = keyOf(item);
     if (key === null) return [item];
     const next = headers[headers.indexOf(key) + 1];
+    const own = tops[key];
+    // Pushed out by its own rows, it never stands still.
+    const leaves = own === undefined ? undefined : own + (heights[key] ?? 0);
     return [
       // The scroll view keeps a sticky child's place to itself; this empty line over it tells it.
       <View
@@ -199,7 +206,7 @@ export const StickyDockScroll = forwardRef<
           place,
           scrollY,
           top: tops[key],
-          next: next === undefined ? undefined : tops[next],
+          next: !sticks ? leaves : next === undefined ? undefined : tops[next],
           onHeight: (height) => setHeights((now) => (now[key] === height ? now : { ...now, [key]: height })),
         }}
       >
@@ -217,7 +224,7 @@ export const StickyDockScroll = forwardRef<
     return top === undefined || height === undefined ? [] : [{ top, height }];
   });
   const content = rowsEnd + paddingBottom;
-  const room = roomAtEnd(viewport, content, titles);
+  const room = sticks ? roomAtEnd(viewport, content, titles) : 0;
   // A list that a fold left at its last row goes on into the room under it, once the fold has eased.
   const settle = useRef<() => void>(() => undefined);
   settle.current = () => {
@@ -247,7 +254,7 @@ export const StickyDockScroll = forwardRef<
       }}
       onScroll={onScroll}
       scrollEventThrottle={16}
-      stickyHeaderIndices={sticky}
+      stickyHeaderIndices={sticks ? sticky : undefined}
     >
       {drawn}
       <View key="end" style={{ height: room }} onLayout={(event) => setRowsEnd(event.nativeEvent.layout.y)} />

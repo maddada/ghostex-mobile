@@ -298,6 +298,25 @@ function saveNoted(): void {
 }
 
 const kept = new Map<string, Kept>();
+const likelyListeners = new Set<() => void>();
+const likelyChanged = (): void => likelyListeners.forEach((listener) => listener());
+
+/**
+ * The chats a tap is likeliest to open, awake or asleep, of those whose newest rows this phone keeps: they can be drawn
+ * before their computer is asked for anything (`preparedChats.ts`).
+ */
+export function likelyChats(count: number): RustChatTarget[] {
+  return chatsNow()
+    .filter((chat) => noted.textOf.has(chat.key))
+    .slice(0, count)
+    .map((chat) => chat.target);
+}
+
+/** Told when that may have changed. */
+export function onLikelyChats(listener: () => void): () => void {
+  likelyListeners.add(listener);
+  return () => void likelyListeners.delete(listener);
+}
 const asked = new Map<string, Asked>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 let dueAt = 0;
@@ -327,6 +346,7 @@ function later(ms = QUIET_MS): void {
 
 async function step(): Promise<void> {
   if (AppState.currentState !== 'active') return;
+  likelyChanged();
   if (wasmCoreBridge.currentPage() === null) return later();
   const chats = chatsNow();
   const targetOf = (key: string): RustChatTarget => chats.find((chat) => chat.key === key)!.target;

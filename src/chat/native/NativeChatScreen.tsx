@@ -85,7 +85,7 @@ import { DetailsToggle } from './cards/DetailsToggle';
 import { ErrorLine } from './cards/ErrorLine';
 import { useCardText } from './cards/primitives';
 import { ToneButton, ToneCard } from './cards/ToneCard';
-import { InboxPlaceholder, WorkDock, dockHeightCap, workDockShown } from './cards/WorkCards';
+import { InboxPlaceholder, WorkDock, dockHeightCap, dockTooLow, workDockShown } from './cards/WorkCards';
 import { SuggestedPromptPill, suggestedPromptGapBelow } from './cards/SuggestedPromptPill';
 import { SUGGESTED_PROMPTS_ON_PHONE } from './cards/suggestedPromptsOnPhone';
 import { useChatColumn } from './chatColumn';
@@ -206,6 +206,8 @@ export type NativeChatScreenProps = {
    * keeps it out of sight (`chatPager.tsx`).
    */
   parked?: boolean;
+  /** False for a chat mounted ahead that isn't to ask its computer for anything yet: it shows its saved rows. */
+  starts?: boolean;
   /**
    * Whether the screen this chat is on is the focused one (the navigator's `isFocused`): another screen pushed over it
    * leaves the chat mounted and `visible`, but out of the reader's sight, so it shows no question Reply.
@@ -251,6 +253,7 @@ export default function NativeChatScreen({
   onHostAction,
   visible,
   parked = false,
+  starts = true,
   screenFocused = true,
   openSearchRequestId = 0,
   air = null,
@@ -267,7 +270,7 @@ export default function NativeChatScreen({
   // Mounted ahead for a swipe, it counts as opened once its tab was selected.
   const [seen, setSeen] = useState(!parked);
   if (!parked && !seen) setSeen(true);
-  const core = useRustChat({ machine, projectId, sessionId }, seen || !parked);
+  const core = useRustChat({ machine, projectId, sessionId }, seen || !parked, starts || seen || !parked);
   // A tapped link to a Live page opens it at once, wherever in the chat it is (a card, a reply, the Inbox). The core hears
   // of the tap as before, for what it marks as seen, but its word to open the page takes a third of a second and more.
   const pageTapped = useRef<(page: ComputerAddress) => void>(() => undefined);
@@ -1291,6 +1294,8 @@ export default function NativeChatScreen({
                     onAskSettled={(title) => show(title, false)}
                     onUndoToast={showUndo}
                     typing={composerShown && (((composerFocused || beside || caretComes) && keyboardUp) || composerLong)}
+                    // Not with the keyboard up: a reply may be written in the Inbox itself.
+                    low={!keyboardUp && columnFrame.height >= 0 && dockTooLow(dockSpace)}
                     errorShown={errorBannerShown}
                     artFrame={column}
                     moves={visible}

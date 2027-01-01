@@ -2995,6 +2995,8 @@ type HostEntry = {
   seenAt?: number;
   /** Somebody looked at it at least once. */
   used?: true;
+  /** It was made but not started (`later` in `acquireRustChatHost`). */
+  waits?: true;
 };
 
 const hosts = new Map<string, HostEntry>();
@@ -3052,6 +3054,24 @@ function hostKey(machineId: string, projectId: string, sessionId: string): strin
   return JSON.stringify([machineId, projectId, sessionId]);
 }
 
+function startHost(entry: HostEntry): void {
+  entry.waits = undefined;
+  entry.host.start();
+  for (const listener of entry.pageBox ? [] : hostStartedListeners) {
+    try {
+      listener(entry.machineId, entry.host);
+    } catch {
+      // Keep chat startup isolated from listeners.
+    }
+  }
+}
+
+/** Starts a chat that was only made so far (`later` in `acquireRustChatHost`). */
+export function startRustChatHost(target: RustChatTarget): void {
+  const entry = hosts.get(rustChatKey(target));
+  if (entry?.waits) startHost(entry);
+}
+
 /**
  * The host for a chat, created and started on first use and shared by every caller until the last
  * one releases it (a dev shadow and the future native screen can hold the same chat at once). The last
@@ -3059,10 +3079,14 @@ function hostKey(machineId: string, projectId: string, sessionId: string): strin
  * again by then: a chat screen that moves to another place in one React commit (the terminal screen's chat into one of the iPhone Duo's panes and
  * back, `src/panes/`) releases its host and takes it again in the same effects pass, and keeps its
  * transcript, its composer and its live read rather than starting over.
+ *
+ * `later` only makes it: the chat beside the one that opens is drawn from its saved rows (`paintedChat.ts`) and asks
+ * for nothing until it is started, by `startRustChatHost` or by whoever takes it without `later`.
  */
 export function acquireRustChatHost(
   target: RustChatTarget,
   unseen = false,
+  later = false,
 ): { host: RustChatHost; release: () => void; rest: () => void } {
   const key = rustChatKey(target);
   let entry = hosts.get(key);
@@ -3070,15 +3094,9 @@ export function acquireRustChatHost(
     const pageBox = target.pageBox !== undefined;
     entry = { host: new RustChatHost(target, unseen), references: 0, seen: 0, machineId: target.machine.id, pageBox, key };
     hosts.set(key, entry);
-    entry.host.start();
-    for (const listener of pageBox ? [] : hostStartedListeners) {
-      try {
-        listener(target.machine.id, entry.host);
-      } catch {
-        // Keep chat startup isolated from listeners.
-      }
-    }
-  }
+    if (later) entry.waits = true;
+    else startHost(entry);
+  } else if (!later && entry.waits) startHost(entry);
   entry.references += 1;
   if (!unseen) {
     noteChatAttention();
@@ -3129,10 +3147,13 @@ export function onRustChatSeen(listener: (key: string) => void): void {
   seenListeners.add(listener);
 }
 
-/** The chat's host when it runs already, for a screen's first render; the screen still acquires it to keep it. */
-export function runningRustChatHost(target: RustChatTarget): RustChatHost | null {
+/**
+ * The chat's host when it runs already, for a screen's first render; the screen still acquires it to keep it. With
+ * `orWaits` also one that was only made so far.
+ */
+export function runningRustChatHost(target: RustChatTarget, orWaits = false): RustChatHost | null {
   const entry = hosts.get(rustChatKey(target));
-  return entry === undefined || entry.closing === true ? null : entry.host;
+  return entry === undefined || entry.closing === true || (entry.waits && !orWaits) ? null : entry.host;
 }
 
 /** A chat of a screen that isn't live by then waits for its computer, and holds up nothing else on the phone. */
@@ -3143,8 +3164,8 @@ const OPENING_MS = 10_000;
  * to come. `but` is the key of a chat that isn't asked about, such as a new one, which has no text to come.
  */
 export function anyRustChatOpening(but: string | null = null): boolean {
-  return [...hosts].some(([key, { host, seen, seenAt = 0, closing }]) => {
-    if (key === but) return false;
+  return [...hosts].some(([key, { host, seen, seenAt = 0, closing, waits }]) => {
+    if (key === but || waits) return false;
     const { status } = host.getState();
     // Left already: nobody waits for it.
     if (closing === true) return false;

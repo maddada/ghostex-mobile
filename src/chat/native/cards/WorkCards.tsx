@@ -315,6 +315,18 @@ export function dockHeightCap(space: number, keyboardUp: boolean): number {
 }
 
 /**
+ * Whether the dock's rows would have less room than a title and one row under it: a phone on its side, a low window.
+ * It comes folded to its header row then and opens with a tap, as it does while somebody types.
+ *
+ * CDXC:Coordinators 2027-01-01 WHY: on a phone lying on its side the open Inbox was as high as one title. It took the
+ * room of the chat's text and showed nothing but that title, which as a sticky header covered each row under it.
+ */
+export function dockTooLow(space: number): boolean {
+  const rows = dockHeightCap(space, false) - DOCK_HEAD_HEIGHT - DOCK_BORDERS;
+  return rows < 2 * DOCK_MIN_ROWS;
+}
+
+/**
  * The dock's overflow line, by what is hidden: "3 more done", "2 more need you · 1 more done". Never
  * says "need you" of a row that does not (a finished row has `needs` false). Same words as
  * gx-chat-core `work_cards::dock_more_label`.
@@ -366,6 +378,7 @@ export function WorkDock({
   onAskSettled,
   onUndoToast,
   typing = false,
+  low = false,
   errorShown = false,
   maxHeight,
   artFrame,
@@ -400,6 +413,8 @@ export function WorkDock({
   sessionId?: string;
   /** The chat box has the caret with the keyboard up, or a text past three lines: the dock folds to its bar until a tap opens it. */
   typing?: boolean;
+  /** There is hardly any room for the rows (`dockTooLow`): folded as while typing, and its titles don't stick. */
+  low?: boolean;
   /** An error banner sits above the dock: fold to the header row until the error clears or the user expands it. */
   errorShown?: boolean;
   /** The most height the whole dock may take (`dockHeightCap`); its rows scroll inside past it. */
@@ -435,9 +450,10 @@ export function WorkDock({
   // While he types or while an error banner sits above the dock, fold locally (not in the core):
   // when typing ends or the error goes away, the dock returns to its previous state.
   const [peek, setPeek] = useState(false);
+  const foldedHere = typing || low;
   useEffect(() => {
-    if (!typing) setPeek(false);
-  }, [typing]);
+    if (!foldedHere) setPeek(false);
+  }, [foldedHere]);
   const [errorPeek, setErrorPeek] = useState(false);
   useEffect(() => {
     if (!errorShown) setErrorPeek(false);
@@ -882,7 +898,7 @@ export function WorkDock({
     animateNextFold();
     for (const section of foldSections) if (flip.includes(section.key)) section.press();
   };
-  const collapsed = panelOpen || !collapsible || hiddenInCore || (errorShown && !errorPeek) || (typing && !peek && !stays);
+  const collapsed = panelOpen || !collapsible || hiddenInCore || (errorShown && !errorPeek) || (foldedHere && !peek && !stays);
   // Behind the panel it changes unseen, and as the panel goes it is there already.
   const eases = moves && !panelOpen && shownCollapsed.current !== null;
   if (eases && shownCollapsed.current !== collapsed) animateNextFold();
@@ -896,7 +912,7 @@ export function WorkDock({
   const unfoldInbox = () => {
     if (!collapsed) return;
     if (errorShown) setErrorPeek(true);
-    if (typing) setPeek(true);
+    if (foldedHere) setPeek(true);
     if (hiddenInCore) setOptimisticDockHidden(false);
   };
   /** The header's "to review" count: opens the Inbox with Review unfolded. */
@@ -1269,12 +1285,14 @@ export function WorkDock({
                   if (panelOpen) return openWorkPanel(panelKey);
                   if (!collapsed) {
                     if (errorShown) setErrorPeek(false);
-                    setOptimisticDockHidden(true);
+                    // Folded for want of room: with room again it is as it was.
+                    if (low && !stays) setPeek(false);
+                    else setOptimisticDockHidden(true);
                     return;
                   }
-                  // Folded for an error or typing: open it while that lasts; folded by him: open it for good.
+                  // Folded for an error, typing or want of room: open it while that lasts. Folded by him: for good.
                   if (errorShown) setErrorPeek(true);
-                  if (typing) setPeek(true);
+                  if (foldedHere) setPeek(true);
                   if (hiddenInCore) setOptimisticDockHidden(false);
                 }}
               />
@@ -1304,6 +1322,7 @@ export function WorkDock({
                       artPlace === null ? null : { ...artPlace, y: artPlace.y + STACK_GAP + lineHeight + headHeight }
                     }
                     contentContainerStyle={styles.dockRows}
+                    sticks={!low}
                     nestedScrollEnabled
                   >
                     {pings !== null ? (

@@ -96,6 +96,7 @@ import SettingsPageScreen from './src/screens/settings/SettingsPageScreen';
 import { SETTINGS_PAGES } from './src/screens/settings/pages';
 import StartingChatScreen from './src/screens/StartingChatScreen';
 import TerminalScreen from './src/screens/TerminalScreen';
+import PreparedBoundary from './src/screens/terminal-screen/PreparedBoundary';
 import VoiceScreen from './src/screens/VoiceScreen';
 import { initVoice } from './src/voice/conversation';
 import FindPromptScreen from './src/screens/FindPromptScreen';
@@ -487,7 +488,14 @@ function AppContent() {
                   <Stack.Screen
                     name="Terminal"
                     component={TerminalScreen}
+                    // In place of the stack's own `screenLayout`, whose `ArtPage` it keeps.
+                    layout={({ children }) => (
+                      <PreparedBoundary>
+                        <ArtPage route="Terminal">{children}</ArtPage>
+                      </PreparedBoundary>
+                    )}
                     options={({ route }) => ({
+                      headerShown: false,
                       title: route.params.title ?? 'Terminal',
                       headerStyle: { backgroundColor: terminalSurface.background },
                       contentStyle: { backgroundColor: terminalSurface.background },

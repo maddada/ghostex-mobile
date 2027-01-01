@@ -100,7 +100,7 @@ mock.module('./wasm-core/bridge', () => ({
   wasmCoreBridge: { currentPage: () => 1, onGrown: (listener) => void (grown = listener) },
 }));
 mock.module('../../screens/terminal-screen/session-lookups', () => ({ ...real.lookups, sessionOpensInChatView: () => true }));
-const { initChatReadAhead } = await import('./readAhead');
+const { initChatReadAhead, likelyChats, onLikelyChats } = await import('./readAhead');
 const { useInventoryStore } = await import('../../inventory/store');
 const { useMachinesStore } = await import('../../machines/store');
 
@@ -146,6 +146,9 @@ afterAll(() => {
 });
 
 test('a day with chats that run ahead', async () => {
+  let told = 0;
+  const stopTelling = onLikelyChats(() => (told += 1));
+  const likely = () => likelyChats(2).map(({ sessionId }) => sessionId);
   useMachinesStore.setState({ machines: [machine] });
   for (const [index, id] of ['a', 'b', 'c', 'd', 'e'].entries()) list[id] = { lastActiveAt: String(9 - index) };
   initChatReadAhead();
@@ -159,6 +162,9 @@ test('a day with chats that run ahead', async () => {
   expect(did()).toEqual(['text b', 'start a', 'text c', 'text d', 'text e', 'start b']);
   await pass(6_000);
   expect(did()).toEqual(['start c']);
+  // What the list prepares (`preparedChats.ts`): the likeliest whose rows are kept, which a's are not yet.
+  expect(likely()).toEqual(['b', 'c']);
+  expect(told).toBeGreaterThan(0);
   await pass(120_000);
   expect(did()).toEqual([]);
 
@@ -169,6 +175,13 @@ test('a day with chats that run ahead', async () => {
   await pass(20_000);
   expect(did()).toEqual(['start e', 'end c']);
   expect([...hosts.keys()].sort()).toEqual(['a', 'b', 'e']);
+  // The one opened last comes first now, and one whose agent sleeps can be drawn from its rows too.
+  list.b.isSleeping = true;
+  publish();
+  expect(likely()).toEqual(['e', 'b']);
+  list.b.isSleeping = false;
+  publish();
+  stopTelling();
 
   // News takes a place, at most one a minute; the chat opened last keeps its own.
   list.d = { lastActiveAt: '20', activity: 'attention' };
