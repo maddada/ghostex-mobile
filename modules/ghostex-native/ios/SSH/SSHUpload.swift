@@ -51,13 +51,17 @@ extension SSHConnection {
     private func openUploadChannel(
         generation: Int,
         what: String,
+        startsToo: Bool = false,
         open: @escaping (OpaquePointer) -> OpaquePointer?
     ) async throws -> OpaquePointer {
         let opener = try await awaitChannelOpenClaim(timeout: config.connectionTimeout)
+        // libssh2 opens an SCP upload's channel and starts the remote scp in one call, so it needs both turns.
+        defer { if channelOpenClaim != opener { releaseChannelAnswer(opener) } }
         // SCP's startup includes the remote scp's acknowledgement, which libssh2 waits for without a bound.
         let deadline = Date().addingTimeInterval(Self.abandonedOpenLimit)
         var started = false
         do {
+            if startsToo { try await awaitChannelAnswerClaim(opener, timeout: config.connectionTimeout) }
             while true {
                 try Task.checkCancellation()
                 if started, Date() >= deadline { throw SSHError.timeout }
@@ -104,7 +108,7 @@ extension SSHConnection {
         logger.info("Opening SCP upload channel [path: \(remotePath, privacy: .public)]")
 
         let size = Int64(data.count)
-        let scpChannel = try await openUploadChannel(generation: generation, what: "SCP") { session in
+        let scpChannel = try await openUploadChannel(generation: generation, what: "SCP", startsToo: true) { session in
             remotePath.withCString { libssh2_scp_send64(session, $0, permissions, size, 0, 0) }
         }
         // `finishUploadChannel` frees the channel: only a failure before it returns retires it.
@@ -140,36 +144,37 @@ extension SSHConnection {
             Self.openSessionChannel(session)
         }
         let exitStatus: Int32
+        let asker = UUID()
         do {
             _ = libssh2_channel_handle_extended_data2(
                 execChannel,
                 LIBSSH2_CHANNEL_EXTENDED_DATA_IGNORE
             )
 
+            try await awaitChannelAnswerClaim(asker, timeout: config.connectionTimeout)
             while true {
-                try Task.checkCancellation()
                 _ = try liveSession(since: generation)
-                let execResult = libssh2_channel_process_startup(
-                    execChannel,
-                    "exec",
-                    4,
-                    command,
-                    UInt32(command.utf8.count)
-                )
-                if execResult == 0 {
-                    break
-                }
+                let execResult = Self.startCommand(command, on: execChannel)
                 if execResult == Int32(LIBSSH2_ERROR_EAGAIN) {
                     await waitForSocket()
+                    try Task.checkCancellation()
                     continue
                 }
+                releaseChannelAnswer(asker)
+                if execResult == 0 { break }
                 throw SSHError.sftpFailed("Exec upload startup failed: \(execResult)")
             }
 
             try await writeUpload(data, to: execChannel, generation: generation, what: "Exec upload")
             exitStatus = try await finishUploadChannel(execChannel, generation: generation, drainOutput: true)
         } catch {
-            retireUploadChannel(execChannel, generation: generation)
+            if channelAnswerClaim == asker, sessionGeneration == generation, libssh2Session != nil {
+                // Given up before the computer answered its start.
+                abandonStart(AbandonedStart(owner: asker, channel: execChannel, command: command))
+            } else {
+                releaseChannelAnswer(asker)
+                retireUploadChannel(execChannel, generation: generation)
+            }
             throw error
         }
         // Checked after the catch: `finishUploadChannel` already freed the channel (retiring it again was a double free).

@@ -368,6 +368,10 @@ actor SSHConnection {
     /// (SSHChannelOpens.swift).
     var abandonedOpens: [AbandonedChannelOpen] = []
 
+    /// A command's start whose caller stopped waiting; it keeps the channel-answer claim until the computer answered
+    /// (SSHChannelOpens.swift).
+    var abandonedStart: AbandonedStart?
+
     /// Uploads running now; each holds a command slot like a command (`commandSlotsInUse`, SSHUpload.swift).
     var activeUploads = 0
 
@@ -388,6 +392,9 @@ actor SSHConnection {
      * retries a non-blocking open needs.
      */
     private(set) var channelOpenClaim: UUID?
+
+    /// Whose channel waits for the answer to a request (SSHChannelOpens.swift, `claimChannelAnswer`).
+    var channelAnswerClaim: UUID?
 
     let logger = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "app.ghostex.mobile",
@@ -1105,8 +1112,10 @@ actor SSHConnection {
         // owns, so a close that never finished draining is released with it.
         closingChannels.removeAll()
         abandonedOpens.removeAll()
+        abandonedStart = nil
         earlyChannels.removeAll()
         channelOpenClaim = nil
+        channelAnswerClaim = nil
         earlyOpen = nil
         // The socket is closed already (`detach` above): what is still queued can never be sent.
         sendQueue.detach("the connection was closed")
@@ -1142,6 +1151,15 @@ actor SSHConnection {
 
         let opener = try await awaitChannelOpenClaim(timeout: config.connectionTimeout)
         let channel = try await openShellChannel(opener, since: generation)
+        // One turn for all its steps: whatever starts meanwhile waits for them, as it did when they blocked.
+        let asker = UUID()
+        do {
+            try await awaitChannelAnswerClaim(asker, timeout: config.connectionTimeout)
+        } catch {
+            if sessionGeneration == generation, libssh2Session != nil { retireChannel(channel) }
+            throw error
+        }
+        defer { releaseChannelAnswer(asker) }
 
         // Advertise 24-bit color support; many servers gate env forwarding via
         // AcceptEnv, so ignore rejections.
@@ -1185,7 +1203,7 @@ actor SSHConnection {
             guard let command = startupCommand, !command.isEmpty else {
                 return libssh2_channel_process_startup(channel, "shell", 5, nil, 0)
             }
-            return libssh2_channel_process_startup(channel, "exec", 4, command, UInt32(command.utf8.count))
+            return Self.startCommand(command, on: channel)
         }
         guard startResult == 0 else {
             noteTransportError(Int(startResult))
@@ -1345,7 +1363,10 @@ actor SSHConnection {
                 let requestIds = Array(execRequests.keys)
                 for requestId in requestIds {
                     guard let request = execRequests[requestId] else { continue }
+                    let wasStarted = request.isStarted
                     guard ensureExecChannelReady(request) else { continue }
+                    // Whoever waits for its turn to start gets it on the next pass.
+                    if !wasStarted { didWork = true }
 
                     guard let execChannel = request.channel else { continue }
                     guard pumpExecInput(request, channel: execChannel, didWork: &didWork) else { continue }
@@ -1387,13 +1408,16 @@ actor SSHConnection {
             if driveAbandonedOpens() {
                 didWork = true
             }
+            if driveAbandonedStart() {
+                didWork = true
+            }
 
             noteSendQueueFailure()
 
             // Channels still being closed keep the loop alive: nothing else
             // drives their EAGAIN retries. So do queued bytes.
             if shellChannels.isEmpty, execRequests.isEmpty, forwardChannels.isEmpty,
-                closingChannels.isEmpty, abandonedOpens.isEmpty, sendQueue.pendingBytes == 0 {
+                closingChannels.isEmpty, abandonedOpens.isEmpty, abandonedStart == nil, sendQueue.pendingBytes == 0 {
                 break
             }
 
@@ -1446,6 +1470,7 @@ actor SSHConnection {
         execRequests.removeAll()
         for request in requests.values {
             releaseChannelOpen(request.id)
+            releaseChannelAnswer(request.id)
             if let channel = request.channel {
                 libssh2_channel_close(channel)
                 libssh2_channel_free(channel)
@@ -1490,16 +1515,13 @@ actor SSHConnection {
         }
 
         if !request.isStarted, let execChannel = request.channel {
-            let execResult = libssh2_channel_process_startup(
-                execChannel,
-                "exec",
-                4,
-                request.command,
-                UInt32(request.command.utf8.count)
-            )
+            // Another channel waits for an answer; retry on a later pass.
+            guard claimChannelAnswer(request.id) else { return false }
+            let execResult = Self.startCommand(request.command, on: execChannel)
             if execResult == Int32(LIBSSH2_ERROR_EAGAIN) {
                 return false
             }
+            releaseChannelAnswer(request.id)
             if execResult != 0 {
                 finishExecRequest(request.id, error: SSHError.unknown("Exec failed: \(execResult)"))
                 return false
@@ -1586,6 +1608,12 @@ actor SSHConnection {
         let channel = request.channel
         request.channel = nil
 
+        if let channel, channelAnswerClaim == requestId {
+            // The computer has not answered its start yet.
+            request.settle(.failure(error ?? SSHError.channelOpenFailed))
+            abandonStart(AbandonedStart(owner: requestId, channel: channel, command: request.command))
+            return
+        }
         if let error {
             request.settle(.failure(error))
             if let channel { retireChannel(channel, holdsCommandSlot: true) }
@@ -1639,6 +1667,11 @@ actor SSHConnection {
     /// A command channel's open, the same call every time (an abandoned one is resumed with it).
     static func openSessionChannel(_ session: OpaquePointer) -> OpaquePointer? {
         libssh2_channel_open_ex(session, "session", UInt32("session".utf8.count), 2 * 1024 * 1024, 32768, nil, 0)
+    }
+
+    /// Starts a command on its channel, the same call until the computer answered.
+    static func startCommand(_ command: String, on channel: OpaquePointer) -> Int32 {
+        libssh2_channel_process_startup(channel, "exec", 4, command, UInt32(command.utf8.count))
     }
 
     static func lastErrorText(_ session: OpaquePointer) -> String {
@@ -1824,7 +1857,7 @@ actor SSHConnection {
 
     private var commandSlotsInUse: Int {
         execRequests.count + activeUploads + closingChannels.filter(\.holdsCommandSlot).count
-            + abandonedOpens.filter(\.holdsCommandSlot).count
+            + abandonedOpens.filter(\.holdsCommandSlot).count + (abandonedStart == nil ? 0 : 1)
     }
 
     func awaitCommandSlot(admission: TimeInterval) async throws {
