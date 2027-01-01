@@ -20,6 +20,7 @@ import { FlatList as GestureFlatList } from 'react-native-gesture-handler';
 import { useHorizontalSwipeGesture } from '../../components/common/HorizontalSwipe';
 import { FoldListFrame } from '../../components/common/foldGap';
 import { useLaptopFold } from '../../components/common/verticalBar/laptopFold';
+import { noteListMoves } from '../terminal-screen/preparedChats';
 import { roomAfter } from './steadyEnd';
 
 export type SessionListProps<ItemT> = Omit<FlatListProps<ItemT>, 'renderScrollComponent' | 'ref'>;
@@ -56,6 +57,7 @@ function useSteadyEnd<T>({ data, keyExtractor }: SessionListProps<T>, shows: str
   }
   const events = useMemo(() => {
     const moved = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>): void => {
+      noteListMoves();
       at.current.offset = nativeEvent.contentOffset.y;
     };
     /** Takes away what no longer shows, only while the empty room is what makes the list this high. */
