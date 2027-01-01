@@ -78,6 +78,18 @@ test('it is closed when the message is refused, when the computer is away again,
   expect([away.opened, away.closed]).toEqual([['S1'], 1]);
 });
 
+test('a message that was on its way when the app closed goes too, and not to another computer', async () => {
+  const onItsWay = { id: 'a', text: 'a', goes: { mode: 'send', waits: true } };
+  const it = phone({ 'remote-pc:P1:S1': [onItsWay] }, (record) => record.filter((message) => !message.goes));
+  await it.send('pc');
+  expect([it.opened, it.closed]).toEqual([['S1'], 1]);
+  const other = phone({ 'remote-pc:P1:S1': [onItsWay] });
+  await other.leaveToPerson('pc');
+  await other.send('pc');
+  expect(other.opened).toEqual([]);
+  expect(JSON.parse(other.store.get('remote-pc:P1:S1'))).toEqual([{ id: 'a', text: 'a' }]);
+});
+
 test('a second sign meanwhile opens nothing twice, and looks once more afterwards', async () => {
   const it = phone({ 'remote-pc:P1:S1': [kept('a')] });
   const first = it.send('pc');
