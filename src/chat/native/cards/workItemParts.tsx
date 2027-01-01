@@ -1234,7 +1234,7 @@ export type WorkMenuRow = {
   separator?: true;
   /** The rows this one opens in place (More of a page's menu). */
   rows?: WorkMenuRow[];
-  /** What the app itself runs (Share link, Import answers). */
+  /** What the app itself runs (Share). */
   local?: PageRowLocal;
   /** Words a pick copies to the clipboard (Copy reference). */
   copy?: string;
@@ -1424,10 +1424,7 @@ export function WorkMenuList({
   const pageRows = usePageRows();
   /** The row whose own rows show in place of the menu's (More). */
   const [inside, setInside] = useState<WorkMenuRow | null>(null);
-  const shown = (inside?.rows ?? rows).filter(
-    ({ local }) =>
-      (local?.run !== 'shareLink' || pageRows.shares) && (local?.run !== 'sendToClaude' || pageRows.claude),
-  );
+  const shown = inside?.rows ?? rows;
   // Review's Merge waits from when the rows show, the menu open meanwhile; the other rows answer nothing.
   const guard = useAnswerGuard(JSON.stringify([snoozing !== null, inside?.label ?? '']), []);
   if (snoozing !== null) {
