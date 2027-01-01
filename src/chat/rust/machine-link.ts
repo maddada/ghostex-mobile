@@ -151,6 +151,11 @@ const HEAVY_READ_METHODS = new Set([
 ]);
 /** The heavy reads that bring a picture or a page, which can be many times larger than a chat. */
 const FILE_READ_METHODS = new Set(['readSessionChatImage', 'readVisualPageThumbnail', 'readVisualPageSource']);
+/** How large the answer was that a chat's read came with, for the timings. */
+const readBytes = new WeakMap<object, number>();
+export function readAnswerBytes({ result }: RpcAnswer): number | undefined {
+  return typeof result === 'object' && result !== null ? readBytes.get(result) : undefined;
+}
 /** Requests that only read, so a lost one may simply be asked again. */
 const READ_ONLY_METHODS = new Set([
   'readSessionChat',
@@ -1591,7 +1596,11 @@ class ChatMachineLink {
         const message = "Ghostex on the computer didn't answer properly. Check that it's open there, then try again.";
         return { kind: 'answered', answer: { error: { code: null, message, endpoint } } };
       }
-      return { kind: 'answered', answer: { result: envelope.result ?? null, error: null } };
+      const result = envelope.result ?? null;
+      if (method === 'readSessionChat' && typeof result === 'object' && result !== null) {
+        readBytes.set(result, text.length);
+      }
+      return { kind: 'answered', answer: { result, error: null } };
     } catch (error) {
       // The raw OkHttp text ("unexpected end of stream on http://127.0.0.1:…") is for logcat only.
       console.warn(`[chat-link] ${method} lost: ${errorMessage(error)}`);

@@ -100,7 +100,13 @@ import {
 } from './storage';
 import { recordOnboardingStep } from '../../analytics/onboarding';
 import { isDemoMachine } from '../../demo/identity';
-import { chatMachineLink, chatWritesEnd, noteChatAttention, TOOL_OUTPUT_CUT_CAPABILITY } from './machine-link';
+import {
+  chatMachineLink,
+  chatWritesEnd,
+  noteChatAttention,
+  readAnswerBytes,
+  TOOL_OUTPUT_CUT_CAPABILITY,
+} from './machine-link';
 import { findUploadTokens, uploadPath } from './uploadTokens';
 import {
   KEEP_INLINE_LABEL,
@@ -121,7 +127,7 @@ import { AttachmentCarrier } from './carryAttachments';
 import { useInventoryStore } from '../../inventory/store';
 import { jsonValuesEqual } from '../../inventory/keepUnchanged';
 import { SessionChatStream, sessionChatRpc, type LongPollCallbacks, type RpcAnswer } from './transport';
-import { netSpan } from '../../netlog/netlog';
+import { netEvent, netSpan } from '../../netlog/netlog';
 import { markSessionAnswer, markSessionOpen } from '../../terminal/openTiming';
 import { arr, asJson, obj, str } from '../native/cards/json';
 import { dictationInserted } from '../native/composer/dictationTarget';
@@ -700,7 +706,7 @@ export class RustChatHost {
       };
       void ahead.answer.then((answer) => {
         ahead.arrived = answer;
-        if (answer.error === null) markSessionAnswer(this.openTraceKey, 'read');
+        if (answer.error === null) markSessionAnswer(this.openTraceKey, 'read', readAnswerBytes(answer));
       });
       this.prefetchedRead = ahead;
     }
@@ -2632,7 +2638,8 @@ export class RustChatHost {
       const event = this.settled(requestId, answer);
       if (liveRead && answer.error === null) {
         this.liveEvents.add(event);
-        markSessionAnswer(this.openTraceKey, 'read');
+        // The one row isn't the chat: the rows come with the first frame, or with the read of all of them.
+        if (!oneRow) markSessionAnswer(this.openTraceKey, 'read', readAnswerBytes(answer));
       }
       this.enqueue(event);
     });
@@ -2648,9 +2655,11 @@ export class RustChatHost {
     const { firstFrame } = this;
     // Not `unreachable`: with the frame there, the core takes this as nothing more to come.
     const came: RpcAnswer = { error: { code: 'frameCame', message: '', endpoint: '/api/readSessionChat' } };
+    const since = Date.now();
     await firstFrame.hold();
     await writtenOrAfter(machine.id, WRITES_FIRST_MS);
     if (!firstFrame.owed()) return came;
+    netEvent(machine.id, 'chat.askedAgain', { heldMs: Date.now() - since });
     const off = new AbortController();
     const giveWay = (): void => off.abort();
     this.readGivesWay = giveWay;

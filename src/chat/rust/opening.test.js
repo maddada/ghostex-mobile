@@ -107,6 +107,8 @@ const {
   startRustChatHost,
 } = await import('./host');
 const { chatMachineLink, whileWriting } = await import('./machine-link');
+const { markSessionOpenTap } = await import('../../terminal/openTiming');
+const { subscribeNetlog } = await import('../../netlog/netlog');
 afterAll(() => {
   mock.module('../../../modules/ghostex-native/src', () => real.native);
   mock.module('./core-backend', () => real.backend);
@@ -630,6 +632,46 @@ test('all rows are read, once, when nothing of the first frame comes any more', 
   await pause();
   expect(asked.length).toBe(2);
   expect(settledEvents()).toEqual(['rpcSettled', 'rpcSettled']);
+});
+
+/** The steps `go` adds to the timings of the computer `two`, without the clock. */
+const timed = async (go) => {
+  const steps = [];
+  const stop = subscribeNetlog(({ machineId, kind, name, attrs }) => {
+    if (machineId === 'two' && /^chat\.(answer|askedAgain)$/.test(name) && kind !== 'start') steps.push([name, attrs]);
+  });
+  await go();
+  stop();
+  return steps;
+};
+
+test("the timings count the chat's rows as its answer, not the one row before, and say how large they were", async () => {
+  const held = Promise.withResolvers();
+  frameHeld = held.promise;
+  const steps = await timed(async () => {
+    markSessionOpenTap(`two:s${last + 1}`);
+    await readsAll();
+    stream.onFrame({ type: 'sessionChatSnapshot' }, 'x'.repeat(2_000));
+    held.resolve();
+    await pause();
+  });
+  expect(steps).toEqual([['chat.answer', { kind: 'stream', bytes: 2_000 }]]);
+});
+
+test('the timings say when all rows were asked for again', async () => {
+  const held = Promise.withResolvers();
+  frameHeld = held.promise;
+  const steps = await timed(async () => {
+    markSessionOpenTap(`two:s${last + 1}`);
+    await readsAll();
+    held.resolve();
+    await pause();
+    asked[1].resolve({ result: { epoch: 7, messages: [] }, error: null });
+    await pause();
+  });
+  expect(steps.map(([name]) => name)).toEqual(['chat.askedAgain', 'chat.answer']);
+  expect(Object.keys(steps[0][1])).toEqual(['heldMs']);
+  expect(steps[1][1].kind).toBe('read');
 });
 
 test('a message goes ahead of reading all rows: what is on its way is waited for, what is sent later calls the read off', async () => {

@@ -45,8 +45,8 @@ export function markSessionOpenTap(sessionKey: string): void {
 }
 
 /**
- * The first answer of the computer itself is in the app, not worked in yet: up to here it is the computer and the line,
- * from here on the phone. `core.answer` before it is the phone's own chat core, which answers the start.
+ * The first answer of the computer with the chat's rows is in the app, not worked in yet: up to here it is the computer
+ * and the line, from here on the phone. `core.answer` before it is the phone's own chat core, which answers the start.
  */
 export function markSessionAnswer(sessionKey: string, kind: 'read' | 'stream', bytes?: number): void {
   traces.get(sessionKey)?.answered.end('ok', { kind, bytes });
