@@ -45,6 +45,8 @@ export type ChatSessionComputer = {
   sendWaitMs?: number;
   /** The phone keeps a message itself when no other computer can hold it (gx-chat-core `keeps_sends`). */
   keepsSends?: boolean;
+  /** The entry's pairing now: a kept message goes only under the one it was written under (`pairingMark.ts`). */
+  pairing?: string;
 };
 
 /** The three calls that go to the computer holding the message, never the session's own. */
@@ -106,7 +108,10 @@ export function sessionComputer(machineId: string, projectId: string, sessionId:
   if (check?.answeredAtMs !== undefined) computer.answeredAtMs = check.answeredAtMs;
   const waitMs = sendWaitMs(machineId);
   if (waitMs !== null) computer.sendWaitMs = waitMs;
-  if (keepsSends(machineId)) computer.keepsSends = true;
+  if (machine?.pairingMark !== undefined) {
+    computer.pairing = machine.pairingMark;
+    if (keepsSends(machineId)) computer.keepsSends = true;
+  }
   return computer;
 }
 

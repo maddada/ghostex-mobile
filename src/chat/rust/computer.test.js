@@ -35,7 +35,7 @@ const { useInventoryStore } = await import('../../inventory/store');
 /** The phone's computers, and which of them it can't reach. */
 function computers(ids, away = []) {
   const inventory = (id) => ({ hasLoaded: true, lastError: away.includes(id) ? 'no answer' : null, summary: null });
-  useMachinesStore.setState({ machines: ids.map((id) => ({ id, name: id })) });
+  useMachinesStore.setState({ machines: ids.map((id) => ({ id, name: id, pairingMark: `${id}-1` })) });
   useInventoryStore.setState({ inventoriesByMachineId: Object.fromEntries(ids.map((id) => [id, inventory(id)])) });
 }
 const waits = (id) => sessionComputer(id, 'P', 'S').sendWaitMs;
@@ -189,6 +189,18 @@ test('the phone keeps a message for every computer but one known to type it twic
   capabilities = { once: ['linkCompression'] };
   expect(keeps('once')).toBe(false);
   capabilities = {};
+});
+
+test('a chat hears under which pairing its computer is, and nothing is kept for one without', () => {
+  computers(['pc']);
+  const marks = [];
+  const stop = subscribeSessionComputer('pc', 'P', 'S', (computer) => marks.push(computer.pairing));
+  expect(sessionComputer('pc', 'P', 'S').pairing).toBe('pc-1');
+  useMachinesStore.setState({ machines: [{ id: 'pc', name: 'pc', pairingMark: 'pc-2' }] });
+  expect(marks).toEqual(['pc-2']);
+  stop();
+  useMachinesStore.setState({ machines: [{ id: 'pc', name: 'pc' }] });
+  expect(sessionComputer('pc', 'P', 'S')).not.toHaveProperty('keepsSends');
 });
 
 test('an open chat gives up what it keeps when its entry is paired with another computer', () => {

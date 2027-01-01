@@ -11,10 +11,12 @@
  * textual match cannot hit anything else. Where the kept machine already has
  * its own entry, that entry wins and the dropped machine's copy is discarded,
  * except for a chat's unsent text (`draftOf`) and the messages the phone keeps for
- * the computer, which both go (`joinUnsent`).
+ * the computer, which both go (`joinUnsent`). Those go on under the kept machine's pairing (`underPairing`).
  *
  * The planner is pure (`bun test` runs it); `migrateMachineData` applies it.
  */
+
+import type { PairingMarks } from './pairingMark';
 
 export type IdRenames = ReadonlyMap<string, string>;
 
@@ -88,6 +90,24 @@ function draftReplaces(dropped: string, kept: string | null | undefined): boolea
 /** The messages of a chat that are not delivered yet (gx-chat-core `composer/unsend.rs`, `chat/rust/storage.ts`). */
 const UNSENT_PREFIX = 'ghostex.sessionChat.unsend.';
 
+/**
+ * The two entries are one computer, so a message written under the dropped one's pairing is now one of the kept one's. A
+ * message from an earlier pairing of that entry keeps its own, and stays for the person.
+ */
+function underPairing(raw: string, dropped: string | undefined, kept: string | undefined): string {
+  if (dropped === undefined || kept === undefined) return raw;
+  try {
+    const record = JSON.parse(raw) as { v: string };
+    const messages = JSON.parse(record.v) as Record<string, { pairing?: unknown } | null | undefined>[];
+    for (const message of messages) {
+      for (const way of [message.unsent, message.goes]) if (way?.pairing === dropped) way.pairing = kept;
+    }
+    return JSON.stringify({ ...record, v: JSON.stringify(messages) });
+  } catch {
+    return raw;
+  }
+}
+
 /** Both entries' messages, each once: losing one record loses what the phone keeps for the computer. */
 function joinUnsent(dropped: string, kept: string): string {
   try {
@@ -108,6 +128,7 @@ export function planStorageMigration(
   rows: readonly (readonly [string, string | null])[],
   renames: IdRenames,
   skipKeys: ReadonlySet<string> = new Set(),
+  marks: PairingMarks = new Map(),
 ): StoragePlan {
   const plan: StoragePlan = { set: [], remove: [] };
   if (renames.size === 0) return plan;
@@ -123,7 +144,9 @@ export function planStorageMigration(
     plan.remove.push(key);
     if (nextKey.startsWith(UNSENT_PREFIX)) {
       const own = existing.get(nextKey);
-      const joined = own == null ? nextValue : joinUnsent(nextValue, own);
+      const [dropped, kept] = [...renames].find(([from]) => key.includes(from)) ?? ['', ''];
+      const moved = underPairing(nextValue, marks.get(dropped), marks.get(kept));
+      const joined = own == null ? moved : joinUnsent(moved, own);
       existing.set(nextKey, joined);
       plan.set.push([nextKey, joined]);
       continue;
@@ -147,11 +170,12 @@ export async function migrateMachineData(
   storage: MigrationStorage,
   renames: IdRenames,
   skipKeys: ReadonlySet<string>,
+  marks: PairingMarks,
 ): Promise<void> {
   if (renames.size === 0) return;
   const keys = await storage.getAllKeys();
   const rows = await storage.multiGet(keys);
-  const plan = planStorageMigration(rows, renames, skipKeys);
+  const plan = planStorageMigration(rows, renames, skipKeys, marks);
   if (plan.set.length > 0) await storage.multiSet(plan.set);
   if (plan.remove.length > 0) await storage.multiRemove(plan.remove);
 }
