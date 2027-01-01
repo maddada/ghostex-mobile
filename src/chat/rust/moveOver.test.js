@@ -82,7 +82,7 @@ afterAll(() => {
   mock.module('../../remote/gxserverPort', () => real.port);
 });
 
-const { chatMachineLink, chatWritesEnd, onChatLinkSuspect } = await import('./machine-link');
+const { chatMachineLink, chatWritesEnd, onChatLinkSuspect, readAnswerBytes } = await import('./machine-link');
 const { sessionChatRpc } = await import('./transport');
 const { readComputerChat } = await import('../../notifications/answerDirect');
 const { letOldFinish, oldConnectionRuns } = await import('../../remote/oldConnection');
@@ -455,6 +455,16 @@ test('a socket straight through the tunnel stays one, also once SSH has signed i
   expect(chats.socketWay()).toBe('ssh');
   sockets.at(-1).onclose();
   expect(chats.socketWay()).toBeNull();
+});
+
+test('how large the answer to a read was is known for the timings', async () => {
+  const { chats } = await openChat(['firstMessages'], true);
+  const read = chats.rpc('readSessionChat', { projectId: 'P', limit: 300 }, 20_000);
+  await until(() => requests.length === 1);
+  requests[0].answer({ epoch: 7, messages: ['a'] });
+  const answer = await read;
+  expect(readAnswerBytes(answer)).toBe(JSON.stringify({ ok: true, result: answer.result }).length);
+  expect(readAnswerBytes({ error: { code: null, message: '', endpoint: '' } })).toBeUndefined();
 });
 
 test('a question from before the change does not make the new connection suspect, one from after it does', async () => {
