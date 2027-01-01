@@ -84,7 +84,7 @@ import { DetailsToggle } from './cards/DetailsToggle';
 import { ErrorLine } from './cards/ErrorLine';
 import { useCardText } from './cards/primitives';
 import { ToneButton, ToneCard } from './cards/ToneCard';
-import { InboxPlaceholder, WorkDock, dockHeightCap, workDockShown } from './cards/WorkCards';
+import { InboxPlaceholder, WorkDock, dockHeightCap, dockTooLow, workDockShown } from './cards/WorkCards';
 import { SuggestedPromptPill, suggestedPromptGapBelow } from './cards/SuggestedPromptPill';
 import { SUGGESTED_PROMPTS_ON_PHONE } from './cards/suggestedPromptsOnPhone';
 import { useChatColumn } from './chatColumn';
@@ -1221,6 +1221,8 @@ export default function NativeChatScreen({
                     onAskSettled={(title) => show(title, false)}
                     onUndoToast={showUndo}
                     typing={composerShown && (((composerFocused || beside || caretComes) && keyboardUp) || composerLong)}
+                    // Not with the keyboard up: a reply may be written in the Inbox itself.
+                    low={!keyboardUp && columnFrame.height >= 0 && dockTooLow(dockSpace)}
                     errorShown={errorBannerShown}
                     artFrame={column}
                     moves={visible}
