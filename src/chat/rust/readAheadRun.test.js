@@ -29,7 +29,7 @@ let slow = false;
 let takes = 0;
 /** How long its rows are on their way, and the messages that try the line. */
 let line = 0;
-/** What happens at the next question that times the way. */
+/** What happens at the next answer that times the way. */
 let onTrip = () => undefined;
 let grown;
 let opening = false;
@@ -100,10 +100,12 @@ mock.module('./machine-link', () => ({
   ...real.link,
   chatMachineLink: () => ({ current: () => 'socket', capabilities: () => [] }),
 }));
-mock.module('../../machines/connectionHealth', () => ({ ...real.health, roundTrip: async () => (onTrip(), 5) }));
+mock.module('../../machines/connectionHealth', () => ({ ...real.health, roundTrip: async () => 5 }));
 mock.module('./transport', () => ({
   ...real.transport,
-  sessionChatRpc: async ({ id }, _method, { sessionId }) => {
+  sessionChatRpc: async ({ id }, _method, { sessionId, limit }) => {
+    // One message comes before and after them, to time the way.
+    if (limit === 1) return onTrip(), noteAsked(id)(true), { result: 'x'.repeat(4_000), error: null };
     tried.push(sessionId);
     const end = beginLinkTransfer(id, 30_000);
     if (line > 0) await new Promise((resolve) => setTimeout(resolve, line));

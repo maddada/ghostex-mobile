@@ -15,9 +15,9 @@ import { somebodyWaits } from './readAhead';
 /** So long no finger was on the screen before a line nothing is known of is tried, and one that was slow before. */
 const QUIET_MS = 400;
 const SLOW_QUIET_MS = 2_500;
-/** After so many tries that proved nothing, as something else was asked meanwhile, a line is taken for a normal one. */
-const UNPROVEN_TRIES = 3;
-const unproven = new Map<string, number>();
+/** A try that proved nothing, as something else was asked meanwhile, is made again after this long. */
+const AGAIN_MS = 2_000;
+const againAt = new Map<string, number>();
 
 /** Costs the line nothing: the chat runs already, or has no computer. */
 const free = (target: RustChatTarget): boolean =>
@@ -33,13 +33,12 @@ export function besideMayLoad(target: RustChatTarget): boolean {
   if (free(target)) return true;
   const { id } = target.machine;
   const stands = lineStands(id);
-  if (stands !== 'untried') unproven.delete(id);
-  if (stands === 'fine' || (unproven.get(id) ?? 0) >= UNPROVEN_TRIES) return true;
+  if (stands === 'fine') return true;
   const quietMs = stands === 'slow' ? SLOW_QUIET_MS : QUIET_MS;
   const waited = (): boolean => somebodyWaits(quietMs);
-  if (lineRestsFor(id, Date.now()) > 0 || waited()) return false;
-  void tryLine(target, waited).then((asked) => {
-    if (asked && lineStands(id) === 'untried') unproven.set(id, (unproven.get(id) ?? 0) + 1);
+  if (lineRestsFor(id, Date.now()) > 0 || Date.now() < (againAt.get(id) ?? 0) || waited()) return false;
+  void tryLine(target, waited).then(() => {
+    if (lineStands(id) === 'untried') againAt.set(id, Date.now() + AGAIN_MS);
   });
   return false;
 }

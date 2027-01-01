@@ -6,7 +6,8 @@
  * A line is tried with a few messages that are thrown away, and only a line that proved fast brings anything ahead.
  * It counted as fast by mistake when somebody opened a chat while the way there and back was timed: that chat's answers
  * made the way look longer than the messages took. So a try proves nothing when anything else was asked meanwhile, the
- * shortest of three ways counts, and after a slow try it takes two fast ones.
+ * shorter of two ways counts, and after a slow try it takes two fast ones. What the computer and the phone do for an answer
+ * is not the line's: the way is timed with an answer of one message, and a little more is taken off for the larger one.
  */
 
 import { roundTrip } from '../../machines/connectionHealth';
@@ -15,6 +16,9 @@ import { linkAsked } from '../../remote/linkActivity';
 import { firstRead, type RustChatTarget } from './host';
 import { sessionChatRpc } from './transport';
 
+/** What the computer and the phone may take longer for a try than for one message. Less for a small one. */
+const OWN_WORK_MS = 50;
+const OWN_WORK_BYTES = 7_000;
 /** A chat that starts ahead: the largest first read seen in real chats (151 KB) and its other questions. */
 const WHOLE_CHAT_BYTES = 170_000;
 /** A line that takes longer than this for a whole chat brings nothing ahead. */
@@ -39,15 +43,17 @@ const LONG_MS = 1_000;
 export type Tried = { slow: number; proofs: number; until: number };
 
 const tried = new Map<string, Tried & { generation: number }>();
-/** The lines that were slow and haven't proved fast since. A new connection doesn't change that: most are on the same network. */
+/** The lines that were slow twice and haven't proved fast since. A new connection doesn't change that: most are on the same network. */
 const slowLines = new Set<string>();
 
-/** Whether a line brings a whole chat in time, by an answer of `size` characters that took `tookMs`, where the way there and back is `wayMs`. */
+/** Whether a line brings a whole chat in time, by `size` more characters that came within `tookMs` where the way takes `wayMs`. */
 export function fastLine(size: number, tookMs: number, wayMs: number): boolean {
   if (size === 0) return false;
+  const bytes = size / PACKED;
+  const ownMs = OWN_WORK_MS * Math.min(1, bytes / OWN_WORK_BYTES);
   // No answer is faster than the way: one of the two was disturbed, so the way is not taken off.
-  const onLineMs = tookMs > wayMs ? tookMs - wayMs : tookMs;
-  return (onLineMs * WHOLE_CHAT_BYTES) / Math.max(size / PACKED, LEAST_BYTES) <= WHOLE_CHAT_MS;
+  const onLineMs = Math.max(0, (tookMs > wayMs ? tookMs - wayMs : tookMs) - ownMs);
+  return (onLineMs * WHOLE_CHAT_BYTES) / Math.max(bytes, LEAST_BYTES) <= WHOLE_CHAT_MS;
 }
 
 /** What is known of a line after one more try. */
@@ -87,13 +93,31 @@ export function lineRestsFor(machineId: string, nowMs: number): number {
 /** What is known of a computer's line for what loads over a normal one, tried or not proved fast lately (`besideAhead.ts`). */
 export function lineStands(machineId: string): 'slow' | 'untried' | 'fine' {
   if (slowLines.has(machineId)) return 'slow';
-  return triedOn(machineId) === undefined ? 'untried' : 'fine';
+  const line = triedOn(machineId);
+  // Slow once may have been the computer.
+  return line === undefined || line.slow > 0 ? 'untried' : 'fine';
 }
 
 /** Something took long over a line that counts as fast: it has to prove itself anew. */
 export function doubtLine(machineId: string): void {
   tried.set(machineId, { slow: 1, proofs: 0, until: 0, generation: connectionGeneration(machineId) });
-  slowLines.add(machineId);
+}
+
+/** Asks for the chat's last `limit` messages. Null for the computer's own no, size 0 when no answer came. */
+async function timed(target: RustChatTarget, limit: number): Promise<{ size: number; tookMs: number } | null> {
+  const askedAt = Date.now();
+  let giveUp: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    giveUp = setTimeout(() => resolve(null), GIVE_UP_MS);
+  });
+  const answer = await Promise.race([
+    sessionChatRpc(target.machine, 'readSessionChat', { ...firstRead(target), limit }),
+    late,
+  ]);
+  clearTimeout(giveUp);
+  const tookMs = Date.now() - askedAt;
+  if (answer === null || answer.error?.code === 'unreachable') return { size: 0, tookMs };
+  return answer.error === null ? { size: JSON.stringify(answer).length, tookMs } : null;
 }
 
 /** The way there and back; 0 when it can't be told, and then all of an answer's time counts as the line's. */
@@ -102,13 +126,10 @@ async function wayOf(machine: RustChatTarget['machine']): Promise<number> {
 }
 
 /** The tries under way, by computer: a second one beside it would prove nothing, nor let the first. */
-const trying = new Map<string, Promise<boolean>>();
+const trying = new Map<string, Promise<void>>();
 
-/**
- * Tries a computer's line with a few messages of one of its chats. `stopped`: whether somebody waits for something now.
- * False when they were not even asked for.
- */
-export function tryLine(target: RustChatTarget, stopped: () => boolean): Promise<boolean> {
+/** Tries a computer's line with a few messages of one of its chats. `stopped`: whether somebody waits for something now. */
+export function tryLine(target: RustChatTarget, stopped: () => boolean): Promise<void> {
   const { id } = target.machine;
   const running = trying.get(id);
   if (running !== undefined) return running;
@@ -117,34 +138,35 @@ export function tryLine(target: RustChatTarget, stopped: () => boolean): Promise
   return one;
 }
 
-async function tryOnce(target: RustChatTarget, stopped: () => boolean): Promise<boolean> {
+async function tryOnce(target: RustChatTarget, stopped: () => boolean): Promise<void> {
   const { machine } = target;
   const generation = connectionGeneration(machine.id);
   const askedBefore = linkAsked(machine.id);
-  // The first may have to open what the others and the messages go over.
-  const ways = [await wayOf(machine), await wayOf(machine)];
-  if (stopped()) return false;
-  const askedAt = Date.now();
-  let limit: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<null>((resolve) => {
-    limit = setTimeout(() => resolve(null), GIVE_UP_MS);
-  });
-  const read = { ...firstRead(target), limit: TRY_MESSAGES };
-  const answer = await Promise.race([sessionChatRpc(machine, 'readSessionChat', read), late]);
-  clearTimeout(limit);
-  const tookMs = Date.now() - askedAt;
-  ways.push(await wayOf(machine));
-  if (generation !== connectionGeneration(machine.id)) return true;
+  const first = await timed(target, 1);
+  if (stopped()) return;
   // The computer's own no, for a chat that is gone for example, says nothing about the line.
-  if (answer !== null && answer.error !== null && answer.error.code !== 'unreachable') return true;
-  const size = answer === null || answer.error !== null ? 0 : JSON.stringify(answer).length;
-  const wayMs = Math.min(...ways);
-  const fast = fastLine(size, tookMs, wayMs);
-  const alone = linkAsked(machine.id) === askedBefore + 1 && !stopped();
-  if (!alone && (fast || tookMs - wayMs < LONG_MS)) return true;
-  const verdict = judged(triedOn(machine.id), fast, tookMs, Date.now());
+  if (first === null) return;
+  const large = first.size === 0 ? first : await timed(target, TRY_MESSAGES);
+  const last = large === null || large.size === 0 ? first : await timed(target, 1);
+  if (large === null || last === null || generation !== connectionGeneration(machine.id)) return;
+  let wayMs = Math.min(first.tookMs, last.tookMs);
+  let size = large.size - Math.min(first.size, last.size);
+  let asked = 3;
+  if (large.size === 0 || last.size === 0) {
+    size = 0;
+    wayMs = 0;
+    asked = large === first ? 1 : large.size === 0 ? 2 : 3;
+  } else if (size < LEAST_BYTES * PACKED) {
+    // A short chat: both were nearly the same, so the large one is held against a question with hardly any answer.
+    size = large.size;
+    wayMs = Math.min(await wayOf(machine), await wayOf(machine));
+  }
+  const fast = fastLine(size, large.tookMs, wayMs);
+  const alone = linkAsked(machine.id) === askedBefore + asked && !stopped();
+  if (generation !== connectionGeneration(machine.id)) return;
+  if (!alone && (fast || large.tookMs - wayMs < LONG_MS)) return;
+  const verdict = judged(triedOn(machine.id), fast, large.tookMs, Date.now());
   tried.set(machine.id, { ...verdict, generation });
-  if (!fast) slowLines.add(machine.id);
+  if (verdict.slow > 1 && !fast) slowLines.add(machine.id);
   else if (verdict.slow === 0) slowLines.delete(machine.id);
-  return true;
 }

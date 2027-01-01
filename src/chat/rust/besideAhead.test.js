@@ -1,5 +1,5 @@
 // When the chats of the tabs beside the open one may load before anybody goes there (`besideAhead.ts`).
-import { afterAll, beforeEach, expect, mock, test } from 'bun:test';
+import { afterAll, beforeEach, expect, jest, mock, test } from 'bun:test';
 
 const real = {
   host: { ...(await import('./host')) },
@@ -14,7 +14,6 @@ let quietFor = 10_000;
 let tries = [];
 /** What a try finds out: null for nothing. */
 let proves = null;
-let asked = true;
 mock.module('./host', () => ({
   ...real.host,
   runningRustChatHost: ({ sessionId }) => (running.includes(sessionId) ? {} : null),
@@ -26,7 +25,6 @@ mock.module('./lineSpeed', () => ({
   tryLine: async ({ machine, sessionId }, stopped) => {
     tries.push([sessionId, stopped()]);
     if (proves !== null) stands[machine.id] = proves;
-    return asked;
   },
 }));
 mock.module('./readAhead', () => ({ ...real.readAhead, somebodyWaits: (quietMs) => quietFor < quietMs }));
@@ -41,7 +39,7 @@ let computers = 0;
 let id;
 beforeEach(() => {
   id = `beside-${(computers += 1)}`;
-  [stands, rests, running, quietFor, tries, proves, asked] = [{}, 0, [], 10_000, [], null, true];
+  [stands, rests, running, quietFor, tries, proves] = [{}, 0, [], 10_000, [], null];
 });
 const chat = (sessionId = 's') => ({ machine: { id, name: 'One' }, projectId: 'p', sessionId });
 const look = async (target = chat()) => {
@@ -95,15 +93,20 @@ test('a line nothing is known of is tried first, but a swipe does not wait for t
   expect(tries.length).toBe(1);
 });
 
-test('a line no try can tell anything about is a normal one after three', async () => {
-  // Called off before anything was asked: that is no try.
-  asked = false;
-  for (let time = 0; time < 5; time += 1) expect(await look()).toBe(false);
-  asked = true;
-  for (let time = 0; time < 3; time += 1) expect(await look()).toBe(false);
-  expect(await look()).toBe(true);
-  // Known to be slow meanwhile.
-  stands[id] = 'slow';
-  rests = 60_000;
-  expect(await look()).toBe(false);
+test('a line no try can tell anything about stays unknown, and is tried every two seconds', async () => {
+  jest.useFakeTimers();
+  try {
+    for (let time = 0; time < 40; time += 1) {
+      expect(await look()).toBe(false);
+      jest.advanceTimersByTime(250);
+    }
+    expect(tries.length).toBe(5);
+    // A swipe has them all the same.
+    expect(besideLoadsInSwipe(chat())).toBe(true);
+    proves = 'fine';
+    await look();
+    expect(await look()).toBe(true);
+  } finally {
+    jest.useRealTimers();
+  }
 });

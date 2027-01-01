@@ -15,19 +15,24 @@ const comes = (bytes) => {
   line.freeAt = Math.max(Date.now() + line.wayMs, line.freeAt) + (bytes * 8) / line.kbits;
   return new Promise((resolve) => setTimeout(resolve, line.freeAt - Date.now()));
 };
-/** What a chat's messages weigh, packed, each. */
+/** What a chat's messages weigh, packed, each, and how many it has. Every answer says 2 KB more. */
 let messageBytes = 300;
+let messages = 400;
+/** What the computer and the phone take for each message. */
+let workMs = 0;
 let reads = [];
 let refused = false;
 mock.module('./transport', () => ({
   ...real.transport,
   sessionChatRpc: async (machine, method, params) => {
-    reads.push(params.limit);
+    const some = Math.min(params.limit, messages);
+    if (params.limit > 1) reads.push(params.limit);
     const end = beginLinkTransfer(machine.id, 30_000);
-    await comes(refused ? 100 : params.limit * messageBytes);
+    await comes(refused ? 100 : 2_000 + some * messageBytes);
+    if (workMs > 0) await new Promise((resolve) => setTimeout(resolve, some * workMs));
     end(true);
     if (refused) return { error: { code: 'sessionNotFound', message: 'Gone.' } };
-    return { result: { messages: 'x'.repeat(params.limit * messageBytes * 3.3) }, error: null };
+    return { result: { messages: 'x'.repeat((2_000 + some * messageBytes) * 3.3) }, error: null };
   },
 }));
 mock.module('../../machines/connectionHealth', () => ({
@@ -59,7 +64,7 @@ beforeEach(() => {
   jest.useFakeTimers();
   id = `line-${(computers += 1)}`;
   Object.assign(line, { kbits: 400, wayMs: 300, freeAt: 0 });
-  messageBytes = 300;
+  [messageBytes, messages, workMs] = [300, 400, 0];
   refused = false;
   reads = [];
 });
@@ -82,19 +87,23 @@ const opensChat = async (kilobytes) => {
 };
 
 test('a line counts as fast when the largest chat would take half a second', () => {
-  const kbits = (rate, kilobytes, wayMs) => fastLine(kilobytes * 4_000, wayMs + (kilobytes * 8_000) / rate, wayMs);
-  for (const kilobytes of [1, 3, 7, 20, 151]) {
-    for (const wayMs of [5, 150, 600]) {
-      for (const rate of [30, 100, 400]) expect(kbits(rate, kilobytes, wayMs)).toBe(false);
-      if (kilobytes >= 3) expect(kbits(1_000, kilobytes, wayMs)).toBe(false);
+  const kbits = (rate, kilobytes, wayMs, ownMs = 0) =>
+    fastLine(kilobytes * 4_000, wayMs + ownMs + (kilobytes * 8_000) / rate, wayMs);
+  for (const wayMs of [5, 150, 600]) {
+    for (const kilobytes of [2, 3, 7, 13, 20, 60]) {
+      for (const rate of [30, 100, 400, 600]) expect(kbits(rate, kilobytes, wayMs)).toBe(false);
       expect(kbits(10_000, kilobytes, wayMs)).toBe(true);
     }
+    // What the computer and the phone do for 7 to 20 KB is not the line's fault.
+    for (const kilobytes of [7, 13, 20]) expect(kbits(50_000, kilobytes, wayMs, 50)).toBe(true);
+    // The larger the try, the closer to what was meant: 170 KB in half a second.
+    expect([kbits(1_000, 13, wayMs), kbits(1_400, 20, wayMs), kbits(3_000, 20, wayMs)]).toEqual([false, false, true]);
   }
   expect(fastLine(0, 40, 5)).toBe(false);
   // Seen on a phone at 400 kbit/s: the way was timed behind the answers of a chat that just opened.
   expect(fastLine(48_000, 596, 603)).toBe(false);
   // On a fast line next door both are about the same.
-  expect(fastLine(40_000, 6, 7)).toBe(true);
+  expect(fastLine(40_000, 30, 31)).toBe(true);
 });
 
 test('one slow try says little, two let the line rest, and then it takes two fast ones', () => {
@@ -189,7 +198,7 @@ test('beside something else a fast line gets no verdict, and the next try has it
 
 test('when somebody comes to wait for something, the messages are not even asked for', async () => {
   let waits = false;
-  setTimeout(() => (waits = true), 400);
+  setTimeout(() => (waits = true), 200);
   await tries(1, () => waits);
   expect(reads).toEqual([]);
   expect(fast()).toBe(false);
@@ -219,9 +228,11 @@ test('a computer that does not answer has a slow line', async () => {
 test('a slow line stays one over a new connection until it proves fast, a good one only for its own', async () => {
   const stands = () => lineStands(id);
   expect(stands()).toBe('untried');
+  // Once may have been the computer.
+  await tries();
+  expect(stands()).toBe('untried');
   await tries();
   expect(stands()).toBe('slow');
-  await tries();
   generation += 1;
   expect(stands()).toBe('slow');
   expect(lineRestsFor(id, Date.now())).toBe(0);
@@ -235,9 +246,9 @@ test('a slow line stays one over a new connection until it proves fast, a good o
   expect(stands()).toBe('untried');
   await tries();
   doubtLine(id);
-  expect(stands()).toBe('slow');
+  expect(stands()).toBe('untried');
   await tries();
-  expect(stands()).toBe('slow');
+  expect(stands()).toBe('untried');
   await tries();
   expect(stands()).toBe('fine');
 });
@@ -246,11 +257,30 @@ test('two that want a line tried at the same time share one try', async () => {
   Object.assign(line, { kbits: 20_000, wayMs: 60 });
   const both = [tryLine(target(), () => false), tryLine({ ...target(), sessionId: 'other' }, () => false)];
   await pass(2_000);
-  expect(await Promise.all(both)).toEqual([true, true]);
+  await Promise.all(both);
   expect(reads).toEqual([40]);
   expect(fast()).toBe(true);
-  let asked;
-  void tryLine(target(), () => true).then((value) => (asked = value));
+  void tryLine(target(), () => true);
   await pass(2_000);
-  expect([asked, reads]).toEqual([false, [40]]);
+  expect(reads).toEqual([40]);
+});
+
+test('at home a line is fast although the computer and the phone need their time', async () => {
+  Object.assign(line, { kbits: 50_000, wayMs: 10 });
+  // 40 ms for the messages that try it: as line time that would be a tenth of what the line brings.
+  workMs = 1;
+  await tries();
+  expect(fast()).toBe(true);
+});
+
+test('a short chat tells a slow line from a fast one as well', async () => {
+  messages = 2;
+  await tries();
+  expect(lineStands(id)).toBe('untried');
+  await tries();
+  expect([fast(), lineStands(id)]).toEqual([false, 'slow']);
+  id = `line-${(computers += 1)}`;
+  Object.assign(line, { kbits: 50_000, wayMs: 10 });
+  await tries();
+  expect(fast()).toBe(true);
 });

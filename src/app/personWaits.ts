@@ -23,6 +23,7 @@ export function personStartsWaiting(): () => void {
 
 /** How long it takes until the person has been quiet for `quietMs`, as far as is known now; 0 when nobody waits. */
 export function personQuietIn(quietMs: number, nowMs = Date.now()): number {
-  const waiting = [...waits].some(({ since }) => nowMs - since < LONGEST_MS);
-  return waiting ? quietMs : Math.max(0, activeAt + quietMs - nowMs);
+  const waiting = [...waits].some(({ since }) => since <= nowMs && nowMs - since < LONGEST_MS);
+  // Later than now: the phone's clock was set back since.
+  return waiting ? quietMs : activeAt > nowMs ? 0 : Math.max(0, activeAt + quietMs - nowMs);
 }

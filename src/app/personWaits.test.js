@@ -23,6 +23,8 @@ test('the person is quiet some time after the last touch, and once what they loo
   const never = personStartsWaiting();
   jest.advanceTimersByTime(15_000);
   expect(personQuietIn(2_500)).toBe(0);
-  // For the tests of other files: on their clock it only just began.
+  // The phone's clock is set back.
+  notePersonActive();
+  expect(personQuietIn(2_500, Date.now() - 20_000)).toBe(0);
   never();
 });
