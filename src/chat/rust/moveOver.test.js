@@ -17,7 +17,11 @@ const portOf = (slot) => 1000 + Number(/#(\d)$/.exec(slot)?.[1] ?? 1);
 const real = {
   store: { ...(await import('../../machines/store')) },
   native: { ...(await import('../../../modules/ghostex-native/src')) },
+  port: { ...(await import('../../remote/gxserverPort')) },
 };
+/** Whether the chat's port goes straight through the computer's tunnel. */
+let straight = false;
+mock.module('../../remote/gxserverPort', () => ({ ...real.port, isDirectPort: () => straight }));
 const replacedAt = new Map();
 mock.module('react-native', () => ({
   ...reactNative,
@@ -75,6 +79,7 @@ afterAll(() => {
   mock.module('../../machines/store', () => real.store);
   mock.module('../../remote/connection', () => real.connection);
   mock.module('../../../modules/ghostex-native/src', () => real.native);
+  mock.module('../../remote/gxserverPort', () => real.port);
 });
 
 const { chatMachineLink, chatWritesEnd, onChatLinkSuspect } = await import('./machine-link');
@@ -435,6 +440,21 @@ test('after two changes the chat of the middle connection is no sign that the ne
   expect(frames).toEqual([6]);
   await until(() => sockets.length === 4);
   expect(linkProgressAt(id)).toBe(before);
+});
+
+test('a socket straight through the tunnel stays one, also once SSH has signed in beside it', async () => {
+  straight = true;
+  const { id, chats } = await openChat(['firstMessages'], false).finally(() => (straight = false));
+  expect(chats.socketWay()).toBe('direct');
+  for (const listener of heard) listener({ machineId: id, state: 'connected' });
+  expect(chats.socketWay()).toBe('direct');
+  // The next connection takes its place, and the chat goes on over SSH.
+  change(id, 2);
+  await until(() => sockets.length === 2);
+  sockets[1].onmessage(chat(3));
+  expect(chats.socketWay()).toBe('ssh');
+  sockets.at(-1).onclose();
+  expect(chats.socketWay()).toBeNull();
 });
 
 test('a question from before the change does not make the new connection suspect, one from after it does', async () => {
