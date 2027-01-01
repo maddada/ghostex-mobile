@@ -6,6 +6,7 @@
  * user's words are: workers are never in it, and a project nobody wrote to for three days goes under Archived by itself.
  */
 
+import { projectListSummary } from './sideChatNeeds';
 import { isComputersMain } from './oneMainCoordinator';
 import { CHIEF_LABEL } from './chief';
 import { isHiddenProject } from './gbotsFilter';
@@ -130,7 +131,7 @@ function airChat(
 
 /** Ghostex AI's older chats that are still awake on a computer, the newest first; those that sleep are in Earlier Chats. */
 export function earlierAiChats(source: Pick<AirSource, 'machineId' | 'summary'>): AirChat[] {
-  return visibleSessions(source.summary.sessions)
+  return visibleSessions(projectListSummary(source.summary).sessions)
     .filter((session) => session.chiefEarlier === true && !session.isChief && !session.isSleeping)
     .map((session) =>
       airChat(source, session, { key: `id:${session.projectId}`, title: CHIEF_LABEL, path: session.projectPath }),
@@ -173,7 +174,7 @@ export function buildAirList(
       return parent.length > 0 && projects.has(parent) ? parent : projectId;
     };
     const sessionsOf = new Map<string, GhostexSession[]>();
-    for (const session of visibleSessions(summary.sessions)) {
+    for (const session of visibleSessions(projectListSummary(summary).sessions)) {
       const home = homeOf(session.projectId);
       const known = sessionsOf.get(home);
       if (known === undefined) sessionsOf.set(home, [session]);
