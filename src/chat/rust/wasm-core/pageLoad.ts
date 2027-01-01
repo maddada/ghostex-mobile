@@ -114,16 +114,26 @@ export const PAGE_RELOAD_DELAYS_MS: readonly number[] = [500, 1_000, 2_000, 4_00
 /** After giving up, a chat that opens this much later tries the page once more (with a fresh budget). */
 export const PAGE_RETRY_AFTER_GIVE_UP_MS = 60_000;
 
+/**
+ * How long a page that owes an answer may say nothing before it is started again: at first, and after each restart that
+ * caused. Silence past the last one gives up, like a page that keeps failing.
+ */
+export const PAGE_SILENCE_LIMITS_MS: readonly number[] = [30_000, 60_000, 120_000];
+/** This long after the last restart for silence, the next one counts as the first. */
+export const PAGE_SILENCE_FORGET_MS = 10 * 60_000;
+
 export type PageFailureDecision = { kind: 'reload'; delayMs: number } | { kind: 'giveUp'; message: string };
 
 /**
  * How the bridge answers a page that died or could not load: reload after a growing wait, and after
  * {@link PAGE_RELOAD_DELAYS_MS}'s length of reloads fail in a row, give up with the real reason. A
- * page that starts resets the count.
+ * page that starts resets the count. Restarts for silence count on their own: such a page starts every time.
  */
 export class PageRestarts {
   private failures = 0;
   private gaveUpAt: number | null = null;
+  private silences = 0;
+  private silentAt = 0;
 
   constructor(private readonly delays: readonly number[] = PAGE_RELOAD_DELAYS_MS) {}
 
@@ -135,6 +145,26 @@ export class PageRestarts {
     return {
       kind: 'giveUp',
       message: `${reason} It failed to start ${this.failures} times in a row, so the app stopped trying.`,
+    };
+  }
+
+  /** How long the page may say nothing now while it owes an answer. */
+  silenceLimitMs(nowMs: number): number {
+    if (nowMs - this.silentAt >= PAGE_SILENCE_FORGET_MS) this.silences = 0;
+    return PAGE_SILENCE_LIMITS_MS[this.silences];
+  }
+
+  /** The page said nothing for `silenceLimitMs`. */
+  onSilence(nowMs: number): PageFailureDecision {
+    this.silences += 1;
+    this.silentAt = nowMs;
+    if (this.silences < PAGE_SILENCE_LIMITS_MS.length) return { kind: 'reload', delayMs: this.delays[0] ?? 0 };
+    const times = this.silences;
+    this.silences = 0;
+    this.gaveUpAt = nowMs;
+    return {
+      kind: 'giveUp',
+      message: `The chat core page stopped answering ${times} times, so the app stopped starting it again.`,
     };
   }
 

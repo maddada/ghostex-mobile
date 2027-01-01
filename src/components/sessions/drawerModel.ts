@@ -25,6 +25,7 @@ import {
   type SessionItem,
   type TileStatusCounts,
 } from '../../contract/grouping';
+import { projectListSummary } from '../../contract/sideChatNeeds';
 import { chiefComputer, chiefSessionIn } from '../../contract/chief';
 import { elsewhereDot, ghostexAiStatus, mostUrgent, type GhostexAiStatus } from '../../contract/ghostexAiElsewhere';
 import { computerShortName } from '../../machines/computerShortNames';
@@ -266,6 +267,10 @@ export function blocksFromItems(machineId: string, items: DrawerItem[]): DrawerB
   return blocks;
 }
 
+function inWorkspace(summary: GhostexMobileSummary, workspaceId: string | null): GhostexMobileSummary {
+  return projectListSummary(workspaceId === null ? summary : filterSummaryForWorkspace(summary, workspaceId));
+}
+
 function machineBlocks(
   machine: MachineRecord,
   inventory: MachineInventory | undefined,
@@ -288,12 +293,7 @@ function machineBlocks(
         : null,
       expandedDraftSessionKeys: new Set(collapse.expandedDraftSessionKeysByMachine?.[machine.id] ?? []),
       summary: withTagFilter(
-        filterSummaryForSpace(
-          selectedWorkspaceId === null
-            ? inventory.summary
-            : filterSummaryForWorkspace(inventory.summary, selectedWorkspaceId),
-          selectedSpaceId,
-        ),
+        filterSummaryForSpace(inWorkspace(inventory.summary, selectedWorkspaceId), selectedSpaceId),
         tagFilters,
       ),
       expandedProjectKeys: new Set(collapse.expandedProjectsByMachine[machine.id] ?? []),
@@ -491,8 +491,6 @@ export function everyComputerList(
   });
   const active = input.selectedSpaceId === ACTIVE_SPACE_ID;
   if (!active && (own.separateByMachine === true || (others.length === 0 && !ownOffline))) return null;
-  const inWorkspace = (summary: GhostexMobileSummary, workspaceId: string | null) =>
-    workspaceId === null ? summary : filterSummaryForWorkspace(summary, workspaceId);
   const ownShown = inWorkspace(own, input.selectedWorkspaceId);
   const computers = [
     { machineId: selected.id, summary: ownShown },

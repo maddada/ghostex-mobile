@@ -29,6 +29,7 @@
  * components/sessions/GbotsList.tsx (the rows).
  */
 
+import { projectListSummary } from './sideChatNeeds';
 import { coordinatorBadges, coordinatorRowKey } from './coordinatorTree';
 import { parseGbotVoiceFromBot, type GbotVoiceState } from './gbotVoice';
 import { countSessions, headerStatusCounts, workingCrews, type SessionItem } from './grouping';
@@ -220,8 +221,9 @@ export function gbotsSpace(input: {
   activeSessionId?: string | null;
   nowMs?: number;
 }): GbotsSpaceModel | null {
-  const { machineId, summary, fold } = input;
-  if (!gbotsOnIn(summary)) return null;
+  const { machineId, fold } = input;
+  if (!gbotsOnIn(input.summary)) return null;
+  const summary = projectListSummary(input.summary);
   const nowMs = input.nowMs ?? Date.now();
   const botProjects = summary.projects.filter(
     (project): project is GhostexProject & { gbotsBot: GhostexGbotsBot } => project.gbotsBot !== undefined,
