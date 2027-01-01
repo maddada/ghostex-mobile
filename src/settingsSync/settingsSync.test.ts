@@ -1,11 +1,13 @@
-import { afterAll, expect, mock, test } from 'bun:test';
-
 import { reactNative } from '../../test/setup';
 import type { SyncEntry } from './settingsSync';
 
+// The repo has no types for `bun:test`.
+declare const require: (name: string) => any;
+const { afterAll, expect, mock, test } = require('bun:test');
+
 type Answer = { error: null | { code: string; message: string }; result?: unknown };
 const asked: { machineId: string; entries: SyncEntry[]; answer: (answer: Answer) => void }[] = [];
-const realLink = { ...(await import('../chat/rust/machine-link')) };
+const realLink = { ...require('../chat/rust/machine-link') };
 mock.module('react-native', () => ({
   ...reactNative,
   Platform: { ...reactNative.Platform, constants: {} },
@@ -20,10 +22,10 @@ mock.module('../chat/rust/machine-link', () => ({
   }),
 }));
 
-const { useMachinesStore } = await import('../machines/store');
-const { useSettingsStore } = await import('../settings/store');
-const { useSyncedEntriesStore } = await import('./syncedEntries');
-const { syncNow } = await import('./settingsSync');
+const { useMachinesStore } = require('../machines/store');
+const { useSettingsStore } = require('../settings/store');
+const { useSyncedEntriesStore } = require('./syncedEntries');
+const { syncNow } = require('./settingsSync');
 const before = { machines: useMachinesStore.getState().machines, settings: useSettingsStore.getState().settings };
 afterAll(() => {
   mock.module('react-native', () => reactNative);

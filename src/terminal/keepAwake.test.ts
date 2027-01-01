@@ -1,10 +1,12 @@
-import { afterAll, expect, mock, test } from 'bun:test';
+// The repo has no types for `bun:test`.
+declare const require: (name: string) => any;
+const { afterAll, expect, mock, test } = require('bun:test');
 
 const asked: { machineId: string; command: string; done: () => void }[] = [];
-// First, as in the app: the terminal store is part of an import circle that only works from this side.
-const { useTerminalStore } = await import('./sessions');
-const realCli = { ...(await import('../components/sessions/cli')) };
-const realHello = { ...(await import('../analytics/clientHello')) };
+// First, as in the app: the terminal store and the links load each other.
+require('../app/deepLinks');
+const realCli = { ...require('../components/sessions/cli') };
+const realHello = { ...require('../analytics/clientHello') };
 mock.module('../components/sessions/cli', () => ({
   ...realCli,
   runGhostexCli: ({ id }: { id: string }, command: string) =>
@@ -12,8 +14,10 @@ mock.module('../components/sessions/cli', () => ({
 }));
 mock.module('../analytics/clientHello', () => ({ ...realHello, reportClientHello: () => undefined }));
 
-const { useMachinesStore } = await import('../machines/store');
-const { renewKeepAwakeHolds } = await import('./keepAwake');
+// Only now: `mock.module` has the modules that use a mocked one loaded anew, so a store taken before it is not keepAwake's.
+const { renewKeepAwakeHolds } = require('./keepAwake');
+const { useMachinesStore } = require('../machines/store');
+const { useTerminalStore } = require('./sessions');
 const before = { machines: useMachinesStore.getState().machines, tabs: useTerminalStore.getState().tabs };
 afterAll(() => {
   mock.module('../components/sessions/cli', () => realCli);

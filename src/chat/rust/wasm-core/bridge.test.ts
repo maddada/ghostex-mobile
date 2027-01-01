@@ -1,7 +1,9 @@
-import { afterAll, afterEach, beforeEach, expect, jest, mock, test } from 'bun:test';
-
 import { reactNative } from '../../../../test/setup';
 import { PAGE_RETRY_AFTER_GIVE_UP_MS, PAGE_SILENCE_FORGET_MS, PAGE_SILENCE_LIMITS_MS } from './pageLoad';
+
+// The repo has no types for `bun:test`.
+declare const require: (name: string) => any;
+const { afterAll, afterEach, beforeEach, expect, jest, mock, test } = require('bun:test');
 
 const appState = { currentState: 'active', changed: [] as (() => void)[] };
 mock.module('react-native', () => ({
@@ -18,7 +20,7 @@ mock.module('react-native', () => ({
 }));
 /** The id of every request the page got. */
 const posted: number[] = [];
-const realNative = { ...(await import('../../../../modules/ghostex-native/src')) };
+const realNative = { ...require('../../../../modules/ghostex-native/src') };
 mock.module('../../../../modules/ghostex-native/src', () => ({
   ...realNative,
   GhostexNative: {
@@ -30,8 +32,8 @@ afterAll(() => {
   mock.module('../../../../modules/ghostex-native/src', () => realNative);
 });
 
-const { wasmCoreBridge } = await import('./bridge');
-type Bridge = typeof wasmCoreBridge;
+const { wasmCoreBridge } = require('./bridge');
+type Bridge = typeof import('./bridge').wasmCoreBridge;
 
 const realNow = performance.now.bind(performance);
 let clock = 0;

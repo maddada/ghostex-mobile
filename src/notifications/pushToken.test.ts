@@ -1,6 +1,8 @@
-import { expect, test } from 'bun:test';
-
 import { PushTokenRegistration, type PushTokenParams, type PushTokenSendOutcome } from './pushToken';
+
+// The repo has no types for `bun:test`.
+declare const require: (name: string) => any;
+const { expect, test } = require('bun:test');
 
 type Deps = ConstructorParameters<typeof PushTokenRegistration>[0];
 type Sent = { machineId: string; params: PushTokenParams; current: () => boolean; answer: (outcome: PushTokenSendOutcome) => void };
