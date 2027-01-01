@@ -35,3 +35,17 @@ export function sameInbox<T extends Inputs>(was: T, is: T): boolean {
     sameBut(was.chat, is.chat, NOT_OF_CHAT)
   );
 }
+
+/**
+ * The chat as the Inbox gives it to its rows and sheets. Its state is what it is when it is asked for, not what it was
+ * when the Inbox was last drawn: "insert into the chat box" takes the text typed since along.
+ */
+export function inboxChat(chat: RustChat, dispatch: RustChat['dispatch']): RustChat {
+  return {
+    ...chat,
+    dispatch,
+    get state() {
+      return chat.latest();
+    },
+  };
+}

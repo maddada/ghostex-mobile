@@ -144,7 +144,7 @@ import {
 } from './InboxStatuses';
 import { SuggestionReports } from './SuggestionReports';
 import { InboxFold } from './InboxFold';
-import { sameInbox } from './inboxInputs';
+import { inboxChat, sameInbox } from './inboxInputs';
 import { InboxHoldArea, heldKeys, holdRows, mergesDrawn, onlyDrawn, type InboxHold } from './InboxHold';
 import {
   CatchUpButton,
@@ -405,16 +405,14 @@ export const WorkDock = memo(function WorkDock({
 }) {
   // A row's `hostAction` button opens the app's own sheet instead of going to the chat core.
   const chat = useMemo<RustChat>(
-    () => ({
-      ...coreChat,
-      dispatch: ((action: { type?: unknown; action?: unknown }) => {
+    () =>
+      inboxChat(coreChat, ((action: { type?: unknown; action?: unknown }) => {
         if (action?.type === 'hostAction') {
           if (typeof action.action === 'string') onHostAction?.(action.action);
           return;
         }
         coreChat.dispatch(action as never);
-      }) as RustChat['dispatch'],
-    }),
+      }) as RustChat['dispatch']),
     [coreChat, onHostAction],
   );
   const flags = useMemo(() => transcriptFlags(document), [document]);

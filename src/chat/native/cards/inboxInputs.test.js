@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { NOT_IN_INBOX, sameInbox } from './inboxInputs';
+import { NOT_IN_INBOX, inboxChat, sameInbox } from './inboxInputs';
 
 const dispatch = () => undefined;
 const workDock = { rows: [] };
@@ -43,4 +43,15 @@ test('a new minute draws it, for the ages an older chat core leaves to the phone
   const was = inputs({ workDock }, { minute: 1 });
   expect(sameInbox(was, inputs({ workDock }, { minute: 1 }))).toBe(true);
   expect(sameInbox(was, inputs({ workDock }, { minute: 2 }))).toBe(false);
+});
+
+test('a tap in the Inbox sees the chat as it is now, also if the Inbox was not drawn since', () => {
+  let now = { composer: { text: 'half a' } };
+  const core = { state: now, latest: () => now, dispatch: () => undefined, machine: 'm' };
+  const dispatch = () => undefined;
+  const chat = inboxChat(core, dispatch);
+  now = { composer: { text: 'half a sentence' } };
+  expect(chat.state.composer.text).toBe('half a sentence');
+  expect(chat.dispatch).toBe(dispatch);
+  expect(chat.machine).toBe('m');
 });
