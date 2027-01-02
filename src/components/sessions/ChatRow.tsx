@@ -16,8 +16,9 @@
  * full name when i hold on it": the menu's top has both (screens/sessions-screen/SessionsScreenOverlays.tsx).
  */
 
-import { memo, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Animated, I18nManager, Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native';
+import Reanimated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { AGENT_ICONS } from '../../assets/agentIcons.generated';
 import { useWasmMaskedText } from '../../broadcast/wasmMask';
@@ -41,12 +42,12 @@ import { useComputerTabIcon } from '../../machines/computerIcons';
 import { PLAIN_COMPUTER } from '../../machines/computerLook';
 import { useSettingsStore } from '../../settings/store';
 import { mixHexColors, SidebarPalette } from '../../theme/palette';
+import { useReduceMotion } from '../common/reduceMotion';
 import { useAway, useAwayOpacity, useAwayValue } from './AwayMark';
 import { ComputerIconGlyph } from './ComputerIconGlyph';
 import type { MenuAnchor } from './ContextMenu';
 import { crewTint } from './CoordinatorBadgeView';
 import {
-  ChevronDownGlyph,
   ChevronRightGlyph,
   ClockGlyph,
   CoordinatorGlyph,
@@ -56,8 +57,10 @@ import {
   HeadsetGlyph,
   PencilGlyph,
 } from './icons';
+import { FOLD_MOTION } from '../common/fold/motion';
 import MergedPrSheet from './MergedPrSheet';
 import { OPEN_DOT_SIZE, OpenDot } from './OpenDot';
+import { sameSessionItem } from './projectListRows';
 import { ds, inkStyleSheets, inkWash, STATUS_DOT_SIZE, useSidebarInk } from './rows';
 import { looksAsleep, useCompletionFlash, useRenameShake, useRowLabelClock } from './SessionRow';
 import {
@@ -129,13 +132,24 @@ function shortAge(atIso: string, nowMs: number): string | null {
   return minutes < 1440 ? `${Math.floor(minutes / 60)}h` : `${Math.floor(minutes / 1440)}d`;
 }
 
-/** The arrow of whatever folds: it points at the words beside it while closed, and down while open. */
+/** The arrow of whatever folds: it points at the words beside it while closed, and turns down as it opens. */
 export function FoldArrow({ collapsed }: { collapsed: boolean }) {
   const ink = useSidebarInk();
-  if (!collapsed) return <ChevronDownGlyph size={LIST_ARROW} color={ink.muted} />;
+  const reduceMotion = useReduceMotion();
+  const turn = useSharedValue(collapsed ? 0 : 1);
+  const drawn = useRef(collapsed);
+  useEffect(() => {
+    if (drawn.current === collapsed) return;
+    drawn.current = collapsed;
+    const to = collapsed ? 0 : 1;
+    turn.value = reduceMotion ? to : withTiming(to, FOLD_MOTION);
+  }, [collapsed, reduceMotion, turn]);
+  const turned = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.value * 90}deg` }] }));
   return (
     <View style={I18nManager.isRTL ? styles.mirrored : null}>
-      <ChevronRightGlyph size={LIST_ARROW} color={ink.muted} />
+      <Reanimated.View style={turned}>
+        <ChevronRightGlyph size={LIST_ARROW} color={ink.muted} />
+      </Reanimated.View>
     </View>
   );
 }
@@ -473,23 +487,11 @@ function ChatRow(props: ChatRowProps) {
   );
 }
 
-function sameFields(left: unknown, right: unknown, depth = 0): boolean {
-  if (Object.is(left, right)) return true;
-  if (depth > 2 || left === null || right === null || typeof left !== 'object' || typeof right !== 'object')
-    return false;
-  const keys = Object.keys(right);
-  return (
-    keys.length === Object.keys(left).length &&
-    keys.every((key) => sameFields(left[key as never], right[key as never], depth + 1))
-  );
-}
-
 /** The list builds its items anew with every read of a computer, most of them saying what they said before. */
 export default memo(ChatRow, (before, after) =>
   (Object.keys(after) as (keyof ChatRowProps)[]).every((key) =>
     key === 'item'
-      ? before.item.session === after.item.session &&
-        sameFields({ ...before.item, session: 0 }, { ...after.item, session: 0 })
+      ? sameSessionItem(before.item, after.item)
       : Object.is(before[key], after[key]),
   ),
 );
