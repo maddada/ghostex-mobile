@@ -30,12 +30,16 @@ test('short IDs start off on older phones and survive a restart independently of
   };
   try {
     AsyncStorage.getItem = async () => saved;
-    AsyncStorage.setItem = async (_key, value) => {
-      saved = value;
-    };
     expect((await restart()).sessionsShowShortIds).toBe(false);
     for (const enabled of [true, false]) {
+      // Settings writes are queued. Restart only once this change has reached storage.
+      const written = new Promise<string>((resolve) => {
+        AsyncStorage.setItem = async (key, value) => {
+          if (key === 'settings.v1') resolve(value);
+        };
+      });
       before.setSetting('sessionsShowShortIds', enabled);
+      saved = await written;
       const restored = await restart();
       expect(restored.sessionsShowShortIds).toBe(enabled);
       expect(restored.sessionsShowLastActive).toBe(false);

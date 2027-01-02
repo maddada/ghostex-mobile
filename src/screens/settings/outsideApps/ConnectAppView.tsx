@@ -428,6 +428,7 @@ export function ConnectAppView({
               <LinkRow
                 key={entry.id}
                 title={entry.id === 'other' ? OutsideAppsCopy.anotherApp : entry.name}
+                verbatim={entry.id !== 'other'}
                 icon={<AppLogo kind={entry.id === 'other' ? null : entry.id} />}
                 onPress={() => pick(entry.id)}
               />

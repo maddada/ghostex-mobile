@@ -15,6 +15,8 @@ import { Platform } from 'react-native';
 
 import {
   AutomationsCopy,
+  CHAT_MENU_TITLE,
+  ChatMenuCopy,
   CommandPadCopy,
   LicencesCopy,
   LiveActivityCopy,
@@ -572,6 +574,19 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     group: 'Chat box',
     title: 'Lines in the chat box',
     catalog: 'chatComposerMinLines',
+  },
+  {
+    page: 'chat',
+    section: 'settings:chat:chat-box',
+    group: 'Chat box',
+    get title() {
+      return ChatMenuCopy.title;
+    },
+    get description() {
+      return ChatMenuCopy.help;
+    },
+    anchor: row(CHAT_MENU_TITLE),
+    keywords: [CHAT_MENU_TITLE, 'tiles', 'shortcuts'],
   },
   {
     page: 'chat',

@@ -10,6 +10,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { logAppEvent } from '../app/appLog';
 import { readStartupKey } from '../app/startupStorage';
+import { showToast } from '../components/common/toastStore';
+import { ChatMenuCopy } from '../copy';
 import { useCrashPromptStore } from '../app/crashReports';
 import { keepingCrashReports, setKeepingCrashReports } from '../feedback/crashReports';
 import type { AttentionAlertsFor } from '../notifications/attentionAlerts';
@@ -63,6 +65,16 @@ import {
 } from '../notifications/sounds';
 
 const SETTINGS_STORAGE_KEY = 'settings.v1';
+
+// Each save replaces the whole record, including changes made in other settings between two tile picks.
+let settingsSaved = Promise.resolve();
+
+function savedChatMenu(value: unknown): string[] | undefined {
+  if (!Array.isArray(value) || value.length !== 8) return undefined;
+  if (!value.every((id): id is string => typeof id === 'string' && id.trim().length > 0)) return undefined;
+  // An older or newer version may know an action this one cannot offer. Keep its place.
+  return new Set(value).size === value.length ? value : undefined;
+}
 
 export type BellBehavior = 'vibrate' | 'beep' | 'ignore';
 /** Terminal background (desktop `terminalBackgroundMode`): pure black/white, the theme's work area, or a custom colour. */
@@ -156,6 +168,8 @@ export type GhostexSettings = ThemeColourSettings & {
   commandPadKeys: string[];
   /** Where the user moved the Befehlspad, per layout (`settings/commandPad.ts`); `{}` = the default position. */
   commandPadPosition: CommandPadPositions;
+  /** Absent until the first edit and after Reset: follow the chat core's current layout. */
+  chatMenuTiles?: readonly string[];
   /** Terminal font size in pt (iOS) / sp (Android). Range 4-32. */
   fontSize: number;
   /**
@@ -883,6 +897,7 @@ function sanitizeSettings(value: unknown): GhostexSettings {
     keyBarHapticsEnabled: bool('keyBarHapticsEnabled', defaults.keyBarHapticsEnabled),
     commandPadKeys: sanitizeCommandPadKeys(record.commandPadKeys) ?? defaults.commandPadKeys,
     commandPadPosition: sanitizeCommandPadPosition(record.commandPadPosition),
+    chatMenuTiles: savedChatMenu(record.chatMenuTiles),
     fontSize,
     chatTextScale: normalizeChatTextScale(record.chatTextScale),
     scrollbackRows,
@@ -1005,18 +1020,18 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     const settings = { ...get().settings, ...patch };
     // The new language first, so every screen this change redraws reads its words in it.
     setLanguage(settings.language);
-    set({ settings });
-    void (async () => {
+    settingsSaved = settingsSaved.then(async () => {
       try {
         await AsyncStorage.setItem(
           SETTINGS_STORAGE_KEY,
           JSON.stringify({ ...settings, notifications: notificationSettingsForStorage(settings.notifications) }),
         );
       } catch {
-        // The change holds for this run only; the log says so instead of losing it silently.
-        logAppEvent('Settings: a change was not saved; it holds until Ghostex closes');
+        logAppEvent('Settings: a change was not saved');
+        if (Object.hasOwn(patch, 'chatMenuTiles')) showToast(ChatMenuCopy.saveFailed, { error: true });
       }
-    })();
+    });
+    set({ settings });
   },
 
   setCrashReportsKept: async (keep) => {

@@ -3,6 +3,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useEffect, useState } from 'react';
 
 import type { RootStackParamList } from '../../navigation/types';
+import { CHAT_MENU_TITLE, ChatMenuCopy } from '../../copy';
 import {
   CHAT_COMPOSER_MIN_LINES_MAX,
   CHAT_COMPOSER_MIN_LINES_MIN,
@@ -137,6 +138,11 @@ export default function ChatPage() {
       <SettingsSection name="settings:chat:chat-box">
         <SectionHeader title="Chat box" />
         <SettingsGroup>
+          <LinkRow
+            title={CHAT_MENU_TITLE}
+            help={ChatMenuCopy.help}
+            onPress={() => navigation.navigate('SettingsPage', { page: 'customizeMenu' })}
+          />
           <StepperRow
             label="Lines in the chat box"
             help="How many lines of text the chat box shows while it is empty. It still grows with a longer message."

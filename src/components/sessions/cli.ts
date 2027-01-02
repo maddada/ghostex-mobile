@@ -52,11 +52,17 @@ export class GhostexCliFailure extends Error {
 export async function runGhostexCli(
   machine: MachineConnectionTarget,
   command: string,
-  options?: { timeoutMs?: number },
+  options?: { timeoutMs?: number; beforeSend?: () => void },
 ): Promise<CliJsonResult> {
   try {
     await ensureConnected(machine);
-    const result = await execRemoteCommand(machine.id, command, options?.timeoutMs ?? INVENTORY_EXEC_TIMEOUT_MS);
+    const result = await execRemoteCommand(
+      machine.id,
+      command,
+      options?.timeoutMs ?? INVENTORY_EXEC_TIMEOUT_MS,
+      'normal',
+      options?.beforeSend,
+    );
     const output = `${result.stdout}\n${result.stderr}`.trim();
     const json = firstJsonObject(result.stdout);
     const ok = json === null || typeof json.ok !== 'boolean' || json.ok;

@@ -18,6 +18,9 @@ const { mock } = require('bun:test') as { mock: { module(specifier: string, fact
 // Metro and React Native set this; Expo's packages read it while they load.
 (globalThis as { __DEV__?: boolean }).__DEV__ = true;
 
+// Inventory refreshes wait for the frame that shows the list, including after a project action.
+globalThis.requestAnimationFrame ??= (shown) => Number(setTimeout(() => shown(performance.now()), 0));
+
 // Pictures, fonts and sounds the theme and cards `require` load as a number, as Metro gives them.
 Bun.plugin({
   name: 'assets',
