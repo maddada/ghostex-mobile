@@ -1118,7 +1118,7 @@ export function ShareGlyph({ size, color }: GlyphProps) {
 
 /**
  * The app icon's seven petals, filled, one path each: the desktop's titlebar/ghostex.svg and the
- * Android status bar icon (modules/ghostex-native/android/src/main/res/drawable/ic_ghostex_service.xml).
+ * Android status bar icon (modules/ghostex-native/android/src/main/res/drawable/ic_ghostex_notification.xml).
  */
 const GHOSTEX_FLOWER_PATH = [
   'M12.37,2.03L11.63,2.03L11.21,2.16L10.60,2.51L10.15,2.93L9.80,3.41L9.51,3.99L9.35,4.47L9.18,5.28L9.22,6.63L9.35,7.27L9.60,8.07L10.44,9.75L11.37,11.16L11.69,11.55L11.82,11.29L12.37,9.49L12.98,8.11L13.79,6.79L14.82,5.66L14.78,5.05L14.59,4.25L14.40,3.76L14.08,3.22L13.40,2.51L12.79,2.16z',
