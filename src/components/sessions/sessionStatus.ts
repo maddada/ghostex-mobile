@@ -49,9 +49,6 @@ export type RowActivityIndicator =
   | 'backgroundWork'
   | null;
 
-/** The same in the sessions list, whose rows also say that a coordinator has news: a quiet blue ring. */
-export type ListRowIndicator = RowActivityIndicator | 'news';
-
 /**
  * CDXC:SessionStatus 2026-10-27 DECISION:
  * User: "Please for permissions let's show a new red dot so user knows stuff is stuck and waiting on him to approve", and (Q3) "Yes, phone too". A session waiting for approval (gxserver's `awaitingApproval`) draws the red approval dot ahead of every other status, the question dot and the time included, as the desktop row does (apps/desktop/src/app/native_sidebar/sessions.rs).
@@ -173,14 +170,16 @@ type SendingSession = RowSession & Pick<GhostexSession, 'sendFailed' | 'unseenNe
 /**
  * The dot of a row in the sessions list: `rowActivityIndicator`, and red while gxserver says a message could not be sent
  * (`sendFailure`, which Dismiss on the chat's card takes away), as on the desktop's row (gx-core rows.rs `failure`).
- * With none of these, a coordinator with news the user has not seen has a quiet blue ring (desktop `news_indicator`).
+ * With none of these, a coordinator with updates the user has not seen has the blue dot of a finished turn.
+ *
+ * CDXC:SessionStatus 2027-01-02 SEE-ALSO: the user's decision at the desktop's `updates_indicator` (apps/desktop/src/app/native_sidebar/status.rs): the regular blue dot, no hollow ring.
  */
-export function sessionRowIndicator(session: SendingSession): ListRowIndicator {
+export function sessionRowIndicator(session: SendingSession): RowActivityIndicator {
   const dot = rowActivityIndicator(session);
   const failed = session.sendFailed === true && session.quotaWaitState !== 'waiting';
   if (failed && dot !== 'approval') return 'failed';
   const quiet = dot === null && session.muted !== true && session.quotaWaitState !== 'waiting';
-  return quiet && (session.unseenNewsAt ?? '').length > 0 ? 'news' : dot;
+  return quiet && (session.unseenNewsAt ?? '').length > 0 ? 'attention' : dot;
 }
 
 /**

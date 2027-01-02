@@ -10,11 +10,11 @@ const { describe, expect, test } = require('bun:test');
 const row = (fields: object) =>
   sessionRowIndicator({ activity: 'idle', backgroundWorkDetectedAt: '', ...fields } as never);
 
-describe('a coordinator with news', () => {
+describe('a coordinator with updates', () => {
   const unseenNewsAt = '2027-01-01T10:00:00.000Z';
 
-  test('has a quiet ring, which every other dot covers', () => {
-    expect(row({ unseenNewsAt })).toBe('news');
+  test('has the blue dot, which every other dot covers', () => {
+    expect(row({ unseenNewsAt })).toBe('attention');
     expect(row({})).toBe(null);
     expect(row({ unseenNewsAt, activity: 'working' })).toBe('working');
     expect(row({ unseenNewsAt, sendFailed: true })).toBe('failed');
