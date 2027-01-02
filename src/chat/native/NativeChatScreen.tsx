@@ -1334,6 +1334,7 @@ export default function NativeChatScreen({
                     chat={chat}
                     document={document}
                     gapBelow={STACK_GAP - COMPOSER_TOP_PADDING}
+                    bottomRoom={bottomRoom}
                     columnSpace={columnFrame.height < 0 ? undefined : columnFrame.height - columnFrame.transcriptTop}
                     dockLeast={dockShown ? DOCK_LEAST_HEIGHT : 0}
                     onDockGivesWay={setDockGivesWay}

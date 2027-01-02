@@ -31,6 +31,7 @@ import {
   type LayoutChangeEvent,
   type ViewInstance,
 } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { UserAction } from '../../rust/actions';
@@ -1790,7 +1791,7 @@ export function NativeComposer({
 
   return (
     <KeyboardLiftedView style={styles.root} padBelow={false} floating standsOn={queuePanel.height}>
-      {(bottom) => {
+      {(bottom, moves) => {
         const plan = planFor(bottom);
         const aboveRoom = plan === null ? undefined : Math.max(0, plan.above - ABOVE_GAPS);
         return (
@@ -1967,11 +1968,12 @@ export function NativeComposer({
               Inbox above it (`dockColumn` in WorkCards.tsx), with its corners, its fill and no border (the ring's colour while
               it has the caret); the status line stays inside it. Supersedes the square full-width dock of 2026-11-28.
             */}
-            <View
+            <Animated.View
               style={[
                 styles.dock,
                 focused ? styles.dockFocused : null,
-                { marginBottom: bottom, backgroundColor: glassFills.composerBackground },
+                { backgroundColor: glassFills.composerBackground },
+                moves ?? { marginBottom: bottom },
               ]}
             >
               <View style={styles.card}>
@@ -2198,7 +2200,7 @@ export function NativeComposer({
                   <StatusLine document={document} dispatch={dispatch} />
                 </View>
               ) : null}
-            </View>
+            </Animated.View>
             {document !== null && queuePanel.height > 0 ? (
               <View style={styles.queuePanel}>
                 <QueuePanelList

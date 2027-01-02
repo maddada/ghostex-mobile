@@ -12,6 +12,7 @@
  * the same laid-out tree, and a change of a point or less (whole-point rounding) is no change.
  */
 
+import { onKeyboardMoving } from '../../components/common/keyboard/keyboardFollow';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ViewInstance } from 'react-native';
 
@@ -56,12 +57,6 @@ export function measureChatColumn(
       : next;
   };
 }
-
-/** The same column at another height, as the keyboard comes or goes. */
-export const withColumnHeight =
-  (height: number) =>
-  (was: ChatColumnFrame): ChatColumnFrame =>
-    was.height < 0 || settled(was.height, height) ? was : { ...was, height };
 
 /**
  * The cap the Inbox is drawn with (`keptDockCap.ts`): the chat's `own` once it rests, until then the one that chat had
@@ -110,30 +105,27 @@ export function useChatColumn(loaded: boolean) {
     if (column.current === null || transcript.current === null) return;
     setFrame(measureChatColumn(column.current, transcript.current, composer.current));
   }, []);
-  // While the Inbox opens or folds every frame has another layout: only where it rests counts. But the keyboard comes in
-  // the same moment, and the box must fit over it: another height of the whole column counts on the next frame.
-  const still = useRef(true);
-  const measurements = useMemo(
-    () =>
-      columnMeasurements(() => {
-        if (still.current) read();
-        else if (column.current !== null) setFrame(withColumnHeight(column.current.offsetHeight));
-      }),
-    [read],
-  );
+  const measurements = useMemo(() => columnMeasurements(read), [read]);
   useEffect(() => measurements.cancel, [measurements]);
   // With the first rows the chat box gets taller and the dock comes, whose height cap counts with the box. Read a frame
   // later, the dock was drawn too tall first and the text over it moved up and down again.
   useLayoutEffect(() => {
     if (loaded) read();
   }, [loaded, read]);
-  const measure = measurements.measure;
+  // While the Inbox opens or folds, or the keyboard comes or goes, every frame has another layout: only where it rests counts.
+  const still = useRef(true);
+  const moves = useRef({ inbox: false, keyboard: false });
+  const measure = useCallback(() => {
+    if (still.current) measurements.measure();
+  }, [measurements]);
   const moving = useCallback(
-    (moves: boolean) => {
-      still.current = !moves;
+    (now: boolean, what: 'inbox' | 'keyboard' = 'inbox') => {
+      moves.current[what] = now;
+      still.current = !moves.current.inbox && !moves.current.keyboard;
       measure();
     },
     [measure],
   );
+  useEffect(() => onKeyboardMoving((now) => moving(now, 'keyboard')), [moving]);
   return { column, transcript, composer, frame, measure, moving };
 }
