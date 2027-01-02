@@ -371,7 +371,18 @@ export default function NativeChatScreen({
   const showSettled = useCallback((title: string) => show(title, false), [show]);
   // A chat extension's answer that changed the draft raises its Undo toast once (gx-chat-core `chatExtensionUndo`).
   useChatExtensionUndo(chat, document?.chatExtensionUndo ?? null, showUndo);
-  const openPageLink = usePageLinks(machine, projectId, setPage, show);
+  // The sheet outlives the composer when a live question replaces it, including during modal dismissal.
+  const [pillMenu, setPillMenu] = useState<string | null>(null);
+  const closePillMenu = useCallback(() => setPillMenu(null), []);
+  /** A page's link to another page shows it in the sheet; one that leaves the chat takes the list under it along. */
+  const setLinkedPage = useCallback(
+    (next: ComputerAddress | null) => {
+      if (next === null) closePillMenu();
+      setPage(next);
+    },
+    [closePillMenu, setPage],
+  );
+  const openPageLink = usePageLinks(machine, projectId, setLinkedPage, show);
   const closePage = useCallback(() => setPage(null), [setPage]);
   const dispatchChat = chat.dispatch;
   const stepPage = useCallback(
@@ -904,12 +915,9 @@ export default function NativeChatScreen({
   // More actions' Expand: the chat box fills the chat (`NativeComposer`'s `expanded`); another session starts collapsed.
   const [composerExpanded, setComposerExpanded] = useState(false);
   useEffect(() => setComposerExpanded(false), [sessionId]);
-  // The sheet outlives the composer when a live question replaces it, including during modal dismissal.
-  const [pillMenu, setPillMenu] = useState<string | null>(null);
   // The card a board pill in the chat asked to see (gx-chat-core `show_item`): the board opens at
   // it once per tap. The first document a chat shows leaves an older tap alone.
   const [boardFocus, setBoardFocus] = useState<BoardFocus | null>(null);
-  const closePillMenu = useCallback(() => setPillMenu(null), []);
 
   /*
    * CDXC:SessionChat 2026-11-12 DECISION:
@@ -1162,6 +1170,24 @@ export default function NativeChatScreen({
     />
   );
 
+  // What a row of Chat Resources opens comes up over its list, which stays for the next one (`PillMenuSheet`).
+  const overResources = pillMenu === 'resources' && document !== null;
+  const openedSheets = (
+    <>
+      <PageSheet
+        chat={chat}
+        machine={machine}
+        page={page}
+        sentFrom={{ projectId, sessionId }}
+        starredPages={document?.starredPages ?? []}
+        onClose={closePage}
+        {...(pageIdOfPath(page?.path ?? '') !== null ? { onHide: hidePage } : {})}
+        {...(pageStep !== null && pageStep.page === page ? { step: pageStep.step, onStep: stepPage } : {})}
+        onOpenLink={openPageLink}
+      />
+      <ResourceSheet chat={chat} document={document} />
+    </>
+  );
   return (
     <NativeChatUiProvider
       chat={chat}
@@ -1437,6 +1463,7 @@ export default function NativeChatScreen({
                     open={pillMenu}
                     onClose={closePillMenu}
                     onHost={hostAction}
+                    over={overResources ? openedSheets : null}
                   />
                 ) : null}
                 <RewindDialog chat={chat} />
@@ -1494,18 +1521,7 @@ export default function NativeChatScreen({
                   renderTranscriptItem={renderSubagentRow}
                   subagentMenu={<TranscriptMenuSheet chat={chat} host={menuHost} />}
                 />
-                <PageSheet
-                  chat={chat}
-                  machine={machine}
-                  page={page}
-                  sentFrom={{ projectId, sessionId }}
-                  starredPages={document?.starredPages ?? []}
-                  onClose={closePage}
-                  {...(pageIdOfPath(page?.path ?? '') !== null ? { onHide: hidePage } : {})}
-                  {...(pageStep !== null && pageStep.page === page ? { step: pageStep.step, onStep: stepPage } : {})}
-                  onOpenLink={openPageLink}
-                />
-                <ResourceSheet chat={chat} document={document} />
+                {overResources ? null : openedSheets}
                 <SessionDetailsSheet
                   chat={chat}
                   document={document}

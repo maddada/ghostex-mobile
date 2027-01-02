@@ -118,6 +118,7 @@ import {
   setWaitingScript,
   tookScript,
   type HandedAt,
+  fromTopScript,
 } from './pageSheetScript';
 import { AlertOutlet, closeOrCancelAlert } from '../../../components/common/dialog/AlertHost';
 import { showAlert } from '../../../components/common/dialog/alert';
@@ -507,23 +508,25 @@ export function PageSheet({
     !waiting && page !== null && uri !== null && appActive && pictures === null,
   );
   const askDictation = dictation.asked;
+  const pageStart = step?.fromTop === true && pageId !== null ? fromTopScript(pageId) : null;
   const beforeContentScript = useMemo(
     () =>
       [
         pageSleepGuardScript(waiting),
         LIGHT_CARDS_SCRIPT,
+        pageStart,
         PAGE_SCRIPT,
         dictation.available ? PAGE_DICTATION_SCRIPT : null,
         artBackdrop.glassScript,
       ]
         .filter((part): part is string => part !== null)
         .join('\n'),
-    [waiting, dictation.available, artBackdrop.glassScript],
+    [waiting, pageStart, dictation.available, artBackdrop.glassScript],
   );
   const afterContentScript = useMemo(
     () =>
-      `${LIGHT_CARDS_SCRIPT}\n${PAGE_SCRIPT}\n${artBackdrop.glassScript}\n${LINK_LONG_PRESS_SCRIPT}\n${askMenuScript(canAskForChanges)}\nif(window.__gxWaiting){if(window.__gxSetWaiting)window.__gxSetWaiting(true);${PAGE_LAID_OUT_SCRIPT}}\ntrue;`,
-    [artBackdrop.glassScript, canAskForChanges],
+      `${LIGHT_CARDS_SCRIPT}\n${pageStart ?? ''}\n${PAGE_SCRIPT}\n${artBackdrop.glassScript}\n${LINK_LONG_PRESS_SCRIPT}\n${askMenuScript(canAskForChanges)}\nif(window.__gxWaiting){if(window.__gxSetWaiting)window.__gxSetWaiting(true);${PAGE_LAID_OUT_SCRIPT}}\ntrue;`,
+    [pageStart, artBackdrop.glassScript, canAskForChanges],
   );
   useEffect(() => {
     if (uri === null || !pageLoaded) return;
