@@ -4,6 +4,7 @@
  * it and why are in the line over it and behind that.
  */
 
+import { SessionNameChip } from '../../chat/native/transcript/SessionPill';
 import { SenderLine } from '../../chat/native/cards/SenderLine';
 import { openInboxChat, openInboxSender } from '../../inbox/open';
 import * as Clipboard from 'expo-clipboard';
@@ -182,7 +183,15 @@ function ItemSender({
   project: InboxRunProject | undefined;
   masked: (text: string) => string;
 }) {
-  const { muted } = useAppearance();
+  const { muted, light } = useAppearance();
+  if (item.heldAgent) {
+    return (
+      <View style={styles.heldIn}>
+        <Text style={[styles.small, { color: muted }]}>Held in</Text>
+        <SessionNameChip label={masked(item.heldAgent.label)} agentIcon={item.heldAgent.agentIcon} light={light} />
+      </View>
+    );
+  }
   return (
     <>
       {item.sender === null && item.from.length > 0 && item.from !== kindOf(item) ? (
@@ -231,6 +240,7 @@ export function ItemDetails(props: {
 }
 
 const styles = StyleSheet.create({
+  heldIn: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   fill: { flex: 1 },
   room: { flexGrow: 1, justifyContent: 'center', paddingTop: 12, paddingBottom: 16 },
   column: { width: '100%', maxWidth: RUN_COLUMN, alignSelf: 'center' },

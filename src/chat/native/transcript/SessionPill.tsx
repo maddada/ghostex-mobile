@@ -48,6 +48,7 @@ import { useMentionedSession, type MentionTarget } from './mentionedSession';
 import { steadyHold } from './steadyHold';
 import { openTranscriptMenu } from './transcriptMenuStore';
 import { chatTextSheet } from './chatText';
+import { useTranscriptTheme } from './theme';
 
 /** The gap between a name and its marks (`styles.pill`). */
 const MARK_GAP = 4;
@@ -66,6 +67,19 @@ function chipTitle(title: string): string {
 
 /** How far the side chat bar's name's pressed fill reaches past it (desktop `CARD_PILL_PAD`). */
 const CARD_PILL_PAD = 3;
+
+/** The same mention on a card outside the transcript, with no jump attached. */
+export function SessionNameChip({ label, agentIcon, light }: { label: string; agentIcon: string; light: boolean }) {
+  const theme = useTranscriptTheme(light);
+  return (
+    <View style={[styles.pill, styles.chip, { backgroundColor: theme.ink(0.08) }]}>
+      <AgentMark icon={agentIcon} size={12} light={light} />
+      <Text style={[styles.nameLabel, styles.chipLabel, { color: theme.foreground }]} numberOfLines={1}>
+        {chipTitle(label)}
+      </Text>
+    </View>
+  );
+}
 
 export function SessionPill({
   pill,

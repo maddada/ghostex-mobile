@@ -87,6 +87,8 @@ export type InboxItem = {
   answeredBy: string;
   /** "To-do from Checkout": what it is and who asks. */
   from: string;
+  /** A held step names the asking agent even when its coordinator owns the Inbox row. */
+  heldAgent?: { label: string; agentIcon: string };
   /** Who sent it and what opens their chat where it was sent; null for an item of Ghostex's own. */
   sender: InboxSender | null;
   at: number | null;
@@ -279,6 +281,7 @@ function senderOf(row: Fields): InboxSender | null {
 }
 
 function itemOf(row: Fields): InboxItem {
+  const heldAgent = fields(row.heldAgent);
   const allows = fields(row.allows);
   const review = fields(row.review);
   // Only a merge is a yes: the rest is marked seen (`read`), also from a Ghostex that still approved it.
@@ -327,6 +330,7 @@ function itemOf(row: Fields): InboxItem {
     chat: text(row.chat),
     answeredBy: text(row.peopleAnswered),
     from: text(row.from),
+    ...(text(heldAgent.label) ? { heldAgent: { label: text(heldAgent.label), agentIcon: text(heldAgent.agentIcon) } } : {}),
     sender: senderOf(row),
     at: typeof row.at === 'number' ? row.at : null,
     detail: row.kind === 'savedAnswer' ? coreText(text(row.detail)) : text(row.detail),
