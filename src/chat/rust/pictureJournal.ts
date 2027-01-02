@@ -133,3 +133,18 @@ export function pictureEntries(): PictureEntry[] {
   entries.sort((a, b) => a.entry.action.sentAtMs - b.entry.action.sentAtMs || a.order - b.order);
   return entries.map(({ entry }) => entry);
 }
+
+/** The same join as the chat's unsent rows. Keep each send id, order and file unchanged. */
+export function movePictureEntries(renames: ReadonlyMap<string, string>, marks: ReadonlyMap<string, string>): void {
+  for (const entry of pictureEntries()) {
+    const match = /^remote-([^:]+):/u.exec(entry.key);
+    if (!match) continue;
+    const dropped = match[1];
+    const kept = renames.get(dropped);
+    if (!kept || kept === dropped) continue;
+    const pairing = marks.get(kept);
+    // An older pairing is still the person's decision, just as in underPairing.
+    const action = pairing && marks.get(dropped) === entry.action.pairing ? { ...entry.action, pairing } : entry.action;
+    savePictureEntry({ ...entry, key: 'remote-' + kept + ':' + entry.key.slice(match[0].length), action });
+  }
+}

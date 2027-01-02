@@ -66,6 +66,7 @@ afterAll(() => mock.module('expo-file-system', () => real));
 const { ComposerModel } = await import('./composer');
 const { PictureQueue, withPendingPictures } = await import('./pictureQueue');
 const { pictureEntries } = await import('./pictureJournal');
+const { migrateMachineData } = await import('../../machines/machineDataMigration');
 
 const key = 'remote-pc:project:chat';
 const pairing = 'original';
@@ -226,7 +227,7 @@ test('only the original chat and pairing may upload, including while the target 
   expect(queue.recover()).toEqual([]);
   target.key = key;
   target.pairing = 'another';
-  expect(queue.recover()).toEqual([]);
+  expect(queue.recover()).toEqual([kept]);
   target.pairing = pairing;
   queue.written(key, JSON.stringify([row(kept)]));
   let calls = 0;
@@ -340,4 +341,127 @@ test('an older computer keeps its normal send path, but cannot accept a stale pl
   expect(warnings.at(-1)).toContain('Press Send when it reconnects');
   expect(queue.finished(1, '/image.png')).toBe(false);
   expect(pictureEntries()).toEqual([]);
+});
+
+test('joining computer entries twice resumes the queued and pending messages once, with their pictures', async () => {
+  const before = chat();
+  const from = 'old-entry';
+  const to = 'kept-entry';
+  const oldKey = 'remote-' + from + ':project:chat';
+  const nextKey = 'remote-' + to + ':project:chat';
+  const nextMark = 'kept-mark';
+  before.target.key = oldKey;
+  before.attach(1);
+  const first = before.queue.prepare(action(picture), noop);
+  before.queue.written(oldKey, JSON.stringify([row(first)]));
+  before.attach(2);
+  const second = before.queue.prepare(action('Next [Image #2](ghostex-upload:2)'), noop);
+  const prefix = 'ghostex.sessionChat.unsend.';
+  const records = new Map([
+    [
+      prefix + oldKey,
+      JSON.stringify({
+        w: 1,
+        v: JSON.stringify([{ id: first.sendRequestId, unsent: { picturesAtMs: first.sentAtMs, pairing } }]),
+      }),
+    ],
+  ]);
+  const storage = {
+    getAllKeys: async () => [...records.keys()],
+    multiGet: async (keys) => keys.map((k) => [k, records.get(k)]),
+    multiSet: async (pairs) => {
+      for (const [k, v] of pairs) records.set(k, v);
+    },
+    multiRemove: async (keys) => {
+      for (const k of keys) records.delete(k);
+    },
+  };
+  const join = () =>
+    migrateMachineData(
+      storage,
+      new Map([[from, to]]),
+      new Set(),
+      new Map([
+        [from, pairing],
+        [to, nextMark],
+      ]),
+    );
+  fail = 'journal';
+  await expect(join()).rejects.toThrow();
+  expect(records.has(prefix + oldKey)).toBe(true);
+  fail = '';
+  await join();
+  await join();
+  expect(records.has(prefix + oldKey)).toBe(false);
+  const rows = JSON.parse(JSON.parse(records.get(prefix + nextKey)).v);
+  expect(rows.map((r) => r.id)).toEqual([first.sendRequestId]);
+  expect(rows[0].unsent.pairing).toBe(nextMark);
+  const after = chat();
+  after.target.key = nextKey;
+  after.target.pairing = nextMark;
+  after.queue.boot('', {}, noop);
+  const moved = [first, second].map((send) => ({ ...send, pairing: nextMark }));
+  expect(after.queue.recover(rows.map((r) => r.id))).toEqual([moved[1]]);
+  after.queue.written(nextKey, JSON.stringify(moved.map(row)));
+  const uploads = [];
+  for (const item of moved) {
+    const send = async ({ uri }) => {
+      uploads.push(disk.get(uri));
+      return '/' + disk.get(uri) + '.png';
+    };
+    await Promise.all([after.upload(item, send), after.upload(item, send)]);
+  }
+  expect(uploads).toEqual(['one', 'two']);
+  expect(after.dispatched.map((item) => item.sendRequestId)).toEqual(moved.map((send) => send.sendRequestId));
+  expect(after.dispatched.map((item) => item.text)).toEqual(['[Image #1](/one.png)', 'Next [Image #2](/two.png)']);
+  after.queue.written(nextKey, null);
+  expect(pictureEntries()).toEqual([]);
+  expect(saved()).toEqual([]);
+});
+
+test('a pending send from before re-pairing is restored for the person without uploading to the new computer', async () => {
+  const before = chat();
+  before.attach(1);
+  const first = before.queue.prepare(action(picture), noop);
+  const after = chat();
+  after.target.pairing = 'different';
+  expect(after.queue.boot(picture, version, noop)).toBe(true);
+  expect(after.queue.recover()).toEqual([first]);
+  after.queue.written(key, JSON.stringify([row(first)]));
+  expect(after.queue.recover()).toEqual([]);
+  let attempts = 0;
+  await after.upload(first, async () => {
+    attempts++;
+    return '/wrong.png';
+  });
+  expect(attempts).toBe(0);
+  expect(after.dispatched).toEqual([]);
+  expect(pictureEntries()[0].action.pairing).toBe(pairing);
+});
+
+test('joining two entries moves a pending message of an earlier pairing without adopting it', async () => {
+  const before = chat();
+  before.attach(1);
+  const first = before.queue.prepare(action(picture), noop);
+  const storage = {
+    getAllKeys: async () => [],
+    multiGet: async () => [],
+    multiSet: async () => {
+      throw new Error('No chat record yet');
+    },
+    multiRemove: async () => {
+      throw new Error('No chat record yet');
+    },
+  };
+  const marks = new Map([
+    ['pc', 'newer'],
+    ['kept', 'current'],
+  ]);
+  await migrateMachineData(storage, new Map([['pc', 'kept']]), new Set(), marks);
+  const after = chat();
+  after.target.key = 'remote-kept:project:chat';
+  after.target.pairing = 'current';
+  expect(after.queue.recover()).toEqual([first]);
+  expect(pictureEntries().map(({ key, action }) => [key, action.pairing])).toEqual([[after.target.key, pairing]]);
+  expect(before.queue.recover()).toEqual([]);
 });

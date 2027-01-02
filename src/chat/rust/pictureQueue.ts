@@ -137,12 +137,14 @@ export class PictureQueue {
   }
 
   recover(ids: readonly unknown[] = []): UserAction[] {
-    const { key, pairing } = this.target();
+    const { key } = this.target();
     this.resolved.clear();
     const pending: UserAction[] = [];
     for (const entry of here(key)) {
       this.activeKeys.add(key);
-      if (entry.phase !== 'pending' || entry.action.pairing !== pairing) continue;
+      // Recover the original pairing even if this entry was paired again. The core
+      // shows “Not sent” in that case. Upload still requires the original pairing.
+      if (entry.phase !== 'pending') continue;
       if (ids.includes(entry.action.sendRequestId)) savePictureEntry({ ...entry, phase: 'queued' });
       else pending.push(entry.action);
     }
