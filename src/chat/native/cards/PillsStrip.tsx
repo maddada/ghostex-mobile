@@ -186,6 +186,7 @@ export function PillsStrip({
   onDismissNativeSwitch,
   draftToggles = null,
   controlPanel = null,
+  queuePill = null,
   air = null,
   wayBack,
 }: {
@@ -196,6 +197,8 @@ export function PillsStrip({
   /** The new-chat "No project" and "Coordinator" toggle pills, placed at the strip's left end (Q4833 A, Q4834 C). */
   draftToggles?: DraftStripToggles | null;
   controlPanel?: ReactNode;
+  /** The queue's pill (`QueueList.tsx`), left of History. */
+  queuePill?: ReactNode;
   /** This chat was opened from an Inbox item (`SenderLine.tsx`): a tap goes back to it, a long press removes the pill. */
   /** Without a `title` it goes back to the Work panel, else to the Inbox item of that name. */
   wayBack?: { title?: string; onPress: () => void; onClose: () => void };
@@ -293,6 +296,7 @@ export function PillsStrip({
     // The rows drawn before the core's have the strip's room kept free under them (`paintedChat.ts`): it goes with them.
     chat.painted === null &&
     (controlPanel != null ||
+      queuePill !== null ||
       pillsStripShown(document, armed, links, P.cardMuted, hiddenPages.length, omitPills, hasDraftToggles));
   // Grows in and shrinks away; drawn while it shrinks, dropped once it has. In a chat that was still loading it has its
   // height at once: it comes with the first messages, and growing it moved them up while they were being read.
@@ -442,6 +446,7 @@ export function PillsStrip({
                   <ViewChipButton key={chip.id} chip={chip} onPress={() => chat.dispatch(chip.command)} />
                 ))
               : null}
+            {shown ? queuePill : null}
             {shown && document.sentHistory?.enabled === true ? (
               <SentHistoryPill
                 open={document.sentHistory.open}
@@ -792,7 +797,6 @@ const useStyles = themedStyles((P) => ({
     height: 1,
     backgroundColor: P.composerBorder,
   },
-  // The queue chip's sentence under its list (`QueueList.tsx` `waitReason`).
   nativeSwitchReason: { color: P.muted, fontSize: 11.5, paddingHorizontal: 14, paddingTop: 6 },
   armed: {
     flexDirection: 'row',

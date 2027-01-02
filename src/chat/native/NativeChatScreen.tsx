@@ -1405,12 +1405,13 @@ export default function NativeChatScreen({
                       strip={stripAhead > 0 ? <PillsStripPlace /> : undefined}
                       {...(document !== null
                         ? {
-                            renderStrip: (draftToggles, controlPanel, box) => (
+                            renderStrip: (draftToggles, controlPanel, box, queuePill) => (
                               <PillsStrip
                                 chat={chat}
                                 document={document}
                                 draftToggles={draftToggles}
                                 controlPanel={controlPanel}
+                                queuePill={queuePill}
                                 air={air === null ? null : { ...air, box }}
                                 menu={pillMenu}
                                 onMenuChange={onPillMenu}
