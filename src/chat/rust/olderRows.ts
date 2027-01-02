@@ -19,14 +19,26 @@ const SLOW_BYTES_A_MS = 100;
 const LEAST_BYTES = 7_000;
 /** What an answer may take beside that. */
 const OWN_WORK_MS = 300;
+/** What a computer sends before it hears that the first of it arrived, twice as much after every further round trip. */
+const FIRST_FLIGHT_BYTES = 14_600;
 
-/** What a read of a chat cost: the size of its text, and how long that took to come in. */
-export type ReadCost = { bytes: number; ms: number };
+/**
+ * What a read of a chat cost: the size of its text, how long that took to come in, and how long its first piece took,
+ * which no round trip of this line can be longer than.
+ */
+export type ReadCost = { bytes: number; ms: number; firstMs?: number };
 
-/** Whether the line that brought an answer is slow; undefined where the answer doesn't tell. */
-export function cameSlowly({ bytes, ms }: ReadCost): boolean | undefined {
+/**
+ * Whether the line that brought an answer is slow; undefined where the answer doesn't tell. Over a long way a fast line
+ * stands still between the first pieces too, so what is slow only with those round trips proves nothing.
+ */
+export function cameSlowly({ bytes, ms, firstMs = 0 }: ReadCost): boolean | undefined {
   const packed = bytes / PACKED;
-  return packed < LEAST_BYTES ? undefined : ms > OWN_WORK_MS && packed < ms * SLOW_BYTES_A_MS;
+  if (packed < LEAST_BYTES) return undefined;
+  const slow = (tookMs: number): boolean => tookMs > OWN_WORK_MS && packed < tookMs * SLOW_BYTES_A_MS;
+  const flights = Math.ceil(Math.log2(packed / FIRST_FLIGHT_BYTES + 1));
+  if (slow(ms - Math.max(0, flights - 1) * firstMs)) return true;
+  return slow(ms) ? undefined : false;
 }
 
 /** What came after the first rows, for the timings. */

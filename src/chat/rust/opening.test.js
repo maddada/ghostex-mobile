@@ -47,7 +47,12 @@ const real = {
 };
 /** What the timings heard of the older rows. */
 let later = [];
-mock.module('../../terminal/openTiming', () => ({ ...real.timing, markOlderRows: (_key, was) => later.push(was) }));
+let stages = [];
+mock.module('../../terminal/openTiming', () => ({
+  ...real.timing,
+  markOlderRows: (_key, was) => later.push(was),
+  markSessionOpen: (key, stage) => (stages.push(stage), real.timing.markSessionOpen(key, stage)),
+}));
 /** What the chat asks the computer for, with a way to answer each, and what the watch over its first frame says. */
 let asked = [];
 let frameHeld = null;
@@ -152,6 +157,7 @@ afterEach(async () => {
   wentOn = [];
   waits = undefined;
   later = [];
+  stages = [];
 });
 
 test('the computer and the chat page are asked before the tap goes on', () => {
@@ -830,5 +836,28 @@ test('where the reader left off is told with the start, once, and again to a cor
     expect(told()).toBe(1);
   } finally {
     warn.mockRestore();
+  }
+});
+
+test('a chat counts as here once there is something to read, not with one line of tool calls', async () => {
+  const row = (id, text) => ({ kind: 'message', message: { id, role: 'assistant', text, blocks: [] } });
+  const shows = async (items, olderRowsOwed) => {
+    const itemsSplice = { start: 0, deleteCount: 9, items };
+    answer = () => ({ frame: { revision: log.length, itemsSplice, snapshot: { status: 'working', olderRowsOwed } } });
+    asked[0].resolve({ result: { epoch: 7, seq: 3, messages: [] }, error: null });
+    await pause();
+    return stages.includes('livePaint');
+  };
+  await opened();
+  expect(await shows([row('a', '')], true)).toBe(false);
+  for (const [items, owed] of [
+    [[row('a', ''), row('b', 'Nearly done')], true],
+    [[{ kind: 'completed-work', id: 'w' }], true],
+    // And when that is all there is.
+    [[row('a', '')], false],
+  ]) {
+    [asked, stages, answer] = [[], [], () => ({})];
+    await opened();
+    expect(await shows(items, owed)).toBe(true);
   }
 });

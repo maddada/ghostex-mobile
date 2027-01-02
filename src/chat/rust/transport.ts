@@ -55,7 +55,7 @@ const POLL_ERROR_RETRY_MS = 2_000;
  * those iterations is the WebView's hot-loop guard for that version skew.
  */
 const NO_FINGERPRINT_POLL_DELAY_MS = 3_000;
-/** So long the live stream waits for a chat's first read, once there is a way to the computer. */
+/** So long the live stream waits for a chat's first read without a sign of it, once there is a way to the computer. */
 const FIRST_READ_MS = 8_000;
 /** The desktop chat's own request timeout (`native_chat/rpc.rs`), plus room for the SSH exec. */
 export const RPC_EXEC_TIMEOUT_MS = 75_000;
@@ -608,8 +608,7 @@ export class SessionChatStream {
   }
 
   private use(route: ChatRoute): void {
-    // A read nobody answers must not keep the chat from being live.
-    if (this.from === 'waits') this.fromTimer ??= setTimeout(() => this.goOn(), FIRST_READ_MS);
+    if (this.from === 'waits' && this.fromTimer === null) this.waitForRead(FIRST_READ_MS);
     if (route === 'socket' || this.socketOnly) {
       this.mode = 'socket';
       this.link.follow(this.projectId, this.sessionId, this.limit, this.onFrame, this.unseen, this.from);
@@ -617,6 +616,17 @@ export class SessionChatStream {
       this.mode = 'poll';
       if (this.from !== 'waits') this.poll.start(this.limit);
     }
+  }
+
+  /** A read nobody answers must not keep the chat from being live. One still on its way would only come twice. */
+  private waitForRead(ms: number): void {
+    this.fromTimer = setTimeout(() => {
+      this.fromTimer = null;
+      const cameAt = this.link.readCameAt(this.projectId, this.sessionId);
+      const left = cameAt === undefined ? 0 : cameAt + FIRST_READ_MS - Date.now();
+      if (left > 0) this.waitForRead(left);
+      else this.goOn();
+    }, ms);
   }
 
   private routeChanged(route: ChatRoute): void {

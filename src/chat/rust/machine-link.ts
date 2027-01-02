@@ -1526,9 +1526,15 @@ class ChatMachineLink {
       : null;
     const ended = transfer ?? noteAsked(this.machine.id);
     let firstPieceAt: number | null = null;
+    const signOfRead = (): void => {
+      if (method !== 'readSessionChat') return;
+      const { projectId, sessionId } = params as { projectId: string; sessionId: string };
+      this.readsCame.set(followerKey(projectId, sessionId), Date.now());
+    };
     // While its pieces arrive it is only slow, however long it takes.
     const came = (bytes: number): void => {
       firstPieceAt ??= Date.now();
+      signOfRead();
       transfer?.came(bytes);
       clearTimeout(timer);
       const left = Math.max(askedAt + timeoutMs - Date.now(), TRANSFER_SILENCE_MS);
@@ -1555,7 +1561,9 @@ class ChatMachineLink {
         body: JSON.stringify({ protocolVersion: PROTOCOL_VERSION, params: params ?? {} }),
         signal: controller.signal,
       });
+      signOfRead();
       const text = await (transfer === null ? response.text() : answerText(response, came));
+      signOfRead();
       ended(true, text.length);
       if (observedPort === undefined && !replacedByPhoneSince(this.machine.id, askedAt)) this.heard();
       // A refused token means gxserver issued a new one; the next request asks for it.
@@ -1605,7 +1613,8 @@ class ChatMachineLink {
       const result = envelope.result ?? null;
       if (method === 'readSessionChat' && typeof result === 'object' && result !== null) {
         const ms = Date.now() - (firstPieceAt ?? askedAt + WAY_AND_WORK_MS);
-        readCosts.set(result, { bytes: text.length, ms: Math.max(0, ms) });
+        const firstMs = firstPieceAt === null ? undefined : firstPieceAt - askedAt;
+        readCosts.set(result, { bytes: text.length, ms: Math.max(0, ms), firstMs });
       }
       return { kind: 'answered', answer: { result, error: null } };
     } catch (error) {
@@ -1671,6 +1680,12 @@ class ChatMachineLink {
     if (this.socketOpen) this.subscribe([follower]);
   }
 
+  /** When something of the answer to one of a chat's reads last came in. */
+  private readonly readsCame = new Map<string, number>();
+  readCameAt(projectId: string, sessionId: string): number | undefined {
+    return this.readsCame.get(followerKey(projectId, sessionId));
+  }
+
   /** Whether it is asked for later: its first read is still out, or the socket hasn't said whose place that names. */
   private asksLater({ from, position }: Follower): boolean {
     if (from === undefined || position !== undefined) return false;
@@ -1708,6 +1723,7 @@ class ChatMachineLink {
   /** Stops following a conversation. The socket closes a while after its last follower leaves. */
   unfollow(projectId: string, sessionId: string): void {
     const key = followerKey(projectId, sessionId);
+    this.readsCame.delete(key);
     if (!this.followers.delete(key)) return;
     if (this.followers.size === 0) this.setSilence(null);
     if (this.socketOpen) this.send(JSON.stringify({ type: 'unsubscribeSessionChat', projectId, sessionId }));

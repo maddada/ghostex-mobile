@@ -653,3 +653,46 @@ test('a first read that nobody answers does not keep the chat from being live', 
     globalThis.setTimeout = real;
   }
 });
+
+test('a first read that is still coming in is not asked for a second time', async () => {
+  const timers = [];
+  const { setTimeout: real } = globalThis;
+  const { now } = Date;
+  globalThis.setTimeout = (run, ms, ...rest) =>
+    ms > 7_000 && ms <= 8_000 ? (timers.push(run), timers.length) : real(run, ms, ...rest);
+  let piece;
+  let end;
+  try {
+    const { stream, asked } = await readsFirst(['chatResume']);
+    const text = JSON.stringify({ ok: true, result: { messages: [], title: 'x'.repeat(100_000) } });
+    const body = new ReadableStream({
+      start(controller) {
+        piece = (from, to) => controller.enqueue(new TextEncoder().encode(text.slice(from, to)));
+        end = () => controller.close();
+      },
+    });
+    globalThis.fetch = async () => new Response(body);
+    const answer = links.at(-1).rpc('readSessionChat', { projectId: 'P', sessionId: 'S', limit: 40 }, 60_000);
+    await settle(20);
+    // Every eight seconds a little of it came.
+    for (const [count, seconds] of [[1, 7], [2, 14], [3, 21]]) {
+      Date.now = () => now() + seconds * 1_000;
+      piece(count * 1_000 - 1_000, count * 1_000);
+      await settle(20);
+      expect(timers.length).toBe(count);
+      timers[count - 1]();
+      expect(asked()).toEqual([]);
+    }
+    // Then nothing more.
+    Date.now = () => now() + 30_000;
+    timers[3]();
+    expect(asked()).toEqual(WHOLE);
+    piece(3_000);
+    end();
+    await answer;
+    stream.stop();
+  } finally {
+    globalThis.setTimeout = real;
+    Date.now = now;
+  }
+});

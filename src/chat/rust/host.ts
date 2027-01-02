@@ -63,6 +63,7 @@ import {
   type MinimapMarker,
   patchDocument,
   type RowDetails,
+  type MessageItem,
   type TranscriptItem,
 } from './document';
 import { keeping } from './documentChanges';
@@ -315,6 +316,9 @@ function marksDraftSent(effect: ChatCoreEffect | undefined): boolean {
     return false;
   }
 }
+/** Whether a row has words to read, and not only what an agent did. */
+const saysSomething = (item: TranscriptItem): boolean =>
+  item.kind !== 'message' || (item as MessageItem).message.text !== '';
 /** The chat box's words are on their way: nothing on screen changes with it, the box is empty since the tap. */
 const draftSent = (effect: ChatCoreEffect): boolean => effect.type === 'hostAction' && effect.action === 'draftSubmitted';
 /**
@@ -2930,8 +2934,10 @@ export class RustChatHost {
     if (stale !== (this.state.masksStale === true)) next.masksStale = stale;
     if (Object.keys(next).length === 0) return;
     if (this.live(next)) {
-      markSessionOpen(this.openTraceKey, 'livePaint');
       const owed = (next.document ?? this.state.document)?.olderRowsOwed;
+      // The last rows of a long turn can be tool calls alone, one closed line: that is no chat to read yet.
+      const readable = owed !== true || (next.items ?? this.state.items).some(saysSomething);
+      if (readable) markSessionOpen(this.openTraceKey, 'livePaint');
       if (owed !== undefined) this.older.shown(owed);
     } else if (this.retainedTranscriptLoaded && (next.items?.length ?? 0) > 0)
       markSessionOpen(this.openTraceKey, 'cachedPaint');

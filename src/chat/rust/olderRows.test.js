@@ -95,3 +95,30 @@ test('a chat that ends asks for nothing', async () => {
   await pause(170);
   expect(said).toEqual([]);
 });
+
+/** How long `packed` bytes take from the first piece on, where the computer waits for an answer after every flight. */
+const overTheWay = (packed, kbits, wayMs) => {
+  const lineMs = (bytes) => (bytes * 8) / kbits;
+  let [left, flight, at] = [packed, 14_600, 0];
+  while (left > flight) {
+    at += Math.max(wayMs, lineMs(flight));
+    left -= flight;
+    flight *= 2;
+  }
+  // What the first piece itself took is not counted.
+  return { bytes: packed * 4, ms: at + lineMs(left) - lineMs(1_460), firstMs: wayMs + 60 };
+};
+
+test('a long way does not make a fast line a slow one, and a slow line stays one', () => {
+  for (const packed of [20_000, 40_000, 90_000]) {
+    for (const wayMs of [20, 150, 300, 600]) {
+      const slow = (kbits) => [packed, wayMs, cameSlowly(overTheWay(packed, kbits, wayMs))];
+      for (const kbits of [5_000, 50_000]) expect(slow(kbits)).not.toEqual([packed, wayMs, true]);
+      // A few rows over a very long way don't tell, and then what is known of the line counts. Never that it is fast.
+      if (wayMs <= 300) expect(slow(200)).toEqual([packed, wayMs, true]);
+      else expect(slow(200)).not.toEqual([packed, wayMs, false]);
+    }
+  }
+  // 400 kbit/s, which the user's line had.
+  for (const wayMs of [20, 150, 300]) expect(cameSlowly(overTheWay(90_000, 400, wayMs))).toBe(true);
+});
