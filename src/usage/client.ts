@@ -125,6 +125,12 @@ export async function readAccountMeters(machine: MachineConnectionTarget): Promi
   );
 }
 
+/** Another computer's own cards, with its resets and the last one used there, which the quick read above lacks. */
+export async function readPeerAccounts(machine: MachineConnectionTarget, computer: string): Promise<LimitsAccount[]> {
+  const { accounts } = await readAccountUsage(machine, false);
+  return accounts.map((row) => ({ ...row, lastReset: row.lastReset === null ? null : { ...row.lastReset, computer } }));
+}
+
 async function projectLimits(answer: unknown): Promise<LimitsReading> {
   const nowMs = Date.now();
   const columns = await wasmCoreBridge.call({

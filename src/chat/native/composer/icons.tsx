@@ -557,15 +557,12 @@ const GLYPHS = {
   // The More actions rows of layout A (CDXC:SessionChat 2026-11-12 in `menus.ts`), each its own glyph.
   robot: {
     paths: [
-      'M6 6a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v4a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2l0 -4',
-      'M12 2v2',
-      'M9 12v9',
-      'M15 12v9',
-      'M5 16l4 -2',
-      'M15 14l4 2',
-      'M9 18h6',
-      'M10 8v.01',
-      'M14 8v.01',
+      'M7 8h10a3 3 0 0 1 3 3v6a3 3 0 0 1 -3 3h-10a3 3 0 0 1 -3 -3v-6a3 3 0 0 1 3 -3',
+      'M12 8v-4',
+      'M2 13v2',
+      'M22 13v2',
+      'M9 13v2',
+      'M15 13v2',
     ],
   },
   folders: {
