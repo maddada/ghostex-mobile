@@ -17,11 +17,7 @@ const portOf = (slot) => 1000 + Number(/#(\d)$/.exec(slot)?.[1] ?? 1);
 const real = {
   store: { ...(await import('../../machines/store')) },
   native: { ...(await import('../../../modules/ghostex-native/src')) },
-  port: { ...(await import('../../remote/gxserverPort')) },
 };
-/** Whether the chat's port goes straight through the computer's tunnel. */
-let straight = false;
-mock.module('../../remote/gxserverPort', () => ({ ...real.port, isDirectPort: () => straight }));
 const replacedAt = new Map();
 mock.module('react-native', () => ({
   ...reactNative,
@@ -74,6 +70,11 @@ mock.module('./serverEndpoint', () => ({
     return { capabilities, port: 1234, authToken: 't', confirmed: Promise.resolve(true) };
   },
 }));
+/** Whether the chat's port goes straight through the computer's tunnel. */
+let straight = false;
+// Only now: it brings the connection with it, which is to find the modules above.
+real.port = { ...(await import('../../remote/gxserverPort')) };
+mock.module('../../remote/gxserverPort', () => ({ ...real.port, isDirectPort: () => straight }));
 afterAll(() => {
   mock.module('react-native', () => reactNative);
   mock.module('../../machines/store', () => real.store);
