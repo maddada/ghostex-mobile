@@ -12,9 +12,10 @@
  * the same laid-out tree, and a change of a point or less (whole-point rounding) is no change.
  */
 
-import { onKeyboardMoving } from '../../components/common/keyboard/keyboardFollow';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ViewInstance } from 'react-native';
+
+import { onKeyboardMoving } from '../../components/common/keyboard/keyboardFollow';
 
 export type ChatColumnFrame = {
   readonly height: number;
