@@ -2,8 +2,6 @@ import { afterAll, expect, mock, test } from 'bun:test';
 import layout from '../../../session-menu/layout.generated.json';
 import { normalizeMobileSummary } from '../../../contract/mobileSummary';
 import { sessionMenuInputFromSummary, sessionMenuPlaces } from '../../../screens/sessions-screen/sidebar-menus';
-import { beginOpening, noteNavigation } from '../../../app/currentOpening';
-import { useTerminalStore } from '../../../terminal/sessions';
 import { splitView } from '../../../terminal/tabSplit';
 
 // Like the notice card tests, walk the components down to the native controls without a React renderer.
@@ -28,6 +26,9 @@ const rendering = {
 mock.module('react', () => ({ ...rendering, default: rendering }));
 const { moreActionsRows, sessionMenuRows } = await import('./menus');
 const { MenuRowView, MenuSheet } = await import('./MenuSheet');
+// Load the tab hook and its stores together under the same React stand-in.
+const { beginOpening, noteNavigation } = await import('../../../app/currentOpening');
+const { useTerminalStore } = await import('../../../terminal/sessions');
 const { useTerminalTabActions } = await import('../../../screens/terminal-screen/use-terminal-tab-actions');
 const { chatActionRow } = await import('./chatProjectActions');
 
