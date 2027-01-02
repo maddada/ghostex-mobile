@@ -44,12 +44,42 @@ function questionCardMaxHeight(viewHeight: number): number {
   return viewHeight * CARD_BAND_SHARE - 8;
 }
 
+/** The least the card takes: its head and its foot with the answer field and Send. It is never capped below this. */
+const QUESTION_LEAST_HEIGHT = 170;
+/** With the gaps over and under it. */
+const QUESTION_LEAST_ROOM = QUESTION_LEAST_HEIGHT + 10;
+
+/**
+ * The most the question in the composer's place may take with its gaps: the band's share of the view, or what the chat's
+ * column has left over the least of the Inbox. Only the column gets lower with the keyboard, and the card's answer field
+ * and Send stay in view over it: the question's text and its options scroll. Where both do not fit (a phone on its side
+ * with the keyboard up) the Inbox gives way to the question, as it always does on the desktop.
+ */
+export function questionRoom(
+  viewHeight: number,
+  columnSpace: number,
+  dockLeast: number,
+): { room: number; dockGivesWay: boolean } {
+  const dockGivesWay = dockLeast > 0 && columnSpace - dockLeast < QUESTION_LEAST_ROOM;
+  const space = dockGivesWay ? columnSpace : columnSpace - dockLeast;
+  return { room: Math.max(0, Math.min(viewHeight * CARD_BAND_SHARE, space)), dockGivesWay };
+}
+
 /** Desktop returns the question card instead of the composer for a `question` prompt. */
 export function questionReplacesComposer(document: ChatDocument | null | undefined): boolean {
   return document?.questionCard?.visible === true && str(document.prompt, 'kind') === 'question';
 }
 
-export function QuestionCard({ chat, document }: { chat: RustChat; document: ChatDocument }) {
+export function QuestionCard({
+  chat,
+  document,
+  maxHeight,
+}: {
+  chat: RustChat;
+  document: ChatDocument;
+  /** The most the card may take, where its place has less room than the cards band. */
+  maxHeight?: number;
+}) {
   const cardText = useCardText();
   const card = document.questionCard;
   if (card?.visible !== true) return null;
@@ -68,15 +98,15 @@ export function QuestionCard({ chat, document }: { chat: RustChat; document: Cha
   if (str(document.prompt, 'kind') === 'approval') {
     return <ApprovalCard chat={chat} document={document} />;
   }
-  return <QuestionPromptCard chat={chat} document={document} />;
+  return <QuestionPromptCard chat={chat} document={document} {...(maxHeight !== undefined ? { room: maxHeight } : {})} />;
 }
 
-function QuestionPromptCard({ chat, document }: { chat: RustChat; document: ChatDocument }) {
+function QuestionPromptCard({ chat, document, room }: { chat: RustChat; document: ChatDocument; room?: number }) {
   const cardText = useCardText();
   const styles = useStyles();
   const P = useTranscriptTheme();
   const { dispatch } = chat;
-  const maxHeight = questionCardMaxHeight(useChatViewSize().height);
+  const maxHeight = Math.min(questionCardMaxHeight(useChatViewSize().height), room ?? Number.POSITIVE_INFINITY);
   const card = document.questionCard;
   const prompt = document.prompt;
   const questions = arr(obj(prompt)?.questions);
@@ -157,11 +187,20 @@ function QuestionPromptCard({ chat, document }: { chat: RustChat; document: Chat
     />
   );
 
+  // In a very short column the outer band scrolls to Send. Keep the full footer inside the card
+  // even after the field grows or pictures add a row.
+  const [answerHeight, setAnswerHeight] = useState(0);
+  const cardHeight = Math.max(maxHeight, QUESTION_LEAST_HEIGHT + (allowCustom ? answerHeight : 0));
+  // Leave the buttons (32), gap (8), footer padding and borders (24) below the input.
+  // A longer reply scrolls inside the field when the keyboard leaves only a few lines.
+  // In landscape Gboard can leave only 72 points. Keep both button targets at 32 and fit
+  // the field (30 including borders), row gap (4) and bottom padding (2) above the keyboard.
+  const compact = allowCustom && maxHeight < 38 + 64;
+  const inputLimit = compact ? 28 : Math.min(96, maxHeight - 64);
   const footer = (
     <>
-      {index > 0 ? <CardButton label="←" disabled={busy} onPress={() => dispatch({ type: 'questionBack' })} /> : null}
       {allowCustom ? (
-        <View style={styles.answerField}>
+        <View style={styles.answerField} onLayout={(event) => setAnswerHeight(event.nativeEvent.layout.height)}>
           <View style={styles.answerLine}>
             <Glyph name="pencil" size={13} color={P.muted} />
             <TextInput
@@ -169,18 +208,25 @@ function QuestionPromptCard({ chat, document }: { chat: RustChat; document: Chat
               onSelectionChange={(event) => {
                 selection.current = event.nativeEvent.selection;
               }}
-              style={styles.answerInput}
+              style={[styles.answerInput, { maxHeight: inputLimit }, compact && styles.compactInput]}
               value={answerWords(other)}
               onChangeText={(words) => setOther(withWords(otherRef.current, words))}
               editable={!busy}
               multiline
+              disableFullscreenUI
               submitBehavior="submit"
               returnKeyType="send"
               onSubmitEditing={next}
               placeholder={draft.indices.length > 0 ? 'Add a note (optional)' : 'Or type your own answer'}
               placeholderTextColor={P.placeholder}
             />
-            <AddPicturesButton color={P.muted} pressedColor={P.pressedFill} disabled={busy} onPress={pictures.pick} />
+            <AddPicturesButton
+              style={compact && styles.compactPhoto}
+              color={P.muted}
+              pressedColor={P.pressedFill}
+              disabled={busy}
+              onPress={pictures.pick}
+            />
           </View>
           <AnswerPictureTiles
             answer={other}
@@ -189,9 +235,9 @@ function QuestionPromptCard({ chat, document }: { chat: RustChat; document: Chat
             style={styles.answerTiles}
           />
         </View>
-      ) : (
-        <View style={styles.spacer} />
-      )}
+      ) : null}
+      {index > 0 ? <CardButton label="←" disabled={busy} onPress={() => dispatch({ type: 'questionBack' })} /> : null}
+      <View style={styles.spacer} />
       <CardButton
         label="Cancel"
         disabled={busy}
@@ -206,7 +252,13 @@ function QuestionPromptCard({ chat, document }: { chat: RustChat; document: Chat
   );
 
   return (
-    <AskCard head={head} footer={footer} style={{ maxHeight }} bodyStyle={styles.shrinks}>
+    <AskCard
+      head={head}
+      footer={footer}
+      footerStyle={compact && styles.compactFooter}
+      style={{ maxHeight: cardHeight }}
+      bodyStyle={styles.shrinks}
+    >
       {collapsed ? null : (
         <View style={[styles.body, styles.shrinks]}>
           <ScrollView style={styles.questionScroll} nestedScrollEnabled>
@@ -311,9 +363,12 @@ const useStyles = themedStyles((P) => ({
   options: {
     gap: 8,
   },
+  /**
+   * CDXC:SessionChat 2027-01-02 DECISION:
+   * User: keep the buttons out of the reply box's row. Even a short answer wrapped to four lines beside Cancel and Send.
+   */
   answerField: {
-    flexGrow: 1,
-    flexBasis: 160,
+    width: '100%',
     minWidth: 0,
     paddingLeft: 10,
     borderRadius: 6,
@@ -326,13 +381,15 @@ const useStyles = themedStyles((P) => ({
     alignItems: 'center',
     gap: 8,
   },
+  compactFooter: { rowGap: 4, paddingBottom: 2 },
+  compactInput: { paddingVertical: 4 },
+  compactPhoto: { height: 28 },
   answerTiles: {
     paddingBottom: 8,
   },
   answerInput: {
     flex: 1,
     minWidth: 0,
-    maxHeight: 96,
     color: P.foreground,
     fontSize: 13.5,
     lineHeight: 20,

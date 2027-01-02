@@ -44,7 +44,7 @@ jest.mock('expo-constants', () => ({ default: { expoConfig: null } }));
 jest.mock('expo-file-system', () => ({ Directory: class {}, File: class {}, Paths: {} }));
 
 const { parseMobileSummary } = await import('../mobileSummary');
-const { EMPTY_UNIFIED_FILTER } = await import('./build');
+const { EMPTY_UNIFIED_FILTER, admittingFilter } = await import('./build');
 const { unifiedListOf } = await import('./fromSummary');
 const { groupedUnifiedSettings, groupUnifiedBySessionTags, sessionGroupStatus, GROUPING_POLICY } =
   await import('./sessionGroups');
@@ -102,6 +102,7 @@ type Options = {
   parking?: boolean;
   workingSection?: boolean;
   query?: string;
+  showShortIds?: boolean;
   grouping?: boolean;
 };
 
@@ -114,7 +115,7 @@ function build(sessions: Wire[], options: Options = {}) {
   );
   const view = unifiedListOf(
     [{ machineId: 'mac', label: 'Mac', summary, workspaceId: null }],
-    settings,
+    { ...settings, showShortIds: options.showShortIds },
     { ...EMPTY_UNIFIED_FILTER, query: options.query ?? '' },
     NOW,
   );
@@ -438,6 +439,40 @@ test('a search that matches only working sessions leaves only Working, counting 
   );
   expect(headerKeys(built)).toEqual(['status-working']);
   expect(built.groups[0]!.header?.count).toBe(2);
+});
+
+test('Unified can reveal an exact short ID without dropping other search words', () => {
+  const rows = [
+    wire('G4k2p', 'p-aurora', { title: 'Release notes', alias: 'demo' }),
+    wire('G3r1w', 'p-aurora', { title: 'G4k2p' }),
+    wire('G4k2px', 'p-aurora', { title: 'Other' }),
+  ];
+  const ids = (query: string, showShortIds = true) =>
+    build(rows, { query, showShortIds })
+      .groups.flatMap((group) => sessionIds(group.rows))
+      .sort();
+  expect(ids('G4k2p', false)).toEqual(['G3r1w']);
+  expect(ids('G4k2p')).toEqual(['G3r1w', 'G4k2p']);
+  expect(ids('g4K2P.M12 release')).toEqual(['G4k2p']);
+  for (const query of ['G4k2p.M0', 'G4k2p.M', 'G4k2p.M1234567890', 'G4k2p unknown', 'G4k2px', 'demo', '4k2']) {
+    expect(ids(query)).toEqual(ids(query, false));
+  }
+  const { groups, view } = build(rows, { query: 'g4k2p.m1', showShortIds: true });
+  const match = groups.flatMap((group) => group.rows)[0];
+  if (!match) throw new Error('Missing matching chat');
+  expect(admittingFilter(view.filter, match, true)).toBeNull();
+  expect(admittingFilter(view.filter, match, false)?.query).toBe('');
+});
+
+test('Unified keeps the coordinator path to a thread found by its own ID', () => {
+  const { groups } = build(
+    [
+      wire('G7d0x', 'p-signal', { title: 'Parent', coordinatorRole: 'coordinator' }),
+      wire('G4k2p', 'p-signal', { title: 'Child', coordinatorSessionId: 'G7d0x', coordinatorProjectId: 'p-signal' }),
+    ],
+    { query: 'G4k2p', showShortIds: true },
+  );
+  expect(groups.flatMap((group) => sessionIds(group.rows))).toEqual(['G7d0x']);
 });
 
 test('Bug above the status entries forms its own neutral group first', () => {

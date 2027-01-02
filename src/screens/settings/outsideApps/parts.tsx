@@ -127,6 +127,7 @@ export function GrantFields({
               <ToggleRow
                 key={project.id}
                 label={masked(project.name)}
+                verbatim
                 value={grant.projects.includes(project.id)}
                 onValueChange={(on) =>
                   change({
@@ -187,6 +188,7 @@ function ComputerFields({
                 <ToggleRow
                   key={project.id}
                   label={masked(project.name)}
+                  verbatim
                   value={picked.includes(project.id)}
                   onValueChange={(on) =>
                     onPick(on ? [...picked, project.id] : picked.filter((id) => id !== project.id))

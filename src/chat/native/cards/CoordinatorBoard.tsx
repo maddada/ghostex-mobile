@@ -43,6 +43,7 @@ import { LandedLine, WorkDetails } from './WorkDetails';
 import { shortAge } from './questionAge';
 import { showAlert } from '../../../components/common/dialog/alert';
 import { runSnoozeChoice } from '../../../components/common/dialog/pickSnoozeEnd';
+import { useSheetMount } from '../../../components/common/useSheetMount';
 
 /** A chip's words: what the link is, then its label ("PR #414", "MR !414", "Issue #12", "GHX-142"). */
 function chipLabel(kind: string, label: string, provider?: unknown, url?: string): string {
@@ -332,7 +333,13 @@ function CardMenu({
 }
 
 /** A board pill's tap (gx-chat-core `show_item`): the card to show, once per `seq`. */
-export type BoardFocus = { key: string; group?: string; seq: number };
+export type BoardFocus = {
+  key: string;
+  group?: string;
+  seq: number;
+  /** A tap on this phone named the group and the core has not answered yet: the board shows it unfolded already. */
+  asked?: boolean;
+};
 
 /**
  * How long a jumped-to group's outline takes to blink twice (fade in and out, twice).
@@ -403,6 +410,20 @@ export function Blinks({ on, children }: { on: boolean; children: ReactNode }) {
 /** The id of the fold at the end of the list. */
 const AGENT_FOLD = 'agent';
 
+/** The folds a tapped count opens before the core answers (`BoardFocus.asked`): its group's, and the fold around it. */
+function askedOpen(
+  all: readonly JsonRecord[],
+  fold: JsonRecord | null,
+  focus: BoardFocus | null,
+): Record<string, OptimisticToggle> {
+  const asked = focus?.asked === true ? focus.group : undefined;
+  if (asked === undefined) return {};
+  const shut = all.filter(
+    (one) => !isTrue(one, 'open') && (str(one, 'id') === asked || (one === fold && arr(fold?.groups).includes(asked))),
+  );
+  return Object.fromEntries(shut.map((one) => [str(one, 'id'), nextOptimisticToggle(undefined, true, false)]));
+}
+
 export type WorkGroup = { id: string; label: string; count: number; open: boolean; indented: boolean; rows: JsonRecord[] };
 
 /**
@@ -417,7 +438,7 @@ export type WorkGroup = { id: string; label: string; count: number; open: boolea
 export function useWorkGroups(
   document: ChatDocument | null,
   dispatch: RustChat['dispatch'],
-  focusSeq: number | null,
+  focus: BoardFocus | null,
 ): { groups: WorkGroup[]; toggle: (id: string) => void } {
   const [overrides, setOverrides] = useState<Record<string, OptimisticToggle>>({});
   const board = obj(document?.coordinatorBoard);
@@ -427,10 +448,14 @@ export function useWorkGroups(
     () => [...arr(coreGroups), ...(fold === null ? [] : [fold])].map(obj).filter((one): one is JsonRecord => one !== null),
     [coreGroups, fold],
   );
-  // A jump opens its group in the core: what was folded here gives way.
-  useEffect(() => {
-    if (focusSeq !== null) setOverrides({});
-  }, [focusSeq]);
+  // A jump opens its group in the core: what was folded here gives way. One asked for on this phone is open already,
+  // before the core has answered, and while drawing, so that the panel finds the group to go to.
+  const focusSeq = focus?.seq ?? null;
+  const [jumpedFor, setJumpedFor] = useState<number | null>(null);
+  if (focusSeq !== jumpedFor) {
+    setJumpedFor(focusSeq);
+    if (focusSeq !== null) setOverrides(askedOpen(all, fold, focus));
+  }
   useEffect(() => {
     setOverrides((was) => {
       const next: Record<string, OptimisticToggle> = {};
@@ -495,23 +520,31 @@ export function asInboxRow(row: JsonRecord, group: string): JsonRecord {
 /** The work item whose card is open over the panel, and whether it opened on its actions (a long press). */
 export type OpenWorkItem = { key: string; menu: boolean };
 
-/**
- * A work item's card over the Work panel: its whole text, links, steps and answers, and its actions behind the ⋯.
- * What leads elsewhere closes the card first and leaves the panel; what changes the item keeps the card.
- */
-export function WorkItemSheet({
-  item,
-  document,
-  chat,
-  scope,
-  onClose,
-}: {
+type WorkItemSheetProps = {
   item: OpenWorkItem | null;
   document: ChatDocument;
   chat: RustChat;
   scope: ReplyDraftScope | null;
   onClose: () => void;
-}) {
+};
+
+/**
+ * A work item's card over the Work panel: its whole text, links, steps and answers, and its actions behind the ⋯.
+ * What leads elsewhere closes the card first and leaves the panel; what changes the item keeps the card.
+ */
+export function WorkItemSheet(props: WorkItemSheetProps) {
+  const { mounted, done } = useSheetMount(props.item !== null);
+  return mounted ? <WorkItemSheetBody {...props} onAfterClose={done} /> : null;
+}
+
+function WorkItemSheetBody({
+  item,
+  document,
+  chat,
+  scope,
+  onClose,
+  onAfterClose,
+}: WorkItemSheetProps & { onAfterClose: () => void }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
   const [menu, setMenu] = useState(false);
@@ -528,12 +561,17 @@ export function WorkItemSheet({
           .flatMap((group) => arr(obj(group)?.columnRows ?? obj(group)?.rows))
           .map(obj)
           .find((one) => str(one, 'key') === item.key) ?? null);
+  const openedSheet = useRef(false);
+  if (row !== null) openedSheet.current = true;
   const gone = item !== null && row === null;
   useEffect(() => {
     if (gone) onClose();
     // Only the moment it goes matters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gone]);
+  useEffect(() => {
+    if (item === null && !openedSheet.current) onAfterClose();
+  }, [item, onAfterClose]);
   // iOS presents nothing over a sheet that is still going away, so there it waits for that (`WorkDock`'s `replyAfterSheet`).
   const afterDismiss = useRef<(() => void) | null>(null);
   useDropWaitingReply(afterDismiss);
@@ -580,6 +618,7 @@ export function WorkItemSheet({
         afterDismiss.current = null;
         then?.();
       }}
+      onAfterClose={onAfterClose}
       maxHeight="85%"
     >
       {row === null ? null : (

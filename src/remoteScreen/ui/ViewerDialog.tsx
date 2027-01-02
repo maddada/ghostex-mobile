@@ -5,13 +5,14 @@
  * even when the phone is in light mode.
  */
 
-import { useMemo, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { WIDE_MAX_WIDTH } from '../../components/common/dialog/DialogSheet';
 import SheetBackdrop from '../../components/common/SheetBackdrop';
 import { useReduceMotion } from '../../components/common/reduceMotion';
 import { useGrabberDrag } from '../../components/common/useGrabberDrag';
+import { useSheetMount } from '../../components/common/useSheetMount';
 import { useSheetPresence } from '../../components/common/useSheetPresence';
 import { RemoteScreenCopy } from '../../copy';
 import { GhostexRadii } from '../../theme/palette';
@@ -38,6 +39,8 @@ export type ViewerDialogAction = {
 export type ViewerDialogProps = {
   visible: boolean;
   onDismiss: () => void;
+  /** Fired once the dialog has finished sliding out and unmounted. */
+  onClosed?: () => void;
   title: string;
   /** Optional key badges shown under the title (e.g. `['⌘', 'Q']`). */
   shortcutKeys?: readonly string[];
@@ -53,9 +56,21 @@ export type ViewerDialogProps = {
   testID?: string;
 };
 
-export default function ViewerDialog({
+export default function ViewerDialog(props: ViewerDialogProps) {
+  const { mounted, done } = useSheetMount(props.visible);
+  const onClosedRef = useRef(props.onClosed);
+  onClosedRef.current = props.onClosed;
+  const handleClosed = useCallback(() => {
+    onClosedRef.current?.();
+    done();
+  }, [done]);
+  return mounted ? <ViewerDialogBody {...props} onClosed={handleClosed} /> : null;
+}
+
+function ViewerDialogBody({
   visible,
   onDismiss,
+  onClosed,
   title,
   shortcutKeys,
   subtitle,
@@ -69,8 +84,17 @@ export default function ViewerDialog({
   const layout = useRemoteScreenLayout();
   const reduceMotion = useReduceMotion();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
-  const { mounted, progress, translateY, onPanelLayout } = useSheetPresence(visible);
+  const { mounted, progress, translateY, panelRef, onPanelLayout } = useSheetPresence(visible);
   const drag = useGrabberDrag(visible, onDismiss);
+
+  const onClosedRef = useRef(onClosed);
+  onClosedRef.current = onClosed;
+  const wasMounted = useRef(mounted);
+  useEffect(() => {
+    const prev = wasMounted.current;
+    wasMounted.current = mounted;
+    if (prev && !mounted) onClosedRef.current?.();
+  }, [mounted]);
 
   const snapshot = useRef({ title, shortcutKeys, subtitle, message, icon, iconNode, actions });
   if (visible) {
@@ -103,6 +127,7 @@ export default function ViewerDialog({
       >
         <Animated.View
           testID={testID ?? 'viewer-dialog'}
+          ref={panelRef}
           onLayout={onPanelLayout}
           style={[
             styles.panel,

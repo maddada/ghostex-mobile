@@ -37,12 +37,22 @@ import {
   setSavedPassword,
   setSessionPassword,
   setTailcatToken,
+  type MachineConnectionTarget,
   type MachineTransport,
 } from './credentials';
 import { decodeSavedAddresses } from './easyConnectAddresses';
 import { adoptEasyConnectRoute } from './easyConnectAdopt';
 import { EASY_CONNECT_LINK_KEYS_STORAGE_KEY, forgetRegisteredLinkKeys } from './easyConnectLinkKeyState';
 import { migrateMachineData } from './machineDataMigration';
+import {
+  addressAnew,
+  markedPairings,
+  newPairingMark,
+  pairedAnew,
+  pairingMarksOf,
+  triedAddress,
+  type MarkBefore,
+} from './pairingMark';
 import { GROUP_COMPUTERS_STORAGE_KEY } from './groupEntries';
 import { beginMachineRemoval, isMachineBeingRemoved, machineWritesSettled } from './machineWrites';
 import { noteDuplicateEntries } from './duplicateNotice';
@@ -152,12 +162,21 @@ export type MachineRecord = {
    * every computer saved before the question existed. A computer added since always has it, from the person's answer.
    */
   syncsSettings?: boolean;
+  /**
+   * Names the pairing this entry has now (`pairingMark.ts`). The entry gets another one, saved first, before it can lead
+   * to another computer: a kept message remembers its pairing and goes by itself only under that one.
+   */
+  pairingMark?: string;
+  /** Only while the entry tries another address. */
+  markBefore?: MarkBefore;
 };
 
 /** Pairing metadata written by Easy Connect registration; never edited by hand. */
 export type MachinePairingFields = Pick<MachineRecord, 'deviceId' | 'pairedAt' | 'computerName' | 'gxserverPort'>;
 
 export type MachineInput = MachinePairingFields & {
+  /** The address is only tried, or the one before the try again (`groupTry.ts`); `endAddressTry` ends the try. */
+  addressTry?: 'starts' | 'goesBack';
   name: string;
   /** Ignored for `tailcat`, which derives its synthetic host from the machine id. */
   host: string;
@@ -398,6 +417,10 @@ type MachinesState = {
   hydrate: () => Promise<void>;
   addMachine: (input: MachineInput) => Promise<MachineSaveResult>;
   updateMachine: (id: string, input: MachineInput) => Promise<MachineSaveResult>;
+  /** What answers at this address may be another computer from now on. Resolves once that is saved. */
+  markAddressAnew: (host: string, port: number) => Promise<void>;
+  /** The try that `addressTry` started is over. Back at the address before, what waits for the computer goes again. */
+  endAddressTry: (id: string) => Promise<void>;
   removeMachine: (id: string) => Promise<void>;
   /** Saves the bundled sample computer, or selects it again when it is already saved. */
   addDemoComputer: () => MachineRecord;
@@ -452,7 +475,8 @@ function isMachineRecord(value: unknown): value is MachineRecord {
     (record.gxserverPort === undefined || typeof record.gxserverPort === 'number') &&
     (record.tailscaleSsh === undefined || typeof record.tailscaleSsh === 'boolean') &&
     (record.easyConnectPairedAt === undefined || typeof record.easyConnectPairedAt === 'string') &&
-    (record.syncsSettings === undefined || typeof record.syncsSettings === 'boolean')
+    (record.syncsSettings === undefined || typeof record.syncsSettings === 'boolean') &&
+    (record.pairingMark === undefined || typeof record.pairingMark === 'string')
   );
 }
 
@@ -583,6 +607,7 @@ async function healDuplicateComputers(
       AsyncStorage,
       renames,
       new Set([MACHINES_STORAGE_KEY, PROVEN_SERVER_KEYS_STORAGE_KEY, EASY_CONNECT_LINK_KEYS_STORAGE_KEY]),
+      pairingMarksOf(machines),
     );
     await AsyncStorage.setItem(MACHINES_STORAGE_KEY, JSON.stringify(deduped));
     // Drop preloaded startup keys so downstream stores read migrated values fresh from AsyncStorage.
@@ -620,8 +645,11 @@ async function loadPersistedMachines(): Promise<MachineRecord[]> {
   }
 }
 
-function persistMachines(machines: MachineRecord[]): void {
-  void AsyncStorage.setItem(MACHINES_STORAGE_KEY, JSON.stringify(machines));
+function persistMachines(machines: MachineRecord[]): Promise<void> {
+  const saved = AsyncStorage.setItem(MACHINES_STORAGE_KEY, JSON.stringify(machines));
+  // Most callers don't wait for it.
+  saved.catch(() => undefined);
+  return saved;
 }
 
 export const useMachinesStore = create<MachinesState>()((set, get) => ({
@@ -631,7 +659,10 @@ export const useMachinesStore = create<MachinesState>()((set, get) => ({
 
   hydrate: async () => {
     if (get().hydrated) return;
-    const loaded = await loadPersistedMachines();
+    const saved = await loadPersistedMachines();
+    const loaded = markedPairings(saved, newPairingMark);
+    // Before anything is written down under it, and before two entries are joined.
+    if (loaded !== saved) await persistMachines(loaded).catch(() => undefined);
     const normalizeDemo = (list: MachineRecord[]) =>
       list.map((machine) =>
         isDemoMachine(machine) && (machine.name !== DEMO_MACHINE_NAME || machine.computerName !== DEMO_MACHINE_NAME)
@@ -705,6 +736,7 @@ export const useMachinesStore = create<MachinesState>()((set, get) => ({
       transport: normalized.transport,
       lastConnectedAt: null,
       syncsSettings: input.syncsSettings === true,
+      pairingMark: newPairingMark(),
       ...pairingFieldsOf(input),
       ...tailscaleSshOf(input),
     };
@@ -754,12 +786,34 @@ export const useMachinesStore = create<MachinesState>()((set, get) => ({
      */
     const { easyConnectPairedAt: routePairedAt, ...withoutRoute } = edited;
     const routeGone = routePairedAt !== undefined && (edited.transport === 'tailcat' || edited.host !== existing.host);
-    const machine: MachineRecord = routeGone ? withoutRoute : edited;
     const sshTargetChanged =
       existing.transport !== 'tailcat' &&
       (edited.transport === 'tailcat' ||
         edited.host.trim().toLowerCase() !== existing.host.trim().toLowerCase() ||
         edited.port !== existing.port);
+    const addressBefore = await getTailcatToken(id);
+    const addressAfter =
+      normalized.transport !== 'tailcat'
+        ? null
+        : normalized.tailcatToken.length > 0
+          ? normalized.tailcatToken
+          : addressBefore;
+    const keyOf = (address: string | null): string | null => (address === null ? null : tailcatServerKey(address));
+    const computerMayDiffer = keyOf(addressBefore) !== keyOf(addressAfter) || sshTargetChanged;
+    const machine: MachineRecord = routeGone ? withoutRoute : edited;
+    // Under another user name it is another person's Ghostex.
+    const pairsAnew = computerMayDiffer || routeGone || edited.username !== existing.username;
+    if (pairsAnew) {
+      // Before anything of the new address is saved: whatever happens after this, a kept message remembers the pairing
+      // it was written under. Without that on the disk, the entry stays as it was.
+      const marked = get().machines.map((entry) => (entry.id === id ? pairedAnew(entry, input.addressTry) : entry));
+      set({ machines: marked });
+      try {
+        await persistMachines(marked);
+      } catch {
+        return { ok: false, errors: { general: MachineCopy.validation.general } };
+      }
+    }
     if (routeGone) {
       notePairingChanged(machine.id);
       await Promise.all([
@@ -781,15 +835,6 @@ export const useMachinesStore = create<MachinesState>()((set, get) => ({
      * dial the computer before under the pairing after. Pairing saves the new list right after
      * this; an edit gets one at the next connect.
      */
-    const addressBefore = await getTailcatToken(machine.id);
-    const addressAfter =
-      normalized.transport !== 'tailcat'
-        ? null
-        : normalized.tailcatToken.length > 0
-          ? normalized.tailcatToken
-          : addressBefore;
-    const keyOf = (address: string | null): string | null => (address === null ? null : tailcatServerKey(address));
-    const computerMayDiffer = keyOf(addressBefore) !== keyOf(addressAfter) || sshTargetChanged;
     // First of all: a connect still running under the address before is ended, and nothing it
     // brings back is saved onto this entry any more (machines/pairingEpoch.ts).
     if (computerMayDiffer) notePairingChanged(machine.id);
@@ -798,11 +843,30 @@ export const useMachinesStore = create<MachinesState>()((set, get) => ({
     if (computerMayDiffer) await setEasyConnectAddresses(machine.id, '');
     await persistTailcatToken(machine.id, normalized.transport, normalized.tailcatToken);
     if (computerMayDiffer) await forgetProvenServerKeys([machine.id]);
-    const nextMachines = get().machines.map((entry) => (entry.id === id ? machine : entry));
+    // The mark as it is by now. When the entry got another address meanwhile, this one is new to it too.
+    const withMark = (now: MachineRecord): MachineRecord => {
+      const { pairingMark, markBefore } = now;
+      const same = now.host === existing.host && now.port === existing.port && now.username === existing.username;
+      const next = { ...machine, pairingMark, markBefore };
+      return pairsAnew || same ? next : pairedAnew(next);
+    };
+    const nextMachines = get().machines.map((entry) => (entry.id === id ? withMark(entry) : entry));
     clearCleanHealSignature();
     set({ machines: nextMachines });
     persistMachines(nextMachines);
-    return { ok: true, machine };
+    return { ok: true, machine: nextMachines.find((entry) => entry.id === id) ?? machine };
+  },
+
+  markAddressAnew: async (host, port) => {
+    const machines = get().machines.map((machine) => addressAnew(machine, host, port));
+    set({ machines });
+    await persistMachines(machines);
+  },
+
+  endAddressTry: async (id) => {
+    const machines = get().machines.map((machine) => (machine.id === id ? triedAddress(machine) : machine));
+    set({ machines });
+    await persistMachines(machines);
   },
 
   addDemoComputer: () => {
@@ -930,6 +994,16 @@ export const useMachinesStore = create<MachinesState>()((set, get) => ({
     persistMachines(nextMachines);
   },
 }));
+
+/** The entry as it is saved now, for a caller that holds an older copy; that copy for one that isn't saved. */
+export function savedMachine(machine: MachineConnectionTarget): MachineConnectionTarget {
+  return useMachinesStore.getState().machines.find((entry) => entry.id === machine.id) ?? machine;
+}
+
+/** The mark of the entry's pairing now (`pairingMark.ts`). */
+export function pairingMarkOf(machineId: string): string | undefined {
+  return useMachinesStore.getState().machines.find((entry) => entry.id === machineId)?.pairingMark;
+}
 
 /** `machineName` of a saved computer by its id, for a sentence; "the computer" once the phone no longer has it. */
 export function machineNameById(machineId: string): string {

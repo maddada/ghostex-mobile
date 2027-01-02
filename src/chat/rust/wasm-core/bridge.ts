@@ -30,6 +30,7 @@ import { AppState } from 'react-native';
 import { logAppEvent } from '../../../app/appLog';
 import { ChatCoreError } from '../core-types';
 import { GhostexNative } from '../../../../modules/ghostex-native/src';
+import { netSpan, type NetSpan } from '../../../netlog/netlog';
 import { formatBridgeScript, SHARED_DIRECTORY, withSharedDirectory } from './bridgeEncoding';
 import { PAGE_COPY_FAILED_CODE, type PageFailureDecision, PageRestarts } from './pageLoad';
 
@@ -75,6 +76,8 @@ class WasmCoreBridge {
   private readonly pending = new Map<number, Pending>();
   private waiting: { resolve: () => void; reject: (error: ChatCoreError) => void }[] = [];
   private readyTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Times the page from its mount until it takes requests. */
+  private startStep: NetSpan | null = null;
   private readonly lostListeners = new Set<() => void>();
   private readonly viewListeners = new Set<() => void>();
   private readonly readyListeners = new Set<() => void>();
@@ -84,6 +87,7 @@ class WasmCoreBridge {
   /** Goes up each time a page becomes ready: every page that answers has its own number, also one after a death. */
   private pageGeneration = 0;
   private liveHandles = 0;
+  private readonly grown = new Set<() => void>();
   /** Runs while the page owes an answer with the app in front (`watchSilence`). */
   private silenceTimer: ReturnType<typeof setTimeout> | null = null;
   /** When the page last said something, or began to owe an answer. */
@@ -101,6 +105,8 @@ class WasmCoreBridge {
 
   /** The WebView mounted (or remounted after a reload) and starts loading the page. */
   mounted(): void {
+    this.startStep?.end('cancelled');
+    this.startStep = netSpan(null, 'core.start');
     this.phase = 'loading';
     this.failure = null;
     this.viewTag = null;
@@ -109,6 +115,7 @@ class WasmCoreBridge {
 
   /** The WebView unmounted (a reload remounts it): every core in it is gone. */
   unmounted(): void {
+    this.startStep?.end('cancelled');
     this.phase = 'unmounted';
     this.viewTag = null;
     this.lose('The chat core page was closed.');
@@ -156,6 +163,7 @@ class WasmCoreBridge {
   }
 
   private restart(reason: string, decide: () => PageFailureDecision): void {
+    this.startStep?.end('failed');
     this.lastError = reason;
     // A reload is already on its way: another report of the same failure (the content process
     // ending after the load error) doesn't spend another try.
@@ -189,6 +197,7 @@ class WasmCoreBridge {
    */
   fail(reason: string, { retryable = false, restartApp = false }: { retryable?: boolean; restartApp?: boolean } = {}): void {
     this.stopSilenceWatch();
+    this.startStep?.end('failed');
     this.phase = 'failed';
     this.failure = reason;
     this.failureRetryable = retryable;
@@ -414,7 +423,8 @@ class WasmCoreBridge {
     page: number;
     answers: Promise<{ ok: true; value: unknown } | { ok: false; error: ChatCoreError }>[];
   } | null> {
-    await this.ready();
+    // A page that is ready gets the request before this returns: no other work of the app comes in between.
+    if (this.phase !== 'ready') await this.ready();
     if (abandoned()) return null;
     const page = this.pageGeneration;
     const tag = this.viewTag;
@@ -435,7 +445,7 @@ class WasmCoreBridge {
         ? { id: ids[0], ...requests[0] }
         : { batch: requests.map((request, index) => ({ id: ids[index], ...request })) };
     const script = formatBridgeScript(message);
-    const directory = requests.some((request) => request.args?.[0] === SHARED_DIRECTORY.event);
+    const directory = requests.some(({ args }) => Array.isArray(args?.[0]) && args[0].includes(SHARED_DIRECTORY.event));
     GhostexNative.postToWebView(tag, directory ? withSharedDirectory(script) : script);
     this.watchSilence();
     return { ids, page, answers };
@@ -463,12 +473,19 @@ class WasmCoreBridge {
   /** A chat disposed its core; the last one out reloads a grown page. */
   coreDisposed(): void {
     this.liveHandles = Math.max(0, this.liveHandles - 1);
-    if (this.liveHandles > 0 || this.phase !== 'ready') return;
+    if (this.phase !== 'ready') return;
     void this.call({ op: 'memoryBytes' })
       .then((bytes) => {
-        if (typeof bytes === 'number' && bytes > RELOAD_AT_BYTES && this.liveHandles === 0) this.reload();
+        if (typeof bytes !== 'number' || bytes <= RELOAD_AT_BYTES) return;
+        if (this.liveHandles === 0) this.reload();
+        else for (const listener of this.grown) listener();
       })
       .catch(() => undefined);
+  }
+
+  /** The page has grown and chats still run in it: whoever keeps one that nobody looks at ends it, so it can reload. */
+  onGrown(listener: () => void): void {
+    this.grown.add(listener);
   }
 
   // ---- inside ------------------------------------------------------------------------------------
@@ -544,6 +561,7 @@ class WasmCoreBridge {
   private becomeReady(): void {
     if (this.phase !== 'loading' || !this.pageReady || this.viewTag === null) return;
     this.phase = 'ready';
+    this.startStep?.end();
     this.pageGeneration += 1;
     this.restarts.onReady();
     this.lastError = null;

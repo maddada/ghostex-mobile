@@ -17,7 +17,7 @@
 
 import { endTerminalHold } from '../terminal/terminalHold';
 
-type Opening = { sessionKey: string | null; moved: boolean };
+type Opening = { sessionKey: string | null; moved: boolean; chatAction?: () => boolean };
 
 let latest: Opening | null = null;
 
@@ -25,7 +25,7 @@ export type OpeningCheck = {
   /** True while no later opening began and the person has not moved on since this one began. */
   current: () => boolean;
   /** Names the session this opening opens, once it is known (Find learns it from the computer first). */
-  opens: (sessionKey: string) => void;
+  opens: (sessionKey: string, chatAction?: () => boolean) => void;
 };
 
 /** An opening of `sessionKey`'s session (null while not known yet) begins; every earlier one stops being current. */
@@ -35,11 +35,20 @@ export function beginOpening(sessionKey: string | null): OpeningCheck {
   if (sessionKey !== null) endTerminalHold(sessionKey);
   return {
     current: () => latest === opening && !opening.moved,
-    opens: (key) => {
+    opens: (key, chatAction) => {
       opening.sessionKey = key;
+      opening.chatAction = chatAction;
       endTerminalHold(key);
     },
   };
+}
+
+/** Consume only at the terminal's open event, including after Retry. A later resize must not merge a kept split. */
+export function takeChatActionOpening(sessionKey: string): boolean {
+  if (!latest?.chatAction || latest.moved || latest.sessionKey !== sessionKey) return false;
+  const stillOurs = latest.chatAction;
+  latest.chatAction = undefined;
+  return stillOurs();
 }
 
 /**
@@ -48,5 +57,8 @@ export function beginOpening(sessionKey: string | null): OpeningCheck {
  * means the person moved on.
  */
 export function noteNavigation(sessionKey: string | undefined): void {
-  if (latest !== null && (sessionKey === undefined || sessionKey !== latest.sessionKey)) latest.moved = true;
+  if (latest !== null && (sessionKey === undefined || sessionKey !== latest.sessionKey)) {
+    latest.moved = true;
+    latest.chatAction = undefined;
+  }
 }

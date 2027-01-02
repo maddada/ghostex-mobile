@@ -25,6 +25,7 @@ import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { sheetPrompts } from './savedPromptsScope';
 import { Sheet } from './Sheet';
 import { showAlert } from '../../../components/common/dialog/alert';
+import { useSheetMount } from '../../../components/common/useSheetMount';
 import { useWasmMaskedText, useWasmMaskedTexts } from '../../../broadcast/wasmMask';
 import { CONFIRM_ARMED_LABEL, useConfirmInPlace } from '../../../components/common/confirmInPlace';
 
@@ -68,15 +69,7 @@ function age(iso: string): string {
   return new Date(then).toLocaleDateString();
 }
 
-export function SavedPromptsSheet({
-  visible,
-  machine,
-  projectId,
-  sessionId,
-  onClose,
-  onInsert,
-  onChanged,
-}: {
+type SavedPromptsSheetProps = {
   visible: boolean;
   machine: MachineConnectionTarget;
   projectId: string;
@@ -86,7 +79,23 @@ export function SavedPromptsSheet({
   onInsert: (content: string) => void;
   /** The stash changed (a delete), so the Stash badge re-reads its count. */
   onChanged: () => void;
-}) {
+};
+
+export function SavedPromptsSheet(props: SavedPromptsSheetProps) {
+  const { mounted, done } = useSheetMount(props.visible);
+  return mounted ? <SavedPromptsSheetBody {...props} onAfterClose={done} /> : null;
+}
+
+function SavedPromptsSheetBody({
+  visible,
+  machine,
+  projectId,
+  sessionId,
+  onClose,
+  onInsert,
+  onChanged,
+  onAfterClose,
+}: SavedPromptsSheetProps & { onAfterClose: () => void }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
   const [stage, setStage] = useState<Stage>({ kind: 'loading' });
@@ -239,7 +248,7 @@ export function SavedPromptsSheet({
   }
 
   return (
-    <Sheet visible={visible} onClose={onClose} title="Saved prompts">
+    <Sheet visible={visible} onClose={onClose} onAfterClose={onAfterClose} title="Saved prompts">
       {body}
     </Sheet>
   );

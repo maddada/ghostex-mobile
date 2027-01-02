@@ -8,8 +8,8 @@
  * slots (`chatPlacement`) the pane already ends at the keyboard or above the fold and away from the home indicator:
  * the composer keeps only its least space below, with the keyboard or without.
  *
- * Android: the terminal screen already ends at the keyboard's top while it is up (its bottom padding,
- * `TerminalScreen.tsx`), so the composer keeps only `KEYBOARD_GAP` below it there, not the home indicator's
+ * Android: the chat in the whole window moves with the keyboard (`keyboardFollow.tsx`): a function child then also gets
+ * the style that moves it. Elsewhere (a pane, a new chat's starting screen) the screen already ends at the keyboard's top, so the composer keeps only `KEYBOARD_GAP` below it there, not the home indicator's
  * inset, which the keyboard covers.
  *
  * CDXC:SessionChat 2026-11-12 WHY:
@@ -22,14 +22,18 @@
  */
 
 import { useRef, type ReactNode } from 'react';
-import { Platform, View, type StyleProp, type ViewInstance, type ViewStyle } from 'react-native';
+import { Platform, type StyleProp, type ViewInstance, type ViewStyle } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useKeyboardFrame } from '../../../components/common/keyboard/keyboardFrame';
 import { LAPTOP_CLEAR } from '../../../components/common/verticalBar/layout';
 import { useLaptopFold } from '../../../components/common/verticalBar/laptopFold';
 import { useChatPlacement } from '../chatPlacement';
+import { useKeyboardRoom } from '../../../components/common/keyboard/keyboardFollow';
 import { useKeyboardInset } from './useKeyboardInset';
+
+type KeyboardRoom = NonNullable<ReturnType<typeof useKeyboardRoom>>;
 
 /** Space between the composer and the keyboard's top edge. */
 const KEYBOARD_GAP = 8;
@@ -59,8 +63,8 @@ export function KeyboardLiftedView({
   floating?: boolean;
   /** The height of what stands in the keyboard's place now (the queue's list, `useQueuePanel.ts`): it keeps the keyboard's distance to it. */
   standsOn?: number;
-  /** A function child gets the padding below it (the lift or the inset) in the render it changes. */
-  children: ReactNode | ((bottom: number) => ReactNode);
+  /** A function child gets the padding below it (the lift or the inset) in the render it changes, and what moves it instead, if anything does. */
+  children: ReactNode | ((bottom: number, moves: KeyboardRoom['style'] | null) => ReactNode);
 }) {
   const insets = useSafeAreaInsets();
   const anchor = useRef<ViewInstance>(null);
@@ -72,7 +76,8 @@ export function KeyboardLiftedView({
   // Android reports the keyboard only while it is up (`keyboardDidShow` to `keyboardDidHide`).
   const androidKeyboardUp = useKeyboardFrame() !== null && Platform.OS === 'android';
   const { inPane } = useChatPlacement();
-  const bottom =
+  const follows = useKeyboardRoom(padBelow ? 'paddingBottom' : 'marginBottom', gap, Math.max(insets.bottom, minBottom), standsOn);
+  const bottom = follows !== null ? follows.room :
     standsOn > 0
       ? standsOn + keyboardGap
       : inPane
@@ -83,8 +88,12 @@ export function KeyboardLiftedView({
             ? keyboardGap
             : Math.max(insets.bottom, minBottom);
   return (
-    <View ref={anchor} style={[style, padBelow ? { paddingBottom: bottom } : null]} onLayout={onAnchorLayout}>
-      {typeof children === 'function' ? children(bottom) : children}
-    </View>
+    <Animated.View
+      ref={anchor as never}
+      style={[style, !padBelow ? null : follows !== null ? follows.style : { paddingBottom: bottom }]}
+      onLayout={onAnchorLayout}
+    >
+      {typeof children === 'function' ? children(bottom, follows?.style ?? null) : children}
+    </Animated.View>
   );
 }

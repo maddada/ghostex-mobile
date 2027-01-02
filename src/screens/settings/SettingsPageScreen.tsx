@@ -1,7 +1,7 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useLayoutEffect } from 'react';
 
-import { useTwoColumns } from '../../components/common/verticalBar/VerticalBarArea';
+import { useHeaderPlacement, useTwoColumns } from '../../components/common/verticalBar/VerticalBarArea';
 import type { RootStackParamList } from '../../navigation/types';
 import DemoSettingsPage from '../../demo/DemoSettingsPage';
 import AdvancedPage from './AdvancedPage';
@@ -15,6 +15,7 @@ import PastRecordingsPage from './PastRecordingsPage';
 import PermissionsPage from './PermissionsPage';
 import CollabPage from './CollabPage';
 import ChatPage from './ChatPage';
+import CustomizeMenuPage, { useEditorBand } from './CustomizeMenuPage';
 import CrashReportsPage from './CrashReportsPage';
 import DevicesPage from './DevicesPage';
 import ConnectorsPage from './ConnectorsPage';
@@ -59,12 +60,15 @@ export default function SettingsPageScreen({
   const { page, focus } = route.params;
   const trailing = useSettingsPageHeader(page);
   const twoColumns = useTwoColumns();
+  const placement = useHeaderPlacement();
+  const band = useEditorBand();
+  const ownHeader = page === 'customizeMenu' && (placement.kind === 'top' || band !== null);
   const button = trailing === undefined || twoColumns ? null : trailing.type;
   // One column: the stack header carries the page's button. Two columns draw it in the page's title row.
   useLayoutEffect(() => {
     const Button = button;
-    navigation.setOptions({ headerRight: Button === null ? undefined : () => <Button /> });
-  }, [navigation, button]);
+    navigation.setOptions({ headerShown: !ownHeader, headerRight: Button === null ? undefined : () => <Button /> });
+  }, [navigation, button, ownHeader]);
   return (
     <SettingsColumnsFrame title={SETTINGS_PAGES[page].title} trailing={trailing}>
       <SettingsPageContent page={page} focus={focus} />
@@ -104,6 +108,8 @@ function SettingsPageBody({ page }: { page: SettingsPageId }) {
       return <SessionsListPage />;
     case 'chat':
       return <ChatPage />;
+    case 'customizeMenu':
+      return <CustomizeMenuPage />;
     case 'agents':
       return <AgentsPage />;
     case 'dictation':

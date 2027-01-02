@@ -3,6 +3,7 @@
  * `apps/desktop/assets/titlebar/` (and React imports from `@tabler/icons-react`).
  */
 
+import { memo } from 'react';
 import Svg, { Path, Rect } from 'react-native-svg';
 
 import { COORDINATOR_CROWN_PATHS } from '../../../components/sessions/icons';
@@ -646,7 +647,7 @@ export function hasGlyph(name: string): name is GlyphName {
   return Object.prototype.hasOwnProperty.call(GLYPHS, name);
 }
 
-export function Glyph({
+export const Glyph = memo(function Glyph({
   name,
   size,
   color,
@@ -676,7 +677,7 @@ export function Glyph({
       ))}
     </Svg>
   );
-}
+});
 
 /** The permission mode pill's glyphs (`titlebar/mode-advance.svg`, `mode-pause.svg`). */
 export function ModeGlyph({ mode, color }: { mode: 'advance' | 'pause'; color: string }) {

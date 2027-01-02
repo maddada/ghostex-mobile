@@ -1,0 +1,18 @@
+The Google Antigravity logo in the Ghostex main repo: packages/core-ui/assets/antigravity-cli.svg
+Looked up on 1 January 2027.
+
+Origin:
+Google's Antigravity mark, as on https://antigravity.google/favicon.svg. The same outline, number for number, is in the svgl collection (https://github.com/pheralb/svgl, static/library/antigravity.svg, at 69f2cee).
+
+Compared with the source:
+The outline is the same. The file here has one flat colour instead of Google's multicolour gradient.
+
+Terms:
+https://about.google/brand-resource-center/rules/
+"DO Use only Google-approved artwork when using Google's logos."
+
+https://about.google/brand-resource-center/rules/
+"Don't remove, distort, or alter any element of a Google Brand Feature."
+
+https://policies.google.com/terms
+"If you want to use our branding or logos, please see the Google Brand Permissions page."

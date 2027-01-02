@@ -99,6 +99,7 @@ export default function LicencesPage() {
     ({ item }: { item: NoticeEntry }) => (
       <LinkRow
         title={item.name}
+        verbatim
         description={LicencesCopy.entryLine(item.version, item.licence)}
         onPress={() => navigation.navigate('LicenceNotice', { name: item.name, version: item.version })}
       />

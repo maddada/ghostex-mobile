@@ -19,7 +19,7 @@ import { MachineNoticeCopy } from '../../copy';
 import type { FailureReasonCode } from '../../inventory/client';
 import type { MachineInventory } from '../../inventory/store';
 import type { MachineRecord } from '../../machines/store';
-import type { MachineTabConnectionState } from './MachineTabs';
+import type { MachineConnectionState } from '../../machines/linkStatus';
 
 export type MachineNotice =
   | { kind: 'connecting'; title: string }
@@ -73,7 +73,7 @@ export function failureTitle(code: FailureReasonCode, name: string): string {
 export function machineNotice(
   machineName: string,
   inventory: MachineInventory | undefined,
-  connectionState: MachineTabConnectionState,
+  connectionState: MachineConnectionState,
   slow = false,
 ): MachineNotice | null {
   if (inventory?.lastError != null) {

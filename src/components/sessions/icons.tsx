@@ -377,6 +377,33 @@ export function RotateClockwiseGlyph({ size, color }: GlyphProps) {
   );
 }
 
+/** Tabler checks: Select all. */
+export function ChecksGlyph({ size, color }: GlyphProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M7 12l5 5l10 -10M2 12l5 5m5 -5l5 -5" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  );
+}
+
+/** Tabler square-minus: Deselect all. */
+export function SquareMinusGlyph({ size, color }: GlyphProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M9 12h6M3 5a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2z" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  );
+}
+
+/** Tabler switch-horizontal: Invert the selection. */
+export function SwitchHorizontalGlyph({ size, color }: GlyphProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M16 3l4 4l-4 4M10 7h10M8 13l-4 4l4 4M4 17h9" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  );
+}
+
 /** X cross (desktop IconX, Close/Kill rows). */
 export function XGlyph({ size, color }: GlyphProps) {
   return (
@@ -1118,7 +1145,7 @@ export function ShareGlyph({ size, color }: GlyphProps) {
 
 /**
  * The app icon's seven petals, filled, one path each: the desktop's titlebar/ghostex.svg and the
- * Android status bar icon (modules/ghostex-native/android/src/main/res/drawable/ic_ghostex_service.xml).
+ * Android status bar icon (modules/ghostex-native/android/src/main/res/drawable/ic_ghostex_notification.xml).
  */
 const GHOSTEX_FLOWER_PATH = [
   'M12.37,2.03L11.63,2.03L11.21,2.16L10.60,2.51L10.15,2.93L9.80,3.41L9.51,3.99L9.35,4.47L9.18,5.28L9.22,6.63L9.35,7.27L9.60,8.07L10.44,9.75L11.37,11.16L11.69,11.55L11.82,11.29L12.37,9.49L12.98,8.11L13.79,6.79L14.82,5.66L14.78,5.05L14.59,4.25L14.40,3.76L14.08,3.22L13.40,2.51L12.79,2.16z',

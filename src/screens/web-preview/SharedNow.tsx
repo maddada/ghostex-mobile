@@ -1,5 +1,5 @@
 /**
- * Shared now, on Pages & ports: every Live page and port the computer shares by link, as the computer's Settings >
+ * Shared now, on Web Preview: every Live page and port the computer shares by link, as the computer's Settings >
  * Sharing lists them, with one Stop all. A row opens the same sheet as Share, where that one link is copied or stopped.
  */
 import { useState } from 'react';

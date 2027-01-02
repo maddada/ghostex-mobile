@@ -5,9 +5,11 @@
  * the size limit; its hooks run where they ran.
  */
 
-import { useCallback } from 'react';
+import { useIsFocused } from '@react-navigation/native';
+import { useCallback, useLayoutEffect } from 'react';
 import * as Haptics from 'expo-haptics';
 
+import { takeChatActionOpening } from '../../app/currentOpening';
 import { useTabDrag, type TabDropRequest } from '../../components/terminal/tabDrag/TabDrag';
 import { useInventoryStore } from '../../inventory/store';
 import type { PaneDisplay } from '../../panes/resolve';
@@ -34,6 +36,18 @@ export function useTerminalTabActions({
   twoPanes,
   chatModeActive,
 }: TerminalTabActionsDeps) {
+  // An attach can settle before the native open event, or time out and open on Retry. Only a visible split hides
+  // that output. Consume the opening even in a narrow window, without changing the saved view or a kept split.
+  const focused = useIsFocused();
+  const openKey = useTerminalStore(({ tabs, selectedSessionKey }) =>
+    tabs.find((tab) => tab.sessionKey === selectedSessionKey)?.state === 'open' ? selectedSessionKey : null,
+  );
+  useLayoutEffect(() => {
+    if (focused && openKey !== null && takeChatActionOpening(openKey) && sideBySide !== null) {
+      useTerminalStore.getState().mergeTabs();
+    }
+  }, [focused, openKey, sideBySide]);
+
   const handleSelectTab = useCallback(
     (sessionKey: string): void => {
       if (sessionKey !== useTerminalStore.getState().selectedSessionKey) {

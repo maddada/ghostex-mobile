@@ -16,8 +16,8 @@ import { Image, Pressable, Text, View, type LayoutChangeEvent } from 'react-nati
 import { InboxCopy } from '../../../copy';
 import { useMachinesStore } from '../../../machines/store';
 import { useMachineShares, useShareLinksSupported } from '../../../sharing/api';
-import { canSendToClaude, sendPageToClaude } from '../../../sharing/sendToClaude';
 import { ShareLinkSheet } from '../../../sharing/ShareLinkSheet';
+import { keepPageCardTitle } from '../../../livePages/cardTitles';
 import { useNativeChatUi, useTranscriptEnv, useTranscriptFlags } from './context';
 import { useSmallPageCards } from './replyFolds';
 import { Glyph as ComposerGlyph } from '../composer/icons';
@@ -211,6 +211,12 @@ function PageCardBody({
     return () => clearTimeout(timer);
   }, [collapsed, dispatch, pageId, retryInMs, revision, thumbnailTheme]);
 
+  // For its sheet, until the page says its own (`livePages/cardTitles.ts`).
+  const machineId = machine?.id;
+  useEffect(() => {
+    if (machineId !== undefined && pageId.length > 0) keepPageCardTitle(machineId, pageId, title);
+  }, [machineId, pageId, title]);
+
   // Answered, with the reader's answers card right under it, which names the page and opens it
   // again (Q2995, desktop `answers_right_below`).
   if (answered && flags.answersBelow.has(pageId)) return null;
@@ -229,12 +235,10 @@ function PageCardBody({
           dismiss: waiting,
           unread: canceled && !isReplaced && !isUserWithdrawn,
           starred,
-          shared: canShare ? sharedPages.has(pageId) : null,
           title: realTitle || title,
           url,
           referenceInChat: true,
           answer: flags.pageAnswer[pageId] ?? null,
-          claude: canSendToClaude(machine),
         })}
         dispatch={dispatch}
         color={theme.muted}
@@ -242,16 +246,13 @@ function PageCardBody({
         button={!collapsed && !small}
         held={held}
         onHeldClose={() => setHeld(false)}
-        onShare={canShare ? () => setShareOpen(true) : undefined}
-        onSendToClaude={() => {
-          if (machine !== undefined) void sendPageToClaude(machine, pageId, realTitle || title);
-        }}
+        onShare={() => setShareOpen(true)}
       />
     ) : null;
   const shareSheet =
-    canShare && pageId.length > 0 ? (
+    pageId.length > 0 && shareOpen ? (
       <ShareLinkSheet
-        visible={shareOpen}
+        visible
         machine={machine}
         target={{ kind: 'page', pageId, title }}
         onClose={() => setShareOpen(false)}

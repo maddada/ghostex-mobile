@@ -9,7 +9,7 @@
  * this draws them and reports a pick (`suggestionPick`) or a retry (`suggestionRetry`).
  */
 
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useContext, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 
 import type { UserAction } from '../../rust/actions';
@@ -17,7 +17,9 @@ import { FindPromptsCopy } from '../../../copy';
 import { Glyph } from './icons';
 import { arr, isTrue, num, obj, str } from './json';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
+import { PassingRoomContext } from '../cards/PassingLines';
 import { AgentMark } from '../cards/agentMark';
+import { listHeight } from './boxRoom';
 import { CoordinatorGlyph } from '../../../components/sessions/icons';
 import { sidebarInk } from '../../../components/sessions/rows';
 import { SidebarPalette } from '../../../theme/palette';
@@ -26,6 +28,10 @@ import { useServerComputerLook } from '../transcript/mentionedSession';
 
 /** A working session's state in the `+` list: the working amber of the chat's pills. */
 const WORKING_COLOR = '#f5a524';
+
+/** The list's most height, its project bar counted in. */
+const LIST_MAX = 264;
+const PROJECT_BAR = 46;
 
 export function Suggestions({ data, dispatch }: { data: unknown; dispatch: (action: UserAction) => void }) {
   const popup = obj(data);
@@ -44,6 +50,7 @@ function SuggestionList({
   const styles = useStyles();
   const P = useTranscriptTheme();
   const rows = arr(popup.rows);
+  const room = useContext(PassingRoomContext);
   const files = str(popup, 'kind') === 'file';
   // The `+` list (gx-chat-core `session_mentions.rs`): each row leads with its agent's logo.
   const sessions = str(popup, 'kind') === 'session';
@@ -93,8 +100,9 @@ function SuggestionList({
       ) : null}
       <ScrollView
         key={choosing ? 'choose' : (active?.key ?? 'all')}
+        nestedScrollEnabled
         keyboardShouldPersistTaps="always"
-        style={grouped ? styles.projectScroll : styles.scroll}
+        style={[styles.scroll, { maxHeight: listHeight(LIST_MAX, room) - (grouped ? PROJECT_BAR : 0) }]}
         contentContainerStyle={styles.content}
       >
         {choosing ? (
@@ -242,8 +250,7 @@ const useStyles = themedStyles((P) => ({
     shadowOffset: { width: 0, height: 6 },
     elevation: 8,
   },
-  scroll: { maxHeight: 264 },
-  projectScroll: { maxHeight: 218 },
+  scroll: { flexGrow: 0 },
   projectBar: {
     flexDirection: 'row',
     alignItems: 'center',

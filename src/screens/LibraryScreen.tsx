@@ -28,6 +28,7 @@ import { useWasmMaskedTexts } from '../broadcast/wasmMask';
 import { Glyph } from '../chat/native/cards/icons';
 import ActionSheet, { type ActionSheetItem } from '../components/common/ActionSheet';
 import BottomSheet from '../components/common/BottomSheet';
+import { useSheetMount } from '../components/common/useSheetMount';
 import { showAlert } from '../components/common/dialog/alert';
 import HeaderButton from '../components/common/HeaderButton';
 import KeyboardAvoidingContainer from '../components/common/keyboard/KeyboardAvoidingContainer';
@@ -183,6 +184,10 @@ export default function LibraryScreen({ navigation }: Props) {
 
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [held, setHeld] = useState<ListedItem | null>(null);
+  const typeSheet = useSheetMount(sheet === 'type');
+  const groupSheet = useSheetMount(sheet === 'group');
+  const sortSheet = useSheetMount(sheet === 'sort');
+  const fileSheet = useSheetMount(sheet === 'file' && held !== null);
   const [renaming, setRenaming] = useState<Renaming | null>(null);
   const [width, setWidth] = useState(0);
   const columns = Math.max(1, Math.floor((width - 24 + GAP) / ((details ? NARROWEST_ROW : NARROWEST_CARD) + GAP)));
@@ -580,46 +585,58 @@ export default function LibraryScreen({ navigation }: Props) {
         onPick={(name) => pick(() => setProject(name))()}
         onClose={() => setSheet(null)}
       />
-      <ActionSheet
-        visible={sheet === 'type'}
-        title={LibraryCopy.type}
-        items={[null, ...LIBRARY_KINDS, ...(found.removed > 0 || kind === 'removed' ? ['removed' as const] : [])].map((value) => ({
-          key: value ?? 'all',
-          label: kindName(value),
-          selected: value === kind,
-          onPress: pick(() => setKind(value)),
-        }))}
-        onClose={() => setSheet(null)}
-      />
-      <ActionSheet
-        visible={sheet === 'group'}
-        title={LibraryCopy.group}
-        items={LIBRARY_GROUPS.map((value) => ({
-          key: value,
-          label: LibraryCopy[GROUP_NAMES[value]],
-          selected: value === group,
-          onPress: pick(() => pickLibrary({ group: value })),
-        }))}
-        onClose={() => setSheet(null)}
-      />
-      <ActionSheet
-        visible={sheet === 'sort'}
-        title={LibraryCopy.sort}
-        items={LIBRARY_SORTS.map((value) => ({
-          key: value,
-          label: LibraryCopy[SORT_NAMES[value]],
-          selected: value === sort,
-          onPress: pick(() => pickLibrary({ sort: value })),
-        }))}
-        onClose={() => setSheet(null)}
-      />
-      <ActionSheet
-        visible={sheet === 'file' && held !== null}
-        title={held?.name ?? ''}
-        subtitle={held === null ? '' : [projectName(held.project), labelOf(held.machineId)].join(' · ')}
-        items={held === null ? [] : actionsOf(held)}
-        onClose={() => setSheet(null)}
-      />
+      {typeSheet.mounted ? (
+        <ActionSheet
+          visible={sheet === 'type'}
+          title={LibraryCopy.type}
+          items={[null, ...LIBRARY_KINDS, ...(found.removed > 0 || kind === 'removed' ? ['removed' as const] : [])].map((value) => ({
+            key: value ?? 'all',
+            label: kindName(value),
+            selected: value === kind,
+            onPress: pick(() => setKind(value)),
+          }))}
+          onClose={() => setSheet(null)}
+          onClosed={typeSheet.done}
+        />
+      ) : null}
+      {groupSheet.mounted ? (
+        <ActionSheet
+          visible={sheet === 'group'}
+          title={LibraryCopy.group}
+          items={LIBRARY_GROUPS.map((value) => ({
+            key: value,
+            label: LibraryCopy[GROUP_NAMES[value]],
+            selected: value === group,
+            onPress: pick(() => pickLibrary({ group: value })),
+          }))}
+          onClose={() => setSheet(null)}
+          onClosed={groupSheet.done}
+        />
+      ) : null}
+      {sortSheet.mounted ? (
+        <ActionSheet
+          visible={sheet === 'sort'}
+          title={LibraryCopy.sort}
+          items={LIBRARY_SORTS.map((value) => ({
+            key: value,
+            label: LibraryCopy[SORT_NAMES[value]],
+            selected: value === sort,
+            onPress: pick(() => pickLibrary({ sort: value })),
+          }))}
+          onClose={() => setSheet(null)}
+          onClosed={sortSheet.done}
+        />
+      ) : null}
+      {fileSheet.mounted ? (
+        <ActionSheet
+          visible={sheet === 'file' && held !== null}
+          title={held?.name ?? ''}
+          subtitle={held === null ? '' : [projectName(held.project), labelOf(held.machineId)].join(' · ')}
+          items={held === null ? [] : actionsOf(held)}
+          onClose={() => setSheet(null)}
+          onClosed={fileSheet.done}
+        />
+      ) : null}
       <PromptDialog
         visible={renaming !== null}
         title={LibraryCopy.renameTitle}
@@ -644,13 +661,27 @@ export default function LibraryScreen({ navigation }: Props) {
 }
 
 /** The project filter: a field to type in, and the projects, the one worked in last first. */
-function ProjectSheet({
+function ProjectSheet(props: {
+  visible: boolean;
+  projects: readonly LibraryCount[];
+  picked: string | null;
+  shown: (text: string) => string;
+  onPick: (name: string | null) => void;
+  onClose: () => void;
+}) {
+  const { mounted, done } = useSheetMount(props.visible);
+  if (!mounted) return null;
+  return <ProjectSheetBody {...props} onClosed={done} />;
+}
+
+function ProjectSheetBody({
   visible,
   projects,
   picked,
   shown,
   onPick,
   onClose,
+  onClosed,
 }: {
   visible: boolean;
   projects: readonly LibraryCount[];
@@ -658,6 +689,7 @@ function ProjectSheet({
   shown: (text: string) => string;
   onPick: (name: string | null) => void;
   onClose: () => void;
+  onClosed: () => void;
 }) {
   const { appearance, styles: find } = useFindStyles();
   const [typed, setTyped] = useState('');
@@ -674,6 +706,7 @@ function ProjectSheet({
         setTyped('');
         onClose();
       }}
+      onClosed={onClosed}
     >
       <Text style={find.sheetTitle}>{LibraryCopy.project}</Text>
       <TextInput

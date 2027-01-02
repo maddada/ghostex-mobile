@@ -14,6 +14,7 @@ import {
   missingAgentNoticeCopy,
   openAgentClisScreen,
   useMissingAgentNotice,
+  type MissingAgentNoticeState,
 } from '../../agents/missingAgent';
 import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
@@ -27,20 +28,22 @@ const WARNING_ICON_LIGHT = '#b45309';
 
 export default function MissingAgentNotice({ bar }: { bar: HorizontalInsets }) {
   const notice = useMissingAgentNotice((state) => state.notice);
+  if (notice === null) return null;
+  return <MissingAgentNoticeCard bar={bar} notice={notice} />;
+}
+
+function MissingAgentNoticeCard({ bar, notice }: { bar: HorizontalInsets; notice: MissingAgentNoticeState }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const placement = useFoldCardPlacement({ avoidsKeyboard: false });
 
   useEffect(() => {
-    if (notice === null) return undefined;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       dismissMissingAgentNotice();
       return true;
     });
     return () => subscription.remove();
-  }, [notice]);
-
-  if (notice === null) return null;
+  }, []);
 
   const copy = missingAgentNoticeCopy(notice.agentName, notice.machineId);
   const warningColor = appearance.light ? WARNING_ICON_LIGHT : WARNING_ICON_DARK;

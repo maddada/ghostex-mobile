@@ -69,6 +69,7 @@ export function AskCard({
   footer,
   style,
   bodyStyle,
+  footerStyle,
   singleLine,
   lined,
   tightFooter,
@@ -79,6 +80,7 @@ export function AskCard({
   style?: StyleProp<ViewStyle>;
   /** Added to the body's padded box (the question card lets it shrink under its height cap). */
   bodyStyle?: StyleProp<ViewStyle>;
+  footerStyle?: StyleProp<ViewStyle>;
   singleLine?: boolean;
   /** The body on the one-line cards' edge, under a `lined` head (the page answers). */
   lined?: boolean;
@@ -107,7 +109,7 @@ export function AskCard({
         </View>
       ) : null}
       {footer !== undefined && footer !== null ? (
-        <View style={[styles.footer, tightFooter === true && styles.footerTight]}>{footer}</View>
+        <View style={[styles.footer, tightFooter === true && styles.footerTight, footerStyle]}>{footer}</View>
       ) : null}
     </View>
   );

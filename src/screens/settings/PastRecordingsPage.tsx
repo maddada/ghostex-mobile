@@ -176,7 +176,7 @@ function Recordings({ machine }: { machine: MachineRecord }) {
       ) : null}
       {list.dictations.length === 0 ? (
         <SettingsSection name="settings:pastRecordings:list">
-          <SectionHeader title={computerName(machine)} />
+          <SectionHeader title={computerName(machine)} verbatim />
           <Caption>{Copy.none}</Caption>
         </SettingsSection>
       ) : (

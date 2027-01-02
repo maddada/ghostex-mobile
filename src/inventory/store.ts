@@ -11,12 +11,15 @@ import { hasPendingSummaryIcons, loadSummaryIcons, summaryIconRefs } from './pro
 import { create } from 'zustand';
 
 import { reportClientHello } from '../analytics/clientHello';
+import { listFresh } from '../netlog/moments';
+import { netEvent } from '../netlog/netlog';
 import { logAppEvent } from '../app/appLog';
 import { withoutGlobalQuickActions, type GhostexMobileSummary } from '../contract/mobileSummary';
 import { withOneMainCoordinator } from '../contract/oneMainCoordinator';
 import { hasPassword } from '../machines/credentials';
 import { reconnectMachine, replacedByPhoneSince } from '../remote/connection';
 import { connectionGeneration } from '../remote/channelBudget';
+import { oldConnectionRuns } from '../remote/oldConnection';
 import { dialWaitMs } from '../remote/dialBackoff';
 import { restoreAttachTabs } from '../terminal/sessions';
 import { noteSameComputer } from '../machines/sameServerHeal';
@@ -39,6 +42,7 @@ import {
   readAllCachedInventories,
   schedulePersistCachedInventory,
 } from './cacheStorage';
+import { onReadMarksChanged, seen, withReadMarks } from './readMarks';
 import { refreshCloudBoxes } from '../cloudBoxes/sync';
 import { holdFinishedTurns } from '../contract/grouping';
 import { organizeSummary } from '../settingsSync/sidebarOrganization';
@@ -50,6 +54,7 @@ import {
   type OptimisticInventoryChange,
   type PendingInventoryMutation,
 } from './optimistic';
+
 
 export const INVENTORY_POLL_INTERVAL_MS = 5000;
 /**
@@ -196,17 +201,19 @@ type InventoryState = {
 /**
  * The rendered summary: the computer's, with pending changes applied and the synced Sidebar organization laid over
  * its own sidebar settings (settingsSync/sidebarOrganization.ts), so every list rule reads the synced value, and a
- * coordinator's finished turn held back while its workers work (contract/grouping.ts).
+ * coordinator's finished turn held back while its workers work (contract/grouping.ts). A turn read on this phone is
+ * drawn as seen before its computer knows (readMarks.ts).
  */
-function drawnSummary(summary: GhostexMobileSummary): GhostexMobileSummary {
-  return holdFinishedTurns(organizeSummary(summary));
+function drawnSummary(machineId: string, summary: GhostexMobileSummary): GhostexMobileSummary {
+  return holdFinishedTurns(organizeSummary(withReadMarks(machineId, summary)));
 }
 
 function applyOptimisticMutations(
+  machineId: string,
   serverSummary: GhostexMobileSummary,
   pending: readonly PendingInventoryMutation[],
 ): GhostexMobileSummary {
-  return drawnSummary(applyMutations(serverSummary, pending));
+  return drawnSummary(machineId, applyMutations(serverSummary, pending));
 }
 
 let nextMutationNumber = 1;
@@ -300,7 +307,7 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
         next ??= { ...current };
         next[entry.machineId] = {
           ...(existing ?? emptyMachineInventory()),
-          summary: drawnSummary(entry.summary),
+          summary: drawnSummary(entry.machineId, entry.summary),
           serverSummary: entry.summary,
           hasLoaded: false,
           fromCache: true,
@@ -309,7 +316,10 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
           fingerprint: null,
         };
       }
-      if (next !== null) set({ inventoriesByMachineId: next });
+      if (next !== null) {
+        set({ inventoriesByMachineId: next });
+        requestAnimationFrame(() => netEvent(null, 'list.painted', { computers: cached.length }));
+      }
     },
 
     pruneCachedMachines: (knownMachineIds) => {
@@ -394,7 +404,7 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
       const refresh = (async (): Promise<void> => {
         try {
           const fresh = freshReads.delete(machine.id);
-          const { summary: serverSummary, fingerprint } = await fetchInventory(machine, {
+          const read = await fetchInventory(machine, {
             fresh,
             onConnected: () => {
               meta.connecting = false;
@@ -405,6 +415,13 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
           });
           if (refreshRevisions.get(machine.id) !== refreshRevision) return;
           if (pairedAgain()) return;
+          // Over the connection before the one in use: its Global Actions don't count (`dropGlobalQuickActions`), and the
+          // next answer is applied even when its text is the same.
+          const serverSummary = read.overOld === true ? withoutGlobalQuickActions(read.summary) : read.summary;
+          const fingerprint = read.overOld === true ? null : read.fingerprint;
+          // Asked again over a connection that came up meanwhile.
+          if (read.overOld === false) meta.execGeneration = connectionGeneration(machine.id);
+          requestAnimationFrame(() => listFresh(machine.id));
           lastLoadedGeneration.set(machine.id, meta.execGeneration);
           const previous = get().inventoriesByMachineId[machine.id];
           const previousPending = get().pendingMutationsByMachineId[machine.id] ?? [];
@@ -430,6 +447,7 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
           if (
             previous !== undefined &&
             !previous.fromCache &&
+            fingerprint !== null &&
             previous.fingerprint === fingerprint &&
             reconciled.pending === previousPending
           ) {
@@ -461,7 +479,7 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
               ...get().inventoriesByMachineId,
               [machine.id]: {
                 ...(previous ?? emptyMachineInventory()),
-                summary: keepUnchanged(previous?.summary, drawnSummary(reconciled.summary)),
+                summary: keepUnchanged(previous?.summary, drawnSummary(machine.id, reconciled.summary)),
                 serverSummary,
                 fingerprint,
                 refreshing: false,
@@ -475,7 +493,7 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
             },
             pendingMutationsByMachineId: setPendingMutations(machine.id, reconciled.pending),
           });
-          schedulePersistCachedInventory(machine.id, serverSummary, fingerprint);
+          schedulePersistCachedInventory(machine.id, serverSummary, read.fingerprint);
           const inUse = enabledMachines(useMachinesStore.getState()).filter(({ transport }) => transport !== 'demo');
           if (inUse.length > 1) {
             void noteSameComputer(
@@ -556,6 +574,7 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
         }
       };
       void refresh.then(clearRefresh, clearRefresh);
+      // Whatever ended it without a list.
       return refresh;
     },
 
@@ -613,10 +632,13 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
 
     dropGlobalQuickActions: (machineId, options) => {
       const meta = inFlightMeta.get(machineId);
+      // While the connection before the new one runs on, the list asked over it may still come, and is asked again over the
+      // new one as well.
       const keepCurrent =
-        options?.keepInFlight === true &&
         meta !== undefined &&
-        (meta.connecting || meta.execGeneration === connectionGeneration(machineId));
+        (oldConnectionRuns(machineId) ||
+          (options?.keepInFlight === true &&
+            (meta.connecting || meta.execGeneration === connectionGeneration(machineId))));
       if (!keepCurrent) forgetInFlightRefresh(machineId);
       dropGlobalQuickActions(machineId);
     },
@@ -708,7 +730,7 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
             ...inventory,
             summary: keepUnchanged(
               get().inventoriesByMachineId[machineId]?.summary,
-              applyOptimisticMutations(serverSummary, pending),
+              applyOptimisticMutations(machineId, serverSummary, pending),
             ),
             serverSummary,
           },
@@ -757,7 +779,7 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
             ...inventory,
             summary: keepUnchanged(
               get().inventoriesByMachineId[machineId]?.summary,
-              applyOptimisticMutations(serverSummary, pending),
+              applyOptimisticMutations(machineId, serverSummary, pending),
             ),
             serverSummary,
           },
@@ -774,12 +796,7 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
       }
       const sessions = serverSummary.sessions.map((session) =>
         session.sessionId === sessionId
-          ? {
-              ...session,
-              activity: 'idle',
-              status: session.status === 'attention' ? 'idle' : session.status,
-              attentionAcknowledged: true,
-            }
+          ? seen(session)
           : session,
       );
       const nextServerSummary = { ...serverSummary, sessions };
@@ -792,7 +809,7 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
             serverSummary: nextServerSummary,
             summary: keepUnchanged(
               get().inventoriesByMachineId[machineId]?.summary,
-              applyOptimisticMutations(nextServerSummary, pending),
+              applyOptimisticMutations(machineId, nextServerSummary, pending),
             ),
             fingerprint: null,
           },
@@ -814,7 +831,7 @@ function reorganizeAll(): void {
     }
     const summary = keepUnchanged(
       inventory.summary,
-      applyOptimisticMutations(inventory.serverSummary, pendingMutationsByMachineId[machineId] ?? []),
+      applyOptimisticMutations(machineId, inventory.serverSummary, pendingMutationsByMachineId[machineId] ?? []),
     );
     if (summary === inventory.summary) {
       next[machineId] = inventory;
@@ -826,6 +843,7 @@ function reorganizeAll(): void {
   if (changed) useInventoryStore.setState((before) => settled({ inventoriesByMachineId: next }, before));
 }
 
+onReadMarksChanged(reorganizeAll);
 useSyncedEntriesStore.subscribe((state, previous) => {
   if (state.values !== previous.values) reorganizeAll();
 });

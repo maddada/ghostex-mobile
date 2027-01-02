@@ -26,6 +26,7 @@ import { readChatPreview, type ChatPreview, type PreviewMessage } from '../../..
 import { canOpen, type SearchRow } from '../../../search/rows';
 import { sessionSearchRelativeTime } from '../../../sessions/sessionSearch';
 import MarkdownBox from '../../common/MarkdownBox';
+import { useSheetMount } from '../../common/useSheetMount';
 
 /** How much of the message before the found one stays in sight. */
 const FOUND_LEAD = 28;
@@ -57,13 +58,7 @@ function Message({ message, needle }: { message: PreviewMessage; needle: string 
   );
 }
 
-export default function ChatPreviewSheet({
-  row,
-  machine,
-  shown,
-  onOpen,
-  onClose,
-}: {
+type ChatPreviewSheetProps = {
   /** The chat it shows; null while it is closed. */
   row: SearchRow | null;
   machine: MachineRecord | null;
@@ -71,7 +66,21 @@ export default function ChatPreviewSheet({
   shown: (text: string) => string;
   onOpen: (row: SearchRow) => void;
   onClose: () => void;
-}) {
+};
+
+export default function ChatPreviewSheet(props: ChatPreviewSheetProps) {
+  const { mounted, done } = useSheetMount(props.row !== null);
+  return mounted ? <ChatPreviewSheetBody {...props} onAfterClose={done} /> : null;
+}
+
+function ChatPreviewSheetBody({
+  row,
+  machine,
+  shown,
+  onOpen,
+  onClose,
+  onAfterClose,
+}: ChatPreviewSheetProps & { onAfterClose: () => void }) {
   const styles = useStyles();
   const theme = useTranscriptTheme();
   const [preview, setPreview] = useState<ChatPreview | null>(null);
@@ -113,6 +122,7 @@ export default function ChatPreviewSheet({
     <Sheet
       visible={row !== null}
       onClose={onClose}
+      onAfterClose={onAfterClose}
       title={row === null ? '' : shown(row.title)}
       subtitle={row === null ? '' : shown(row.detail)}
       accessory={

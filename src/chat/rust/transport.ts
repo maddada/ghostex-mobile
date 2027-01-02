@@ -23,12 +23,21 @@
  */
 
 import type { MachineConnectionTarget } from '../../machines/credentials';
-import { machineNameById } from '../../machines/store';
+import { machineNameById, pairingMarkOf, savedMachine } from '../../machines/store';
 import { execRemoteCommand } from '../../remote/commands';
 import { lastJsonObjectLine } from '../../remote/loginText';
 import { ensureConnected } from '../../inventory/client';
 import type { ChatRpcError } from './events';
-import { chatMachineLink, unreachableMessage, type ChatMachineLink, type ChatRoute } from './machine-link';
+import {
+  chatMachineLink,
+  mayChange,
+  unreachableMessage,
+  whileWriting,
+  type ChatMachineLink,
+  type ChatRoute,
+} from './machine-link';
+import { GhostexNative } from '../../../modules/ghostex-native/src';
+import { noteDelivery, untilConnected, whileOut, type SendOut } from './sendsOut';
 import { CLOUD_BOX_UNAVAILABLE, isCloudBoxMachineId } from '../../cloudBoxes/types';
 import { cloudBoxRequestGate } from '../../cloudBoxes/wake';
 
@@ -47,7 +56,7 @@ const POLL_ERROR_RETRY_MS = 2_000;
  */
 const NO_FINGERPRINT_POLL_DELAY_MS = 3_000;
 /** The desktop chat's own request timeout (`native_chat/rpc.rs`), plus room for the SSH exec. */
-const RPC_EXEC_TIMEOUT_MS = 75_000;
+export const RPC_EXEC_TIMEOUT_MS = 75_000;
 /** gxserver answers a send once it has typed it, up to five minutes per attempt (desktop `native_chat/rpc.rs`). */
 const SEND_RPC_TIMEOUT_MS = 16 * 60_000;
 /** Room above a long poll's `waitMs` for the SSH exec itself. */
@@ -152,30 +161,46 @@ export async function sessionChatRpc(
   requested: string,
   params: unknown,
   timeoutMs = requested === 'sendSessionChatMessage' ? SEND_RPC_TIMEOUT_MS : RPC_EXEC_TIMEOUT_MS,
+  /** Calls a read off on the chat link. */
+  signal?: AbortSignal,
 ): Promise<RpcAnswer> {
   const method = METHOD_ALIASES[requested] ?? requested;
   if (!METHOD_PATTERN.test(method)) {
     return { error: { code: null, message: `Invalid chat request method: ${method}`, endpoint: `/api/${method}` } };
   }
-  if (isCloudBoxMachineId(machine.id)) return cloudBoxChatRpc(machine, method, params, timeoutMs);
-  const send = async (sent: unknown): Promise<RpcAnswer> => {
-    const link = chatMachineLink(machine);
-    if ((await link.route()) === 'socket') {
-      const answer = await link.request(method, sent, timeoutMs);
-      if (answer.kind === 'answered') return answer.answer;
-    }
-    const button = linkOnlyButton(method, sent);
-    if (button !== null) {
-      return {
-        error: {
-          code: 'unreachable',
-          message: `Reconnect to ${machineNameById(machine.id)}, then press ${button} again.`,
-          endpoint: `/api/${method}`,
-        },
-      };
-    }
-    return sessionChatRpcOverSsh(machine, method, sent, timeoutMs);
-  };
+  if (isCloudBoxMachineId(machine.id)) {
+    return whileWriting(machine.id, method, params, () => cloudBoxChatRpc(machine, method, params, timeoutMs));
+  }
+  // What the person wrote or changed is for the pairing it was made under (machines/pairingMark.ts).
+  const pairing = pairingMarkOf(machine.id);
+  const goes = (): boolean => !mayChange(method, params) || pairingMarkOf(machine.id) === pairing;
+  // Counted from here: a message can wait for its connection and for the way to gxserver before the link has it.
+  const send = (sent: unknown): Promise<RpcAnswer> =>
+    whileWriting(machine.id, method, sent, () => whileOut(sent, async (out) => {
+      await untilConnected(machine.id, method, sent, out, RPC_EXEC_TIMEOUT_MS);
+      const link = chatMachineLink(machine);
+      if ((await link.route()) === 'socket') {
+        const answer = await link.request(method, sent, timeoutMs, out, signal);
+        if (answer.kind === 'answered') return answer.answer;
+      }
+      const button = linkOnlyButton(method, sent);
+      if (button !== null || out.givenUp) {
+        return {
+          error: {
+            code: 'unreachable',
+            message:
+              button === null
+                ? unreachableMessage(machineNameById(machine.id))
+                : `Reconnect to ${machineNameById(machine.id)}, then press ${button} again.`,
+            endpoint: `/api/${method}`,
+          },
+        };
+      }
+      const answer = await sessionChatRpcOverSsh(savedMachine(machine), method, sent, timeoutMs, out);
+      const lost = answer.error?.code === 'unreachable';
+      noteDelivery(machine.id, method, sent, !lost || (await GhostexNative.isConnected(machine.id).catch(() => false)));
+      return answer;
+    }, goes));
   const answer = await send(params);
   if (answer.error?.code !== 'approvalRequired' || heldAnswerHandler === null) return answer;
   return heldAnswerHandler(machine, method, params, answer, send);
@@ -214,10 +239,15 @@ async function sessionChatRpcOverSsh(
   method: string,
   params: unknown,
   timeoutMs = RPC_EXEC_TIMEOUT_MS,
+  out?: SendOut,
 ): Promise<RpcAnswer> {
   const endpoint = `/api/${method}`;
   try {
     await ensureConnected(machine);
+    // Taken back while this waited for the connection.
+    if (out?.givenUp) {
+      return { error: { code: 'unreachable', message: unreachableMessage(machineNameById(machine.id)), endpoint } };
+    }
     const exec = await execRemoteCommand(machine.id, sessionChatRpcCommand(method, params), timeoutMs);
     const outcome = lastJsonObjectLine(exec.stdout);
     if (outcome?.ok === true) {
@@ -495,6 +525,8 @@ export class SessionChatStream {
     private readonly projectId: string,
     private readonly sessionId: string,
     callbacks: LongPollCallbacks,
+    /** Nobody looks at this chat (`readAhead.ts`), so its connection isn't asked more often for it. */
+    private unseen = false,
   ) {
     this.link = chatMachineLink(machine);
     this.socketOnly = isCloudBoxMachineId(machine.id);
@@ -517,11 +549,15 @@ export class SessionChatStream {
     });
   }
 
+  setUnseen(unseen: boolean): void {
+    this.unseen = unseen;
+  }
+
   /** The core's own tail reads carry its window; the stream must never answer with fewer rows. */
   widen(limit: number): void {
     if (limit > this.limit) this.limit = limit;
     this.poll.widen(limit);
-    if (this.mode === 'socket') this.link.follow(this.projectId, this.sessionId, this.limit, this.onFrame);
+    if (this.mode === 'socket') this.link.follow(this.projectId, this.sessionId, this.limit, this.onFrame, this.unseen);
   }
 
   stop(): void {
@@ -557,7 +593,7 @@ export class SessionChatStream {
   private use(route: ChatRoute): void {
     if (route === 'socket' || this.socketOnly) {
       this.mode = 'socket';
-      this.link.follow(this.projectId, this.sessionId, this.limit, this.onFrame);
+      this.link.follow(this.projectId, this.sessionId, this.limit, this.onFrame, this.unseen);
     } else {
       this.mode = 'poll';
       this.poll.start(this.limit);

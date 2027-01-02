@@ -7,6 +7,7 @@ import { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import BottomSheet from '../components/common/BottomSheet';
+import { useSheetMount } from '../components/common/useSheetMount';
 import { DialogRow, DialogTitle } from '../components/common/dialog/DialogParts';
 import WideSwitch from '../components/common/WideSwitch';
 import { SoundPlayer } from '../components/sound/SoundPlayer';
@@ -36,14 +37,7 @@ export function soundTypeName(sound: SoundType): string {
   }
 }
 
-export default function SoundSheet({
-  visible,
-  onClose,
-  wish,
-  onWish,
-  facts,
-  sampleOf,
-}: {
+export default function SoundSheet(props: {
   visible: boolean;
   onClose: () => void;
   wish: SoundWish;
@@ -53,6 +47,28 @@ export default function SoundSheet({
   /** Fetches a voice's sample as an address the player takes. */
   sampleOf: (sample: string) => Promise<string>;
 }) {
+  const { mounted, done } = useSheetMount(props.visible);
+  if (!mounted) return null;
+  return <SoundSheetBody {...props} onClosed={done} />;
+}
+
+function SoundSheetBody({
+  visible,
+  onClose,
+  onClosed,
+  wish,
+  onWish,
+  facts,
+  sampleOf,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  onClosed: () => void;
+  wish: SoundWish;
+  onWish: (wish: SoundWish) => void;
+  facts: SoundFacts | null;
+  sampleOf: (sample: string) => Promise<string>;
+}) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const voice = facts === null ? null : wishedVoice(facts, wish);
@@ -60,7 +76,7 @@ export default function SoundSheet({
   const seconds = facts === null ? null : wishedSeconds(facts, wish);
   const language = facts === null ? null : wishedLanguage(facts, wish);
   return (
-    <BottomSheet visible={visible} onClose={onClose}>
+    <BottomSheet visible={visible} onClose={onClose} onClosed={onClosed}>
       <DialogTitle>{MediaGenCopy.sound}</DialogTitle>
       <View style={styles.types}>
         <WideSwitch

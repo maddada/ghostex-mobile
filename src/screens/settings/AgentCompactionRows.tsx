@@ -30,6 +30,7 @@ import { useState } from 'react';
 
 import type { MachineRecord } from '../../machines/store';
 import {
+  COORDINATOR_ABOVE_OPTIONS,
   ONLY_ABOVE_OPTIONS,
   SEND_ABOVE_OPTIONS,
   type CompactionValues,
@@ -113,6 +114,11 @@ const CLAUDE_HELP = [
 const OTHER_HELP =
   "A long chat that sat idle for 25 minutes is compacted before it drops out of the agent's cache, so your next message costs less. The chat says when this happened.";
 
+const COORDINATOR_HELP = [
+  'The size at which Claude coordinators and their worker threads are compacted, while they work and, with Compact idle chats automatically on, while they sit idle. Larger chats use up your limit faster.',
+  'With Never, Ghostex sets no size and Claude decides by itself, in a 1M chat at about 367K. 400K and 500K let a chat grow past that. Applies to Claude sessions started or resumed after you change it.',
+];
+
 /** The agents whose idle chats are compacted: each one's switch and own size. */
 const COMPACTING = {
   claude: { on: 'claudeIdleCompaction', size: 'claudeCodeIdleCompactAbove', help: CLAUDE_HELP },
@@ -150,6 +156,20 @@ export function AgentCompactionRows({ family, machine, values, saveError }: Rows
           value={own}
           onChange={(next: OwnAbove) => change(size, next)}
           card={saveErrorCard(saveError, size)}
+        />
+      ) : null}
+      {/* CDXC:AgentProviders 2027-01-02 DECISION in server/src/agents/claude_idle_compaction.rs: also while Compact
+          idle chats is off. */}
+      {family === 'claude' && values.claudeCoordinatorCompactAbove !== null ? (
+        <PickerRow
+          label="Compact coordinators and workers above"
+          help={COORDINATOR_HELP}
+          options={COORDINATOR_ABOVE_OPTIONS}
+          value={values.claudeCoordinatorCompactAbove}
+          onChange={(next) =>
+            saveCompaction(machine, 'claudeCoordinatorCompactAbove', { claudeCoordinatorCompactAbove: next })
+          }
+          card={saveErrorCard(saveError, 'claudeCoordinatorCompactAbove')}
         />
       ) : null}
       {/* CDXC:Coordinators 2026-11-15 DECISION in server/src/carry_on_compaction.rs: on by default. */}

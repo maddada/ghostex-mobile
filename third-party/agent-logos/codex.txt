@@ -1,0 +1,18 @@
+The Codex logo in the Ghostex main repo: packages/core-ui/assets/codex.svg
+Looked up on 1 January 2027.
+
+Origin:
+The OpenAI Blossom as drawn in the gilbarbara/logos collection, logos/openai-icon.svg, at 875d71c. Its licence has an entry of its own.
+
+Compared with the source:
+The silhouettes are the same (0.00% of the pixels differ). The Blossom in the svgl collection differs from this one by 13%, so this looks like an older version of it.
+
+Terms:
+https://openai.com/brand/
+"Don't use the logo without permission or outside OpenAI's terms."
+
+https://openai.com/brand/
+"Don't use the old Blossom (identifiable by its uneven stroke widths)"
+
+https://openai.com/brand/
+"Don't apply unapproved colors, textures or effects to the logo"

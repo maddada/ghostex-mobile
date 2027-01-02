@@ -10,32 +10,29 @@ import type { TextInputInstance } from 'react-native';
 
 import type { RustChat } from '../../rust/useRustChat';
 import { FindBar } from './FindBar';
-import { obj, str } from './json';
+import { obj, str, type JsonRecord } from './json';
 
 export function TranscriptSearchBar({ chat }: { chat: RustChat }) {
   const search = obj(chat.state?.document?.transcriptSearch);
-  const open = search?.open === true;
+  if (search?.open !== true) return null;
+  return <OpenTranscriptSearchBar chat={chat} search={search} />;
+}
+
+function OpenTranscriptSearchBar({ chat, search }: { chat: RustChat; search: JsonRecord }) {
   const coreQuery = str(search, 'query');
   const [query, setQuery] = useState(coreQuery);
   const lastSent = useRef(coreQuery);
   const inputRef = useRef<TextInputInstance>(null);
   useEffect(() => {
-    if (!open) {
-      lastSent.current = '';
-      setQuery('');
-    } else {
-      inputRef.current?.focus();
-    }
-  }, [open]);
+    inputRef.current?.focus();
+  }, []);
   // Sync queries seeded by the core (e.g. opening a session from a chat-text search result).
   useEffect(() => {
-    if (!open) return;
     if (coreQuery !== lastSent.current) {
       lastSent.current = coreQuery;
       setQuery(coreQuery);
     }
-  }, [open, coreQuery]);
-  if (!open) return null;
+  }, [coreQuery]);
   return (
     <FindBar
       inputRef={inputRef}

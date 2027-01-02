@@ -8,6 +8,7 @@
  * A new native package in package.json gets its stand-in here.
  */
 
+import './appPromise';
 import { createElement, type ReactNode } from 'react';
 
 declare const Bun: { plugin(plugin: { name: string; setup(build: any): void }): void };
@@ -16,6 +17,9 @@ const { mock } = require('bun:test') as { mock: { module(specifier: string, fact
 
 // Metro and React Native set this; Expo's packages read it while they load.
 (globalThis as { __DEV__?: boolean }).__DEV__ = true;
+
+// Inventory refreshes wait for the frame that shows the list, including after a project action.
+globalThis.requestAnimationFrame ??= (shown) => Number(setTimeout(() => shown(performance.now()), 0));
 
 // Pictures, fonts and sounds the theme and cards `require` load as a number, as Metro gives them.
 Bun.plugin({
@@ -223,6 +227,7 @@ mock.module('react-native-safe-area-context', () => ({
   SafeAreaProvider: host('SafeAreaProvider'),
   SafeAreaView: host('SafeAreaView'),
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  useSafeAreaFrame: () => ({ x: 0, y: 0, width: 400, height: 800 }),
 }));
 mock.module(
   'react-native-gesture-handler',

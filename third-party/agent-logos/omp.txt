@@ -1,0 +1,13 @@
+The Oh My Pi (OMP) logo in the Ghostex main repo: packages/core-ui/assets/omp.svg
+Looked up on 1 January 2027.
+
+Origin:
+Not found. The file came with commit d3c1806fad (6 August 2026), which names no source.
+
+Compared with the maker's logo:
+It looks like OMP's mark (https://omp.sh/favicon.svg) but is not that file: the proportions and the colours of the gradient differ.
+
+Terms:
+https://stencil.so/legal/terms
+"Stencil's names, logos, and marks may not be used without prior written permission."
+omp.sh links to these terms.

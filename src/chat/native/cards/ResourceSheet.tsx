@@ -13,6 +13,7 @@ import { ScrollView, Text } from 'react-native';
 
 import type { ChatDocument } from '../../rust/document';
 import type { RustChat } from '../../rust/useRustChat';
+import { useSheetMount } from '../../../components/common/useSheetMount';
 import { Sheet } from '../composer/Sheet';
 import { TranscriptEnvProvider, type TranscriptEnv } from '../transcript/context';
 import { QuestionFormCard, QuestionFormsProvider } from '../transcript/QuestionForm';
@@ -20,9 +21,24 @@ import { VisualBlock } from '../transcript/VisualBlock';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 
 export function ResourceSheet({ chat, document }: { chat: RustChat; document: ChatDocument | null }) {
+  const modal = document?.resourceModal ?? null;
+  const { mounted, done } = useSheetMount(modal !== null);
+  return mounted ? <ResourceSheetBody chat={chat} document={document} modal={modal} onAfterClose={done} /> : null;
+}
+
+function ResourceSheetBody({
+  chat,
+  document,
+  modal,
+  onAfterClose,
+}: {
+  chat: RustChat;
+  document: ChatDocument | null;
+  modal: NonNullable<ChatDocument['resourceModal']> | null;
+  onAfterClose: () => void;
+}) {
   const styles = useStyles();
   const theme = useTranscriptTheme();
-  const modal = document?.resourceModal ?? null;
   const { dispatch: chatDispatch, uploadFiles, queryAsync } = chat;
   const forms = document?.questionForms ?? {};
   // The form the reader sent from this sheet (Send): the sheet closes (its own slide and
@@ -87,6 +103,7 @@ export function ResourceSheet({ chat, document }: { chat: RustChat; document: Ch
     <Sheet
       visible={modal !== null}
       onClose={() => dispatch({ type: 'closeResource' })}
+      onAfterClose={onAfterClose}
       title={modal?.title && modal.title.length > 0 ? modal.title : 'Resource'}
       // No "Go to chat": nothing the reader taps scrolls the chat to a question any more
       // (gx-chat-core questions/open_questions.rs `show`).

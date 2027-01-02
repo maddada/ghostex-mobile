@@ -1046,24 +1046,37 @@ export const WebPreviewCopy = localized({
   menuLabel: 'Web Preview',
   pickerTitle: 'Web Preview',
   previewTitle: 'Web Preview',
-  /** Picker intro; `label` is the machine's display label, never its id. */
-  pickerIntro: (label: string) => `Open a web app running on ${label} in a preview here on the phone.`,
-  manualSection: 'Address',
-  manualPlaceholder: 'localhost:3000 or website address',
-  manualHint: 'Enter a website address or a port on your computer, such as 3000.',
+  /** The picker's one field: what is typed looks through the list, and opens when it is an address. */
+  findLabel: 'Search, or type an address',
+  findPlaceholder: 'Search, or type an address',
+  /** What the picker is for, under its field; `computer` is the machine's display label, never its id. */
+  findHint: (computer: string) =>
+    fill('Web pages that run on {computer}, and any other website. A port such as 3000 works too.', { computer }),
   openButton: 'Open',
-  invalidAddress: 'Enter an HTTP or HTTPS address, or a port from 1 to 65535.',
-  listeningSection: 'Pages & ports',
-  listeningLoading: 'Asking the computer which ports are listening…',
-  listeningEmptyTitle: 'No pages running',
-  listeningEmpty: 'Nothing is listening on the computer right now. Start a dev server there, then refresh.',
+  invalidAddress: 'Enter a web address, or a port such as 3000.',
+  pagesSection: 'Web pages',
+  /** The one line under "Web pages", always there: what the list is, or what is going on with it. */
+  pagesNow: (computer: string) => fill('Running on {computer} right now', { computer }),
+  pagesLooking: (computer: string) => fill('Looking for web pages on {computer}…', { computer }),
+  pagesCheckingAgain: 'Checking again…',
+  pagesUnread: "Couldn't look for web pages. Refresh to try again.",
+  pagesFromBefore: (computer: string) => fill("Couldn't reach {computer}. This is the list from before.", { computer }),
+  pagesEmptyTitle: 'No web pages right now',
+  pagesEmpty: 'Start your web app on the computer, then refresh.',
+  otherSection: 'Other programs',
+  otherDescription: 'Apps and databases without a web page',
+  unknownProgram: 'Unknown program',
+  noMatches: 'Nothing running matches.',
+  noMatchesOpen: 'Nothing running matches. Open goes to this address.',
+  openRowLabel: (title: string, detail: string) => fill('Open {title}, {detail}', { title, detail }),
+  share: 'Share',
+  shared: 'Shared',
+  shareRowLabel: (title: string) => fill('Share {title}', { title }),
+  sharedRowLabel: (title: string) => fill('Manage shared link for {title}', { title }),
   refreshButton: 'Refresh',
   tryAgain: 'Try again',
-  /** Row title: exactly what the same page would be at on the computer. */
-  portRowTitle: (port: number) => `localhost:${port}`,
-  portRowUnknownCommand: 'Unknown process',
-  listeningFailedTitle: 'Could not list the computer’s ports',
-  listeningFailedHint: 'Enter an address or port above to open it anyway.',
+  listeningFailedTitle: 'Could not look for web pages',
+  listeningFailedHint: 'You can still type an address or a port above.',
   oldCli:
     'The computer’s ghostex CLI is too old to list ports. Update Ghostex on the computer, or enter a port manually.',
   machineMissing: 'This machine is no longer saved on this device.',
@@ -1093,7 +1106,19 @@ export const WebPreviewCopy = localized({
   backLabel: 'Back',
   forwardLabel: 'Forward',
   reloadLabel: 'Reload',
-  desktopSiteLabel: 'Desktop site',
+  /** The header's short address, a button. */
+  addressLabel: 'Address',
+  addressButtonLabel: (address: string) => fill('Address, {address}', { address }),
+  addressButtonHint: 'Opens the address to change it',
+  addressPlaceholder: 'Web address, or a port such as 3000',
+  addressCancel: 'Cancel',
+  /** The switch to the page's desktop form, named by what a tap shows. */
+  showAsOnComputer: 'Show as on a computer',
+  showAsOnPhone: 'Show as on a phone',
+  showAsOnComputerInfo:
+    "Many websites leave things out or look different on a phone. As on a computer, you see the page a computer's browser shows: wider, with everything on it, and you pinch to zoom. Ghostex remembers your choice for this website.",
+  openInBrowserOnComputer:
+    "This page runs on your computer, where the phone's browser can't reach it. It opens only here in Ghostex.",
   openInBrowserLabel: 'Open in browser',
   openInBrowserFailed: 'No app on this phone could open that address.',
   /** Touch and hold a link in a page (webPreview/linkLongPress.ts); the desktop's page menu says the same. */
@@ -1112,18 +1137,15 @@ export const StripCopy = localized({
     disconnected: 'Not connected',
     failed: 'Connection failed',
   },
-  /** The tab glyph's press: the Connections sheet (src/components/sessions/ConnectionsSheet.tsx). */
-  glyphAction: 'Show connection',
-  /** Status line while a glyph / card retry is in flight. */
+  /** Status line while a card's retry is in flight. */
   retryingStatus: (name: string) => `Retrying ${name}…`,
-  addTab: 'Add a computer',
   menu: {
     retry: 'Retry connection',
     edit: 'Edit machine',
-    hide: 'Hide from this strip',
+    hide: 'Hide from the list',
     whatCanICheck: 'What can I check?',
-    moveLeft: 'Move left',
-    moveRight: 'Move right',
+    moveUp: 'Move up',
+    moveDown: 'Move down',
     allMachines: 'All devices',
     addProject: 'Add Project',
   },
@@ -2442,6 +2464,63 @@ export const StarRequestCopy = localized({
   postText: "I've been using Ghostex, a free, open source workspace for coding agents. What I like about it:",
 } as const);
 
+export const CHAT_MENU_TITLE = 'Customize Menu';
+
+export const ChatMenuCopy = localized({
+  title: CHAT_MENU_TITLE,
+  saveFailed: 'Could not save the change.',
+  help: 'Choose the eight shortcuts in the chat box menu for every chat on this phone.',
+  guide: 'Tap a tile, then choose a function. Unavailable functions leave a gap in your custom menu.',
+  unavailable: 'Not available',
+  defaults: 'Default tiles',
+  menu: 'Menu',
+  write: 'Write',
+  chat: 'Chat',
+  project: 'Project',
+  reset: 'Reset',
+  confirm: 'Are you sure?',
+  position: (number: number, name: string) => fill('Tile {number}: {name}', { number, name }),
+  swap: (number: number) => fill('Swap with tile {number}', { number }),
+  missingAction: 'This action is no longer available in this chat.',
+  labels: {
+    rename: 'Rename',
+    filesLinks: 'Files & Links',
+    sideChat: 'Side Chat',
+    attach: 'Attach',
+    files: 'Files',
+    changes: 'Changes',
+    newTerminal: 'New Terminal',
+    searchConversation: 'Find',
+    expand: 'Expand',
+    terminalView: 'Terminal View',
+    switchToNative: 'Switch to Native',
+    view: 'View',
+    stopReading: 'Stop Reading',
+    coordinator: 'Coordinator',
+    markThreadDone: 'Mark Thread Done',
+    copy: 'Copy',
+    tagAs: 'Tag As',
+    stashPrompt: 'Stash Prompt',
+    skills: 'Skills',
+    voiceCall: 'Voice Call',
+    catchUp: 'Catch Me Up',
+    delayedSend: 'Delayed Send',
+    note: 'Note',
+    fork: 'Fork',
+    branches: 'Branches',
+    switchAccount: 'Switch Account',
+    linkTo: 'Link to',
+    export: 'Export',
+    fullReload: 'Full Reload',
+    sleep: 'Sleep',
+    closeAfterDone: 'Close After Done',
+    makeCoordinator: 'Make Coordinator',
+    postponeBy: 'Postpone By',
+    beads: 'Beads',
+    projectActions: 'Actions…',
+  },
+} as const);
+
 /** The search at the top of the Settings list, worded as the desktop's Settings search. */
 export const SettingsSearchCopy = localized({
   placeholder: 'Search settings',
@@ -2612,9 +2691,73 @@ export const PageAnswersCopy = localized({
   tooLate: 'Your answer was already sent.',
 } as const);
 
-/** Send to Claude in a Live page's menu (`sharing/sendToClaude.ts`). */
+/** The Share sheet (`sharing/ShareLinkSheet.tsx`), in the desktop's words (share_link_popover/view.rs) for a computer that is somewhere else. */
+export const SharePageCopy = localized({
+  row: 'Share\u2026',
+  title: 'Share',
+  where: 'Get a link. Where should the page live?',
+  place: localized({ computer: 'Your computer', github: 'GitHub', claude: 'claude.ai' } as const),
+  whileOn: "While it's on",
+  anyTime: 'Any time',
+  fact: localized({
+    computer: 'Opens while your computer is on. Answers come back to the chat.',
+    github:
+      'Opens any time. It sits in your public GitHub repository as a locked file that only the link opens. Answers come back to the chat.',
+    claude:
+      "Opens any time, and nothing goes on GitHub. Unlisted: only people with the link find it. Answers don't come back by themselves.",
+  } as const),
+  firstOnGithub:
+    "Ghostex makes that repository with this first link. The address is public, so don't use this for private content.",
+  replacesComputer: 'The link from your computer stops working then.',
+  replacesGithub: 'The link from GitHub stops working then.',
+  stopping: 'Stopping takes up to ten minutes, and people who had the link may still open the old copy.',
+  account: 'Claude account',
+  create: 'Create link',
+  needsClaude: 'Needs Claude Code on that computer.',
+  making: 'Putting the page on claude.ai\u2026',
+  makingWords: 'Usually 10 to 20 seconds. You can close this window.',
+  cancel: 'Cancel',
+  privateTitle: 'The page shows something private',
+  nothingYet: 'Nothing is online yet.',
+  nothingOnline: 'Nothing was put online.',
+  earlierStays: 'The link still shows the earlier version.',
+  anyway: 'Put it online anyway',
+  signInThere: 'Sign in again on that computer, in Settings > Accounts.',
+  again: 'Try again',
+  asChat: 'Open as a chat',
+  inChatOnly: 'That computer needs a newer Ghostex to make the link here. Until then Claude does it in a chat.',
+  onlyYou: 'Only you can open it so far',
+  onlyYouWords: 'On claude.ai, press Share and let anyone with the link in. Only you can do that.',
+  openClaude: 'Open claude.ai',
+  checkAgain: 'Check again',
+  checking: 'Checking\u2026',
+  copyAnyway: 'Copy the link anyway',
+  anyone: 'Anyone with the link can open it',
+  organization: 'Your organization can open it',
+  people: 'The people you picked can open it',
+  copyLink: 'Copy link',
+  linkCopied: 'Link copied',
+  copied: 'Copied',
+  update: 'Update, same link',
+  manage: 'Manage on claude.ai',
+  inAccount: (name: string) =>
+    name === ''
+      ? t("Answers don't come back by themselves.")
+      : t("In {name}'s Claude account. Answers don't come back by themselves.").replace('{name}', () => name),
+  without: 'Or without a link',
+  webPage: 'Web page',
+  forAgent: 'For an agent',
+  importAnswers: 'Import answers from a file',
+  privateToast: (page: string) => t('{page} is not on claude.ai yet.').replace('{page}', () => page),
+  failedToast: "The page isn't on claude.ai",
+  onClaude: 'The page is on claude.ai',
+  onClaudeWords: 'Press Share there to let others in.',
+  updated: 'The page is updated on claude.ai',
+  updatedWords: 'The link is the same.',
+} as const);
+
+/** Open as a chat in the Share sheet (`sharing/sendToClaude.ts`). */
 export const SendToClaudeCopy = localized({
-  row: 'Send to Claude',
   starting: 'Sending the page to Claude',
   startingWords: 'A chat with Claude opens in a moment.',
   ready: 'Claude has the page',
