@@ -290,6 +290,8 @@ export type GhostexSettings = ThemeColourSettings & {
   sessionsShowProjectIcons: boolean;
   sessionsShowAgentIcons: boolean;
   sessionsShowLastActive: boolean;
+  /** Show the short ID on each chat row and include it in chat search on this phone. */
+  sessionsShowShortIds: boolean;
   markedHandoversStyle: MarkedHandoversStyle;
   /** Show the marker emoji in coloured marked sections (desktop `markedHandoversEmoji`, off by default). */
   markedHandoversEmoji: boolean;
@@ -505,6 +507,7 @@ export function defaultSettings(): GhostexSettings {
     sessionsShowProjectIcons: true,
     sessionsShowAgentIcons: true,
     sessionsShowLastActive: true,
+    sessionsShowShortIds: false,
     markedHandoversStyle: 'labels',
     markedHandoversEmoji: false,
     readAloudVoice: '',
@@ -910,6 +913,7 @@ function sanitizeSettings(value: unknown): GhostexSettings {
     sessionsShowProjectIcons: bool('sessionsShowProjectIcons', defaults.sessionsShowProjectIcons),
     sessionsShowAgentIcons: bool('sessionsShowAgentIcons', defaults.sessionsShowAgentIcons),
     sessionsShowLastActive: bool('sessionsShowLastActive', defaults.sessionsShowLastActive),
+    sessionsShowShortIds: bool('sessionsShowShortIds', defaults.sessionsShowShortIds),
     // The retired Simple mode off or Verbose Mode on opened chats in more detail, which is Detailed
     // now (desktop settings catalog `migrate_chat_view_default`).
     sessionChatDetailedView: readNewChatsOpenIn(

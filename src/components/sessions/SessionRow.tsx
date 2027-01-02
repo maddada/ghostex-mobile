@@ -55,6 +55,7 @@ import { useSettingsStore } from '../../settings/store';
 import { useComputerTabIcon, useSessionComputerIcon } from '../../machines/computerIcons';
 import { mixHexColors, SidebarPalette } from '../../theme/palette';
 import type { MenuAnchor } from './ContextMenu';
+import { useShortSessionId } from './ShortSessionId';
 import {
   ds,
   inkStyleSheets,
@@ -561,6 +562,7 @@ export default function SessionRow({
   const ownComputerIcon = useComputerTabIcon(machineId ?? '');
   // A computer's Ghostex AI or Autopilot row: its computer's name and icon, at the row's own depth.
   const machineRow = machineFold ?? null;
+  const id = useShortSessionId(session.sessionId, ink);
   const inkStyle = inkStyles(ink);
   // The merged tone of the links badge, the theme's own (`linkBadgeColor`; desktop
   // `session_link_badge_color` picks its light value on a light sidebar too).
@@ -856,7 +858,8 @@ export default function SessionRow({
             {shownTitle}
           </Animated.Text>
           {/* sessions.rs: the status dot, then the time, each 6dp after the one before; or the question indicator alone. */}
-          {question ||
+          {id !== null ||
+          question ||
           foldedStatus !== undefined ||
           quotaBadge !== null ||
           indicator !== null ||
@@ -933,10 +936,11 @@ export default function SessionRow({
               {voiceCall ? <VoiceCallBadge /> : null}
               {session.agentbox !== undefined ? <AgentboxBadge agentbox={session.agentbox} /> : null}
               {session.cloudBox !== undefined ? <CloudBoxBadge cloudBox={session.cloudBox} /> : null}
-              {/* Its computer's icon last before the status, as the desktop's row (computer_mark.rs); while it shows, the status and the time sit in a slot of one width so the icons line up down the list (CDXC:RemoteMachines 2026-11-12 in the desktop's native_sidebar/status.rs). */}
+              {/* The computer icon precedes the optional ID and the fixed time/status slot that aligns icons across rows (desktop computer_mark.rs and status.rs). */}
               {showTrailingComputerIcon && computerIcon !== null ? (
                 <ComputerIconGlyph look={computerIcon} size={ds(12)} color={ink.muted} />
               ) : null}
+              {id?.chip}
               {question ||
               foldedStatus !== undefined ||
               quotaBadge !== null ||

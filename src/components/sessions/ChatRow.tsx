@@ -71,6 +71,7 @@ import {
   unsentDotLabel,
 } from './sessionStatus';
 import StatusDotStack, { GhostexAiDot } from './StatusDotStack';
+import { useShortSessionId } from './ShortSessionId';
 import { ChipGlyph, type WorkChipActions } from './WorkChips';
 
 /** The list's side margin, where a project's arrow stands. */
@@ -216,6 +217,7 @@ function ChatRow(props: ChatRowProps) {
   const maskedName = useWasmMaskedText(name);
   // Ghostex AI's name and a computer's own name stay real.
   const shownName = fixedName === undefined ? maskedName : name;
+  const id = useShortSessionId(item.chiefRow === true ? '' : session.sessionId, ink);
 
   const tag = resolveSessionTag(session, props.customSessionTags);
   const iconId = resolveAgentArtId(session.agentIcon, session.agentName.length > 0 ? session.agentName : session.agent);
@@ -368,7 +370,7 @@ function ChatRow(props: ChatRowProps) {
         ref={rowRef}
         accessibilityRole="button"
         // On Android a value alone would take the place of the words in the row.
-        accessibilityLabel={spokenValue === undefined ? undefined : shownName}
+        accessibilityLabel={spokenValue === undefined ? undefined : id ? `${shownName}, ${id.spoken}` : shownName}
         accessibilityValue={spokenValue}
         onPress={() => actions.open(item)}
         onLongPress={openMenu}
@@ -431,6 +433,7 @@ function ChatRow(props: ChatRowProps) {
         {nameText}
         <View style={styles.end}>
           {marks}
+          {id?.chip}
           {quota !== null ? (
             <View accessible accessibilityLabel={quotaBadgeAccessibilityLabel(quota)} style={styles.pair}>
               <ClockGlyph size={14} color={amber} />
