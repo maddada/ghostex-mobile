@@ -318,6 +318,14 @@ export function dockHeightCap(space: number, keyboardUp: boolean): number {
   return Math.min(DOCK_MAX_HEIGHT, Math.max(0, space) * share);
 }
 
+/** What the dock keeps when room is short: its bar with the gaps, but never more than there is over the chat box (`space`, undefined until measured). */
+export function dockFloor(bar: number, space: number | undefined): number | undefined {
+  return space === undefined ? undefined : Math.min(bar, Math.max(0, space));
+}
+
+/** The least an open dock takes: its bar, the least of its rows, its borders and the gap above it. */
+export const DOCK_LEAST_HEIGHT = DOCK_HEAD_HEIGHT + DOCK_MIN_ROWS + DOCK_BORDERS + 8;
+
 /**
  * Whether the dock's rows would have less room than a title and one row under it: a phone on its side, a low window.
  * It comes folded to its header row then and opens with a tap, as it does while somebody types.
@@ -384,7 +392,9 @@ export const WorkDock = memo(function WorkDock({
   typing = false,
   low = false,
   errorShown = false,
+  givesWay = false,
   maxHeight,
+  space,
   artFrame,
   gapBelow = 6,
   panelKey = '',
@@ -421,8 +431,12 @@ export const WorkDock = memo(function WorkDock({
   low?: boolean;
   /** An error banner sits above the dock: fold to the header row until the error clears or the user expands it. */
   errorShown?: boolean;
+  /** A question in the chat box's place needs all the room (`questionRoom`): not drawn, and as it was once that ends. */
+  givesWay?: boolean;
   /** The most height the whole dock may take (`dockHeightCap`); its rows scroll inside past it. */
   maxHeight?: number;
+  /** The room over the chat box, or the question in its place, once measured (`dockFloor`). */
+  space?: number;
   /** The view the chat's artwork fills, for the sticky headers (`DockStick.tsx`). */
   artFrame?: RefObject<ViewInstance | null>;
   /** The space under it: the stack's gap to the working card, or its share of the gap to the box. */
@@ -1260,7 +1274,17 @@ export const WorkDock = memo(function WorkDock({
     <TranscriptFlagsProvider key="card" value={flags}>
       <TranscriptEnvProvider value={env}>
         {!cardShown ? null : (
-          <View ref={dockColumn} style={[styles.dockColumn, { paddingBottom: gapBelow }]} onLayout={placeArt}>
+          <View
+            ref={dockColumn}
+            style={[
+              styles.dockColumn,
+              // Where room is short the cards above it scroll (`PassingLines.tsx`); its bar is never cut.
+              // Only the chat box goes before it: with less room than the bar over the box, the bar gives way after all.
+              { paddingBottom: gapBelow, minHeight: dockFloor(STACK_GAP + lineHeight + headHeight + gapBelow, space) },
+              givesWay ? styles.dockGone : null,
+            ]}
+            onLayout={placeArt}
+          >
             {computerAbove !== null ? (
               <ComputerAbove computer={computerAbove} dispatch={dispatch} onHeight={lineMeasured} />
             ) : null}
@@ -3652,6 +3676,7 @@ function WorkFoldLine({ card, dispatch }: { card: JsonRecord; dispatch: Dispatch
 const useStyles = themedStyles((P) => ({
   stack: { gap: 6, marginTop: 8 },
   dock: { gap: 6, paddingHorizontal: 12, paddingBottom: 6 },
+  dockGone: { display: 'none' },
   dockCards: { gap: 6 },
   dockLine: {
     flexDirection: 'row',

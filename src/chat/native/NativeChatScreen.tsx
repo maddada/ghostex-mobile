@@ -80,12 +80,12 @@ import type { GbotSettingsTab } from '../../screens/sessions-screen/GbotSettings
 import { useKeyboardTop } from '../../components/common/keyboard/keyboardFrame';
 import { keyboardPutAway } from '../../components/common/keyboard/keyboardPutAway';
 import { useArmedActions } from './armedActions';
-import { NativeChatCards, NativeChatOverlays, PageHostContext, PageSheet, ResourceSheet, questionReplacesComposer } from './cards';
+import { NativeChatOverlays, PageHostContext, PageSheet, ResourceSheet, questionReplacesComposer } from './cards';
 import { DetailsToggle } from './cards/DetailsToggle';
 import { ErrorLine } from './cards/ErrorLine';
 import { useCardText } from './cards/primitives';
 import { ToneButton, ToneCard } from './cards/ToneCard';
-import { InboxPlaceholder, WorkDock, dockHeightCap, dockTooLow, workDockShown } from './cards/WorkCards';
+import { DOCK_LEAST_HEIGHT, InboxPlaceholder, WorkDock, dockHeightCap, dockTooLow, workDockShown } from './cards/WorkCards';
 import { SuggestedPromptPill, suggestedPromptGapBelow } from './cards/SuggestedPromptPill';
 import { SUGGESTED_PROMPTS_ON_PHONE } from './cards/suggestedPromptsOnPhone';
 import { useChatColumn } from './chatColumn';
@@ -101,7 +101,7 @@ import { undoPage } from './cards/pageAnswers';
 import { onPageReopened } from './cards/pageReopen';
 import { isOwnDraft, keepReplyDraft, SESSION_REPLY_ROW } from './cards/replyDrafts';
 import { PageAnswersWaiting } from './cards/PageAnswersWaiting';
-import { PassingLines, PassingPlaceContext, passingPlace } from './cards/PassingLines';
+import { PassingLines, PassingPlaceContext, passingPlace, useBoxLinesShown } from './cards/PassingLines';
 import { ConnectionLostNotice, SpinnerNotice, useConnectionLostNoticeShown } from './cards/ConnectionLostNotice';
 import type { BoardFocus } from './cards/CoordinatorBoard';
 import {
@@ -129,8 +129,9 @@ import {
   COMPOSER_TOP_PADDING,
   NativeChatErrorCards,
   STACK_GAP,
-  chatCardsShown,
+  cardsUnderErrorsShown,
   chatErrorCardsShown,
+  QuestionInBoxPlace,
 } from './cards/NativeChatCards';
 import { PrivatePasteProvider } from './cards/SecretRequestCard';
 import { NativeComposer } from './composer';
@@ -1103,10 +1104,14 @@ export default function NativeChatScreen({
   const [composerLong, setComposerLong] = useState(false);
   // A tap on the suggested prompt brings the keyboard up over the words it put in the chat box.
   const [promptFocusRequests, setPromptFocusRequests] = useState(0);
-  // Lines that come and go above the Inbox (`PassingLines.tsx`). It gives them room only where there is none left.
+  // Lines and cards that come and go above the Inbox (`PassingLines.tsx`). It gives them room only where there is none left.
   const [passing] = useState(passingPlace);
   const [passingHeight, setPassingHeight] = useState(0);
-  const dockSpace = columnFrame.height - columnFrame.transcriptTop - Math.max(0, columnFrame.composerHeight);
+  const [questionHeight, setQuestionHeight] = useState(0);
+  const [dockGivesWay, setDockGivesWay] = useState(false);
+  // What stands under the Inbox: the chat box, or the question in its place.
+  const underDock = composerShown ? Math.max(0, columnFrame.composerHeight) : questionHeight;
+  const dockSpace = columnFrame.height - columnFrame.transcriptTop - underDock;
   const dockCapKept = useKeptDockCap({
     cap: columnFrame.height < 0 ? undefined : dockHeightCap(dockSpace, keyboardUp),
     chatKey: rustChatKey({ machine, projectId, sessionId }),
@@ -1126,8 +1131,8 @@ export default function NativeChatScreen({
   const connectionLostShown = useConnectionLostNoticeShown(machine, visible || beside, document);
   const errorCardsShown = document !== null && chatErrorCardsShown(document);
   const errorBannerShown = connectionLostShown || errorCardsShown;
-  const belowErrorsPresent =
-    dockShown || (document !== null && chatCardsShown(document, dockShown));
+  const boxLinesShown = useBoxLinesShown(passing);
+  const belowErrorsPresent = dockShown || boxLinesShown || (document !== null && cardsUnderErrorsShown(document));
 
   // A prompt's or a reply's Fork from here, where this screen forks (More actions' Fork).
   const forkFromMessage = useMemo(
@@ -1142,6 +1147,20 @@ export default function NativeChatScreen({
   const renderSubagentRow = useSubagentRowRenderer(chat);
   // While the subagent viewer is open its modal carries the transcript menu (see `TranscriptMenuSheet`).
   const subagentOpen = document?.subagent !== undefined && document.subagent !== null;
+
+  // Above the Inbox, so nothing ever stands between it and the chat box. A question that takes the chat box's place stands
+  // where the chat box was, under the Inbox.
+  const passingLines = (
+    <PassingLines
+      place={passing}
+      chat={chat}
+      document={document}
+      switching={switchingToTerminal ? <SpinnerNotice title="Switching to Terminal-based" gapBelow={0} /> : null}
+      onHostAction={hostAction}
+      gapBelow={dockShown || !composerShown ? 0 : STACK_GAP - COMPOSER_TOP_PADDING}
+      onHeight={setPassingHeight}
+    />
+  );
 
   return (
     <NativeChatUiProvider
@@ -1273,18 +1292,7 @@ export default function NativeChatScreen({
                     gapBelow={suggestedPromptGapBelow(dockShown)}
                   />
                 ) : null}
-                {document !== null && dockShown ? (
-                  <PassingLines
-                    place={passing}
-                    chat={chat}
-                    document={document}
-                    switching={
-                      switchingToTerminal ? <SpinnerNotice title="Switching to Terminal-based" gapBelow={0} /> : null
-                    }
-                    onHostAction={hostAction}
-                    onHeight={setPassingHeight}
-                  />
-                ) : null}
+                {passingLines}
                 {/* The dock: what needs the reader, under any error banners (`WorkCards.tsx`). The gaps are the desktop's
                   stack (`composer.rs` footer: 8 between members, 8 above the dock). */}
                 <PageHostContext.Provider value={pageHost}>
@@ -1305,28 +1313,31 @@ export default function NativeChatScreen({
                     // Not with the keyboard up: a reply may be written in the Inbox itself.
                     low={!keyboardUp && columnFrame.height >= 0 && dockTooLow(dockSpace)}
                     errorShown={errorBannerShown}
+                    givesWay={dockGivesWay}
                     artFrame={column}
                     moves={visible}
                     onMoving={columnMoves}
                     surface={inboxSurface}
                     minute={Math.floor(Date.now() / 60_000)}
                     {...(dockCap !== undefined ? { maxHeight: dockCap } : {})}
-                    gapBelow={
-                      document === null
-                        ? STACK_GAP - COMPOSER_TOP_PADDING
-                        : chatCardsShown(document, true)
-                          ? 0
-                          : STACK_GAP - COMPOSER_TOP_PADDING
-                    }
+                    {...(columnFrame.height < 0 ? {} : { space: dockSpace })}
+                    gapBelow={composerShown ? STACK_GAP - COMPOSER_TOP_PADDING : 0}
                   />
                 </PageHostContext.Provider>
-                <NativeChatCards chat={chat} onHostAction={hostAction} inboxShown={dockShown} />
-                {switchingToTerminal && !dockShown ? (
-                  <SpinnerNotice title="Switching to Terminal-based" gapBelow={STACK_GAP - COMPOSER_TOP_PADDING} />
-                ) : null}
+                {composerShown || document === null ? null : (
+                  <QuestionInBoxPlace
+                    chat={chat}
+                    document={document}
+                    gapBelow={STACK_GAP - COMPOSER_TOP_PADDING}
+                    columnSpace={columnFrame.height < 0 ? undefined : columnFrame.height - columnFrame.transcriptTop}
+                    dockLeast={dockShown ? DOCK_LEAST_HEIGHT : 0}
+                    onDockGivesWay={setDockGivesWay}
+                    onHeight={setQuestionHeight}
+                  />
+                )}
                 {!composerShown ? null : (
                   <View ref={composer} onLayout={measureColumn}>
-                    <PassingPlaceContext.Provider value={dockShown ? passing : null}>
+                    <PassingPlaceContext.Provider value={passing}>
                     <NativeComposer
                       projectId={projectId}
                       sessionId={sessionId}
