@@ -809,6 +809,13 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   {
     page: 'agent-claude',
     section: 'settings:agent:long-chats',
+    title: 'Compact coordinators and workers above',
+    description: 'The size at which Claude coordinators and their workers are compacted, or Never.',
+    catalog: 'claudeCoordinatorCompactAbove',
+  },
+  {
+    page: 'agent-claude',
+    section: 'settings:agent:long-chats',
     title: 'Compact workers before giving them more work',
     description:
       'Compacts a big worker that has been idle for a while before its coordinator sends it something new, to save usage.',
