@@ -64,9 +64,8 @@ export function acknowledgeSessionAttention(machineId: string, sessionId: string
 
 function markRead(machineId: string, session: GhostexSession): void {
   const mark = { machineId, sessionId: session.sessionId, event: attentionEvent(session) };
-  // Adding it draws the lists again, which goes through the marks (`settleReadMarks`): this one is being sent already.
-  sent.set(mark, { at: Date.now(), times: 0 });
-  if (addReadMark(mark)) sendReadMark(mark);
+  // The command names only a session. Hide the dot now, but send only after a live list confirms the same turn.
+  if (addReadMark(mark)) settleReadMarks();
 }
 
 /** When each mark was last sent and how often, so a computer that refuses it is not asked on every list. */
@@ -113,8 +112,8 @@ function settleReadMarks(): void {
     const wait = last === undefined ? 0 : Math.min(SEND_AGAIN_MS * 2 ** (last.times - 1), SEND_AGAIN_MAX_MS);
     if (last === undefined || (inventory.loadedAt > last.at && now - last.at >= wait)) again.push(mark);
   }
-  dropReadMarks(done);
   again.forEach(sendReadMark);
+  dropReadMarks(done);
 }
 
 /** The session whose chat or terminal the user looks at, never one that is only loaded beside it. */

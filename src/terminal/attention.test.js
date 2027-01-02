@@ -180,6 +180,23 @@ test('a question that comes up in front of the user is not taken for read', () =
   expect(shows('mac', 'chat')).toBe('attention');
 });
 
+for (const [source, state] of [
+  ['saved list', { fromCache: true, hasLoaded: false, loadedAt: null }],
+  ['disconnected computer', { lastError: 'Offline' }],
+]) {
+  test(`opening a chat from a ${source} waits for the current turn before sending read`, async () => {
+    list('mac', [finished('chat', 'first', ASLEEP)], state);
+    setSessionOnScreen({ machineId: 'mac', sessionId: 'chat' });
+    expect(shows('mac', 'chat')).toBe('idle');
+    setSessionOnScreen(null);
+    await settled();
+    expect(told()).toEqual([]);
+    list('mac', [finished('chat', 'second')]);
+    expect(shows('mac', 'chat')).toBe('attention');
+    expect(told()).toEqual([]);
+  });
+}
+
 test('read while offline is kept over a restart and sent when the computer is back', async () => {
   reachable = false;
   list('mac', [finished('chat', 'first', ASLEEP)], { fromCache: true, hasLoaded: false, loadedAt: null });
