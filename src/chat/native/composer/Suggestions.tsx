@@ -100,6 +100,7 @@ function SuggestionList({
       ) : null}
       <ScrollView
         key={choosing ? 'choose' : (active?.key ?? 'all')}
+        nestedScrollEnabled
         keyboardShouldPersistTaps="always"
         style={[styles.scroll, { maxHeight: listHeight(LIST_MAX, room) - (grouped ? PROJECT_BAR : 0) }]}
         contentContainerStyle={styles.content}

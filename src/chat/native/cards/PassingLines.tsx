@@ -196,7 +196,9 @@ export function PassingLines({
       ) : null}
       {switching}
       <NativeChatCards chat={chat} {...(onHostAction !== undefined ? { onHostAction } : {})} />
-      <PassingRoomContext.Provider value={room}>
+      {/* The bottom gap belongs to this scroll view. Giving it to the list as well made this
+          view scroll by the gap and take the first swipe away from the list on Android. */}
+      <PassingRoomContext.Provider value={room === null ? null : Math.max(0, room - gapBelow)}>
         <BoxLines place={place} onListTop={onListTop} />
       </PassingRoomContext.Provider>
     </ScrollView>
