@@ -22,6 +22,7 @@ import { QuestionExchangeCards } from '../cards';
 import { WorkCardStack } from '../cards/WorkCards';
 import { StatusMark } from '../cards/WorkingCard';
 import { SentAgentMessageCards } from './AgentMessageCards';
+import { useBubbleGapInside } from './closeBubbles';
 import { useNativeChatUi, useTranscriptEnv } from './context';
 import { DisclosureBody, FoldPlaceProvider } from './Disclosure';
 import { Glyph } from './icons';
@@ -227,7 +228,7 @@ function KeptTail({ item, tail }: { item: TranscriptItem; tail: NonNullable<Quie
           return (
             <View key={turn.id} style={[styles.column, { gap: rowGap }]}>
               {turn.artifacts.map((message) => (
-                <MessageRow key={message.id} message={message} />
+                <KeptMessage key={message.id} message={message} rowGap={rowGap} />
               ))}
               {answers !== undefined ? (
                 <AnswersLine card={answers}>
@@ -244,6 +245,16 @@ function KeptTail({ item, tail }: { item: TranscriptItem; tail: NonNullable<Quie
           );
         })}
       </FoldPlaceProvider>
+    </View>
+  );
+}
+
+/** A row a turn keeps; a bubble right after another one sits close to it. */
+function KeptMessage({ message, rowGap }: { message: ProjectedMessage; rowGap: number }) {
+  const closer = useBubbleGapInside(message.id, rowGap);
+  return (
+    <View style={closer !== 0 ? { marginTop: closer } : null}>
+      <MessageRow message={message} />
     </View>
   );
 }

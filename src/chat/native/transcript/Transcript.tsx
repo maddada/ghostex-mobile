@@ -68,6 +68,7 @@ import {
 import { arr, num, obj, str } from './json';
 import { useTranscriptTheme } from './theme';
 import { useChatTextKey } from './chatText';
+import { useBubbleGap } from './closeBubbles';
 import { TranscriptItemView } from './TranscriptItemRow';
 import { QuestionFormsProvider } from './QuestionForm';
 import { RowFindContext, type RowFind } from './searchHighlight';
@@ -964,8 +965,9 @@ const TranscriptRowFrame = memo(function TranscriptRowFrame({
             findActiveLabel === null ? null : { key: findActiveLabel, occurrence: findActiveLabelOccurrence },
           counter: { next: 0 },
         };
+  const bubbleGap = useBubbleGap(index);
   if (quiet?.hidden === true) return null;
-  const bottom = quiet?.bottom ?? rowGap;
+  const bottom = bubbleGap ?? quiet?.bottom ?? rowGap;
   return (
     <FadeInView
       ref={newest?.ref}

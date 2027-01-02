@@ -1,6 +1,7 @@
 /**
- * What a coordinator's threads did, in its chat: a bubble with a small tail beside the thread's agent
- * icon, its time below. A tap on the icon names the chat and can open it. News, a delivery the user
+ * What a coordinator's threads did, in its chat: the thread's agent icon and name, and below them a
+ * bubble for each thing it said, its time below. A tap on the name opens the chat. Bubbles of one
+ * thread that follow each other stand under one name (`closeBubbles.ts`). News, a delivery the user
  * dealt with (a small check beside its time) and an answered or seen Live page (with a small picture
  * of itself, from `PageCard.tsx`) all draw this way. A bubble that opens something stands out a little
  * and ends in an arrow; one with nothing to open is flat.
@@ -22,6 +23,7 @@ import { Glyph, hasGlyph } from '../composer/icons';
 import type { MenuRow } from '../composer/MenuSheet';
 import { AgentLogo } from './AgentMessageCards';
 import { chatTextSheet } from './chatText';
+import { useFollowsItsThread } from './closeBubbles';
 import { useTranscriptEnv } from './context';
 import { obj, str, type JsonRecord } from './json';
 import { Markdown } from './markdown/Markdown';
@@ -32,14 +34,18 @@ import { highlightLabel, useRowFind } from './searchHighlight';
 import { steadyHold } from './steadyHold';
 import type { TranscriptTheme } from './theme';
 
-/** Set for a row that stands beside its thread's icon: its time, for the line below its bubble. */
+/** Set for a row that is a thread's bubble: its time, for the line below it. */
 export const DeliveredRow = createContext<string | null>(null);
 
-/** `children` beside the icon of the thread `message` came from. */
+/** Whether the bubble stands right below its thread's name, where its corner is small. */
+const UnderName = createContext(false);
+
+/** `children` below the icon and name of the thread `message` came from. */
 export function Delivered({ message, children }: { message: ProjectedMessage; children: ReactNode }) {
   const { dispatch, theme } = useTranscriptEnv();
   // A chat without headings for its days (an older computer) names the day in each time.
   const headed = useQuietLines((lines) => (lines?.days.size ?? 0) > 0);
+  const named = !useFollowsItsThread(message.id);
   const card = obj(obj(message.delivered)?.card);
   if (card === null) return <>{children}</>;
   const time = headed ? str(obj(message.delivered) ?? {}, 'time') || str(card, 'time') : str(obj(message.time) ?? {}, 'label');
@@ -48,17 +54,25 @@ export function Delivered({ message, children }: { message: ProjectedMessage; ch
   const open = session === null ? null : () => dispatch(openThreadCommand(session) as never);
   const news = message.id.startsWith('step-line:');
   return (
-    <View style={styles.row}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`From ${name}`}
-        hitSlop={8}
-        onPress={() => showToast(name, open === null ? {} : { action: { label: 'Open', onPress: open } })}
-        style={[styles.avatar, { backgroundColor: theme.cardRow }]}
-      >
-        <AgentLogo card={card} size={17} />
-      </Pressable>
-      <View style={styles.beside}>
+    <View style={styles.column}>
+      {named ? (
+        <Pressable
+          accessibilityRole={open === null ? undefined : 'button'}
+          accessibilityLabel={`From ${name}`}
+          disabled={open === null}
+          hitSlop={8}
+          onPress={open ?? undefined}
+          style={({ pressed }) => [styles.who, pressed && styles.pressed]}
+        >
+          <View style={[styles.avatar, { backgroundColor: theme.cardRow }]}>
+            <AgentLogo card={card} size={14} />
+          </View>
+          <Text numberOfLines={1} style={[styles.name, { color: theme.foreground }]}>
+            {name}
+          </Text>
+        </Pressable>
+      ) : null}
+      <UnderName.Provider value={named}>
         <DeliveredRow.Provider value={time}>
           {news ? (
             <>
@@ -66,7 +80,7 @@ export function Delivered({ message, children }: { message: ProjectedMessage; ch
                 accessibilityRole={open === null ? undefined : 'button'}
                 disabled={open === null}
                 onPress={open ?? undefined}
-                style={({ pressed }) => bubbleStyle(theme, open !== null, pressed)}
+                style={({ pressed }) => bubbleStyle(theme, open !== null, pressed, named)}
               >
                 <View style={styles.words}>
                   <View style={styles.said}>
@@ -81,7 +95,7 @@ export function Delivered({ message, children }: { message: ProjectedMessage; ch
             children
           )}
         </DeliveredRow.Provider>
-      </View>
+      </UnderName.Provider>
     </View>
   );
 }
@@ -94,8 +108,9 @@ const openThreadCommand = (session: JsonRecord) => ({
 });
 
 /** A bubble's look; one that `opens` something is a little above the chat, and sinks under a finger. */
-const bubbleStyle = (theme: TranscriptTheme, opens: boolean, pressed: boolean) => [
+const bubbleStyle = (theme: TranscriptTheme, opens: boolean, pressed: boolean, named: boolean) => [
   styles.bubble,
+  named && styles.named,
   { backgroundColor: theme.cardRow, borderColor: theme.border },
   opens && !pressed && { backgroundColor: theme.light ? theme.cardPanel : theme.neutralFill },
   opens && { borderColor: pressed ? theme.cardMuted : theme.controlBorder },
@@ -165,6 +180,7 @@ export function InboxCard({
   const { theme } = useTranscriptEnv();
   const find = useRowFind();
   const time = useContext(DeliveredRow) ?? '';
+  const named = useContext(UnderName);
   return (
     <View style={styles.checked} onLayout={onLayout}>
       <Pressable
@@ -174,7 +190,7 @@ export function InboxCard({
         {...steadyHold(onHold)}
         nativeID={OWNS_HOLD}
         style={({ pressed }) => [
-          bubbleStyle(theme, opens !== 'nothing', pressed),
+          bubbleStyle(theme, opens !== 'nothing', pressed, named),
           picture !== undefined && styles.pictured,
         ]}
       >
@@ -256,13 +272,16 @@ export function InboxDelivery({ message, card }: { message: ProjectedMessage; ca
   );
 }
 
-const AVATAR = 30;
+const AVATAR = 24;
 const RADIUS = 15;
-/** The line below a bubble, which its thread's icon stands above. */
+/** The line below a bubble. */
 const UNDER = 20;
 
 const styles = chatTextSheet({
-  row: { flexDirection: 'row', alignItems: 'flex-end', gap: 9, minWidth: 0 },
+  // Room at the right, so a bubble never reads as the user's own message.
+  column: { minWidth: 0, paddingRight: 24 },
+  who: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8, maxWidth: '100%', minWidth: 0, marginBottom: 6 },
+  pressed: { opacity: 0.6 },
   avatar: {
     width: AVATAR,
     height: AVATAR,
@@ -270,19 +289,17 @@ const styles = chatTextSheet({
     flexShrink: 0,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: UNDER,
   },
-  // Room at the right, so a bubble never reads as the user's own message.
-  beside: { flex: 1, minWidth: 0, paddingRight: 24 },
+  name: { flexShrink: 1, minWidth: 0, fontSize: 13, lineHeight: 18, fontWeight: '500', opacity: 0.82 },
   bubble: {
     alignSelf: 'flex-start',
     maxWidth: '100%',
     minWidth: 0,
     borderWidth: 1,
     borderRadius: RADIUS,
-    borderBottomLeftRadius: 5,
     overflow: 'hidden',
   },
+  named: { borderTopLeftRadius: 5 },
   pictured: { width: 300 },
   picture: { width: '100%', aspectRatio: 1.6 },
   words: { flexDirection: 'row', alignItems: 'flex-end', gap: 10, paddingHorizontal: 13, paddingVertical: 8 },

@@ -458,6 +458,21 @@ export type QuietViewDocument = {
   answers?: QuietAnswers[];
   /** The heading over the first row of each day, in a coordinator's chat. */
   days?: { row: number; text: string }[];
+  /** The bubbles right after another one; absent from older cores. */
+  bubbles?: QuietBubble[];
+};
+
+/** A bubble of a coordinator's chat right after another one (gx-chat-core `transcript/quiet_bubbles.rs`). */
+export type QuietBubble = {
+  /** Its message. */
+  id: string;
+  /** The row it stands in, and the one the bubble above it stands in. */
+  row: number;
+  above: number;
+  /** The lines whose work is between the two: once one of them is open, they are apart. */
+  lines?: string[];
+  /** Both are from one thread. */
+  same?: boolean;
 };
 
 /** A kind this build does not know, kept verbatim so one new row cannot drop the list. Draw

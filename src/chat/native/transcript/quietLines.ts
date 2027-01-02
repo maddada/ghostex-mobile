@@ -11,6 +11,7 @@ import type {
   GroupedWorkItem,
   ProjectedMessage,
   QuietAnswers,
+  QuietBubble,
   QuietStretch,
   QuietTurnTail,
   TranscriptItem,
@@ -29,6 +30,10 @@ export type QuietLines = {
   answers: ReadonlyMap<string, QuietAnswers>;
   /** The heading over the first row of each day, in a coordinator's chat, by row index. */
   days: ReadonlyMap<number, string>;
+  /** The bubbles right after another one, by message id. */
+  bubbles: ReadonlyMap<string, QuietBubble>;
+  /** The same by the row of the bubble above, for those in another row than that one. */
+  bubblesBelow: ReadonlyMap<number, QuietBubble>;
   /** The running line's key while nothing in the chat follows it: shut, it carries the agent's status (desktop `running_line_at_end`). */
   runningAtEnd: string | null;
   /** The document's work item cards, for the lines that hold some. */
@@ -51,7 +56,11 @@ export function quietLinesOf(document: ChatDocument | null): QuietLines | null {
   for (const day of arr(quiet.days).map(obj)) {
     if (day !== null && typeof day.row === 'number') days.set(day.row, str(day, 'text'));
   }
-  if (stretches.length === 0 && answers.length === 0 && days.size === 0) return null;
+  const bubbles = arr(quiet.bubbles)
+    .map(obj)
+    .filter((bubble): bubble is JsonRecord => bubble !== null && typeof bubble.id === 'string')
+    .map((bubble) => bubble as unknown as QuietBubble);
+  if (stretches.length === 0 && answers.length === 0 && days.size === 0 && bubbles.length === 0) return null;
   const rows = new Map<number, QuietStretch>();
   const after = new Map<number, QuietStretch>();
   const cards = new Set<string>();
@@ -66,6 +75,8 @@ export function quietLinesOf(document: ChatDocument | null): QuietLines | null {
     cards,
     answers: new Map(answers.map((card) => [card.id, card])),
     days,
+    bubbles: new Map(bubbles.map((bubble) => [bubble.id, bubble])),
+    bubblesBelow: new Map(bubbles.filter((bubble) => bubble.row !== bubble.above).map((bubble) => [bubble.above, bubble])),
     runningAtEnd: null,
     workCards: arr(document?.workCards)
       .map(obj)
