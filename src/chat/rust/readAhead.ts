@@ -25,7 +25,7 @@ import { isCloudBoxMachineId } from '../../cloudBoxes/types';
 import { displayStatus } from '../../contract/mobileSummary';
 import { isDemoMachineId } from '../../demo/identity';
 import { useInventoryStore } from '../../inventory/store';
-import { pairingEpoch, samePairing } from '../../machines/pairingEpoch';
+import { pairingEpoch } from '../../machines/pairingEpoch';
 import { enabledMachines, useMachinesStore } from '../../machines/store';
 import { linkOwes } from '../../remote/linkActivity';
 import { sessionOpensInChatView } from '../../screens/terminal-screen/session-lookups';
@@ -353,7 +353,9 @@ function personActs(machineId: string, began: number): boolean {
  * 1.4 s until it stood in its chat, and 0.7 s without that. So it stops for the person, and goes on from this answer
  * once they are quiet: asking again loaded up to 770 KB a second time.
  */
-let unread: { key: string; activity: string; at: number; epoch: number; answer: RpcAnswer | null } | null = null;
+let unread: Unread | null = null;
+/** `cut`: as `firstRead` asked for it. */
+type Unread = { key: string; activity: string; at: number; epoch: number; cut: unknown; answer: RpcAnswer | null };
 
 /** Has `work` done if nothing else comes ahead now, and lets nothing else start until it is; null otherwise. */
 export function inTurn<T>(work: () => Promise<T>): Promise<T> | null {
@@ -402,6 +404,7 @@ async function step(): Promise<void> {
   if (busy || AppState.currentState !== 'active') return;
   if (wasmCoreBridge.currentPage() === null) return later();
   const now = Date.now();
+  if (unread !== null && now - unread.at >= TEXT_AGAIN_MS) unread = null;
   const listed = chatsNow();
   const restOf = (chat: (typeof listed)[number]): number => lineRestsFor(chat.target.machine.id, now);
   // Over a slow line nothing comes ahead, as from a computer out of reach. One that a screen has open costs nothing.
@@ -459,14 +462,16 @@ async function step(): Promise<void> {
   reading = { key: next.text, activity };
   const target = targetOf(next.text);
   const { machine } = target;
-  const left = unread?.key === next.text && unread.activity === activity ? unread : null;
-  unread = null;
-  const read =
-    left !== null && now - left.at < TEXT_AGAIN_MS && samePairing(machine.id, left.epoch)
-      ? left
-      : { key: next.text, activity, at: now, epoch: pairingEpoch(machine.id), answer: null };
-  const ask = async (params: Record<string, unknown>): Promise<RpcAnswer> =>
-    (read.answer ??= await sessionChatRpc(machine, 'readSessionChat', params));
+  const epoch = pairingEpoch(machine.id);
+  const goesOn = unread?.key === next.text && unread.activity === activity && unread.epoch === epoch;
+  const read: Unread = goesOn ? unread! : { key: next.text, activity, at: now, epoch, cut: null, answer: null };
+  // Before the work: if its chat is opened or forgotten meanwhile, what comes late is not kept.
+  unread = read;
+  const ask = async (params: Record<string, unknown>): Promise<RpcAnswer> => {
+    if (read.answer !== null && read.cut === params.cutToolOutputs) return read.answer;
+    read.cut = params.cutToolOutputs;
+    return (read.answer = await sessionChatRpc(machine, 'readSessionChat', params));
+  };
   let gaveWay = false;
   const stopped = (): boolean => (gaveWay ||= personActs(machine.id, now));
   await alone(async () => {
@@ -476,11 +481,9 @@ async function step(): Promise<void> {
     };
     question.kept = await keepChatText(target, { answered, stopped, ask });
   });
-  if (gaveWay) {
-    // It was not the computer's fault, so it doesn't wait as after one that is too slow.
-    asked.delete(next.text);
-    if (read.answer?.error === null) unread = read;
-  }
+  // It was not the computer's fault, so it doesn't wait as after one that is too slow.
+  if (gaveWay) asked.delete(next.text);
+  if (unread === read && (!gaveWay || read.answer?.error !== null)) unread = null;
   reading = null;
   rested(now);
   later(TEXT_QUIET_MS);

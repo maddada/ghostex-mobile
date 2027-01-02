@@ -32,6 +32,7 @@ let takes = 0;
 let line = 0;
 /** The chats whose rows their computer was asked for, while a test wants to know. */
 let loads = null;
+let cutToolOutputs = true;
 /** What happens at the next answer that times the way. */
 let onTrip = () => undefined;
 let grown;
@@ -92,7 +93,7 @@ mock.module('./textAhead', () => ({
   ...real.textAhead,
   keepChatText: async (target, { answered, stopped, ask }) => {
     log.push(`text ${target.sessionId}`);
-    if (loads !== null) await ask({ sessionId: target.sessionId, limit: 300 });
+    if (loads !== null) await ask({ sessionId: target.sessionId, limit: 300, cutToolOutputs });
     if (line > 0) await new Promise((resolve) => setTimeout(resolve, line));
     answered?.();
     if (takes > 0) await new Promise((resolve) => setTimeout(resolve, takes));
@@ -543,7 +544,7 @@ test('a touch or a message stops the work on rows at once, and what was loaded i
     appState('active');
     const id = await next('text');
     await pass(300);
-    const over = act();
+    const over = act(id);
     await pass(800);
     expect(did()).toEqual(['stopped']);
     meanwhile?.(id);
@@ -582,4 +583,20 @@ test('a touch or a message stops the work on rows at once, and what was loaded i
   };
   expect(await loaded(notePersonActive, { meanwhile: writes })).toBe(2);
   expect(await loaded(notePersonActive, { meanwhile: () => notePairingChanged('one') })).toBe(2);
+  // Its Ghostex cuts long tool outputs from now on.
+  expect(await loaded(notePersonActive, { meanwhile: () => void (cutToolOutputs = false) })).toBe(2);
+
+  // Opened or forgotten while its rows are worked out: what was loaded is gone, and doesn't come back with the touch.
+  // (A chat that sleeps, as another one would run from then on.)
+  const opened = (id) => {
+    list[id] = { ...list[id], isSleeping: true };
+    publish();
+    seen(real.host.rustChatKey({ machine, projectId: 'p', sessionId: id }));
+  };
+  expect(await loaded(opened)).toBe(2);
+  const forgets = () => {
+    forgotten('one');
+    notePersonActive();
+  };
+  expect(await loaded(forgets)).toBe(2);
 });
