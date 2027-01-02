@@ -93,7 +93,7 @@ export default function DialogSheet({
   // The navigation bar's inset is under the keyboard while it is open; the sheet sits right on top of it.
   const bottomInset = useKeyboardTop() === null ? insets.bottom : 0;
   const foldMaxHeight = useFoldSheetMaxHeight({ avoidsKeyboard: true });
-  const { mounted, progress, translateY, onPanelLayout } = useSheetPresence(visible);
+  const { mounted, progress, translateY, panelRef, onPanelLayout } = useSheetPresence(visible);
   useHoldAutoReload(mounted, 'dialog');
   const drag = useGrabberDrag(visible, onDismiss);
   // What the panel shows: the live children, then the last ones while it slides away.
@@ -133,6 +133,7 @@ export default function DialogSheet({
         pointerEvents="box-none"
       >
         <Animated.View
+          ref={panelRef}
           onLayout={onPanelLayout}
           accessibilityViewIsModal
           accessibilityLabel={accessibilityLabel}

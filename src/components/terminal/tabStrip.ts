@@ -17,6 +17,7 @@
 
 export const TRACK_INNER_PAD = 4;
 export const TAB_SPACING = 4;
+export const TRACK_BORDER = 1;
 /** Equal-width tabs while each would be at least this wide; scrolling tabs are about this wide. */
 export const MIN_TAB_WIDTH = 120;
 /** The narrowest a scrolling tab gets: its title still reads (with an ellipsis), beside the close button. */
@@ -41,6 +42,11 @@ export function tabStripLayout(trackWidth: number, count: number): TabStripLayou
   return { equal: false, tabWidth: Math.max(TAB_READABLE_WIDTH, tabWidth) };
 }
 
+/** How wide each of `count` equal tabs is, inside the track's border. */
+export function equalTabWidth(trackWidth: number, count: number): number {
+  return (trackWidth - TRACK_BORDER * 2 - TRACK_INNER_PAD * 2 - TAB_SPACING * (count - 1)) / Math.max(1, count);
+}
+
 /**
  * Where a scrolling strip rests with tab `index` (0-based) active: that tab at the strip's start, so the
  * tab after it peeks in by the quarter (or more) the widths leave (centring would show only part of that
@@ -51,6 +57,16 @@ export function stripScrollOffset(index: number, count: number, tabWidth: number
   const content = TRACK_INNER_PAD * 2 + count * tabWidth + (count - 1) * TAB_SPACING;
   const end = Math.max(0, content - trackWidth);
   return Math.min(end, Math.max(0, index * (tabWidth + TAB_SPACING)));
+}
+
+/** `stripScrollOffset` for a place between two tabs, on the UI thread: where the strip is while the chats are swiped. */
+export function stripRest(place: number, count: number, tabWidth: number, trackWidth: number): number {
+  'worklet';
+  const content = TRACK_INNER_PAD * 2 + count * tabWidth + (count - 1) * TAB_SPACING;
+  const end = Math.max(0, content - trackWidth);
+  const at = (index: number): number => Math.min(end, Math.max(0, index * (tabWidth + TAB_SPACING)));
+  const from = Math.floor(place);
+  return at(from) + (at(from + 1) - at(from)) * (place - from);
 }
 
 /** Which edges of the strip hide more tabs (and so fade): left once scrolled, right while more follow. */

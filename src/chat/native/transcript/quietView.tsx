@@ -14,7 +14,7 @@
  * other fold.
  */
 
-import { createContext, useContext, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import type { Json, ProjectedMessage, QuietAnswers, QuietStretch, TranscriptItem } from '../../rust/document';
@@ -28,7 +28,8 @@ import { Glyph } from './icons';
 import { MessageRow } from './MessageRow';
 import { PlanCards } from './PlanCard';
 import { WorkflowCards } from './WorkflowCard';
-import { foldPart, keptParts, lineCards, tailAt, type QuietLines } from './quietLines';
+import { foldPart, hiddenByLine, keptParts, lineCards, tailAt } from './quietLines';
+import { sameItems, useQuietLines } from './quietLinesSource';
 import { QuietTurnContext } from './quietTurn';
 import { QuietLine, quietDim, type QuietSegment } from './quietWork';
 import { SINGLE_LINE_CARD } from './singleLineCard';
@@ -43,9 +44,6 @@ import { chatTextSheet } from './chatText';
 /** The space between a shut line and the reply that ends it (desktop `LINE_TO_REPLY`). */
 export const LINE_TO_REPLY = 8;
 const HIDE_FILES = { inWorkFold: false, hideFileChanges: true };
-
-/** The main transcript's lines; `null` outside Quiet View and in the subagent viewer. */
-export const QuietLinesContext = createContext<QuietLines | null>(null);
 
 /** Where row `index` stands among the lines, with each line's open state. */
 export type QuietRowState = {
@@ -63,10 +61,9 @@ export type QuietRowState = {
 
 /** Row `index`'s place among the lines, or `null` for a row they leave alone. */
 export function useQuietRow(index: number): QuietRowState | null {
-  const lines = useContext(QuietLinesContext);
+  const line = useQuietLines((lines) => lines?.rows.get(index) ?? null);
+  const after = useQuietLines((lines) => lines?.after.get(index) ?? null);
   const { disclosures } = useNativeChatUi();
-  const line = lines?.rows.get(index) ?? null;
-  const after = lines?.after.get(index) ?? null;
   const [openRaw, toggle] = useDisclosure(disclosures, line?.key ?? '', line?.open === true);
   // A line with nothing inside stays shut whatever was pressed before (`QuietStretch.empty`).
   const open = openRaw && line?.empty !== true;
@@ -80,7 +77,7 @@ export function useQuietRow(index: number): QuietRowState | null {
     if (open) {
       // The rail runs on through the row gap to the next row of the line (`QuietRow`).
       if (!stays && index + 1 < line.end) bottom = 0;
-    } else if ((index !== line.start || line.hidden === true) && !stays) {
+    } else if (hiddenByLine(line, index, open)) {
       hidden = true;
     } else if (index === line.start && tailRow !== undefined && tailRow > index) {
       bottom = LINE_TO_REPLY;
@@ -92,16 +89,15 @@ export function useQuietRow(index: number): QuietRowState | null {
 /** The heading over row `index` when it is the first of its day (a coordinator's chat). */
 export function DayHeading({ index, gap }: { index: number; gap: number }) {
   const { theme } = useTranscriptEnv();
-  const day = useContext(QuietLinesContext)?.days.get(index);
+  const day = useQuietLines((lines) => lines?.days.get(index));
   if (day === undefined) return null;
   return <Text style={[styles.day, { color: theme.muted, marginBottom: gap }]}>{day}</Text>;
 }
 
 /** A transcript item, with an answers card drawn shut as its own line under Quiet View. */
 export function QuietItem({ item }: { item: TranscriptItem }) {
-  const lines = useContext(QuietLinesContext);
   const message = item.kind === 'message' ? (item as { message: ProjectedMessage }).message : null;
-  const card = message !== null ? lines?.answers.get(message.id) : undefined;
+  const card = useQuietLines((lines) => (message !== null ? lines?.answers.get(message.id) : undefined));
   if (message === null || card === undefined) return <TranscriptItemView item={item} />;
   return (
     <AnswersLine card={card}>
@@ -122,11 +118,18 @@ export function QuietRow({
   state: QuietRowState;
   rowGap: number;
 }) {
-  const lines = useContext(QuietLinesContext);
   const { disclosures } = useNativeChatUi();
   const { dispatch } = useTranscriptEnv();
   const parts: { node: ReactNode; gap: number }[] = [];
   const { line, open } = state;
+  const held = useQuietLines(
+    (lines) => (lines !== null && open && line !== null && index === line.start ? lineCards(lines, line) : []),
+    sameItems,
+  );
+  const heldAfter = useQuietLines(
+    (lines) => (lines !== null && state.afterOpen && state.after !== null ? lineCards(lines, state.after) : []),
+    sameItems,
+  );
   if (line === null) {
     parts.push({ node: <QuietItem item={item} />, gap: 0 });
   } else {
@@ -151,13 +154,12 @@ export function QuietRow({
     const tail = bubble ? null : kept;
     if (bubble) parts.push({ node: <QuietItem item={item} />, gap: parts.length === 0 ? 0 : rowGap });
     if (open && !bubble) {
-      const cards = index === line.start && lines !== null ? lineCards(lines, line) : [];
       const continues = tail === null && index + 1 < line.end;
       parts.push({
         node: (
           <DisclosureBody onCollapse={state.toggle} label="Collapse" rail="work">
             <FoldInside foldKey={line.key}>
-              {cards.length > 0 ? <WorkCardStack cards={cards} dispatch={dispatch} gap={RAIL_ROW_GAP} /> : null}
+              {held.length > 0 ? <WorkCardStack cards={held} dispatch={dispatch} gap={RAIL_ROW_GAP} /> : null}
               {/* Its tool calls are cards, as its "Message to …" cards are (`ToolCard.tsx`). */}
               <BoxedToolCards.Provider value>
                 <InWorkingLine.Provider value={line.running === true}>
@@ -185,13 +187,12 @@ export function QuietRow({
       node: <StretchLine line={state.after} open={state.afterOpen} onPress={state.afterToggle} />,
       gap: LINE_TO_REPLY,
     });
-    const cards = lines !== null && state.afterOpen ? lineCards(lines, state.after) : [];
-    if (cards.length > 0) {
+    if (heldAfter.length > 0) {
       parts.push({
         node: (
           <DisclosureBody onCollapse={state.afterToggle} label="Collapse" rail="work">
             <FoldInside foldKey={state.after.key}>
-              <WorkCardStack cards={cards} dispatch={dispatch} gap={RAIL_ROW_GAP} />
+              <WorkCardStack cards={heldAfter} dispatch={dispatch} gap={RAIL_ROW_GAP} />
             </FoldInside>
           </DisclosureBody>
         ),
@@ -212,13 +213,17 @@ export function QuietRow({
 
 /** What of the row that ends a line stays in view after it (desktop `work_tail_parts`). */
 function KeptTail({ item, tail }: { item: TranscriptItem; tail: NonNullable<QuietStretch['tail']> }) {
-  const lines = useContext(QuietLinesContext);
   const rowGap = useRowGap();
+  const turns = keptParts(item, tail);
+  const answered = useQuietLines(
+    (lines) => turns.map(({ id, questions }) => (questions.length > 0 ? lines?.answers.get(`${id}#questions`) : undefined)),
+    sameItems,
+  );
   return (
     <View style={[styles.column, { gap: rowGap }]}>
       <FoldPlaceProvider value={HIDE_FILES}>
-        {keptParts(item, tail).map((turn) => {
-          const answers = turn.questions.length > 0 ? lines?.answers.get(`${turn.id}#questions`) : undefined;
+        {turns.map((turn, at) => {
+          const answers = answered[at];
           return (
             <View key={turn.id} style={[styles.column, { gap: rowGap }]}>
               {turn.artifacts.map((message) => (
@@ -267,8 +272,7 @@ function StretchLine({ line, open, onPress }: { line: QuietStretch; open: boolea
   const calls = open ? '' : (line.calls ?? '');
   // The chat's one sign of life: on this line while it is the chat's last, else on the status row
   // under it (`StatusTail` in `cards/WorkingCard.tsx`, desktop `running_line_carries_status`).
-  const lines = useContext(QuietLinesContext);
-  const carriesStatus = !open && lines?.runningAtEnd === line.key;
+  const carriesStatus = useQuietLines((lines) => !open && lines?.runningAtEnd === line.key);
   return (
     <QuietLine
       icons={(tone) =>

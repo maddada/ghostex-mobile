@@ -26,6 +26,21 @@ class SshConfigRecord : Record {
    * connect: the SSH greeting and login keep their own time (`supportsDialTimeout`).
    */
   @Field var dialTimeoutSec: Int = 0
+  /** Ask a computer that stays silent again this often in the first seconds of the TCP connect; 0 asks twice (`askAgain`). */
+  @Field var askAgainMs: Int = 0
+  /** The computer this connect is for when it runs under an id of its own (`sideDial`). */
+  @Field var dialFor: String = ""
+  /** More Easy Connect addresses of the computer, in order after [tailcatToken] (`tunnelRace`). */
+  @Field var tailcatMore: List<String> = emptyList()
+  @Field var tailcatStaggerMs: Int = 0
+  /** Forwards opened together with the sign-in (`openForward`). */
+  @Field var openForwards: List<OpenForwardRecord> = emptyList()
+}
+
+class OpenForwardRecord : Record {
+  @Field var port: Int = 0
+  @Field var host: String = ""
+  @Field var channels: Int = 1
 }
 
 /** Mirrors `OpenTerminalOptions` in GhostexNative.types.ts. */

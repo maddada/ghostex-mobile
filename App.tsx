@@ -15,10 +15,12 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import type { RootStackParamList } from './src/navigation/types';
 import { initAlerts } from './src/app/alerts';
+import { notePersonActive } from './src/app/personWaits';
 import { initAutoReconnect, redialAfterServerStop } from './src/app/autoReconnect';
 import { installEasyConnectLinkKeys } from './src/machines/easyConnectLinkKey';
 import { checkForCrashReport, noteCrashRoute } from './src/app/crashReports';
 import { initMobileAnalytics, reportMobileView } from './src/analytics/clientView';
+import { initNetlogSending } from './src/netlog/netlogSending';
 import { flushPendingDeepLink, initDeepLinks, navigationRef } from './src/app/deepLinks';
 import { initShareTarget } from './src/share/shareTarget';
 import { initAppLifecycle } from './src/app/lifecycle';
@@ -74,6 +76,7 @@ import CrashReportPrompt from './src/components/common/CrashReportPrompt';
 import { useBarGeometryStore } from './src/components/common/verticalBar/barGeometry';
 import { useStackHeaderOptions } from './src/components/common/verticalBar/StackHeader';
 import VerticalBarArea, { useTwoColumns } from './src/components/common/verticalBar/VerticalBarArea';
+import { initChatReadAhead } from './src/chat/rust/readAhead';
 import { ChatCoreWebViewHost } from './src/chat/rust/wasm-core/ChatCoreWebView';
 import ExtraKeysEditorScreen from './src/screens/ExtraKeysEditorScreen';
 import FeedbackScreen from './src/screens/FeedbackScreen';
@@ -167,6 +170,7 @@ import { isSettingsRoute } from './src/screens/settings/columnRules';
 import { ArtPage } from './src/theme/ArtPage';
 import { ART_HEADER, isArtPage } from './src/theme/artPages';
 import { useHasScreenArtBackdrop } from './src/theme/ScreenArtBackdrop';
+import { iosScreenStatusBar } from './src/theme/statusBar';
 import { useAppearance } from './src/theme/useAppearance';
 import { useTerminalColours } from './src/theme/useTerminalColours';
 
@@ -318,6 +322,8 @@ function AppContent() {
     initTerminalKeepAwake();
     initChatGridClaim();
     initMobileAnalytics();
+    initNetlogSending();
+    initChatReadAhead();
     initPaneLayouts();
     initAppUpdates();
     // 11.8.0 is the last TestFlight build: a TestFlight install is asked once to switch to the App Store.
@@ -381,7 +387,7 @@ function AppContent() {
   }, []);
 
   return (
-    <GestureHandlerRootView style={styles.root}>
+    <GestureHandlerRootView style={styles.root} onTouchStart={notePersonActive}>
       <SafeAreaProvider>
         {/* Syncs natively downloaded OTA updates into overTheAir.ts without rendering UI. */}
         <OverTheAirWatcher />
@@ -428,6 +434,7 @@ function AppContent() {
                 headerStyle: { backgroundColor: appearance.background },
                 headerTintColor: appearance.foreground,
                 contentStyle: { backgroundColor: appearance.background },
+                ...iosScreenStatusBar(appearance.light),
               }}
             >
               {!hasMachines ? (

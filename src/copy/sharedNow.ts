@@ -1,6 +1,6 @@
 import { localized } from '../i18n';
 
-/** Shared now, on Pages & ports (screens/web-preview/SharedNow.tsx). */
+/** Shared now, on Web Preview (screens/web-preview/SharedNow.tsx). */
 export const SharedNowCopy = localized({
   title: 'Shared now',
   livePage: 'Live page',

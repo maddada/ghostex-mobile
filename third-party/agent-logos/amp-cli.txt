@@ -1,0 +1,15 @@
+The Amp logo in the Ghostex main repo: packages/core-ui/assets/amp-cli.svg
+Looked up on 1 January 2027.
+
+Origin:
+Amp's press kit, file https://ampcode.com/logo-light.svg.
+
+Compared with the source:
+The outlines are the same (0.4% of the pixels differ in a 400 x 400 comparison). The file here is cropped tighter and takes its colour from the app.
+
+Terms:
+https://ampcode.com/press-kit
+Offers the logo for download under "Brand Assets" and states no rules for it.
+
+https://ampcode.com/terms
+"All of Amp's trademarks, service marks, and trade names are proprietary to Amp or its affiliates."

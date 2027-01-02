@@ -1,11 +1,13 @@
 /**
- * Web preview step 1: enter an address or choose a listening port.
+ * Web preview step 1: the web pages that run on the computer, or an address.
  *
- * Two ways in, both first class. The address field is what the user already knows
- * ("my app runs on 3000") and never depends on the computer answering, while
- * the list below it is discovery for everything else, read from
- * `ghostex ports --json`. A failed listing therefore reports itself and leaves
- * the field working, rather than blocking the screen.
+ * One field does both: what is typed looks through the list, and Open goes there when it is an address. It never
+ * depends on the computer answering ("my app runs on 3000"), while the list below it is discovery for everything
+ * else, read from `ghostex ports --json --web`. A failed listing therefore reports itself and leaves the field
+ * working, rather than blocking the screen.
+ *
+ * Nothing that comes late moves what stands there already: what is going on is said in one line that is always there,
+ * the list shows what it showed last while the computer is asked again, and Shared now comes after it.
  *
  * The same start (`WebPreviewPortsView`) opens a browser pane on the iPhone Duo (`src/panes/BrowserPane.tsx`), where
  * the page then opens in the pane instead of a screen of its own. There the whole start (its address field, buttons
@@ -13,12 +15,12 @@
  */
 
 import { useAppearance } from '../theme/useAppearance';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { ActivityIndicator, Pressable, RefreshControl, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, RefreshControl, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { PortSections } from './web-preview/PortSections';
+import { PortSections, PortSectionsPlaceholder } from './web-preview/PortSections';
 import { SharedNow } from './web-preview/SharedNow';
 import { CountBadge } from '../components/common/CountBadge';
 import { NoticeCard } from '../components/common/NoticeCard';
@@ -30,9 +32,10 @@ import { machineDisplayLabel, useMachinesStore } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
 import type { PaneBarInset } from '../panes/geometry';
 
+import { groupPorts } from '../webPreview/portSections';
 import { fetchRemotePorts, type RemoteListeningPort } from '../webPreview/ports';
 import { useWebPreviewStore } from '../webPreview/store';
-import { parseAddressInput } from '../webPreview/urls';
+import { looksLikeAddress, parseAddressInput } from '../webPreview/urls';
 import { webPreviewTargetForUrl } from '../webPreview/routing';
 import { refreshMachineShares, useMachineShares, useShareLinksSupported } from '../sharing/api';
 import { ShareLinkSheet, type ShareSheetTarget } from '../sharing/ShareLinkSheet';
@@ -43,6 +46,20 @@ type Props = NativeStackScreenProps<RootStackParamList, 'WebPreviewPorts'>;
 
 type ListingState =
   { kind: 'loading' } | { kind: 'loaded'; ports: RemoteListeningPort[] } | { kind: 'failed'; message: string };
+
+/** What the line under "Web pages" says beside the list that is there. */
+type ListingNote = 'now' | 'looking' | 'checkingAgain' | 'unread' | 'fromBefore';
+
+const NOTES: Record<ListingNote, (computer: string) => string> = {
+  now: (computer) => WebPreviewCopy.pagesNow(computer),
+  looking: (computer) => WebPreviewCopy.pagesLooking(computer),
+  checkingAgain: () => WebPreviewCopy.pagesCheckingAgain,
+  unread: () => WebPreviewCopy.pagesUnread,
+  fromBefore: (computer) => WebPreviewCopy.pagesFromBefore(computer),
+};
+
+/** Each computer's last whole list, which shows at once when the screen opens again, while it is read anew. */
+const lastLists = new Map<string, RemoteListeningPort[]>();
 
 /**
  * CDXC:Browser 2026-09-12 DECISION:
@@ -98,14 +115,18 @@ export function WebPreviewPortsView({ machineId, inPane, controlInset, onOpen }:
   const styles = useWebPreviewStyles();
   const machine = useMachinesStore((state) => state.machines.find((candidate) => candidate.id === machineId));
   const hydrateWebPreview = useWebPreviewStore((state) => state.hydrate);
-  const rememberedPort = useWebPreviewStore((state) => state.lastPortByMachine[machineId]);
+  // The port opened here last, which the list puts first. Kept as the screen opened, so that coming back from a page
+  // finds the rows in their places.
+  const [lastOpened, setLastOpened] = useState(() => useWebPreviewStore.getState().lastPortByMachine[machineId]);
 
-  const [addressText, setAddressText] = useState(rememberedPort === undefined ? '' : String(rememberedPort));
-  const [addressError, setAddressError] = useState<string | null>(null);
-  const [listing, setListing] = useState<ListingState>({ kind: 'loading' });
-  const [refreshing, setRefreshing] = useState(false);
-  const [inspecting, setInspecting] = useState(false);
-  const [detailsError, setDetailsError] = useState<string | null>(null);
+  const [text, setText] = useState('');
+  const [addressInvalid, setAddressInvalid] = useState(false);
+  const [listing, setListing] = useState<ListingState>(() => {
+    const ports = lastLists.get(machineId);
+    return ports === undefined ? { kind: 'loading' } : { kind: 'loaded', ports };
+  });
+  const [note, setNote] = useState<ListingNote>('looking');
+  const [pulled, setPulled] = useState(false);
   const [shareTarget, setShareTarget] = useState<ShareSheetTarget | null>(null);
   const canShare = useShareLinksSupported(machine);
   const { ports: sharedPorts, shares } = useMachineShares(machineId);
@@ -119,48 +140,42 @@ export function WebPreviewPortsView({ machineId, inPane, controlInset, onOpen }:
   const machineRef = useRef(machine);
   machineRef.current = machine;
 
-  const loadPorts = useCallback(async (isRefresh: boolean): Promise<void> => {
+  const loadPorts = useCallback(async (): Promise<void> => {
     const request = ++listingRequestRef.current;
     const isCurrent = () => listingRequestRef.current === request;
-    setDetailsError(null);
-    setInspecting(false);
     const target = machineRef.current;
     if (target === undefined) {
       setListing({ kind: 'failed', message: WebPreviewCopy.machineMissing });
       return;
     }
-    if (isRefresh) setRefreshing(true);
-    else setListing({ kind: 'loading' });
+    const before = lastLists.get(target.id);
+    setNote(before === undefined ? 'looking' : 'checkingAgain');
+    if (before === undefined) setListing({ kind: 'loading' });
+    let unread: RemoteListeningPort[] | null = null;
     try {
-      const ports = await fetchRemotePorts(target);
-      if (!isCurrent()) return;
-      setListing({ kind: 'loaded', ports });
-      setRefreshing(false);
-      if (ports.length > 0) {
-        setInspecting(true);
-        try {
-          const enriched = await fetchRemotePorts(target, true);
-          if (isCurrent()) setListing({ kind: 'loaded', ports: enriched });
-        } catch {
-          if (isCurrent())
-            setDetailsError('Could not read page details. You can still open a port or refresh to try again.');
-        } finally {
-          if (isCurrent()) setInspecting(false);
-        }
+      if (before === undefined) {
+        // Without the pages' titles this is quick, and says at once when nothing runs or the computer doesn't answer.
+        unread = await fetchRemotePorts(target);
+        if (!isCurrent()) return;
       }
+      const ports = unread?.length === 0 ? unread : await fetchRemotePorts(target, true);
+      if (!isCurrent()) return;
+      lastLists.set(target.id, ports);
+      setListing({ kind: 'loaded', ports });
+      setNote('now');
     } catch (error) {
       if (!isCurrent()) return;
-      setListing({
-        kind: 'failed',
-        message: error instanceof Error ? error.message : String(error),
-      });
+      setNote(before !== undefined ? 'fromBefore' : 'unread');
+      if (unread !== null) setListing({ kind: 'loaded', ports: unread });
+      else if (before === undefined)
+        setListing({ kind: 'failed', message: error instanceof Error ? error.message : String(error) });
     } finally {
-      if (isCurrent()) setRefreshing(false);
+      if (isCurrent()) setPulled(false);
     }
   }, []);
 
   useEffect(() => {
-    void loadPorts(false);
+    void loadPorts();
     return () => {
       listingRequestRef.current += 1;
     };
@@ -174,22 +189,11 @@ export function WebPreviewPortsView({ machineId, inPane, controlInset, onOpen }:
     if (canShare) loadShares();
   }, [canShare, loadShares]);
 
-  // Remembered ports come off disk, so the field starts empty on a cold start
-  // and is filled in once the store has read them.
   useEffect(() => {
-    void hydrateWebPreview();
-  }, [hydrateWebPreview]);
-
-  /*
-   * Only prefill an untouched field: a port the user has already typed over is
-   * what they want to open, not the one they opened last time.
-   */
-  const prefilledRef = useRef(false);
-  useEffect(() => {
-    if (prefilledRef.current || rememberedPort === undefined) return;
-    prefilledRef.current = true;
-    setAddressText((current) => (current.length === 0 ? String(rememberedPort) : current));
-  }, [rememberedPort]);
+    void hydrateWebPreview().then(() =>
+      setLastOpened((port) => port ?? useWebPreviewStore.getState().lastPortByMachine[machineId]),
+    );
+  }, [hydrateWebPreview, machineId]);
 
   const openPort = useCallback(
     (entry: RemoteListeningPort): void => {
@@ -198,19 +202,27 @@ export function WebPreviewPortsView({ machineId, inPane, controlInset, onOpen }:
     [machineId, onOpen],
   );
 
-  const submitAddress = useCallback((): void => {
-    const url = parseAddressInput(addressText);
-    if (url === null) {
-      setAddressError(WebPreviewCopy.invalidAddress);
+  const searching = text.trim().length > 0;
+  const addressUrl = looksLikeAddress(text) ? parseAddressInput(text) : null;
+  const rows = useMemo(
+    () =>
+      groupPorts(listing.kind === 'loaded' ? listing.ports : [], text, {
+        lastOpened,
+        unknownProgram: WebPreviewCopy.unknownProgram,
+      }),
+    [lastOpened, listing, text],
+  );
+
+  const submit = (): void => {
+    if (addressUrl === null) {
+      // A word that found something was a search, and its rows are there to tap.
+      setAddressInvalid(searching && rows.pages.length + rows.other.length === 0);
       return;
     }
-    setAddressError(null);
-    const target = webPreviewTargetForUrl(url);
-    onOpen(target === null ? { machineId, url } : { machineId, ...target });
-  }, [machineId, onOpen, addressText]);
+    const target = webPreviewTargetForUrl(addressUrl);
+    onOpen(target === null ? { machineId, url: addressUrl } : { machineId, ...target });
+  };
 
-  const addressValid = parseAddressInput(addressText) !== null;
-  const listedPorts = listing.kind === 'loaded' ? listing.ports : [];
   // The list reaches under the iPhone Duo's side bar, its content keeps clear of it.
   const pickerEdges = useScrollToBarEdges(styles.pickerContent, inPane ? NO_BAR_INSETS : null);
 
@@ -225,6 +237,8 @@ export function WebPreviewPortsView({ machineId, inPane, controlInset, onOpen }:
     );
   }
 
+  const machineName = machineDisplayLabel(machine);
+  const reading = note === 'looking' || note === 'checkingAgain';
   return (
     <Frame inPane={inPane} controlInset={controlInset}>
       <KeyboardAwareScrollView
@@ -234,9 +248,10 @@ export function WebPreviewPortsView({ machineId, inPane, controlInset, onOpen }:
         keyboardDismissMode="on-drag"
         refreshControl={
           <RefreshControl
-            refreshing={refreshing}
+            refreshing={pulled}
             onRefresh={() => {
-              void loadPorts(true);
+              setPulled(true);
+              void loadPorts();
               loadShares();
             }}
             tintColor={appearance.muted}
@@ -245,119 +260,117 @@ export function WebPreviewPortsView({ machineId, inPane, controlInset, onOpen }:
           />
         }
       >
-        <Text style={styles.intro}>
-          <Masked text={WebPreviewCopy.pickerIntro(machineDisplayLabel(machine))} />
-        </Text>
-
-        <Text style={styles.sectionTitle}>{WebPreviewCopy.manualSection}</Text>
         <View style={styles.portEntryRow}>
           <TextInput
             keyboardAppearance={appearance.light ? 'light' : 'dark'}
             style={styles.portInput}
-            value={addressText}
+            value={text}
             onChangeText={(value) => {
-              prefilledRef.current = true;
-              setAddressText(value);
-              setAddressError(null);
+              setText(value);
+              setAddressInvalid(false);
             }}
-            onSubmitEditing={submitAddress}
-            placeholder={WebPreviewCopy.manualPlaceholder}
+            onSubmitEditing={submit}
+            placeholder={WebPreviewCopy.findPlaceholder}
             placeholderTextColor={appearance.muted}
-            keyboardType="url"
+            // The iPhone's address keyboard has no space bar, which a search needs.
+            keyboardType={Platform.OS === 'ios' ? 'web-search' : 'default'}
             selectTextOnFocus
             autoCapitalize="none"
             autoCorrect={false}
             spellCheck={false}
             returnKeyType="go"
             submitBehavior="blurAndSubmit"
-            accessibilityLabel={WebPreviewCopy.manualSection}
+            clearButtonMode="while-editing"
+            accessibilityLabel={WebPreviewCopy.findLabel}
           />
           <Pressable
             accessibilityRole="button"
-            accessibilityState={{ disabled: !addressValid }}
-            disabled={!addressValid}
-            onPress={submitAddress}
-            style={[styles.openButton, !addressValid && styles.openButtonDisabled]}
+            accessibilityState={{ disabled: addressUrl === null }}
+            disabled={addressUrl === null}
+            onPress={submit}
+            style={[styles.openButton, addressUrl === null && styles.openButtonDisabled]}
           >
             <Text style={styles.openButtonLabel}>{WebPreviewCopy.openButton}</Text>
           </Pressable>
         </View>
-        {addressError === null ? (
-          <Text style={styles.hint}>{WebPreviewCopy.manualHint}</Text>
-        ) : (
-          <View accessibilityRole="alert" style={styles.errorBanner}>
-            <Text style={styles.errorBannerBody}>
-              <Masked text={addressError} />
-            </Text>
-          </View>
-        )}
-
-        {canShare && shares.length > 0 ? (
-          <SharedNow machine={machine} shares={shares} onManage={setShareTarget} />
-        ) : null}
-
-        <View style={styles.sectionHeaderRow}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
-            <Text style={styles.sectionHeaderTitle}>{WebPreviewCopy.listeningSection}</Text>
-            {listedPorts.length > 0 ? <CountBadge count={listedPorts.length} /> : null}
-          </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={WebPreviewCopy.refreshButton}
-            onPress={() => void loadPorts(true)}
-            style={({ pressed }) => [styles.pillButton, pressed && styles.pillButtonPressed]}
+        {/* What is wrong with an address stands in the hint's own room. */}
+        <View>
+          <Text
+            style={[styles.hint, addressInvalid && styles.hintUnderError]}
+            accessibilityElementsHidden={addressInvalid}
+            importantForAccessibility={addressInvalid ? 'no' : 'auto'}
           >
-            <Text style={styles.pillButtonLabel}>{WebPreviewCopy.refreshButton}</Text>
-          </Pressable>
+            <Masked text={WebPreviewCopy.findHint(machineName)} />
+          </Text>
+          {addressInvalid ? (
+            <Text accessibilityRole="alert" style={[styles.hint, styles.hintError]}>
+              {WebPreviewCopy.invalidAddress}
+            </Text>
+          ) : null}
         </View>
 
-        {listing.kind === 'loading' ? (
-          <View style={styles.pendingRow}>
-            <ActivityIndicator size="small" color={appearance.accent} />
-            <Text style={styles.pendingLabel}>{WebPreviewCopy.listeningLoading}</Text>
+        <View style={styles.pagesHeader}>
+          <View style={styles.pagesHeaderWords}>
+            <View style={styles.pagesTitleRow}>
+              <Text accessibilityRole="header" style={styles.portSectionTitle}>
+                {WebPreviewCopy.pagesSection}
+              </Text>
+              {rows.pages.length > 0 ? <CountBadge count={rows.pages.length} /> : null}
+            </View>
+            <Text style={styles.pagesNote} numberOfLines={1} accessibilityLiveRegion="polite">
+              {listing.kind === 'failed' ? ' ' : <Masked text={NOTES[note](machineName)} />}
+            </Text>
           </View>
-        ) : null}
+          {/* A failed list has its own Try again. */}
+          {listing.kind === 'failed' ? null : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: reading, busy: reading }}
+              disabled={reading}
+              hitSlop={6}
+              onPress={() => void loadPorts()}
+              style={({ pressed }) => [styles.pillButton, pressed && styles.pillButtonPressed]}
+            >
+              <Text style={[styles.pillButtonLabel, reading && styles.pillButtonLabelBusy]}>
+                {WebPreviewCopy.refreshButton}
+              </Text>
+              {reading ? (
+                <View style={styles.pillButtonSpinner}>
+                  <ActivityIndicator size="small" color={appearance.muted} />
+                </View>
+              ) : null}
+            </Pressable>
+          )}
+        </View>
 
+        {listing.kind === 'loading' ? <PortSectionsPlaceholder /> : null}
         {listing.kind === 'failed' ? (
           <NoticeCard
             tone="error"
             title={WebPreviewCopy.listeningFailedTitle}
             detail={`${listing.message} ${WebPreviewCopy.listeningFailedHint}`}
-            action={{ label: WebPreviewCopy.tryAgain, onPress: () => void loadPorts(true) }}
+            action={{ label: WebPreviewCopy.tryAgain, onPress: () => void loadPorts() }}
           />
         ) : null}
-
-        {listing.kind === 'loaded' && listedPorts.length === 0 ? (
-          <NoticeCard
-            icon="world"
-            title={WebPreviewCopy.listeningEmptyTitle}
-            detail={WebPreviewCopy.listeningEmpty}
-            action={{ label: WebPreviewCopy.refreshButton, onPress: () => void loadPorts(true) }}
-          />
-        ) : null}
-
-        {inspecting ? (
-          <View style={styles.pendingRow}>
-            <ActivityIndicator size="small" color={appearance.accent} />
-            <Text style={styles.pendingLabel}>Reading page titles and icons…</Text>
-          </View>
-        ) : null}
-        {detailsError ? (
-          <Text style={styles.hint}>
-            <Masked text={detailsError} />
-          </Text>
-        ) : null}
-        {listedPorts.length > 0 ? (
+        {listing.kind === 'loaded' ? (
           <PortSections
-            ports={listedPorts}
+            pages={rows.pages}
+            other={rows.other}
+            searching={searching}
+            opensAddress={addressUrl !== null}
+            pagesKnown={note !== 'unread'}
             onOpen={openPort}
             canShare={canShare}
             sharedPorts={sharedPorts}
             onShare={(entry, title) => {
-              if (machine) void refreshMachineShares(machine);
+              void refreshMachineShares(machine);
               setShareTarget({ kind: 'port', port: entry.port, title });
             }}
           />
+        ) : null}
+
+        {canShare && shares.length > 0 && listing.kind !== 'loading' ? (
+          <SharedNow machine={machine} shares={shares} onManage={setShareTarget} />
         ) : null}
       </KeyboardAwareScrollView>
       {canShare ? (

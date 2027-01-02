@@ -143,6 +143,9 @@ export function easyConnectDialOrder(input: DialOrderInput): DialCandidate[] {
   return [...candidates.filter((candidate) => !held(candidate)), ...candidates.filter(held)];
 }
 
+/** The head start of each address over the next one where both can be dialled at once. */
+export const ADDRESS_HEAD_START_MS = 600;
+
 /** How long the list is trusted before the phone asks again after a connect. */
 export const ADDRESS_REFRESH_INTERVAL_MS = 6 * 60 * 60 * 1000;
 

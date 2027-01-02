@@ -57,7 +57,7 @@ struct SSHConnectionConfig: Sendable {
     var port: Int
     var username: String
     var credentials: SSHCredentials
-    /// Bounds the TCP connect and every blocking libssh2 call (handshake, login, opening a shell).
+    /// Bounds the TCP connect, every blocking libssh2 call (handshake, login) and each step of opening a terminal.
     var connectionTimeout: TimeInterval = 20
     /// Probe an idle connection with TCP keep-alives, so a dead link is noticed.
     var keepAliveEnabled: Bool = true
@@ -69,6 +69,22 @@ struct SSHConnectionConfig: Sendable {
     /// When above 0, bounds only the TCP connect (below `connectionTimeout`): a Tailscale computer that
     /// also has Easy Connect gives Tailscale a short head start before trying Easy Connect.
     var dialTimeout: TimeInterval = 0
+    /// More Easy Connect addresses of the computer, in order after `tailcatToken`, raced with a head start each.
+    var tailcatMore: [String] = []
+    /// Milliseconds between the starts of raced addresses; 0 keeps the bridge's default.
+    var tailcatStaggerMs: Int = 0
+    /// Forwards whose first channels are opened right behind the sign-in.
+    var openForwards: [SSHEarlyForward] = []
+}
+
+struct SSHEarlyForward: Sendable {
+    let target: SSHForwardTarget
+    let channels: Int
+}
+
+struct SSHForwardTarget: Hashable, Sendable {
+    let host: String
+    let port: Int
 }
 
 struct SSHExecResult: Sendable {
@@ -97,6 +113,8 @@ enum SSHError: LocalizedError {
     case connectionRefused(String)
     case authenticationFailed
     case timeout
+    /// The dial was called off (`SSHConnection.cancelDial`).
+    case cancelled
     case channelOpenFailed
     case shellRequestFailed
     case hostKeyVerificationFailed
@@ -121,6 +139,7 @@ enum SSHError: LocalizedError {
         case .connectionRefused(let msg): return "Connection refused: \(msg)"
         case .authenticationFailed: return "Authentication failed"
         case .timeout: return "Connection timed out"
+        case .cancelled: return "The connection was called off."
         case .channelOpenFailed: return "Failed to open channel"
         case .shellRequestFailed: return "Failed to request shell"
         case .hostKeyVerificationFailed:
@@ -166,6 +185,13 @@ final class AtomicSocket: @unchecked Sendable {
             defer { lock.unlock() }
             _socket = newValue
         }
+    }
+
+    /// Ends every read and write on the socket, from any thread; its owner still closes it.
+    nonisolated func shutdownNow() {
+        lock.lock()
+        defer { lock.unlock() }
+        if _socket >= 0 { Darwin.shutdown(_socket, SHUT_RDWR) }
     }
 
     /// Close the socket immediately from any thread
@@ -218,7 +244,26 @@ nonisolated(unsafe) private let kbdintCallback: @convention(c) (
 
 // MARK: - SSH Connection (one per machineId)
 
+/// Runs a connection's work on a queue of its own.
+///
+/// CDXC:RemoteMachines 2026-12-31 WHY:
+/// libssh2's handshake and sign-in wait for the computer inside the actor, up to 20 s each, and Swift has only about as
+/// many shared threads as the phone has cores. Dials over links that had died could hold them all, and then nothing else
+/// ran, the `disconnect` included that would have ended one of them.
+final class SSHConnectionExecutor: SerialExecutor {
+    private let queue = DispatchQueue(label: "app.ghostex.mobile.ssh", qos: .userInitiated)
+
+    func enqueue(_ job: UnownedJob) {
+        queue.async { job.runSynchronously(on: self.asUnownedSerialExecutor()) }
+    }
+
+    func asUnownedSerialExecutor() -> UnownedSerialExecutor { UnownedSerialExecutor(ordinary: self) }
+}
+
 actor SSHConnection {
+    private let executor = SSHConnectionExecutor()
+    nonisolated var unownedExecutor: UnownedSerialExecutor { executor.asUnownedSerialExecutor() }
+
     private final class ExecRequest {
         let id: UUID
         let command: String
@@ -270,7 +315,8 @@ actor SSHConnection {
     /// Non-private so the port-forward extension in SSHPortForward.swift can open channels.
     var libssh2Session: OpaquePointer?
     private var shellChannels: [UUID: ShellChannelState] = [:]
-    private var socket: Int32 = -1
+    /// Readable for the sign-in in SSHPortForward.swift: there a private one would leave `socket` meaning the system call.
+    private(set) var socket: Int32 = -1
     private var isActive = false
     /**
      * Set when libssh2 reports a socket-level failure (the OS tears TCP down
@@ -295,6 +341,18 @@ actor SSHConnection {
     /// Local port forwards owned by this connection, keyed by remote port.
     var portForwards: [Int: PortForwardListener] = [:]
 
+    /// Listeners taken over beside this connection's own for the same port (`takeOver`).
+    var furtherForwards: [PortForwardListener] = []
+
+    /// Listeners kept open for the connection that takes over (`beginHandover`, `releaseForwards`).
+    var parkedForwards: [PortForwardListener] = []
+
+    /// Channels opened right behind the sign-in (`SSHConnectionConfig.openForwards`), a target's for one `startPortForward`.
+    var earlyChannels: [SSHForwardTarget: [SSHChannelOpening]] = [:]
+
+    /// The first of them while the sign-in still runs (`signIn`); `openEarlyChannels` goes on with it.
+    var earlyOpen: SSHEarlyOpen?
+
     /// Every accepted forward connection's direct-tcpip channel, serviced by `ioLoop`.
     var forwardChannels: [UUID: PortForwardChannel] = [:]
 
@@ -309,6 +367,10 @@ actor SSHConnection {
     /// Opens whose caller stopped waiting; they keep the channel-open claim until libssh2 settles them
     /// (SSHChannelOpens.swift).
     var abandonedOpens: [AbandonedChannelOpen] = []
+
+    /// A command's start whose caller stopped waiting; it keeps the channel-answer claim until the computer answered
+    /// (SSHChannelOpens.swift).
+    var abandonedStart: AbandonedStart?
 
     /// Uploads running now; each holds a command slot like a command (`commandSlotsInUse`, SSHUpload.swift).
     var activeUploads = 0
@@ -331,6 +393,9 @@ actor SSHConnection {
      */
     private(set) var channelOpenClaim: UUID?
 
+    /// Whose channel waits for the answer to a request (SSHChannelOpens.swift, `claimChannelAnswer`).
+    var channelAnswerClaim: UUID?
+
     let logger = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "app.ghostex.mobile",
         category: "SSHConnection"
@@ -340,7 +405,23 @@ actor SSHConnection {
     private let atomicSocket = AtomicSocket()
 
     /// libssh2's session abstract: the keyboard-interactive password and the send queue (SSHSendQueue.swift).
-    private let sessionContext = SSHSessionContext()
+    let sessionContext: SSHSessionContext
+
+    /// Its round trip, and whether it still answers (SSHLinkWatch.swift).
+    nonisolated let linkWatch: SSHLinkWatch
+
+    /// What `connect` did and how long each part took.
+    nonisolated let dialSteps: SSHDialSteps
+
+    private let dialStop = SSHDialStop()
+
+    /// Set once another connection takes this one's place: its forwards' listeners stay open for that one.
+    private let handover = SSHDialStop()
+
+    /// Where the dial's blocking parts run, so they hold neither the actor nor Swift's few shared threads.
+    private static let dialQueue = DispatchQueue(
+        label: "app.ghostex.mobile.dial", qos: .userInitiated, attributes: .concurrent
+    )
 
     /// Every byte libssh2 sends goes through this queue (SSHSendQueue.swift).
     nonisolated var sendQueue: SSHSendQueue { sessionContext.sendQueue }
@@ -348,8 +429,58 @@ actor SSHConnection {
     /// Track if cleanup has been performed
     private var hasBeenCleaned = false
 
-    init(config: SSHConnectionConfig) {
+    init(config: SSHConnectionConfig, dialSteps: SSHDialSteps = SSHDialSteps()) {
         self.config = config
+        self.dialSteps = dialSteps
+        let context = SSHSessionContext()
+        sessionContext = context
+        linkWatch = SSHLinkWatch(context: context)
+    }
+
+    /// Ends a `connect` that still runs, in every step and from any thread; it throws `SSHError.cancelled`.
+    nonisolated func cancelDial() {
+        dialStop.cancel()
+        interrupt()
+    }
+
+    /// Wakes a libssh2 call that waits for the computer, so nobody queues behind it; the connection is over then.
+    nonisolated func interrupt() {
+        linkWatch.stop()
+        atomicSocket.shutdownNow()
+    }
+
+    /// The connection is being replaced: it takes no more forwards, and its listeners wait for `releaseForwards`. It ends,
+    /// unless it `goesOn` beside the new one with what is open on it.
+    nonisolated func beginHandover(goesOn: Bool) {
+        handover.cancel()
+        if !goesOn { interrupt() }
+    }
+
+    nonisolated var isHandingOver: Bool { handover.isCancelled }
+
+    /// Runs a blocking part of the dial off the actor; `stop` ends it when the dial is called off.
+    private func offActor<T>(
+        stop: @escaping @Sendable () -> Void,
+        _ work: @escaping @Sendable () throws -> T
+    ) async throws -> T {
+        try dialStop.begin(stop)
+        defer { dialStop.end() }
+        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<T, Error>) in
+            Self.dialQueue.async { continuation.resume(with: Result { try work() }) }
+        }
+    }
+
+    /// Runs one part of the dial and notes how long it took.
+    private func timed<T>(_ name: String, _ work: () async throws -> T) async throws -> T {
+        let step = dialSteps.begin(name)
+        do {
+            let value = try await work()
+            dialSteps.end(step, .ok)
+            return value
+        } catch {
+            dialSteps.end(step, dialStop.isCancelled ? .cancelled : .init(error))
+            throw error
+        }
     }
 
     var isConnected: Bool {
@@ -368,8 +499,8 @@ actor SSHConnection {
     /// Flag the whole connection dead on socket-level libssh2 errors so
     /// callers (ensureConnected / reopen flows) actually reconnect.
     func noteTransportError(_ code: Int) {
-        // LIBSSH2_ERROR_TIMEOUT only comes from a blocking call that ran past the session
-        // timeout set in `connect`: the transport stopped answering.
+        // LIBSSH2_ERROR_TIMEOUT only comes from a blocking call that ran past the session timeout
+        // set in `connect`, or a terminal's step past the same time: the transport stopped answering.
         guard code == Int(LIBSSH2_ERROR_SOCKET_SEND) || code == Int(LIBSSH2_ERROR_SOCKET_RECV)
             || code == Int(LIBSSH2_ERROR_SOCKET_DISCONNECT)
             || code == Int(LIBSSH2_ERROR_SOCKET_TIMEOUT)
@@ -474,80 +605,55 @@ actor SSHConnection {
 
     // MARK: - Connection
 
+    /**
+     * CDXC:RemoteMachines 2026-12-30 WHY:
+     * The tunnel and the TCP connect used to block one of Swift's few shared threads for up to 20 s each and nothing
+     * could end them, so `disconnect` had no effect on a dial and a second one could wait for the first. They run on
+     * threads of their own now, and `cancelDial` ends the dial in every step.
+     * SEE-ALSO: GhostexSshConnection.kt (`connect`), the Android side of the same dial.
+     */
     func connect() async throws {
+        do {
+            try await dial()
+        } catch {
+            guard dialStop.isCancelled else { throw error }
+            // The step failed because its socket was shut down, with an error of its own.
+            cleanup()
+            throw SSHError.cancelled
+        }
+    }
+
+    private func dial() async throws {
         try Task.checkCancellation()
         try LibSSH2Runtime.ensureInitialized()
         socket = -1
 
-        // Resolve host
-        var hints = addrinfo()
-        hints.ai_family = AF_UNSPEC
-        hints.ai_socktype = SOCK_STREAM
-        hints.ai_protocol = IPPROTO_TCP
-        var result: UnsafeMutablePointer<addrinfo>?
-
-        // Plain SSH resolves the configured host; tailcat resolves the loopback
+        // Plain SSH dials the configured host; tailcat dials the loopback
         // forward for this machine. Host-key pinning below stays on config.host.
-        let (dialHost, dialPort) = try resolveDialTarget()
-        let portString = String(dialPort)
-        let resolveResult = getaddrinfo(dialHost, portString, &hints, &result)
-        guard resolveResult == 0, let addrInfo = result else {
-            throw SSHError.connectionFailed("Failed to resolve host: \(dialHost)")
-        }
-        defer { freeaddrinfo(result) }
-
-        // Connect socket (try all resolved addresses so IPv6-only hosts work)
-        var lastConnectError: Int32 = 0
-        var candidate: UnsafeMutablePointer<addrinfo>? = addrInfo
+        let (dialHost, dialPort) = try await resolveDialTarget()
         let socketConnectStartedAt = Date()
         logger.info(
             "connect \(self.config.machineId, privacy: .public) -> \(dialHost, privacy: .public):\(dialPort)"
         )
-
-        while let current = candidate {
-            try Task.checkCancellation()
-            let family = current.pointee.ai_family
-            let sockType = current.pointee.ai_socktype == 0 ? SOCK_STREAM : current.pointee.ai_socktype
-            let protocolNumber = current.pointee.ai_protocol
-
-            let candidateSocket = Darwin.socket(family, sockType, protocolNumber)
-            if candidateSocket < 0 {
-                lastConnectError = errno
-                candidate = current.pointee.ai_next
-                continue
+        let dialSeconds =
+            config.dialTimeout > 0 ? min(config.dialTimeout, config.connectionTimeout) : config.connectionTimeout
+        do {
+            socket = try await timed("ssh.tcp") {
+                let tcp = SSHTcpDial()
+                return try await offActor(stop: { tcp.cancel() }) {
+                    try tcp.connect(host: dialHost, port: dialPort, timeout: dialSeconds)
+                }
             }
-            let dialSeconds =
-                config.dialTimeout > 0 ? min(config.dialTimeout, config.connectionTimeout) : config.connectionTimeout
-            var connectTimeoutSeconds = Int32(max(1, dialSeconds))
-            setsockopt(
-                candidateSocket, IPPROTO_TCP, TCP_CONNECTIONTIMEOUT,
-                &connectTimeoutSeconds, socklen_t(MemoryLayout<Int32>.size)
-            )
-
-            let connectResult = Darwin.connect(candidateSocket, current.pointee.ai_addr, current.pointee.ai_addrlen)
-            if connectResult == 0 {
-                socket = candidateSocket
-                break
-            }
-
-            lastConnectError = errno
-            Darwin.close(candidateSocket)
-            candidate = current.pointee.ai_next
-        }
-
-        guard socket >= 0 else {
-            let message = lastConnectError == 0 ? "Unknown connect failure" : String(cString: strerror(lastConnectError))
+        } catch {
+            let message = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
             logger.error(
                 "connect \(self.config.machineId, privacy: .public) socket failed: \(message, privacy: .public)"
             )
-            if lastConnectError == ECONNREFUSED {
-                throw SSHError.connectionRefused(message)
-            }
-            if lastConnectError == ETIMEDOUT {
-                throw SSHError.timeout
-            }
-            throw SSHError.connectionFailed(message)
+            throw error
         }
+        // Stored before the check, so a dial called off from here on finds the socket (`cancelDial`).
+        atomicSocket.socket = socket
+        if dialStop.isCancelled { throw SSHError.cancelled }
         logger.info(
             "connect \(self.config.machineId, privacy: .public) socket up in \(Int(Date().timeIntervalSince(socketConnectStartedAt) * 1000))ms"
         )
@@ -591,14 +697,11 @@ actor SSHConnection {
         var noSigPipe: Int32 = 1
         setsockopt(socket, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
 
-        // Store in atomic storage for emergency abort
-        atomicSocket.socket = socket
-
         // Create libssh2 session (use _ex variant since macros not available in Swift)
         let sessionAbstract = Unmanaged.passUnretained(sessionContext).toOpaque()
         libssh2Session = libssh2_session_init_ex(nil, nil, nil, sessionAbstract)
         guard let session = libssh2Session else {
-            Darwin.close(socket)
+            cleanup()
             throw SSHError.unknown("Failed to create libssh2 session")
         }
         // Before the handshake: the banner is libssh2's first send (SSHSendQueue.swift).
@@ -630,6 +733,7 @@ actor SSHConnection {
          * force-quit. Every blocking call now gives up after
          * `connectionTimeout`, and a timed-out call marks the transport dead
          * (`noteTransportError`) so the reconnect path replaces it.
+         * Since 2026-12-31 only the handshake and the login block; a terminal opens without (`answer`).
          */
         libssh2_session_set_timeout(session, Int(config.connectionTimeout * 1000))
 
@@ -638,8 +742,13 @@ actor SSHConnection {
 
         // Perform SSH handshake
         try Task.checkCancellation()
+        let handshake = dialSteps.begin("ssh.kex")
         let handshakeResult = libssh2_session_handshake(session, socket)
         guard handshakeResult == 0 else {
+            dialSteps.end(
+                handshake,
+                dialStop.isCancelled ? .cancelled : handshakeResult == LIBSSH2_ERROR_TIMEOUT ? .timeout : .failed
+            )
             cleanup()
             // A tunnel dial that fails once the loopback socket is accepted can only reach
             // libssh2 as a socket error; the bridge kept the cause, so report that.
@@ -668,21 +777,29 @@ actor SSHConnection {
             throw SSHError.connectionFailed("SSH handshake failed: \(handshakeResult)")
         }
 
+        dialSteps.note("kex", libssh2_session_methods(session, LIBSSH2_METHOD_KEX).map { String(cString: $0) })
+        dialSteps.note("cipher", libssh2_session_methods(session, LIBSSH2_METHOD_CRYPT_CS).map { String(cString: $0) })
         do {
             try verifyHostKey()
         } catch {
+            dialSteps.end(handshake, .failed)
             cleanup()
             throw error
         }
+        dialSteps.end(handshake, .ok)
 
         // Authenticate
-        try Task.checkCancellation()
+        let signIn = dialSteps.begin("ssh.auth")
         do {
+            try Task.checkCancellation()
             try authenticate()
+            if dialStop.isCancelled { throw SSHError.cancelled }
         } catch {
+            dialSteps.end(signIn, dialStop.isCancelled ? .cancelled : .init(error))
             cleanup()
             throw error
         }
+        dialSteps.end(signIn, .ok)
 
         // Set non-blocking for I/O
         setSessionBlocking(session, false)
@@ -694,6 +811,7 @@ actor SSHConnection {
         isActive = true
         transportDead = false
         startLivenessLoop()
+        openEarlyChannels()
         logger.info("SSH session established")
     }
 
@@ -723,30 +841,37 @@ actor SSHConnection {
      * idempotent, so a reconnect reuses the already-established tunnel after the
      * bridge has probed it, and gets a rebuilt one when it no longer answers (the
      * tunnel does not survive iOS suspending the app). The first call per machine,
-     * and a rebuild, perform the peer rendezvous and block for seconds —
-     * acceptable here because `connect()` already blocks the actor on the socket
-     * connect and the libssh2 handshake.
+     * and a rebuild, perform the peer rendezvous and block for seconds, off the actor.
      */
-    private func resolveDialTarget() throws -> (String, Int) {
+    private func resolveDialTarget() async throws -> (String, Int) {
         let token = config.tailcatToken.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !token.isEmpty else { return (config.host, config.port) }
 
-        var localPort = 0
-        var bridgeError: NSError?
         let startedAt = Date()
         logger.info(
-            "tailcat startForward \(self.config.machineId, privacy: .public) remotePort=\(self.config.port) tokenLength=\(token.count)"
+            "tailcat dial \(self.config.machineId, privacy: .public) remotePort=\(self.config.port) addresses=\(1 + self.config.tailcatMore.count)"
         )
-        let started = TailcatbridgeStartForward(
-            config.machineId,
-            token,
-            config.port,
-            &localPort,
-            &bridgeError
-        )
-        let elapsedMs = Int(Date().timeIntervalSince(startedAt) * 1000)
-        guard started, localPort > 0 else {
-            let detail = bridgeError?.localizedDescription ?? "the bridge returned no local port"
+        let localPort: Int
+        do {
+            localPort = try await timed("tunnel.start") {
+                guard let dial = TailcatbridgeNewDial(config.machineId) else {
+                    throw SSHError.unknown("the bridge started no dial")
+                }
+                for address in [token] + config.tailcatMore { dial.addAddress(address) }
+                dial.setStagger(config.tailcatStaggerMs)
+                let remotePort = config.port
+                let port = try await offActor(stop: { dial.cancel() }) {
+                    var port = 0
+                    try dial.start(remotePort, ret0_: &port)
+                    return port
+                }
+                dialSteps.note("tunnelReused", dial.reused())
+                dialSteps.note("tunnelAddress", dial.address())
+                return port
+            }
+        } catch {
+            let elapsedMs = Int(Date().timeIntervalSince(startedAt) * 1000)
+            let detail = error.localizedDescription
             logger.error(
                 "tailcat startForward \(self.config.machineId, privacy: .public) failed after \(elapsedMs)ms: \(detail, privacy: .public)"
             )
@@ -758,6 +883,7 @@ actor SSHConnection {
                     + "sidecar is enabled and that its token is current. (\(detail))"
             )
         }
+        let elapsedMs = Int(Date().timeIntervalSince(startedAt) * 1000)
         logger.info(
             "tailcat forward for \(self.config.machineId, privacy: .public) listening on port \(localPort) after \(elapsedMs)ms"
         )
@@ -783,21 +909,8 @@ actor SSHConnection {
         let username = config.username
         var authResult: Int32 = -1
 
-        // Query supported auth methods
-        let authList = libssh2_userauth_list(session, username, UInt32(username.utf8.count))
-        if let authListPtr = authList {
-            let methods = String(cString: authListPtr)
-            logger.info("Server auth methods: \(methods)")
-        }
-
-        // If authList is nil, check if already authenticated ("none" accepted)
-        if authList == nil, libssh2_userauth_authenticated(session) != 0 {
-            logger.info("Already authenticated")
-            return
-        }
-
         if config.credentials.noneAuthOnly {
-            // libssh2_userauth_list already attempted the "none" method; the server declined it.
+            if acceptsNone(session) { return }
             logger.error("Server did not accept \"none\" authentication for user: \(username)")
             throw SSHError.authenticationFailed
         }
@@ -823,16 +936,19 @@ actor SSHConnection {
                     return LIBSSH2_ERROR_ALLOC
                 }
 
-                return libssh2_userauth_publickey_frommemory(
-                    session,
-                    username,
-                    Int(username.utf8.count),
-                    nil,
-                    0,
-                    baseAddress,
-                    keyBytes.count - 1,
-                    passphrase
-                )
+                // With a password to fall back to, the session has to stay usable after a refusal.
+                return signIn(session, askingFor: fallbackPassword == nil ? firstEarlyTarget : nil) {
+                    libssh2_userauth_publickey_frommemory(
+                        session,
+                        username,
+                        Int(username.utf8.count),
+                        nil,
+                        0,
+                        baseAddress,
+                        keyBytes.count - 1,
+                        passphrase
+                    )
+                }
             }
             if authResult != 0, fallbackPassword != nil, !Self.isDeadLogin(authResult) {
                 logger.info("Publickey auth was refused, trying the saved password")
@@ -882,10 +998,22 @@ actor SSHConnection {
             if Self.isDeadLogin(authResult) {
                 throw SSHError.connectionFailed("The connection dropped while logging in.")
             }
+            // A computer that lets this person in without either (Tailscale SSH) may refuse a key it does not know.
+            if earlyOpen == nil, acceptsNone(session) { return }
             throw SSHError.authenticationFailed
         }
 
         logger.info("Authentication successful")
+    }
+
+    /// Offers the "none" method. It used to go first on every sign-in, a round trip that nearly always ends in "no".
+    private func acceptsNone(_ session: OpaquePointer) -> Bool {
+        let username = config.username
+        if let methods = libssh2_userauth_list(session, username, UInt32(username.utf8.count)) {
+            logger.info("Server auth methods: \(String(cString: methods))")
+            return false
+        }
+        return libssh2_userauth_authenticated(session) != 0
     }
 
     /// A login that failed because the connection timed out or dropped, not because a credential was refused.
@@ -944,6 +1072,7 @@ actor SSHConnection {
     func disconnect() async {
         // Mark as inactive first to stop any pending operations
         isActive = false
+        linkWatch.stop()
 
         stopLivenessLoop()
 
@@ -983,7 +1112,11 @@ actor SSHConnection {
         // owns, so a close that never finished draining is released with it.
         closingChannels.removeAll()
         abandonedOpens.removeAll()
+        abandonedStart = nil
+        earlyChannels.removeAll()
         channelOpenClaim = nil
+        channelAnswerClaim = nil
+        earlyOpen = nil
         // The socket is closed already (`detach` above): what is still queued can never be sent.
         sendQueue.detach("the connection was closed")
 
@@ -1016,89 +1149,66 @@ actor SSHConnection {
             throw SSHError.notConnected
         }
 
-        // Claim the session's channel-open state BEFORE switching to blocking mode, so a
-        // non-blocking exec/forward open parked on EAGAIN cannot have its state taken over
-        // here, and so the io loop never runs while the session is blocking.
         let opener = try await awaitChannelOpenClaim(timeout: config.connectionTimeout)
-        defer { releaseChannelOpen(opener) }
-        // The wait for the claim can outlive the session (a disconnect frees it).
-        let session = try liveSession(since: generation)
-
-        // Set blocking for channel setup. The send queue drains itself while blocking, earlier bytes first
-        // (forward data queued before this), so libssh2's wait for each reply never waits on unsent bytes.
-        setSessionBlocking(session, true)
-        defer {
-            setSessionBlocking(session, false)
-            noteSendQueueFailure()
+        let channel = try await openShellChannel(opener, since: generation)
+        // One turn for all its steps: whatever starts meanwhile waits for them, as it did when they blocked.
+        let asker = UUID()
+        do {
+            try await awaitChannelAnswerClaim(asker, timeout: config.connectionTimeout)
+        } catch {
+            if sessionGeneration == generation, libssh2Session != nil { retireChannel(channel) }
+            throw error
         }
-
-        // Open channel (use _ex variant since macros not available in Swift)
-        guard let channel = libssh2_channel_open_ex(
-            session,
-            "session",
-            UInt32("session".utf8.count),
-            2 * 1024 * 1024,  // window size
-            32768,             // packet size
-            nil,
-            0
-        ) else {
-            let lastError = libssh2_session_last_errno(session)
-            noteTransportError(Int(lastError))
-            if lastError == LIBSSH2_ERROR_TIMEOUT { throw SSHError.openTimedOut(Self.lastErrorText(session)) }
-            throw SSHError.channelOpenFailed
-        }
+        defer { releaseChannelAnswer(asker) }
 
         // Advertise 24-bit color support; many servers gate env forwarding via
         // AcceptEnv, so ignore rejections.
         let envVars: [(String, String)] = [("COLORTERM", "truecolor")]
         for (name, value) in envVars {
-            let result = libssh2_channel_setenv_ex(
-                channel,
-                name,
-                UInt32(name.utf8.count),
-                value,
-                UInt32(value.utf8.count)
-            )
+            let result = try await answer(since: generation) {
+                libssh2_channel_setenv_ex(
+                    channel,
+                    name,
+                    UInt32(name.utf8.count),
+                    value,
+                    UInt32(value.utf8.count)
+                )
+            }
             if result != 0 {
                 logger.debug("Remote SSH server rejected env \(name, privacy: .public): \(result)")
             }
         }
 
         // Request PTY
-        let ptyResult = libssh2_channel_request_pty_ex(
-            channel,
-            terminalType,
-            UInt32(terminalType.utf8.count),
-            nil,
-            0,
-            Int32(cols),
-            Int32(rows),
-            0,
-            0
-        )
+        let ptyResult = try await answer(since: generation) {
+            libssh2_channel_request_pty_ex(
+                channel,
+                terminalType,
+                UInt32(terminalType.utf8.count),
+                nil,
+                0,
+                Int32(cols),
+                Int32(rows),
+                0,
+                0
+            )
+        }
         guard ptyResult == 0 else {
             noteTransportError(Int(ptyResult))
             retireChannel(channel)
             throw SSHError.shellRequestFailed
         }
 
-        if let command = startupCommand, !command.isEmpty {
-            let commandLength = UInt32(command.utf8.count)
-            let execResult: Int32 = command.withCString { ptr in
-                libssh2_channel_process_startup(channel, "exec", 4, ptr, commandLength)
+        let startResult = try await answer(since: generation) {
+            guard let command = startupCommand, !command.isEmpty else {
+                return libssh2_channel_process_startup(channel, "shell", 5, nil, 0)
             }
-            guard execResult == 0 else {
-                noteTransportError(Int(execResult))
-                retireChannel(channel)
-                throw SSHError.shellRequestFailed
-            }
-        } else {
-            let shellResult = libssh2_channel_process_startup(channel, "shell", 5, nil, 0)
-            guard shellResult == 0 else {
-                noteTransportError(Int(shellResult))
-                retireChannel(channel)
-                throw SSHError.shellRequestFailed
-            }
+            return Self.startCommand(command, on: channel)
+        }
+        guard startResult == 0 else {
+            noteTransportError(Int(startResult))
+            retireChannel(channel)
+            throw SSHError.shellRequestFailed
         }
 
         logger.info("Shell started (\(cols)x\(rows))")
@@ -1119,6 +1229,44 @@ actor SSHConnection {
         startIOLoop()
 
         return ShellHandle(id: shellId, stream: stream)
+    }
+
+    /// Opens a terminal's channel; the claim of `opener` ends with it.
+    private func openShellChannel(_ opener: UUID, since generation: Int) async throws -> OpaquePointer {
+        defer { releaseChannelOpen(opener) }
+        var channel: OpaquePointer?
+        let result = try await answer(since: generation) {
+            guard let session = libssh2Session else { return LIBSSH2_ERROR_SOCKET_DISCONNECT }
+            channel = Self.openSessionChannel(session)
+            return channel == nil ? libssh2_session_last_errno(session) : 0
+        }
+        if let channel { return channel }
+        noteTransportError(Int(result))
+        if result == LIBSSH2_ERROR_TIMEOUT {
+            throw SSHError.openTimedOut(libssh2Session.map { Self.lastErrorText($0) } ?? "")
+        }
+        throw SSHError.channelOpenFailed
+    }
+
+    /**
+     * Repeats one libssh2 call for a terminal that opens until the computer answered it, or says `LIBSSH2_ERROR_TIMEOUT`
+     * after `connectionTimeout`.
+     *
+     * CDXC:RemoteMachines 2026-12-31 WHY:
+     * These calls used to block, with the connection held for up to 20 s each. A link that died while a terminal opened
+     * kept everything else on it waiting, also the connection that was to take its place: its forwards and the old one's
+     * end came that much later.
+     */
+    private func answer(since generation: Int, to request: () -> Int32) async throws -> Int32 {
+        let deadline = Date().addingTimeInterval(config.connectionTimeout)
+        while true {
+            // Every wait can outlive the session, and its channels with it.
+            _ = try liveSession(since: generation)
+            let result = request()
+            guard result == LIBSSH2_ERROR_EAGAIN else { return result }
+            if Date() >= deadline { return LIBSSH2_ERROR_TIMEOUT }
+            await waitForSocket()
+        }
     }
 
     func startIOLoop() {
@@ -1215,7 +1363,10 @@ actor SSHConnection {
                 let requestIds = Array(execRequests.keys)
                 for requestId in requestIds {
                     guard let request = execRequests[requestId] else { continue }
+                    let wasStarted = request.isStarted
                     guard ensureExecChannelReady(request) else { continue }
+                    // Whoever waits for its turn to start gets it on the next pass.
+                    if !wasStarted { didWork = true }
 
                     guard let execChannel = request.channel else { continue }
                     guard pumpExecInput(request, channel: execChannel, didWork: &didWork) else { continue }
@@ -1257,13 +1408,16 @@ actor SSHConnection {
             if driveAbandonedOpens() {
                 didWork = true
             }
+            if driveAbandonedStart() {
+                didWork = true
+            }
 
             noteSendQueueFailure()
 
             // Channels still being closed keep the loop alive: nothing else
             // drives their EAGAIN retries. So do queued bytes.
             if shellChannels.isEmpty, execRequests.isEmpty, forwardChannels.isEmpty,
-                closingChannels.isEmpty, abandonedOpens.isEmpty, sendQueue.pendingBytes == 0 {
+                closingChannels.isEmpty, abandonedOpens.isEmpty, abandonedStart == nil, sendQueue.pendingBytes == 0 {
                 break
             }
 
@@ -1316,6 +1470,7 @@ actor SSHConnection {
         execRequests.removeAll()
         for request in requests.values {
             releaseChannelOpen(request.id)
+            releaseChannelAnswer(request.id)
             if let channel = request.channel {
                 libssh2_channel_close(channel)
                 libssh2_channel_free(channel)
@@ -1360,16 +1515,13 @@ actor SSHConnection {
         }
 
         if !request.isStarted, let execChannel = request.channel {
-            let execResult = libssh2_channel_process_startup(
-                execChannel,
-                "exec",
-                4,
-                request.command,
-                UInt32(request.command.utf8.count)
-            )
+            // Another channel waits for an answer; retry on a later pass.
+            guard claimChannelAnswer(request.id) else { return false }
+            let execResult = Self.startCommand(request.command, on: execChannel)
             if execResult == Int32(LIBSSH2_ERROR_EAGAIN) {
                 return false
             }
+            releaseChannelAnswer(request.id)
             if execResult != 0 {
                 finishExecRequest(request.id, error: SSHError.unknown("Exec failed: \(execResult)"))
                 return false
@@ -1456,6 +1608,12 @@ actor SSHConnection {
         let channel = request.channel
         request.channel = nil
 
+        if let channel, channelAnswerClaim == requestId {
+            // The computer has not answered its start yet.
+            request.settle(.failure(error ?? SSHError.channelOpenFailed))
+            abandonStart(AbandonedStart(owner: requestId, channel: channel, command: request.command))
+            return
+        }
         if let error {
             request.settle(.failure(error))
             if let channel { retireChannel(channel, holdsCommandSlot: true) }
@@ -1511,6 +1669,11 @@ actor SSHConnection {
         libssh2_channel_open_ex(session, "session", UInt32("session".utf8.count), 2 * 1024 * 1024, 32768, nil, 0)
     }
 
+    /// Starts a command on its channel, the same call until the computer answered.
+    static func startCommand(_ command: String, on channel: OpaquePointer) -> Int32 {
+        libssh2_channel_process_startup(channel, "exec", 4, command, UInt32(command.utf8.count))
+    }
+
     static func lastErrorText(_ session: OpaquePointer) -> String {
         var message: UnsafeMutablePointer<CChar>?
         var length: Int32 = 0
@@ -1524,13 +1687,14 @@ actor SSHConnection {
 
         let direction = libssh2_session_block_directions(session)
         let queued = sendQueue.pendingBytes > 0
-        guard direction != 0 || queued else { return }
 
         var pfd = pollfd()
         pfd.fd = socket
         pfd.events = 0
 
-        if direction & LIBSSH2_SESSION_BLOCK_INBOUND != 0 {
+        // With nothing named, only the computer's next bytes can change anything. This must not return at once: a caller
+        // that asks again and again would hold the connection.
+        if direction & LIBSSH2_SESSION_BLOCK_INBOUND != 0 || (direction == 0 && !queued) {
             pfd.events |= Int16(POLLIN)
         }
         // libssh2 itself never waits to send (the queue takes every byte); the queue does.
@@ -1693,7 +1857,7 @@ actor SSHConnection {
 
     private var commandSlotsInUse: Int {
         execRequests.count + activeUploads + closingChannels.filter(\.holdsCommandSlot).count
-            + abandonedOpens.filter(\.holdsCommandSlot).count
+            + abandonedOpens.filter(\.holdsCommandSlot).count + (abandonedStart == nil ? 0 : 1)
     }
 
     func awaitCommandSlot(admission: TimeInterval) async throws {

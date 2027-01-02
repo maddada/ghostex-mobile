@@ -160,6 +160,7 @@ export function StatusesSection({
   onQueued,
   onOpened,
   catchUp = null,
+  onCatchUp,
   openOverride,
   onToggle,
   all,
@@ -181,6 +182,7 @@ export function StatusesSection({
   onOpened?: (row: ViewInstance | null) => void;
   /** The Catch up over what finished (`dockFinishedCatchUp`), for the Finished header's ▶. */
   catchUp?: JsonRecord | null;
+  onCatchUp?: (command: JsonRecord) => void;
   openOverride?: boolean;
   onToggle?: () => void;
 }) {
@@ -265,7 +267,10 @@ export function StatusesSection({
             accessibilityLabel={str(catchUp, 'label')}
             testID="inbox-finished-catch-up"
             hitSlop={{ top: 8, bottom: 8, left: 6, right: 2 }}
-            onPress={() => dispatch(obj(catchUp.command) as never)}
+            onPress={() => {
+              const command = obj(catchUp.command);
+              if (command !== null) onCatchUp?.(command);
+            }}
             style={({ pressed }) => [styles.catchUp, pressed && { backgroundColor: P.neutralFillPressed }]}
           >
             <Glyph name="player-play" size={13} color={P.cardMuted} />
