@@ -94,7 +94,20 @@ test('a second sign meanwhile opens nothing twice, and looks once more afterward
 
 test('the chat is read from its key', () => {
   expect(chatOfKey('remote-pc:', 'remote-pc:P1:S1')).toEqual({ projectId: 'P1', sessionId: 'S1' });
-  expect(chatOfKey('remote-pc:', 'remote-pc:P1:S1~page')).toEqual({ projectId: 'P1', sessionId: 'S1', pageBox: 'page' });
+  expect(chatOfKey('remote-pc:', 'remote-pc:P1:S1~page')).toEqual({
+    projectId: 'P1',
+    sessionId: 'S1',
+    pageBox: 'page',
+  });
   expect(chatOfKey('remote-pc:', 'remote-pc:P1')).toBeNull();
   expect(chatOfKey('remote-pc:', 'remote-pc:P1:S1:x')).toBeNull();
+});
+
+test('an unfinished picture wakes its own closed chat after restart', async () => {
+  const pending = { id: 'image', unsent: { picturesAtMs: 1 } };
+  const it = phone({ 'remote-pc:P1:S1': [pending], 'remote-other:P1:S1': [pending] }, () => []);
+  await it.send('pc');
+  expect(it.opened).toEqual(['S1']);
+  expect(it.closed).toBe(1);
+  expect(it.store.has('remote-other:P1:S1')).toBe(true);
 });

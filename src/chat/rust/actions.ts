@@ -226,6 +226,19 @@ export type ActionFields = {
   restoreSubmission: { text: string; current: string };
 
   // ---- attachments --------------------------------------------------------------------------
+  /** The phone has saved the whole message, including pictures still to upload. */
+  keepPictures: {
+    sendRequestId: string;
+    text: string;
+    pairing: string;
+    sentAtMs: number;
+    draftVersion: DraftVersion;
+    paused: boolean;
+    queue: boolean;
+    interrupt: boolean;
+    unsendMs: number;
+  };
+  picturesUploaded: { sendRequestId: string; pairing: string; text: string };
   /**
    * An upload began. Pair with `attachmentsFinished` under the same `id`: a send made before it
    * lands takes it along (core `composer/attaching.rs`).
