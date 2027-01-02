@@ -324,6 +324,9 @@ export function dockFloor(bar: number, space: number | undefined): number | unde
   return space === undefined ? undefined : Math.min(bar, Math.max(0, space));
 }
 
+/** The dock folded to its bar, with the gaps over and under it. */
+export const DOCK_BAR_HEIGHT = DOCK_HEAD_HEIGHT + DOCK_BORDERS + 10;
+
 /** The least an open dock takes: its bar, the least of its rows, its borders and the gap above it. */
 export const DOCK_LEAST_HEIGHT = DOCK_HEAD_HEIGHT + DOCK_MIN_ROWS + DOCK_BORDERS + 8;
 

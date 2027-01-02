@@ -86,6 +86,9 @@ export function useBoxLinesShown(place: PassingPlace): boolean {
 /** The place above the Inbox; null for a box without one (a Live page's). */
 export const PassingPlaceContext = createContext<PassingPlace | null>(null);
 
+/** The room over the Inbox and the chat box for what stands there, or null before it is measured and without a place. */
+export const PassingRoomContext = createContext<number | null>(null);
+
 /** The chat box's lines, drawn in the place above the Inbox, or right here without one. */
 export function PassingFromBox({ lines, shown, list }: { lines: ReactNode; shown: boolean; list: ReactNode }) {
   const place = useContext(PassingPlaceContext);
@@ -145,6 +148,7 @@ export function PassingLines({
   switching,
   onHostAction,
   gapBelow,
+  room,
   onHeight,
 }: {
   place: PassingPlace;
@@ -155,6 +159,8 @@ export function PassingLines({
   onHostAction?: CardHostAction | undefined;
   /** The room under the last of them while there is one. */
   gapBelow: number;
+  /** The most they get without the chat box or the Inbox's bar giving anything up. */
+  room: number | null;
   /** Told how tall they all are, 0 without any: the open Inbox leaves them that room. */
   onHeight: (height: number) => void;
 }) {
@@ -190,7 +196,11 @@ export function PassingLines({
       ) : null}
       {switching}
       <NativeChatCards chat={chat} {...(onHostAction !== undefined ? { onHostAction } : {})} />
-      <BoxLines place={place} onListTop={onListTop} />
+      {/* The bottom gap belongs to this scroll view. Giving it to the list as well made this
+          view scroll by the gap and take the first swipe away from the list on Android. */}
+      <PassingRoomContext.Provider value={room === null ? null : Math.max(0, room - gapBelow)}>
+        <BoxLines place={place} onListTop={onListTop} />
+      </PassingRoomContext.Provider>
     </ScrollView>
   );
 }

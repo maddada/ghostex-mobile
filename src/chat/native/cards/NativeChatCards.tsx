@@ -27,7 +27,9 @@ import { Platform, ScrollView, StyleSheet, View, type ScrollViewInstance, type V
 
 import type { ChatDocument } from '../../rust/document';
 import { useChatPlacement, useChatViewSize } from '../chatPlacement';
+import { useKeyboardRoom } from '../../../components/common/keyboard/keyboardFollow';
 import { useKeyboardInset } from '../composer/useKeyboardInset';
+import Animated from 'react-native-reanimated';
 import type { RustChat } from '../../rust/useRustChat';
 import { AsyncQuestionsCard } from './AsyncQuestionsCard';
 import { ComposerCards, composerCardsShown } from './ComposerCards';
@@ -185,13 +187,14 @@ export function NativeChatCards({ chat, onHostAction }: NativeChatCardsProps) {
 }
 
 /**
- * The question that takes the composer's place, right under the Inbox, over the keyboard as the composer is: Android makes
- * the chat's column lower, on the iPhone it lifts itself (`KeyboardLiftedView.tsx` does the same for the composer).
+ * The question that takes the composer's place, right under the Inbox, over the keyboard as the composer is: it lifts
+ * itself, on Android frame by frame (`KeyboardLiftedView.tsx` does the same for the composer).
  */
 export function QuestionInBoxPlace({
   chat,
   document,
   gapBelow,
+  bottomRoom,
   columnSpace,
   dockLeast,
   onDockGivesWay,
@@ -201,6 +204,8 @@ export function QuestionInBoxPlace({
   document: ChatDocument;
   /** The room under it. */
   gapBelow: number;
+  /** What the screen keeps under that, for the gesture bar. */
+  bottomRoom: number;
   /** The chat's column from the top of the transcript down, once measured. */
   columnSpace: number | undefined;
   /** What the Inbox above it keeps. */
@@ -224,15 +229,17 @@ export function QuestionInBoxPlace({
   const anchor = useRef<ViewInstance>(null);
   const keyboard = useKeyboardInset(anchor);
   // A pane ends at the keyboard already. Over it the card keeps the stack's gap.
-  const lift = inPane || keyboard.inset <= 0 ? 0 : keyboard.inset + STACK_GAP - gapBelow;
+  // On Android it moves with the keyboard (`keyboardFollow.tsx`), from above the room the screen keeps under it.
+  const follows = useKeyboardRoom('paddingBottom', STACK_GAP - gapBelow - bottomRoom, 0);
+  const lift = follows !== null ? follows.room : inPane || keyboard.inset <= 0 ? 0 : keyboard.inset + STACK_GAP - gapBelow;
   const { room, dockGivesWay } = questionRoom(height, (columnSpace ?? height) - lift, dockLeast);
   useLayoutEffect(() => onDockGivesWay(dockGivesWay), [onDockGivesWay, dockGivesWay]);
   useLayoutEffect(() => () => onDockGivesWay(false), [onDockGivesWay]);
   useEffect(() => () => onHeight(0), [onHeight]);
   return (
-    <View
-      ref={anchor}
-      style={[styles.boxPlace, { paddingBottom: lift }]}
+    <Animated.View
+      ref={anchor as never}
+      style={[styles.boxPlace, follows?.style ?? { paddingBottom: lift }]}
       onLayout={(event) => {
         keyboard.onAnchorLayout();
         onHeight(Math.round(event.nativeEvent.layout.height));
@@ -253,7 +260,7 @@ export function QuestionInBoxPlace({
           maxHeight={Math.max(0, room - STACK_GAP - gapBelow)}
         />
       </ScrollView>
-    </View>
+    </Animated.View>
   );
 }
 

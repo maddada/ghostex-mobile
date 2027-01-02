@@ -15,6 +15,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ViewInstance } from 'react-native';
 
+import { onKeyboardMoving } from '../../components/common/keyboard/keyboardFollow';
+
 export type ChatColumnFrame = {
   readonly height: number;
   readonly transcriptTop: number;
@@ -111,17 +113,20 @@ export function useChatColumn(loaded: boolean) {
   useLayoutEffect(() => {
     if (loaded) read();
   }, [loaded, read]);
-  // While the Inbox opens or folds every frame has another layout: only where it rests counts.
+  // While the Inbox opens or folds, or the keyboard comes or goes, every frame has another layout: only where it rests counts.
   const still = useRef(true);
+  const moves = useRef({ inbox: false, keyboard: false });
   const measure = useCallback(() => {
     if (still.current) measurements.measure();
   }, [measurements]);
   const moving = useCallback(
-    (moves: boolean) => {
-      still.current = !moves;
+    (now: boolean, what: 'inbox' | 'keyboard' = 'inbox') => {
+      moves.current[what] = now;
+      still.current = !moves.current.inbox && !moves.current.keyboard;
       measure();
     },
     [measure],
   );
+  useEffect(() => onKeyboardMoving((now) => moving(now, 'keyboard')), [moving]);
   return { column, transcript, composer, frame, measure, moving };
 }
