@@ -9,6 +9,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, StyleSheet, Text, View } from 'react-native';
 
+import { useSheetMount } from '../components/common/useSheetMount';
 import { RemoteScreenCopy } from '../copy';
 import { savePicture, sharePicture, type PictureFile } from '../files/handToPhone';
 import { GhostexStrokeWidth } from '../theme/palette';
@@ -44,7 +45,13 @@ export type ActionsSheetProps = {
   onRequestAction: (kind: DangerousShortcutKind) => void;
 };
 
-export default function ActionsSheet({
+export default function ActionsSheet(props: ActionsSheetProps) {
+  const { mounted, done } = useSheetMount(props.visible);
+  if (!mounted) return null;
+  return <ActionsSheetBody {...props} onClosed={done} />;
+}
+
+function ActionsSheetBody({
   visible,
   covered = false,
   computerName,
@@ -53,9 +60,10 @@ export default function ActionsSheet({
   canLockComputer,
   onBack,
   onClose,
+  onClosed,
   onSendKeys,
   onRequestAction,
-}: ActionsSheetProps) {
+}: ActionsSheetProps & { onClosed: () => void }) {
   const appearance = useRemoteScreenAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
 
@@ -73,6 +81,7 @@ export default function ActionsSheet({
       visible={visible}
       covered={covered}
       onClose={onClose}
+      onClosed={onClosed}
       onBack={onBack}
       backAccessibilityLabel={RemoteScreenCopy.back}
       title={RemoteScreenCopy.actions.title}
@@ -159,7 +168,18 @@ export type ScreenshotSheetProps = {
  * Fetches `GET <screenAddress>/screenshot` without saving until the user taps Save to Photos,
  * Share, or Copy.
  */
-export function ScreenshotSheet({ visible, viewerUri, onClose }: ScreenshotSheetProps) {
+export function ScreenshotSheet(props: ScreenshotSheetProps) {
+  const { mounted, done } = useSheetMount(props.visible);
+  if (!mounted) return null;
+  return <ScreenshotSheetBody {...props} onClosed={done} />;
+}
+
+function ScreenshotSheetBody({
+  visible,
+  viewerUri,
+  onClose,
+  onClosed,
+}: ScreenshotSheetProps & { onClosed: () => void }) {
   const appearance = useRemoteScreenAppearance();
   const layout = useRemoteScreenLayout();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
@@ -277,6 +297,7 @@ export function ScreenshotSheet({ visible, viewerUri, onClose }: ScreenshotSheet
     <ViewerSheet
       visible={visible}
       onClose={onClose}
+      onClosed={onClosed}
       title={RemoteScreenCopy.screenshot.title}
       headerRight={dimLabel !== undefined ? <Text style={styles.dimLabel}>{dimLabel}</Text> : undefined}
       testID="screenshot-sheet"

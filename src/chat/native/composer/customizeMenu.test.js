@@ -548,7 +548,8 @@ test('Back cancels a child choice and the next press targets the current session
       return [state[key] ?? initial, (value) => void (state[key] = value)];
     };
     try {
-      return MenuSheet({ rows, liveChat: true, onCommand, onClose: () => void calls.push('close') }).props;
+      const mounted = MenuSheet({ rows, liveChat: true, onCommand, onClose: () => void calls.push('close') });
+      return mounted.type(mounted.props).props;
     } finally {
       sheetState = undefined;
     }

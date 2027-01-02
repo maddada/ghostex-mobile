@@ -21,9 +21,21 @@ function draftOf(params: unknown): string | null {
   return draft ? JSON.stringify(draft) : null;
 }
 
-/** Runs one request; `out.givenUp` turns true once its message was taken back. */
-export async function whileOut<T>(params: unknown, request: (out: SendOut) => Promise<T>): Promise<T> {
-  const out: SendOut = { givenUp: false };
+/** Runs one request; `out.givenUp` turns true once its message was taken back, or `goes` says no. */
+export async function whileOut<T>(
+  params: unknown,
+  request: (out: SendOut) => Promise<T>,
+  goes: () => boolean = () => true,
+): Promise<T> {
+  let takenBack = false;
+  const out: SendOut = {
+    get givenUp() {
+      return takenBack || !goes();
+    },
+    set givenUp(is) {
+      takenBack = is;
+    },
+  };
   const id = sendIdOf(params) ?? draftOf(params);
   if (id === null) return request(out);
   const same = sendsOut.get(id) ?? new Set();

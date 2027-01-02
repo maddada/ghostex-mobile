@@ -15,7 +15,6 @@ import { Image, Pressable, Text, View, type LayoutChangeEvent } from 'react-nati
 
 import { useMachinesStore } from '../../../machines/store';
 import { useMachineShares, useShareLinksSupported } from '../../../sharing/api';
-import { canSendToClaude, sendPageToClaude } from '../../../sharing/sendToClaude';
 import { ShareLinkSheet } from '../../../sharing/ShareLinkSheet';
 import { keepPageCardTitle } from '../../../livePages/cardTitles';
 import { useNativeChatUi, useTranscriptEnv, useTranscriptFlags } from './context';
@@ -232,12 +231,10 @@ function PageCardBody({
           dismiss: waiting,
           unread: canceled && !isReplaced && !isUserWithdrawn,
           starred,
-          shared: canShare ? sharedPages.has(pageId) : null,
           title: realTitle || title,
           url,
           referenceInChat: true,
           answer: flags.pageAnswer[pageId] ?? null,
-          claude: canSendToClaude(machine),
         })}
         dispatch={dispatch}
         color={theme.muted}
@@ -245,16 +242,13 @@ function PageCardBody({
         button={!collapsed && !small}
         held={held}
         onHeldClose={() => setHeld(false)}
-        onShare={canShare ? () => setShareOpen(true) : undefined}
-        onSendToClaude={() => {
-          if (machine !== undefined) void sendPageToClaude(machine, pageId, realTitle || title);
-        }}
+        onShare={() => setShareOpen(true)}
       />
     ) : null;
   const shareSheet =
-    canShare && pageId.length > 0 ? (
+    pageId.length > 0 && shareOpen ? (
       <ShareLinkSheet
-        visible={shareOpen}
+        visible
         machine={machine}
         target={{ kind: 'page', pageId, title }}
         onClose={() => setShareOpen(false)}

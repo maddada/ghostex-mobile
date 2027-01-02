@@ -30,6 +30,7 @@ import { Image, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, Text
 import { chatMachineLink, unreachableMessage } from '../chat/rust/machine-link';
 import { ErrorBanner } from '../addProject/primitives';
 import ActionSheet, { type ActionSheetItem } from '../components/common/ActionSheet';
+import { useSheetMount } from '../components/common/useSheetMount';
 import { showToast } from '../components/common/toastStore';
 import { SetupButton } from '../components/onboarding/SetupPrimitives';
 import { FeedbackCopy } from '../copy';
@@ -146,6 +147,7 @@ export default function FeedbackScreen() {
   const [agentSheet, setAgentSheet] = useState<{ kind: 'agents' } | { kind: 'models'; agent: FeedbackAgentOption } | null>(
     null,
   );
+  const agentSheetMount = useSheetMount(agentSheet !== null);
   const [showAgentInfo, setShowAgentInfo] = useState(false);
 
   useEffect(() => {
@@ -632,12 +634,13 @@ export default function FeedbackScreen() {
           style={local.button}
         />
       </View>
-      {agentOptions !== null && agentChoice !== null ? (
+      {agentOptions !== null && agentChoice !== null && agentSheetMount.mounted ? (
         <ActionSheet
           visible={agentSheet !== null}
           title={agentSheet?.kind === 'models' ? FeedbackCopy.agentModelsTitle(agentSheet.agent.name) : FeedbackCopy.agentSheetTitle}
           items={agentSheetItems(agentOptions, agentChoice, agentSheet, setAgentSheet, pickAgent)}
           onClose={() => setAgentSheet(null)}
+          onClosed={agentSheetMount.done}
         />
       ) : null}
     </SettingsScreenLayout>

@@ -15,6 +15,7 @@ import { invalidateStorageKeyCache } from '../chat/rust/storage';
 import { noteDuplicateEntries } from './duplicateNotice';
 import { adoptEasyConnectRoute } from './easyConnectAdopt';
 import { migrateMachineData } from './machineDataMigration';
+import { pairingMarksOf } from './pairingMark';
 import { answers, entryToHide, listsOfOneComputer, setHiddenDoubles, type EntryList } from './sameServer';
 import type { MachineRecord } from './store';
 
@@ -102,7 +103,12 @@ export async function hideSameComputers(
       moved.set(hideId, keepId);
     }
     if (moved.size > 0) {
-      await migrateMachineData(AsyncStorage, moved, new Set([...skipKeys, machinesKey, SAME_COMPUTER_STORAGE_KEY]));
+      await migrateMachineData(
+        AsyncStorage,
+        moved,
+        new Set([...skipKeys, machinesKey, SAME_COMPUTER_STORAGE_KEY]),
+        pairingMarksOf(machines),
+      );
       clearStartupStorageCache();
       invalidateStorageKeyCache();
     }

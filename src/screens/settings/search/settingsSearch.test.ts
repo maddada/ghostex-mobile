@@ -89,6 +89,16 @@ test('Customize Menu lands on its Chat box row even without a terminal button', 
   }
 });
 
+test('short session IDs open the phone switch in either sidebar', () => {
+  const title = 'Show short session IDs';
+  for (const sidebar of ['project', 'unified'] as const) {
+    const matches = searchSettings('short session IDs', ['sessionsList'], sidebar).filter((hit) => hit.title === title);
+    expect(matches.map((hit) => hit.focus)).toEqual([
+      { section: 'settings:sessions-list:looks', target: { kind: 'row', label: title } },
+    ]);
+  }
+});
+
 const SECTION = 'settings:sessions-list:sidebar';
 const SWITCH = 'Group sessions by tags';
 const row = (label: string) => ({ section: SECTION, kind: 'row' as const, label });

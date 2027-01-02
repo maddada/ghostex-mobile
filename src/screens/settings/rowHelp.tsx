@@ -4,34 +4,56 @@
  * CDXC:Settings 2026-12-24 DECISION: User (phone Settings pages, Q2451), after "I hate the text at the bottom there. It's like explaining the whole world for you. It must need to be like a button to read": picked "An i on each row": "Tap it and a sheet opens with two or three plain sentences. Rows that explain themselves get no i." So no paragraph stands under a setting; a line that says what is happening now (reading, waiting, failed) still shows.
  */
 
-import { useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Glyph } from '../../chat/native/cards/icons';
 import BottomSheet from '../../components/common/BottomSheet';
+import { useSheetMount } from '../../components/common/useSheetMount';
 import { t } from '../../i18n';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
 /** The words behind a row's i, one string per paragraph; or what the i opens instead of the sheet. */
 export type RowHelp = string | readonly string[] | (() => void);
 
-export function HelpSheet({
+export function HelpSheet(props: {
+  visible: boolean;
+  title: string;
+  verbatim?: boolean;
+  paragraphs: readonly string[];
+  onClose: () => void;
+  onClosed?: () => void;
+}) {
+  const { mounted, done } = useSheetMount(props.visible);
+  const onClosedRef = useRef(props.onClosed);
+  onClosedRef.current = props.onClosed;
+  const handleClosed = useCallback(() => {
+    onClosedRef.current?.();
+    done();
+  }, [done]);
+  if (!mounted) return null;
+  return <HelpSheetBody {...props} onClosed={handleClosed} />;
+}
+
+function HelpSheetBody({
   visible,
   title,
   verbatim,
   paragraphs,
   onClose,
+  onClosed,
 }: {
   visible: boolean;
   title: string;
   verbatim?: boolean;
   paragraphs: readonly string[];
   onClose: () => void;
+  onClosed: () => void;
 }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   return (
-    <BottomSheet visible={visible} onClose={onClose}>
+    <BottomSheet visible={visible} onClose={onClose} onClosed={onClosed}>
       <View style={styles.root}>
         <Text accessibilityRole="header" style={styles.title}>
           {verbatim ? title : t(title)}
@@ -82,6 +104,7 @@ export function useRowHelp(
           verbatim={verbatim}
           paragraphs={typeof help === 'string' ? [help] : help}
           onClose={() => setState('closed')}
+          onClosed={() => setState((current) => (current === 'closed' ? 'never' : current))}
         />
       ),
     action: { label: t('What this does'), run },

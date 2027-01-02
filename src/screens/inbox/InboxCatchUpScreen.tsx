@@ -7,6 +7,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 
+import { useIsFocused } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as Clipboard from 'expo-clipboard';
 import { StyleSheet, Text, View } from 'react-native';
@@ -37,7 +38,9 @@ import { Glyph } from '../../chat/native/cards/icons';
 import type { PageBar, PageBarHost, PageBarRow } from '../../chat/native/cards/pageBar';
 import type { SheetSize } from '../../chat/native/cards/pageArtBackdrop';
 import type { MenuRow } from '../../chat/native/composer/MenuSheet';
+import { LastingSheets } from '../../chat/native/composer/Sheet';
 import { findMachineRecord, useCloudBoxesStore } from '../../cloudBoxes/store';
+import { closeSheetPage } from '../../components/common/AppModal';
 import KeyboardAvoidingContainer from '../../components/common/keyboard/KeyboardAvoidingContainer';
 import { useKeyboardTop } from '../../components/common/keyboard/keyboardFrame';
 import { useModalSafeArea } from '../../components/common/modalSafeArea';
@@ -132,7 +135,9 @@ export default function InboxCatchUpScreen({ navigation }: Props) {
   return (
     <View style={[styles.fill, { backgroundColor: appearance.background }]}>
       <CatchUpBackdrop open onSize={setSize} />
-      {run !== null ? <Run run={run} size={size} back={back} mask={masked} onLeave={leave} /> : null}
+      <LastingSheets>
+        {run !== null ? <Run run={run} size={size} back={back} mask={masked} onLeave={leave} /> : null}
+      </LastingSheets>
     </View>
   );
 }
@@ -190,11 +195,14 @@ function Run({
   const [pageBar, setPageBar] = useState<{ of: string; bar: PageBar } | null>(null);
   /** The item whose page sent something. */
   const [sentOn, setSentOn] = useState<string | null>(null);
+  const isFocused = useIsFocused();
   const pressPage = useRef<((id: PageBarRow | 'send') => void) | null>(null);
   useEffect(() => {
+    if (!isFocused) return undefined;
+    setNowMs(Date.now());
     const timer = setInterval(() => setNowMs(Date.now()), CLOCK_TICK_MS);
     return () => clearInterval(timer);
-  }, []);
+  }, [isFocused]);
 
   const step = run.step();
   const on = JSON.stringify(run.current);
@@ -214,7 +222,8 @@ function Run({
   useEffect(() => {
     if (!backToList) return;
     endInboxRunAtList(masked);
-    onLeave();
+    // The Snooze sheet that answered the last item is still closing, and would go with the page.
+    closeSheetPage(onLeave);
     // Once, as it ends.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [backToList]);

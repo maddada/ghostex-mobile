@@ -36,6 +36,7 @@ import {
   ToggleRow,
 } from './SettingsControls';
 import { FromPrimaryLine } from './FromPrimaryLine';
+import { PowerUserFlags } from './PowerUserFlags';
 import { SessionTagsSection } from './SessionTagsSection';
 import { sessionTagsOnIn } from '../../sessions/sessionTagsSwitch';
 
@@ -71,7 +72,7 @@ const PROJECT_SESSION_ORDER_OPTIONS: { value: SidebarOrganization['projectSessio
 /**
  * Settings › Sessions: the desktop's Sidebar organization settings, under the desktop's names and in its
  * sections (packages/settings-catalog general/sidebar.rs, layout.rs), synced with the computers
- * (settingsSync/sidebarOrganization.ts). How the list looks stays the phone's own (Themes, and On this phone here).
+ * (settingsSync/sidebarOrganization.ts). How the list looks stays the phone's own (Themes, and Power User Flags here).
  */
 export default function SessionsListPage() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -141,23 +142,11 @@ export default function SessionsListPage() {
             value={organization.sidebarView}
             onChange={(next) => setSidebarSetting('sidebarView', next)}
           />
-          <BoolChoiceRow
-            label="Computers"
-            help="One list shows every connected computer together. A tab each shows one computer at a time, with its own projects and Spaces."
-            choices={[
-              ['One list', false],
-              ['A tab each', true],
-            ]}
-            value={organization.sidebarSeparateByMachine === true}
-            onChange={(next) => setSidebarSetting('sidebarSeparateByMachine', next as never)}
-          />
-          {organization.sidebarSeparateByMachine
-            ? null
-            : toggle(
-                'sidebarMergeRepositoryCopies',
-                'Merge copies of the same repository',
-                'Two folders of one computer that are copies of one repository show as one project.',
-              )}
+          {toggle(
+            'sidebarMergeRepositoryCopies',
+            'Merge copies of the same repository',
+            'Two folders of one computer that are copies of one repository show as one project.',
+          )}
           {unified ? (
             <>
               <ToggleRow
@@ -224,14 +213,11 @@ export default function SessionsListPage() {
                 onChange={(next) => setSidebarSetting('worktreeSessionsInProject', next as never)}
               />
               {/* CDXC:RemoteMachines 2026-11-15 DECISION (packages/gx-core/src/sidebar_view/merged.rs): off by default;
-                  the Unified list always leaves a computer that isn't connected out, and Separate by machine gives each its
-                  own tab. */}
-              {organization.sidebarSeparateByMachine
-                ? null
-                : toggle(
-                    'sidebarHideDisconnectedMachines',
-                    "Hide sessions and projects from computers that aren't connected",
-                  )}
+                  the Unified list always leaves a computer that isn't connected out. */}
+              {toggle(
+                'sidebarHideDisconnectedMachines',
+                "Hide sessions and projects from computers that aren't connected",
+              )}
               {toggle(
                 'groupWorkingSessions',
                 'Group working sessions',
@@ -311,26 +297,25 @@ export default function SessionsListPage() {
           </Caption>
         )}
       </SettingsSection>
-      {/* CDXC:Settings 2026-12-24 DECISION: User (phone Settings page 2), of "From Advanced to here, since they change how this list looks." */}
-      <SettingsSection name="settings:sessions-list:looks">
-        <SectionHeader title="On this phone" />
-        <SettingsGroup>
-          {/* CDXC:Coordinators 2026-11-15 DECISION (issue #618, Q3275): coordinators stand apart without bold; bold is opt-in. */}
-          <SettingToggle settingKey="sessionsBoldCoordinatorTitle" label="Bold coordinator title" />
-          <SettingToggle settingKey="sessionsShowProjectIcons" label="Project icons" />
-          <SettingToggle settingKey="sessionsShowAgentIcons" label="Agent icons" />
-          <SettingToggle settingKey="sessionsShowLastActive" label="Last active times" />
-          <SettingsSlider
-            label="Sidebar groups opacity"
-            maximumValue={SIDEBAR_SURFACE_OPACITY_MAX}
-            minimumValue={SIDEBAR_SURFACE_OPACITY_MIN}
-            step={1}
-            value={groupsOpacity}
-            valueLabel={`${groupsOpacity}%`}
-            onValueChange={(value) => setSetting('sidebarGroupsOpacityPercent', value)}
-          />
-        </SettingsGroup>
-      </SettingsSection>
+      {/* CDXC:Settings 2026-12-24 DECISION: User (phone Settings page 2), of "From Advanced to here, since they change how
+          this list looks." Since 2027-01-02 in the page's Power User Flags (PowerUserFlags.tsx). */}
+      <PowerUserFlags section="settings:sessions-list:looks">
+        {/* CDXC:Coordinators 2026-11-15 DECISION (issue #618, Q3275): coordinators stand apart without bold; bold is opt-in. */}
+        <SettingToggle settingKey="sessionsBoldCoordinatorTitle" label="Bold coordinator title" />
+        <SettingToggle settingKey="sessionsShowProjectIcons" label="Project icons" />
+        <SettingToggle settingKey="sessionsShowAgentIcons" label="Agent icons" />
+        <SettingToggle settingKey="sessionsShowLastActive" label="Last active times" />
+        <SettingsSlider
+          label="Sidebar groups opacity"
+          maximumValue={SIDEBAR_SURFACE_OPACITY_MAX}
+          minimumValue={SIDEBAR_SURFACE_OPACITY_MIN}
+          step={1}
+          value={groupsOpacity}
+          valueLabel={`${groupsOpacity}%`}
+          onValueChange={(value) => setSetting('sidebarGroupsOpacityPercent', value)}
+        />
+        <SettingToggle settingKey="sessionsShowShortIds" label="Show short session IDs" />
+      </PowerUserFlags>
     </SettingsScreenLayout>
   );
 }

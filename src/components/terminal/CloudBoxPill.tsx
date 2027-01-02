@@ -5,7 +5,8 @@
  * (CDXC:CloudBoxes 2026-11-02 DECISION in src/cloudBoxes/chip.ts).
  */
 
-import { useMemo, useEffect, useRef, useState } from 'react';
+import { NavigationContext } from '@react-navigation/native';
+import { useContext, useMemo, useEffect, useRef, useState } from 'react';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
 import { Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native';
@@ -16,24 +17,55 @@ import { cloudBoxMenuItems } from '../../cloudBoxes/menu';
 import type { CloudBoxEntry } from '../../cloudBoxes/store';
 import { cloudBoxStateLabel } from '../../cloudBoxes/types';
 
-import ContextMenu, { type MenuAnchor } from '../sessions/ContextMenu';
+import { useModalFadeMount } from '../common/useSheetMount';
+import ContextMenu, { type ContextMenuItem, type MenuAnchor } from '../sessions/ContextMenu';
 import { CloudGlyph } from '../sessions/icons';
 
 /** The running time is a minute count, so the pill redraws about twice a minute (box_chip.rs `TICK`). */
 const TICK_MS = 30_000;
 const STATUS_MS = 5_000;
+const EMPTY_ITEMS: ContextMenuItem[] = [];
+
+function useScreenFocused(): boolean {
+  const navigation = useContext(NavigationContext);
+  const [focused, setFocused] = useState(() => (navigation ? navigation.isFocused() : true));
+  useEffect(() => {
+    if (!navigation) return undefined;
+    setFocused(navigation.isFocused());
+    const offFocus = navigation.addListener('focus', () => setFocused(true));
+    const offBlur = navigation.addListener('blur', () => setFocused(false));
+    return () => {
+      offFocus();
+      offBlur();
+    };
+  }, [navigation]);
+  return focused;
+}
 
 export default function CloudBoxPill({ entry, sessionId }: { entry: CloudBoxEntry; sessionId: string | null }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
+  const focused = useScreenFocused();
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [anchor, setAnchor] = useState<MenuAnchor | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const ref = useRef<ViewInstance | null>(null);
+  const { mounted: menuMounted, done: menuClosed } = useModalFadeMount(anchor !== null);
+  const lastMenuItems = useRef<ContextMenuItem[]>(EMPTY_ITEMS);
+  if (anchor !== null) {
+    lastMenuItems.current = cloudBoxMenuItems(
+      entry,
+      sessionId,
+      (outcome) => setStatus(outcome.message),
+      () => setAnchor(null),
+    );
+  }
   useEffect(() => {
+    if (!focused) return undefined;
+    setNowMs(Date.now());
     const timer = setInterval(() => setNowMs(Date.now()), TICK_MS);
     return () => clearInterval(timer);
-  }, []);
+  }, [focused]);
   useEffect(() => {
     if (status === null) return;
     const timer = setTimeout(() => setStatus(null), STATUS_MS);
@@ -67,13 +99,16 @@ export default function CloudBoxPill({ entry, sessionId }: { entry: CloudBoxEntr
           {masked(status)}
         </Text>
       ) : null}
-      <ContextMenu
-        visible={anchor !== null}
-        title={entry.box.name}
-        items={cloudBoxMenuItems(entry, sessionId, (outcome) => setStatus(outcome.message), () => setAnchor(null))}
-        anchor={anchor ?? undefined}
-        onClose={() => setAnchor(null)}
-      />
+      {menuMounted ? (
+        <ContextMenu
+          visible={anchor !== null}
+          title={entry.box.name}
+          items={lastMenuItems.current}
+          anchor={anchor ?? undefined}
+          onClose={() => setAnchor(null)}
+          onDismissed={menuClosed}
+        />
+      ) : null}
     </View>
   );
 }

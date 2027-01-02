@@ -12,6 +12,7 @@ import { Glyph } from '../chat/native/transcript/icons';
 import { MONO_FONT, themedStyles, useTranscriptTheme, type TranscriptTheme } from '../chat/native/transcript/theme';
 import { Masked } from '../broadcast/Masked';
 import ActionSheet from '../components/common/ActionSheet';
+import { useSheetMount } from '../components/common/useSheetMount';
 import { BeadsCopy } from '../copy';
 import { parseBdTime, relativeAgo, type BeadsSync, type BeadsSyncResult } from './model';
 import type { BeadGlyph } from './tree';
@@ -209,19 +210,33 @@ export function SyncPill({ sync, onPress }: { sync: BeadsSync; onPress: () => vo
 }
 
 /** The sync pill's sheet: the remote, the last push and pull, and Pull and Push (the desktop's Sync menu). */
-export function SyncSheet({
-  visible,
-  sync,
-  computer,
-  onSync,
-  onClose,
-}: {
+export function SyncSheet(props: {
   visible: boolean;
   sync: BeadsSync;
   /** The computer's name (`machineName`). */
   computer: string;
   onSync: (kind: 'pull' | 'push') => void;
   onClose: () => void;
+}) {
+  const { mounted, done } = useSheetMount(props.visible);
+  if (!mounted) return null;
+  return <SyncSheetBody {...props} onClosed={done} />;
+}
+
+function SyncSheetBody({
+  visible,
+  sync,
+  computer,
+  onSync,
+  onClose,
+  onClosed,
+}: {
+  visible: boolean;
+  sync: BeadsSync;
+  computer: string;
+  onSync: (kind: 'pull' | 'push') => void;
+  onClose: () => void;
+  onClosed: () => void;
 }) {
   const ago = (time: string | null) => {
     const parsed = parseBdTime(time);
@@ -238,6 +253,7 @@ export function SyncSheet({
       title={BeadsCopy.syncTitle}
       subtitle={subtitle}
       onClose={onClose}
+      onClosed={onClosed}
       items={
         sync.remote === null
           ? []

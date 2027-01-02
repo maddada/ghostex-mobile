@@ -34,6 +34,7 @@ import { GhostexRadii, GhostexStrokeWidth, SetupPalette } from '../../theme/pale
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import BottomSheet from '../common/BottomSheet';
 import { dialogDangerLabel } from '../common/dialog/DialogParts';
+import { useSheetMount } from '../common/useSheetMount';
 import { CheckGlyph } from '../onboarding/SetupIcons';
 import { SETUP_MONOSPACE, SetupButton } from '../onboarding/SetupPrimitives';
 
@@ -52,13 +53,19 @@ export type AgentUpdatePasswordSheetProps = {
   onOpenSwitch: (agentId: string) => void;
 };
 
-export default function AgentUpdatePasswordSheet({
+export default function AgentUpdatePasswordSheet(props: AgentUpdatePasswordSheetProps) {
+  const { mounted, done } = useSheetMount(props.agentIds !== null);
+  return mounted ? <AgentUpdatePasswordSheetBody {...props} onClosed={done} /> : null;
+}
+
+function AgentUpdatePasswordSheetBody({
   machine,
   agentIds,
   onClose,
   onOpenTerminal,
   onOpenSwitch,
-}: AgentUpdatePasswordSheetProps) {
+  onClosed,
+}: AgentUpdatePasswordSheetProps & { onClosed: () => void }) {
   const copy = EditMachineCopy.passwordUpdate;
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
@@ -174,7 +181,7 @@ export default function AgentUpdatePasswordSheet({
     />
   );
   return (
-    <BottomSheet visible={agentIds !== null} onClose={close}>
+    <BottomSheet visible={agentIds !== null} onClose={close} onClosed={onClosed}>
       {step.kind === 'opening' ? <Status agents={[]} title={copy.opening} mark={spinner} /> : null}
       {step.kind === 'ask' && offer !== null ? (
         <>

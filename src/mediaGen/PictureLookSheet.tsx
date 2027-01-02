@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import BottomSheet from '../components/common/BottomSheet';
+import { useSheetMount } from '../components/common/useSheetMount';
 import { DialogTitle } from '../components/common/dialog/DialogParts';
 import WideSwitch from '../components/common/WideSwitch';
 import { MediaGenCopy } from '../copy/mediaGen';
@@ -47,21 +48,34 @@ export function ShapeMark({ shape, size, color }: { shape: string | null; size: 
   );
 }
 
-export default function PictureLookSheet({
+export default function PictureLookSheet(props: {
+  visible: boolean;
+  onClose: () => void;
+  look: PictureLook;
+  onLook: (look: PictureLook) => void;
+}) {
+  const { mounted, done } = useSheetMount(props.visible);
+  if (!mounted) return null;
+  return <PictureLookSheetBody {...props} onClosed={done} />;
+}
+
+function PictureLookSheetBody({
   visible,
   onClose,
+  onClosed,
   look,
   onLook,
 }: {
   visible: boolean;
   onClose: () => void;
+  onClosed: () => void;
   look: PictureLook;
   onLook: (look: PictureLook) => void;
 }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   return (
-    <BottomSheet visible={visible} onClose={onClose}>
+    <BottomSheet visible={visible} onClose={onClose} onClosed={onClosed}>
       <DialogTitle>{MediaGenCopy.shape}</DialogTitle>
       <View style={styles.shapes}>
         {SHAPES.map(([shape, name]) => {

@@ -42,20 +42,28 @@ const DISMISS_VELOCITY = 0.6;
 const SWIPE_SLOP = 10;
 const SAVE_TIMEOUT_MS = 15_000;
 
+const MENU_ROWS: MenuRow[] = [
+  {
+    label: 'Disable suggested prompts',
+    description: 'Claude stops guessing your next message in every Claude chat on this computer.',
+    iconPath: 'titlebar/eye-off.svg',
+    command: { local: 'disable' },
+  },
+  {
+    label: 'Dismiss',
+    description: 'Hide this one. The next reply can bring a new one.',
+    iconPath: 'titlebar/x.svg',
+    command: { local: 'dismiss' },
+  },
+];
+
 /** The guess the chat box would take now, or null. */
 export function suggestedPrompt(document: ChatDocument | null): string | null {
   const text = document?.composerNextMessage;
   return typeof text === 'string' && text.trim().length > 0 ? text.trim() : null;
 }
 
-export function SuggestedPromptPill({
-  document,
-  dispatch,
-  machine,
-  gapBelow,
-  onAccepted,
-  onToast,
-}: {
+type SuggestedPromptPillProps = {
   document: ChatDocument | null;
   dispatch: (action: UserAction) => void;
   /** The chat's computer, whose setting Disable saves. */
@@ -65,10 +73,24 @@ export function SuggestedPromptPill({
   /** The guess went into the chat box: the screen brings the keyboard up. */
   onAccepted: () => void;
   onToast: (message: string, error: boolean) => void;
-}) {
+};
+
+export function SuggestedPromptPill(props: SuggestedPromptPillProps) {
+  const text = suggestedPrompt(props.document);
+  if (text === null) return null;
+  return <SuggestedPromptPillBody {...props} text={text} />;
+}
+
+function SuggestedPromptPillBody({
+  text,
+  dispatch,
+  machine,
+  gapBelow,
+  onAccepted,
+  onToast,
+}: SuggestedPromptPillProps & { text: string }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
-  const text = suggestedPrompt(document);
   const [menuOpen, setMenuOpen] = useState(false);
   /** The guess this phone swiped away or disabled, hidden before the core's answer arrives. */
   const [hidden, setHidden] = useState<string | null>(null);
@@ -78,11 +100,9 @@ export function SuggestedPromptPill({
   // A new guess starts in place; once the core has none, a later guess with the same words shows again.
   useEffect(() => {
     offset.setValue(0);
-    if (text === null) setHidden(null);
   }, [text, offset]);
 
   const dismiss = (): void => {
-    if (text === null) return;
     setHidden(text);
     dispatch({ type: 'dismissNextMessage' });
   };
@@ -144,24 +164,9 @@ export function SuggestedPromptPill({
       );
   };
 
-  const rows: MenuRow[] = [
-    {
-      label: 'Disable suggested prompts',
-      description: 'Claude stops guessing your next message in every Claude chat on this computer.',
-      iconPath: 'titlebar/eye-off.svg',
-      command: { local: 'disable' },
-    },
-    {
-      label: 'Dismiss',
-      description: 'Hide this one. The next reply can bring a new one.',
-      iconPath: 'titlebar/x.svg',
-      command: { local: 'dismiss' },
-    },
-  ];
-
   const sheet = (
     <MenuSheet
-      rows={menuOpen ? rows : null}
+      rows={menuOpen ? MENU_ROWS : null}
       title="Suggested prompt"
       onClose={() => setMenuOpen(false)}
       onCommand={(command) => {
@@ -171,7 +176,7 @@ export function SuggestedPromptPill({
     />
   );
 
-  if (text === null || text === hidden) return sheet;
+  if (text === hidden) return sheet;
   const onAccessibilityAction = (event: AccessibilityActionEvent): void => {
     if (event.nativeEvent.actionName === 'dismiss') dismiss();
     else if (event.nativeEvent.actionName === 'longpress') setMenuOpen(true);

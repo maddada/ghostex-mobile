@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { useSheetMount } from '../../components/common/useSheetMount';
 import { RemoteScreenMicCopy } from '../../copy/remoteScreen';
 import type { Appearance } from '../../theme/useAppearance';
 import {
@@ -63,7 +64,13 @@ export function renderShortcutIcon(icon: MicShortcutIconKind, size: number, colo
   }
 }
 
-export function MicShortcutsSheet({
+export function MicShortcutsSheet(props: MicShortcutsSheetProps) {
+  const { mounted, done } = useSheetMount(props.visible);
+  if (!mounted) return null;
+  return <MicShortcutsSheetBody {...props} onClosed={done} />;
+}
+
+function MicShortcutsSheetBody({
   visible,
   computerName,
   computerPlatform,
@@ -71,9 +78,10 @@ export function MicShortcutsSheet({
   shortcuts,
   onSave,
   onClose,
+  onClosed,
   onPickKeys,
   testID = 'mic-shortcuts-sheet',
-}: MicShortcutsSheetProps) {
+}: MicShortcutsSheetProps & { onClosed: () => void }) {
   const appearance = useRemoteScreenAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const fg74 = viewerFg74(appearance);
@@ -200,6 +208,7 @@ export function MicShortcutsSheet({
     <ViewerSheet
       visible={visible}
       onClose={handleDone}
+      onClosed={onClosed}
       title={RemoteScreenMicCopy.shortcutsTitle}
       headerRight={doneButton}
       testID={testID}

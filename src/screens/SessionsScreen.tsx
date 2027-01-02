@@ -75,7 +75,7 @@ import {
   type RailEntry,
 } from '../components/common/verticalBar/VerticalBarArea';
 import { useCollapseStore } from '../components/sessions/collapseStore';
-import { useOpenProjectDraftsOnArrival } from '../components/sessions/useDraftArrivals';
+import { useOpenProjectDraftsOnArrival, useShowOpenedComputer } from '../components/sessions/useDraftArrivals';
 import { useSessionListClock } from '../components/sessions/useSessionListClock';
 import { holdWorkerOrder } from '../contract/workerOrder';
 import ContextMenu, { type ContextMenuItem } from '../components/sessions/ContextMenu';
@@ -90,6 +90,8 @@ import {
   listMachine,
   withTagFilter,
 } from '../components/sessions/drawerModel';
+import { ComputersLine, type ComputerRow } from '../components/sessions/ComputersMenu';
+import { NOTHING_HIDDEN, useShownComputersStore } from '../components/sessions/shownComputers';
 import { useTagFilterStore } from '../components/sessions/tagFilterStore';
 import { enabledVisibleTagFilters, UNTAGGED_TAG_FILTER } from '../contract/sessionTagList';
 import { SESSION_TAG_SECTIONS } from '../contract/sessionTags';
@@ -111,11 +113,6 @@ import { setAskAfterPairingCanPresent } from '../notifications/askAfterPairing';
 import { bellLabel, BellWithCount, useNeedsYouCount } from '../notifications/NotificationsBell';
 import { VoiceButton } from '../voice/VoiceButton';
 import { useVoiceStore, voiceActive, VOICE_SUPPORTED } from '../voice/conversation';
-import MachineTabs, {
-  MACHINE_TAB_ADD,
-  type MachineTabItem,
-  type MachineTabStripItem,
-} from '../components/sessions/MachineTabs';
 import SpaceSwipe from '../components/sessions/SpaceSwipe';
 import SpaceSwipeLine, { useSpaceSwipeTarget } from '../components/sessions/SpaceSwipeLine';
 import SpaceTabs, { SPACE_CHIP_HEIGHT, spaceMenuIcon, spaceRowOrder } from '../components/sessions/SpaceTabs';
@@ -208,7 +205,6 @@ import StoreUpdateCard from './sessions-screen/StoreUpdateCard';
 import { usePairingLanding } from './sessions-screen/use-pairing-landing';
 import { AwayCard } from './sessions-screen/AwayCard';
 import { MachineNoticeLine, useShownNotices } from './sessions-screen/MachineNotice';
-import { useConnectionEntries } from '../components/sessions/useConnectionEntries';
 import { useComputersOnce } from '../machines/computersInUse';
 import { useConnectionHealth } from '../machines/connectionHealth';
 import { useJustPairedStore } from '../machines/justPaired';
@@ -273,7 +269,6 @@ import {
 import { useSessionsScreenActions } from './sessions-screen/use-sessions-screen-actions';
 import { useSessionsScreenMenus } from './sessions-screen/use-sessions-screen-menus';
 import { makeSnoozeSession, useUnifiedList } from './sessions-screen/use-unified-list';
-import { machineTabsVisible } from './sessions-screen/machineStripPolicy';
 import { useListInventories, withoutSessions } from '../cloudBoxes/listInventories';
 import { usePrimaryComputer } from '../settingsSync/primary';
 import { useSidebarOrganization } from '../settingsSync/sidebarOrganization';
@@ -599,7 +594,7 @@ export default function SessionsScreen({ navigation }: Props) {
     [inventoriesByMachineId, selectedWorkspaceIdByMachine],
   );
   /*
-   * The one list of every computer while Separate by machine is off (components/sessions/drawerModel.ts): its Space
+   * The one list of every computer (components/sessions/drawerModel.ts): its Space
    * row is every computer's Spaces added together, and its dots count every computer's sessions.
    */
   // Under the Unified list only the computers' Spaces are read from it, which no session decides.
@@ -608,6 +603,7 @@ export default function SessionsScreen({ navigation }: Props) {
     () => (unifiedShown ? withoutSessions(inventoriesByMachineId) : inventoriesByMachineId),
     [unifiedShown, inventoriesByMachineId],
   );
+  const hiddenComputers = useShownComputersStore((state) => state.hidden);
   const everyComputer = useMemo(
     () =>
       machine === null
@@ -619,12 +615,34 @@ export default function SessionsScreen({ navigation }: Props) {
               selectedWorkspaceId,
               workspaceIdOf,
               selectedSpaceId: '',
+              hiddenComputers,
             },
             machine,
           ),
-    [machine, machines, spaceInventories, selectedWorkspaceId, workspaceIdOf],
+    [machine, machines, spaceInventories, selectedWorkspaceId, workspaceIdOf, hiddenComputers],
   );
   const listSummary = everyComputer?.summary ?? selectedSummary;
+  /** What Sort & Filter › Computers offers, while the list is one of several computers (./shownComputers.ts). */
+  const computerRows = useMemo(
+    (): ComputerRow[] =>
+      everyComputer === null || machines.length < 2
+        ? []
+        : machines.map((entry) => {
+            const inventory = inventoriesByMachineId[entry.id];
+            return {
+              machineId: entry.id,
+              label: machineDisplayLabel(entry),
+              connected: inventory !== undefined && inventory.summary !== null && inventory.lastError === null,
+              hidden: hiddenComputers.machines.includes(entry.id),
+              wait: everyComputer.leftOut?.waits.get(entry.id) ?? null,
+            };
+          }),
+    [everyComputer, machines, inventoriesByMachineId, hiddenComputers],
+  );
+  const showEveryComputer = useCallback(
+    () => useShownComputersStore.getState().change('machines', [], useShownComputersStore.getState().hidden.machines),
+    [],
+  );
   const machineSpaces = useMemo(
     () =>
       listSummary === null ? EMPTY_SIDEBAR_SPACES : hiddenShown ? listSummary.sidebarSpaces : rowSpaces(listSummary),
@@ -827,6 +845,7 @@ export default function SessionsScreen({ navigation }: Props) {
    */
   const storedTagFilters = useTagFilterStore((state) => state.filters);
   useEffect(() => void useTagFilterStore.getState().hydrate(), []);
+  useEffect(() => void useShownComputersStore.getState().hydrate(), []);
   // Session Tags off on the computer (`sessions/sessionTagsSwitch.ts`): no tag rows, and a stored filter filters
   // nothing until it is turned back on.
   const sessionTagsOn = sessionTagsOnIn(selectedSummary);
@@ -890,6 +909,7 @@ export default function SessionsScreen({ navigation }: Props) {
         workspaceIdOf,
         tagFilters,
         tagFilterLabel: tagFilters.map(tagLabel).join(' or '),
+        hiddenComputers,
         autopilot: autopilotOn,
         pickedShortNames,
         collapse: {
@@ -911,6 +931,7 @@ export default function SessionsScreen({ navigation }: Props) {
       selectedSpaceId,
       selectedWorkspaceId,
       workspaceIdOf,
+      hiddenComputers,
       tagFilters,
       tagLabel,
       collapse.expandedProjectsByMachine,
@@ -965,35 +986,24 @@ export default function SessionsScreen({ navigation }: Props) {
     [retryMachine, setTransientStatus],
   );
 
-  /*
-   * Project layout has one tab per visible machine, in saved order, then the "+" tab.
-   * The glyph's retry goes through the inventory store by id and never touches
-   * the selection, so retrying an unselected machine leaves the drawer in place.
-   */
-  const machineTabs = useMemo((): MachineTabStripItem[] => {
-    const tabs = machines.map((entry): MachineTabItem => {
-      const inventory = inventoriesByMachineId[entry.id];
-      const connectionState = inventoryConnectionState(inventory);
-      const counts = machineSessionCounts(inventory?.summary ?? null);
-      const iconFacts = computerIconFacts[entry.id];
-      const slow = connectionState === 'connected' && connectionHealth[entry.id]?.slowSince != null;
-      const explained = connectionState === 'failed' || connectionState === 'disconnected' || slow;
-      return {
-        id: entry.id,
-        label: machineDisplayLabel(entry),
-        connectionState,
-        connectionLabel:
-          connectionState === 'failed' && inventory?.lastError
-            ? inventory.lastError
-            : StripCopy.connection[connectionState],
-        slow,
-        onConnect: explained ? () => setOverlay({ kind: 'connections' }) : undefined,
-        counts,
-        icon: iconFacts !== undefined ? computerLook(iconFacts) : undefined,
-      };
-    });
-    return [...tabs, MACHINE_TAB_ADD];
-  }, [machines, inventoriesByMachineId, computerIconFacts, connectionHealth]);
+  /** How each computer is connected, for its notice line and its menu's subtitle. */
+  const connections = useMemo(
+    () =>
+      machines.map((entry) => {
+        const inventory = inventoriesByMachineId[entry.id];
+        const connectionState = inventoryConnectionState(inventory);
+        return {
+          id: entry.id,
+          connectionState,
+          connectionLabel:
+            connectionState === 'failed' && inventory?.lastError
+              ? inventory.lastError
+              : StripCopy.connection[connectionState],
+          slow: connectionState === 'connected' && connectionHealth[entry.id]?.slowSince != null,
+        };
+      }),
+    [machines, inventoriesByMachineId, connectionHealth],
+  );
 
   /*
    * Each computer's icon (machines/computerIcons.ts): asked once a connected computer's sessions have loaded, asked
@@ -1009,26 +1019,13 @@ export default function SessionsScreen({ navigation }: Props) {
       if (isConnected(entry.id)) void readComputerIcon(entry);
       else forgetComputerIcon(entry.id);
     }
-    // The computers the list shows: one, with Separate by machine on in the Project list (not Active projects, which
-    // lists every computer), so its rows carry no computer icon, as on the desktop (native_sidebar/computer_mark.rs).
-    const oneComputer =
-      selectedSummary?.separateByMachine === true &&
-      selectedSummary.sidebarView !== 'unified' &&
-      selectedSpaceId !== ACTIVE_SPACE_ID;
-    setConnectedComputers(
-      machines
-        .filter((entry) => isConnected(entry.id) && (!oneComputer || entry.id === machine?.id))
-        .map((entry) => entry.id),
-    );
-  }, [machines, inventoriesByMachineId, selectedSummary, selectedSpaceId, machine]);
+    setConnectedComputers(machines.filter((entry) => isConnected(entry.id)).map((entry) => entry.id));
+  }, [machines, inventoriesByMachineId]);
 
-  /** The tab's connection line (the failure reason when failed): the long-press menu subtitle. */
+  /** A computer's connection line (the failure reason when failed): its menu's subtitle. */
   const machineConnectionLine = useCallback(
-    (machineId: string): string | undefined => {
-      const tab = machineTabs.find((item): item is MachineTabItem => !('kind' in item) && item.id === machineId);
-      return tab?.connectionLabel;
-    },
-    [machineTabs],
+    (machineId: string): string | undefined => connections.find((item) => item.id === machineId)?.connectionLabel,
+    [connections],
   );
 
   // -------------------------------------------------------------------------
@@ -1108,46 +1105,40 @@ export default function SessionsScreen({ navigation }: Props) {
     wall: tileColumns === null ? null : { columns: tileColumns, appearance: sidebarAppearance },
   });
   useOpenProjectDraftsOnArrival(inventoriesByMachineId, !unified.on);
+  useShowOpenedComputer(inventoriesByMachineId);
   const pullRefresh = useCallback((): void => {
     if (machine === null) return;
     setPullRefreshing(true);
     const done = (): void => setPullRefreshing(false);
     // A pull is the person asking: computers waiting after unanswered dials are dialled now (dialBackoff.ts).
-    const everyComputer = unified.on || gxAir;
-    for (const entry of everyComputer ? machines : [machine]) clearDialBackoff(entry.id, 'pull to refresh');
+    for (const entry of machines) clearDialBackoff(entry.id, 'pull to refresh');
     // Fresh on every computer: `refreshAll` would join a poll already under way and settle on
     // what it read before the pull.
-    const refreshed = everyComputer
-      ? Promise.all(machines.map((entry) => refreshMachineFresh(entry)))
-      : refreshMachineFresh(machine);
-    void refreshed.then(done, done);
-  }, [machine, machines, unified.on, gxAir, refreshMachineFresh]);
+    void Promise.all(machines.map((entry) => refreshMachineFresh(entry))).then(done, done);
+  }, [machine, machines, refreshMachineFresh]);
   const notices = machines.flatMap((entry) => {
-    const tab = machineTabs.find((item): item is MachineTabItem => !('kind' in item) && item.id === entry.id);
+    const connection = connections.find((item) => item.id === entry.id);
     const notice = machineNotice(
       machineShortName(entry),
       inventoriesByMachineId[entry.id],
-      tab?.connectionState ?? 'disconnected',
-      tab?.slow === true,
+      connection?.connectionState ?? 'disconnected',
+      connection?.slow === true,
     );
     return notice === null ? [] : [{ machineId: entry.id, notice }];
   });
-  // The line speaks for every computer, merged list or computer tabs, and is the only thing about computers above the
-  // tabs (CDXC:RemoteMachines 2026-12-06 in sessions-screen/MachineNotice.tsx); one that can't be reached only dims its
+  // The line speaks for every computer, and is the only thing about computers above the
+  // list (CDXC:RemoteMachines 2026-12-06 in sessions-screen/MachineNotice.tsx); one that can't be reached only dims its
   // chats.
   const shownNotices = useShownNotices(notices);
   const phoneOffline = useAwayComputersStore((state) => state.phoneOffline);
   const statusLine = drawerStatusLine(machine === null ? null : machineDisplayLabel(machine));
-  const tabsShown =
-    !gxAir && machineTabsVisible(unified.on, machines.length, selectedSummary?.separateByMachine === true);
   const noticeShown = shownNotices.length > 0 || phoneOffline;
-  const sortedConnectionEntries = useConnectionEntries(machines, tailscaleConnected, true);
   useWallPreviews(tilesShown && isFocused, unified.on ? unified.wallTargets : classicWallTargets);
 
   /*
    * The sessions that wait for the user, for the Inbox line above the bottom bar (`triage/InboxLine.tsx`), from the list's
    * own scope: the shown workspace and Space as the Project list's tag filter leaves them (the Autopilot list has no tag
-   * filter), of every computer while it is one list and of the selected one with a tab each, or every computer of the
+   * filter), of every computer, or every computer of the
    * Unified list as its filter and search leave them (`triage/model.ts`).
    */
   const triageWaits = useMemo((): TriageWait<MachineRecord>[] | null => {
@@ -1170,6 +1161,7 @@ export default function SessionsScreen({ navigation }: Props) {
         selectedSessionKey,
         nowMs: Math.max(sessionListNowMs, spaceCountsNowMs),
         tagFilters: shownTagFilters,
+        hiddenComputers: autopilotOn ? undefined : hiddenComputers,
       },
       machine,
     );
@@ -1187,6 +1179,7 @@ export default function SessionsScreen({ navigation }: Props) {
     spaceCountsNowMs,
     autopilotOn,
     tagFilters,
+    hiddenComputers,
     unified.on,
     unified.view,
     machines,
@@ -1346,7 +1339,14 @@ export default function SessionsScreen({ navigation }: Props) {
    */
   const openNewSessionSheet = (menu = false): void => {
     const currentMachineId = machine?.id ?? '';
-    if (openNewSessionMenu({ currentMachineId, selectedSessionKey, unifiedOn: unified.on, menu })) return;
+    const opened = openNewSessionMenu({
+      currentMachineId,
+      selectedSessionKey,
+      unifiedOn: unified.on,
+      hidden: unified.on || computerRows.length === 0 ? NOTHING_HIDDEN : hiddenComputers,
+      menu,
+    });
+    if (opened) return;
     const empty = newSessionEmptyList(newSessionComputersNow());
     if (empty.kind === 'addComputer') navigation.navigate('ConnectChoose');
     else if (empty.kind === 'addProject') openAddProject(currentMachineId);
@@ -1642,9 +1642,6 @@ export default function SessionsScreen({ navigation }: Props) {
   const openChiefEarlierChat = useCallback(
     (target: MachineRecord, { chat }: ChiefEarlierRow): void => {
       setChiefEarlierSheet(null);
-      // The one list of every computer holds that computer already; with one computer shown, the list goes to it.
-      const apart = machine !== null && inventoriesByMachineId[machine.id]?.summary?.separateByMachine === true;
-      if (apart && machine.id !== target.id) selectMachine(target.id);
       if (chat.closed) {
         setProgress('Opening the chat…');
         void restoreClosedSession(target, chat)
@@ -1805,6 +1802,8 @@ export default function SessionsScreen({ navigation }: Props) {
         : withMachine(machineId, (target) =>
             setOverlay({ kind: 'projectMenu', ctx: { machine: target, header }, menuPath: [] }),
           ),
+    projectComputers: (machineId, header) =>
+      withMachine(machineId, (target) => setOverlay({ kind: 'projectComputers', ctx: { machine: target, header } })),
     collectionMenu: (machineId, header) =>
       withMachine(machineId, (target) =>
         setOverlay({ kind: 'collectionMenu', ctx: { machine: target, header }, view: 'root' }),
@@ -1855,7 +1854,8 @@ export default function SessionsScreen({ navigation }: Props) {
     stateCard: (machineId, item) => {
       // The card's main button: the tag filter's empty card clears the filter, an empty list starts a session,
       // no computer adds one, and a connection that needs attention opens the computer's recovery menu.
-      if (tagFilters.length > 0 && item.variant === 'empty') useTagFilterStore.getState().clear();
+      if (item.hiddenComputers === true) showEveryComputer();
+      else if (tagFilters.length > 0 && item.variant === 'empty') useTagFilterStore.getState().clear();
       else if (item.variant === 'empty') openNewSessionSheet();
       else if (item.variant === 'noMachines') navigation.navigate('ConnectChoose');
       else setOverlay({ kind: 'recovery', machine: machineById(machineId) });
@@ -2289,10 +2289,13 @@ export default function SessionsScreen({ navigation }: Props) {
   const bandTitleRoom =
     buttonsRoom + HEADER_GAP - BAND_ROW_PADDING - buttonsInRow * (HEADER_BAND_BUTTONS.size + HEADER_BAND_BUTTONS.gap);
   const titleWordShown = !inBand || (shortTitleWidth > 0 && bandTitleRoom >= shortTitleWidth);
+  /** The title's long press: the computers, each opening its menu; with one computer, that menu. */
   const openMachineMenu = (): void => {
     if (machine === null) return;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    setOverlay({ kind: 'machineMenu', ctx: { machine } });
+    setOverlay(
+      machines.length > 1 ? { kind: 'machinePicker', purpose: 'menus' } : { kind: 'machineMenu', ctx: { machine } },
+    );
   };
   /** What stands at the right of the header, whichever title it has. */
   const headerButtons = (
@@ -2430,7 +2433,7 @@ export default function SessionsScreen({ navigation }: Props) {
           {/*
             Manual refresh is pull-to-refresh on the list below, so the title has
             the header row's leading space to itself. Long-pressing it opens the
-            selected machine's menu, the same menu a long press on its tab opens.
+            computers, each with its menu (`openMachineMenu`).
           */}
           {titleShown ? (
             <Pressable
@@ -2468,27 +2471,6 @@ export default function SessionsScreen({ navigation }: Props) {
           {headerButtons}
         </View>
       )}
-      {tabsShown ? (
-        <MachineTabs
-          items={machineTabs}
-          selectedMachineId={machine === null ? null : machine.id}
-          onSelect={(machineId) => {
-            // The tab you are already on opens its menu, Open screen first (remoteScreen/OpenScreenMenuRow.tsx).
-            if (machine !== null && machineId === machine.id) {
-              setOverlay({ kind: 'machineMenu', ctx: { machine } });
-              return;
-            }
-            selectMachine(machineId);
-          }}
-          onLongPress={(machineId) => {
-            const target = machineById(machineId);
-            if (target === null) return;
-            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-            setOverlay({ kind: 'machineMenu', ctx: { machine: target } });
-          }}
-          onAdd={() => navigation.navigate('ConnectChoose')}
-        />
-      ) : null}
       <StoreUpdateCard appearance={sidebarAppearance} />
       {machine !== null && !gxAir ? (
         <JustPairedLine
@@ -2796,7 +2778,18 @@ export default function SessionsScreen({ navigation }: Props) {
               style: [styles.list, styles.projectList, listEdges.scroll],
               contentContainerStyle: [styles.listContent, listEdges.content, listBottom],
               refreshControl: listRefreshControl,
-              ListHeaderComponent: <View style={styles.projectListEnds}>{extensionPanels.sections('projectsTop')}</View>,
+              ListHeaderComponent: (
+                <View style={styles.projectListEnds}>
+                  {!autopilotOn && computerRows.some((row) => row.hidden) ? (
+                    <ComputersLine
+                      rows={computerRows}
+                      onOpen={() => setOverlay({ kind: 'sortFilterComputers' })}
+                      onShowAll={showEveryComputer}
+                    />
+                  ) : null}
+                  {extensionPanels.sections('projectsTop')}
+                </View>
+              ),
               ListFooterComponent: (
                 <View style={styles.projectListEnds}>
                   {visibleEntries.emptyProjects > 0 ? (
@@ -2986,7 +2979,14 @@ export default function SessionsScreen({ navigation }: Props) {
         actions={actions}
         menus={menus}
         unified={unified}
-        sortFilter={{ summary: selectedSummary, hideProjects, offeredTagFilters, tagFilters, tagLabel }}
+        sortFilter={{
+          summary: selectedSummary,
+          hideProjects,
+          offeredTagFilters,
+          tagFilters,
+          tagLabel,
+          computers: computerRows,
+        }}
         machines={machines}
         machine={machine}
         selectMachine={selectMachine}
@@ -3002,7 +3002,7 @@ export default function SessionsScreen({ navigation }: Props) {
         phoneBoxStart={phoneBoxStart}
         setPhoneBoxStart={setPhoneBoxStart}
         afterProjectSheet={afterProjectSheet}
-        sortedConnectionEntries={sortedConnectionEntries}
+        tailscaleConnected={tailscaleConnected}
       />
 
       <PairingLevelSheet

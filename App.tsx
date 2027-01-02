@@ -27,6 +27,7 @@ import { initAppLifecycle } from './src/app/lifecycle';
 import { reconcileInheritedNative } from './src/app/inheritedNative';
 import { preloadStartupStorage } from './src/app/startupStorage';
 import { hydrateRemoteEnvironments } from './src/remote/commands';
+import { initKeptSends } from './src/chat/rust/initKeptSends';
 import { hydrateServerEndpointCache } from './src/chat/rust/serverEndpoint';
 import { initRouteMoveBack } from './src/app/routeMoveBack';
 import { initSettingsSync } from './src/settingsSync/settingsSync';
@@ -41,6 +42,7 @@ import { initPersistentNotification } from './src/app/persistentNotification';
 import { securityNoticeTarget } from './src/app/securityNotice';
 import { movesSavedData } from './src/machines/sameServerHeal';
 import { useMachinesStore } from './src/machines/store';
+import { READ_MARKS_STORAGE_KEY } from './src/inventory/readMarks';
 import { useInventoryStore } from './src/inventory/store';
 import { initAttentionNotifications } from './src/notifications/feedStore';
 import { initPaneLayouts } from './src/panes/store';
@@ -50,6 +52,7 @@ import { useExtraKeysStore } from './src/settings/extraKeys';
 import { initSettingsNativeSync } from './src/settings/nativeSync';
 import { CHECK_ROWS_STORAGE_KEY, loadCheckRows } from './src/screens/settings/checkRows';
 import { useSettingsStore, useWordsInUse } from './src/settings/store';
+import { initReadMarks } from './src/terminal/attention';
 import { initChatGridClaim } from './src/terminal/chatGridClaim';
 import { initTerminalKeepAwake } from './src/terminal/keepAwake';
 import { initTerminalEvents, useTerminalStore } from './src/terminal/sessions';
@@ -296,11 +299,13 @@ function AppContent() {
       RELOAD_RESTORE_STORAGE_KEY,
       VOICE_CAPABLE_STORAGE_KEY,
       CHECK_ROWS_STORAGE_KEY,
+      READ_MARKS_STORAGE_KEY,
     ]);
     loadCheckRows();
     initTerminalEvents();
     initTabTitleSync();
     initNotSentKeys();
+    initReadMarks();
     initZmxDisplayPolicy();
     initAppLifecycle();
     initPersistentNotification();
@@ -313,6 +318,7 @@ function AppContent() {
     initWidgets();
     initPushNotifications();
     initAutoReconnect();
+    initKeptSends();
     initRouteMoveBack();
     // A computer that accepts this phone's own key ends the tunnel on the shared key: dial again on the new one.
     installEasyConnectLinkKeys(redialAfterServerStop);

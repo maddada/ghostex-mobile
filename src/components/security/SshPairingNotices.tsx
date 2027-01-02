@@ -50,6 +50,12 @@ function singleTitle(pairing: SshPairing): string {
 }
 
 export default function SshPairingNotices() {
+  const hasShown = useSshPairings((state) => shownSshPairings(state).length > 0);
+  if (!hasShown) return null;
+  return <SshPairingNoticesCard />;
+}
+
+function SshPairingNoticesCard() {
   const pairings = useSshPairings((state) => state.pairings);
   const hidden = useSshPairings((state) => state.hidden);
   const unreachable = useSshPairings((state) => state.unreachable);

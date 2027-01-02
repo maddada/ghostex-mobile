@@ -100,7 +100,18 @@ function mount(Component: (props: any) => ReactNode, props: Record<string, unkno
       dirty = false;
       cursor = 0;
       drawn = [];
-      list(Component(props), drawn);
+      let tree = Component(props);
+      if (
+        tree !== null &&
+        typeof tree === 'object' &&
+        'type' in tree &&
+        typeof (tree as { type: unknown }).type === 'function' &&
+        ((tree as { type: { name?: string } }).type.name === 'OpenPageSheet')
+      ) {
+        const element = tree as unknown as { type: (p: any) => ReactNode; props: any };
+        tree = element.type(element.props);
+      }
+      list(tree, drawn);
       const due = effects;
       effects = [];
       due.forEach((run) => run());
@@ -248,6 +259,37 @@ describe('a Live page opens', () => {
       expect(uri.startsWith(`http://127.0.0.1:40123${PAGE.path}`)).toBe(true);
       expect(sheet.windows().length).toBe('inside' in props ? 0 : 1);
     });
+});
+
+describe('where a Live page opens', () => {
+  const scripts = async (step?: object) => {
+    const sheet = mount(PageSheet as never, {
+      chat: { state: null, dispatch: () => undefined },
+      machine: MACHINE,
+      page: PAGE,
+      starredPages: [],
+      onClose: () => undefined,
+      onOpenLink: () => undefined,
+      ...(step !== undefined ? { step, onStep: () => undefined } : {}),
+    });
+    await settle();
+    sheet.update();
+    const view = sheet.one('WebView').props;
+    return [view.injectedJavaScriptBeforeContentLoaded, view.injectedJavaScript] as string[];
+  };
+  const named = `window.__gxFromTop = "${PAGE.path.split('/').pop()}";`;
+
+  test('from its top after Previous or Next, said before the script that scrolls back', async () => {
+    for (const script of await scripts({ at: 2, of: 5, fromTop: true })) {
+      const said = script.indexOf(named);
+      expect(said >= 0 && said < script.indexOf('const scrollUrl')).toBe(true);
+    }
+  });
+
+  test('where it was left from its row and from a card', async () => {
+    for (const script of [...(await scripts({ at: 2, of: 5 })), ...(await scripts())])
+      expect(script.includes(named)).toBe(false);
+  });
 });
 
 describe('back on the page sheet', () => {

@@ -58,7 +58,7 @@ import { GhostexNative } from '../../../../modules/ghostex-native/src';
 import { useKeyboardTop } from '../../../components/common/keyboard/keyboardFrame';
 import { foldUpperHalfInset } from '../../../components/common/verticalBar/layout';
 import { useLaptopFold } from '../../../components/common/verticalBar/laptopFold';
-import { WebPreviewCopy } from '../../../copy';
+import { SharePageCopy, WebPreviewCopy } from '../../../copy';
 import type { MachineConnectionTarget } from '../../../machines/credentials';
 import { describeForwardFailure, type WebPreviewFailure } from '../../../webPreview/forwards';
 import {
@@ -84,8 +84,6 @@ import { ImageViewerModal, type ImageViewerList } from './ImageViewer';
 import { CardMoreMenu, joinMenus, pageMenuRows } from './CardMoreMenu';
 import { PageFindBar, usePageFind } from './PageFindBar';
 import type { MenuRow } from '../composer/MenuSheet';
-import { useMachineShares, useShareLinksSupported } from '../../../sharing/api';
-import { canSendToClaude, sendPageToClaude } from '../../../sharing/sendToClaude';
 import { ShareLinkSheet } from '../../../sharing/ShareLinkSheet';
 import { useHeldLinkMenu } from '../../../webPreview/HeldLinkMenu';
 import { LINK_LONG_PRESS_SCRIPT } from '../../../webPreview/linkLongPress';
@@ -120,6 +118,7 @@ import {
   setWaitingScript,
   tookScript,
   type HandedAt,
+  fromTopScript,
 } from './pageSheetScript';
 import { AlertOutlet, closeOrCancelAlert } from '../../../components/common/dialog/AlertHost';
 import { showAlert } from '../../../components/common/dialog/alert';
@@ -317,7 +316,12 @@ export type InlinePage = {
   asks: boolean;
 };
 
-export function PageSheet({
+export function PageSheet(props: PageSheetProps) {
+  if (props.page === null) return null;
+  return <OpenPageSheet {...props} page={props.page} />;
+}
+
+function OpenPageSheet({
   chat,
   machine,
   page,
@@ -350,8 +354,6 @@ export function PageSheet({
   const P = useTranscriptTheme();
   const safe = useModalSafeArea();
   const windowDims = useWindowDimensions();
-  const canShare = useShareLinksSupported(machine);
-  const { pages: sharedPages } = useMachineShares(machine.id);
   const [shareOpen, setShareOpen] = useState(false);
   // Laptop pose: the page area's bottom edge in the window (the sheet covers the window from its top), so the page
   // ends above the fold.
@@ -511,23 +513,25 @@ export function PageSheet({
     !waiting && page !== null && uri !== null && appActive && pictures === null,
   );
   const askDictation = dictation.asked;
+  const pageStart = step?.fromTop === true && pageId !== null ? fromTopScript(pageId) : null;
   const beforeContentScript = useMemo(
     () =>
       [
         pageSleepGuardScript(waiting),
         LIGHT_CARDS_SCRIPT,
+        pageStart,
         PAGE_SCRIPT,
         dictation.available ? PAGE_DICTATION_SCRIPT : null,
         artBackdrop.glassScript,
       ]
         .filter((part): part is string => part !== null)
         .join('\n'),
-    [waiting, dictation.available, artBackdrop.glassScript],
+    [waiting, pageStart, dictation.available, artBackdrop.glassScript],
   );
   const afterContentScript = useMemo(
     () =>
-      `${LIGHT_CARDS_SCRIPT}\n${PAGE_SCRIPT}\n${artBackdrop.glassScript}\n${LINK_LONG_PRESS_SCRIPT}\n${askMenuScript(canAskForChanges)}\nif(window.__gxWaiting){if(window.__gxSetWaiting)window.__gxSetWaiting(true);${PAGE_LAID_OUT_SCRIPT}}\ntrue;`,
-    [artBackdrop.glassScript, canAskForChanges],
+      `${LIGHT_CARDS_SCRIPT}\n${pageStart ?? ''}\n${PAGE_SCRIPT}\n${artBackdrop.glassScript}\n${LINK_LONG_PRESS_SCRIPT}\n${askMenuScript(canAskForChanges)}\nif(window.__gxWaiting){if(window.__gxSetWaiting)window.__gxSetWaiting(true);${PAGE_LAID_OUT_SCRIPT}}\ntrue;`,
+    [pageStart, artBackdrop.glassScript, canAskForChanges],
   );
   useEffect(() => {
     if (uri === null || !pageLoaded) return;
@@ -1226,13 +1230,11 @@ export function PageSheet({
               snooze: canSnooze && inline === undefined,
               dismiss: canWithdraw && inline === undefined,
               starred: starredPages?.includes(pageId) ?? false,
-              shared: canShare ? sharedPages.has(pageId) : null,
               title,
               theme: pageTheme,
               askForChanges: canAskForChanges && !askInPage,
               answer,
               reload: true,
-              claude: canSendToClaude(machine),
             }),
           )}
           onTheme={(theme) => {
@@ -1257,12 +1259,20 @@ export function PageSheet({
           }
           color={P.primary}
           onSnoozed={close}
-          onShare={canShare ? () => setShareOpen(true) : undefined}
-          onSendToClaude={() => {
-            close();
-            void sendPageToClaude(machine, pageId, title);
-          }}
+          onShare={() => setShareOpen(true)}
         />
+      ) : null}
+      {pageId !== null ? (
+        // CDXC:LivePages 2027-01-01 DECISION: User: "different share icon, i like the 3 connected dots one, and please move it to be on the right side of the 3 dots" (Q4162), as on the desktop.
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={SharePageCopy.title}
+          onPress={() => setShareOpen(true)}
+          hitSlop={6}
+          style={({ pressed }) => [styles.share, pressed && { opacity: 0.6 }]}
+        >
+          <Glyph name="share-dots" size={18} color={P.primary} />
+        </Pressable>
       ) : null}
     </>
   );
@@ -1439,7 +1449,7 @@ export function PageSheet({
       />
     ) : null;
   const shareSheet =
-    canShare && pageId !== null ? (
+    pageId !== null ? (
       <ShareLinkSheet
         visible={shareOpen}
         machine={machine}
@@ -1587,6 +1597,7 @@ const useStyles = themedStyles((P) => ({
   heading: { flex: 1, minWidth: 0, justifyContent: 'center' },
   steps: { flexDirection: 'row' },
   title: { color: P.foreground, fontSize: SHEET_TITLE_SIZE, fontWeight: '600', includeFontPadding: false },
+  share: { width: 30, height: 28, alignItems: 'center', justifyContent: 'center', borderRadius: 8 },
   refresh: {
     flexDirection: 'row',
     alignItems: 'center',

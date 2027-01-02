@@ -23,6 +23,8 @@ import { chatTextSheet } from './chatText';
 
 const HINT_WIDTH = 236;
 
+type Anchor = { x: number; y: number; width: number; height: number };
+
 /**
  * A small (i) icon that shows `hint` in a bubble above it on a tap; a tap anywhere else closes it. Half folded like
  * a laptop a bubble that would reach into the fold's band from below it stands under the icon instead (hints keep
@@ -47,22 +49,7 @@ export function InfoHint({
   // Rendered both in transcript forms and in NoticeCard (outside TranscriptEnvProvider), so read the theme directly.
   const theme = useTranscriptTheme();
   const icon = useRef<ViewInstance>(null);
-  const [anchor, setAnchor] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
-  const [bubbleHeight, setBubbleHeight] = useState<number | null>(null);
-  const screen = useWindowDimensions();
-  const fold = useLaptopFold();
-  const close = () => {
-    setAnchor(null);
-    setBubbleHeight(null);
-  };
-  const left =
-    anchor === null ? 0 : Math.max(12, Math.min(anchor.x + anchor.width / 2 - 24, screen.width - HINT_WIDTH - 12));
-  const underIcon =
-    anchor !== null &&
-    fold !== null &&
-    bubbleHeight !== null &&
-    anchor.y - 8 > fold.top &&
-    anchor.y - 8 - bubbleHeight < fold.bottom;
+  const [anchor, setAnchor] = useState<Anchor | null>(null);
   return (
     <>
       <Pressable
@@ -79,27 +66,41 @@ export function InfoHint({
       >
         <Glyph name="info-circle" size={size} color={color ?? theme.muted} />
       </Pressable>
-      {anchor === null ? null : (
-        <Modal visible transparent animationType="fade" onRequestClose={close} statusBarTranslucent>
-          <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityLabel="Close the hint" />
-          <View
-            pointerEvents="none"
-            onLayout={(event) => setBubbleHeight(event.nativeEvent.layout.height)}
-            style={[
-              styles.bubble,
-              {
-                left,
-                ...(underIcon ? { top: anchor.y + anchor.height + 8 } : { bottom: screen.height - anchor.y + 8 }),
-                backgroundColor: theme.light ? '#fefefe' : '#1d1d1d',
-                borderColor: theme.light ? '#e5e5e5' : 'rgba(255,255,255,0.1)',
-              },
-            ]}
-          >
-            <Text style={[styles.bubbleText, { color: theme.foreground }]}>{hint}</Text>
-          </View>
-        </Modal>
-      )}
+      {anchor !== null ? <InfoHintModal anchor={anchor} hint={hint} onClose={() => setAnchor(null)} /> : null}
     </>
+  );
+}
+
+function InfoHintModal({ anchor, hint, onClose }: { anchor: Anchor; hint: string; onClose: () => void }) {
+  const theme = useTranscriptTheme();
+  const [bubbleHeight, setBubbleHeight] = useState<number | null>(null);
+  const screen = useWindowDimensions();
+  const fold = useLaptopFold();
+  const left = Math.max(12, Math.min(anchor.x + anchor.width / 2 - 24, screen.width - HINT_WIDTH - 12));
+  const underIcon =
+    fold !== null &&
+    bubbleHeight !== null &&
+    anchor.y - 8 > fold.top &&
+    anchor.y - 8 - bubbleHeight < fold.bottom;
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close the hint" />
+      <View
+        pointerEvents="none"
+        onLayout={(event) => setBubbleHeight(event.nativeEvent.layout.height)}
+        style={[
+          styles.bubble,
+          {
+            left,
+            ...(underIcon ? { top: anchor.y + anchor.height + 8 } : { bottom: screen.height - anchor.y + 8 }),
+            backgroundColor: theme.light ? '#fefefe' : '#1d1d1d',
+            borderColor: theme.light ? '#e5e5e5' : 'rgba(255,255,255,0.1)',
+          },
+        ]}
+      >
+        <Text style={[styles.bubbleText, { color: theme.foreground }]}>{hint}</Text>
+      </View>
+    </Modal>
   );
 }
 

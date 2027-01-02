@@ -44,6 +44,7 @@ import {
 } from '../../../broadcast/screenSpans';
 import { useWasmMaskedText, useWasmMaskedTexts } from '../../../broadcast/wasmMask';
 import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
+import { useSheetMount } from '../../../components/common/useSheetMount';
 import type { MachineConnectionTarget } from '../../../machines/credentials';
 import { CoordinatorGlyph } from '../../../components/sessions/icons';
 import { sidebarInk } from '../../../components/sessions/rows';
@@ -115,21 +116,7 @@ export function cutReplyName(name: string): string {
   return chars.length <= 60 ? name : `${chars.slice(0, 59).join('').trimEnd()}…`;
 }
 
-export function ReplySheet({
-  quote,
-  quoteSource,
-  question,
-  placeholder,
-  chat,
-  onClose,
-  onReply,
-  initialText = '',
-  onChangeText,
-  sendOnly = false,
-  sendLabel,
-  refuse,
-  extras,
-}: {
+type ReplySheetProps = {
   /** The Reply row's `quote` (Add to Chat's text); null closes the sheet. */
   quote: string | null;
   /** The real message the quote's words were selected from, so Broadcast mode masks them as they read there. */
@@ -158,14 +145,44 @@ export function ReplySheet({
   refuse?: (words: string) => string | null;
   /** Voice and pictures, for a question's Reply. */
   extras?: ReplyExtras;
+};
+
+export function ReplySheet(props: ReplySheetProps) {
+  const { mounted: sheetMounted, done } = useSheetMount(props.quote !== null);
+  const [inFlight, setInFlight] = useState(false);
+  return sheetMounted || inFlight ? (
+    <ReplySheetBody {...props} onAfterClose={done} onInFlightChange={setInFlight} />
+  ) : null;
+}
+
+function ReplySheetBody({
+  quote,
+  quoteSource,
+  question,
+  placeholder,
+  chat,
+  onClose,
+  onReply,
+  initialText = '',
+  onChangeText,
+  sendOnly = false,
+  sendLabel,
+  refuse,
+  extras,
+  onAfterClose,
+  onInFlightChange,
+}: ReplySheetProps & {
+  onAfterClose: () => void;
+  onInFlightChange: (inFlight: boolean) => void;
 }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
   const broadcastMode = useBroadcastMode();
-  const [text, setText] = useState('');
-  const [caret, setCaret] = useState(0);
+  const [initial] = useState(() => splitPictures(initialText));
+  const [text, setText] = useState(initial.text);
+  const [caret, setCaret] = useState(initial.text.length);
   const [mentionPopup, setMentionPopup] = useState<JsonRecord | null>(null);
-  const [pictures, setPictures] = useState<Picture[]>([]);
+  const [pictures, setPictures] = useState<Picture[]>(initial.pictures);
   const [voice, setVoice] = useState<'idle' | 'recording' | 'transcribing'>('idle');
   const [status, setStatus] = useState<{ text: string; error: boolean } | null>(null);
   const [placed, setPlaced] = useState<{ start: number; end: number } | null>(null);
@@ -187,8 +204,8 @@ export function ReplySheet({
       setHoldHint(null);
     }, HOLD_HINT_MS);
   };
-  const selection = useRef({ start: 0, end: 0 });
-  const textRef = useRef('');
+  const selection = useRef({ start: initial.text.length, end: initial.text.length });
+  const textRef = useRef(initial.text);
   textRef.current = text;
   const open = useRef(false);
   open.current = quote !== null;
@@ -199,7 +216,13 @@ export function ReplySheet({
   const keep = useRef(onChangeText);
   if (quote !== null) keep.current = onChangeText;
   // Every Reply starts with the session's Reply draft, its pictures as tiles (`replyDrafts.ts`).
+  // Initial open is seeded in `useState` above; subsequent quote changes (e.g. rapid reopen) reset here.
+  const firstQuote = useRef(true);
   useEffect(() => {
+    if (firstQuote.current) {
+      firstQuote.current = false;
+      return;
+    }
     if (quote !== null) {
       const kept = splitPictures(initialText);
       setText(kept.text);
@@ -283,6 +306,16 @@ export function ReplySheet({
     // Only a change of the draft itself keeps it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text, pictures]);
+  const saving = pictures.some((picture) => picture.path === null);
+  // Keep ReplySheetBody mounted across close until an in-flight transcription or picture upload finishes
+  // and persists to `keep.current`/`onChangeText` (this effect runs after the draft-save effect above).
+  const inFlightNow = voice === 'transcribing' || saving;
+  const reportedInFlight = useRef(false);
+  useEffect(() => {
+    if (reportedInFlight.current === inFlightNow) return;
+    reportedInFlight.current = inFlightNow;
+    onInFlightChange(inFlightNow);
+  }, [inFlightNow, onInFlightChange]);
   // A placed caret is handed to the field once, then released to the reader.
   useEffect(() => {
     if (placed !== null) setPlaced(null);
@@ -407,7 +440,6 @@ export function ReplySheet({
   const shownQuestion = question === undefined ? question : !broadcastMode ? question : masksHeld ? '' : maskedQuestion;
   // For Send answer: the sheet can open with a draft of earlier, which the next tap would send.
   const guard = useAnswerGuard(question ?? '', [], quote !== null);
-  const saving = pictures.some((picture) => picture.path === null);
   const button = (label: string, action: ReplyAction, primary: boolean) => (
     <Pressable
       accessibilityRole="button"
@@ -524,6 +556,7 @@ export function ReplySheet({
     <Sheet
       visible={quote !== null}
       onClose={onClose}
+      onAfterClose={onAfterClose}
       wholeTitle={shownQuestion !== undefined}
       title={shownQuestion === undefined ? 'Reply' : shownQuestion.length > 0 ? shownQuestion : 'Your answer'}
     >

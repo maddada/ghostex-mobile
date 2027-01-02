@@ -15,6 +15,7 @@ import { Glyph } from '../chat/native/transcript/icons';
 import { Masked } from '../broadcast/Masked';
 import MarkdownBox from '../components/common/MarkdownBox';
 import BottomSheet from '../components/common/BottomSheet';
+import { useSheetMount } from '../components/common/useSheetMount';
 import { ChevronLeftGlyph } from '../components/sessions/icons';
 import { agentIconColor, resolveAgentIconId } from '../contract/mobileSummary';
 import { DialogButton } from '../components/common/dialog/DialogParts';
@@ -126,23 +127,7 @@ export type DetailSheetTarget =
   | { readonly kind: 'automation'; readonly automation: AutomationDefinition }
   | { readonly kind: 'run'; readonly run: AutomationRun; readonly fromAutomationId?: string };
 
-export function AutomationDetailsBottomSheet({
-  target,
-  state,
-  nowMs,
-  busyId,
-  onToggleEnabled,
-  onRunNow,
-  onEdit,
-  onDelete,
-  onSelectRun,
-  onBackToAutomation,
-  onOpenSession,
-  onMarkRead,
-  onMarkAllRead,
-  onArchive,
-  onClose,
-}: {
+type AutomationDetailsBottomSheetProps = {
   target: DetailSheetTarget | null;
   state: AutomationState;
   nowMs: number;
@@ -158,7 +143,32 @@ export function AutomationDetailsBottomSheet({
   onMarkAllRead: (automationId: string) => void;
   onArchive: (run: AutomationRun) => void;
   onClose: () => void;
-}) {
+};
+
+export function AutomationDetailsBottomSheet(props: AutomationDetailsBottomSheetProps) {
+  const { mounted, done } = useSheetMount(props.target !== null);
+  if (!mounted) return null;
+  return <AutomationDetailsBottomSheetBody {...props} onClosed={done} />;
+}
+
+function AutomationDetailsBottomSheetBody({
+  target,
+  state,
+  nowMs,
+  busyId,
+  onToggleEnabled,
+  onRunNow,
+  onEdit,
+  onDelete,
+  onSelectRun,
+  onBackToAutomation,
+  onOpenSession,
+  onMarkRead,
+  onMarkAllRead,
+  onArchive,
+  onClose,
+  onClosed,
+}: AutomationDetailsBottomSheetProps & { onClosed: () => void }) {
   useHour24();
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
@@ -528,7 +538,7 @@ export function AutomationDetailsBottomSheet({
   }
 
   return (
-    <BottomSheet visible={target !== null} onClose={onClose}>
+    <BottomSheet visible={target !== null} onClose={onClose} onClosed={onClosed}>
       {content}
     </BottomSheet>
   );

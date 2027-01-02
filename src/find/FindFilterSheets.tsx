@@ -11,6 +11,7 @@ import { Pressable, Text, TextInput, View } from 'react-native';
 import { maskHomePath, useKnownMaskValues } from '../broadcast/mask';
 import { useWasmMaskedTexts } from '../broadcast/wasmMask';
 import BottomSheet from '../components/common/BottomSheet';
+import { useSheetMount } from '../components/common/useSheetMount';
 import { CheckGlyph } from '../components/onboarding/SetupIcons';
 import { FindPromptsCopy } from '../copy';
 import { useBroadcastMode } from '../settingsSync/broadcastMode';
@@ -56,14 +57,7 @@ export function SheetRow({
   );
 }
 
-export function FindAgentFilterSheet({
-  visible,
-  colors,
-  selected,
-  onToggle,
-  onClear,
-  onClose,
-}: {
+export function FindAgentFilterSheet(props: {
   visible: boolean;
   colors: Readonly<Record<string, string>>;
   selected: readonly FindPromptAgent[];
@@ -71,9 +65,31 @@ export function FindAgentFilterSheet({
   onClear: () => void;
   onClose: () => void;
 }) {
+  const { mounted, done } = useSheetMount(props.visible);
+  if (!mounted) return null;
+  return <FindAgentFilterSheetBody {...props} onClosed={done} />;
+}
+
+function FindAgentFilterSheetBody({
+  visible,
+  colors,
+  selected,
+  onToggle,
+  onClear,
+  onClose,
+  onClosed,
+}: {
+  visible: boolean;
+  colors: Readonly<Record<string, string>>;
+  selected: readonly FindPromptAgent[];
+  onToggle: (agent: FindPromptAgent) => void;
+  onClear: () => void;
+  onClose: () => void;
+  onClosed: () => void;
+}) {
   const { appearance, styles } = useFindStyles();
   return (
-    <BottomSheet visible={visible} onClose={onClose}>
+    <BottomSheet visible={visible} onClose={onClose} onClosed={onClosed}>
       <Text style={styles.sheetTitle}>{FindPromptsCopy.agentsTitle}</Text>
       <SheetRow checked={selected.length === 0} label={FindPromptsCopy.allAgents} onPress={onClear} />
       {FIND_PROMPT_AGENTS.map((agent) => (
@@ -89,18 +105,32 @@ export function FindAgentFilterSheet({
   );
 }
 
-export function FindProjectFilterSheet({
+export function FindProjectFilterSheet(props: {
+  visible: boolean;
+  projects: readonly FindPromptProjectFacet[];
+  selected: string | null;
+  onSelect: (path: string | null) => void;
+  onClose: () => void;
+}) {
+  const { mounted, done } = useSheetMount(props.visible);
+  if (!mounted) return null;
+  return <FindProjectFilterSheetBody {...props} onClosed={done} />;
+}
+
+function FindProjectFilterSheetBody({
   visible,
   projects,
   selected,
   onSelect,
   onClose,
+  onClosed,
 }: {
   visible: boolean;
   projects: readonly FindPromptProjectFacet[];
   selected: string | null;
   onSelect: (path: string | null) => void;
   onClose: () => void;
+  onClosed: () => void;
 }) {
   const { appearance, styles } = useFindStyles();
   const broadcastMode = useBroadcastMode();
@@ -135,7 +165,7 @@ export function FindProjectFilterSheet({
   );
   const maskText = useWasmMaskedTexts(maskInputs);
   return (
-    <BottomSheet visible={visible} onClose={close}>
+    <BottomSheet visible={visible} onClose={close} onClosed={onClosed}>
       <Text style={styles.sheetTitle}>{FindPromptsCopy.projectsTitle}</Text>
       <TextInput
         keyboardAppearance={appearance.light ? 'light' : 'dark'}

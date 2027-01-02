@@ -36,6 +36,7 @@ import {
 import { resolveSessionTag } from '../../contract/sessionTags';
 import { SessionCopy } from '../../copy';
 import { SessionsPageCopy } from '../../copy/sessionsPage';
+import { useRowOpen } from '../../inventory/openPanes';
 import { useComputerTabIcon } from '../../machines/computerIcons';
 import { PLAIN_COMPUTER } from '../../machines/computerLook';
 import { useSettingsStore } from '../../settings/store';
@@ -56,6 +57,7 @@ import {
   PencilGlyph,
 } from './icons';
 import MergedPrSheet from './MergedPrSheet';
+import { OPEN_DOT_SIZE, OpenDot } from './OpenDot';
 import { ds, inkStyleSheets, inkWash, STATUS_DOT_SIZE, useSidebarInk } from './rows';
 import { looksAsleep, useCompletionFlash, useRenameShake, useRowLabelClock } from './SessionRow';
 import {
@@ -69,6 +71,7 @@ import {
   unsentDotLabel,
 } from './sessionStatus';
 import StatusDotStack, { GhostexAiDot } from './StatusDotStack';
+import { useShortSessionId } from './ShortSessionId';
 import { ChipGlyph, type WorkChipActions } from './WorkChips';
 
 /** The list's side margin, where a project's arrow stands. */
@@ -149,6 +152,7 @@ function ChatRow(props: ChatRowProps) {
   const { item, active, listMachineId, edge, surface, dimSleeping, voiceCall, answersOffers, actions } = props;
   const { session, capabilities, nesting, machineId } = item;
   const rowRef = useRef<ViewInstance | null>(null);
+  const openOnComputer = useRowOpen(machineId, session.sessionId, nesting?.collapsed === true);
   const ink = useSidebarInk();
   const inkStyle = inkStyles(ink);
   const nowMs = useRowLabelClock(session);
@@ -213,6 +217,7 @@ function ChatRow(props: ChatRowProps) {
   const maskedName = useWasmMaskedText(name);
   // Ghostex AI's name and a computer's own name stay real.
   const shownName = fixedName === undefined ? maskedName : name;
+  const id = useShortSessionId(item.chiefRow === true ? '' : session.sessionId, ink);
 
   const tag = resolveSessionTag(session, props.customSessionTags);
   const iconId = resolveAgentArtId(session.agentIcon, session.agentName.length > 0 ? session.agentName : session.agent);
@@ -365,7 +370,7 @@ function ChatRow(props: ChatRowProps) {
         ref={rowRef}
         accessibilityRole="button"
         // On Android a value alone would take the place of the words in the row.
-        accessibilityLabel={spokenValue === undefined ? undefined : shownName}
+        accessibilityLabel={spokenValue === undefined ? undefined : id ? `${shownName}, ${id.spoken}` : shownName}
         accessibilityValue={spokenValue}
         onPress={() => actions.open(item)}
         onLongPress={openMenu}
@@ -375,6 +380,10 @@ function ChatRow(props: ChatRowProps) {
           active ? inkStyle.active : pressed ? inkStyle.pressed : null,
         ]}
       >
+        {/* Beside the icons of the outermost rows, so a thread's dot stands under its coordinator's. */}
+        {openOnComputer && !active ? (
+          <OpenDot left={Math.max(LIST_GAP, edge - LIST_GAP) - OPEN_DOT_SIZE} middle={CHAT_ROW_HEIGHT / 2} />
+        ) : null}
         {Array.from({ length: depth }, (_, level) => (
           <View
             key={level}
@@ -424,6 +433,7 @@ function ChatRow(props: ChatRowProps) {
         {nameText}
         <View style={styles.end}>
           {marks}
+          {id?.chip}
           {quota !== null ? (
             <View accessible accessibilityLabel={quotaBadgeAccessibilityLabel(quota)} style={styles.pair}>
               <ClockGlyph size={14} color={amber} />
@@ -453,6 +463,10 @@ function ChatRow(props: ChatRowProps) {
           onKeep={() => answer('keep')}
           onCleanUp={() => answer('cleanUp')}
           onClose={() => setSheet(false)}
+          onClosed={() => {
+            setSheet(false);
+            setSheetUsed(false);
+          }}
         />
       ) : null}
     </Animated.View>

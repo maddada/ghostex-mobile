@@ -30,6 +30,9 @@ let slow = false;
 let takes = 0;
 /** How long its rows are on their way, and the messages that try the line. */
 let line = 0;
+/** The chats whose rows their computer was asked for, while a test wants to know. */
+let loads = null;
+let cutToolOutputs = true;
 /** What happens at the next answer that times the way. */
 let onTrip = () => undefined;
 let grown;
@@ -88,8 +91,9 @@ mock.module('./host', () => ({
 }));
 mock.module('./textAhead', () => ({
   ...real.textAhead,
-  keepChatText: async (target, { answered, stopped }) => {
+  keepChatText: async (target, { answered, stopped, ask }) => {
     log.push(`text ${target.sessionId}`);
+    if (loads !== null) await ask({ sessionId: target.sessionId, limit: 300, cutToolOutputs });
     if (line > 0) await new Promise((resolve) => setTimeout(resolve, line));
     answered?.();
     if (takes > 0) await new Promise((resolve) => setTimeout(resolve, takes));
@@ -115,6 +119,7 @@ mock.module('./transport', () => ({
     // One message comes before and after them, to time the way.
     if (limit === 1) return onTrip(), noteAsked(id)(true), { result: 'x'.repeat(4_000), error: null };
     if (limit === 20) tried.push(sessionId);
+    if (limit === 300) loads.push(sessionId);
     const end = beginLinkTransfer(id, 30_000);
     if (line > 0) await new Promise((resolve) => setTimeout(resolve, line));
     end(true);
@@ -127,6 +132,8 @@ mock.module('./wasm-core/bridge', () => ({
 }));
 mock.module('../../screens/terminal-screen/session-lookups', () => ({ ...real.lookups, sessionOpensInChatView: () => true }));
 const { initChatReadAhead, keepLastRows } = await import('./readAhead');
+const { whileWriting } = real.link;
+const { notePairingChanged } = await import('../../machines/pairingEpoch');
 const { beginLinkTransfer, noteAsked } = await import('../../remote/linkActivity');
 const { notePersonActive, personStartsWaiting } = await import('../../app/personWaits');
 const { useInventoryStore } = await import('../../inventory/store');
@@ -523,4 +530,73 @@ test('after a return to the app and on a new connection the line is tried as lat
     setTimeout(() => connects('two'), 3_500);
   });
   expect(other).toBeLessThan(5_000);
+});
+
+test('a touch or a message stops the work on rows at once, and what was loaded is not loaded again', async () => {
+  [line, takes] = [0, 1_000];
+  /** A chat's rows are there and being worked out when `act` happens; how often they were loaded until they were kept. */
+  const loaded = async (act, { meanwhile, held = 0 } = {}) => {
+    appState('background');
+    await pass(400_000);
+    forgotten('one');
+    did();
+    loads = [];
+    appState('active');
+    const id = await next('text');
+    await pass(300);
+    const over = act(id);
+    await pass(800);
+    expect(did()).toEqual(['stopped']);
+    meanwhile?.(id);
+    // Not before the person is quiet again, and nothing else comes ahead either.
+    await pass(Math.max(held, 2_000));
+    expect(did()).toEqual([]);
+    over?.();
+    expect(await next('text')).toBe(id);
+    await pass(1_100);
+    expect(did()).not.toContain('stopped');
+    const times = loads.filter((other) => other === id).length;
+    loads = null;
+    return times;
+  };
+  expect(await loaded(notePersonActive)).toBe(1);
+  // A message that is long on its way, without another touch.
+  const sends = () => {
+    let sent;
+    const way = new Promise((resolve) => void (sent = resolve));
+    const end = noteAsked('one');
+    void whileWriting('one', 'sendSessionChatMessage', {}, () => way);
+    return () => (end(true), sent());
+  };
+  expect(await loaded(sends, { held: 8_000 })).toBe(1);
+  // A chat that opens.
+  const opens = () => {
+    opening = true;
+    return () => void (opening = false);
+  };
+  expect(await loaded(opens, { held: 8_000 })).toBe(1);
+
+  // Something new in it meanwhile: it is asked for anew. So it is when its computer is another one now.
+  const writes = (id) => {
+    list[id] = { ...list[id], lastActiveAt: '90' };
+    publish();
+  };
+  expect(await loaded(notePersonActive, { meanwhile: writes })).toBe(2);
+  expect(await loaded(notePersonActive, { meanwhile: () => notePairingChanged('one') })).toBe(2);
+  // Its Ghostex cuts long tool outputs from now on.
+  expect(await loaded(notePersonActive, { meanwhile: () => void (cutToolOutputs = false) })).toBe(2);
+
+  // Opened or forgotten while its rows are worked out: what was loaded is gone, and doesn't come back with the touch.
+  // (A chat that sleeps, as another one would run from then on.)
+  const opened = (id) => {
+    list[id] = { ...list[id], isSleeping: true };
+    publish();
+    seen(real.host.rustChatKey({ machine, projectId: 'p', sessionId: id }));
+  };
+  expect(await loaded(opened)).toBe(2);
+  const forgets = () => {
+    forgotten('one');
+    notePersonActive();
+  };
+  expect(await loaded(forgets)).toBe(2);
 });

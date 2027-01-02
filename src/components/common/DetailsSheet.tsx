@@ -4,15 +4,16 @@
  * caller's responsibility). Half folded like a laptop it starts below the fold and its rows scroll inside.
  */
 
-import { useMemo } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Masked } from '../../broadcast/Masked';
 import Modal from './AppModal';
 import { useFoldSheetMaxHeight } from './foldAvoidance';
 import { useModalSafeArea } from './modalSafeArea';
 import SheetBackdrop from './SheetBackdrop';
+import { useModalFadeMount } from './useSheetMount';
 
 import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 
@@ -29,13 +30,36 @@ export type DetailsSheetProps = {
   onClose: () => void;
 };
 
-export default function DetailsSheet({ visible, title, subtitle, entries, onClose }: DetailsSheetProps) {
+export default function DetailsSheet(props: DetailsSheetProps) {
+  const { mounted, done } = useModalFadeMount(props.visible);
+  return mounted ? <DetailsSheetBody {...props} onAfterClose={done} /> : null;
+}
+
+function DetailsSheetBody({
+  visible,
+  title,
+  subtitle,
+  entries,
+  onClose,
+  onAfterClose,
+}: DetailsSheetProps & { onAfterClose: () => void }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const safe = useModalSafeArea();
   const foldMaxHeight = useFoldSheetMaxHeight({ avoidsKeyboard: false });
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  const onDismiss = useCallback(() => {
+    if (!visibleRef.current) onAfterClose();
+  }, [onAfterClose]);
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={onClose}
+      {...(Platform.OS === 'ios' ? { onDismiss } : {})}
+    >
       <View style={[styles.backdrop, safe.frame]}>
         <SheetBackdrop onPress={onClose} hasCloseButton={false} />
         <View

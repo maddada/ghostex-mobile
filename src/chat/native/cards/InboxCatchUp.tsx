@@ -82,6 +82,7 @@ import { AutopilotLine, hasAutopilotLine } from './AutopilotLine';
 import { RequestWords } from './RequestWords';
 import { RelayedAsk, RelayedAskEnd } from './RelayedApprovalCard';
 import { useSettle } from '../../../components/common/useSettle';
+import { useSheetMount } from '../../../components/common/useSheetMount';
 import { useKeyboardTop } from '../../../components/common/keyboard/keyboardFrame';
 import { reopenReply, useQuestionReplyOwner } from '../transcript/QuestionReply';
 import { SecretPing, secretOfRow } from './SecretRequestCard';
@@ -197,17 +198,27 @@ export function useCatchUpStart(run: JsonRecord | null): { value: JsonRecord | n
   return { value: there || !starting ? run : STARTING, started, end };
 }
 
-/** The run's card in a sheet: a status, the pause, an ask, or the end. */
-export function CatchUpSheet({
-  value,
-  chat,
-  onEndStart,
-}: {
+type CatchUpSheetProps = {
   value: JsonRecord | null;
   chat: RustChat;
   /** Closed before the run was there. */
   onEndStart: () => void;
-}) {
+};
+
+/** The run's card in a sheet: a status, the pause, an ask, or the end. */
+export function CatchUpSheet(props: CatchUpSheetProps) {
+  const visible = props.value !== null && str(props.value, 'phase').length > 0;
+  const { mounted, done } = useSheetMount(visible);
+  return mounted ? <CatchUpSheetBody {...props} visible={visible} onAfterClose={done} /> : null;
+}
+
+function CatchUpSheetBody({
+  value,
+  chat,
+  onEndStart,
+  visible,
+  onAfterClose,
+}: CatchUpSheetProps & { visible: boolean; onAfterClose: () => void }) {
   const styles = useStyles();
   const send = chat.dispatch as Dispatch;
   const starting = value === STARTING;
@@ -225,7 +236,6 @@ export function CatchUpSheet({
     else void leave().finally(go);
   };
   const phase = str(value, 'phase');
-  const visible = value !== null && phase.length > 0;
   const owner = useQuestionReplyOwner();
   // An ask's Reply (desktop inbox_catch_up.rs `catch_up_reply_button`, #1553): the Reply sheet cannot
   // open over this one, so Catch up closes first and the Reply opens once it has gone (iOS reports
@@ -271,6 +281,7 @@ export function CatchUpSheet({
         replyAfter.current = null;
         open?.();
       }}
+      onAfterClose={onAfterClose}
       header={
         value === null ? null : (
           <CatchUpLine

@@ -11,12 +11,19 @@ mock.module('../../i18n/languageFile', () => ({
   readLanguageFile: () => Object.fromEntries(Object.entries(words).map(([key, value]) => [stringKey(key), value])),
   clearLanguageFileStatus: () => {},
 }));
+let state = [];
+let cursor = 0;
 const hooks = {
   ...react,
   useRef: (current) => ({ current }),
   useMemo: (make) => make(),
   useCallback: (fn) => fn,
-  useState: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}],
+  useState: (initial) => {
+    const index = cursor++;
+    if (!(index in state)) state[index] = typeof initial === 'function' ? initial() : initial;
+    const slots = state;
+    return [slots[index], (value) => void (slots[index] = value)];
+  },
   useDebugValue: () => {},
   useSyncExternalStore: (_, read) => read(),
   useContext: (context) => context._currentValue,
@@ -34,7 +41,10 @@ afterAll(() => {
 });
 
 // Follow the real rows to the native labels and the choices handed to the sheet.
-function inspect(node) {
+function inspect(node, slots = []) {
+  state = slots;
+  cursor = 0;
+  let open;
   const text = [];
   const spoken = [];
   const choices = [];
@@ -44,11 +54,12 @@ function inspect(node) {
     if (!react.isValidElement(child) || child.type === AppSwitch) return;
     if (child.type === ActionSheet) return choices.push(...child.props.items.map((item) => item.label));
     if (typeof child.type === 'function') return visit(child.type(child.props));
+    if (child.props.accessibilityHint === 'Opens the choices') open = child.props.onPress;
     if (child.props.accessibilityLabel) spoken.push(child.props.accessibilityLabel);
     visit(child.props.children);
   }
   visit(node);
-  return { text, spoken, choices };
+  return { text, spoken, choices, open };
 }
 
 test('German Settings keep computer names beside translated words', () => {
@@ -66,12 +77,16 @@ test('German Settings keep computer names beside translated words', () => {
     expect(toggle.spoken).toContain(label);
     expect(inspect(ValueRow({ label, verbatim: true, value: '1' })).text).toContain(label);
     const props = { label: 'Home', options, value, onChange: () => {} };
-    const picker = inspect(PickerRow(props));
+    const slots = [];
+    const picker = inspect(PickerRow(props), slots);
     expect(picker.text).toEqual(['Startseite', label]);
     expect(picker.spoken).toContain(`Startseite: ${label}`);
-    expect(picker.choices).toEqual(['Keine', 'Home', 'Wake']);
+    expect(picker.choices).toEqual([]);
+    picker.open();
+    const { choices } = inspect(PickerRow(props), slots);
+    expect(choices).toEqual(['Keine', 'Home', 'Wake']);
     const segments = inspect(SegmentedRow(props));
-    expect(segments.text).toEqual(picker.choices);
+    expect(segments.text).toEqual(choices);
     expect(segments.spoken).toContain(label);
   }
 });

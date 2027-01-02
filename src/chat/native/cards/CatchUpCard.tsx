@@ -25,9 +25,19 @@ export function CatchUpCard({
   catchUp: CatchUpState | undefined;
   dispatch: (action: UserAction) => void;
 }) {
+  if (catchUp === undefined || !catchUp.open) return null;
+  return <OpenCatchUpCard catchUp={catchUp} dispatch={dispatch} />;
+}
+
+function OpenCatchUpCard({
+  catchUp,
+  dispatch,
+}: {
+  catchUp: CatchUpState;
+  dispatch: (action: UserAction) => void;
+}) {
   const styles = useStyles();
   const P = useTranscriptTheme();
-  if (catchUp === undefined || !catchUp.open) return null;
   const header = (
     <View style={styles.header}>
       <Glyph name="sparkles" size={14} color={P.primary} />

@@ -11,7 +11,7 @@
  */
 
 import * as Clipboard from 'expo-clipboard';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
 import { SaveFileCopy } from '../../../copy/savePhoneFile';
@@ -19,6 +19,7 @@ import { downloadComputerFile, type ComputerFile } from '../../../files/savePhon
 import type { UserAction } from '../../rust/actions';
 import type { FilesLinksRow, FilesLinksState } from '../../rust/document';
 import { CountBadge } from '../../../components/common/CountBadge';
+import { useSheetMount } from '../../../components/common/useSheetMount';
 import { useChatViewSize } from '../chatPlacement';
 import { Glyph, type GlyphName } from '../composer/icons';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
@@ -42,31 +43,52 @@ export function FilesLinksCard({
   file: Omit<ComputerFile, 'path'> | null;
   dispatch: (action: UserAction) => void;
 }) {
+  const open = filesLinks?.open === true;
+  const { mounted, done } = useSheetMount(open);
+  return mounted ? (
+    <FilesLinksCardBody filesLinks={filesLinks} open={open} file={file} dispatch={dispatch} onAfterClose={done} />
+  ) : null;
+}
+
+function FilesLinksCardBody({
+  filesLinks,
+  open,
+  file,
+  dispatch,
+  onAfterClose,
+}: {
+  filesLinks: FilesLinksState | undefined;
+  open: boolean;
+  file: Omit<ComputerFile, 'path'> | null;
+  dispatch: (action: UserAction) => void;
+  onAfterClose: () => void;
+}) {
   const styles = useStyles();
   const P = useTranscriptTheme();
   const { height } = useChatViewSize();
-  const [query, setQuery] = useState(filesLinks?.query ?? '');
+  const lastFilesLinks = useRef(filesLinks);
+  if (filesLinks !== undefined) lastFilesLinks.current = filesLinks;
+  const shown = filesLinks ?? lastFilesLinks.current;
+  const [query, setQuery] = useState(shown?.query ?? '');
   const [held, setHeld] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
-  const open = filesLinks?.open === true;
   useEffect(() => {
     if (!open) {
       setQuery('');
       setHeld(null);
     }
   }, [open]);
-  if (filesLinks === undefined) return null;
   const close = () => dispatch({ type: 'filesLinksClose' });
-  if (!open)
+  if (!open || shown === undefined)
     return (
-      <Sheet visible={false} onClose={close} title="Files & Links">
+      <Sheet visible={false} onClose={close} onAfterClose={onAfterClose} title="Files & Links">
         {null}
       </Sheet>
     );
-  const sections = filesLinks.sections ?? [];
+  const sections = shown.sections ?? [];
   const header = (
     <Text style={styles.status} numberOfLines={1}>
-      {filesLinks.loading && filesLinks.caption.length === 0 ? 'Reading the session…' : filesLinks.caption}
+      {shown.loading && shown.caption.length === 0 ? 'Reading the session…' : shown.caption}
     </Text>
   );
   const run = (command: unknown) => dispatch(command as UserAction);
@@ -78,7 +100,7 @@ export function FilesLinksCard({
     }
   };
   const body = [];
-  if (filesLinks.filter) {
+  if (shown.filter) {
     body.push(
       <View key="filter" style={styles.filter}>
         <Glyph name="search" size={14} color={P.muted} />
@@ -98,18 +120,18 @@ export function FilesLinksCard({
       </View>,
     );
   }
-  if (filesLinks.loading && sections.length === 0) {
+  if (shown.loading && sections.length === 0) {
     body.push(<Placeholder key="loading" />);
-  } else if (filesLinks.error !== null && filesLinks.error !== undefined) {
+  } else if (shown.error !== null && shown.error !== undefined) {
     body.push(
       <Text key="error" style={styles.error}>
-        {filesLinks.error}
+        {shown.error}
       </Text>,
     );
   } else if (sections.length === 0) {
     body.push(
       <Text key="empty" style={styles.empty}>
-        {filesLinks.emptyLabel}
+        {shown.emptyLabel}
       </Text>,
     );
   } else {
@@ -239,12 +261,13 @@ export function FilesLinksCard({
     <Sheet
       visible
       onClose={close}
+      onAfterClose={onAfterClose}
       title="Files & Links"
       accessory={
         <ChatButton
           label="Refresh"
           icon="refresh"
-          disabled={filesLinks.loading}
+          disabled={shown.loading}
           onPress={() => dispatch({ type: 'filesLinksRefresh' })}
         />
       }

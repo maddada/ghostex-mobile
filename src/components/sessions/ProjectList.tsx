@@ -48,6 +48,7 @@ import { useSettingsStore, useWordsInUse } from '../../settings/store';
 import { colorWithOpacity } from '../../theme/palette';
 import type { SidebarAppearance } from '../../theme/sidebarAppearance';
 import { NoticeCard } from '../common/NoticeCard';
+import { ProjectComputers } from './ComputersMenu';
 import { useAllAway, useAwayOpacity, useAwayValue, withAwayWords } from './AwayMark';
 import ChatRow, {
   CHAT_ROW_HEIGHT,
@@ -90,6 +91,8 @@ export type ProjectListActions = {
   openSession: (machineId: string, item: SessionItem) => void;
   sessionMenu: (machineId: string, item: SessionItem, anchor: MenuAnchor) => void;
   projectMenu: (machineId: string, header: ProjectHeaderItem) => void;
+  /** "2 of 3" after a project's name: which of its computers it shows. */
+  projectComputers: (machineId: string, header: ProjectHeaderItem) => void;
   collectionMenu: (machineId: string, header: CollectionHeaderItem) => void;
   groupMenu: (machineId: string, item: GroupHeaderItem) => void;
   /** Only the Parked heading has a menu. */
@@ -487,6 +490,11 @@ function ProjectHeader({
       onMenu={menu}
       beside={
         <>
+          <ProjectComputers
+            rows={header.computers}
+            title={shownTitle}
+            onOpen={() => actions.projectComputers(...acting(machineId, header))}
+          />
           {chats || bot !== undefined ? null : <ProjectFoldersChip machineId={machineId} header={header} />}
           {problem === undefined ? null : (
             <View style={styles.besideButton}>
@@ -698,9 +706,9 @@ function StateCard({ row, actions }: { row: Extract<ProjectListRow, { kind: 'sta
             ? { label: item.actionHint, onPress: () => actions.stateCard(machineId, item) }
             : null
         }
-        // An empty list (not the tag filter's, whose button clears it) can also be read again.
+        // An empty list can also be read again, except one a filter emptied (tags, computers): its button clears that.
         secondaryAction={
-          item.variant === 'empty' && item.tagFilter !== true
+          item.variant === 'empty' && item.tagFilter !== true && item.hiddenComputers !== true
             ? { label: 'Try again', onPress: () => actions.stateCardRetry(machineId) }
             : null
         }

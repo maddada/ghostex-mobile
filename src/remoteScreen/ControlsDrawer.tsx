@@ -10,6 +10,7 @@
 import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useSheetMount } from '../components/common/useSheetMount';
 import { RemoteScreenCopy } from '../copy';
 import type { Appearance } from '../theme/useAppearance';
 import type { RemoteHostOs } from './hostBridge';
@@ -110,13 +111,20 @@ export type ControlsDrawerProps = {
   onOpenGestures: () => void;
 };
 
-export default function ControlsDrawer({
+export default function ControlsDrawer(props: ControlsDrawerProps) {
+  const { mounted, done } = useSheetMount(props.visible);
+  if (!mounted) return null;
+  return <ControlsDrawerBody {...props} onClosed={done} />;
+}
+
+function ControlsDrawerBody({
   visible,
   hostOs,
   cannotControl,
   filesOffered,
   transfersActive = false,
   onClose,
+  onClosed,
   onSendKeys,
   onOpenScreenshot,
   onOpenFiles,
@@ -124,7 +132,7 @@ export default function ControlsDrawer({
   onOpenActions,
   onOpenSettings,
   onOpenGestures,
-}: ControlsDrawerProps) {
+}: ControlsDrawerProps & { onClosed: () => void }) {
   const appearance = useRemoteScreenAppearance();
   const layout = useRemoteScreenLayout();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
@@ -225,7 +233,13 @@ export default function ControlsDrawer({
     ];
 
     return (
-      <ViewerSheet visible={visible} onClose={onClose} title={RemoteScreenCopy.controls.title} testID="controls-sheet">
+      <ViewerSheet
+        visible={visible}
+        onClose={onClose}
+        onClosed={onClosed}
+        title={RemoteScreenCopy.controls.title}
+        testID="controls-sheet"
+      >
         {tilesRow}
         <View style={styles.landGrid}>
           {actions.map((item) => (
@@ -260,7 +274,13 @@ export default function ControlsDrawer({
   }
 
   return (
-    <ViewerSheet visible={visible} onClose={onClose} title={RemoteScreenCopy.controls.title} testID="controls-sheet">
+    <ViewerSheet
+      visible={visible}
+      onClose={onClose}
+      onClosed={onClosed}
+      title={RemoteScreenCopy.controls.title}
+      testID="controls-sheet"
+    >
       {tilesRow}
       <SectionList style={styles.portraitList}>
         {filesOffered ? (
