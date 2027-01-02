@@ -781,7 +781,7 @@ export function OverflowPillRow({ pill, onPress }: { pill: ChatPill; onPress: ()
 /**
  * The Links pill, the strip's last: the sidebar badge's text and colours, much fainter (one link's ID
  * and "+N" for the others in the most pressing link's colour, its edge at 45% of it; muted and
- * dashed, "3 suggested", while the session only has suggestions). A tap opens the session's links sheet. Desktop: `links_pill.rs`;
+ * dashed while the session only has suggestions). A tap opens the session's links sheet. Desktop: `links_pill.rs`;
  * the user's words are on gx-core `SessionLinks::chat_pill`.
  */
 export function LinksPill({ pill, onPress }: { pill: SessionLinksChatPill; onPress: () => void }) {
