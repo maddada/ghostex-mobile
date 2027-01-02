@@ -30,6 +30,7 @@ import {
   singleLineShell,
 } from '../transcript/singleLineCard';
 import { MONO_FONT, themedStyles, useTranscriptTheme } from '../transcript/theme';
+import { showToast } from '../../../components/common/toastStore';
 import { InboxCopy } from '../../../copy';
 import { GhostexUiScale, SidebarPalette } from '../../../theme/palette';
 
@@ -374,8 +375,32 @@ export function PrimaryButton({
   );
 }
 
+/** The page and form clock matches native_chat/ask_card.rs. Hold it for its name. */
+export function SnoozeClock({ onPress }: { onPress: () => void }) {
+  const P = useTranscriptTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={InboxCopy.snooze}
+      onPress={onPress}
+      onLongPress={() => showToast(InboxCopy.snooze, { durationMs: 1200 })}
+      hitSlop={5}
+      style={({ pressed }) => ({
+        width: 30,
+        height: 30,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderRadius: 8,
+        backgroundColor: P.ink(P.light ? (pressed ? 0.11 : 0.07) : pressed ? 0.15 : 0.1),
+      })}
+    >
+      <Glyph name="clock" size={17} color={P.foreground} />
+    </Pressable>
+  );
+}
+
 /**
- * The quiet button beside the primary one (the question form's Snooze): a faint fill of the
+ * The quiet button beside the primary one (the question form's Bring back): a faint fill of the
  * foreground, the normal text colour, no border, the primary button's size.
  *
  * CDXC:SessionChat 2026-10-16 DECISION: User: "skip all looks disabled cuz it's darker color"; shown a mockup of options, they picked "soft fill": the foreground at 10% on the dark theme and 7% on the light one, normal text colour, no border. Send answers keeps the solid fill. Matches the desktop `ask_soft_button` (apps/desktop/src/app/native_chat/ask_card.rs).

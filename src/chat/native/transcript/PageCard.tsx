@@ -25,7 +25,7 @@ import { Glyph } from './icons';
 import { DeliveredRow, InboxCard } from './InboxDelivery';
 import { str, type JsonRecord } from './json';
 import { answeredColor } from './PageAnswersCard';
-import { askColor } from '../cards/askCard';
+import { SnoozeClock, askColor } from '../cards/askCard';
 import { CardMoreMenu, SnoozeSheet, pageMenuRows } from '../cards/CardMoreMenu';
 import { OWNS_HOLD } from './messageSelection';
 import { steadyHold } from './steadyHold';
@@ -518,6 +518,7 @@ function PageCardBody({
             <Text style={[styles.answeredText, { color: good }]}>Shared</Text>
           </View>
         ) : null}
+        {waiting && !later ? <SnoozeClock onPress={() => setSnoozing(true)} /> : null}
         <Pressable
           style={({ pressed }) => [styles.open, { backgroundColor: theme.controlPrimary }, pressed && { opacity: 0.8 }]}
           onPress={open}
@@ -528,25 +529,23 @@ function PageCardBody({
           <Glyph name="arrow-up-right" size={13} color={theme.background} />
         </Pressable>
       </View>
-      {waiting ? (
+      {waiting && later ? (
         <View style={styles.laterRow}>
           <Pressable
             style={({ pressed }) => [styles.later, { backgroundColor: `${theme.foreground}${pressed ? '26' : '1a'}` }]}
-            onPress={() =>
-              later ? dispatch({ type: 'questionForLater', id: pageId, later: false }) : setSnoozing(true)
-            }
+            onPress={() => dispatch({ type: 'questionForLater', id: pageId, later: false })}
             accessibilityRole="button"
-            accessibilityLabel={later ? `${InboxCopy.bringBack}: ${snoozedWord}` : InboxCopy.snooze}
+            accessibilityLabel={`${InboxCopy.bringBack}: ${snoozedWord}`}
             hitSlop={4}
           >
-            {later ? <Glyph name="clock" size={12} color={theme.muted} /> : null}
-            <Text style={[styles.laterText, { color: theme.foreground }]}>
-              {later ? snoozedWord : InboxCopy.snooze}
-            </Text>
-            <Glyph name={later ? 'x' : 'chevron-down'} size={12} color={theme.muted} />
+            <Glyph name="clock" size={12} color={theme.muted} />
+            <Text style={[styles.laterText, { color: theme.foreground }]}>{snoozedWord}</Text>
+            <Glyph name="x" size={12} color={theme.muted} />
           </Pressable>
-          <SnoozeSheet id={snoozing ? pageId : null} dispatch={dispatch} onClose={() => setSnoozing(false)} />
         </View>
+      ) : null}
+      {waiting ? (
+        <SnoozeSheet id={snoozing ? pageId : null} dispatch={dispatch} onClose={() => setSnoozing(false)} />
       ) : null}
       {shareSheet}
     </Pressable>
@@ -623,7 +622,7 @@ const styles = chatTextSheet({
   answeredText: { fontSize: 11, fontWeight: '600' },
   open: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 28, paddingHorizontal: 11, borderRadius: 8 },
   openText: { fontSize: 12.5, fontWeight: '600' },
-  /** Snooze under the footer: the phone's card is too narrow for more buttons beside Open. */
+  /** Snoozed status under the footer: the phone's card is too narrow for more buttons beside Open. */
   laterRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',

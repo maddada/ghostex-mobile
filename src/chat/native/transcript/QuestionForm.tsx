@@ -42,7 +42,16 @@ import { ErrorLine } from '../cards/ErrorLine';
 import { SnoozeSheet, referenceRows } from '../cards/CardMoreMenu';
 import { MenuSheet, type MenuRow } from '../composer/MenuSheet';
 import { questionLink } from '../referenceLabel';
-import { AskCard, AskHead, AskOption, PrimaryButton, SoftButton, answeredColor, askColor } from '../cards/askCard';
+import {
+  AskCard,
+  AskHead,
+  AskOption,
+  PrimaryButton,
+  SnoozeClock,
+  SoftButton,
+  answeredColor,
+  askColor,
+} from '../cards/askCard';
 import { useAnswerSlide } from '../cards/askPiece';
 import { InboxCopy } from '../../../copy';
 import { coreText } from '../../../i18n/coreText';
@@ -334,11 +343,15 @@ export function QuestionFormCard({
       )}
       {enabled ? (
         <>
-          <SoftButton
-            tight
-            label={later ? InboxCopy.bringBack : InboxCopy.snooze}
-            onPress={() => (later ? dispatch({ type: 'questionForLater', id, later: false }) : setSnoozing(true))}
-          />
+          {later ? (
+            <SoftButton
+              tight
+              label={InboxCopy.bringBack}
+              onPress={() => dispatch({ type: 'questionForLater', id, later: false })}
+            />
+          ) : (
+            <SnoozeClock onPress={() => setSnoozing(true)} />
+          )}
           <SnoozeSheet id={snoozing ? id : null} dispatch={dispatch} onClose={() => setSnoozing(false)} />
         </>
       ) : null}
