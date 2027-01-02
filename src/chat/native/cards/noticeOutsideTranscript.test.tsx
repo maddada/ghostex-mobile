@@ -148,3 +148,20 @@ test('a notice whose checkbox has an (i) hint draws outside a transcript (GitHub
     'Compacting keeps a summary of this chat in the new one.',
   );
 });
+
+test('a refused expiry leaves the private field and the selected duration on the card', async () => {
+  const { SecretRequestCards } = await import('./SecretRequestCard');
+  for (const label of ['1 hour', '1 day', '3 days']) {
+    const card = {
+      id: 'r', open: true, busy: false, label: 'Example', keepChoice: true,
+      keepLabel: 'Keep', keepValueLabel: label, keepMenu: [{ label, checked: true }],
+      error: 'Secret not saved. Update Ghostex on the computer to use this expiry.',
+      saveLabel: 'Save privately', declineLabel: 'Decline',
+    };
+    const document = { secretRequests: [card] } as never;
+    const drawn = render(realReact.createElement(SecretRequestCards, { chat, document }), { hosts: [], components: [] });
+    expect(drawn.components).toContain('ErrorLine');
+    expect(drawn.hosts.map(({ props }) => props.accessibilityLabel)).toContain(`Keep: ${label}`);
+    expect(drawn.hosts.some(({ props }) => 'secureTextEntry' in props && props.secureTextEntry === true)).toBe(true);
+  }
+});

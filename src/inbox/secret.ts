@@ -16,6 +16,8 @@ import type { InboxRunProject } from './run';
 import { changeInboxRun } from './runStore';
 import { refreshInbox } from './store';
 
+export const UNSUPPORTED_KEEP = 'Secret not saved. Update Ghostex on the computer to use this expiry.';
+
 export type SecretAnswer =
   | { type: 'save'; secret: string; keep?: string }
   | { type: 'decline' }
@@ -43,5 +45,8 @@ export async function answerInboxSecret(
     return null;
   }
   void refreshInbox(machineId, true);
+  if (error.message?.includes('answer.keep must be')) {
+    return UNSUPPORTED_KEEP;
+  }
   return error.message || InboxCopy.unreachable;
 }

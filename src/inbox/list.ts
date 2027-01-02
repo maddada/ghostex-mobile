@@ -388,7 +388,7 @@ function itemOf(row: Fields): InboxItem {
             placeholder: text(secret.placeholder),
             note: text(secret.note),
             keepLabel: text(secret.keepLabel),
-            keeps: list(secret.keeps).map((keep) => ({
+            keeps: list(secret.keepChoices ?? secret.keeps).map((keep) => ({
               value: text(keep.value),
               label: text(keep.label),
               note: text(keep.note),

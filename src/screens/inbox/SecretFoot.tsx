@@ -13,9 +13,11 @@ import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 import { Glyph } from '../../chat/native/cards/icons';
 import { MenuSheet } from '../../chat/native/composer/MenuSheet';
 import { replyHoldsKey } from '../../chat/rust/secretLike';
+import { t } from '../../i18n';
 import { InboxCopy } from '../../copy';
+import type { InboxSecret } from '../../inbox/list';
 import type { InboxRun, InboxRunEntry } from '../../inbox/run';
-import { answerInboxSecret, type SecretAnswer } from '../../inbox/secret';
+import { answerInboxSecret, type SecretAnswer, UNSUPPORTED_KEEP } from '../../inbox/secret';
 import { GhostexRadii, GhostexStrokeWidth, SidebarPalette } from '../../theme/palette';
 import { readableSecondaryText } from '../../theme/sidebarAppearance';
 import { useAppearance } from '../../theme/useAppearance';
@@ -45,7 +47,7 @@ export default function SecretFoot({
   const { foreground, muted, border } = appearance;
   const [value, setValue] = useState('');
   const [visible, setVisible] = useState(false);
-  const [keep, setKeep] = useState(0);
+  const [keep, setKeep] = useState<InboxSecret['keeps'][number]>();
   const [keeping, setKeeping] = useState(false);
   const [snoozing, setSnoozing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -57,7 +59,8 @@ export default function SecretFoot({
   const { secret } = entry.item;
   const project = run.project(entry.project);
   if (secret === null || project === undefined) return null;
-  const kept = secret.keeps[keep];
+  const kept = keep ?? secret.keeps[0];
+  const unavailable = keep !== undefined && !secret.keeps.some((choice) => choice.value === keep.value);
   const typed = value.trim();
   const send = async (answer: SecretAnswer): Promise<void> => {
     if (busy) return;
@@ -70,9 +73,10 @@ export default function SecretFoot({
     else if (answer.type === 'reply' && writing.current === answer.text) onReply(null);
   };
   const save = (): void => {
-    if (typed.length === 0) return;
+    if (unavailable || typed.length === 0) return;
     Keyboard.dismiss();
-    void send({ type: 'save', secret: value, ...(kept === undefined ? {} : { keep: kept.value }) });
+    const choice = kept?.value;
+    void send({ type: 'save', secret: value, ...(choice === undefined ? {} : { keep: choice }) });
   };
   const sendReply = (): void => {
     if (replyHoldsKey(words) || (typed.length >= 4 && words.includes(typed))) {
@@ -86,7 +90,7 @@ export default function SecretFoot({
   const small = (text: string) => <Text style={[styles.small, { color: muted }]}>{text}</Text>;
   return (
     <>
-      {error.length > 0 ? (
+      {unavailable || error.length > 0 ? (
         <Text
           accessibilityRole="alert"
           style={[
@@ -94,7 +98,7 @@ export default function SecretFoot({
             { color: readableSecondaryText(SidebarPalette.MENU_DANGER, foreground, [appearance.background]) },
           ]}
         >
-          {error}
+          {t(unavailable ? UNSUPPORTED_KEEP : error)}
         </Text>
       ) : null}
       {reply === null ? (
@@ -135,12 +139,12 @@ export default function SecretFoot({
           {secret.replied.length > 0 ? small(masked(secret.replied)) : null}
           <View style={styles.note}>
             <Glyph name="shield-check" size={14} color={muted} />
-            <Text style={[styles.small, styles.grow, { color: muted }]}>{kept?.note ?? secret.note}</Text>
+            <Text style={[styles.small, styles.grow, { color: muted }]}>{t(kept?.note ?? secret.note)}</Text>
           </View>
           <View style={styles.line}>
             {kept !== undefined ? (
               <RunButton
-                label={`${secret.keepLabel}: ${kept.label}`}
+                label={`${t(secret.keepLabel)}: ${t(kept.label)}`}
                 disabled={busy}
                 appearance={appearance}
                 onPress={() => setKeeping(true)}
@@ -159,7 +163,7 @@ export default function SecretFoot({
             glyph="lock"
             primary
             grow={false}
-            disabled={busy || typed.length === 0}
+            disabled={busy || unavailable || typed.length === 0}
             appearance={appearance}
             testID="inbox-secret-save"
             onPress={save}
@@ -219,12 +223,16 @@ export default function SecretFoot({
         </View>
       )}
       <MenuSheet
-        title={secret.keepLabel}
-        rows={keeping ? secret.keeps.map(({ label }, at) => ({ label, checked: at === keep, command: { at } })) : null}
+        title={t(secret.keepLabel)}
+        rows={keeping ? secret.keeps.map(({ label, value }) => ({ label: t(label), checked: value === kept?.value, command: { value } })) : null}
         onClose={() => setKeeping(false)}
         onCommand={(command) => {
           setKeeping(false);
-          setKeep(Number(command.at));
+          const selected = secret.keeps.find((choice) => choice.value === command.value);
+          if (selected) {
+            setKeep(selected);
+            setError('');
+          }
         }}
       />
       <MenuSheet

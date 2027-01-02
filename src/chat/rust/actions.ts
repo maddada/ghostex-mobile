@@ -106,6 +106,7 @@ export type ActionFields = {
     requestId: string;
     open?: boolean;
     name?: string;
+    keep?: string;
     secret?: string;
     decline?: boolean;
     dismiss?: boolean;

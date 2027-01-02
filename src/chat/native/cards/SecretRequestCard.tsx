@@ -10,10 +10,11 @@
  * draft. Closing the floating card keeps it for the next time the card opens; it goes when the request closes.
  *
  * CDXC:Secrets 2026-12-05 DECISION (packages/gx-chat-core/src/extras/secret_requests.rs): the open card's Keep
- * button opens the core's `keepMenu` (No expiry, preselected; 1 week; 1 month) in the chat's menu sheet; the pick
+ * button opens the core's `keepMenu` (No expiry preselected) in the chat's menu sheet; the pick
  * goes with Save. It shows only when the computer keeps the file for the time picked (`keepChoice`).
  */
 
+import { t } from '../../../i18n';
 import { Masked } from '../../../broadcast/Masked';
 import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
 import { createContext, type Dispatch, type ReactNode, type SetStateAction, useContext, useEffect, useMemo, useState } from 'react';
@@ -258,7 +259,7 @@ function SecretRequestCard({
         iconOnTitle
         hue={isTrue(card, 'saved') ? SINGLE_LINE_CARD.badge.fill : undefined}
         title={str(card, 'label')}
-        detail={str(card, 'closedLabel')}
+        detail={t(str(card, 'closedLabel'))}
         body={str(card, 'error').length > 0 ? [<ErrorLine key='error' message={str(card, 'error')} />] : undefined}
         trailing={
           isTrue(card, 'dismissible') ? (
@@ -280,7 +281,7 @@ function SecretRequestCard({
   });
   // A thread's card put away without answering it (the chat core's command).
   const dismissCard = obj(card.dismiss);
-  const error = str(card, 'error');
+  const error = t(str(card, 'error'));
   const reply = replyInBar ? null : obj(card.reply);
   const replied = str(card, 'replied');
   const typed = secret.trim();
@@ -288,6 +289,7 @@ function SecretRequestCard({
     ? arr(card.keepMenu)
         .map(obj)
         .filter((row): row is JsonRecord => row !== null)
+        .map((row) => ({ ...row, label: t(str(row, 'label')) }))
     : [];
   return (
     <ToneCard
@@ -385,7 +387,7 @@ function SecretRequestCard({
         <View key='note' style={styles.note}>
           <Glyph name='shield-check' size={13} color={P.muted} />
           <Text style={styles.noteText}>
-            <Masked text={str(card, 'note')} />
+            <Masked text={t(str(card, 'note'))} />
           </Text>
         </View>,
       ]}
@@ -395,14 +397,14 @@ function SecretRequestCard({
               <ToneButton
                 key='keep'
                 kind='secondary'
-                label={`${str(card, 'keepLabel')}: ${str(card, 'keepValueLabel')}`}
+                label={`${t(str(card, 'keepLabel'))}: ${t(str(card, 'keepValueLabel'))}`}
                 disabled={busy}
                 onPress={() => setKeepMenuOpen(true)}
                 trailing={<Glyph name='chevron-down' size={13} color={P.muted} />}
               />,
               <MenuSheet
                 key='keep-menu'
-                title={str(card, 'keepLabel')}
+                title={t(str(card, 'keepLabel'))}
                 rows={keepMenuOpen ? keepRows : null}
                 onClose={() => setKeepMenuOpen(false)}
                 onCommand={(command) => chat.dispatch(command as UserAction)}
