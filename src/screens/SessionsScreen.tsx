@@ -313,6 +313,36 @@ const HOLDS_WORKER_ORDER = {
   onTouchCancel: () => holdWorkerOrder('finger', false),
 };
 
+function chiefSessionId(json: unknown): string | null {
+  const id = (json as { chief?: { sessionId?: unknown } } | null)?.chief?.sessionId;
+  return typeof id === 'string' ? id : null;
+}
+
+function changedAgentCommand(agentId: string, working: boolean) {
+  return chiefSetAgentCommand(agentId, undefined, working ? { stopWorking: true } : { stopWorking: true, newChat: true });
+}
+
+// Keep the rail subscription stable while each press uses the latest committed screen.
+function useRailAction(action: () => void) {
+  const currentAction = useRef(action);
+  useLayoutEffect(() => {
+    currentAction.current = action;
+  }, [action]);
+  return useCallback(() => currentAction.current(), []);
+}
+
+function useBandButtons(railButtons: RailButtons, foreground: string) {
+  // The side bar's entries as the band has them: the list/tiles switch keeps its own place there, and in the menu the
+  // bell's row says its count in words, for the count bubble would cover an icon of that size.
+  return useMemo<RailButtons>(() => {
+    const bell = (size: number) => <BellGlyph size={size} color={foreground} />;
+    const entries = railButtons.entries
+      .filter((entry) => entry.key !== 'wallList' && entry.key !== 'wallTiles')
+      .map((entry) => (entry.key === 'notifications' ? { ...entry, icon: bell } : entry));
+    return { ...railButtons, entries };
+  }, [railButtons, foreground]);
+}
+
 export default function SessionsScreen({ navigation }: Props) {
   const headerPlacement = useHeaderPlacement();
   const isFocused = useIsFocused();
@@ -494,7 +524,7 @@ export default function SessionsScreen({ navigation }: Props) {
       noticeCounter.current += 1;
       setNotice({ id: noticeCounter.current, message, error: false, durationMs: 6000, ...options });
     },
-    [],
+    [setNotice],
   );
 
   // The summary poll is the app's own (src/app/lifecycle.ts): it runs on every screen while
@@ -535,7 +565,7 @@ export default function SessionsScreen({ navigation }: Props) {
         clearInterval(interval);
         appStateSubscription.remove();
       };
-    }, []),
+    }, [setTailscaleConnected]),
   );
 
   // Android Back alternates between sessions and the selected warm terminal.
@@ -786,7 +816,7 @@ export default function SessionsScreen({ navigation }: Props) {
   const openSpaceMenu = useCallback((item: SpaceRowItem) => {
     if (item.spaceId === ACTIVE_SPACE_ID) setActiveProjectsMenuOpen(true);
     else setSpaceMenu(item);
-  }, []);
+  }, [setActiveProjectsMenuOpen, setSpaceMenu]);
   /** The Space form for a Space, or for a new one; null where no computer can take it (spaces/spaceEditorTarget.ts). */
   const spaceEditorFor = (spaceId: string | null) =>
     machine === null
@@ -1048,8 +1078,9 @@ export default function SessionsScreen({ navigation }: Props) {
     [attach],
   );
   // The Unified list's Snooze and Unsnooze (./sessions-screen/use-unified-list.tsx).
-  const snoozeSession = useMemo(
-    () => makeSnoozeSession({ runBulkSessionActions, refreshMachine, setTransientStatus }),
+  const snoozeSession = useCallback(
+    (target: MachineRecord, session: GhostexSession, wakeAt: Date | null) =>
+      makeSnoozeSession({ runBulkSessionActions, refreshMachine, setTransientStatus })(target, session, wakeAt),
     [runBulkSessionActions, refreshMachine, setTransientStatus],
   );
   const [showAllProjects, setShowAllProjects] = useState(false);
@@ -1096,7 +1127,7 @@ export default function SessionsScreen({ navigation }: Props) {
     // Fresh on every computer: `refreshAll` would join a poll already under way and settle on
     // what it read before the pull.
     void Promise.all(machines.map((entry) => refreshMachineFresh(entry))).then(done, done);
-  }, [machine, machines, refreshMachineFresh]);
+  }, [machine, machines, refreshMachineFresh, setPullRefreshing]);
   const notices = machines.flatMap((entry) => {
     const connection = connections.find((item) => item.id === entry.id);
     const notice = machineNotice(
@@ -1228,12 +1259,14 @@ export default function SessionsScreen({ navigation }: Props) {
   const showNotice = useCallback((next: Omit<Notice, 'id'>): void => {
     noticeCounter.current += 1;
     setNotice({ ...next, id: noticeCounter.current });
-  }, []);
+  }, [setNotice]);
 
+  const collapseAllProjects = useCollapseStore((state) => state.collapseAllProjects);
+  const expandAllProjects = useCollapseStore((state) => state.expandAllProjects);
   const menus = useSessionsScreenMenus({
     snoozeSession,
     entriesOf: entriesNow,
-    collapse: useCollapseStore.getState(),
+    collapse: { collapseAllProjects, expandAllProjects },
     lastActionByProject,
     navigation,
     openSessionTerminal,
@@ -1387,8 +1420,8 @@ export default function SessionsScreen({ navigation }: Props) {
       try {
         const result = await runGhostexCli(target, command, { timeoutMs: CHIEF_SET_AGENT_TIMEOUT_MS });
         setProgress(null);
-        const chief = (result.json as { chief?: { sessionId?: unknown } } | null)?.chief;
-        if (typeof chief?.sessionId === 'string') await attachCreated(target, chief.sessionId);
+        const sessionId = chiefSessionId(result.json);
+        if (sessionId !== null) await attachCreated(target, sessionId);
         void refreshMachine(target);
       } catch (error) {
         setProgress(null);
@@ -1396,7 +1429,7 @@ export default function SessionsScreen({ navigation }: Props) {
         setTransientStatus(error instanceof Error ? error.message : String(error));
       }
     },
-    [attachCreated, refreshMachine, setTransientStatus],
+    [attachCreated, refreshMachine, setTransientStatus, setChiefMenu, setProgress],
   );
 
   /**
@@ -1420,7 +1453,7 @@ export default function SessionsScreen({ navigation }: Props) {
       }
       setChiefConfirm({ target, command, changeAgent, dontAskAgain: false });
     },
-    [inventoriesByMachineId, runChief],
+    [inventoriesByMachineId, runChief, setChiefMenu, setChiefConfirm],
   );
   /** Change Agent on a computer that keeps the chat: asks only when the computer says to. */
   const changeChiefAgent = useCallback(
@@ -1436,19 +1469,15 @@ export default function SessionsScreen({ navigation }: Props) {
         if (asks !== null) {
           setChiefConfirm({
             target,
-            command: chiefSetAgentCommand(
-              agentId,
-              undefined,
-              asks === 'working' ? { stopWorking: true } : { stopWorking: true, newChat: true },
-            ),
+            command: changedAgentCommand(agentId, asks === 'working'),
             changeAgent: true,
             dontAskAgain: false,
             working: asks === 'working',
           });
           return;
         }
-        const chief = (result.json as { chief?: { sessionId?: unknown } } | null)?.chief;
-        if (typeof chief?.sessionId === 'string') await attachCreated(target, chief.sessionId);
+        const sessionId = chiefSessionId(result.json);
+        if (sessionId !== null) await attachCreated(target, sessionId);
         void refreshMachine(target);
       } catch (error) {
         setProgress(null);
@@ -1456,7 +1485,7 @@ export default function SessionsScreen({ navigation }: Props) {
         setTransientStatus(error instanceof Error ? error.message : String(error));
       }
     },
-    [attachCreated, refreshMachine, setTransientStatus],
+    [attachCreated, refreshMachine, setTransientStatus, setChiefMenu, setProgress, setChiefConfirm],
   );
   const answerChiefConfirm = useCallback(
     (start: boolean): void => {
@@ -1470,7 +1499,7 @@ export default function SessionsScreen({ navigation }: Props) {
       }
       void runChief(pending.target, pending.command);
     },
-    [chiefConfirm, refreshMachine, runChief],
+    [chiefConfirm, refreshMachine, runChief, setChiefConfirm],
   );
 
   /** The agents Chief can run on, as menu rows that run `command(agentId)`. */
@@ -1516,7 +1545,7 @@ export default function SessionsScreen({ navigation }: Props) {
         setTransientStatus(error instanceof Error ? error.message : String(error));
       }
     },
-    [chiefAgentItems, runChief, setTransientStatus],
+    [chiefAgentItems, runChief, setTransientStatus, setChiefMenu],
   );
 
   /** `openChiefMenu`, for its own Try again row. */
@@ -1618,10 +1647,12 @@ export default function SessionsScreen({ navigation }: Props) {
         ],
       });
     },
-    [changeChiefAgent, machine?.id, runChiefAsking, sidebarAppearance.foreground],
+    [changeChiefAgent, machine?.id, runChiefAsking, sidebarAppearance.foreground, setChiefMenu, setChiefEarlierSheet],
   );
 
-  openChiefMenuAgain.current = openChiefMenu;
+  useLayoutEffect(() => {
+    openChiefMenuAgain.current = openChiefMenu;
+  }, [openChiefMenu]);
 
   /** Opens a past Ghostex AI chat from the Earlier Chats sheet; a closed one comes back as a new session. */
   const openChiefEarlierChat = useCallback(
@@ -1660,6 +1691,8 @@ export default function SessionsScreen({ navigation }: Props) {
       refreshMachine,
       revealSessionWorkspace,
       selectMachine,
+      setChiefEarlierSheet,
+      setProgress,
       setTransientStatus,
     ],
   );
@@ -1675,7 +1708,7 @@ export default function SessionsScreen({ navigation }: Props) {
         scope: { machineId: target.id, projectId: homeProjectId, title: HOME_LABEL },
       });
     },
-    [inventoriesByMachineId],
+    [inventoriesByMachineId, setChiefEarlierSheet, setSessionSearch],
   );
 
   /** The GBots list's actions: opening a bot, its menus, the confirms, GBot Settings and New GBot (use-gbots.tsx). */
@@ -1995,9 +2028,10 @@ export default function SessionsScreen({ navigation }: Props) {
   const spacesSwipe = classicList && machine !== null && spacesOn;
   const swipeTarget = useSpaceSwipeTarget(spacesSwipe ? spaceSwipeOrder : NO_SPACES, selectedSpaceId);
   // While the line about the swipe stands under the list, the list ends above it instead of behind the bars.
+  const showBottomBar = swipeTarget === null;
   const listBottom = useMemo(
-    () => ({ paddingBottom: swipeTarget === null ? BOTTOM_BAR_OVER_LIST + 24 + inboxLineHeight : 12 }),
-    [inboxLineHeight, swipeTarget === null],
+    () => ({ paddingBottom: showBottomBar ? BOTTOM_BAR_OVER_LIST + 24 + inboxLineHeight : 12 }),
+    [inboxLineHeight, showBottomBar],
   );
   // Gx Air has no bar: its list runs to the screen's bottom edge.
   const airListBottom = useMemo(() => ({ paddingBottom: safeBottom + 24 }), [safeBottom]);
@@ -2107,15 +2141,10 @@ export default function SessionsScreen({ navigation }: Props) {
       )}
     </Pressable>
   );
-  // The rail keeps one entry while the handler reads each committed render's stores.
-  const openNewSessionRef = useRef(openNewSessionSheet);
-  const addAirProjectRef = useRef(addAirProject);
-  useEffect(() => {
-    openNewSessionRef.current = openNewSessionSheet;
-    addAirProjectRef.current = addAirProject;
-  });
+  const newSessionFromRail = useRailAction(openNewSessionSheet);
+  const addProjectFromRail = useRailAction(addAirProject);
   // A pane's empty list offers New session through this screen (sessions-screen/newSessionOpener.ts).
-  useEffect(() => setNewSessionOpener(() => openNewSessionRef.current()), []);
+  useEffect(() => setNewSessionOpener(newSessionFromRail), [newSessionFromRail]);
   // "Start chat here" after Add project opens the agent menu on that project (addProject/startChatHere.ts). Its notice
   // outlives this screen, so it can be pressed from a chat opened meanwhile: back to this very page first
   // (`navigate` would push a second Sessions page over the chat).
@@ -2140,6 +2169,7 @@ export default function SessionsScreen({ navigation }: Props) {
   });
   useEffect(() => setNewChatOpener((place, request) => openNewChatRef.current(place, request)), []);
   // Memoized on the header's inputs, so unrelated list updates do not republish the side bar.
+  const { newGbot } = gbots;
   const railButtons = useMemo<RailButtons>(() => {
     const color = sidebarAppearance.foreground;
     if (gxAir) {
@@ -2148,7 +2178,7 @@ export default function SessionsScreen({ navigation }: Props) {
           key: 'newSession',
           label: GxAirCopy.newProject,
           icon: (size) => <PlusGlyph size={size} color={color} />,
-          onPress: () => addAirProjectRef.current(),
+          onPress: addProjectFromRail,
         },
         {
           key: 'more',
@@ -2185,14 +2215,14 @@ export default function SessionsScreen({ navigation }: Props) {
             label: 'New GBot',
             icon: (size) => <PlusGlyph size={size} color={color} />,
             onPress: () => {
-              if (machine !== null) gbots.newGbot(machine.id);
+              if (machine !== null) newGbot(machine.id);
             },
           }
         : {
             key: 'newSession',
             label: NewSessionCopy.button,
             icon: (size) => <EditGlyph size={size} color={color} />,
-            onPress: () => openNewSessionRef.current(),
+            onPress: newSessionFromRail,
           },
       {
         key: 'notifications',
@@ -2209,9 +2239,11 @@ export default function SessionsScreen({ navigation }: Props) {
     ];
     // The session search sheet and the rename and note dialogs take the keyboard.
     return { entries, pinned: 0, moreMenu: 'always', reserveKeyboard: true };
-    // `gbots.newGbot` reads only the machines store, so the side bar keeps its entries between renders.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
+    newGbot,
+    newSessionFromRail,
+    addProjectFromRail,
+    setOverlay,
     sidebarAppearance.foreground,
     needsYou,
     navigation,
@@ -2244,15 +2276,7 @@ export default function SessionsScreen({ navigation }: Props) {
     : undefined;
   // Where not even the menu fits beside a title without width, the title's gap goes too.
   const titleShown = !inBand || buttonsRoom >= HEADER_BAND_BUTTONS.size;
-  // The side bar's entries as the band has them: the list/tiles switch keeps its own place there, and in the menu the
-  // bell's row says its count in words, for the count bubble would cover an icon of that size.
-  const bandButtons = useMemo<RailButtons>(() => {
-    const bell = (size: number) => <BellGlyph size={size} color={sidebarAppearance.foreground} />;
-    const entries = railButtons.entries
-      .filter((entry) => entry.key !== 'wallList' && entry.key !== 'wallTiles')
-      .map((entry) => (entry.key === 'notifications' ? { ...entry, icon: bell } : entry));
-    return { ...railButtons, entries };
-  }, [railButtons, sidebarAppearance.foreground]);
+  const bandButtons = useBandButtons(railButtons, sidebarAppearance.foreground);
   const bandOverflow = useBandOverflow(bandButtons, buttonsRoom, HEADER_BAND_BUTTONS, inBand);
   useLayoutEffect(() => {
     overflowKeysRef.current = bandOverflow.menu.map((entry) => entry.key);
