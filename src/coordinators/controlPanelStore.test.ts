@@ -485,6 +485,62 @@ describe('rules and notes', () => {
     expect(box.panel.draft.sharedStandingRules?.map(({ text }) => text)).toEqual(['Ask twice']);
   });
 
+  test('what was typed and moved waits for a decision also when only the time was changed elsewhere', async () => {
+    for (const decide of ['keepMine', 'dropTyped'] as const) {
+      const box = computer();
+      const store = await opened(box);
+      const [rule] = start.standingRules!;
+      store.writeRow('standingRules', rule!);
+      store.typeRow('Ask twice');
+      const changed = { ...rule!, when: 'after-approval' as const };
+      box.change({ draft: { ...box.panel.draft, standingRules: [changed] } });
+      store.finishRow(true);
+      store.moveRow('standingRules', { ...rule!, text: 'Ask twice' });
+      // Another one is being written when the answer comes, and the panel is left.
+      store.writeRow('memory', start.memory[0]!);
+      store.typeRow('Uses npm');
+      let isLeft = false;
+      store.leave(() => {
+        isLeft = true;
+      });
+      await settle();
+      store.turn();
+      store.leave(() => {
+        isLeft = true;
+      });
+      await settle();
+      const lists = () => [box.panel.draft.standingRules, box.panel.draft.sharedStandingRules];
+      expect([isLeft, store.getState().leaving, lists()]).toEqual([false, false, [[changed], []]]);
+      expect(box.panel.draft.memory).toEqual(['Uses npm']);
+      const asked = { list: 'standingRules', was: changed, text: 'Ask twice', isChanged: true };
+      expect(store.getState().edit).toEqual(asked as never);
+      expect(store.getState().error).toBe('Keep or discard what you typed in Memory first.');
+      store[decide]();
+      await settle();
+      expect(lists()).toEqual([[decide === 'keepMine' ? { ...changed, text: 'Ask twice' } : changed], []]);
+      expect([store.undecided(), store.isUnsaved()]).toEqual([null, false]);
+    }
+  });
+
+  test('a row that was changed meanwhile keeps the panel open also behind one being written', async () => {
+    const box = computer();
+    const store = await opened(box);
+    const [rule] = start.standingRules!;
+    store.writeRow('standingRules', rule!);
+    store.typeRow('Ask twice');
+    const changed = { ...rule!, text: 'Never ask' };
+    box.change({ draft: { ...box.panel.draft, standingRules: [changed] } });
+    let isLeft = false;
+    store.leave(() => {
+      isLeft = true;
+    });
+    store.writeRow('memory', start.memory[0]!);
+    store.typeRow('Uses npm');
+    await settle();
+    expect([isLeft, box.panel.draft.memory, box.panel.draft.standingRules]).toEqual([false, ['Uses npm'], [changed]]);
+    expect(store.getState().edit).toMatchObject({ was: changed, text: 'Ask twice', isChanged: true });
+  });
+
   test('a new rule stays one rule when it is changed while the save that adds it is on its way', async () => {
     for (const act of ['time', 'words', 'move', 'remove']) {
       const box = computer({}, true);

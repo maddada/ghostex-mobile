@@ -220,7 +220,8 @@ export class ControlPanelStore {
   private onTop(base: CoordinatorDraft, draft: CoordinatorDraft, latest: CoordinatorDraft) {
     const mine = withoutOvertaken(this.changes, base, draft, latest);
     this.changes = mine.changes;
-    this.changedRows.push(...mine.overtaken);
+    // Theirs to decide also when only its time was changed and its words are still the same.
+    this.changedRows.push(...mine.overtaken.map((row) => ({ ...row, isChanged: true })));
     return { draft: rebase(mine.base, mine.draft, latest), isWithheld: mine.isWithheld };
   }
   /** Gives the user the next row that was changed meanwhile to decide about. */
@@ -335,6 +336,9 @@ export class ControlPanelStore {
         ask.type === 'save' ? this.sendSave(null) : ask.type === 'take' ? this.sendSave(ask.what) : this.send(ask);
       void sent.then(finish, () => finish(false));
     } else if (this.left !== null) {
+      // A row that was changed meanwhile waits behind the one being written.
+      if (this.changedRows.length > 0 && !this.fresh && this.state.error !== CHANGED) this.finishRow(true);
+      if (this.busy) return;
       const left = this.left;
       this.left = null;
       this.set({ leaving: false });
