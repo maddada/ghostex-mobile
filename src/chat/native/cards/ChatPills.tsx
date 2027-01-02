@@ -723,7 +723,6 @@ export function Pill({
       <Glyph name={pillGlyph(pill.id, pill.running)} size={14} color={alert ?? P.cardMuted} />
       {/* Blocked has no word, like the ? pill: its glyph and red dot (gx-chat-core `blocked_pill`). */}
       {label.length > 0 ? <Text style={[styles.label, alert !== undefined && { color: alert }]}>{label}</Text> : null}
-      {/* Autopilot on: a green dot after its label (desktop chat_pills.rs `AUTOPILOT_ON_COLOR`). */}
       {pill.switch === true ? <View style={styles.switchOnDot} /> : null}
       {(pill.dots ?? []).length > 0 && (collapsed || pill.id !== 'board') ? (
         <InlineDots dots={pill.dots ?? []} />
@@ -1122,7 +1121,11 @@ export function PillMenuSheet({
 }
 
 const useStyles = themedStyles((P) => ({
-  switchOnDot: { width: 7, height: 7, borderRadius: 3.5, backgroundColor: '#22c55e' },
+  /**
+   * CDXC:Autopilot 2027-01-02 DECISION:
+   * Match the active airplane dot to the Inbox heading in every theme.
+   */
+  switchOnDot: { width: 7, height: 7, borderRadius: 3.5, backgroundColor: P.foreground },
   /** A hidden page's pink dot while its questions wait (`PagePill`). */
   pageDot: { width: 7, height: 7, borderRadius: 3.5 },
   /** A hidden page's title in its pill, cut short with an ellipsis (`PagePill`). */
