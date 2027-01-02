@@ -652,6 +652,7 @@ function AutopilotBody({
                     <ToggleRow
                       key={project.projectId}
                       label={masked(project.name)}
+                      verbatim
                       detail={
                         nameCount(project.name) > 1 && project.path !== undefined ? masked(project.path) : undefined
                       }
@@ -668,6 +669,7 @@ function AutopilotBody({
                     <ToggleRow
                       key={`${session.projectId}:${session.sessionId}`}
                       label={masked(session.title)}
+                      verbatim
                       detail={masked(session.project)}
                       help={
                         config.scope === 'all' && !session.on

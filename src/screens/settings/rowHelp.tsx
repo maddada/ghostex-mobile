@@ -18,11 +18,13 @@ export type RowHelp = string | readonly string[] | (() => void);
 export function HelpSheet({
   visible,
   title,
+  verbatim,
   paragraphs,
   onClose,
 }: {
   visible: boolean;
   title: string;
+  verbatim?: boolean;
   paragraphs: readonly string[];
   onClose: () => void;
 }) {
@@ -32,7 +34,7 @@ export function HelpSheet({
     <BottomSheet visible={visible} onClose={onClose}>
       <View style={styles.root}>
         <Text accessibilityRole="header" style={styles.title}>
-          {t(title)}
+          {verbatim ? title : t(title)}
         </Text>
         {paragraphs.map((paragraph) => (
           <Text key={paragraph} style={styles.text}>
@@ -53,6 +55,7 @@ const NO_HELP = { button: null, sheet: null, action: undefined } as const;
 export function useRowHelp(
   title: string,
   help: RowHelp | undefined,
+  verbatim = false,
 ): { button: ReactNode; sheet: ReactNode; action: { label: string; run: () => void } | undefined } {
   const appearance = useAppearance();
   const [state, setState] = useState<'never' | 'open' | 'closed'>('never');
@@ -62,7 +65,7 @@ export function useRowHelp(
     button: (
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${t('What this does')}: ${t(title)}`}
+        accessibilityLabel={`${t('What this does')}: ${verbatim ? title : t(title)}`}
         hitSlop={HIT}
         onPress={run}
         style={({ pressed }) => [infoStyle, pressed && { opacity: 0.6 }]}
@@ -76,6 +79,7 @@ export function useRowHelp(
         <HelpSheet
           visible={state === 'open'}
           title={title}
+          verbatim={verbatim}
           paragraphs={typeof help === 'string' ? [help] : help}
           onClose={() => setState('closed')}
         />

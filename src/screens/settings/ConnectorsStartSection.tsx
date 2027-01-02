@@ -81,6 +81,7 @@ export function ConnectorsStartSection({
               <SegmentedRow
                 key={name}
                 label={name}
+                verbatim
                 help={[ConnectorsCopy.startUsedBy(agents), ConnectorsCopy.startEveryChatDetail]}
                 dependent
                 options={[
