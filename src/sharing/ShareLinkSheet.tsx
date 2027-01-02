@@ -1,17 +1,15 @@
 /**
- * Native React Native bottom sheet for sharing a Live page or local port over a public tunnel.
- *
- * JS-only and OTA-safe: uses standard React Native controls, `SwitchRow`, `expo-clipboard`, and
- * React Native's built-in `Share` sheet. Matches the desktop Share link popover
- * (`apps/desktop/src/app/window/share_link_popover.rs`): opening it asks the computer to get its tunnel ready
- * (`prepare`, ignored by an older gxserver), and Create keeps it open until the link is there, already copied
- * (`createShareLink.ts`).
+ * The Share sheet: every way to share a Live page, or a local port, in one place. JS-only and OTA-safe. Matches the
+ * desktop's Share window (`apps/desktop/src/app/window/share_link_popover/view.rs`, with the user's decision): opening
+ * it asks the computer to get its tunnel ready (`prepare`, ignored by an older gxserver), and Create keeps it open until
+ * the link is there, already copied (`createShareLink.ts`). The phone makes no PDF, so that way is missing here.
  */
 
 import * as Clipboard from 'expo-clipboard';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   Share,
   StyleSheet,
@@ -28,6 +26,8 @@ import { useWasmMaskedText } from '../broadcast/wasmMask';
 import { NoticeCard } from '../components/common/NoticeCard';
 import { SwitchRow } from '../components/common/SwitchRow';
 import SheetBackdrop from '../components/common/SheetBackdrop';
+import { pageLink } from '../chat/native/referenceLabel';
+import { SharePageCopy } from '../copy';
 import type { MachineConnectionTarget } from '../machines/credentials';
 import { useBroadcastMode } from '../settingsSync/broadcastMode';
 import { useAppearance } from '../theme/useAppearance';
@@ -35,12 +35,26 @@ import { useHoldAutoReload } from '../updates/reloadRestore';
 import {
   formatShareRemaining,
   sharingRpc,
+  useShareLinksSupported,
   type ShareExpiry,
   type ShareItem,
   type SharingState,
 } from './api';
-import { KeepOnlineRow, onlineCopyNote, onlineNote, useCopyGoingOnline, useOnlineAccount } from './onlineCopy';
+import { useClaudePage } from './claudePage';
 import { createShareLink, isMakingShareLink, shareLinkKey, watchShareLink } from './createShareLink';
+import { onlineCopyNote, useCopyGoingOnline, useOnlineAccount } from './onlineCopy';
+import { exportPage, importAnswers } from './pageFiles';
+import { canSendToClaude, sendPageToClaude } from './sendToClaude';
+import {
+  ClaudeBody,
+  PlaceCards,
+  SheetBox,
+  SheetButton,
+  SheetNote,
+  useSheetColors,
+  WithoutLink,
+  type Place,
+} from './shareSheetParts';
 
 export type ShareSheetTarget =
   | { kind: 'page'; pageId: string; title: string }
@@ -49,6 +63,8 @@ export type ShareSheetTarget =
 /** How long "Link copied" shows after a press on Copy, and after a new link was copied by itself. */
 const COPIED_MS = 2000;
 const NEW_LINK_COPIED_MS = 4000;
+/** A file picker or share sheet can't open over a closing sheet on an iPhone. */
+const SHEET_GONE_MS = 450;
 
 const EXPIRY_OPTIONS: ReadonlyArray<{ value: ShareExpiry; label: string }> = [
   { value: '1h', label: '1h' },
@@ -78,8 +94,8 @@ export function ShareLinkSheet({
   const [error, setError] = useState<string | null>(null);
   const [expiry, setExpiry] = useState<ShareExpiry>('24h');
   const [passcodeOn, setPasscodeOn] = useState(false);
-  const [onlineOn, setOnlineOn] = useState(false);
-  const [copied, setCopied] = useState<'link' | 'code' | null>(null);
+  const [pickedPlace, setPickedPlace] = useState<Place | null>(null);
+  const [copied, setCopied] = useState<'link' | 'code' | 'reference' | null>(null);
   /** The computer's own defaults for a new link were taken over. */
   const initialized = useRef(false);
   /** Counts the reads of the sharing state, so one that a newer state overtook changes nothing. */
@@ -89,8 +105,9 @@ export function ShareLinkSheet({
       ? null
       : shareLinkKey(machine.id, target.kind === 'page' ? `page:${target.pageId}` : `port:${target.port}`);
 
+  const supportsLinks = useShareLinksSupported(machine);
   const reload = useCallback(async () => {
-    if (!machine) return;
+    if (!machine || !supportsLinks) return;
     read.current += 1;
     const mine = read.current;
     setLoading(true);
@@ -108,7 +125,7 @@ export function ShareLinkSheet({
       setPasscodeOn(answer.result.config.defaultPasscode === true);
       initialized.current = true;
     }
-  }, [machine]);
+  }, [machine, supportsLinks]);
 
   useEffect(() => {
     if (visible && machine && linkKey !== null) {
@@ -116,10 +133,11 @@ export function ShareLinkSheet({
     } else if (!visible) {
       setError(null);
       setCopied(null);
+      setPickedPlace(null);
     }
   }, [visible, machine, linkKey, reload]);
 
-  const showCopied = useCallback((which: 'link' | 'code', ms: number) => {
+  const showCopied = useCallback((which: 'link' | 'code' | 'reference', ms: number) => {
     setCopied(which);
     setTimeout(() => setCopied((prev) => (prev === which ? null : prev)), ms);
   }, []);
@@ -152,8 +170,26 @@ export function ShareLinkSheet({
   })();
 
   const enabled = state?.config?.enabled ?? true;
-  const account = useOnlineAccount(visible && target?.kind === 'page' ? machine : undefined);
-  const keepsOnline = onlineOn && account?.available === true;
+  const pageId = target?.kind === 'page' ? target.pageId : null;
+  const account = useOnlineAccount(visible && supportsLinks && pageId !== null ? machine : undefined);
+  const { claude, error: claudeError, ask: askClaude } = useClaudePage(
+    visible && supportsLinks ? machine : undefined,
+    pageId,
+    target?.title ?? '',
+  );
+  const inChat = canSendToClaude(machine);
+  const places: Place[] = ['computer'];
+  if (pageId !== null && account !== null) places.push('github');
+  if (pageId !== null && (claude !== 'old' || inChat)) places.push('claude');
+  const activePlace: Place | null = activeShare === null ? null : activeShare.online === undefined ? 'computer' : 'github';
+  const linked: Place[] = activePlace === null ? [] : [activePlace];
+  if (claude !== null && claude !== 'old' && claude.copy) linked.push('claude');
+  const last = places.find((one) => one === state?.config?.place);
+  const place: Place =
+    pageId === null
+      ? 'computer'
+      : (pickedPlace ?? (last !== undefined && linked.includes(last) ? last : (linked[0] ?? last ?? 'computer')));
+  const shownShare = activePlace === place ? activeShare : null;
   useCopyGoingOnline(visible ? machine : undefined, activeShare?.online?.state === 'goingOnline', setState);
 
   const enableSharing = async () => {
@@ -169,11 +205,17 @@ export function ShareLinkSheet({
     setState(answer.result);
   };
 
+  /** Remembers the place for the next page; an older computer doesn't know it and says nothing. */
+  const keepPlace = () => {
+    if (machine && pageId !== null) void sharingRpc(machine, { op: 'setConfig', patch: { place } });
+  };
+
   const createShare = () => {
     if (!machine || !target || linkKey === null || busy) return;
+    keepPlace();
     const payload =
       target.kind === 'page'
-        ? { op: 'createPage', pageId: target.pageId, expiry, requirePasscode: passcodeOn, online: keepsOnline }
+        ? { op: 'createPage', pageId: target.pageId, expiry, requirePasscode: passcodeOn, online: place === 'github' }
         : { op: 'createPort', port: target.port, title: target.title, expiry, requirePasscode: passcodeOn };
     const subject = target.kind === 'page' || target.title.trim().length > 0 ? target.title : `Port ${target.port}`;
     setBusy(true);
@@ -194,7 +236,7 @@ export function ShareLinkSheet({
     setState(answer.result);
   };
 
-  const copyValue = (which: 'link' | 'code', value: string) => {
+  const copyValue = (which: 'link' | 'code' | 'reference', value: string) => {
     void Clipboard.setStringAsync(value);
     showCopied(which, COPIED_MS);
   };
@@ -208,64 +250,223 @@ export function ShareLinkSheet({
     }
   };
 
+  /** Closes the sheet, then runs what opens something of its own. */
+  const leaveTo = (run: () => void) => {
+    onClose();
+    if (Platform.OS === 'ios') setTimeout(run, SHEET_GONE_MS);
+    else run();
+  };
+
   const rawTitleLabel =
     target !== null ? (target.kind === 'page' ? target.title : `${target.title} (:${target.port})`) : '';
   const titleLabel = useWasmMaskedText(rawTitleLabel);
-  const shownError = useWasmMaskedText(error ?? '');
+  const shownError = useWasmMaskedText(error ?? claudeError ?? '');
+  const c = useSheetColors();
   if (!visible || !target) return null;
 
-  const online = activeShare?.online;
-  const goingOnline = online?.state === 'goingOnline';
-  const copyNote = online === undefined ? null : onlineCopyNote(online);
-  const leaving = state?.copiesLeaving;
-  const privacyNote =
-    target.kind === 'page'
-      ? online !== undefined
-        ? onlineNote(online)
-        : 'Anyone with the link can view this Live page and answer its questions. Outside answers arrive in this chat labeled with their name.'
-      : `Anyone with the link can reach localhost:${target.port} while Ghostex is open on this computer.`;
+  const linkParts = (url: string, who: string, share: ShareItem | null) => {
+    const working = share === null || (share.offline !== true && share.online?.state !== 'goingOnline');
+    return (
+      <>
+        <View style={styles.urlHeader}>
+          <View style={[styles.liveDot, { backgroundColor: working ? c.green : c.amber }]} />
+          <Text style={[styles.who, { color: c.text }]}>{who}</Text>
+          {share === null ? null : (
+            <Text style={[styles.sectionLabel, { color: c.muted }]}>{formatShareRemaining(share.expiresAtMs)}</Text>
+          )}
+        </View>
+        <View style={[styles.urlBox, { backgroundColor: c.raised }]}>
+          <Text selectable={!broadcastMode} numberOfLines={1} style={[styles.urlText, { color: c.text }]}>
+            {broadcastMode ? `https://•••••.•••/${MASK_DOTS}` : url}
+          </Text>
+        </View>
+        {share?.passcode ? (
+          <View style={[styles.codeRow, { backgroundColor: c.panel, borderColor: c.hairline }]}>
+            <View style={styles.codeLeft}>
+              <Text style={[styles.codeLabel, { color: c.muted }]}>Passcode</Text>
+              <Text selectable={!broadcastMode} style={[styles.codeValue, { color: c.text }]}>
+                {broadcastMode ? maskCode(share.passcode) : share.passcode}
+              </Text>
+            </View>
+            <SheetButton
+              label={copied === 'code' ? SharePageCopy.copied : 'Copy'}
+              onPress={() => copyValue('code', share.passcode!)}
+            />
+          </View>
+        ) : null}
+        <View style={styles.actionRow}>
+          <SheetButton
+            grow
+            tone="primary"
+            label={copied === 'link' ? SharePageCopy.linkCopied : SharePageCopy.copyLink}
+            onPress={() => copyValue('link', url)}
+          />
+          <SheetButton label="Send…" onPress={() => void shareSystem(url, share?.passcode)} />
+        </View>
+      </>
+    );
+  };
 
-  const green = appearance.light ? '#168049' : '#34d399';
-  const amber = appearance.light ? '#b45309' : '#fbbf24';
-  const offline = activeShare?.offline === true;
-  const statusColor = offline || goingOnline ? amber : green;
-  const danger = appearance.light ? '#b91c1c' : '#f87171';
-  const panelBg = appearance.light ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.055)';
-  const raisedBg = appearance.light ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.08)';
-  const hairline = appearance.light ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.11)';
-  const primaryBg = appearance.light ? '#5c5c5c' : '#e5e5e5';
-  const primaryFg = appearance.light ? '#ffffff' : '#171717';
+  const activeBody = (share: ShareItem) => {
+    const note = share.online === undefined ? null : onlineCopyNote(share.online);
+    return (
+      <>
+        {linkParts(share.url, SharePageCopy.anyone, share)}
+        {share.offline === true && share.offlineReason ? <SheetNote tone="amber" text={share.offlineReason} /> : null}
+        {note === null ? null : <SheetNote tone={note.wrong ? 'amber' : 'muted'} text={note.text} />}
+        {share.online === undefined ? null : <SheetNote text={SharePageCopy.stopping} />}
+        <SheetButton
+          tone="danger"
+          busy={busy}
+          label={busy ? 'Stopping…' : 'Stop sharing'}
+          onPress={() => void stopShare(share.shareId || share.id || '')}
+        />
+      </>
+    );
+  };
+
+  const leaving = state?.copiesLeaving;
+  const newBody = () => (
+    <>
+      <SheetNote
+        text={
+          target.kind === 'page'
+            ? SharePageCopy.fact[place]
+            : `Anyone with the link can reach localhost:${target.port} while Ghostex is open on this computer.`
+        }
+      />
+      {place === 'github' && account?.available === true && account.first ? (
+        <SheetNote text={SharePageCopy.firstOnGithub} />
+      ) : null}
+      {leaving !== undefined && leaving.count > 0 ? (
+        <SheetNote
+          tone={leaving.problem ? 'amber' : 'muted'}
+          text={
+            leaving.problem
+              ? `The copy you stopped is still online. Ghostex keeps trying to take it off. ${leaving.problem}`
+              : 'The copy you stopped is going offline. That can take ten minutes.'
+          }
+        />
+      ) : null}
+      <Text style={[styles.sectionLabel, { color: c.muted }]}>Link expires</Text>
+      <View style={[styles.chipTrack, { backgroundColor: c.panel, borderColor: c.hairline }]}>
+        {EXPIRY_OPTIONS.map((opt) => {
+          const selected = expiry === opt.value;
+          return (
+            <Pressable
+              key={opt.value}
+              accessibilityRole="radio"
+              accessibilityState={{ selected, disabled: busy }}
+              disabled={busy}
+              onPress={() => setExpiry(opt.value)}
+              style={[styles.chip, selected && { backgroundColor: c.raised }]}
+            >
+              <Text
+                style={[styles.chipText, { color: selected ? c.text : c.muted, fontWeight: selected ? '600' : '400' }]}
+              >
+                {opt.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <SwitchRow
+        label="Require passcode"
+        value={passcodeOn}
+        onValueChange={setPasscodeOn}
+        disabled={busy}
+        style={[styles.switchRow, { backgroundColor: c.panel, borderColor: c.hairline }]}
+      >
+        <Text style={[styles.switchTitle, { color: c.text }]}>Require passcode</Text>
+        <Switch value={passcodeOn} onValueChange={setPasscodeOn} disabled={busy} />
+      </SwitchRow>
+      {activePlace !== null ? (
+        <SheetNote text={activePlace === 'github' ? SharePageCopy.replacesGithub : SharePageCopy.replacesComputer} />
+      ) : null}
+      <SheetButton tone="primary" busy={busy} label={busy ? 'Creating link…' : SharePageCopy.create} onPress={createShare} />
+    </>
+  );
+
+  const openChat = () =>
+    leaveTo(() => {
+      if (machine !== undefined && pageId !== null) void sendPageToClaude(machine, pageId, target.title);
+    });
+  const asking = (
+    <View style={styles.loadingRow}>
+      <ActivityIndicator size="small" color={c.muted} />
+      <SheetNote text="Checking sharing status…" />
+    </View>
+  );
+  const claudeBody = () => {
+    if (claude === null) return asking;
+    if (claude === 'old') {
+      return (
+        <>
+          <SheetNote text={SharePageCopy.inChatOnly} />
+          <SheetButton tone="primary" label={SharePageCopy.asChat} onPress={openChat} />
+        </>
+      );
+    }
+    return (
+      <ClaudeBody
+        page={claude}
+        copied={copied === 'link'}
+        link={(url, who) => linkParts(url, who, null)}
+        onCreate={(accountId, anyway) => {
+          keepPlace();
+          askClaude('claudeCreate', { accountId, anyway });
+        }}
+        onCancel={() => askClaude('claudeCancel')}
+        onLook={() => askClaude('claudeLook')}
+        onCopy={(url) => copyValue('link', url)}
+        {...(inChat
+          ? {
+              onChat: () => {
+                askClaude('claudeCancel');
+                openChat();
+              },
+            }
+          : {})}
+      />
+    );
+  };
+  const body = () => {
+    if (place === 'claude') return claudeBody();
+    if (loading && !state) return asking;
+    if (shownShare !== null) return activeBody(shownShare);
+    if (!enabled) {
+      return (
+        <NoticeCard
+          icon="link"
+          title="Sharing is off"
+          detail="Turn it on to make public links from this computer."
+          action={{ label: busy ? 'Turning on…' : 'Turn on Sharing', onPress: () => void enableSharing(), busy }}
+        />
+      );
+    }
+    if (place === 'github' && account?.available === false) {
+      return (
+        <>
+          <SheetNote text={SharePageCopy.fact.github} />
+          <SheetBox text={account.reason ?? 'Needs GitHub on your computer.'} />
+        </>
+      );
+    }
+    return newBody();
+  };
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={[styles.backdrop, safe.frame]}>
         <SheetBackdrop onPress={onClose} hasCloseButton />
         <ScrollView
-          contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 18, gap: 12, paddingBottom: Math.max(20, safe.bottom + 12) }}
-          style={[
-            styles.sheet,
-            {
-              backgroundColor: appearance.card,
-              borderColor: hairline,
-            },
-          ]}
+          contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 18, gap: 14, paddingBottom: Math.max(20, safe.bottom + 12) }}
+          style={[styles.sheet, { backgroundColor: appearance.card, borderColor: c.hairline }]}
         >
           <View style={styles.header}>
             <View style={styles.headerText}>
-              <View style={styles.titleRow}>
-                <Text style={[styles.title, { color: appearance.foreground }]}>
-                  {activeShare ? 'Shared link' : 'Share link'}
-                </Text>
-                {activeShare ? (
-                  <View style={[styles.livePill, { backgroundColor: `${statusColor}24` }]}>
-                    <View style={[styles.liveDot, { backgroundColor: statusColor }]} />
-                    <Text style={[styles.liveText, { color: statusColor }]}>
-                      {offline ? 'Offline' : goingOnline ? 'Going online' : 'Live'}
-                    </Text>
-                  </View>
-                ) : null}
-              </View>
-              <Text numberOfLines={1} style={[styles.subtitle, { color: appearance.muted }]}>
+              <Text style={[styles.title, { color: c.text }]}>{SharePageCopy.title}</Text>
+              <Text numberOfLines={1} style={[styles.subtitle, { color: c.muted }]}>
                 {titleLabel}
               </Text>
             </View>
@@ -274,216 +475,32 @@ export function ShareLinkSheet({
               accessibilityLabel="Close"
               onPress={onClose}
               hitSlop={8}
-              style={[styles.closeBtn, { backgroundColor: raisedBg }]}
+              style={[styles.closeBtn, { backgroundColor: c.raised }]}
             >
-              <Text style={[styles.closeText, { color: appearance.muted }]}>✕</Text>
+              <Text style={[styles.closeText, { color: c.muted }]}>✕</Text>
             </Pressable>
           </View>
-
-          {error ? (
-            <View style={[styles.errorBox, { borderColor: `${danger}55`, backgroundColor: `${danger}18` }]}>
-              <Text style={[styles.errorText, { color: danger }]}>{shownError}</Text>
-            </View>
+          {shownError.length > 0 ? <SheetBox wrong text={shownError} /> : null}
+          {supportsLinks && pageId !== null ? (
+            <PlaceCards
+              places={places}
+              picked={place}
+              linked={linked}
+              onPick={(next) => {
+                setPickedPlace(next);
+                setError(null);
+              }}
+            />
           ) : null}
-
-          {loading && !state ? (
-            <View style={styles.loadingRow}>
-              <ActivityIndicator size="small" color={appearance.muted} />
-              <Text style={[styles.noteText, { color: appearance.muted }]}>Checking sharing status…</Text>
-            </View>
-          ) : !enabled && !activeShare ? (
-            <View style={styles.section}>
-              <NoticeCard
-                icon="link"
-                title="Sharing is off"
-                detail="Turn it on to make public links to pages on this computer."
-                action={{
-                  label: busy ? 'Turning on…' : 'Turn on Sharing',
-                  onPress: () => void enableSharing(),
-                  busy,
-                }}
-              />
-            </View>
-          ) : activeShare ? (
-            <View style={styles.section}>
-              {offline && activeShare.offlineReason ? (
-                <Text style={[styles.noteText, { color: amber }]}>{activeShare.offlineReason}</Text>
-              ) : null}
-              {copyNote !== null ? (
-                <Text style={[styles.noteText, { color: copyNote.wrong ? amber : appearance.muted }]}>{copyNote.text}</Text>
-              ) : null}
-              <View style={[styles.noteBox, { backgroundColor: panelBg, borderColor: hairline }]}>
-                <Text style={[styles.noteText, { color: appearance.muted }]}>{privacyNote}</Text>
-              </View>
-
-              <View style={styles.urlHeader}>
-                <Text style={[styles.sectionLabel, { color: appearance.muted }]}>Public URL</Text>
-                <Text style={[styles.sectionLabel, { color: appearance.muted }]}>
-                  {formatShareRemaining(activeShare.expiresAtMs)}
-                </Text>
-              </View>
-              <View style={[styles.urlBox, { backgroundColor: raisedBg, borderColor: hairline }]}>
-                <Text
-                  selectable={!broadcastMode}
-                  numberOfLines={1}
-                  style={[styles.urlText, { color: appearance.foreground }]}
-                >
-                  {broadcastMode ? `https://•••••.•••/${MASK_DOTS}` : activeShare.url}
-                </Text>
-              </View>
-
-              {activeShare.passcode ? (
-                <View style={[styles.codeRow, { backgroundColor: panelBg, borderColor: hairline }]}>
-                  <View style={styles.codeLeft}>
-                    <Text style={[styles.codeLabel, { color: appearance.muted }]}>Passcode</Text>
-                    <Text selectable={!broadcastMode} style={[styles.codeValue, { color: appearance.foreground }]}>
-                      {broadcastMode ? maskCode(activeShare.passcode) : activeShare.passcode}
-                    </Text>
-                  </View>
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => copyValue('code', activeShare.passcode!)}
-                    style={[styles.smallBtn, { backgroundColor: raisedBg, borderColor: hairline }]}
-                  >
-                    <Text style={[styles.smallBtnText, { color: appearance.foreground }]}>
-                      {copied === 'code' ? 'Copied' : 'Copy'}
-                    </Text>
-                  </Pressable>
-                </View>
-              ) : null}
-
-              <View style={styles.actionRow}>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => copyValue('link', activeShare.url)}
-                  style={({ pressed }) => [
-                    styles.primaryBtn,
-                    styles.flexBtn,
-                    { backgroundColor: primaryBg, opacity: pressed ? 0.8 : 1 },
-                  ]}
-                >
-                  <Text style={[styles.primaryBtnText, { color: primaryFg }]}>
-                    {copied === 'link' ? 'Link copied' : 'Copy link'}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => void shareSystem(activeShare.url, activeShare.passcode)}
-                  style={({ pressed }) => [
-                    styles.secondaryBtn,
-                    { backgroundColor: raisedBg, borderColor: hairline, opacity: pressed ? 0.75 : 1 },
-                  ]}
-                >
-                  <Text style={[styles.secondaryBtnText, { color: appearance.foreground }]}>Share…</Text>
-                </Pressable>
-              </View>
-
-              <Pressable
-                accessibilityRole="button"
-                disabled={busy}
-                onPress={() => void stopShare(activeShare.shareId || activeShare.id || '')}
-                style={({ pressed }) => [
-                  styles.dangerBtn,
-                  {
-                    borderColor: `${danger}44`,
-                    backgroundColor: `${danger}16`,
-                    opacity: busy || pressed ? 0.75 : 1,
-                  },
-                ]}
-              >
-                <Text style={[styles.dangerBtnText, { color: danger }]}>
-                  {busy ? 'Stopping…' : 'Stop sharing'}
-                </Text>
-              </Pressable>
-            </View>
-          ) : (
-            <View style={styles.section}>
-              <View style={[styles.noteBox, { backgroundColor: panelBg, borderColor: hairline }]}>
-                <Text style={[styles.noteText, { color: appearance.muted }]}>{privacyNote}</Text>
-              </View>
-
-              <Text style={[styles.sectionLabel, { color: appearance.muted }]}>Link expires</Text>
-              <View style={[styles.chipTrack, { backgroundColor: panelBg, borderColor: hairline }]}>
-                {EXPIRY_OPTIONS.map((opt) => {
-                  const selected = expiry === opt.value;
-                  return (
-                    <Pressable
-                      key={opt.value}
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected, disabled: busy }}
-                      disabled={busy}
-                      onPress={() => setExpiry(opt.value)}
-                      style={[
-                        styles.chip,
-                        selected && { backgroundColor: raisedBg, borderColor: hairline, borderWidth: 1 },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.chipText,
-                          {
-                            color: selected ? appearance.foreground : appearance.muted,
-                            fontWeight: selected ? '600' : '400',
-                          },
-                        ]}
-                      >
-                        {opt.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-
-              {leaving !== undefined && leaving.count > 0 ? (
-                <Text style={[styles.noteText, { color: leaving.problem ? amber : appearance.muted }]}>
-                  {leaving.problem
-                    ? `The copy you stopped is still online. Ghostex keeps trying to take it off. ${leaving.problem}`
-                    : 'The copy you stopped is going offline. That can take ten minutes.'}
-                </Text>
-              ) : null}
-
-              {account !== null ? (
-                <KeepOnlineRow
-                  account={account}
-                  value={keepsOnline}
-                  onValueChange={setOnlineOn}
-                  disabled={busy}
-                  style={[styles.switchRow, { backgroundColor: panelBg, borderColor: hairline }]}
-                />
-              ) : null}
-
-              <SwitchRow
-                label="Require passcode"
-                value={passcodeOn}
-                onValueChange={setPasscodeOn}
-                disabled={busy}
-                style={[styles.switchRow, { backgroundColor: panelBg, borderColor: hairline }]}
-              >
-                <View style={styles.switchCopy}>
-                  <Text style={[styles.switchTitle, { color: appearance.foreground }]}>Require passcode</Text>
-                  <Text style={[styles.switchSub, { color: appearance.muted }]}>
-                    Ask visitors for a 6-digit code before opening.
-                  </Text>
-                </View>
-                <Switch value={passcodeOn} onValueChange={setPasscodeOn} disabled={busy} />
-              </SwitchRow>
-
-              <Pressable
-                accessibilityRole="button"
-                disabled={busy}
-                onPress={createShare}
-                style={({ pressed }) => [
-                  styles.primaryBtn,
-                  { backgroundColor: primaryBg, opacity: busy || pressed ? 0.75 : 1 },
-                ]}
-              >
-                {busy ? <ActivityIndicator size="small" color={primaryFg} /> : null}
-                <Text style={[styles.primaryBtnText, { color: primaryFg }]}>
-                  {busy ? 'Creating link…' : 'Create share link'}
-                </Text>
-              </Pressable>
-            </View>
-          )}
+          {supportsLinks ? <View style={styles.section}>{body()}</View> : null}
+          {pageId !== null && machine !== undefined ? (
+            <WithoutLink
+              copied={copied === 'reference'}
+              onWebPage={() => leaveTo(() => void exportPage(machine.id, pageId))}
+              onReference={() => copyValue('reference', pageLink(target.title, pageId))}
+              onImport={() => leaveTo(() => void importAnswers(machine.id))}
+            />
+          ) : null}
         </ScrollView>
       </View>
     </Modal>
@@ -513,11 +530,6 @@ const styles = StyleSheet.create({
     minWidth: 0,
     gap: 2,
   },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
   title: {
     fontSize: 17,
     fontWeight: '600',
@@ -525,22 +537,10 @@ const styles = StyleSheet.create({
   subtitle: {
     fontSize: 13,
   },
-  livePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 999,
-  },
   liveDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  liveText: {
-    fontSize: 11.5,
-    fontWeight: '600',
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
   closeBtn: {
     width: 30,
@@ -561,24 +561,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     paddingVertical: 14,
-  },
-  noteBox: {
-    padding: 12,
-    borderRadius: 10,
-    borderWidth: 1,
-  },
-  noteText: {
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  errorBox: {
-    padding: 10,
-    borderRadius: 10,
-    borderWidth: 1,
-  },
-  errorText: {
-    fontSize: 13,
-    lineHeight: 18,
   },
   sectionLabel: {
     fontSize: 12.5,
@@ -614,29 +596,24 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
   },
-  switchCopy: {
-    flex: 1,
-    minWidth: 0,
-    gap: 2,
-  },
   switchTitle: {
+    flex: 1,
     fontSize: 14,
     fontWeight: '500',
-  },
-  switchSub: {
-    fontSize: 12,
-    lineHeight: 16,
   },
   urlHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 8,
+  },
+  who: {
+    flex: 1,
+    fontSize: 14,
   },
   urlBox: {
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderRadius: 10,
-    borderWidth: 1,
   },
   urlText: {
     fontSize: 13,
@@ -665,57 +642,8 @@ const styles = StyleSheet.create({
     fontFamily: 'Courier',
     letterSpacing: 1.5,
   },
-  smallBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    borderWidth: 1,
-  },
-  smallBtnText: {
-    fontSize: 12.5,
-    fontWeight: '500',
-  },
   actionRow: {
     flexDirection: 'row',
     gap: 8,
-  },
-  flexBtn: {
-    flex: 1,
-  },
-  primaryBtn: {
-    height: 42,
-    borderRadius: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingHorizontal: 16,
-  },
-  primaryBtnText: {
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  secondaryBtn: {
-    height: 42,
-    borderRadius: 10,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 16,
-  },
-  secondaryBtnText: {
-    fontSize: 14,
-    fontWeight: '500',
-  },
-  dangerBtn: {
-    height: 40,
-    borderRadius: 10,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dangerBtnText: {
-    fontSize: 14,
-    fontWeight: '600',
   },
 });

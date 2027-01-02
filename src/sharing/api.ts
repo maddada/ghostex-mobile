@@ -61,6 +61,8 @@ export type SharingConfig = {
   relayUrl: string;
   defaultExpiry: ShareExpiry;
   defaultPasscode: boolean;
+  /** Where the last link of a page went, which the sheet opens on (older computers never say). */
+  place?: 'computer' | 'github' | 'claude' | null;
 };
 
 export type SharingState = {

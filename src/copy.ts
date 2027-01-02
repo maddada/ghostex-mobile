@@ -2637,9 +2637,73 @@ export const PageAnswersCopy = localized({
   tooLate: 'Your answer was already sent.',
 } as const);
 
-/** Send to Claude in a Live page's menu (`sharing/sendToClaude.ts`). */
+/** The Share sheet (`sharing/ShareLinkSheet.tsx`), in the desktop's words (share_link_popover/view.rs) for a computer that is somewhere else. */
+export const SharePageCopy = localized({
+  row: 'Share\u2026',
+  title: 'Share',
+  where: 'Get a link. Where should the page live?',
+  place: localized({ computer: 'Your computer', github: 'GitHub', claude: 'claude.ai' } as const),
+  whileOn: "While it's on",
+  anyTime: 'Any time',
+  fact: localized({
+    computer: 'Opens while your computer is on. Answers come back to the chat.',
+    github:
+      'Opens any time. It sits in your public GitHub repository as a locked file that only the link opens. Answers come back to the chat.',
+    claude:
+      "Opens any time, and nothing goes on GitHub. Unlisted: only people with the link find it. Answers don't come back by themselves.",
+  } as const),
+  firstOnGithub:
+    "Ghostex makes that repository with this first link. The address is public, so don't use this for private content.",
+  replacesComputer: 'The link from your computer stops working then.',
+  replacesGithub: 'The link from GitHub stops working then.',
+  stopping: 'Stopping takes up to ten minutes, and people who had the link may still open the old copy.',
+  account: 'Claude account',
+  create: 'Create link',
+  needsClaude: 'Needs Claude Code on that computer.',
+  making: 'Putting the page on claude.ai\u2026',
+  makingWords: 'Usually 10 to 20 seconds. You can close this window.',
+  cancel: 'Cancel',
+  privateTitle: 'The page shows something private',
+  nothingYet: 'Nothing is online yet.',
+  nothingOnline: 'Nothing was put online.',
+  earlierStays: 'The link still shows the earlier version.',
+  anyway: 'Put it online anyway',
+  signInThere: 'Sign in again on that computer, in Settings > Accounts.',
+  again: 'Try again',
+  asChat: 'Open as a chat',
+  inChatOnly: 'That computer needs a newer Ghostex to make the link here. Until then Claude does it in a chat.',
+  onlyYou: 'Only you can open it so far',
+  onlyYouWords: 'On claude.ai, press Share and let anyone with the link in. Only you can do that.',
+  openClaude: 'Open claude.ai',
+  checkAgain: 'Check again',
+  checking: 'Checking\u2026',
+  copyAnyway: 'Copy the link anyway',
+  anyone: 'Anyone with the link can open it',
+  organization: 'Your organization can open it',
+  people: 'The people you picked can open it',
+  copyLink: 'Copy link',
+  linkCopied: 'Link copied',
+  copied: 'Copied',
+  update: 'Update, same link',
+  manage: 'Manage on claude.ai',
+  inAccount: (name: string) =>
+    name === ''
+      ? t("Answers don't come back by themselves.")
+      : t("In {name}'s Claude account. Answers don't come back by themselves.").replace('{name}', () => name),
+  without: 'Or without a link',
+  webPage: 'Web page',
+  forAgent: 'For an agent',
+  importAnswers: 'Import answers from a file',
+  privateToast: (page: string) => t('{page} is not on claude.ai yet.').replace('{page}', () => page),
+  failedToast: "The page isn't on claude.ai",
+  onClaude: 'The page is on claude.ai',
+  onClaudeWords: 'Press Share there to let others in.',
+  updated: 'The page is updated on claude.ai',
+  updatedWords: 'The link is the same.',
+} as const);
+
+/** Open as a chat in the Share sheet (`sharing/sendToClaude.ts`). */
 export const SendToClaudeCopy = localized({
-  row: 'Send to Claude',
   starting: 'Sending the page to Claude',
   startingWords: 'A chat with Claude opens in a moment.',
   ready: 'Claude has the page',
