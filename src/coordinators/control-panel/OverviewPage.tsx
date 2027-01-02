@@ -160,6 +160,7 @@ function StartsWith({ panel, draft, project, go }: PageProps) {
     const given = givenRows(panel, 'standingRules').length + givenRows(panel, 'memory').length;
     const shared = count(['sharedStandingRules', 'sharedMemory']) + given;
     if (own + shared === 0) return t('Nothing yet');
+    if (own === 1 && shared === 0) return t('1 rule or note');
     return own === 0 && project !== ''
       ? fill('{count} from all coordinators in {project}', { count: shared, project })
       : fill('{count} rules and notes', { count: own + shared });
