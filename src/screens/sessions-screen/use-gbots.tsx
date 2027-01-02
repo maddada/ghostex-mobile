@@ -97,6 +97,11 @@ export function useGbots(deps: GbotsScreenDeps) {
   const [clearing, setClearing] = useState<{ target: MachineRecord; bot: GbotRef } | null>(null);
   const [team, setTeam] = useState<{ target: MachineRecord; start: GbotTeamSheetProps['start'] } | null>(null);
 
+  const newGbot = useCallback((machineId: string): void => {
+    const target = machineById(machineId);
+    if (target !== null) setAdding(target);
+  }, [machineById]);
+
   const failed = useCallback(
     (title: string, error: unknown): void =>
       setTransientStatus(error instanceof Error ? error.message : String(error), { title, error: true }),
@@ -644,10 +649,7 @@ export function useGbots(deps: GbotsScreenDeps) {
     openBotMenu,
     openHeadingMenu,
     openDepartmentMenu,
-    newGbot: (machineId: string): void => {
-      const target = machineById(machineId);
-      if (target !== null) setAdding(target);
-    },
+    newGbot,
     overlays,
   };
 }

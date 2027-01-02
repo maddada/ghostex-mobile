@@ -251,6 +251,63 @@ export type NativeChatScreenProps = {
   style?: StyleProp<ViewStyle>;
 };
 
+async function readSwitchSettings(link: ReturnType<typeof chatMachineLink>) {
+  try {
+    const read = await link.rpc('readSharedSettings', {}, 8_000);
+    if (read.error !== null) return null;
+    return (read.result as { settings?: Record<string, unknown> } | null)?.settings ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// Open links immediately and reconcile the core's later acknowledgment without opening the page twice.
+function usePageActions(
+  coreDispatch: RustChat['dispatch'],
+  setPage: (next: ComputerAddress | null) => void,
+  setPageStep: (value: { page: ComputerAddress; step: PageStep } | null) => void,
+) {
+  const tappedPage = useRef<{ page: ComputerAddress; at: number } | null>(null);
+  const dispatch = useCallback(
+    (action: UserAction) => {
+      if (action.type === 'openMarkdownLink' && action.external !== true && typeof action.href === 'string') {
+        const page = visualPageAddress(action.href);
+        if (page !== null) {
+          tappedPage.current = { page, at: Date.now() };
+          setPageStep(null);
+          setPage(page);
+        }
+      }
+      coreDispatch(action);
+    },
+    [coreDispatch, setPage, setPageStep],
+  );
+  const openPage = useCallback(
+    (next: ComputerAddress, step?: PageStep) => {
+      const tapped = tappedPage.current;
+      tappedPage.current = null;
+      const there = tapped?.page.path === next.path && Date.now() - tapped.at < CORE_ANSWER_MS;
+      const shown = there ? tapped.page : next;
+      setPageStep(step === undefined ? null : { page: shown, step });
+      if (!there) setPage(next);
+    },
+    [setPage, setPageStep],
+  );
+  return { dispatch, openPage };
+}
+
+// The pager signals keyboard handoff through a mutable ref. Read it on each render of the sheet.
+function useArrivingCaret(
+  parked: boolean, focused: boolean, key: string | undefined, arriving: { current: string | null } | undefined,
+) {
+  const hadCaret = useRef(false);
+  useLayoutEffect(() => {
+    if (parked) hadCaret.current = false;
+    else if (focused) hadCaret.current = true;
+  }, [parked, focused]);
+  return !parked && !focused && !hadCaret.current && key !== undefined && arriving?.current === key;
+}
+
 export default function NativeChatScreen({
   machine,
   projectId,
@@ -278,20 +335,23 @@ export default function NativeChatScreen({
   const [seen, setSeen] = useState(!parked);
   if (!parked && !seen) setSeen(true);
   const core = useRustChat({ machine, projectId, sessionId }, seen || !parked, starts || seen || !parked);
-  // A tapped link to a Live page opens it at once, wherever in the chat it is (a card, a reply, the Inbox). The core hears
-  // of the tap as before, for what it marks as seen, but its word to open the page takes a third of a second and more.
-  const pageTapped = useRef<(page: ComputerAddress) => void>(() => undefined);
-  const { dispatch: coreDispatch } = core;
-  const dispatch = useCallback(
-    (action: UserAction) => {
-      if (action.type === 'openMarkdownLink' && action.external !== true && typeof action.href === 'string') {
-        const page = visualPageAddress(action.href);
-        if (page !== null) pageTapped.current(page);
-      }
-      coreDispatch(action);
+  // The published page a page card (or a link to one) opened, shown in the chat's page sheet.
+  const [page, setShownPage] = useState<ComputerAddress | null>(null);
+  // The pages this chat's page sheet put aside with Hide, as pills in the strip (`cards/hiddenPages.ts`).
+  const hiddenChat = hiddenPagesChatKey(machine.id, sessionId);
+  const hiddenPages = useHiddenPages(hiddenChat);
+  /** Opens a page in the sheet; a page waiting as a pill comes back from it instead of twice. */
+  const setPage = useCallback(
+    (next: ComputerAddress | null) => {
+      const nextId = next === null ? null : pageIdOfPath(next.path);
+      if (nextId !== null) useHiddenPagesStore.getState().remove(hiddenChat, nextId);
+      setShownPage(next);
     },
-    [coreDispatch],
+    [hiddenChat],
   );
+  /** Where the open page stands in the Chat Resources list, while it is one opened from there. */
+  const [pageStep, setPageStep] = useState<{ page: ComputerAddress; step: PageStep } | null>(null);
+  const { dispatch, openPage } = usePageActions(core.dispatch, setPage, setPageStep);
   const chat = useMemo(() => ({ ...core, dispatch }), [core, dispatch]);
   // Share into Ghostex: what another app shared, once the chat picker chose this chat.
   useSharedItemsDelivery(chat, attachSessionKey(machine.id, sessionId));
@@ -318,40 +378,6 @@ export default function NativeChatScreen({
     if (Platform.OS === 'ios') setTimeout(() => setChiefPick(next), SHEET_OPEN_DELAY_MS);
     else setChiefPick(next);
   }, []);
-  // The published page a page card (or a link to one) opened, shown in the chat's page sheet.
-  const [page, setShownPage] = useState<ComputerAddress | null>(null);
-  // The pages this chat's page sheet put aside with Hide, as pills in the strip (`cards/hiddenPages.ts`).
-  const hiddenChat = hiddenPagesChatKey(machine.id, sessionId);
-  const hiddenPages = useHiddenPages(hiddenChat);
-  /** Opens a page in the sheet; a page waiting as a pill comes back from it instead of twice. */
-  const setPage = useCallback(
-    (next: ComputerAddress | null) => {
-      const nextId = next === null ? null : pageIdOfPath(next.path);
-      if (nextId !== null) useHiddenPagesStore.getState().remove(hiddenChat, nextId);
-      setShownPage(next);
-    },
-    [hiddenChat],
-  );
-  /** Where the open page stands in the Chat Resources list, while it is one opened from there. */
-  const [pageStep, setPageStep] = useState<{ page: ComputerAddress; step: PageStep } | null>(null);
-  // What a tap opened already, until the core says to open it too.
-  const tappedPage = useRef<{ page: ComputerAddress; at: number } | null>(null);
-  pageTapped.current = (next) => {
-    tappedPage.current = { page: next, at: Date.now() };
-    setPageStep(null);
-    setPage(next);
-  };
-  const openPage = useCallback(
-    (next: ComputerAddress, step?: PageStep) => {
-      const tapped = tappedPage.current;
-      tappedPage.current = null;
-      const there = tapped?.page.path === next.path && Date.now() - tapped.at < CORE_ANSWER_MS;
-      const shown = there ? tapped.page : next;
-      setPageStep(step === undefined ? null : { page: shown, step });
-      if (!there) setPage(next);
-    },
-    [setPage],
-  );
   // The GBot whose settings the "GBot added" card's Open settings opened (the core's `openGbotSettings`).
   // A "Routine set" card's Edit opens the same sheet on its Routines tab (`editGbotRoutine`).
   const [gbotSettings, setGbotSettings] = useState<{ botId: string; tab?: GbotSettingsTab } | null>(null);
@@ -474,7 +500,10 @@ export default function NativeChatScreen({
   // The links sheet's Fix and Resolve add a ready task under what the box already holds
   // (`stageComposerInsert`); a parked chat leaves it for the one on screen.
   const composerTextRef = useRef('');
-  composerTextRef.current = chat.state?.composer.text ?? '';
+  const composerText = chat.state?.composer.text ?? '';
+  useLayoutEffect(() => {
+    composerTextRef.current = composerText;
+  }, [composerText]);
   useEffect(() => {
     if (!composerReady || composerInput === null || parked) return;
     const take = () => {
@@ -535,23 +564,9 @@ export default function NativeChatScreen({
       chat.dispatch({ type: 'dismissNativeSwitchOffer', family } as unknown as Parameters<typeof chat.dispatch>[0]);
       void (async () => {
         const link = chatMachineLink(machine);
-        let existing: string[] = [];
-        try {
-          const read = await link.rpc('readSharedSettings', {}, 8_000);
-          const raw =
-            read.error === null &&
-            typeof (read.result as { settings?: { nativeSwitchOfferDismissedAgents?: unknown } })?.settings
-              ?.nativeSwitchOfferDismissedAgents === 'string'
-              ? ((read.result as { settings: { nativeSwitchOfferDismissedAgents: string } }).settings
-                  .nativeSwitchOfferDismissedAgents as string)
-              : '';
-          existing = raw
-            .split(',')
-            .map((entry) => entry.trim())
-            .filter((entry) => entry.length > 0);
-        } catch {
-          existing = [];
-        }
+        const settings = await readSwitchSettings(link);
+        const raw = settings?.nativeSwitchOfferDismissedAgents;
+        const existing = typeof raw === 'string' ? raw.split(',').map((entry) => entry.trim()).filter(Boolean) : [];
         if (!existing.includes(family)) existing.push(family);
         await link.rpc(
           'dispatchRendererCommand',
@@ -573,68 +588,58 @@ export default function NativeChatScreen({
     (offer: NativeSwitchOffer, useAsDefault: boolean) => {
       setSwitchToNativeBusy(true);
       void (async () => {
-        try {
-          if (useAsDefault && !offer.nativeDefault && offer.family.length > 0) {
-            const link = chatMachineLink(machine);
-            let modes: Record<string, string> = {};
-            try {
-              const read = await link.rpc('readSharedSettings', {}, 8_000);
-              const rawModes =
-                read.error === null
-                  ? (read.result as { settings?: { agentSessionMode?: Record<string, unknown> } })?.settings
-                      ?.agentSessionMode
-                  : null;
-              if (rawModes !== null && typeof rawModes === 'object' && !Array.isArray(rawModes)) {
-                for (const [k, v] of Object.entries(rawModes)) {
-                  if (v === 'non-cli' || v === 'agent-cli') modes[k] = v;
-                }
-              }
-            } catch {
-              modes = {};
+        if (useAsDefault && !offer.nativeDefault && offer.family.length > 0) {
+          const link = chatMachineLink(machine);
+          const settings = await readSwitchSettings(link);
+          const rawModes = settings?.agentSessionMode;
+          const modes: Record<string, string> = {};
+          if (rawModes !== null && typeof rawModes === 'object' && !Array.isArray(rawModes)) {
+            for (const [k, v] of Object.entries(rawModes)) {
+              if (v === 'non-cli' || v === 'agent-cli') modes[k] = v;
             }
-            modes[offer.family] = 'non-cli';
-            await link.rpc(
-              'dispatchRendererCommand',
-              {
-                action: 'updateSettingsPatch',
-                payload: {
-                  patch: { agentSessionMode: modes },
-                  source: 'mobile:switchToNative',
-                },
+          }
+          modes[offer.family] = 'non-cli';
+          await link.rpc(
+            'dispatchRendererCommand',
+            {
+              action: 'updateSettingsPatch',
+              payload: {
+                patch: { agentSessionMode: modes },
+                source: 'mobile:switchToNative',
               },
-              10_000,
-            );
-          }
-          const answer = await sessionChatRpc(machine, 'switchSessionCliToAcp', {
-            projectId,
-            sessionId,
-            source: switchToNativeSource,
-            client: 'mobile',
-          });
-          if (answer.error !== null) {
-            show(answer.error.message, true, 'Could not switch to Native');
-          } else {
-            const payload = (answer.result ?? {}) as {
-              queued?: unknown;
-              switched?: unknown;
-              reason?: unknown;
-              wait?: unknown;
-            };
-            if (payload.queued === true) {
-              show(queuedSwitchReason(payload.wait), false, 'Switch to Native');
-            } else if (payload.switched !== true) {
-              const reason =
-                typeof payload.reason === 'string' && payload.reason.trim().length > 0
-                  ? payload.reason.trim()
-                  : 'This chat could not switch to Native right now.';
-              show(reason, true, 'Could not switch to Native');
-            }
-          }
-        } finally {
-          setSwitchToNativeBusy(false);
-          setSwitchToNativeOffer(null);
+            },
+            10_000,
+          );
         }
-      })();
+        const answer = await sessionChatRpc(machine, 'switchSessionCliToAcp', {
+          projectId,
+          sessionId,
+          source: switchToNativeSource,
+          client: 'mobile',
+        });
+        if (answer.error !== null) {
+          show(answer.error.message, true, 'Could not switch to Native');
+        } else {
+          const payload = (answer.result ?? {}) as {
+            queued?: unknown;
+            switched?: unknown;
+            reason?: unknown;
+            wait?: unknown;
+          };
+          if (payload.queued === true) {
+            show(queuedSwitchReason(payload.wait), false, 'Switch to Native');
+          } else if (payload.switched !== true) {
+            const reason =
+              typeof payload.reason === 'string' && payload.reason.trim().length > 0
+                ? payload.reason.trim()
+                : 'This chat could not switch to Native right now.';
+            show(reason, true, 'Could not switch to Native');
+          }
+        }
+      })().finally(() => {
+        setSwitchToNativeBusy(false);
+        setSwitchToNativeOffer(null);
+      });
     },
     [machine, projectId, sessionId, show, switchToNativeSource],
   );
@@ -692,29 +697,29 @@ export default function NativeChatScreen({
     setSwitchToTerminalAsked(false);
     setOwnTerminalSwitch(true);
     void (async () => {
-      try {
-        // `interrupt` as the computer sends it: a reply in progress stops, an idle agent has none to stop.
-        const answer = await sessionChatRpc(machine, 'switchSessionAcpToCli', {
-          projectId,
-          sessionId,
-          interrupt: true,
-          source: 'more_menu',
-          client: 'mobile',
-        });
-        if (answer.error !== null) show(answer.error.message, true, 'Could not switch to Terminal-based');
-        else show('Same chat. Switch to Native is in More actions.', false, 'Switched to Terminal-based');
-      } finally {
-        setOwnSwitchSettling(true);
-        setOwnTerminalSwitch(false);
-      }
-    })();
+      // `interrupt` as the computer sends it: a reply in progress stops, an idle agent has none to stop.
+      const answer = await sessionChatRpc(machine, 'switchSessionAcpToCli', {
+        projectId,
+        sessionId,
+        interrupt: true,
+        source: 'more_menu',
+        client: 'mobile',
+      });
+      if (answer.error !== null) show(answer.error.message, true, 'Could not switch to Terminal-based');
+      else show('Same chat. Switch to Native is in More actions.', false, 'Switched to Terminal-based');
+    })().finally(() => {
+      setOwnSwitchSettling(true);
+      setOwnTerminalSwitch(false);
+    });
   }, [machine, projectId, sessionId, show]);
   // A request to work in the terminal: on a Native chat it is the switch, asked first; otherwise the terminal shows.
   const askOrShowTerminal = useCallback(() => {
     if (nativeNow) openSwitchToTerminal();
     else onSwitchToTerminal();
   }, [nativeNow, onSwitchToTerminal, openSwitchToTerminal]);
-  coreSwitchToTerminal.current = askOrShowTerminal;
+  useLayoutEffect(() => {
+    coreSwitchToTerminal.current = askOrShowTerminal;
+  }, [askOrShowTerminal]);
   // Every opening of the Handoff sheet needs its own id; the model menu's count up, More's count down.
   const exportCount = useRef(0);
   const hostAction = useCallback(
@@ -983,7 +988,10 @@ export default function NativeChatScreen({
   const sheetKey = sheet?.sessionKey;
   const arriving = sheet?.pager.arriving;
   const boxThere = useRef(false);
-  boxThere.current = composerShown && document !== null;
+  const hasBox = composerShown && document !== null;
+  useLayoutEffect(() => {
+    boxThere.current = hasBox;
+  }, [hasBox]);
   useLayoutEffect(() => {
     if (parked || arriving === undefined || arriving.current !== sheetKey || !boxThere.current) return;
     if (TextInput.State.currentlyFocusedInput() === null || keyboardPutAway()) return;
@@ -1153,10 +1161,7 @@ export default function NativeChatScreen({
   // A chat beside this one looks as it will once its tab is selected, so a swipe ends in nothing that moves.
   const beside = parked && sheet !== null;
   // Swiped here with the keyboard up, until its box has the caret: it stays folded as it came (`keyboardRequests`).
-  const hadCaret = useRef(false);
-  if (parked) hadCaret.current = false;
-  else if (composerFocused) hadCaret.current = true;
-  const caretComes = !parked && !hadCaret.current && sheetKey !== undefined && arriving?.current === sheetKey;
+  const caretComes = useArrivingCaret(parked, composerFocused, sheetKey, arriving);
   const connectionLostShown = useConnectionLostNoticeShown(machine, visible || beside, document);
   const errorCardsShown = document !== null && chatErrorCardsShown(document);
   const errorBannerShown = connectionLostShown || errorCardsShown;

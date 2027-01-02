@@ -1,6 +1,7 @@
 {
   "expo": {
     "name": "Ghostex",
+    "experiments": { "reactCompiler": true },
     "slug": "ghostex-mobile",
     "version": "10.3.0",
     "orientation": "default",

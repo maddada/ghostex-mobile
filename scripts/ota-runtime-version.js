@@ -100,6 +100,13 @@ function appJsonNativeView(platform) {
   const app = JSON.parse(fs.readFileSync(path.join(APP_ROOT, APP_JSON), 'utf8'));
   const expo = { ...app.expo };
   for (const key of [...JS_ONLY_CONFIG_KEYS, OTHER_PLATFORM[platform]]) delete expo[key];
+  // CDXC:Mobile 2027-01-02 DECISION:
+  // Enable React Compiler for the phone app, especially Chat and Sessions.
+  // Expo uses this flag for the JavaScript transform. Other experiments can change native builds.
+  if (typeof expo.experiments?.reactCompiler === 'boolean') {
+    delete expo.experiments.reactCompiler;
+    if (Object.keys(expo.experiments).length === 0) delete expo.experiments;
+  }
   return { ...app, expo };
 }
 
