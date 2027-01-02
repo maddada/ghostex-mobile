@@ -3,7 +3,7 @@
  * and in what order comes with the item (gx-chat-core `extras/inbox_menu.rs`), the same ones its row has in the chat.
  * The desktop's twin is `item_menu` in apps/desktop/src/app/native_inbox/menus.rs.
  */
-import { InboxCopy } from '../copy';
+import { InboxCopy, SharePageCopy } from '../copy';
 import type { InboxItem, InboxMenuEntry } from './list';
 import type { InboxMark } from './run';
 
@@ -29,14 +29,14 @@ function headed(rows: InboxMenuEntry[]): InboxMenuEntry[] {
   return kept[0]?.action === null && kept[0].label.length === 0 ? kept.slice(1) : kept;
 }
 
-/** What only the computer's own menu of a page has: its web browser. */
-const NOT_HERE: ReadonlySet<string | null> = new Set(['openInBrowser']);
+/** The computer's web browser, and what is in the Share sheet here; an older computer still lists the last three. */
+const NOT_HERE: ReadonlySet<string | null> = new Set(['openInBrowser', 'exportPage', 'sendToClaude', 'importAnswers']);
 
-/** The rows of a page's own menu this phone has: `shares` where the computer can make links, `claude` where it can send a page to Claude. */
-export function onThisPhone(rows: readonly InboxMenuEntry[], shares: boolean, claude: boolean): InboxMenuEntry[] {
-  return rows.filter(
-    ({ action }) => !NOT_HERE.has(action) && (shares || action !== 'shareLink') && (claude || action !== 'sendToClaude'),
-  );
+/** The rows of a page's own menu this phone has. */
+export function onThisPhone(rows: readonly InboxMenuEntry[]): InboxMenuEntry[] {
+  return rows
+    .filter(({ action }) => !NOT_HERE.has(action))
+    .map((row) => (row.action === 'shareLink' ? { ...row, label: SharePageCopy.row } : row));
 }
 
 /** `onScreen` for the item open in Catch up; `gone` when it was answered somewhere else. */

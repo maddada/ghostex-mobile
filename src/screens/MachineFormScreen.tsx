@@ -468,12 +468,16 @@ function MachineFormBody({ navigation, route }: Props) {
 
   // Only a saved machine has a pinned identity to reset; an Easy Connect
   // machine's identity is its synthetic host, a Tailscale one is the address.
+  const resetKeyAt = async (host: string, port: number): Promise<void> => {
+    await useMachinesStore.getState().markAddressAnew(host, port);
+    await GhostexNative.resetHostKey(host, port);
+  };
   const resetHostKey =
     existing === null
       ? null
       : easyConnect
-        ? () => GhostexNative.resetHostKey(existing.host, existing.port)
-        : () => GhostexNative.resetHostKey(address.trim(), parsedPort ?? existing.port);
+        ? () => resetKeyAt(existing.host, existing.port)
+        : () => resetKeyAt(address.trim(), parsedPort ?? existing.port);
 
   const save = async (): Promise<void> => {
     if (!canSave || saving || keyWork !== null) return;

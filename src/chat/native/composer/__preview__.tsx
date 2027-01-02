@@ -176,6 +176,7 @@ function useFakeChat(scene: string): RustChat {
       query: (name, args) => (name === 'composerReferences' ? refs(String(args[0] ?? '')) : null),
       queryAnswered: () => true,
       queryAsync: async (name, args) => (name === 'composerReferences' ? refs(String(args[0] ?? '')) : null),
+      latest: () => null,
       onViewRequest: () => () => undefined,
       machine: null,
     }),

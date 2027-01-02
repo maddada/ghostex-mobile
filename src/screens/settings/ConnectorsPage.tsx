@@ -187,7 +187,11 @@ export default function ConnectorsPage() {
             <SettingsGroup>
               <PickerRow
                 label={ConnectorsCopy.workspaceLabel}
-                options={map.workspaces.map((entry) => ({ value: entry.workspaceId, label: entry.name }))}
+                options={map.workspaces.map((entry) => ({
+                  value: entry.workspaceId,
+                  label: entry.name,
+                  verbatim: true,
+                }))}
                 value={workspace.workspaceId}
                 onChange={(next) => {
                   setWorkspaceId(next);
@@ -431,7 +435,7 @@ function WorkspaceConnectors({
       <>
         <BackRow onPress={home} />
         <SettingsSection name="settings:connectors:app">
-          <SectionHeader title={row.name} />
+          <SectionHeader title={row.name} verbatim />
           <Caption>{row.inHub ? `${reach(row, agents)} · ${throughAll(row)}` : reach(row, agents)}</Caption>
         </SettingsSection>
         {slack}
@@ -543,7 +547,7 @@ function WorkspaceConnectors({
       <>
         <BackRow onPress={home} />
         <SettingsSection name="settings:connectors:agent">
-          <SectionHeader title={accountName(agent)} />
+          <SectionHeader title={accountName(agent)} verbatim />
           <Caption>{agent.detail ? `${agent.detail} · ${reachLine}` : reachLine}</Caption>
         </SettingsSection>
         {claudeAi.length ? (
@@ -554,6 +558,7 @@ function WorkspaceConnectors({
                 <LinkRow
                   key={row.service}
                   title={row.name}
+                  verbatim
                   description={
                     !row.cells[agent.id]?.ways.includes('claudeAi')
                       ? ConnectorsCopy.waySignedIn
@@ -578,6 +583,7 @@ function WorkspaceConnectors({
                 <LinkRow
                   key={entry.server}
                   title={entry.server || entry.serviceName}
+                  verbatim
                   description={[entry.address, entry.path === agent.settingsPath ? '' : entry.path]
                     .filter(Boolean)
                     .join(' · ')}
@@ -609,6 +615,7 @@ function WorkspaceConnectors({
                   <LinkRow
                     key={guide.id}
                     title={guide.name}
+                    verbatim
                     description={guide.why || undefined}
                     onPress={() => onView({ kind: 'app', service: 'slack' })}
                   />
@@ -627,6 +634,7 @@ function WorkspaceConnectors({
                   <LinkRow
                     key={guide.id}
                     title={guide.name}
+                    verbatim
                     description={opening === guide.composioApp ? ConnectorsCopy.connectOpening : guide.why || undefined}
                     external
                     onPress={() => onConnect(guide.composioApp)}
@@ -662,7 +670,7 @@ function WorkspaceConnectors({
         <Caption>{ConnectorsCopy.changeOnComputer}</Caption>
         {(hub?.rules[id]?.apps ?? []).map((app) => (
           <SettingsSection key={app.key} name={`settings:connectors:rules:${app.key}`}>
-            <SectionHeader title={app.name} />
+            <SectionHeader title={app.name} verbatim />
             <SettingsGroup>
               {app.everything ? (
                 <ValueRow
@@ -672,7 +680,7 @@ function WorkspaceConnectors({
                 />
               ) : null}
               {app.tools.map((tool) => (
-                <ValueRow key={tool.key} label={tool.name} value={ruleWord(tool.rule)} />
+                <ValueRow key={tool.key} label={tool.name} verbatim value={ruleWord(tool.rule)} />
               ))}
             </SettingsGroup>
           </SettingsSection>
@@ -748,6 +756,7 @@ function WorkspaceConnectors({
               <LinkRow
                 key={row.service}
                 title={row.name}
+                verbatim
                 description={`${reach(row, agents)} · ${throughAll(row)}`}
                 onPress={() => onView({ kind: 'app', service: row.service })}
               />
@@ -764,6 +773,7 @@ function WorkspaceConnectors({
               <LinkRow
                 key={agent.id}
                 title={accountName(agent)}
+                verbatim
                 description={joinedNames(names)}
                 onPress={() => onView({ kind: 'agent', agentId: agent.id })}
               />

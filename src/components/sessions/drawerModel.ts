@@ -5,10 +5,17 @@
  * cards (header + child rows in one bordered card), and collection panels
  * (tinted panel containing member project cards).
  *
- * With Separate by machine on, the drawer shows ONE machine, the one its tab strip has selected, filtered to the
- * workspace that machine's workspace tile has selected, then to the Space its Space row has selected. Off (the
- * default), and always for Active projects, it is one list of every connected computer (`everyComputerList`,
- * contract/mergedComputers.ts), as the desktop's sidebar is.
+ * It is one list of every connected computer (`everyComputerList`, contract/mergedComputers.ts), as the desktop's
+ * sidebar is, filtered to the shown workspace and then to the picked Space.
+ *
+ * CDXC:RemoteMachines 2027-01-02 DECISION:
+ * User, of the old way with a tab for each computer (Sessions list › Computers, "A tab each"): "separating the list by
+ * the computer we need to take it out", then "Take it out everywhere" (Q4283), on the computer and the phone together.
+ * The setting, the tabs and the synced value's part in the list are gone; a computer of an older version that still
+ * sends it is shown in the one list. The computer the app remembers (machines/store.ts `selectedMachineId`) only leads
+ * the list: its projects come first, and its workspace and Sort & Filter are the list's. This supersedes the
+ * tabs of 2026-11-02 and 2026-11-12.
+ * SEE-ALSO: packages/gx-core/src/sidebar_view/merged.rs (the computer's).
  */
 
 import {
@@ -40,6 +47,13 @@ import { listAnswers } from '../../inventory/listAnswers';
 import type { MachineInventory } from '../../inventory/store';
 import { machineDisplayLabel, machineName, type MachineRecord } from '../../machines/store';
 import { ACTIVE_SPACE_ID } from '../../spaces/activeProjects';
+import {
+  copyKey,
+  leaveOutComputers,
+  NOTHING_HIDDEN,
+  withoutUnshownProjects,
+  type HiddenComputers,
+} from './shownComputers';
 import { filterSummaryForSpace } from '../../spaces/spaceFilter';
 import { filterSummaryForWorkspace } from '../../workspaces/workspaceFilter';
 
@@ -91,6 +105,8 @@ export type DrawerListInput = {
   tagFilters?: readonly string[];
   /** The tag filter's labels, for its empty card ("No sessions tagged Bug."). */
   tagFilterLabel?: string;
+  /** The computers the user hid (./shownComputers.ts); absent hides none. */
+  hiddenComputers?: HiddenComputers;
   collapse: DrawerCollapseInput;
   /** The Autopilot list (`autopilotBlocks`) in place of the Project list. */
   autopilot?: boolean;
@@ -124,6 +140,21 @@ export function withTagFilter(
     sessions,
     projects: summary.projects.filter((project) => withSessions.has(project.projectId)),
   };
+}
+
+/** The empty card while hidden computers leave nothing (gx-core assemble.rs `empty_state`). */
+function hiddenComputersBlock(machineId: string, input: Pick<DrawerListInput, 'machines' | 'hiddenComputers'>): DrawerBlock {
+  const hidden = new Set(input.hiddenComputers?.machines);
+  const none = input.machines.every((machine) => hidden.has(machine.id));
+  return rowBlock(machineId, {
+    ...stateCardItem(
+      'empty',
+      none ? 'No computer is picked' : 'Nothing on the computers shown here',
+      'Choose them in Sort & Filter › Computers.',
+      'Show every computer',
+    ),
+    hiddenComputers: true,
+  });
 }
 
 /** The empty card while the tag filter leaves nothing (gx-core assemble.rs's "No sessions tagged X."). */
@@ -436,13 +467,14 @@ function givesRows(inventory: MachineInventory | undefined, listSummary: Ghostex
 
 /**
  * Whether the Project list is one list of every connected computer (contract/mergedComputers.ts), and that list's
- * summary before any Space: while Separate by machine is off and another computer is connected, and always for
- * Active projects, which lists every computer's active projects (gx-core active_projects.rs
- * `project_list_merges_machines`). Each computer is read in its own shown workspace. `null`: the selected computer's
- * list alone.
+ * summary before any Space: while another computer is connected, and always for Active projects. Each computer is read
+ * in its own shown workspace. `null`: the phone has only this one computer's list.
  */
 export function everyComputerList(
-  input: Pick<DrawerListInput, 'machines' | 'inventoriesByMachineId' | 'selectedWorkspaceId' | 'workspaceIdOf' | 'selectedSpaceId'>,
+  input: Pick<
+    DrawerListInput,
+    'machines' | 'inventoriesByMachineId' | 'selectedWorkspaceId' | 'workspaceIdOf' | 'selectedSpaceId' | 'hiddenComputers'
+  >,
   selected: MachineRecord,
 ): MergedComputers | null {
   const ownInventory = input.inventoriesByMachineId[selected.id];
@@ -463,9 +495,9 @@ export function everyComputerList(
     return givesRows(input.inventoriesByMachineId[machine.id], ownSummary);
   });
   const active = input.selectedSpaceId === ACTIVE_SPACE_ID;
-  if (!active && (own.separateByMachine === true || (others.length === 0 && !ownOffline))) return null;
+  if (!active && others.length === 0 && !ownOffline) return null;
   const ownShown = inWorkspace(own, input.selectedWorkspaceId);
-  const merged = mergeComputers([
+  const computers = [
     { machineId: selected.id, summary: ownShown },
     ...others.map((machine) => ({
       machineId: machine.id,
@@ -475,7 +507,12 @@ export function everyComputerList(
         ownShown,
       ),
     })),
-  ]);
+  ];
+  const hidden = input.hiddenComputers ?? NOTHING_HIDDEN;
+  const hides = hidden.machines.length + hidden.copies.length > 0 && input.machines.length > 1;
+  const shown = hides ? leaveOutComputers(computers, hidden) : null;
+  const every = mergeComputers(shown?.computers ?? computers);
+  const merged = shown === null ? every : withoutUnshownProjects(every, shown.leftOut);
   // The left-out selected computer gives the list nothing, so it is not one of the computers project headers name.
   return ownOffline ? { ...merged, computerCount: others.length } : merged;
 }
@@ -598,9 +635,16 @@ function withOrigins(
       // sidebar_view/merged.rs).
       const everyCopy = merged.copies.get(item.projectId) ?? [];
       const machineIds = [...new Set(everyCopy.map((copy) => copy.machineId))];
+      const { leftOut } = merged;
+      const computers = everyCopy
+        .filter((copy) => leftOut?.machines.has(copy.machineId) !== true)
+        .map((copy) => {
+          const key = copyKey(copy.machineId, copy.projectId);
+          return { ...copy, hidden: leftOut?.copies.has(key) === true, wait: leftOut?.copyWaits.get(key) ?? null };
+        });
       const withMachines =
         machineIds.length > 1 || (machineIds.length > 0 && merged.computerCount > 1)
-          ? { ...item, machineIds, everyCopy }
+          ? { ...item, machineIds, everyCopy, computers }
           : item;
       const copy = creatingCopy(merged, item.projectId, answers);
       if (copy === null || (copy.machineId === listMachineId && copy.projectId === item.projectId)) return withMachines;
@@ -608,7 +652,7 @@ function withOrigins(
       return {
         ...withMachines,
         actionTarget: copy,
-        closeTarget: merged.copies.get(item.projectId)?.[0],
+        closeTarget: computers[0] ?? everyCopy[0],
         agents: theirs?.agents ?? item.agents,
         quickActions: theirs?.quickActionsByProject[copy.projectId] ?? [],
       };
@@ -699,6 +743,7 @@ function mergedBlocks(input: DrawerListInput, selected: MachineRecord, merged: M
     const unknown = unansweredBlock(selected, input.machines, input.inventoriesByMachineId);
     if (unknown !== null) return [unknown];
     if ((input.tagFilters?.length ?? 0) > 0) return [tagFilterEmptyBlock(selected.id, input.tagFilterLabel)];
+    if ((merged.leftOut?.machines.size ?? 0) > 0) return [hiddenComputersBlock(selected.id, input)];
     const copy = input.selectedSpaceId === ACTIVE_SPACE_ID ? StateCardCopy.activeProjectsEmpty : StateCardCopy.empty;
     return [rowBlock(selected.id, stateCardItem('empty', copy.title, copy.body, 'actionHint' in copy ? copy.actionHint : ''))];
   }
@@ -708,9 +753,15 @@ function mergedBlocks(input: DrawerListInput, selected: MachineRecord, merged: M
     selected.id,
     input.inventoriesByMachineId,
   );
+  // Ghostex AI's row stays whatever is hidden; alone it says nothing of why no project is here.
+  const onlyGhostexAi = restored.every((item) => item.type !== 'PROJECT_HEADER' || item.isHome === true);
+  const note =
+    onlyGhostexAi && (merged.leftOut?.machines.size ?? 0) > 0 && (input.tagFilters?.length ?? 0) === 0
+      ? [hiddenComputersBlock(selected.id, input)]
+      : [];
   const main = input.mainMachineId ?? null;
   const connected = main !== null && input.inventoriesByMachineId[main]?.lastError === null;
-  return withOneChiefRow(blocksFromItems(selected.id, restored), {
+  const blocks = withOneChiefRow(blocksFromItems(selected.id, restored), {
     leadMachineId: selected.id,
     mainMachineId: connected ? main : null,
     summaryOf: (machineId) => input.inventoriesByMachineId[machineId]?.summary ?? null,
@@ -718,6 +769,7 @@ function mergedBlocks(input: DrawerListInput, selected: MachineRecord, merged: M
     merged,
     nowMs,
   });
+  return [...blocks, ...note];
 }
 
 /**
@@ -967,7 +1019,7 @@ export function autopilotEntryStatus(
 /**
  * The Autopilot list: only Autopilot's rows, one per computer named by its computer (`nameHomeMachineRows`), this
  * computer's first, each with the threads it started, and no header, Space, workspace's Spaces, tag filter or project
- * around them. Every connected computer's rows show, with Separate by machine on too.
+ * around them. Every connected computer's rows show.
  *
  * CDXC:Autopilot 2026-12-05 SEE-ALSO: the user's decision in packages/gx-core/src/sidebar_view/chief.rs
  * `split_autopilot_rows` ("i think we only show the autopilot rows when i click on autopilot new icon in the rail that
@@ -980,7 +1032,7 @@ export function autopilotEntryStatus(
 function autopilotBlocks(input: DrawerListInput, selected: MachineRecord): DrawerBlock[] {
   const nowMs = input.nowMs ?? Date.now();
   const { collapse } = input;
-  // Active projects' rule merges every connected computer whatever Separate by machine says.
+  // Active projects' rule, which merges with no other computer connected too.
   const merged = everyComputerList({ ...input, selectedSpaceId: ACTIVE_SPACE_ID }, selected);
   const summary = merged?.summary ?? input.inventoriesByMachineId[selected.id]?.summary ?? null;
   if (summary === null) return [];

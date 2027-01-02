@@ -7,7 +7,7 @@
  * never reaches the computer.
  */
 
-import { useMemo, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import {
   Animated,
   Pressable,
@@ -24,6 +24,7 @@ import SheetBackdrop from '../../components/common/SheetBackdrop';
 import { useFoldSheetMaxHeight } from '../../components/common/foldAvoidance';
 import { useReduceMotion } from '../../components/common/reduceMotion';
 import { useGrabberDrag } from '../../components/common/useGrabberDrag';
+import { useSheetMount } from '../../components/common/useSheetMount';
 import { useSheetPresence } from '../../components/common/useSheetPresence';
 import { RemoteScreenCopy } from '../../copy';
 import { useBroadcastMode } from '../../settingsSync/broadcastMode';
@@ -44,6 +45,8 @@ export type ViewerSheetProps = {
   /** Another dialog or sheet stands over this one, so TalkBack must not reach it. */
   covered?: boolean;
   onClose: () => void;
+  /** Fired once the sheet has finished sliding out and unmounted. */
+  onClosed?: () => void;
   title?: string;
   /** Optional back button shown to the left of the title (returns to parent sheet). */
   onBack?: () => void;
@@ -70,10 +73,22 @@ export type ViewerSheetProps = {
   children: ReactNode;
 };
 
-export default function ViewerSheet({
+export default function ViewerSheet(props: ViewerSheetProps) {
+  const { mounted, done } = useSheetMount(props.visible);
+  const onClosedRef = useRef(props.onClosed);
+  onClosedRef.current = props.onClosed;
+  const handleClosed = useCallback(() => {
+    onClosedRef.current?.();
+    done();
+  }, [done]);
+  return mounted ? <ViewerSheetBody {...props} onClosed={handleClosed} /> : null;
+}
+
+function ViewerSheetBody({
   visible,
   covered = false,
   onClose,
+  onClosed,
   title,
   onBack,
   backAccessibilityLabel,
@@ -96,8 +111,17 @@ export default function ViewerSheet({
   const broadcasting = useBroadcastMode();
   const foldMaxHeight = useFoldSheetMaxHeight({ avoidsKeyboard: false });
   const styles = useMemo(() => createStyles(appearance), [appearance]);
-  const { mounted, progress, translateY, onPanelLayout } = useSheetPresence(visible);
+  const { mounted, progress, translateY, panelRef, onPanelLayout } = useSheetPresence(visible);
   const drag = useGrabberDrag(visible, onClose);
+
+  const onClosedRef = useRef(onClosed);
+  onClosedRef.current = onClosed;
+  const wasMounted = useRef(mounted);
+  useEffect(() => {
+    const prev = wasMounted.current;
+    wasMounted.current = mounted;
+    if (prev && !mounted) onClosedRef.current?.();
+  }, [mounted]);
 
   const lastChildren = useRef(children);
   const lastFooter = useRef(footer);
@@ -185,6 +209,7 @@ export default function ViewerSheet({
         />
         <Animated.View
           testID={testID ?? 'viewer-side-panel'}
+          ref={panelRef}
           onLayout={onPanelLayout}
           style={[
             styles.landscapePanel,
@@ -224,6 +249,7 @@ export default function ViewerSheet({
         {broadcasting ? <View style={{ height: roomForPill(layout) }} pointerEvents="none" /> : null}
         <Animated.View
           testID={testID ?? 'viewer-bottom-sheet'}
+          ref={panelRef}
           onLayout={onPanelLayout}
           style={[
             styles.portraitSheet,

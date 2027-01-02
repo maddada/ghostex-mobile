@@ -15,6 +15,7 @@ import { useMemo, useState } from 'react';
 import { StyleSheet, Switch, Text, View, type GestureResponderEvent, type LayoutChangeEvent } from 'react-native';
 
 import { SwitchRow } from '../components/common/SwitchRow';
+import { useSheetMount } from '../components/common/useSheetMount';
 import { RemoteScreenCopy } from '../copy';
 import type { Appearance } from '../theme/useAppearance';
 import type { RemoteScreenHostDetails, RemoteScreenQuality } from './hostBridge';
@@ -63,7 +64,13 @@ export type SettingsSheetProps = {
   onClose: () => void;
 };
 
-export default function SettingsSheet({
+export default function SettingsSheet(props: SettingsSheetProps) {
+  const { mounted, done } = useSheetMount(props.visible);
+  if (!mounted) return null;
+  return <SettingsSheetBody {...props} onClosed={done} />;
+}
+
+function SettingsSheetBody({
   visible,
   computerName,
   quality,
@@ -88,7 +95,8 @@ export default function SettingsSheet({
   onChangeLockOnEnd,
   onBack,
   onClose,
-}: SettingsSheetProps) {
+  onClosed,
+}: SettingsSheetProps & { onClosed: () => void }) {
   const appearance = useRemoteScreenAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [sliderWidth, setSliderWidth] = useState(168);
@@ -145,6 +153,7 @@ export default function SettingsSheet({
     <ViewerSheet
       visible={visible}
       onClose={onClose}
+      onClosed={onClosed}
       onBack={onBack}
       backAccessibilityLabel={RemoteScreenCopy.back}
       title={RemoteScreenCopy.settings.title}

@@ -87,7 +87,7 @@ export function UsageMark({
         </View>
         <View style={styles.divider} />
         {entries.map((entry) => {
-          const armed = entry.confirm !== undefined && confirm.isArmed(entry.label);
+          const label = entry.confirm && confirm.isArmed(entry.confirm.key) ? entry.confirm.label : entry.label;
           const run = () => {
             setOpen(false);
             entry.run();
@@ -97,12 +97,12 @@ export function UsageMark({
               key={entry.label}
               accessibilityRole="button"
               onPress={() => {
-                if (entry.confirm !== undefined) confirm.press(entry.label, run);
+                if (entry.confirm !== undefined) confirm.press(entry.confirm.key, run);
                 else run();
               }}
               style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
             >
-              <Text style={styles.rowText}>{armed ? entry.confirm : entry.label}</Text>
+              <Text style={styles.rowText}>{label}</Text>
               {entry.description !== undefined ? <Text style={styles.rowHint}>{entry.description}</Text> : null}
             </Pressable>
           );

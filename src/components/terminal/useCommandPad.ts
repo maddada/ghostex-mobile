@@ -71,6 +71,7 @@ import { useTerminalTextEditor } from './TerminalTextEditor';
 
 /** How long a layer waits for the keyboard it asked for before it goes anyway (a refused focus). */
 const LAYER_KEYBOARD_WAIT_MS = 1500;
+const EMPTY_KEYS: CommandPadKey[] = [];
 
 /**
  * How long the room the open pad is judged in (`roomInputs`, `keyboardOverlap`) must stay unchanged before the pad's
@@ -192,10 +193,16 @@ export function useCommandPad({
   const agentProfiles = useAgentHotkeysStore((state) => state.profiles);
   const extraKeysLayout = useExtraKeysStore((state) => state.layout);
   const keys = useMemo(
-    () => resolveCommandPadKeys(storedKeys, { agentProfiles, extraKeysLayout, pasteSupported: Platform.OS === 'ios' }),
-    [storedKeys, agentProfiles, extraKeysLayout],
+    () =>
+      sessionKey === null
+        ? EMPTY_KEYS
+        : resolveCommandPadKeys(storedKeys, { agentProfiles, extraKeysLayout, pasteSupported: Platform.OS === 'ios' }),
+    [sessionKey, storedKeys, agentProfiles, extraKeysLayout],
   );
-  const agentAvailable = useMemo(() => agentKeyPage(agentId, agentProfiles) !== null, [agentId, agentProfiles]);
+  const agentAvailable = useMemo(
+    () => (sessionKey === null ? false : agentKeyPage(agentId, agentProfiles) !== null),
+    [sessionKey, agentId, agentProfiles],
+  );
   const [open, setOpen] = useState(false);
   const [layer, setLayer] = useState<LayerState | null>(null);
   // The pad lowered the keyboard when it opened; it gives the keyboard back when it closes.
@@ -208,9 +215,10 @@ export function useCommandPad({
   // Adjusted while rendering, so no frame shows a stale layer or editor.
   let keyboardClosesPad = false;
   const [seen, setSeen] = useState({ sessionKey, keyboardVisible });
-  if (seen.sessionKey !== sessionKey || seen.keyboardVisible !== keyboardVisible) {
+  const sessionChanged = seen.sessionKey !== sessionKey;
+  if (sessionChanged || seen.keyboardVisible !== keyboardVisible) {
     setSeen({ sessionKey, keyboardVisible });
-    if (seen.sessionKey !== sessionKey) {
+    if (sessionChanged) {
       setLayer(null);
       setOpenAfterEditor(false);
     }
@@ -228,7 +236,7 @@ export function useCommandPad({
     }
     if (!keyboardVisible && seen.keyboardVisible) dismissEditor();
   }
-  if (openAfterEditor && !editorVisible && seen.sessionKey === sessionKey) {
+  if (openAfterEditor && !editorVisible && !sessionChanged) {
     setOpenAfterEditor(false);
     if (sessionKey !== null) setOpen(true);
   }
@@ -237,23 +245,35 @@ export function useCommandPad({
   // while up does (a turn, a fold, a resize, a taller keyboard). Each move starts the wait again.
   const [room, setRoom] = useState({ inputs: roomInputs, keyboardOverlap, still: true });
   const roomMoved =
-    room.inputs.length !== roomInputs.length || room.inputs.some((value, index) => value !== roomInputs[index]);
-  const keyboardMoved = room.keyboardOverlap > 0 && keyboardOverlap > 0 && room.keyboardOverlap !== keyboardOverlap;
-  if (roomMoved || room.keyboardOverlap !== keyboardOverlap) {
+    sessionKey !== null &&
+    !sessionChanged &&
+    (room.inputs.length !== roomInputs.length || room.inputs.some((value, index) => value !== roomInputs[index]));
+  const keyboardMoved =
+    sessionKey !== null &&
+    !sessionChanged &&
+    room.keyboardOverlap > 0 &&
+    keyboardOverlap > 0 &&
+    room.keyboardOverlap !== keyboardOverlap;
+  if (sessionKey !== null && sessionChanged) {
+    setRoom({ inputs: roomInputs, keyboardOverlap, still: true });
+  } else if (sessionKey === null && !room.still) {
+    setRoom({ inputs: roomInputs, keyboardOverlap, still: true });
+  } else if (sessionKey !== null && (roomMoved || room.keyboardOverlap !== keyboardOverlap)) {
     setRoom({ inputs: roomInputs, keyboardOverlap, still: room.still && !roomMoved && !keyboardMoved });
   }
   useEffect(() => {
-    if (room.still) return;
+    if (sessionKey === null || room.still) return;
     const timer = setTimeout(() => setRoom((current) => ({ ...current, still: true })), PAD_ROOM_SETTLE_MS);
     return () => clearTimeout(timer);
-  }, [room]);
+  }, [sessionKey, room]);
   // The person's own request in this render, judged at once even while the room waits to settle: the keyboard brought
   // up from hidden, or the text editor opened on it.
   const [asked, setAsked] = useState({ keyboardAppearances, editorVisible });
   let personAsked = false;
-  if (asked.keyboardAppearances !== keyboardAppearances || asked.editorVisible !== editorVisible) {
+  if (sessionKey !== null && (asked.keyboardAppearances !== keyboardAppearances || asked.editorVisible !== editorVisible)) {
     setAsked({ keyboardAppearances, editorVisible });
-    personAsked = asked.keyboardAppearances !== keyboardAppearances || (editorVisible && !asked.editorVisible);
+    personAsked =
+      !sessionChanged && (asked.keyboardAppearances !== keyboardAppearances || (editorVisible && !asked.editorVisible));
   }
   // The keyboard up and the open pad without room above it, even over the header, however that came about (the
   // keyboard came up, the text editor opened on it, a turn, fold or resize took the room): the pad closes and the

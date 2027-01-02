@@ -354,7 +354,7 @@ export function sessionLinkBadgeId(link: GhostexSessionLink): string {
 
 /** The Links pill on the chat's bar above the composer (gx-core `SessionLinks::chat_pill`). */
 export type SessionLinksChatPill = {
-  /** The named link's ID (the badge's), or "3 suggested". */
+  /** The named link's ID (the badge's), or the suggestion count. */
   label: string;
   /** The other linked links, drawn "+N" in a lighter weight. */
   more: number;
@@ -386,6 +386,9 @@ export function showSuggestedSessionLinks(
  * CDXC:SessionLinks 2026-10-28 DECISION holds the user's words: "move the links to always be in the
  * bar above the composer ... between Tasks and Threads ... The look of the pill needs to look like the
  * one we have in the sidebar"). The badge's text and colour; `muted` colours a suggestions-only pill.
+ *
+ * CDXC:SessionLinks 2027-01-02 DECISION:
+ * User: remove only the word "suggested" from the PR and Linear pill, keeping the link icon and count.
  */
 export function sessionLinksChatPill(
   links: GhostexSessionLinks | undefined,
@@ -398,7 +401,7 @@ export function sessionLinksChatPill(
   if (items.length === 0) {
     if (!showSuggested || suggested.length === 0) return null;
     return {
-      label: `${suggested.length} suggested`,
+      label: String(suggested.length),
       more: 0,
       color: muted,
       suggested: true,

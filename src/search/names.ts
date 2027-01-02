@@ -14,6 +14,7 @@ import { create } from 'zustand';
 import { sessionChatRpc } from '../chat/rust/transport';
 import type { GhostexMobileSummary, GhostexSession } from '../contract/mobileSummary';
 import { isLeftOutOfSearch, visibleSessions } from '../contract/mobileSummary';
+import { isRecord } from '../docs/entries';
 import type { MachineRecord } from '../machines/store';
 import { isDefaultSessionSearchTitle, sessionSearchTitle, type ClosedSession } from '../sessions/sessionSearch';
 import { nameOf, type Name } from './match';
@@ -198,9 +199,19 @@ const reading = new Map<string, Promise<void>>();
 /** Computers that answered without their names: a Ghostex from before the search. */
 const older = new Set<string>();
 
+function requestNames(machine: MachineRecord, held: ComputerNames) {
+  return sessionChatRpc(machine, 'readSearchNames', { known: held.revisions, work: true }, READ_TIMEOUT_MS);
+}
+
+export async function historyNames(machine: MachineRecord, held = NO_NAMES) {
+  const answer = await requestNames(machine, held);
+  if (answer.error !== null || !isRecord(answer.result)) return;
+  return received(held, answer.result);
+}
+
 async function read(machine: MachineRecord): Promise<void> {
   const held = useSearchNames.getState().byMachine[machine.id] ?? NO_NAMES;
-  const answer = await sessionChatRpc(machine, 'readSearchNames', { known: held.revisions, work: true }, READ_TIMEOUT_MS);
+  const answer = await requestNames(machine, held);
   if (answer.error !== null || typeof answer.result !== 'object' || answer.result === null) {
     if (answer.error?.code !== 'unreachable') older.add(machine.id);
     return;

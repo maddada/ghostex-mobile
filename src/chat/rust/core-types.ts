@@ -150,6 +150,8 @@ export type ChatKnownSession = {
   title: string;
   agentId: string;
   agentName: string;
+  /** The icon its row draws: an agent of the user's own has the one of the agent it is made of. */
+  agentIcon?: string;
   /** A coordinator (orchestrator): its message cards draw the coordinator's crown, as its row does. */
   coordinator: boolean;
   /** Its project's main coordinator on its computer: the `+` picker's row says "Main". */

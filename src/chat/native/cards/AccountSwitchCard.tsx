@@ -17,19 +17,26 @@ import { useFoldCardPlacement } from '../../../components/common/foldAvoidance';
 import type { RustChat } from '../../rust/useRustChat';
 import { AgentMark } from './agentMark';
 import { Glyph } from './icons';
-import { arr, isTrue, num, obj, str } from './json';
+import { arr, isTrue, num, obj, str, type JsonRecord } from './json';
+import { useReduceMotion } from '../../../components/common/reduceMotion';
 import { colorWithOpacity } from '../../../theme/palette';
 import { isLightBackground } from '../../../theme/sidebarAppearance';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { ChatButton, SWEEP_EASING, useLoop } from './primitives';
 
 export function AccountSwitchCard({ chat }: { chat: RustChat }) {
+  const card = obj(chat.state?.document?.accountSwitchCard);
+  if (card === null) return null;
+  return <AccountSwitchCardBody chat={chat} card={card} />;
+}
+
+function AccountSwitchCardBody({ chat, card }: { chat: RustChat; card: JsonRecord }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
   // The card covers the chat, not the window: its bands are taken inside the chat's frame.
   const placement = useFoldCardPlacement({ avoidsKeyboard: false, measuresLayer: true });
-  const card = obj(chat.state?.document?.accountSwitchCard);
   const appear = useRef(new Animated.Value(0)).current;
+  const still = useReduceMotion();
   const id = str(card, 'id');
   useEffect(() => {
     if (id.length === 0) return;
@@ -41,7 +48,6 @@ export function AccountSwitchCard({ chat }: { chat: RustChat }) {
       useNativeDriver: true,
     }).start();
   }, [appear, id]);
-  if (card === null) return null;
 
   const provider = str(card, 'provider') || 'claude';
   const verified = isTrue(card, 'verified');
@@ -104,7 +110,7 @@ export function AccountSwitchCard({ chat }: { chat: RustChat }) {
             onLayout={placement.onCardLayout}
             style={[
               styles.card,
-              { transform: [{ translateY: appear.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) }] },
+              { transform: [{ translateY: appear.interpolate({ inputRange: [0, 1], outputRange: [still ? 0 : 14, 0] }) }] },
             ]}
           >
             <View accessibilityRole="text" style={dismissible ? styles.headerWithClose : undefined}>

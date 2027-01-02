@@ -63,6 +63,8 @@ export type AppUpdateStatus = {
    * keeps them, absent from an older gxserver.
    */
   updateEndsSessions?: number | null;
+  /** An update leaves them running, whatever starts later too; absent from an older gxserver. */
+  updateKeepsSessions?: boolean;
   progress?: number | null;
   message?: string | null;
   autoUpdate?: boolean;
@@ -97,7 +99,7 @@ export type AppUpdateView = {
   /** The switch's value, or `null` when this computer cannot update itself. */
   autoUpdate: boolean | null;
   updateAvailable: boolean;
-  /** An update ends what runs on this computer (native Windows). */
+  /** An update ends what runs on this computer (native Windows, unless it says that it keeps them). */
   endsSessions: boolean;
   /**
    * A Linux computer that updates by a command the user runs there: the command (if any), the id Run in
@@ -221,7 +223,7 @@ export function appUpdateView(update: RemoteAppUpdate, computer: string): AppUpd
     progress,
     autoUpdate: supported ? status.autoUpdate === true : null,
     updateAvailable: available !== null && supported && !inProgress,
-    endsSessions: text(status.platform) === 'windows',
+    endsSessions: text(status.platform) === 'windows' && status.updateKeepsSessions !== true,
     linux,
   };
 }
@@ -329,7 +331,7 @@ function sessionsUpdateEnds(status: AppUpdateStatus): number {
  * Installs the update, after a question where it ends more than the user was already told (`said`).
  *
  * CDXC:RemoteMachines 2026-12-30 WHY:
- * In native Windows an update ends the terminals and agents that run there, and an update started from the phone began
+ * In native Windows an update can end the terminals and agents that run there, and an update started from the phone began
  * without a word. Every Update button (the Machines card, the computer's page, the "Update Ghostex on" cards) comes
  * through here. The computer is read again right before, since the kept status can be old, and once more on the yes:
  * if more runs by then than the question said, it asks again.

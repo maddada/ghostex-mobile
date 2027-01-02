@@ -18,6 +18,7 @@ import { isGhostexPairingPayload, readPairingCode, type ReadPairingCodeResult } 
 import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import BottomSheet from '../common/BottomSheet';
+import { useSheetMount } from '../common/useSheetMount';
 import { CheckGlyph } from './SetupIcons';
 import { SETUP_MONOSPACE, SetupButton, useSetupText } from './SetupPrimitives';
 
@@ -43,7 +44,18 @@ function validityLine(parsed: ReadPairingCodeResult, text: string, broadcastMode
   return ScanCopy.paste.validLegacy;
 }
 
-export default function PasteCodeSheet({ visible, cameraDenied, onClose, onCode }: PasteCodeSheetProps) {
+export default function PasteCodeSheet(props: PasteCodeSheetProps) {
+  const { mounted, done } = useSheetMount(props.visible);
+  return mounted ? <PasteCodeSheetBody {...props} onClosed={done} /> : null;
+}
+
+function PasteCodeSheetBody({
+  visible,
+  cameraDenied,
+  onClose,
+  onCode,
+  onClosed,
+}: PasteCodeSheetProps & { onClosed: () => void }) {
   const setupText = useSetupText();
   const appearance = useAppearance();
   const broadcastMode = useBroadcastMode();
@@ -59,7 +71,7 @@ export default function PasteCodeSheet({ visible, cameraDenied, onClose, onCode 
   };
 
   return (
-    <BottomSheet visible={visible} onClose={onClose}>
+    <BottomSheet visible={visible} onClose={onClose} onClosed={onClosed}>
       <Text style={setupText.title}>{ScanCopy.paste.title}</Text>
       {cameraDenied ? (
         <Text style={[setupText.small, styles.deniedLine]}>

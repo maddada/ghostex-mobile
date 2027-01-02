@@ -173,12 +173,13 @@ mockModule('react-native', () => ({
   ...reactNative,
   Platform,
   Modal,
-  useWindowDimensions: () => ({ width: 402, height: 874 }),
+  useWindowDimensions: () => ({ width: 402, height: 874, fontScale: 1 }),
   Easing: { bezier: () => noop, in: noop, out: noop },
   Animated: {
     View: host('Animated.View'),
     Value,
     add: () => 0,
+    multiply: () => 0,
     timing: () => ({
       start: (done?: (result: { finished: boolean }) => void) => {
         if (done !== undefined) animations.push(() => done({ finished: true }));
@@ -210,6 +211,7 @@ mockModule(`${common}/keyboard/keyboardFrame`, () => ({ useKeyboardTop: () => nu
 mockModule(`${common}/keyboard/KeyboardAvoidingContainer`, () => ({ default: host('KeyboardAvoidingContainer') }));
 mockModule(`${common}/dialog/AlertHost`, () => ({ AlertOutlet: () => null, closeOrCancelAlert: () => noop }));
 mockModule(`${common}/useGrabberDrag`, () => ({ useGrabberDrag: () => ({ offset: 0, grabber: {} }) }));
+mockModule(`${common}/reduceMotion`, () => ({ useReduceMotion: () => false, isReduceMotionOn: () => false }));
 mockModule('../../../updates/reloadRestore', () => ({
   autoReloadBlockReason: () => null,
   isSafeToAutoReload: () => true,

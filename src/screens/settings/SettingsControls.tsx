@@ -21,6 +21,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Glyph } from '../../chat/native/cards/icons';
 import ActionSheet from '../../components/common/ActionSheet';
+import { useSheetMount } from '../../components/common/useSheetMount';
 import { NoticeCard, type NoticeAction } from '../../components/common/NoticeCard';
 import Chevron from '../../components/common/Chevron';
 import { AppSwitch } from '../../components/common/AppSwitch';
@@ -494,19 +495,19 @@ export function SettingsScreenLayout({ intro, children }: { intro?: string; chil
 }
 
 /** A group's title; `help` when the words behind its i are about every row under it. */
-export function SectionHeader({ title, help }: { title: string; help?: RowHelp }) {
+export function SectionHeader({ title, help, verbatim }: { title: string; verbatim?: boolean; help?: RowHelp }) {
   const styles = useSettingsStyles();
-  const { button, sheet } = useRowHelp(title, help);
+  const { button, sheet } = useRowHelp(title, help, verbatim);
   return (
     <SettingsSearchAnchor kind="header" label={title}>
       {button === null ? (
         <Text accessibilityRole="header" style={styles.sectionHeader}>
-          {t(title)}
+          {verbatim ? title : t(title)}
         </Text>
       ) : (
         <View style={styles.sectionHeaderLine}>
           <Text accessibilityRole="header" style={[styles.sectionHeader, styles.sectionHeaderText]}>
-            {t(title)}
+            {verbatim ? title : t(title)}
           </Text>
           {button}
         </View>
@@ -613,16 +614,23 @@ export function SettingsGroup({ children }: { children: ReactNode }) {
   );
 }
 
+/** Names supplied by a person or computer stay as written, even beside translated choices. */
+type RowTitle = { label: string; verbatim?: boolean };
+
+function optionText(option: RowTitle): string {
+  return option.verbatim ? option.label : t(option.label);
+}
+
 /** A row's name with its i right after it, and the arrow of a row that depends on the one above. */
 function RowLabel({
   label,
+  verbatim,
   help,
   dependent,
   lead,
   detail,
   style,
-}: {
-  label: string;
+}: RowTitle & {
   help: ReactNode;
   dependent?: boolean;
   lead?: ReactNode;
@@ -638,7 +646,7 @@ function RowLabel({
           ↳
         </Text>
       ) : null}
-      <Text style={styles.labelText}>{t(label)}</Text>
+      <Text style={styles.labelText}>{verbatim ? label : t(label)}</Text>
       {help}
     </View>
   );
@@ -841,8 +849,7 @@ export function useInSettingsGroup(): boolean {
   return useContext(NamedControlContext);
 }
 
-type ToggleRowProps = RowExtras & {
-  label: string;
+type ToggleRowProps = RowExtras & RowTitle & {
   value: boolean;
   onValueChange: (value: boolean) => void;
   /** A symbol before the label (a Session Tags status entry's). */
@@ -862,6 +869,7 @@ export function ToggleRow({ card, ...props }: ToggleRowProps) {
 
 function ToggleRowBody({
   label,
+  verbatim,
   help,
   dependent,
   value,
@@ -871,7 +879,7 @@ function ToggleRowBody({
   accessibilityActions,
   onAccessibilityAction,
 }: Omit<ToggleRowProps, 'card'>) {
-  const { button, sheet, action } = useRowHelp(label, help);
+  const { button, sheet, action } = useRowHelp(label, help, verbatim);
   const styles = useSettingsStyles();
   const row = useRowStyle();
   const { info } = useRowFrame();
@@ -880,13 +888,13 @@ function ToggleRowBody({
       <SwitchRow
         value={value}
         onValueChange={onValueChange}
-        label={label}
+        label={verbatim ? label : t(label)}
         style={row}
         pressedStyle={styles.rowPressed}
         {...helpAccessibility(action, { accessibilityActions, onAccessibilityAction })}
       >
         {icon}
-        <RowLabel label={label} help={button} dependent={dependent} detail={detail} />
+        <RowLabel label={label} verbatim={verbatim} help={button} dependent={dependent} detail={detail} />
         {info}
         <AppSwitch value={value} onValueChange={onValueChange} />
       </SwitchRow>
@@ -895,11 +903,10 @@ function ToggleRowBody({
   );
 }
 
-type SegmentedRowProps<Value extends string> = RowExtras & {
-  label: string;
+type SegmentedRowProps<Value extends string> = RowExtras & RowTitle & {
   /** Drawn before the name (a notification kind's dot). */
   lead?: ReactNode;
-  options: readonly { value: Value; label: string; icon?: SettingsIconName }[];
+  options: readonly (RowTitle & { value: Value; icon?: SettingsIconName })[];
   value: Value;
   onChange: (value: Value) => void;
 };
@@ -921,6 +928,7 @@ export function SegmentedRow<Value extends string>({
 
 function SegmentedRowBody<Value extends string>({
   label,
+  verbatim,
   help,
   dependent,
   lead,
@@ -933,11 +941,11 @@ function SegmentedRowBody<Value extends string>({
   const { framed, grouped, info } = useRowFrame();
   // `RowWithCard` turns a grouped row into a framed one; only a group's rows have their name on screen.
   const named = useContext(NamedControlContext) || grouped;
-  const { button, sheet } = useRowHelp(label, help);
+  const { button, sheet } = useRowHelp(label, help, verbatim);
   const { fontScale } = useWindowDimensions();
   const [width, setWidth] = useState(0);
   const words = widestWord(
-    options.map((option) => t(option.label)),
+    options.map(optionText),
     SEGMENT_TEXT_SIZE,
     fontScale,
   );
@@ -947,7 +955,7 @@ function SegmentedRowBody<Value extends string>({
     <View
       style={[styles.segments, wraps && styles.segmentsWrapped]}
       accessibilityRole="radiogroup"
-      accessibilityLabel={label}
+      accessibilityLabel={verbatim ? label : t(label)}
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
     >
       {options.map((option, index) => {
@@ -957,7 +965,7 @@ function SegmentedRowBody<Value extends string>({
             key={option.value}
             accessibilityRole="radio"
             accessibilityState={{ selected: on }}
-            accessibilityLabel={t(option.label)}
+            accessibilityLabel={optionText(option)}
             onPress={() => {
               if (!on) onChange(option.value);
             }}
@@ -975,7 +983,7 @@ function SegmentedRowBody<Value extends string>({
                 color={on ? appearance.foreground : appearance.muted}
               />
             ) : null}
-            <Text style={[styles.segmentText, on ? styles.segmentTextOn : null]}>{t(option.label)}</Text>
+            <Text style={[styles.segmentText, on ? styles.segmentTextOn : null]}>{optionText(option)}</Text>
           </Pressable>
         );
       })}
@@ -986,7 +994,7 @@ function SegmentedRowBody<Value extends string>({
       {named ? (
         <View style={[styles.labelledControl, grouped && styles.groupedLine]}>
           <View style={styles.titleLine}>
-            <RowLabel label={label} help={button} dependent={dependent} lead={lead} />
+            <RowLabel label={label} verbatim={verbatim} help={button} dependent={dependent} lead={lead} />
             {info}
           </View>
           {segments}
@@ -1101,8 +1109,7 @@ export function SettingToggle({
 export function ChoiceRow({
   card,
   ...props
-}: {
-  label: string;
+}: RowTitle & {
   help?: RowHelp;
   selected: boolean;
   onPress: () => void;
@@ -1114,16 +1121,16 @@ export function ChoiceRow({
 
 function ChoiceRowBody({
   label,
+  verbatim,
   help,
   selected,
   onPress,
-}: {
-  label: string;
+}: RowTitle & {
   help?: RowHelp;
   selected: boolean;
   onPress: () => void;
 }) {
-  const { button, sheet, action } = useRowHelp(label, help);
+  const { button, sheet, action } = useRowHelp(label, help, verbatim);
   const styles = useSettingsStyles();
   const row = useRowStyle();
   const { info } = useRowFrame();
@@ -1136,7 +1143,7 @@ function ChoiceRowBody({
         style={({ pressed }) => [row, pressed && styles.rowPressed]}
         onPress={onPress}
       >
-        <RowLabel label={label} help={button} />
+        <RowLabel label={label} verbatim={verbatim} help={button} />
         {info}
         <View style={[styles.radioOuter, selected && styles.radioOuterSelected]}>
           {selected && <View style={styles.radioInner} />}
@@ -1162,7 +1169,7 @@ type PickerRowProps<Value extends string | number> = RowExtras & {
   /** The current choice; `null` (or a value no option has) shows none. */
   value: Value | null;
   /** `machineId`: the saved computer a choice is, which draws its icon. */
-  options: readonly { value: Value; label: string; detail?: string; machineId?: string | undefined }[];
+  options: readonly (RowTitle & { value: Value; detail?: string; machineId?: string | undefined })[];
   onChange: (value: Value) => void;
   /** The sheet's title where the row's label alone reads poorly there (a row called "Style"). */
   sheetTitle?: string;
@@ -1193,7 +1200,8 @@ function PickerRowBody<Value extends string | number>({
   const { info } = useRowFrame();
   const { button, sheet, action } = useRowHelp(label, help);
   const [open, setOpen] = useState(false);
-  const current = t(options.find((option) => option.value === value)?.label ?? unset);
+  const sheetMount = useSheetMount(open);
+  const current = optionText(options.find((option) => option.value === value) ?? { label: unset });
   const below = useValueBelow(t(label), current);
   return (
     <SettingsSearchAnchor label={label}>
@@ -1213,23 +1221,26 @@ function PickerRowBody<Value extends string | number>({
         <Chevron down />
       </Pressable>
       {sheet}
-      <ActionSheet
-        visible={open}
-        title={t(sheetTitle ?? label)}
-        {...(subtitle !== undefined ? { subtitle: t(subtitle) } : {})}
-        items={options.map((option) => ({
-          key: String(option.value),
-          label: t(option.label),
-          ...(option.machineId !== undefined ? { machineId: option.machineId } : {}),
-          ...(option.detail !== undefined ? { detail: t(option.detail) } : {}),
-          selected: option.value === value,
-          onPress: () => {
-            setOpen(false);
-            if (option.value !== value) onChange(option.value);
-          },
-        }))}
-        onClose={() => setOpen(false)}
-      />
+      {sheetMount.mounted ? (
+        <ActionSheet
+          visible={open}
+          title={t(sheetTitle ?? label)}
+          {...(subtitle !== undefined ? { subtitle: t(subtitle) } : {})}
+          items={options.map((option) => ({
+            key: String(option.value),
+            label: optionText(option),
+            ...(option.machineId !== undefined ? { machineId: option.machineId } : {}),
+            ...(option.detail !== undefined ? { detail: t(option.detail) } : {}),
+            selected: option.value === value,
+            onPress: () => {
+              setOpen(false);
+              if (option.value !== value) onChange(option.value);
+            },
+          }))}
+          onClose={() => setOpen(false)}
+          onClosed={sheetMount.done}
+        />
+      ) : null}
     </SettingsSearchAnchor>
   );
 }
@@ -1296,6 +1307,7 @@ export function StepperRow({
  */
 type LinkRowProps = RowExtras & {
   title: string;
+  verbatim?: boolean;
   /** Drawn before the title. */
   icon?: ReactNode;
   /** What the row is set to, at its end. */
@@ -1326,6 +1338,7 @@ export function LinkRow({ card, ...props }: LinkRowProps) {
 
 function LinkRowBody({
   title,
+  verbatim,
   help,
   dependent,
   icon,
@@ -1346,12 +1359,13 @@ function LinkRowBody({
   const row = useRowStyle();
   const { info } = useRowFrame();
   const inGroup = useInSettingsGroup();
-  const { button, sheet, action } = useRowHelp(title, help);
+  const { button, sheet, action } = useRowHelp(title, help, verbatim);
+  const shownTitle = verbatim ? title : t(title);
   return (
     <SettingsSearchAnchor label={title}>
       <Pressable
         accessibilityRole={external ? 'link' : 'button'}
-        accessibilityLabel={accessibilityLabel ?? (value === undefined ? t(title) : `${t(title)}, ${value}`)}
+        accessibilityLabel={accessibilityLabel ?? (value === undefined ? shownTitle : `${shownTitle}, ${value}`)}
         accessibilityHint={description}
         {...helpAccessibility(action)}
         // Only a list beside its page (two columns) has a selected row; a plain list reports no selection.
@@ -1366,7 +1380,7 @@ function LinkRowBody({
             <Text
               style={[description !== undefined && !inGroup ? styles.linkTitle : styles.cardLabel, linkStyles.title]}
             >
-              {t(title)}
+              {shownTitle}
             </Text>
             {button}
             {badge !== undefined ? <TitleBadge label={badge} /> : null}
@@ -1400,19 +1414,19 @@ function LinkRowBody({
 const linkStyles = StyleSheet.create({ title: { flexShrink: 1 } });
 
 /** A read-only label and value, such as the installed version. */
-export function ValueRow({ card, ...props }: RowExtras & { label: string; value: string; card?: RowCards }) {
+export function ValueRow({ card, ...props }: RowExtras & RowTitle & { value: string; card?: RowCards }) {
   return withRowCard(card, <ValueRowBody {...props} />);
 }
 
-function ValueRowBody({ label, help, dependent, value }: RowExtras & { label: string; value: string }) {
+function ValueRowBody({ label, verbatim, help, dependent, value }: RowExtras & RowTitle & { value: string }) {
   const styles = useSettingsStyles();
   const row = useRowStyle();
   const { info } = useRowFrame();
-  const { button, sheet } = useRowHelp(label, help);
+  const { button, sheet } = useRowHelp(label, help, verbatim);
   return (
     <SettingsSearchAnchor label={label}>
       <View style={row}>
-        <RowLabel label={label} help={button} dependent={dependent} />
+        <RowLabel label={label} verbatim={verbatim} help={button} dependent={dependent} />
         {info}
         <Text style={[styles.value, pickerStyles.value]}>{value}</Text>
         {sheet}

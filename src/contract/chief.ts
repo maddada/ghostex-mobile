@@ -162,7 +162,7 @@ export function chiefRowOf(
 ): ChiefRowModel | null {
   const lead = machines.find((machine) => machine.id === leadId);
   if (lead === undefined || lead.summary === null) return null;
-  const main = lead.summary.separateByMachine === true ? undefined : machines.find((machine) => machine.id === mainId);
+  const main = machines.find((machine) => machine.id === mainId);
   const row = main !== undefined && main.connected && main.summary !== null ? main : lead;
   return { machineId: row.id, machineLabel: row.label, session: chiefSessionIn(row.summary) };
 }

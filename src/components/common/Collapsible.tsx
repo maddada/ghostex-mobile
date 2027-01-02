@@ -15,6 +15,7 @@ import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
+import { useSettle } from './useSettle';
 
 const CHEVRON_TURN_MS = 160;
 
@@ -43,13 +44,11 @@ export type CollapsibleProps = {
 function Chevron({ open }: { open: boolean }) {
   const appearance = useAppearance();
   const turn = useRef(new Animated.Value(open ? 1 : 0)).current;
+  const settle = useSettle();
   useEffect(() => {
-    Animated.timing(turn, {
-      toValue: open ? 1 : 0,
-      duration: CHEVRON_TURN_MS,
-      useNativeDriver: true,
-    }).start();
-  }, [open, turn]);
+    const toValue = open ? 1 : 0;
+    settle(turn, toValue, () => Animated.timing(turn, { toValue, duration: CHEVRON_TURN_MS, useNativeDriver: true }));
+  }, [open, settle, turn]);
   const rotate = turn.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '90deg'] });
   return (
     <Animated.View style={{ transform: [{ rotate }] }}>

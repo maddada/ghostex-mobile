@@ -3,6 +3,7 @@
  * SVGs (the same files the GPUI cards name, e.g. `titlebar/help-circle.svg`).
  */
 
+import { memo } from 'react';
 import Svg, { Path } from 'react-native-svg';
 
 import { COLLAB_ICON_PATHS, COORDINATOR_CROWN_PATHS, COORDINATOR_CROWN_STROKE } from '../../../components/sessions/icons';
@@ -422,15 +423,12 @@ const GLYPHS = {
   },
   robot: {
     paths: [
-      'M6 6a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v4a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2l0 -4',
-      'M12 2v2',
-      'M9 12v9',
-      'M15 12v9',
-      'M5 16l4 -2',
-      'M15 14l4 2',
-      'M9 18h6',
-      'M10 8v.01',
-      'M14 8v.01',
+      'M7 8h10a3 3 0 0 1 3 3v6a3 3 0 0 1 -3 3h-10a3 3 0 0 1 -3 -3v-6a3 3 0 0 1 3 -3',
+      'M12 8v-4',
+      'M2 13v2',
+      'M22 13v2',
+      'M9 13v2',
+      'M15 13v2',
     ],
   },
   folder: { paths: ['M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2'] },
@@ -582,6 +580,16 @@ const GLYPHS = {
     ],
   },
   download: { paths: ['M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2', 'M7 11l5 5l5 -5', 'M12 4l0 12'] },
+  /** A Live page's Share (Tabler `share`), the three connected dots of the menus' Share row and the desktop. */
+  'share-dots': {
+    paths: [
+      'M3 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0',
+      'M15 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0',
+      'M15 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0',
+      'M8.7 10.7l6.6 -3.4',
+      'M8.7 13.3l6.6 3.4',
+    ],
+  },
   /** The image viewer's Share (Tabler `upload`: the arrow out of the tray, as the share sheets draw it). */
   share: { paths: ['M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2', 'M7 9l5 -5l5 5', 'M12 4l0 12'] },
   'player-pause': {
@@ -812,7 +820,7 @@ const GLYPHS = {
 
 export type GlyphName = keyof typeof GLYPHS;
 
-export function Glyph({
+export const Glyph = memo(function Glyph({
   name,
   size,
   color,
@@ -847,7 +855,7 @@ export function Glyph({
       ))}
     </Svg>
   );
-}
+});
 
 /** The working strip's spark (`sparkPath` in packages/gx-chat-core/visual/working-strip.json). */
 export const SPARK_PATH =

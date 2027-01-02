@@ -5,11 +5,13 @@
  * scrolls inside. Rows that name computers (`machineId`) get their icon, and a search field over eight of them.
  */
 
+import { useCallback, useRef } from 'react';
 import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import { useComputerSearch } from './computerSearch';
 import { useConfirmInPlace } from './confirmInPlace';
 import { HostedDialogSheet } from './dialog/AlertHost';
 import { DialogMessage, DialogRow, DialogRows, DialogTitle } from './dialog/DialogParts';
+import { useSheetMount } from './useSheetMount';
 
 export type ActionSheetItem = {
   key: string;
@@ -44,7 +46,18 @@ export type ActionSheetProps = {
   onClosed?: () => void;
 };
 
-export default function ActionSheet({ visible, title, subtitle, items, onClose, onClosed }: ActionSheetProps) {
+export default function ActionSheet(props: ActionSheetProps) {
+  const { mounted, done } = useSheetMount(props.visible);
+  const onClosedRef = useRef(props.onClosed);
+  onClosedRef.current = props.onClosed;
+  const handleClosed = useCallback(() => {
+    onClosedRef.current?.();
+    done();
+  }, [done]);
+  return mounted ? <ActionSheetBody {...props} onClosed={handleClosed} /> : null;
+}
+
+function ActionSheetBody({ visible, title, subtitle, items, onClose, onClosed }: ActionSheetProps) {
   const confirm = useConfirmInPlace(visible);
   const search = useComputerSearch(items.filter((item) => item.machineId !== undefined).length, visible);
   // Sheets list sessions, projects, accounts, remotes and paths: every drawn string is masked in Broadcast mode.

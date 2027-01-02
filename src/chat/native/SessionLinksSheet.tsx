@@ -106,6 +106,7 @@ import {
 } from './sessionLinks';
 import { themedStyles, useTranscriptTheme } from './transcript/theme';
 import { useConfirmInPlace } from '../../components/common/confirmInPlace';
+import { useSheetMount } from '../../components/common/useSheetMount';
 
 /** Sections whose header carries a remove-all × (Pinned and Removed do not). */
 const CLEARABLE_SECTIONS = new Set(['open', 'loading', 'finished', 'suggested']);
@@ -165,15 +166,21 @@ export type SessionLinksSheetProps = {
   onTaskStaged?: () => void;
 };
 
-export default function SessionLinksSheet({
+export default function SessionLinksSheet(props: SessionLinksSheetProps): ReactElement | null {
+  const { mounted, done } = useSheetMount(props.visible);
+  return mounted ? <SessionLinksSheetBody {...props} onAfterClose={done} /> : null;
+}
+
+function SessionLinksSheetBody({
   visible,
   onClose,
+  onAfterClose,
   machine,
   session,
   openTarget,
   openInApp,
   onTaskStaged,
-}: SessionLinksSheetProps): ReactElement | null {
+}: SessionLinksSheetProps & { onAfterClose: () => void }): ReactElement | null {
   // The ×, Remove, Merge or Close PR waiting for its second tap (components/common/confirmInPlace.ts: 200 ms apart at
   // least, reset after 4 s or when the sheet closes).
   const confirm = useConfirmInPlace(visible);
@@ -240,20 +247,28 @@ export default function SessionLinksSheet({
   const hasMerged = merged.items.length > 0 || merged.autoCleaned > 0;
   const emptyLinks: GhostexSessionLinks = { items: [], suggested: [], removed: [] };
   const published = session.links ?? (hasMerged ? emptyLinks : undefined);
+  const lastPublished = useRef<GhostexSessionLinks | undefined>(undefined);
+  if (published !== undefined) lastPublished.current = published;
+  const shownPublished = published ?? lastPublished.current;
+  const sheetVisible = visible && !linksHidden && published !== undefined;
+  const openedSheet = useRef(false);
+  if (sheetVisible) openedSheet.current = true;
+  useEffect(() => {
+    if (!visible && !openedSheet.current) onAfterClose();
+  }, [visible, onAfterClose]);
   // Links come from the session list, not the masked chat document: their labels and titles are masked in Broadcast mode.
   const masked = useWasmMaskedTexts(
-    [...(published?.items ?? []), ...(published?.suggested ?? []), ...(published?.removed ?? [])].flatMap((link) => [
-      sessionLinkSummary(link),
-      link.label,
-    ]),
+    [...(shownPublished?.items ?? []), ...(shownPublished?.suggested ?? []), ...(shownPublished?.removed ?? [])].flatMap(
+      (link) => [sessionLinkSummary(link), link.label],
+    ),
   );
   // The heading's Clean up and Keep answer for every worktree, so one more is another question. Folded, a worktree's
   // own two are out of sight.
   const worktrees = merged.items.map((item) => `${item.projectId}:${item.sessionId}:${item.branch}`);
-  const allGuard = useAnswerGuard('worktrees', worktrees, visible);
-  const rowGuard = useAnswerGuard('worktrees', worktrees, visible && !folded.includes('mergedWorktrees'));
-  if (linksHidden || published === undefined) return null;
-  const links = sessionLinksWithoutRemoved(published, removing);
+  const allGuard = useAnswerGuard('worktrees', worktrees, sheetVisible);
+  const rowGuard = useAnswerGuard('worktrees', worktrees, sheetVisible && !folded.includes('mergedWorktrees'));
+  if (shownPublished === undefined || (!openedSheet.current && !sheetVisible)) return null;
+  const links = sessionLinksWithoutRemoved(shownPublished, removing);
 
   const open = (url: string) => {
     if (openTarget !== 'external') onClose();
@@ -480,7 +495,7 @@ export default function SessionLinksSheet({
 
   const isFolded = (id: string) => {
     if (id !== 'suggested') return folded.includes(id);
-    const open = suggestedOpen ?? (suggestedOpensUnfolded(published.items.length) ? true : 'saved');
+    const open = suggestedOpen ?? (suggestedOpensUnfolded(shownPublished.items.length) ? true : 'saved');
     return open === 'saved' ? folded.includes(id) : !open;
   };
   const toggleSection = (id: string) => {
@@ -824,8 +839,9 @@ export default function SessionLinksSheet({
 
   return (
     <Sheet
-      visible={visible}
+      visible={sheetVisible}
       onClose={onClose}
+      onAfterClose={onAfterClose}
       title={`Links · ${summary}`}
       accessory={
         <Pressable

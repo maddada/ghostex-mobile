@@ -246,7 +246,7 @@ export function DockHeaderEnd({ open, children }: { open: boolean; children?: Re
     <View style={styles.end}>
       {children}
       <View style={styles.endBox}>
-        <FoldChevron open={open} half size={14} color={P.cardMuted} />
+        <FoldChevron open={open} half withBox size={14} color={P.cardMuted} />
       </View>
     </View>
   );

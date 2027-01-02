@@ -5,39 +5,15 @@
  * packages/gx-chat-core/src/extras/page_menu.rs.
  */
 
-import { chatMachineLink } from '../chat/rust/machine-link';
-import { pickExportedAnswers, readExportedPage, shareExportedPage } from '../chat/native/cards/pageExport';
 import { showToast } from '../components/common/appToast';
-import { InboxCopy, SendToClaudeCopy } from '../copy';
-import { enabledMachines, useMachinesStore } from '../machines/store';
+import { InboxCopy } from '../copy';
+import { callPageComputer as call } from '../sharing/pageFiles';
 import { openPageShare } from '../sharing/pageShare';
-import { sendPageToClaude } from '../sharing/sendToClaude';
 import type { InboxPageMenu } from './list';
 import { invalidatePreparedPage } from './pagesAhead';
 import { refreshInbox } from './store';
 
-const CALL_TIMEOUT_MS = 20_000;
-const FILE_TIMEOUT_MS = 60_000;
 const UNDO_MS = 10_000;
-
-/** What a call answered, or in words why it did not go through. */
-async function call(
-  machineId: string,
-  method: string,
-  params: unknown,
-  timeoutMs = CALL_TIMEOUT_MS,
-): Promise<{ result: unknown } | { refused: string }> {
-  const machine = enabledMachines(useMachinesStore.getState()).find((entry) => entry.id === machineId);
-  if (machine === undefined) return { refused: InboxCopy.unreachable };
-  const link = chatMachineLink(machine);
-  if ((await link.route()) !== 'socket') return { refused: InboxCopy.unreachable };
-  const { error, result } = await link.rpc(method, params, timeoutMs);
-  if (error === null || error === undefined) return { result };
-  if (error.code === 'unreachable') return { refused: InboxCopy.unreachable };
-  // A computer whose Ghostex does not know the call yet.
-  const older = error.code === 'notFound' || error.message.includes(method) || error.message.startsWith('Unknown');
-  return { refused: older ? InboxCopy.updateThatComputer : error.message };
-}
 
 const failed = (title: string, why: string): void => {
   showToast(why, { error: true, title });
@@ -81,37 +57,6 @@ async function star(machineId: string, from: { projectId: string; sessionId: str
   else void refreshInbox(machineId, true);
 }
 
-async function exportPage(machineId: string, { id }: InboxPageMenu): Promise<void> {
-  const answer = await call(machineId, 'exportVisualPage', { pageId: id }, FILE_TIMEOUT_MS);
-  if ('refused' in answer) {
-    failed(InboxCopy.pageNotExported, answer.refused);
-    return;
-  }
-  const file = readExportedPage(answer.result);
-  if (file === null) {
-    failed(InboxCopy.pageNotExported, InboxCopy.updateThatComputer);
-    return;
-  }
-  try {
-    const done = await shareExportedPage(file);
-    if (done !== null) showToast(done, { title: InboxCopy.pageExported });
-  } catch (error) {
-    failed(InboxCopy.pageNotExported, error instanceof Error ? error.message : String(error));
-  }
-}
-
-async function importAnswers(machineId: string, from: { projectId: string; sessionId: string }): Promise<void> {
-  const exported = await pickExportedAnswers().catch(() => null);
-  if (exported === null) return;
-  const answer = await call(machineId, 'importVisualPageAnswers', { exported, ...from }, FILE_TIMEOUT_MS);
-  if ('refused' in answer) {
-    failed(InboxCopy.answersNotImported, answer.refused);
-    return;
-  }
-  showToast(InboxCopy.answersImportedWords, { title: InboxCopy.answersImported });
-  void refreshInbox(machineId, true);
-}
-
 /**
  * Whether `action` is a row of the page's own menu, which it then runs. Run it once the menu is gone: a sheet or a
  * file picker cannot open over a closing one on an iPhone.
@@ -132,18 +77,6 @@ export function runPageAction(
       return true;
     case 'star':
       void star(machineId, from, page);
-      return true;
-    case 'exportPage':
-      void exportPage(machineId, page);
-      return true;
-    case 'sendToClaude': {
-      const machine = enabledMachines(useMachinesStore.getState()).find((entry) => entry.id === machineId);
-      if (machine === undefined) failed(SendToClaudeCopy.failed, InboxCopy.unreachable);
-      else void sendPageToClaude(machine, page.id, page.title);
-      return true;
-    }
-    case 'importAnswers':
-      void importAnswers(machineId, from);
       return true;
     default:
       return false;

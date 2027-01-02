@@ -73,6 +73,11 @@ export function quietLinesOf(document: ChatDocument | null): QuietLines | null {
   };
 }
 
+/** Whether `line` draws nothing for row `index` (`useQuietRow`). */
+export function hiddenByLine(line: QuietStretch, index: number, open: boolean): boolean {
+  return !open && (index !== line.start || line.hidden === true) && tailAt(line, index) === null;
+}
+
 /** The agent works (or a live activity runs) and has words for it (desktop `status_shown`). */
 export function statusShown(document: ChatDocument | null): boolean {
   const card = document?.workingCard;

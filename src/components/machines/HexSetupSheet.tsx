@@ -26,10 +26,17 @@ import {
 import { MicrophoneGlyph } from '../../voice/VoiceButton';
 import { HostedDialogSheet } from '../common/dialog/AlertHost';
 import { DialogButton, DialogButtons, DialogMessage, DialogTitle } from '../common/dialog/DialogParts';
+import { useSheetMount } from '../common/useSheetMount';
 import { DownloadGlyph, LockGlyph } from '../onboarding/SetupIcons';
 import { CircleCheckGlyph } from '../sessions/icons';
 
 export function HexSetupSheet() {
+  const visible = useHexSetupStore((state) => state.visible);
+  const { mounted, done } = useSheetMount(visible);
+  return mounted ? <HexSetupSheetBody onClosed={done} /> : null;
+}
+
+function HexSetupSheetBody({ onClosed }: { onClosed: () => void }) {
   const { machine, visible, view, error } = useHexSetupStore();
   const computer = machine === null ? 'your computer' : machineNameById(machine.id);
   const words =
@@ -37,7 +44,7 @@ export function HexSetupSheet() {
       ? { title: `Couldn't set up Hex on ${computer}`, text: error ?? 'It gave no answer. Try again.' }
       : hexSetupWords(view, computer);
   return (
-    <HostedDialogSheet visible={visible} onDismiss={hideHexSetup} accessibilityLabel={words.title}>
+    <HostedDialogSheet visible={visible} onDismiss={hideHexSetup} onClosed={onClosed} accessibilityLabel={words.title}>
       <DialogTitle>{words.title}</DialogTitle>
       <DialogMessage>{words.text}</DialogMessage>
       {error !== null || view === null ? (

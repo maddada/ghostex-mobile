@@ -30,6 +30,8 @@ export type QuickActionRunHost = {
   machine: MachineConnectionTarget;
   /** Whether the computer's current summary offers Global Actions (`capabilities.globalQuickActions`). */
   globalQuickActionsSupported: () => boolean;
+  /** A chat menu may lose its target while the start waits for the connection. */
+  beforeTerminalStart?: () => void;
   /** Read the computer's list again, so the new session is known before it opens. */
   refresh: () => Promise<void>;
   attach: (sessionId: string) => Promise<void>;
@@ -72,7 +74,8 @@ export async function runQuickAction(host: QuickActionRunHost, run: QuickActionR
   host.setProgress(ProgressCopy.startingAgent(name, run.projectTitle));
   let sessionId: string | null;
   try {
-    sessionId = createdSessionId(await runGhostexCli(host.machine, runActionCommand(commandId, run.projectId, scope)));
+    const command = runActionCommand(commandId, run.projectId, scope);
+    sessionId = createdSessionId(await runGhostexCli(host.machine, command, { beforeSend: host.beforeTerminalStart }));
   } catch (error) {
     host.setProgress(null);
     host.showStartFailure({ name, message: error instanceof Error ? error.message : String(error) });

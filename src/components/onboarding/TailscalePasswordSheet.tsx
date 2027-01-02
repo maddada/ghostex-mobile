@@ -18,6 +18,7 @@ import { tailscaleCodeAddress, type TailscaleCode } from '../../machines/pairing
 import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import BottomSheet from '../common/BottomSheet';
+import { useSheetMount } from '../common/useSheetMount';
 import { LockGlyph, ShieldGlyph } from './SetupIcons';
 import { SetupButton, SetupRow, SetupRows, useSetupText } from './SetupPrimitives';
 
@@ -30,7 +31,19 @@ export type TailscalePasswordSheetProps = {
   onSave: (password: string) => void;
 };
 
-export default function TailscalePasswordSheet({ code, busy, error, onClose, onSave }: TailscalePasswordSheetProps) {
+export default function TailscalePasswordSheet(props: TailscalePasswordSheetProps) {
+  const { mounted, done } = useSheetMount(props.code !== null);
+  return mounted ? <TailscalePasswordSheetBody {...props} onClosed={done} /> : null;
+}
+
+function TailscalePasswordSheetBody({
+  code,
+  busy,
+  error,
+  onClose,
+  onSave,
+  onClosed,
+}: TailscalePasswordSheetProps & { onClosed: () => void }) {
   const setupText = useSetupText();
   const appearance = useAppearance();
   const broadcastMode = useBroadcastMode();
@@ -53,7 +66,7 @@ export default function TailscalePasswordSheet({ code, busy, error, onClose, onS
   };
 
   return (
-    <BottomSheet visible={code !== null} onClose={busy ? () => undefined : onClose}>
+    <BottomSheet visible={code !== null} onClose={busy ? () => undefined : onClose} onClosed={onClosed}>
       {code !== null ? (
         <>
           <View style={styles.eyebrow}>

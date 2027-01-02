@@ -76,6 +76,7 @@ export default function SyncPage() {
             options={group.map((computer) => ({
               value: computer.serverId,
               label: computer.name,
+              verbatim: true,
               machineId: machineIdOfServer(computer.serverId) || undefined,
             }))}
             onChange={(serverId) => {
@@ -93,6 +94,7 @@ export default function SyncPage() {
               <ToggleRow
                 key={machine.id}
                 label={machineName(machine)}
+                verbatim
                 detail={stateOf(machine)}
                 value={machineSyncsSettings(machine)}
                 onValueChange={(syncs) => {

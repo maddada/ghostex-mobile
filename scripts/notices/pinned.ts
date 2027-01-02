@@ -67,7 +67,7 @@ const webPackageWithoutLicenceText = (author: string) =>
   );
 const SPDX_LIST = 'spdx-3.29.0';
 const inHermes = (about: string) => `${about} Built into Hermes, the JavaScript engine the app runs on.`;
-const HERMES_TAG = 'hermes-v260318099.0.4';
+const HERMES_TAG = 'hermes-v260318099.0.5';
 const hermesSource = (folder: string) => `https://github.com/facebook/hermes/tree/${HERMES_TAG}/${folder}`;
 const SIMPLE_ICONS_LOGOS = 'packages/gx-chat-core/visual/tool-apps';
 const radixRelease = (commit: string, folder: string) =>
@@ -93,6 +93,37 @@ const ghosttyThemeSource = ({
     `The terminal palette${source.themes.length === 1 ? '' : 's'} ${source.themes.join(', ')} in src/theme/ghosttyThemes.json, ${GHOSTTY_THEMES_CONVERTED}`,
     ...(more === undefined ? [] : [more]),
   ].join(' '),
+});
+
+/** The folder of the agents' logos in the Ghostex main repo; the chat core compiles them in. */
+export const AGENT_LOGOS = 'packages/core-ui/assets';
+/** Said instead of a licence when nobody knows where a logo comes from. It never stands for a permission. */
+export const ORIGIN_NOT_FOUND = 'origin not found, no licence known';
+/**
+ * The entry of one agent logo. Most are their makers' trademarks, which come with brand rules and not with an
+ * open-source licence, so in place of a licence file each has a note of ours, `third-party/agent-logos/<file>.txt`:
+ * where the drawing comes from, how it compares with that source, and the maker's terms in their own words. The
+ * version is the day all that was looked up. A drawing out of an icon collection names the collection's own entry
+ * beside this one in RUST_EMBEDDED_FILES. Never guess: a logo whose source is unknown gets ORIGIN_NOT_FOUND.
+ */
+const agentLogo = ({
+  file,
+  product,
+  url,
+  licence,
+}: {
+  readonly file: string;
+  readonly product: string;
+  readonly url: string;
+  readonly licence: string;
+}) => ({
+  name: `${product} logo`,
+  version: '2027-01-01',
+  about: `Drawn by the chat core (WebAssembly), ${AGENT_LOGOS}/${file}.svg in the Ghostex main repo; the version is the day its origin was looked up. The text is Ghostex's own note on the origin and the terms.`,
+  url,
+  licence,
+  dir: 'agent-logos',
+  files: [`${file}.txt`],
 });
 
 export const PINNED = {
@@ -370,12 +401,12 @@ export const PINNED = {
   },
   tablerIcons: {
     name: 'Tabler Icons',
-    version: '3.38.0-3.45.0',
+    version: '3.52.0',
     about:
-      'Icon outlines converted into the session tag and project icons; the converted data is identical for every release from 3.38.0 to 3.45.0, and so is the licence file.',
+      "Icon outlines converted into the app's icons; converting them again from this release gives the same file.",
     url: 'https://github.com/tabler/tabler-icons',
     licence: 'MIT',
-    dir: 'tabler-icons-3.45.0',
+    dir: 'tabler-icons-3.52.0',
     files: ['LICENSE'],
   },
   boost: {
@@ -468,6 +499,216 @@ export const PINNED = {
     dir: 'simple-icons-15.22.0',
     files: ['LICENSE.md'],
   },
+  bootstrapIcons: {
+    name: 'Bootstrap Icons',
+    version: '1.13.2',
+    about: `The drawing of the Claude logo in the chat core (WebAssembly), ${AGENT_LOGOS}/claude.svg in the Ghostex main repo.`,
+    url: 'https://github.com/twbs/icons/tree/v1.13.2',
+    licence: 'MIT',
+    dir: 'bootstrap-icons-1.13.2',
+    files: ['LICENSE'],
+  },
+  gilbarbaraLogos: {
+    name: 'gilbarbara/logos',
+    version: '875d71c',
+    about: `The drawing of the OpenAI logo that stands for Codex in the chat core (WebAssembly), ${AGENT_LOGOS}/codex.svg in the Ghostex main repo.`,
+    url: 'https://github.com/gilbarbara/logos/tree/875d71c5a8e4aa90a33f8b3ea15b8945de9cc183',
+    licence: 'CC0-1.0',
+    dir: 'gilbarbara-logos-875d71c',
+    files: ['LICENSE.txt'],
+  },
+  svgl: {
+    name: 'svgl',
+    version: '69f2cee',
+    about: `The collection that has the GitHub Copilot logo in the chat core (WebAssembly), ${AGENT_LOGOS}/copilot.svg in the Ghostex main repo.`,
+    url: 'https://github.com/pheralb/svgl/tree/69f2cee92685f6e933ac7b1d9c9ba81c56568ca2',
+    licence: 'MIT',
+    dir: 'svgl-69f2cee',
+    files: ['LICENSE'],
+  },
+  feather: {
+    name: 'Feather',
+    version: '4.29.2',
+    about: `The icon that stands for Command Code in the chat core (WebAssembly), ${AGENT_LOGOS}/command-code.svg in the Ghostex main repo.`,
+    url: 'https://github.com/feathericons/feather/tree/v4.29.2',
+    licence: 'MIT',
+    dir: 'feather-4.29.2',
+    files: ['LICENSE'],
+  },
+  agentLogoAmp: agentLogo({
+    file: 'amp-cli',
+    product: 'Amp',
+    url: 'https://ampcode.com/press-kit',
+    licence: 'trademark of Amp, no open-source licence',
+  }),
+  agentLogoAntigravity: agentLogo({
+    file: 'antigravity-cli',
+    product: 'Google Antigravity',
+    url: 'https://antigravity.google/',
+    licence: 'trademark of Google, no open-source licence',
+  }),
+  agentLogoBrowser: agentLogo({
+    file: 'browser',
+    product: 'browser',
+    url: 'https://github.com/maddada/ghostex/blob/main/packages/core-ui/assets/browser.svg',
+    licence: ORIGIN_NOT_FOUND,
+  }),
+  agentLogoClaude: agentLogo({
+    file: 'claude',
+    product: 'Claude',
+    url: 'https://github.com/twbs/icons/blob/v1.13.2/icons/claude.svg',
+    licence: 'MIT for the drawing; the logo is a trademark of Anthropic',
+  }),
+  agentLogoCodeBuddy: agentLogo({
+    file: 'codebuddy',
+    product: 'CodeBuddy',
+    url: 'https://www.codebuddy.ai/',
+    licence: ORIGIN_NOT_FOUND,
+  }),
+  agentLogoCodex: agentLogo({
+    file: 'codex',
+    product: 'Codex',
+    url: 'https://github.com/gilbarbara/logos/blob/875d71c5a8e4aa90a33f8b3ea15b8945de9cc183/logos/openai-icon.svg',
+    licence: 'CC0-1.0 for the drawing; the logo is a trademark of OpenAI',
+  }),
+  agentLogoCommandCode: agentLogo({
+    file: 'command-code',
+    product: 'Command Code',
+    url: 'https://github.com/feathericons/feather/blob/v4.29.2/icons/command.svg',
+    licence: 'MIT',
+  }),
+  agentLogoCopilot: agentLogo({
+    file: 'copilot',
+    product: 'GitHub Copilot',
+    url: 'https://github.com/pheralb/svgl/blob/69f2cee92685f6e933ac7b1d9c9ba81c56568ca2/static/library/copilot.svg',
+    licence: 'MIT for the collection the file is in; the logo is a trademark of GitHub',
+  }),
+  agentLogoCursor: agentLogo({
+    file: 'cursor-cli',
+    product: 'Cursor',
+    url: 'https://cursor.com/brand',
+    licence: 'trademark of Anysphere, no open-source licence',
+  }),
+  agentLogoDevin: agentLogo({
+    file: 'devin',
+    product: 'Devin',
+    url: 'https://devin.ai/brand',
+    licence: ORIGIN_NOT_FOUND,
+  }),
+  agentLogoDeepSeek: agentLogo({
+    file: 'dsh',
+    product: 'DeepSeek',
+    url: 'https://www.deepseek.com/',
+    licence: 'trademark of DeepSeek, no open-source licence',
+  }),
+  agentLogoEmpryo: agentLogo({
+    file: 'empryo',
+    product: 'Empryo',
+    url: 'https://empryo.com/',
+    licence: 'trademark of proxySoul, no open-source licence',
+  }),
+  agentLogoFactory: agentLogo({
+    file: 'factory-droid',
+    product: 'Factory Droid',
+    url: 'https://factory.ai/favicon.svg',
+    licence: 'trademark of Factory, no open-source licence',
+  }),
+  agentLogoFreebuff: agentLogo({
+    file: 'freebuff',
+    product: 'Freebuff',
+    url: 'https://freebuff.com/',
+    licence: 'trademark of Freebuff, no open-source licence',
+  }),
+  agentLogoFx: agentLogo({
+    file: 'fx',
+    product: 'fx',
+    url: 'https://fx.sh/',
+    licence: 'trademark of Vercel, no open-source licence',
+  }),
+  agentLogoGemini: agentLogo({
+    file: 'gemini',
+    product: 'Gemini',
+    url: 'https://about.google/brand-resource-center/',
+    licence: ORIGIN_NOT_FOUND,
+  }),
+  agentLogoGrok: agentLogo({
+    file: 'grok-build',
+    product: 'Grok',
+    url: 'https://grok.com/images/favicon.svg',
+    licence: 'trademark of xAI, no open-source licence',
+  }),
+  agentLogoHermes: agentLogo({
+    file: 'hermes-agent',
+    product: 'Hermes Agent',
+    url: 'https://hermes-agent.nousresearch.com/',
+    licence: ORIGIN_NOT_FOUND,
+  }),
+  agentLogoKimi: agentLogo({
+    file: 'kimi',
+    product: 'Kimi Code',
+    url: 'https://www.kimi.com/code',
+    licence: ORIGIN_NOT_FOUND,
+  }),
+  agentLogoKiro: agentLogo({
+    file: 'kiro',
+    product: 'Kiro',
+    url: 'https://kiro.dev/icon.svg',
+    licence: ORIGIN_NOT_FOUND,
+  }),
+  agentLogoMastra: agentLogo({
+    file: 'mastra',
+    product: 'Mastra',
+    url: 'https://mastra.ai/favicon/new-brand/icon.svg',
+    licence: 'trademark of Mastra, no open-source licence',
+  }),
+  agentLogoNeon: agentLogo({
+    file: 'neon',
+    product: 'Neon',
+    url: 'https://neon.com/brand',
+    licence: 'trademark of Neon, no open-source licence',
+  }),
+  agentLogoOmp: agentLogo({
+    file: 'omp',
+    product: 'Oh My Pi (OMP)',
+    url: 'https://omp.sh/',
+    licence: ORIGIN_NOT_FOUND,
+  }),
+  agentLogoOpenClaude: agentLogo({
+    file: 'openclaude',
+    product: 'OpenClaude',
+    url: 'https://github.com/Twigpine/openclaude',
+    licence: ORIGIN_NOT_FOUND,
+  }),
+  agentLogoOpenCode: agentLogo({
+    file: 'opencode',
+    product: 'OpenCode',
+    url: 'https://opencode.ai/brand',
+    licence: 'trademark of Anomaly, no open-source licence',
+  }),
+  agentLogoPi: agentLogo({
+    file: 'pi',
+    product: 'Pi',
+    url: 'https://pi.dev/logo.svg',
+    licence: 'trademark of Earendil, no open-source licence',
+  }),
+  agentLogoQoder: agentLogo({
+    file: 'qoder',
+    product: 'Qoder',
+    url: 'https://qoder.com/',
+    licence: ORIGIN_NOT_FOUND,
+  }),
+  agentLogoRovoDev: agentLogo({
+    file: 'rovo-dev',
+    product: 'Rovo Dev',
+    url: 'https://www.atlassian.com/software/rovo-dev',
+    licence: ORIGIN_NOT_FOUND,
+  }),
+  agentLogoZCode: agentLogo({
+    file: 'zcode',
+    product: 'ZCode',
+    url: 'https://zcode.z.ai/',
+    licence: ORIGIN_NOT_FOUND,
+  }),
   hermesBoost: {
     name: 'Boost',
     version: '1.86.0',
@@ -505,7 +746,7 @@ export const PINNED = {
     ),
     url: hermesSource('external/dtoa'),
     licence: 'dtoa',
-    dir: 'dtoa-hermes-v260318099.0.4',
+    dir: 'dtoa-hermes-v260318099.0.5',
     files: ['dtoa.c-lines-1-18'],
   },
   llvh: {
@@ -516,7 +757,7 @@ export const PINNED = {
     ),
     url: hermesSource('external/llvh'),
     licence: 'NCSA AND Apache-2.0 WITH LLVM-exception',
-    dir: 'llvh-hermes-v260318099.0.4',
+    dir: 'llvh-hermes-v260318099.0.5',
     files: [
       'LICENSE.txt',
       'include-llvh-Support-LICENSE.TXT',
@@ -530,7 +771,7 @@ export const PINNED = {
     about: inHermes("The RegExp engine, derived from libc++'s <regex>; its licence file is in include/hermes/Regex."),
     url: hermesSource('include/hermes/Regex'),
     licence: 'NCSA OR MIT',
-    dir: 'hermes-regex-v260318099.0.4',
+    dir: 'hermes-regex-v260318099.0.5',
     files: ['LICENSE.TXT'],
   },
   iteratorHelpers: {
@@ -541,7 +782,7 @@ export const PINNED = {
     ),
     url: hermesSource('lib/InternalJavaScript'),
     licence: 'MIT',
-    dir: 'iterator-helpers-hermes-v260318099.0.4',
+    dir: 'iterator-helpers-hermes-v260318099.0.5',
     files: ['05-IteratorHelperDependencies.js-lines-2-24'],
   },
   mathSumPrecise: {
@@ -552,7 +793,7 @@ export const PINNED = {
     ),
     url: hermesSource('lib/InternalJavaScript'),
     licence: 'BSD-3-Clause AND PSF-2.0',
-    dir: 'math-sum-precise-hermes-v260318099.0.4',
+    dir: 'math-sum-precise-hermes-v260318099.0.5',
     files: ['20-MathPrototypeSumPrecise.js-lines-2-41', 'cpython-48dfd74-LICENSE'],
   },
   unicodeData: {
@@ -568,13 +809,33 @@ export const PINNED = {
   },
   rust: {
     name: 'Rust standard library',
-    version: '1.99.1',
+    version: '1.101.0',
     about:
       "The parts of Rust's standard library compiled into the chat core (core, alloc, std and their in-tree crates); the crates it pulls from crates.io have entries of their own.",
-    url: 'https://github.com/rust-lang/rust/tree/1.99.1',
+    url: 'https://github.com/rust-lang/rust/tree/1.101.0',
     licence: 'MIT OR Apache-2.0',
-    dir: 'rust-1.99.1',
+    dir: 'rust-1.101.0',
     files: ['COPYRIGHT', 'LICENSE-APACHE', 'LICENSE-MIT'],
+  },
+  lobeIcons: {
+    name: 'Lobe Icons',
+    version: '1.107.0',
+    about:
+      'The Muse Code logo the chat core (WebAssembly) draws; its outline equals the one in this release of @lobehub/icons-static-svg. The licence file is the one of its repository.',
+    url: 'https://github.com/lobehub/lobe-icons',
+    licence: 'MIT',
+    dir: 'lobe-icons-c8ae543',
+    files: ['LICENSE'],
+  },
+  interKeys: {
+    name: 'Inter (Ghostex Keys)',
+    version: '4.001',
+    about:
+      'Ghostex Keys, the small font hotkeys are drawn in, is made from drawings of Inter (tooling/key-font/build.py in the Ghostex main repo) and stays under its licence.',
+    url: 'https://github.com/rsms/inter',
+    licence: 'OFL-1.1',
+    dir: 'ghostex-keys-font',
+    files: ['OFL.txt'],
   },
   inter: {
     name: 'Inter',
@@ -2116,7 +2377,7 @@ export const GHOSTTY_THEME_COMPONENTS: readonly PinnedId[] = (Object.keys(PINNED
  */
 export const GENERATED_DATA_FILES: Readonly<Record<string, Fingerprinted>> = {
   'src/assets/tablerIcons.generated.tsx': {
-    sha256: '3a21d46cabdcbfc57b0729c215a93cf4e6c025e94d8fd446b1efd02c5b944652',
+    sha256: '878c23dc3254a46b082b63c4cb3e0be80afe0dfb735c9f7cd28b91f33c868556',
     components: ['tablerIcons'],
   },
   'src/theme/ghosttyThemes.json': {
@@ -2147,15 +2408,151 @@ export const GENERATED_DATA_FILES: Readonly<Record<string, Fingerprinted>> = {
  */
 export const RUST_EMBEDDED_FILES: Readonly<Record<string, Fingerprinted>> = {
   'agent-model-catalog.json': {
-    sha256: 'd33af6524faa16db81b151dc6cdd8a295e174d2791ec55c4b6f969c65577f643',
+    sha256: '3a7e7cf7362a47b1ebbb255ba12743134bf034a238166b564c9eaaacd23fddba',
     components: [],
+  },
+  'packages/core-ui/assets/acp.svg': {
+    sha256: 'db7de7a94294e127f0fef1a9e1683b0f165e71ed745a0d7756f51b7f0bcad74d',
+    components: ['tablerIcons'],
+  },
+  'packages/core-ui/assets/amp-cli.svg': {
+    sha256: '49ad4b51691e4e246c73c9f606db5a74c8089aafe453c7963249f3a868c122e7',
+    components: ['agentLogoAmp'],
+  },
+  'packages/core-ui/assets/antigravity-cli.svg': {
+    sha256: '68aa612626c61a0a94e8382a8686fe3c1d6496048f15f5debf3e1118eaa4d259',
+    components: ['agentLogoAntigravity'],
+  },
+  'packages/core-ui/assets/browser.svg': {
+    sha256: '5a9e188d24f251052b4c511b11593535acceb426aed1a333103274cc65afe8db',
+    components: ['agentLogoBrowser'],
+  },
+  'packages/core-ui/assets/claude-cloud.svg': {
+    sha256: '62b29d9263d4b0f76bd947812619787cab714b3d72ae34a78ecf3f030ded5f02',
+    components: ['tablerIcons'],
+  },
+  'packages/core-ui/assets/claude.svg': {
+    sha256: 'e0f2e9141d2ee0ffafea36abc518edc0793ef57d2738a6943a30764620c52d53',
+    components: ['agentLogoClaude', 'bootstrapIcons'],
+  },
+  'packages/core-ui/assets/codebuddy.svg': {
+    sha256: '21461c50705f84c7a8d90e2dd7d644f06a5a481d04b5cb81f5b6bb8ca4953a38',
+    components: ['agentLogoCodeBuddy'],
+  },
+  'packages/core-ui/assets/codex.svg': {
+    sha256: '8b91e58bb508453f1a2c44d814abad0e06e1eb6ca69902d35785794eb5c67611',
+    components: ['agentLogoCodex', 'gilbarbaraLogos'],
+  },
+  'packages/core-ui/assets/command-code.svg': {
+    sha256: '64f9b0f5b3af2c4c42946e78d11ea4d89d11c613fcc0c857275320090074c648',
+    components: ['agentLogoCommandCode', 'feather'],
+  },
+  'packages/core-ui/assets/copilot.svg': {
+    sha256: '38b9324574b647fcda85d87642a0bf3c7804dcf4b7ad9f534f924de38a1dfbe4',
+    components: ['agentLogoCopilot', 'svgl'],
+  },
+  'packages/core-ui/assets/cursor-cli.svg': {
+    sha256: '4cca2cbe7f507ac7a92548b2df4bf7231831e19382bc72d0959717637242a44f',
+    components: ['agentLogoCursor'],
+  },
+  'packages/core-ui/assets/devin.svg': {
+    sha256: '24942af7f0aa5707887cc4ef1de215f5f0584279a9a14f63bedb595e75d2c0ae',
+    components: ['agentLogoDevin'],
+  },
+  'packages/core-ui/assets/dsh.svg': {
+    sha256: 'c3725a9338702d46aed64614c159a68b34233b54268f9e3a3f3cc9265a8878c9',
+    components: ['agentLogoDeepSeek'],
+  },
+  'packages/core-ui/assets/empryo.svg': {
+    sha256: '3b3daac5806986364f8781cc5dd1ef248b04bd59b05a2882292eba56ed925c24',
+    components: ['agentLogoEmpryo'],
+  },
+  'packages/core-ui/assets/factory-droid.svg': {
+    sha256: '9da5ae41ccf5ed0b9cc943bb50b18b37c9b73b62df06306ba7494311703479a6',
+    components: ['agentLogoFactory'],
+  },
+  'packages/core-ui/assets/freebuff.svg': {
+    sha256: '445355d2837af53f8a3dfbb43f1ed34322024ba46a6c894cb754dbda86935035',
+    components: ['agentLogoFreebuff'],
+  },
+  'packages/core-ui/assets/fx.svg': {
+    sha256: '730012823ae8033af67f659dbac483e90d4ee1f07019c329f493674a40538e80',
+    components: ['agentLogoFx'],
+  },
+  'packages/core-ui/assets/gemini.svg': {
+    sha256: '7d607b3ff32ba44a0fb070e7aa332fdc3c51858bc53e6dc1d1940fe2a43b9419',
+    components: ['agentLogoGemini'],
+  },
+  'packages/core-ui/assets/grok-build.svg': {
+    sha256: '802851270be5c52d309db4782c4de4376cf0b2e16070bf6ae8356f030e682af2',
+    components: ['agentLogoGrok'],
+  },
+  'packages/core-ui/assets/hermes-agent.svg': {
+    sha256: '8b4ac90405209a7d0213e091bfe03bb27facf1156fd210c86e255b9be5a5f757',
+    components: ['agentLogoHermes'],
+  },
+  'packages/core-ui/assets/kimi.svg': {
+    sha256: '4f8617d679cb330eacd7554a834cbe85487b1490c940df17129a810e9b341750',
+    components: ['agentLogoKimi'],
+  },
+  'packages/core-ui/assets/kiro.svg': {
+    sha256: '4b4786779481f81bc65a4549487e45400adde0691410136a217394287442b523',
+    components: ['agentLogoKiro'],
+  },
+  'packages/core-ui/assets/mastra.svg': {
+    sha256: '7893bec2b000ba085c866e82637e4bccdbc5419b3f8e66caa2e1da79fea78f79',
+    components: ['agentLogoMastra'],
+  },
+  'packages/core-ui/assets/muse.svg': {
+    sha256: '4dd5f1eae5630b6c88b072066e051dd1da2055ded1fd024db974810b26931e64',
+    components: ['lobeIcons'],
+  },
+  'packages/core-ui/assets/neon.svg': {
+    sha256: '2b1aaef0b2de5d30b9a00778a0a9b9df2255be08a939a9521f3c93a46de521cf',
+    components: ['agentLogoNeon'],
+  },
+  'packages/core-ui/assets/omp.svg': {
+    sha256: '4b7ecad3c266034bcac5b58fd8033923b2b2eeeb855f50e3aa1fcd8c1ba249bc',
+    components: ['agentLogoOmp'],
+  },
+  'packages/core-ui/assets/openclaude.svg': {
+    sha256: '1db1f3d76fdc313b37640dccf77d63fe0a73c7bef0124b0439ea4a5b07b0b166',
+    components: ['agentLogoOpenClaude'],
+  },
+  'packages/core-ui/assets/opencode.svg': {
+    sha256: '27848cafd116339d8cad90bad85ed18987affda0352013d4cd2bf3f809745f12',
+    components: ['agentLogoOpenCode'],
+  },
+  'packages/core-ui/assets/pi.svg': {
+    sha256: '9153a53d80ccb60e1758fbfb1d2ebaadf3002bf126e90cc4729e2e12c26ab672',
+    components: ['agentLogoPi'],
+  },
+  'packages/core-ui/assets/qoder.svg': {
+    sha256: 'c7cbd1eb9df18a523e2a257083c5276692581a156aeeb9bf680a96add9378b10',
+    components: ['agentLogoQoder'],
+  },
+  'packages/core-ui/assets/rovo-dev.svg': {
+    sha256: '150828e9b07e7b43901642361043d9014ce903af17a323ef85a4ea4e161fbbcc',
+    components: ['agentLogoRovoDev'],
+  },
+  'packages/core-ui/assets/zcode.svg': {
+    sha256: 'aadf62064da2eecb447f5651042447331be520d0e6b048a9778dcbcbfa0c92d9',
+    components: ['agentLogoZCode'],
+  },
+  'packages/gx-chat-core/tips/new-chat-tips.json': {
+    sha256: 'dc22a980bca9e85ccce2e8b32aea80011292b36a695d121ad1284e9cab5641ef',
+    components: [],
+  },
+  'packages/settings-catalog/fonts/GhostexKeys.ttf': {
+    sha256: 'c450be914d9335a10c4ab29084953d3ebb80fdc2653defea0ebdd32e088212c9',
+    components: ['interKeys'],
   },
   'packages/gx-chat-core/visual/minimap.json': {
     sha256: 'e6d235b79fff9095fbfe6eac13591b4c0a496acf9a11de1a4cd83bcf5daa6d9a',
     components: [],
   },
   'packages/gx-chat-core/visual/page-card.json': {
-    sha256: '63002b83fa4ab898582843d207059807b26cd49ab30297913ac156a34043f9b3',
+    sha256: '226fcf5be90895a1f7b6d5fc93a88a4da71f0fb00a89fe20b6f4851a7aaf0f38',
     components: [],
   },
   'packages/gx-chat-core/visual/tool-apps/airtable.svg': {
@@ -2355,7 +2752,7 @@ export const REACT_NATIVE_DEPENDENCY_PODS: Readonly<Record<string, PinnedId>> = 
  * (whose licence is the pod's own file).
  */
 export const HERMES_COMPONENTS: Readonly<Record<string, readonly PinnedId[]>> = {
-  '260318099.0.4': [
+  '260318099.0.5': [
     'hermesBoost',
     'hermesFastFloat',
     'dragonbox',
@@ -2374,7 +2771,26 @@ export const SWIFT_PACKAGES: Readonly<Record<string, PinnedId>> = {
 };
 
 /** The Rust standard library's top-level licence files, by toolchain version (`rust-toolchain.toml`). */
-export const RUST_TOOLCHAINS: Readonly<Record<string, PinnedId>> = { '1.99.1': 'rust' };
+export const RUST_TOOLCHAINS: Readonly<Record<string, PinnedId>> = { '1.101.0': 'rust' };
+
+/**
+ * Rust crates published without a licence file, by `name@version`: the copy comes from the repository at the commit
+ * the crate names in its `.cargo_vcs_info.json`. The KaTeX fonts' own notice and licence come from the crate that
+ * carries them.
+ */
+export const CRATE_LICENCE_COPIES: Readonly<
+  Record<string, { readonly dir: string; readonly files: readonly string[] }>
+> = {
+  'ratex-font@0.1.16': { dir: 'ratex-0.1.16', files: ['LICENSE'] },
+  'ratex-font-loader@0.1.16': { dir: 'ratex-0.1.16', files: ['LICENSE'] },
+  'ratex-katex-fonts@0.1.16': { dir: 'ratex-0.1.16', files: ['LICENSE', 'FONT_NOTICE.txt', 'OFL.txt'] },
+  'ratex-layout@0.1.16': { dir: 'ratex-0.1.16', files: ['LICENSE'] },
+  'ratex-lexer@0.1.16': { dir: 'ratex-0.1.16', files: ['LICENSE'] },
+  'ratex-parser@0.1.16': { dir: 'ratex-0.1.16', files: ['LICENSE'] },
+  'ratex-svg@0.1.16': { dir: 'ratex-0.1.16', files: ['LICENSE'] },
+  'ratex-types@0.1.16': { dir: 'ratex-0.1.16', files: ['LICENSE'] },
+  'ratex-unicode-font@0.1.16': { dir: 'ratex-0.1.16', files: ['LICENSE'] },
+};
 
 /**
  * npm packages published without a licence file, by `name@version`: the copy comes from the monorepo they are
@@ -2382,12 +2798,10 @@ export const RUST_TOOLCHAINS: Readonly<Record<string, PinnedId>> = { '1.99.1': '
  */
 export const NPM_LICENCE_COPIES: Readonly<Record<string, { readonly dir: string; readonly files: readonly string[] }>> =
   {
-    '@react-native/asset-utils@0.88.0': { dir: 'react-native-0.88.0', files: ['LICENSE'] },
-    '@react-native/js-polyfills@0.88.0': { dir: 'react-native-0.88.0', files: ['LICENSE'] },
-    '@react-native/js-polyfills@0.88.1': { dir: 'react-native-0.88.1', files: ['LICENSE'] },
-    '@react-native/normalize-colors@0.88.0': { dir: 'react-native-0.88.0', files: ['LICENSE'] },
-    '@react-native/virtualized-lists@0.88.0': { dir: 'react-native-0.88.0', files: ['LICENSE'] },
+    '@react-native/asset-utils@0.88.2': { dir: 'react-native-0.88.2', files: ['LICENSE'] },
+    '@react-native/js-polyfills@0.88.2': { dir: 'react-native-0.88.2', files: ['LICENSE'] },
+    '@react-native/normalize-colors@0.88.2': { dir: 'react-native-0.88.2', files: ['LICENSE'] },
+    '@react-native/virtualized-lists@0.88.2': { dir: 'react-native-0.88.2', files: ['LICENSE'] },
     'expo-structured-headers@58.0.1': { dir: 'expo-f5f64f9', files: ['LICENSE'] },
-    'expo-updates@58.0.17': { dir: 'expo-4c90d63', files: ['LICENSE'] },
-    'metro-runtime@0.87.1': { dir: 'metro-0.87.1', files: ['LICENSE'] },
+    'expo-updates@58.0.24': { dir: 'expo-bf80393', files: ['LICENSE'] },
   };

@@ -19,18 +19,22 @@ import { modeLook } from '../composer/OptionPills';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 
 export function ApprovalWhy({ why, dispatch }: { why: unknown; dispatch: RustChat['dispatch'] }) {
+  const shown = obj(why as never);
+  if (shown === null) return null;
+  return <ApprovalWhyBody shown={shown} dispatch={dispatch} />;
+}
+
+function ApprovalWhyBody({ shown, dispatch }: { shown: JsonRecord; dispatch: RustChat['dispatch'] }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
-  const shown = obj(why as never);
-  const notice = obj(shown?.notice);
+  const notice = obj(shown.notice);
   const line = useWasmMaskedText(str(shown, 'text'));
   const words = useWasmMaskedText(str(notice, 'text'));
   const stopLabel = str(shown, 'stopLabel');
   // A button that takes another's place under the finger waits a moment, as the answers do.
-  const menu = Array.isArray(shown?.stopMenu) ? (shown.stopMenu as MenuRow[]) : null;
-  const guard = useAnswerGuard(JSON.stringify([shown?.stopCommand ?? menu, notice !== null]), [stopLabel]);
+  const menu = Array.isArray(shown.stopMenu) ? (shown.stopMenu as MenuRow[]) : null;
+  const guard = useAnswerGuard(JSON.stringify([shown.stopCommand ?? menu, notice !== null]), [stopLabel]);
   const [open, setOpen] = useState(false);
-  if (shown === null) return null;
   const run = (holder: JsonRecord | null, key: string) =>
     guard.press(() => {
       const command = obj(holder?.[key]);

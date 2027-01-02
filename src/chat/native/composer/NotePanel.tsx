@@ -18,6 +18,11 @@ import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { GhostexUiScale } from '../../../theme/palette';
 
 export function NotePanel({ note, dispatch }: { note: NoteState; dispatch: (action: UserAction) => void }) {
+  if (!note.open) return null;
+  return <OpenNotePanel note={note} dispatch={dispatch} />;
+}
+
+function OpenNotePanel({ note, dispatch }: { note: NoteState; dispatch: (action: UserAction) => void }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
   const broadcastMode = useBroadcastMode();
@@ -34,12 +39,7 @@ export function NotePanel({ note, dispatch }: { note: NoteState; dispatch: (acti
    * note is asked about only while it is not being edited, so typing adds nothing to the shared mask cache either.
    */
   const [editing, setEditing] = useState(false);
-  const masked = useWasmMaskedText(note.open && !editing ? note.value : '');
-  if (!note.open) {
-    // A closed panel's field may unmount without a blur; it opens again as a fresh, unedited note.
-    if (editing) setEditing(false);
-    return null;
-  }
+  const masked = useWasmMaskedText(!editing ? note.value : '');
   const checkingMask = broadcastMode && !editing && note.value.length > 0 && masked.length === 0;
   const readOnlyMasked = broadcastMode && !editing && masked.length > 0 && masked !== note.value;
   const button = (glyph: GlyphName, label: string, onPress: () => void) => (

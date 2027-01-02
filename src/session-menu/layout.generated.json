@@ -84,6 +84,10 @@
       "icon": "x",
       "label": "Close Project"
     },
+    "computers": {
+      "icon": "device-desktop",
+      "label": "Computers"
+    },
     "coordinator": {
       "icon": "coordinator-crown-points",
       "label": "Coordinator"
@@ -711,6 +715,9 @@
         "row": "projectActions"
       },
       {
+        "row": "computers"
+      },
+      {
         "row": "renameProject"
       },
       {
@@ -1018,6 +1025,9 @@
           "addWorktree",
           "newTerminal"
         ]
+      },
+      {
+        "row": "computers"
       },
       {
         "rows": [

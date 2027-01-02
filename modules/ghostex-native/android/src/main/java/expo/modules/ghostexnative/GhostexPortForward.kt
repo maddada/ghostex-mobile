@@ -10,12 +10,17 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.Collections
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 import net.schmizz.sshj.SSHClient
+import net.schmizz.sshj.connection.channel.direct.DirectConnection
 
 /**
  * One SSH local port forward on top of an existing, already-authenticated connection: a
@@ -23,8 +28,9 @@ import net.schmizz.sshj.SSHClient
  * channel to `<remoteHost>:<remotePort>` on the machine, with bytes piped both ways.
  *
  * The forward is owned by [GhostexSshConnection]; it is closed when that connection is
- * disconnected, reconnected, or replaced, so a stale listener can never outlive the SSH
- * session it dials through. A per-connection failure closes only that socket and its
+ * disconnected or reconnected, so a stale listener can never outlive the SSH session it
+ * dials through. A connection that takes over from the one in use takes its forwards along
+ * ([moveTo]). A per-connection failure closes only that socket and its
  * channel — the listener keeps serving.
  */
 internal class GhostexPortForward(
@@ -32,8 +38,19 @@ internal class GhostexPortForward(
   val remotePort: Int,
   /** direct-tcpip target host, resolved on the machine ([DEFAULT_REMOTE_HOST] unless the caller names one). */
   val remoteHost: String,
-  private val clientProvider: () -> SSHClient?
+  /** A channel to the target that is open already; the first accepted connection gets it. */
+  firstChannel: DirectConnection? = null,
+  /** More of them, asked for at the same moment and perhaps still on their way; the next connections get them. */
+  furtherChannels: List<CompletableFuture<DirectConnection>> = emptyList(),
+  clientProvider: () -> SSHClient?
 ) {
+
+  @Volatile private var clientProvider = clientProvider
+
+  private val readyChannels = ConcurrentLinkedQueue<CompletableFuture<DirectConnection>>().apply {
+    firstChannel?.let { add(CompletableFuture.completedFuture(it)) }
+    addAll(furtherChannels)
+  }
 
   private val serverSocket = openListener(machineId, remotePort, remoteHost)
 
@@ -47,7 +64,9 @@ internal class GhostexPortForward(
     Collections.newSetFromMap(ConcurrentHashMap<ForwardedConnection, Boolean>())
 
   /** One accept thread plus two pump threads per in-flight connection. */
-  private val workers: ExecutorService = Executors.newCachedThreadPool { runnable ->
+  @Volatile private var workers = newWorkers()
+
+  private fun newWorkers(): ExecutorService = Executors.newCachedThreadPool { runnable ->
     Thread(runnable, "GhostexPortForward-$machineId-$remotePort").apply { isDaemon = true }
   }
 
@@ -55,9 +74,67 @@ internal class GhostexPortForward(
   fun start() {
     Log.i(LOG_TAG, "portForward $machineId:$remotePort listening on $LOOPBACK_HOST:$localPort")
     submit { acceptLoop() }
+    // A server drops a connection that never says anything, so the ready channels are only kept for the requests that
+    // asked for this forward.
+    if (readyChannels.isNotEmpty()) GhostexSshTask.deadline(READY_CHANNEL_MS) { submit { closeReadyChannels() } }
   }
 
-  /** Close the listener and every in-flight connection. Safe to call repeatedly. */
+  /** The next channel that was opened ahead and still lives, once it is there. */
+  private fun nextReadyChannel(): DirectConnection? {
+    while (true) {
+      val ready = readyChannels.poll() ?: return null
+      val channel = try {
+        ready.get()
+      } catch (_: ExecutionException) {
+        // Refused; one asked for now may still open.
+        continue
+      } catch (error: InterruptedException) {
+        // The forward stops while this one is on its way.
+        closeOnceOpen(ready)
+        throw error
+      }
+      if (channel.isOpen && !channel.isEOF) return channel
+      closeQuietly(channel)
+    }
+  }
+
+  private fun closeReadyChannels() {
+    while (true) closeOnceOpen(readyChannels.poll() ?: return)
+  }
+
+  /** Never waits for a channel still on its way: that one is closed by whoever brings it. */
+  private fun closeOnceOpen(ready: CompletableFuture<DirectConnection>) {
+    ready.whenComplete { channel, _ -> if (channel != null) closeQuietly(channel) }
+  }
+
+  /** Whether a connection runs through it now. */
+  val inUse: Boolean get() = liveConnections.isNotEmpty()
+
+  /**
+   * From now on connections go through another SSH client. The ones through the old one end, or with [keepOpen] go on
+   * until they or that client end: they are no longer this forward's then, and stopping it leaves them alone.
+   */
+  fun moveTo(keepOpen: Boolean, provider: () -> SSHClient?) {
+    clientProvider = provider
+    val ready = generateSequence { readyChannels.poll() }.toList()
+    val old = ArrayList(liveConnections)
+    if (keepOpen) {
+      liveConnections.removeAll(old.toSet())
+      // Their pumps stay in the pool they run in, which [close] interrupts no more; it goes once they have ended.
+      workers = newWorkers()
+    }
+    // Off this thread: closing a channel of a client that no longer answers waits for it.
+    submit { ready.forEach(::closeOnceOpen) }
+    if (!keepOpen) submit { for (connection in old) connection.close() }
+  }
+
+  /**
+   * Close the listener and every in-flight connection. Safe to call repeatedly.
+   *
+   * CDXC:RemoteMachines 2026-12-31 WHY: it never waits for the computer. Closing a channel does, for up to 30 s when
+   * nothing comes back, and it did so here under the locks of the callers: a port that was stopped on a connection gone
+   * silent held up the connection that was to take over, and with it every call to every computer.
+   */
   fun close() {
     if (!closed.compareAndSet(false, true)) return
     Log.i(LOG_TAG, "stopPortForward $machineId remotePort=$remotePort")
@@ -74,8 +151,16 @@ internal class GhostexPortForward(
      * NoSuchElementException here and closed the app on its return from the background
      * (maddada/Ghostex#2194). A concurrent set may lose entries while it is walked.
      */
-    for (connection in liveConnections) connection.close()
+    val ending = ArrayList<ForwardedConnection>()
+    for (connection in liveConnections) ending.add(connection)
+    for (connection in ending) closeQuietly(connection.socket)
+    val ready = generateSequence { readyChannels.poll() }.toList()
     workers.shutdownNow()
+    if (ending.isEmpty() && ready.isEmpty()) return
+    thread(name = "GhostexPortForward-close", isDaemon = true) {
+      for (connection in ending) connection.close()
+      ready.forEach(::closeOnceOpen)
+    }
   }
 
   private fun acceptLoop() {
@@ -108,7 +193,7 @@ internal class GhostexPortForward(
       return
     }
     val channel = try {
-      ssh.newDirectConnection(remoteHost, remotePort)
+      nextReadyChannel() ?: ssh.newDirectConnection(remoteHost, remotePort)
     } catch (error: Exception) {
       Log.w(
         LOG_TAG,
@@ -212,6 +297,9 @@ internal class GhostexPortForward(
     private const val ANY_LOCAL_PORT = 0
     private const val ACCEPT_BACKLOG = 32
     private const val PUMP_BUFFER_BYTES = 32 * 1024
+
+    /** How long an open channel waits for the first connection. */
+    private const val READY_CHANNEL_MS = 5_000L
 
     /** The phone port each machine target was last forwarded on, for this app run. */
     private val lastLocalPorts = ConcurrentHashMap<String, Int>()

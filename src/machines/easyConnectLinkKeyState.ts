@@ -17,10 +17,11 @@
  */
 
 import { GhostexNative } from '../../modules/ghostex-native/src';
+import { slotId, spareKeySlot } from '../../modules/ghostex-native/src/connectionSlots';
 
 export const EASY_CONNECT_LINK_KEYS_STORAGE_KEY = 'easyConnect.linkKeys.v1';
 
-/** Machine id → the public key the computer accepted for it. */
+/** Machine id, or its `spareKeySlot`, → the public key the computer accepted for it. */
 export type Registered = Record<string, string>;
 
 let registered: Promise<Registered> | null = null;
@@ -57,7 +58,7 @@ export async function forgetRegisteredLinkKeys(machineIds: readonly string[]): P
   const current = await loadRegistered();
   if (!machineIds.some((id) => id in current)) return;
   await saveRegistered((entries) => {
-    for (const id of machineIds) delete entries[id];
+    for (const id of machineIds.flatMap((one) => [one, spareKeySlot(one)])) delete entries[id];
     return entries;
   });
 }
@@ -78,12 +79,42 @@ export async function applyEasyConnectLinkKey(machineId: string): Promise<boolea
   return accepted;
 }
 
+/** Before dialing `machineId`: whether a second tunnel can go beside one with its own key (easyConnectSpareKey.ts). */
+export async function applySpareKey(machineId: string): Promise<boolean> {
+  if (!nativeHasMachineKeys()) return false;
+  const slot = spareKeySlot(machineId);
+  if ((await loadRegistered())[slot] === undefined) return false;
+  return GhostexNative.useTailcatMachineClientKey!(slotId(slot), true).then(
+    () => true,
+    () => false,
+  );
+}
+
+/** The second key is no longer taken for accepted: it is registered again after the next handshake. */
+export async function forgetSpareKey(machineId: string): Promise<void> {
+  const slot = spareKeySlot(machineId);
+  if ((await loadRegistered())[slot] === undefined) return;
+  await saveRegistered((current) => {
+    delete current[slot];
+    return current;
+  });
+}
+
+/** Whether each of these computers dials with a key of its own, so none of them needs the phone's shared one. */
+export async function allHaveOwnKeys(machineIds: readonly string[]): Promise<boolean> {
+  if (!nativeHasMachineKeys()) return machineIds.length === 0;
+  const accepted = await loadRegistered();
+  return machineIds.every((id) => accepted[id] !== undefined);
+}
+
 /** The computer was paired again: its rows may be new, so the key is registered again on the next connect. */
 export async function forgetEasyConnectLinkKey(machineId: string): Promise<void> {
   if ((await loadRegistered())[machineId] === undefined) return;
   await saveRegistered((current) => {
     delete current[machineId];
+    delete current[spareKeySlot(machineId)];
     return current;
   });
   await GhostexNative.useTailcatMachineClientKey?.(machineId, false).catch(() => undefined);
+  await GhostexNative.useTailcatMachineClientKey?.(slotId(spareKeySlot(machineId)), false).catch(() => undefined);
 }

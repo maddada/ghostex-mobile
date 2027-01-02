@@ -832,7 +832,7 @@ type ActionMenuEntry = {
   /** What it does, for a choice that can't be taken back. */
   description?: string;
   /** Asks this in the row's own place before it runs. */
-  confirm?: string;
+  confirm?: { key: string; label: string };
 };
 
 /**
@@ -872,7 +872,10 @@ export function actionMenuEntries(
         label,
         run: () => dispatch({ type: 'answer', answer: asJson(item.answer) }),
         ...(description.length > 0 ? { description } : {}),
-        ...(item.confirm === true ? { confirm: str(item, 'confirmLabel') || CONFIRM_ARMED_LABEL } : {}),
+        // A new reset on the same account can have the same label. It needs its own first tap.
+        ...(item.confirm === true
+          ? { confirm: { key: JSON.stringify(item.answer), label: str(item, 'confirmLabel') || CONFIRM_ARMED_LABEL } }
+          : {}),
       });
     }
   }

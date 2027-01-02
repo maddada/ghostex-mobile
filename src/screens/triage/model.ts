@@ -8,8 +8,7 @@
  *   from a computer that announces `awaitingAnswer`, or a counted question, the "has a question" rule of
  *   notifications and the Live Activity). A finished turn that still holds an approval or a question waits. The one
  *   waiting longest comes first.
- * - Which sessions: the list's own. The Project list as One list holds every connected computer's, with A tab each the
- *   selected computer's, either way in the shown workspace and Space and narrowed by the list's tag filter; the Unified
+ * - Which sessions: the list's own. The Project list holds every connected computer's, in the shown workspace and Space and narrowed by the list's tag filter; the Unified
  *   list shows every computer the phone holds, narrowed by its filter and search. Where the list spans computers the
  *   triage does too, each session read by its own computer's rules and answered on it. A coordinator's
  *   worker or a lead's linked session counts by the same rule as any other, in the list or folded under its supervisor.

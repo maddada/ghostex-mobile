@@ -28,6 +28,11 @@ export const SEND_ABOVE_OPTIONS = [
   { value: 'never', label: 'Never' },
 ] as const;
 
+/** The desktop's "Compact coordinators and workers above" choices (`CLAUDE_COORDINATOR_COMPACT_ABOVE_OPTIONS`). */
+export const COORDINATOR_ABOVE_OPTIONS = [...ONLY_ABOVE_OPTIONS, { value: 'never', label: 'Never' }] as const;
+
+export type CoordinatorAbove = (typeof COORDINATOR_ABOVE_OPTIONS)[number]['value'];
+
 export type SendAbove = Exclude<(typeof SEND_ABOVE_OPTIONS)[number]['value'], 'never'>;
 
 export type OnlyAbove = (typeof ONLY_ABOVE_OPTIONS)[number]['value'];
@@ -53,6 +58,8 @@ export type CompactionValues = {
   grokIdleCompaction: boolean | null;
   /** Null: the computer's Ghostex predates the agent's own size, so the row is not shown. */
   claudeCodeIdleCompactAbove: OwnAbove | null;
+  /** The size of Claude coordinators and their workers. Null: the computer's Ghostex predates it, so the row is not shown. */
+  claudeCoordinatorCompactAbove: CoordinatorAbove | null;
   /** Suggested prompts (`claudePromptSuggestions`). Null: the computer's Ghostex predates it, so the row is not shown. */
   claudePromptSuggestions: boolean | null;
   antigravityIdleCompactAbove: OwnAbove | null;
@@ -73,6 +80,12 @@ function onlyAbove(value: unknown): OnlyAbove {
 function ownAbove(value: unknown): OwnAbove | null {
   if (typeof value !== 'string' && typeof value !== 'number') return null;
   return ONLY_ABOVE_OPTIONS.find((option) => option.value === String(value))?.value ?? 'inherit';
+}
+
+/** The coordinators' size as the computer returns it; null when it returns none. */
+function coordinatorAbove(value: unknown): CoordinatorAbove | null {
+  if (typeof value !== 'string') return null;
+  return COORDINATOR_ABOVE_OPTIONS.find((option) => option.value === value)?.value ?? '300000';
 }
 
 /** When the card before sending asks, as the computer returns it; null when it returns none. */
@@ -109,6 +122,7 @@ export async function readCompaction(machine: MachineRecord): Promise<ReadCompac
         typeof result.opencodeIdleCompaction === 'boolean' ? result.opencodeIdleCompaction : null,
       grokIdleCompaction: typeof result.grokIdleCompaction === 'boolean' ? result.grokIdleCompaction : null,
       claudeCodeIdleCompactAbove: ownAbove(result.claudeCodeIdleCompactAbove),
+      claudeCoordinatorCompactAbove: coordinatorAbove(result.coordinatorCompactAbove),
       claudePromptSuggestions: typeof result.promptSuggestions === 'boolean' ? result.promptSuggestions : null,
       antigravityIdleCompactAbove: ownAbove(result.antigravityIdleCompactAbove),
       opencodeIdleCompactAbove: ownAbove(result.opencodeIdleCompactAbove),

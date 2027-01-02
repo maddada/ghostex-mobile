@@ -21,6 +21,7 @@ import { ScrollView } from 'react-native-gesture-handler';
 import { Glyph } from '../chat/native/cards/icons';
 import { measureInWindow } from '../components/common/measureInWindow';
 import type { MenuAnchor } from '../components/sessions/ContextMenu';
+import { useShortSessionId } from '../components/sessions/ShortSessionId';
 import { ChevronRightGlyph, PlusGlyph } from '../components/sessions/icons';
 import { inkStyleSheets, inkWash, useSidebarInk, type SidebarInk } from '../components/sessions/rows';
 import { GbotRow } from '../components/sessions/GbotsList';
@@ -433,12 +434,13 @@ function ChatRow({
   useHour24();
   const ink = useSidebarInk();
   const styles = airStyles(ink);
+  const id = useShortSessionId(chat.item.session.sessionId, ink);
   const row = useRef<ViewInstance | null>(null);
   return (
     <Pressable
       ref={row}
       accessibilityRole="button"
-      accessibilityLabel={spoken(chat.title, chat.dot)}
+      accessibilityLabel={id ? `${spoken(chat.title, chat.dot)}, ${id.spoken}` : spoken(chat.title, chat.dot)}
       accessibilityState={{ selected: active }}
       onPress={() => actions.openChat(chat)}
       onLongPress={() => measureInWindow(row, (anchor) => actions.chatMenu(chat, anchor))}
@@ -455,6 +457,7 @@ function ChatRow({
           </Text>
         ) : null}
       </View>
+      {id?.chip}
       <Dot dot={chat.dot} styles={styles} />
       {face === null ? <Text style={styles.time}>{timeLabel(chat.lastAtMs, nowMs)}</Text> : null}
     </Pressable>

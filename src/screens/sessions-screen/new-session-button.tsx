@@ -10,7 +10,7 @@
  * SEE-ALSO: ./new-session-place.ts (the rows and the agent's Space), ./use-sessions-screen-menus.tsx (`openAgentMenuAt`, `agentMenuItems`), apps/desktop/src/app/window/new_thread_picker.rs (the desktop's picker).
  */
 
-import { Pressable, type StyleProp, type ViewStyle } from 'react-native';
+import { Pressable, type PressableProps } from 'react-native';
 
 import { EditGlyph } from '../../components/sessions/unified/glyphs';
 import { NewSessionCopy } from '../../copy';
@@ -78,7 +78,7 @@ export function NewSessionButton({
   onMenu,
 }: {
   color: string;
-  style: StyleProp<ViewStyle>;
+  style: PressableProps['style'];
   onPress: () => void;
   onMenu: () => void;
 }) {

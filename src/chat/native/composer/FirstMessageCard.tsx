@@ -21,7 +21,7 @@ import { Pressable, Text, View } from 'react-native';
 import type { UserAction } from '../../rust/actions';
 import type { ChatDocument } from '../../rust/document';
 import { Glyph, type GlyphName } from './icons';
-import { isTrue, num, obj, str } from './json';
+import { isTrue, num, obj, str, type JsonRecord } from './json';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 
 /** A message longer than this many characters gets Show all even on two lines (they wrap). Desktop: `LONG_TEXT_CHARS`. */
@@ -42,10 +42,20 @@ export function FirstMessageCard({
   document: ChatDocument;
   dispatch: (action: UserAction) => void;
 }) {
-  const styles = useStyles();
-  const P = useTranscriptTheme();
   const card = obj(document.firstMessageCard);
   if (card === null) return null;
+  return <FirstMessageCardBody card={card} dispatch={dispatch} />;
+}
+
+function FirstMessageCardBody({
+  card,
+  dispatch,
+}: {
+  card: JsonRecord;
+  dispatch: (action: UserAction) => void;
+}) {
+  const styles = useStyles();
+  const P = useTranscriptTheme();
   const busy = isTrue(card, 'busy');
   const startBlocked = isTrue(card, 'startBlocked');
   const degradedText = str(card, 'degradedText');

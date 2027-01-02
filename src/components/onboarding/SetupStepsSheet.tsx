@@ -9,6 +9,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import BottomSheet from '../common/BottomSheet';
+import { useSheetMount } from '../common/useSheetMount';
 import { StepNumber, useSetupText } from './SetupPrimitives';
 
 export type SetupStepsSheetProps = {
@@ -20,12 +21,24 @@ export type SetupStepsSheetProps = {
   footer?: ReactNode;
 };
 
-export default function SetupStepsSheet({ visible, onClose, title, steps, footer }: SetupStepsSheetProps) {
+export default function SetupStepsSheet(props: SetupStepsSheetProps) {
+  const { mounted, done } = useSheetMount(props.visible);
+  return mounted ? <SetupStepsSheetBody {...props} onClosed={done} /> : null;
+}
+
+function SetupStepsSheetBody({
+  visible,
+  onClose,
+  title,
+  steps,
+  footer,
+  onClosed,
+}: SetupStepsSheetProps & { onClosed: () => void }) {
   const setupText = useSetupText();
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   return (
-    <BottomSheet visible={visible} onClose={onClose}>
+    <BottomSheet visible={visible} onClose={onClose} onClosed={onClosed}>
       <Text style={setupText.title}>{title}</Text>
       <View style={styles.steps}>
         {steps.map((step, index) => (
