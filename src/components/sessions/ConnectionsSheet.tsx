@@ -27,7 +27,7 @@ import { SetupButton } from '../onboarding/SetupPrimitives';
 import { ComputerIconGlyph } from './ComputerIconGlyph';
 import { groupConnectionEntries, type ProblemGroup } from './connectionProblems';
 import { CloudGlyph, RefreshGlyph, SettingsGlyph } from './icons';
-import { SpinningLoader } from './MachineTabs';
+import { SpinningLoader } from './SpinningLoader';
 import type { ConnectionEntry } from './useConnectionEntries';
 import type { LinkStatus } from '../../machines/linkStatus';
 import { EasyConnectFallbackSwitch } from '../../screens/machine-form/EasyConnectFallbackSwitch';

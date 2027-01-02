@@ -22,7 +22,6 @@ export const SIDEBAR_ORGANIZATION_PREFIX = 'spaces/setting/';
 /** The synced settings, by their desktop settings key, with the value each holds. */
 export type SidebarOrganization = {
   sidebarView: 'project' | 'unified';
-  sidebarSeparateByMachine: boolean;
   sidebarMergeRepositoryCopies: boolean;
   sidebarHideDisconnectedMachines: boolean;
   worktreeSessionsInProject: boolean;
@@ -47,7 +46,6 @@ export type SidebarOrganizationKey = keyof SidebarOrganization;
 /** The desktop's defaults (packages/settings-catalog data/defaults.rs); the tag list's is the first-run list. */
 export const SIDEBAR_ORGANIZATION_DEFAULTS: SidebarOrganization = {
   sidebarView: 'project',
-  sidebarSeparateByMachine: false,
   sidebarMergeRepositoryCopies: true,
   sidebarHideDisconnectedMachines: false,
   worktreeSessionsInProject: true,
@@ -142,7 +140,6 @@ export function computerSidebarValues(summary: GhostexMobileSummary): Partial<Si
     // differing from the synced value forever (`computerDiffersFromSynced`).
     ...(takesProjectSessionOrder(summary) ? { projectSessionOrder: summary.projectSessionOrder ?? 'recent' } : {}),
     sidebarView: summary.sidebarView ?? 'project',
-    sidebarSeparateByMachine: summary.separateByMachine === true,
     sidebarMergeRepositoryCopies: summary.mergeRepositoryCopies !== false,
     sidebarHideDisconnectedMachines: summary.hideDisconnectedMachines === true,
     worktreeSessionsInProject: summary.worktreeSessionsInProject !== false,
@@ -204,7 +201,6 @@ export function organizeSummary(summary: GhostexMobileSummary): GhostexMobileSum
   return {
     ...summary,
     sidebarView: organization.sidebarView,
-    separateByMachine: organization.sidebarSeparateByMachine,
     mergeRepositoryCopies: organization.sidebarMergeRepositoryCopies,
     hideDisconnectedMachines: organization.sidebarHideDisconnectedMachines,
     worktreeSessionsInProject: organization.worktreeSessionsInProject,

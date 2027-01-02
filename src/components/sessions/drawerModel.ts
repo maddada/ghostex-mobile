@@ -5,10 +5,17 @@
  * cards (header + child rows in one bordered card), and collection panels
  * (tinted panel containing member project cards).
  *
- * With Separate by machine on, the drawer shows ONE machine, the one its tab strip has selected, filtered to the
- * workspace that machine's workspace tile has selected, then to the Space its Space row has selected. Off (the
- * default), and always for Active projects, it is one list of every connected computer (`everyComputerList`,
- * contract/mergedComputers.ts), as the desktop's sidebar is.
+ * It is one list of every connected computer (`everyComputerList`, contract/mergedComputers.ts), as the desktop's
+ * sidebar is, filtered to the shown workspace and then to the picked Space.
+ *
+ * CDXC:RemoteMachines 2027-01-02 DECISION:
+ * User, of the old way with a tab for each computer (Sessions list › Computers, "A tab each"): "separating the list by
+ * the computer we need to take it out", then "Take it out everywhere" (Q4283), on the computer and the phone together.
+ * The setting, the tabs and the synced value's part in the list are gone; a computer of an older version that still
+ * sends it is shown in the one list. The computer the app remembers (machines/store.ts `selectedMachineId`) only leads
+ * the list: its projects come first, and its workspace and Sort & Filter are the list's. This supersedes the
+ * tabs of 2026-11-02 and 2026-11-12.
+ * SEE-ALSO: packages/gx-core/src/sidebar_view/merged.rs (the computer's).
  */
 
 import {
@@ -436,10 +443,8 @@ function givesRows(inventory: MachineInventory | undefined, listSummary: Ghostex
 
 /**
  * Whether the Project list is one list of every connected computer (contract/mergedComputers.ts), and that list's
- * summary before any Space: while Separate by machine is off and another computer is connected, and always for
- * Active projects, which lists every computer's active projects (gx-core active_projects.rs
- * `project_list_merges_machines`). Each computer is read in its own shown workspace. `null`: the selected computer's
- * list alone.
+ * summary before any Space: while another computer is connected, and always for Active projects. Each computer is read
+ * in its own shown workspace. `null`: the phone has only this one computer's list.
  */
 export function everyComputerList(
   input: Pick<DrawerListInput, 'machines' | 'inventoriesByMachineId' | 'selectedWorkspaceId' | 'workspaceIdOf' | 'selectedSpaceId'>,
@@ -463,7 +468,7 @@ export function everyComputerList(
     return givesRows(input.inventoriesByMachineId[machine.id], ownSummary);
   });
   const active = input.selectedSpaceId === ACTIVE_SPACE_ID;
-  if (!active && (own.separateByMachine === true || (others.length === 0 && !ownOffline))) return null;
+  if (!active && others.length === 0 && !ownOffline) return null;
   const ownShown = inWorkspace(own, input.selectedWorkspaceId);
   const merged = mergeComputers([
     { machineId: selected.id, summary: ownShown },
@@ -967,7 +972,7 @@ export function autopilotEntryStatus(
 /**
  * The Autopilot list: only Autopilot's rows, one per computer named by its computer (`nameHomeMachineRows`), this
  * computer's first, each with the threads it started, and no header, Space, workspace's Spaces, tag filter or project
- * around them. Every connected computer's rows show, with Separate by machine on too.
+ * around them. Every connected computer's rows show.
  *
  * CDXC:Autopilot 2026-12-05 SEE-ALSO: the user's decision in packages/gx-core/src/sidebar_view/chief.rs
  * `split_autopilot_rows` ("i think we only show the autopilot rows when i click on autopilot new icon in the rail that
@@ -980,7 +985,7 @@ export function autopilotEntryStatus(
 function autopilotBlocks(input: DrawerListInput, selected: MachineRecord): DrawerBlock[] {
   const nowMs = input.nowMs ?? Date.now();
   const { collapse } = input;
-  // Active projects' rule merges every connected computer whatever Separate by machine says.
+  // Active projects' rule, which merges with no other computer connected too.
   const merged = everyComputerList({ ...input, selectedSpaceId: ACTIVE_SPACE_ID }, selected);
   const summary = merged?.summary ?? input.inventoriesByMachineId[selected.id]?.summary ?? null;
   if (summary === null) return [];

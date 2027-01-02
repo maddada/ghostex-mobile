@@ -1112,18 +1112,15 @@ export const StripCopy = localized({
     disconnected: 'Not connected',
     failed: 'Connection failed',
   },
-  /** The tab glyph's press: the Connections sheet (src/components/sessions/ConnectionsSheet.tsx). */
-  glyphAction: 'Show connection',
-  /** Status line while a glyph / card retry is in flight. */
+  /** Status line while a card's retry is in flight. */
   retryingStatus: (name: string) => `Retrying ${name}…`,
-  addTab: 'Add a computer',
   menu: {
     retry: 'Retry connection',
     edit: 'Edit machine',
-    hide: 'Hide from this strip',
+    hide: 'Hide from the list',
     whatCanICheck: 'What can I check?',
-    moveLeft: 'Move left',
-    moveRight: 'Move right',
+    moveUp: 'Move up',
+    moveDown: 'Move down',
     allMachines: 'All devices',
     addProject: 'Add Project',
   },

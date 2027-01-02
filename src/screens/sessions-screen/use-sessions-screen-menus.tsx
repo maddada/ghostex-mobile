@@ -1725,14 +1725,14 @@ export function useSessionsScreenMenus({
   };
 
   /**
-   * Machine tab long-press menu (mobile-06-sessions.html): the four rows the
+   * A computer's menu, from the Computers list (mobile-06-sessions.html): the four rows the
    * mockup lists, then the machine-scoped entry points that have no other
    * always-visible home. Retry drops and re-establishes the connection, like
    * the desktop tab glyph; Hide flips the same "Show in Sessions" switch the
    * Machines list and Edit machine expose, without touching live terminals.
    */
   const machineMenuItems = (target: MachineRecord): ContextMenuItem[] => {
-    // Same tab order as the strip: the visible machines in saved order. Like the
+    // The visible machines in saved order. Like the
     // project menu's Move rows, an edge row stays but is disabled; with a single
     // machine neither row shows.
     const visibleMachines = useMachinesStore.getState().machines.filter(isMachineEnabled);
@@ -1742,9 +1742,9 @@ export function useSessionsScreenMenus({
         ? [
             {
               kind: 'item',
-              key: 'move-left',
-              label: StripCopy.menu.moveLeft,
-              icon: <ArrowGlyph size={14} color={menuIconColor} direction="left" />,
+              key: 'move-up',
+              label: StripCopy.menu.moveUp,
+              icon: <ArrowGlyph size={14} color={menuIconColor} direction="up" />,
               disabled: tabIndex === 0,
               onPress: () => {
                 setOverlay(NONE);
@@ -1753,9 +1753,9 @@ export function useSessionsScreenMenus({
             },
             {
               kind: 'item',
-              key: 'move-right',
-              label: StripCopy.menu.moveRight,
-              icon: <ArrowGlyph size={14} color={menuIconColor} direction="right" />,
+              key: 'move-down',
+              label: StripCopy.menu.moveDown,
+              icon: <ArrowGlyph size={14} color={menuIconColor} direction="down" />,
               disabled: tabIndex === visibleMachines.length - 1,
               onPress: () => {
                 setOverlay(NONE);
