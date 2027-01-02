@@ -181,11 +181,11 @@ function Room({ open, eases, opens, rests, least, waits, onStart, onRest, childr
             runOnJS(onRest)(to);
           });
         };
-        const wait = (frames: number): void => {
-          'worklet';
+        // Keep recursion local to this worklet. A separate worklet captures its own name before it is assigned.
+        function wait(frames: number): void {
           if (frames === 0) start();
           else requestAnimationFrame(() => wait(frames - 1));
-        };
+        }
         wait(fresh ? waits : 0);
       })();
     },
