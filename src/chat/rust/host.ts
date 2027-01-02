@@ -2663,7 +2663,8 @@ export class RustChatHost {
     await firstFrame.hold();
     await writtenOrAfter(machine.id, WRITES_FIRST_MS);
     if (!firstFrame.owed()) return came;
-    netEvent(machine.id, 'chat.askedAgain', { heldMs: Date.now() - since });
+    // For a chat that sleeps this read is the only one that brings its rows.
+    netEvent(machine.id, 'chat.askedAgain', { heldMs: Date.now() - since, asleep: sessionAsleep(this.target) });
     const off = new AbortController();
     const giveWay = (): void => off.abort();
     this.readGivesWay = giveWay;

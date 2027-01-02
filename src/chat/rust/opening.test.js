@@ -670,7 +670,7 @@ test('the timings say when all rows were asked for again', async () => {
     await pause();
   });
   expect(steps.map(([name]) => name)).toEqual(['chat.askedAgain', 'chat.answer']);
-  expect(Object.keys(steps[0][1])).toEqual(['heldMs']);
+  expect(steps[0][1]).toEqual({ heldMs: expect.any(Number), asleep: false });
   expect(steps[1][1].kind).toBe('read');
 });
 
