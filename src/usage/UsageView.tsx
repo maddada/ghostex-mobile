@@ -12,9 +12,9 @@
  * and says why above it. Open means mounted: in a pane while the terminal screen shows the panes (also under a screen
  * opened over it), full screen while the Usage screen is open.
  *
- * It opens on the computer picked in the chat list. With several computers the heading is a switch to another one (this
- * view only, the chat list keeps its own), and one that is offline says so at once with the same switch, above what the
- * other computers know.
+ * With several computers the Limits are one list of every computer's accounts, each once, as the chat list is
+ * (useAccountReadings.ts). The computer the view was opened for only gives the cards their order, and a connected one
+ * stands in while it is offline; a line under the cards names the computers that are.
  *
  * A strip at the top switches Limits (all of the above), Cost and Tokens (`CostView`: the computer's Usage dashboard,
  * every paired computer added together). Each pane remembers its last tab (`usageTabStore.ts`); a new one opens on
@@ -42,8 +42,6 @@ import { useBroadcastMode } from '../settingsSync/broadcastMode';
 
 import { randomUuid } from '../chat/rust/host-records';
 import { unreachableMessage } from '../chat/rust/machine-link';
-import ActionSheet from '../components/common/ActionSheet';
-import Chevron from '../components/common/Chevron';
 import { NoticeCard } from '../components/common/NoticeCard';
 import { FoldListFrame } from '../components/common/foldGap';
 import { measureInWindow } from '../components/common/measureInWindow';
@@ -51,7 +49,7 @@ import { ChevronDownGlyph } from '../components/sessions/icons';
 import { useLaptopFold } from '../components/common/verticalBar/laptopFold';
 import { NO_BAR_INSETS } from '../components/common/verticalBar/layout';
 import { useScrollToBarEdges } from '../components/common/verticalBar/VerticalBarArea';
-import { ConnectionsCopy, UsageCopy } from '../copy';
+import { UsageCopy } from '../copy';
 import { usageReason } from '../i18n/usageReason';
 import { useInventoryStore } from '../inventory/store';
 import { useComputersOnce } from '../machines/computersInUse';
@@ -111,21 +109,35 @@ type Props = {
 };
 
 export default function UsageView({ machineId, ...rest }: Props) {
-  const [shown, setShown] = useState(machineId);
-  return <ComputerUsage key={shown} machineId={shown} onShow={setShown} {...rest} />;
+  const inventories = useInventoryStore((state) => state.inventoriesByMachineId);
+  const states = useComputersOnce()
+    .filter((machine) => machine.transport !== 'demo')
+    .map((machine) => ({ machine, state: inventoryConnectionState(inventories[machine.id]) }));
+  const [lead, setLead] = useState(machineId);
+  const standIn =
+    inventoryConnectionState(inventories[lead]) === 'failed'
+      ? states.find(({ state }) => linkStatus(state, undefined) === 'connected')
+      : undefined;
+  if (standIn !== undefined && standIn.machine.id !== lead) setLead(standIn.machine.id);
+  const offline = states.filter(({ state }) => state === 'failed').map(({ machine }) => machineDisplayLabel(machine));
+  return <ComputerUsage key={lead} machineId={lead} computers={states.length} offline={offline} {...rest} />;
 }
 
 /** The view for one computer: another one starts afresh, so no answer of the last is shown under its name. */
-function ComputerUsage({ machineId, placement, paneKey, onShow }: Props & { onShow: (machineId: string) => void }) {
+function ComputerUsage({
+  machineId,
+  placement,
+  paneKey,
+  computers,
+  offline: offlineNames,
+}: Props & { computers: number; offline: readonly string[] }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const record = useMachinesStore((state) => state.machines.find((machine) => machine.id === machineId) ?? null);
   const computer = record === null ? machineId : machineDisplayLabel(record);
   const known = record !== null;
-  const [picking, setPicking] = useState(false);
-  const computers = useComputersOnce().filter((machine) => machine.transport !== 'demo');
-  const inventories = useInventoryStore((state) => state.inventoriesByMachineId);
-  const canPick = computers.some((machine) => machine.id !== machineId);
+  const joined = computers > 1 && record?.transport !== 'demo';
+  const connection = useInventoryStore((state) => inventoryConnectionState(state.inventoriesByMachineId[machineId]));
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [tab, setTab] = useUsageTab(paneKey);
   const limits = tab === 'limits';
@@ -253,12 +265,40 @@ function ComputerUsage({ machineId, placement, paneKey, onShow }: Props & { onSh
     READ_EVERY_MS,
   );
   // Its chat list can't be read either: said at once, where this read only fails after its own wait.
-  const offline =
-    known && inventoryConnectionState(inventories[machineId]) === 'failed' && (accounts === null || error !== null);
-  // Computers that answer first.
-  const choices = computers
-    .map((machine) => ({ machine, status: linkStatus(inventoryConnectionState(inventories[machine.id]), undefined) }))
-    .sort((a, b) => Number(b.status === 'connected') - Number(a.status === 'connected'));
+  const offline = known && connection === 'failed' && (accounts === null || error !== null);
+  // A card's buttons act on the computer its account is on, then that computer is read again.
+  const ownerOf = (account: LimitsAccount) => account.machineId ?? machineId;
+  const readOwner = (account: LimitsAccount) => {
+    if (account.machineId === undefined) read(false);
+    else refreshPeers.current();
+  };
+  const actionsOf = (account: LimitsAccount, own: boolean) => {
+    // Another computer's quick reading alone names no computer to act on yet.
+    if (!known || account.usageOnly || (!own && account.machineId === undefined)) return { onIgnore: null, onSignIn: null, onUseReset: null };
+    return {
+      onIgnore: (ignored: boolean) => {
+        const machine = machineTargetFor(ownerOf(account));
+        if (machine === null) return;
+        // The computer's answer either way: a computer too old to keep it shows the warning again.
+        setSignInIgnored(machine, account.id, ignored).then(
+          () => readOwner(account),
+          () => readOwner(account),
+        );
+      },
+      onSignIn: () =>
+        navigation.navigate('Accounts', { machineId: ownerOf(account), reconnectAccountId: account.id }),
+      onUseReset: async (reset: LimitReset, requestId: string) => {
+        const machine = machineTargetFor(ownerOf(account));
+        if (machine === null) throw new Error(UsageCopy.resetFailed);
+        try {
+          return await redeemLimitReset(machine, account.id, reset.id, requestId);
+        } finally {
+          // The computer read the account again before answering: show its new limits and count.
+          readOwner(account);
+        }
+      },
+    };
+  };
 
   const strip = (
     <View style={[styles.tabs, { paddingLeft: inset.left, paddingRight: inset.right }]}>
@@ -296,21 +336,9 @@ function ComputerUsage({ machineId, placement, paneKey, onShow }: Props & { onSh
         ]}
       >
         <View style={styles.head}>
-          {canPick ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityHint={UsageCopy.pickComputerHint}
-              onPress={() => setPicking(true)}
-              style={({ pressed }) => [styles.headSwitch, pressed && styles.pressed]}
-            >
-              <Text style={styles.headTitle}>{UsageCopy.head(computer)}</Text>
-              <Chevron down />
-            </Pressable>
-          ) : (
-            <Text style={styles.headTitle} accessibilityRole="header">
-              {UsageCopy.head(computer)}
-            </Text>
-          )}
+          <Text style={styles.headTitle} accessibilityRole="header">
+            {joined ? UsageCopy.headAll : UsageCopy.head(computer)}
+          </Text>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={UsageCopy.refresh}
@@ -329,9 +357,7 @@ function ComputerUsage({ machineId, placement, paneKey, onShow }: Props & { onSh
         {offline ? (
           <NoticeCard
             icon="wifi-off"
-            title={UsageCopy.computerOffline(computer)}
-            detail={accounts === null && others.length > 0 ? UsageCopy.computerOfflineOthers : undefined}
-            action={canPick ? { label: UsageCopy.showAnother, onPress: () => setPicking(true) } : undefined}
+            title={joined ? UsageCopy.allOffline : UsageCopy.computerOffline(computer)}
           />
         ) : error !== null ? (
           <View accessibilityRole="alert" style={styles.alert}>
@@ -371,39 +397,8 @@ function ComputerUsage({ machineId, placement, paneKey, onShow }: Props & { onSh
                 ? () => refreshAccount(account)
                 : null
             }
-            computer={computer}
-            onIgnore={
-              known && !account.usageOnly
-                ? (ignored: boolean) => {
-                    const machine = machineTargetFor(machineId);
-                    if (machine === null) return;
-                    // The computer's answer either way: a computer too old to keep it shows the warning again.
-                    setSignInIgnored(machine, account.id, ignored).then(
-                      () => read(false),
-                      () => read(false),
-                    );
-                  }
-                : null
-            }
-            onSignIn={
-              known && !account.usageOnly
-                ? () => navigation.navigate('Accounts', { machineId, reconnectAccountId: account.id })
-                : null
-            }
-            onUseReset={
-              known && !account.usageOnly
-                ? async (reset: LimitReset, requestId: string) => {
-                    const machine = machineTargetFor(machineId);
-                    if (machine === null) throw new Error(UsageCopy.resetFailed);
-                    try {
-                      return await redeemLimitReset(machine, account.id, reset.id, requestId);
-                    } finally {
-                      // The computer read the account again before answering: show its new limits and count.
-                      read(false);
-                    }
-                  }
-                : null
-            }
+            computer={account.machineId === undefined ? computer : (account.readingFrom ?? computer)}
+            {...actionsOf(account, true)}
           />
           </MovableCard>
         ))}
@@ -411,17 +406,22 @@ function ComputerUsage({ machineId, placement, paneKey, onShow }: Props & { onSh
         ) : null}
         {others.map((account, index) => (
           <AccountSection
-            key={account.id}
+            key={`${account.machineId ?? ''}:${account.provider}:${account.id}`}
             account={account}
             slotIndex={(accounts?.length ?? 0) + index}
             computer={account.readingFrom ?? computer}
             refreshing={false}
             onRefresh={null}
-            onIgnore={null}
-            onSignIn={null}
-            onUseReset={null}
+            {...actionsOf(account, false)}
           />
         ))}
+        {joined && !offline && offlineNames.length > 0 ? (
+          <Text style={styles.paragraph}>
+            {offlineNames.length === 1
+              ? UsageCopy.oneOffline(offlineNames[0]!)
+              : UsageCopy.someOffline(offlineNames.join(', '))}
+          </Text>
+        ) : null}
         {known ? (
           <View style={styles.footerRow}>
             <Pressable
@@ -443,23 +443,6 @@ function ComputerUsage({ machineId, placement, paneKey, onShow }: Props & { onSh
           </View>
         ) : null}
       </ScrollView>
-      <ActionSheet
-        visible={picking}
-        title={UsageCopy.pickComputer}
-        subtitle={UsageCopy.pickComputerSubtitle}
-        items={choices.map(({ machine, status }) => ({
-          key: machine.id,
-          machineId: machine.id,
-          label: machineDisplayLabel(machine),
-          selected: machine.id === machineId,
-          detail: ConnectionsCopy.status[status],
-          onPress: () => {
-            setPicking(false);
-            onShow(machine.id);
-          },
-        }))}
-        onClose={() => setPicking(false)}
-      />
     </FoldListFrame>
   );
 }
@@ -1022,7 +1005,6 @@ const createStyles = (appearance: Appearance) =>
     cards: { gap: 12 },
     head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingLeft: 4 },
     // Takes the room the Refresh button leaves, so a long computer name wraps instead of pushing Refresh off-screen.
-    headSwitch: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 8 },
     headTitle: { flexShrink: 1, flexGrow: 1, minWidth: 0, color: appearance.foreground, fontSize: 16, fontWeight: '600' },
     refresh: { width: 44, height: 44, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
     pressed: { backgroundColor: appearance.cardActive },
