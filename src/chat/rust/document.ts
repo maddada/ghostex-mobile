@@ -401,6 +401,8 @@ export type QuietStretch = {
   /** Opening it would show nothing: it has no arrow and stays shut (gx-chat-core `quiet_contents.rs`,
    *  where the user's decision is). */
   empty?: boolean;
+  /** Its arrow shows at rest too. */
+  arrow?: boolean;
   /** Not drawn while it is shut: older compactions alone. */
   hidden?: boolean;
   tail?: { row: number; turns: QuietTurnTail[] };
