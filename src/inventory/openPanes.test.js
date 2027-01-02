@@ -24,7 +24,6 @@ test('a computer says what it has open, chats of another computer too', () => {
     mac: list([chat('S2', 'G1'), chat('S2', 'G2')]),
   });
   expect([...open.rows]).toEqual(['here:G1', 'mac:G1']);
-  expect([...open.projects]).toEqual(['here:P1', 'mac:P1']);
 });
 
 test('the coordinators above an open thread stand in for it, and a loop among them ends', () => {

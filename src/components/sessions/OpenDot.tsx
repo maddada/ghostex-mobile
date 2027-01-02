@@ -10,6 +10,7 @@ export const OPEN_DOT_SIZE = ds(4);
  * empty edge and moves nothing in it.
  *
  * CDXC:Mobile 2027-01-02 DECISION:
+ * User: "please never show the dot that indicates that a session is shown in the panes of flow next to the project icon itself". Keep the dot on session rows only.
  * User: "in the desktop we now have a very tiny dot to the left of the agent icon that appears when that session is open basically. So we need the same thing on the Phone app". Its size, place and colour are the desktop's (`open_dot` in apps/desktop/src/app/native_sidebar/open_in_flow.rs).
  */
 export function OpenDot({ left, middle }: { left: number; middle: number }) {

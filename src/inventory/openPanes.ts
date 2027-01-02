@@ -16,11 +16,9 @@ export type OpenRows = {
   rows: ReadonlySet<string>;
   /** The coordinators above them, which stand in for them while folded. */
   above: ReadonlySet<string>;
-  /** The projects they are in, as `<machineId>:<projectId>`. */
-  projects: ReadonlySet<string>;
 };
 
-const NONE: OpenRows = { rows: new Set(), above: new Set(), projects: new Set() };
+const NONE: OpenRows = { rows: new Set(), above: new Set() };
 
 export function openRowsOf(inventories: Inventories): OpenRows {
   const lists = Object.values(inventories);
@@ -28,7 +26,6 @@ export function openRowsOf(inventories: Inventories): OpenRows {
   if (open.size === 0) return NONE;
   const rows = new Set<string>();
   const above = new Set<string>();
-  const projects = new Set<string>();
   for (const [machineId, { summary }] of Object.entries(inventories)) {
     const sessions = summary?.sessions ?? [];
     const here = sessions.filter((session) => session.globalRef.length > 0 && open.has(session.globalRef));
@@ -36,7 +33,6 @@ export function openRowsOf(inventories: Inventories): OpenRows {
     const byId = new Map(sessions.map((session) => [session.sessionId, session]));
     for (const session of here) {
       rows.add(`${machineId}:${session.sessionId}`);
-      projects.add(`${machineId}:${session.projectId}`);
       let parent = session.coordinatorSessionId;
       while (parent.length > 0 && !above.has(`${machineId}:${parent}`)) {
         above.add(`${machineId}:${parent}`);
@@ -44,7 +40,7 @@ export function openRowsOf(inventories: Inventories): OpenRows {
       }
     }
   }
-  return { rows, above, projects };
+  return { rows, above };
 }
 
 let last: { inventories: Inventories; open: OpenRows } | null = null;
@@ -61,17 +57,5 @@ export function useRowOpen(machineId: string | undefined, sessionId: string, fol
     const open = openRows(state.inventoriesByMachineId);
     const key = `${machineId}:${sessionId}`;
     return open.rows.has(key) || (folded && open.above.has(key));
-  });
-}
-
-/** Whether a folded project hides a chat that has a pane, in any of its copies. */
-export function useProjectHidesOpen(
-  collapsed: boolean,
-  copies: readonly { machineId: string; projectId: string }[],
-): boolean {
-  return useInventoryStore((state) => {
-    if (!collapsed) return false;
-    const { projects } = openRows(state.inventoriesByMachineId);
-    return copies.some((copy) => projects.has(`${copy.machineId}:${copy.projectId}`));
   });
 }
