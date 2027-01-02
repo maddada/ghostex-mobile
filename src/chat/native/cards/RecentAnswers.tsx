@@ -14,6 +14,7 @@ import type { RustChat } from '../../rust/useRustChat';
 import { Sheet } from '../composer/Sheet';
 import { MONO_FONT, CODE_SIZE, PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { Glyph, type GlyphName } from './icons';
+import { ActionRow, type RowAction } from './ActionRow';
 import { ForAgentsBox, StatusActionButton, StatusAvailabilityPill } from './InboxStatuses';
 import { InboxRowIcon, inboxRow } from './InboxRow';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
@@ -456,6 +457,19 @@ function RecentAnswer({
   const command = str(readOnly, 'command');
   const showInChat = obj(row.showInChat);
   const replyTo = obj(row.replyTo);
+  const footAction = (key: string, label: string, icon: GlyphName, press: () => void): RowAction => ({
+    key,
+    label,
+    icon,
+    opens: true,
+    onPress: press,
+    button: (whole) => (
+      <Pressable accessibilityRole="button" onPress={press} style={[styles.showButton, !whole && styles.showShrinks]}>
+        <Glyph name={icon} size={13} color={styles.showText.color as string} />
+        <Text style={[styles.showText, !whole && styles.showShrinks]}>{label}</Text>
+      </Pressable>
+    ),
+  });
   return (
     <ScrollView style={styles.answer} contentContainerStyle={styles.answerContent}>
       <View style={styles.answerHead}>
@@ -505,27 +519,23 @@ function RecentAnswer({
       ) : null}
       {statusAction !== null ? <StatusActionButton action={statusAction} dispatch={chat.dispatch as never} /> : null}
       {showInChat !== null || replyTo !== null ? (
-        <View style={styles.foot}>
-          {showInChat !== null ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                show(null);
-                chat.dispatch(showInChat as never);
-              }}
-              style={styles.showButton}
-            >
-              <Glyph name="message-share" size={13} color={styles.showText.color as string} />
-              <Text style={styles.showText}>Show in chat</Text>
-            </Pressable>
-          ) : null}
-          {replyTo !== null ? (
-            <Pressable accessibilityRole="button" onPress={() => onReply(replyTo)} style={styles.showButton}>
-              <Glyph name="arrow-back-up" size={13} color={styles.showText.color as string} />
-              <Text style={styles.showText}>Reply</Text>
-            </Pressable>
-          ) : null}
-        </View>
+        <ActionRow
+          card={str(row, 'key')}
+          title={str(row, 'title')}
+          order={['show', 'reply']}
+          inSheet
+          actions={[
+            ...(showInChat !== null
+              ? [
+                  footAction('show', 'Show in chat', 'message-share', () => {
+                    show(null);
+                    chat.dispatch(showInChat as never);
+                  }),
+                ]
+              : []),
+            ...(replyTo !== null ? [footAction('reply', 'Reply', 'arrow-back-up', () => onReply(replyTo))] : []),
+          ]}
+        />
       ) : null}
     </ScrollView>
   );
@@ -578,7 +588,6 @@ const useStyles = themedStyles((P) => ({
   answerContent: { paddingHorizontal: 12, paddingBottom: 12, gap: 12 },
   answerHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   answerTitle: { flex: 1, minWidth: 0, fontSize: PROSE_SIZE + 1, fontWeight: '600', color: P.foreground },
-  foot: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
   answerText: { fontSize: PROSE_SIZE, color: P.cardMuted },
   command: {
     fontFamily: MONO_FONT,
@@ -617,5 +626,6 @@ const useStyles = themedStyles((P) => ({
     borderColor: P.ink(0.1),
     backgroundColor: P.ink(0.05),
   },
+  showShrinks: { flexShrink: 1 },
   showText: { fontSize: PROSE_SIZE - 1, color: P.foreground },
 }));
