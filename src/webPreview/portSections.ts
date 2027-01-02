@@ -1,20 +1,21 @@
+/**
+ * How the Web Preview's list sorts what listens on a computer: the web pages that answer, other programs, and the
+ * background services only a search finds.
+ */
+
+import { isBackgroundService } from './backgroundServices';
 import type { RemoteListeningPort } from './ports';
 
-export type PortSectionId = 'pages' | 'tools' | 'services' | 'other';
 export type PortListRow = {
   entry: RemoteListeningPort;
   title: string;
-  description: string;
-  address: string;
-  section: PortSectionId;
+  /** One line under the title: the address, and the tool or program behind it. */
+  detail: string;
+  section: 'pages' | 'other' | 'background';
+  storybook: boolean;
+  /** Everything a search looks through, in lower case. */
+  words: string;
 };
-
-export const PORT_SECTIONS: { id: PortSectionId; title: string; description: string }[] = [
-  { id: 'pages', title: 'Web pages', description: 'Pages responding on your computer' },
-  { id: 'tools', title: 'Development tools', description: 'Storybook, dev servers, and development tools' },
-  { id: 'services', title: 'Services', description: 'APIs, databases, and background services' },
-  { id: 'other', title: 'Other ports', description: 'Listeners without an identified web page' },
-];
 
 const COMMON_TOOLS: Record<number, string> = {
   6006: 'Storybook',
@@ -43,7 +44,7 @@ const SERVICES: [RegExp, string][] = [
   [/redis/i, 'Redis'],
   [/mongod/i, 'MongoDB'],
   [/cupsd/i, 'Printing'],
-  [/gxserver|ghostex/i, 'Ghostex service'],
+  [/gxserver|ghostex/i, 'Ghostex'],
   [/rapportd/i, 'Apple device communication'],
   [/controlce/i, 'macOS Control Center'],
   [/sharingd/i, 'Apple sharing'],
@@ -53,11 +54,15 @@ const SERVICES: [RegExp, string][] = [
 
 /**
  * CDXC:Browser 2026-09-12 DECISION:
- * User: organize the mobile browser list into collapsible sections with page information and recognizable labels, including Storybook on 6006.
+ * User: page information and recognizable labels, including Storybook on 6006.
  * Port numbers alone are hints; a title or process name supplies the actual identification.
+ *
+ * CDXC:Browser 2027-01-01 DECISION:
+ * User, of this list with Apple's and Ghostex's own services in it: "I don't like this one too much. I don't know what is this. ... Apple device communication, Ghostex service, I don't know what." Web pages that answer come first and alone, other programs behind one closed row, and Ghostex's own and the system's services only in a search. Supersedes the 2026-09-12 sections Development tools, Services and Other ports.
  */
-export function describePort(entry: RemoteListeningPort): PortListRow {
+export function describePort(entry: RemoteListeningPort, unknownProgram: string): PortListRow {
   const web = entry.web;
+  const page = web?.kind === 'page' && web.status < 400;
   const identity = `${web?.title ?? ''} ${entry.command ?? ''}`;
   const tool = /storybook/i.test(identity)
     ? 'Storybook'
@@ -71,56 +76,42 @@ export function describePort(entry: RemoteListeningPort): PortListRow {
             ? 'Metro'
             : null;
   const service = SERVICES.find(([pattern]) => pattern.test(entry.command ?? ''))?.[1];
-  const likelyTool = COMMON_TOOLS[entry.port];
-  const likelyService = COMMON_SERVICES[entry.port];
-  const page = web?.kind === 'page' && web.status < 400;
-  const section: PortSectionId = tool
-    ? 'tools'
-    : page
-      ? 'pages'
-      : service
-        ? 'services'
-        : likelyTool
-          ? 'tools'
-          : web !== null || likelyService
-            ? 'services'
-            : 'other';
-  const title =
-    web?.title ??
-    tool ??
-    service ??
-    (likelyTool ? `${likelyTool} (likely)` : likelyService ? `${likelyService} (likely)` : null) ??
-    (page ? 'Untitled web page' : web ? 'HTTP service' : (entry.command ?? 'Unidentified listener'));
-  const details = [
-    tool ??
-      service ??
-      (page ? 'Web page' : (likelyTool || likelyService) && !web?.title ? 'Suggested by port number' : null),
-    web ? `HTTP ${web.status}` : 'Page not identified',
-    web?.server,
-  ].filter(Boolean);
+  const likely = COMMON_TOOLS[entry.port] ?? COMMON_SERVICES[entry.port];
+  const address = `localhost:${entry.port}`;
+  const title = page
+    ? (web.title ?? address)
+    : (service ?? tool ?? entry.command ?? (likely === undefined ? unknownProgram : `${likely} (likely)`));
+  const detail = [address, tool ?? entry.command ?? (likely === undefined ? null : `${likely} (likely)`)]
+    .filter((part) => part !== null && part !== title)
+    .join(' · ');
   return {
     entry,
     title,
-    section,
-    description: details.join(' · '),
-    address: `${web?.scheme ?? 'http'}://localhost:${entry.port}`,
+    detail,
+    section: isBackgroundService(entry, page) ? 'background' : page ? 'pages' : 'other',
+    storybook: tool === 'Storybook',
+    words: [title, detail, service, web?.title, web?.server, web && `HTTP ${web.status}`, web?.scheme, entry.command]
+      .concat(entry.pid === null ? [] : `PID ${entry.pid}`, entry.addresses)
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase(),
   };
 }
 
-export function groupPorts(ports: RemoteListeningPort[], query: string) {
-  const search = query.trim().toLowerCase();
+/** `lastOpened` is the port opened here last, which goes first. A search finds the background services as well. */
+export function groupPorts(
+  ports: readonly RemoteListeningPort[],
+  query: string,
+  { lastOpened, unknownProgram }: { lastOpened: number | undefined; unknownProgram: string },
+): { pages: PortListRow[]; other: PortListRow[] } {
+  const search = query.trim().toLowerCase().replace(/^https?:\/\//, '');
+  const first = (row: PortListRow): number => (row.entry.port === lastOpened ? 0 : 1);
   const rows = ports
-    .map(describePort)
-    .filter((row) =>
-      [row.title, row.description, row.address, row.entry.command, row.entry.pid, ...row.entry.addresses]
-        .join(' ')
-        .toLowerCase()
-        .includes(search),
+    .map((entry) => describePort(entry, unknownProgram))
+    .filter((row) => (search.length === 0 ? row.section !== 'background' : row.words.includes(search)))
+    .sort(
+      (left, right) =>
+        first(left) - first(right) || left.title.localeCompare(right.title) || left.entry.port - right.entry.port,
     );
-  return PORT_SECTIONS.map((section) => ({
-    ...section,
-    rows: rows
-      .filter((row) => row.section === section.id)
-      .sort((left, right) => left.title.localeCompare(right.title) || left.entry.port - right.entry.port),
-  })).filter((section) => section.rows.length > 0);
+  return { pages: rows.filter((row) => row.section === 'pages'), other: rows.filter((row) => row.section !== 'pages') };
 }

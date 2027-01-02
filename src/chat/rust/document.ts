@@ -23,6 +23,7 @@
  */
 
 import type { UserAction } from './actions';
+import { changed, type DocumentChange } from './documentChanges';
 
 /** Any JSON value, for the subtrees the Rust core has not typed yet. */
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -152,11 +153,27 @@ export type ChatFrame = {
   revision: number;
   /** The whole view document, present only when `revision` moved past the one you passed. */
   snapshot?: ChatDocument;
+  /** What changed in the view document since the last frame, in place of `snapshot`. Apply it with {@link patchDocument}. */
+  documentPatch?: DocumentPatch;
   /** Always `[]` from the mobile binding: effects come back from `handle()` instead. */
   requests: unknown[];
   /** Milliseconds until the core's next timer, or `null` when none is armed. */
   nextWakeMs: number | null;
 };
+
+/**
+ * What of the view document is not as it was in the frame that last carried the document or a change of it,
+ * which had revision `base`. Frames in between that changed only rows don't count.
+ *
+ * CDXC:SessionChat 2026-12-31 WHY: every frame carried the whole document. A coordinator's is up to 1.5 MB, nearly all of
+ * it work cards that didn't change, and it came about nine times while the chat opened.
+ */
+export type DocumentPatch = { base: number } & DocumentChange;
+
+/** The document after a patch. What didn't change stays the same object, so what is drawn from it isn't drawn again. */
+export function patchDocument(current: ChatDocument, patch: DocumentPatch): ChatDocument {
+  return changed(current, patch) as ChatDocument;
+}
 
 /**
  * Replace `deleteCount` items at `start` with `items` (`ItemsSplice` in `document/frame.rs`).

@@ -1,0 +1,11 @@
+The Command Code logo in the Ghostex main repo: packages/core-ui/assets/command-code.svg
+Looked up on 1 January 2027.
+
+Origin:
+The "command" icon of Feather 4.29.2. Its licence has an entry of its own. Nothing in the history of the Ghostex main repo says it was taken from there.
+
+Compared:
+With the same line width (1.9 instead of 2) the two are the same (0.00% of the pixels differ). Command Code's own logo (https://github.com/CommandCodeAI/command-code, .github/commandcode/logo) shows the same sign inside a frame.
+
+Terms:
+See the licence of Feather.

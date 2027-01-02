@@ -12,7 +12,7 @@
  * page. "Use this phone" turns on Settings › Dictation › Dictate on this phone and starts dictating at once.
  */
 
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { Linking, Platform } from 'react-native';
 
 import ActionSheet from '../../../components/common/ActionSheet';
@@ -41,7 +41,17 @@ export function PhoneDictationSheet({
   onSetUpHex: () => void;
 }) {
   const setUpHex = useRef(false);
-  const recognizer = phoneRecognizerAvailable();
+  // CDXC:Dictate 2027-01-01 WHY: asked as it opens, not with each drawing. The closed sheet is drawn again with every
+  // change of the chat, some 20 times while one opens, and these questions to the phone took 60 to 76 ms of that.
+  const [phone, setPhone] = useState({ open: false, recognizer: false, offline: false });
+  if (visible !== phone.open) {
+    setPhone(
+      visible
+        ? { open: true, recognizer: phoneRecognizerAvailable(), offline: phoneRecognizesOffline() }
+        : { ...phone, open: false },
+    );
+  }
+  const { recognizer, offline } = phone;
   return (
     <ActionSheet
       visible={visible}
@@ -68,7 +78,7 @@ export function PhoneDictationSheet({
           key: 'phone',
           label: 'Use this phone',
           detail: recognizer
-            ? phoneRecognizesOffline()
+            ? offline
               ? 'Faster but less accurate. Works offline.'
               : 'Faster but less accurate.'
             : 'This phone has no speech recognizer Ghostex can use.',

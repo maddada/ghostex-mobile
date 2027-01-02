@@ -1046,24 +1046,37 @@ export const WebPreviewCopy = localized({
   menuLabel: 'Web Preview',
   pickerTitle: 'Web Preview',
   previewTitle: 'Web Preview',
-  /** Picker intro; `label` is the machine's display label, never its id. */
-  pickerIntro: (label: string) => `Open a web app running on ${label} in a preview here on the phone.`,
-  manualSection: 'Address',
-  manualPlaceholder: 'localhost:3000 or website address',
-  manualHint: 'Enter a website address or a port on your computer, such as 3000.',
+  /** The picker's one field: what is typed looks through the list, and opens when it is an address. */
+  findLabel: 'Search, or type an address',
+  findPlaceholder: 'Search, or type an address',
+  /** What the picker is for, under its field; `computer` is the machine's display label, never its id. */
+  findHint: (computer: string) =>
+    fill('Web pages that run on {computer}, and any other website. A port such as 3000 works too.', { computer }),
   openButton: 'Open',
-  invalidAddress: 'Enter an HTTP or HTTPS address, or a port from 1 to 65535.',
-  listeningSection: 'Pages & ports',
-  listeningLoading: 'Asking the computer which ports are listening…',
-  listeningEmptyTitle: 'No pages running',
-  listeningEmpty: 'Nothing is listening on the computer right now. Start a dev server there, then refresh.',
+  invalidAddress: 'Enter a web address, or a port such as 3000.',
+  pagesSection: 'Web pages',
+  /** The one line under "Web pages", always there: what the list is, or what is going on with it. */
+  pagesNow: (computer: string) => fill('Running on {computer} right now', { computer }),
+  pagesLooking: (computer: string) => fill('Looking for web pages on {computer}…', { computer }),
+  pagesCheckingAgain: 'Checking again…',
+  pagesUnread: "Couldn't look for web pages. Refresh to try again.",
+  pagesFromBefore: (computer: string) => fill("Couldn't reach {computer}. This is the list from before.", { computer }),
+  pagesEmptyTitle: 'No web pages right now',
+  pagesEmpty: 'Start your web app on the computer, then refresh.',
+  otherSection: 'Other programs',
+  otherDescription: 'Apps and databases without a web page',
+  unknownProgram: 'Unknown program',
+  noMatches: 'Nothing running matches.',
+  noMatchesOpen: 'Nothing running matches. Open goes to this address.',
+  openRowLabel: (title: string, detail: string) => fill('Open {title}, {detail}', { title, detail }),
+  share: 'Share',
+  shared: 'Shared',
+  shareRowLabel: (title: string) => fill('Share {title}', { title }),
+  sharedRowLabel: (title: string) => fill('Manage shared link for {title}', { title }),
   refreshButton: 'Refresh',
   tryAgain: 'Try again',
-  /** Row title: exactly what the same page would be at on the computer. */
-  portRowTitle: (port: number) => `localhost:${port}`,
-  portRowUnknownCommand: 'Unknown process',
-  listeningFailedTitle: 'Could not list the computer’s ports',
-  listeningFailedHint: 'Enter an address or port above to open it anyway.',
+  listeningFailedTitle: 'Could not look for web pages',
+  listeningFailedHint: 'You can still type an address or a port above.',
   oldCli:
     'The computer’s ghostex CLI is too old to list ports. Update Ghostex on the computer, or enter a port manually.',
   machineMissing: 'This machine is no longer saved on this device.',
@@ -1093,7 +1106,19 @@ export const WebPreviewCopy = localized({
   backLabel: 'Back',
   forwardLabel: 'Forward',
   reloadLabel: 'Reload',
-  desktopSiteLabel: 'Desktop site',
+  /** The header's short address, a button. */
+  addressLabel: 'Address',
+  addressButtonLabel: (address: string) => fill('Address, {address}', { address }),
+  addressButtonHint: 'Opens the address to change it',
+  addressPlaceholder: 'Web address, or a port such as 3000',
+  addressCancel: 'Cancel',
+  /** The switch to the page's desktop form, named by what a tap shows. */
+  showAsOnComputer: 'Show as on a computer',
+  showAsOnPhone: 'Show as on a phone',
+  showAsOnComputerInfo:
+    "Many websites leave things out or look different on a phone. As on a computer, you see the page a computer's browser shows: wider, with everything on it, and you pinch to zoom. Ghostex remembers your choice for this website.",
+  openInBrowserOnComputer:
+    "This page runs on your computer, where the phone's browser can't reach it. It opens only here in Ghostex.",
   openInBrowserLabel: 'Open in browser',
   openInBrowserFailed: 'No app on this phone could open that address.',
   /** Touch and hold a link in a page (webPreview/linkLongPress.ts); the desktop's page menu says the same. */

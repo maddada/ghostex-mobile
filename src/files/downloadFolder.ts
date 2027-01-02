@@ -3,6 +3,8 @@
  * picker, which opens in Downloads, and kept. Android 11 and later let no app have Downloads itself, only a folder in it,
  * and the picker has its own button to make one.
  *
+ * Only for an app or an Android too old to write to Downloads itself (`savesToDownloads`).
+ *
  * CDXC:SessionChat 2026-12-29 WHY: over the air only. The system's save screen would do, but the installed app's
  * expo-intent-launcher answers a description of the picked place ("Intent { dat=content:/… }") instead of its address.
  */
@@ -11,12 +13,18 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Directory } from 'expo-file-system';
 import { create } from 'zustand';
 
+import { GhostexNative } from '../../modules/ghostex-native/src';
 import { showAlert } from '../components/common/dialog/alert';
 import { SaveFileCopy } from '../copy/savePhoneFile';
 
 const STORAGE_KEY = 'downloads.folder.v1';
 /** Where the picker opens: Downloads. */
 const DOWNLOADS = 'content://com.android.externalstorage.documents/document/primary%3ADownload';
+
+/** Whether Download goes straight into Downloads, with no folder to pick. */
+export function savesToDownloads(): boolean {
+  return GhostexNative.canSaveToDownloads?.() === true && GhostexNative.saveToDownloads !== undefined;
+}
 
 /** The picked folder's address, for the row in Settings; `null` until one is picked or read. */
 export const useDownloadFolder = create<{ uri: string | null }>(() => ({ uri: null }));

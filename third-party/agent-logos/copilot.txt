@@ -1,0 +1,19 @@
+The GitHub Copilot logo in the Ghostex main repo: packages/core-ui/assets/copilot.svg
+Looked up on 1 January 2027.
+
+Origin:
+The svgl collection, static/library/copilot.svg, at 69f2cee. Its licence has an entry of its own. The logo it draws is GitHub's.
+
+Compared with the source:
+The outline equals the svgl file number for number.
+
+Terms:
+https://docs.github.com/en/site-policy/other-site-policies/github-logo-policy
+"You can add GitHub logos to your website or third-party application in some scenarios."
+
+https://brand.github.com/brand-identity/copilot
+"Beginning in 2025, GitHub Copilot no longer has a standalone logo that heros the Copilot icon."
+
+https://brand.github.com/brand-identity/copilot
+"The Copilot mascot head was retired in early 2026 and is no longer part of our visual identity. Do not use new or existing imagery featuring the mascot head."
+It is not clear from the page whether this covers the flat icon.

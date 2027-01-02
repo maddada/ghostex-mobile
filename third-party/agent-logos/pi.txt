@@ -1,0 +1,16 @@
+The Pi logo in the Ghostex main repo: packages/core-ui/assets/pi.svg
+Looked up on 1 January 2027.
+
+Origin:
+Pi's website, https://pi.dev/logo.svg.
+
+Compared with the source:
+The silhouettes are the same (0.00% of the pixels differ). The file here has one colour, the maker's has three.
+
+Terms:
+https://pi.dev/press-kit
+"You may use the names and unmodified supplied logos to accurately identify or discuss Pi."
+
+https://pi.dev/press-kit
+"Do not recolor logos."
+The same guidelines allow the one-colour files "only when one color is required", for example in "a layout where all logos are monochrome".

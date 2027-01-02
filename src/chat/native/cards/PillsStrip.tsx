@@ -30,14 +30,14 @@
  */
 
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Pressable, ScrollView, Text, View } from 'react-native';
+import { Animated, Easing, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
 import type { ChatDocument, ChatPill, NativeSwitchOffer, ViewChip } from '../../rust/document';
 import { BLOCKED_PILL } from './CoordinatorBoard';
 import { INTRO_PILL, coordinatorIntro } from './CoordinatorIntro';
 import type { UserAction } from '../../rust/actions';
-import type { RustChat } from '../../rust/useRustChat';
+import { stillLoading, type RustChat } from '../../rust/useRustChat';
 import { InboxCopy, RemoteScreenCopy } from '../../../copy';
 import type { GhostexSessionLinks } from '../../../contract/mobileSummary';
 import { showAlert } from '../../../components/common/dialog/alert';
@@ -45,6 +45,7 @@ import { MessageGlyph } from '../../../components/sessions/icons';
 import { Glyph as ComposerGlyph } from '../composer/icons';
 import { Glyph as BackGlyph } from './icons';
 import { sessionLinksChatPill } from '../sessionLinks';
+import { BAND, STRIP } from './pillsStripHeight';
 import { SessionDetailsPill, sessionDetailsRingOf } from './SessionDetailsSheet';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { LinksPill, PagePill, Pill, QUALITY_PILL, QualityPill, QuestionPill } from './ChatPills';
@@ -77,9 +78,6 @@ export type PillsStripLinks = {
   onOpen: () => void;
 };
 
-/** The strip's band: a pill's 25 with 5 above and below; its hairline under it (desktop `STRIP_HEIGHT`). */
-const BAND = 25 + 5 * 2;
-const STRIP = BAND + 1;
 /** The gap between two pills (desktop `PILL_GAP`). */
 const PILL_GAP = 6;
 /** The band's tint over the box's fill (desktop `STRIP_TINT`). */
@@ -154,6 +152,17 @@ export function pillsStripShown(
   );
 }
 
+/** The strip without its pills, for a chat whose core isn't there yet: the box then has its height from the start. */
+export function PillsStripPlace() {
+  const styles = useStyles();
+  return (
+    <View style={[styles.strip, { height: STRIP }]}>
+      <View style={styles.bandScroll} />
+      <View style={styles.hairline} />
+    </View>
+  );
+}
+
 export function PillsStrip({
   chat,
   document,
@@ -167,6 +176,7 @@ export function PillsStrip({
   onRemoteScreen,
   menu,
   onMenuChange,
+  onOpenWorkGroup,
   hiddenPages = [],
   onShowPage,
   onClosePage,
@@ -207,6 +217,8 @@ export function PillsStrip({
   onClosePage?: (page: HiddenPage) => void;
   menu: string | null;
   onMenuChange: (menu: string | null) => void;
+  /** The Blocked pill: the Work sheet at its Blocked group. */
+  onOpenWorkGroup: (group: string) => void;
   armed: readonly ArmedAction[];
   /** Opens Delayed Actions; without it the timers are drawn but not pressable. */
   onArmedPress?: () => void;
@@ -271,20 +283,25 @@ export function PillsStrip({
   useEffect(() => {
     if (savedDraft === null) setDraftOpen(false);
   }, [savedDraft]);
-  // The box's width, which the Saved draft pill shortens its label by (`savedDraft.ts`).
-  const [stripWidth, setStripWidth] = useState(0);
+  // The box's width, which the Saved draft pill shortens its label by (`savedDraft.ts`): the window's until it is
+  // measured, so that a chat that opens on a phone has its short label at once and the pills after it don't shift.
+  const [stripWidth, setStripWidth] = useState(useWindowDimensions().width);
   const hasDraftToggles =
     draftToggles !== null && (draftToggles.canToggleNoProject || draftToggles.canToggleCoordinator);
   const shown =
     air === null &&
+    // The rows drawn before the core's have the strip's room kept free under them (`paintedChat.ts`): it goes with them.
+    chat.painted === null &&
     (controlPanel != null ||
       pillsStripShown(document, armed, links, P.cardMuted, hiddenPages.length, omitPills, hasDraftToggles));
-  // Grows in and shrinks away; drawn while it shrinks, dropped once it has.
+  // Grows in and shrinks away; drawn while it shrinks, dropped once it has. In a chat that was still loading it has its
+  // height at once: it comes with the first messages, and growing it moved them up while they were being read.
+  const loaded = useRef(false);
   const open = useRef(new Animated.Value(shown ? 1 : 0)).current;
   const [drawn, setDrawn] = useState(shown);
   useEffect(() => {
     if (shown) setDrawn(true);
-    if (reduceMotion) {
+    if (reduceMotion || !loaded.current) {
       open.setValue(shown ? 1 : 0);
       if (!shown) setDrawn(false);
       return undefined;
@@ -300,6 +317,11 @@ export function PillsStrip({
     });
     return () => run.stop();
   }, [shown, reduceMotion, open]);
+  const loading = stillLoading(chat.state);
+  // After the effect above, which asks how the chat stood before this draw.
+  useEffect(() => {
+    loaded.current = !loading;
+  }, [loading]);
   const linksPill = links ? sessionLinksChatPill(links.links, P.cardMuted, P.light, links.showSuggested ?? true) : null;
   const card = document.workingCard;
   const cardPills = (card?.pills ?? [])
@@ -316,9 +338,8 @@ export function PillsStrip({
     pill.id === 'stashed'
       ? onStashedPress?.()
       : pill.id === BLOCKED_PILL
-        ? // Blocked opens the board at its Blocked group (gx-chat-core `show_group`), through
-          // the board focus the chat screen keeps for the pill sheet.
-          chat.dispatch({ type: 'showCoordinatorBoardGroup', group: 'blocked' } as unknown as UserAction)
+        ? // Blocked opens the board at its Blocked group (gx-chat-core `show_group`).
+          onOpenWorkGroup('blocked')
         : pill.id === INTRO_PILL && coordinatorIntro(document)?.opensFlowPage === true
           ? /*
              * CDXC:Coordinators 2026-11-26 DECISION:
@@ -345,13 +366,15 @@ export function PillsStrip({
   const questions = document.openQuestions;
   return (
     <>
-      {drawn ? (
+      {drawn || shown ? (
         <Animated.View
           accessibilityRole="toolbar"
           accessibilityLabel="Chat pills"
           style={[
             styles.strip,
-            { height: open.interpolate({ inputRange: [0, 1], outputRange: [0, STRIP] }), opacity: open },
+            loaded.current
+              ? { height: open.interpolate({ inputRange: [0, 1], outputRange: [0, STRIP] }), opacity: open }
+              : { height: shown ? STRIP : 0 },
           ]}
         >
           <ScrollView

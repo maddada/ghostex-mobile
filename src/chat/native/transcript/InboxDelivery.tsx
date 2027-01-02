@@ -26,7 +26,7 @@ import { useTranscriptEnv } from './context';
 import { obj, str, type JsonRecord } from './json';
 import { Markdown } from './markdown/Markdown';
 import { OWNS_HOLD } from './messageSelection';
-import { QuietLinesContext } from './quietView';
+import { useQuietLines } from './quietLinesSource';
 import { inboxKeyOf, openWaitingCard } from './replyCardStore';
 import { highlightLabel, useRowFind } from './searchHighlight';
 import { steadyHold } from './steadyHold';
@@ -39,7 +39,7 @@ export const DeliveredRow = createContext<string | null>(null);
 export function Delivered({ message, children }: { message: ProjectedMessage; children: ReactNode }) {
   const { dispatch, theme } = useTranscriptEnv();
   // A chat without headings for its days (an older computer) names the day in each time.
-  const headed = (useContext(QuietLinesContext)?.days.size ?? 0) > 0;
+  const headed = useQuietLines((lines) => (lines?.days.size ?? 0) > 0);
   const card = obj(obj(message.delivered)?.card);
   if (card === null) return <>{children}</>;
   const time = headed ? str(obj(message.delivered) ?? {}, 'time') || str(card, 'time') : str(obj(message.time) ?? {}, 'label');

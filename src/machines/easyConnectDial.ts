@@ -83,6 +83,12 @@ function probeRelayInBackground(relay: string): void {
     });
 }
 
+/** Until when `address` waits behind the others because it failed; null when it does not. */
+export function addressHeldUntil(address: string): number | null {
+  const at = failedAt.get(address);
+  return at === undefined || Date.now() - at >= FAILURE_HOLD_MS ? null : at + FAILURE_HOLD_MS;
+}
+
 /** The addresses to dial for an Easy Connect machine, best first; empty when none is saved. */
 export async function easyConnectDialCandidates(machineId: string): Promise<DialCandidate[]> {
   const [paired, savedText] = await Promise.all([getTailcatToken(machineId), getEasyConnectAddresses(machineId)]);

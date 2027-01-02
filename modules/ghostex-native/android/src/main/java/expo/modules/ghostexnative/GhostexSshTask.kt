@@ -18,6 +18,7 @@ internal object GhostexSshTask {
     deadlines.schedule({ expired() }, timeoutMs, TimeUnit.MILLISECONDS)
 
   /**
+   * Returns what ends the task early with an error of the caller's; it does nothing once the task ended.
    * [commandChannel] work waits for one of the connection's command slots first
    * (`GhostexSshConnection.withCommandChannel`); the deadline starts once it has one, so waiting
    * behind other commands never tears the transport down.
@@ -33,7 +34,7 @@ internal object GhostexSshTask {
     onDeadline: () -> Unit = { connection.abortTransport() },
     handle: GhostexExecHandle? = null,
     work: () -> T
-  ) {
+  ): (Throwable) -> Unit {
     val settled = AtomicBoolean(false)
     val bounded: () -> T = {
       val deadline = deadlines.schedule({
@@ -71,5 +72,6 @@ internal object GhostexSshTask {
     } catch (error: Throwable) {
       if (settled.compareAndSet(false, true)) failure(error)
     }
+    return { error -> if (settled.compareAndSet(false, true)) failure(error) }
   }
 }

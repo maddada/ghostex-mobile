@@ -28,6 +28,7 @@ export const START_REPORT_MS = 2_500;
  * module sends that on 750 ms later as a change. Taken for one, it threw away each computer's first connection half made
  * and dialled again, at every start; over Easy Connect that lost the whole first dial. iOS leaves its first report out.
  */
-export function reportsNetworkAtStart(os: string): boolean {
-  return os === 'android';
+export function reportsNetworkAtStart(os: string, namesNetwork: boolean): boolean {
+  // The build that can name the network (`networkKind`) reports only real changes, at once.
+  return os === 'android' && !namesNetwork;
 }
