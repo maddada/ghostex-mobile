@@ -1320,6 +1320,7 @@ export default function NativeChatScreen({
                     surface={inboxSurface}
                     minute={Math.floor(Date.now() / 60_000)}
                     {...(dockCap !== undefined ? { maxHeight: dockCap } : {})}
+                    {...(columnFrame.height < 0 ? {} : { space: dockSpace })}
                     gapBelow={composerShown ? STACK_GAP - COMPOSER_TOP_PADDING : 0}
                   />
                 </PageHostContext.Provider>
