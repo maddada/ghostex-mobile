@@ -35,6 +35,7 @@ import { useWasmMaskedText } from '../../../broadcast/wasmMask';
 import { reportMissingAgentError } from '../../../agents/missingAgent';
 import { ComputerIcon, useComputerSearch } from '../../../components/common/computerSearch';
 import { SwitchRow } from '../../../components/common/SwitchRow';
+import { useSheetMount } from '../../../components/common/useSheetMount';
 import { SLIDER_THUMB_SIZE, SLIDER_TOUCH_HEIGHT, useSliderTouch } from '../../../components/common/useSliderTouch';
 import type { GhostexAgentLauncher } from '../../../contract/mobileSummary';
 import { agentOffersModel, resolveAgentArtId } from '../../../contract/mobileSummary';
@@ -93,7 +94,7 @@ const COMPUTER = 'Computer';
 const SELECT_COMPUTER_PLACEHOLDER = 'Select computer';
 const PROJECT = 'Project';
 const SELECT_PROJECT_PLACEHOLDER = 'Select project';
-const NO_COMPUTER_HINT = "No computer is connected. Connect one from the sidebar's computer tabs to hand off to it.";
+const NO_COMPUTER_HINT = "No computer is connected. Connect one in Devices to hand off to it.";
 const BRANCH_NOTICE_TITLE = 'Please note the difference in branches';
 const BRANCH_NOTICE_SUBTITLE = "We're just handing off the session, not switching the branch there";
 const EXPORT_CARD_TITLE = 'Handoff to MD';
@@ -135,14 +136,7 @@ type Stage =
   | { kind: 'done'; path: string }
   | { kind: 'failed'; message: string };
 
-export function HandoffSheet({
-  request,
-  machine,
-  projectId,
-  sessionId,
-  onClose,
-  onFailure,
-}: {
+type HandoffSheetProps = {
   request: HandoffRequest | null;
   machine: MachineConnectionTarget;
   projectId: string;
@@ -150,7 +144,22 @@ export function HandoffSheet({
   onClose: () => void;
   /** The new conversation could not start after the dialog closed (desktop's toast). */
   onFailure: (title: string, message: string) => void;
-}) {
+};
+
+export function HandoffSheet(props: HandoffSheetProps) {
+  const { mounted, done } = useSheetMount(props.request !== null);
+  return mounted ? <HandoffSheetBody {...props} onAfterClose={done} /> : null;
+}
+
+function HandoffSheetBody({
+  request,
+  machine,
+  projectId,
+  sessionId,
+  onClose,
+  onFailure,
+  onAfterClose,
+}: HandoffSheetProps & { onAfterClose: () => void }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
   const [mode, setMode] = useState<Mode>('handoff');
@@ -170,10 +179,14 @@ export function HandoffSheet({
   const [branchNotice, setBranchNotice] = useState<{ key: string; line: string } | null>(null);
   /** The saved choices: changing a card or a switch keeps the agent and destination in here. */
   const saved = useRef<HandoffPrefs>(parseHandoffPrefs(null));
-  const agents = useMemo(() => (request === null ? [] : machineAgents(machine.id)), [machine.id, request]);
+  // Keep the last non-null request frozen while the sheet slides out so its content stays populated.
+  const lastRequest = useRef<HandoffRequest | null>(request);
+  if (request !== null) lastRequest.current = request;
+  const shownRequest = request ?? lastRequest.current;
+  const agents = useMemo(() => (shownRequest === null ? [] : machineAgents(machine.id)), [machine.id, shownRequest]);
   const computers = useMemo(
-    () => (request === null ? [] : handoffComputersFor(machine.id, projectId)),
-    [machine.id, projectId, request],
+    () => (shownRequest === null ? [] : handoffComputersFor(machine.id, projectId)),
+    [machine.id, projectId, shownRequest],
   );
   const computerSearch = useComputerSearch(computers.length, picking === 'computer');
   const computer = handoffComputer(computers, selectedMachineId);
@@ -266,7 +279,6 @@ export function HandoffSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request, prefsLoaded, includeKey]);
 
-  if (request === null) return null;
   // Shown once the computer has counted, so a computer that would ignore `--last-turns` never shows it.
   const historySupported = turnCount !== null && turnCount.count !== null;
   const historyEstimate =
@@ -314,7 +326,7 @@ export function HandoffSheet({
   };
 
   const run = (): void => {
-    if (!canRun) return;
+    if (!canRun || request === null) return;
     setPicking(null);
     setStage({ kind: 'exporting' });
     const handoffAgent = effectiveMode === 'export' ? null : agent;
@@ -395,7 +407,13 @@ export function HandoffSheet({
   };
 
   return (
-    <Sheet visible onClose={busy ? () => undefined : onClose} title={TITLE} maxHeight="90%">
+    <Sheet
+      visible={request !== null}
+      onClose={busy ? () => undefined : onClose}
+      onAfterClose={onAfterClose}
+      title={TITLE}
+      maxHeight="90%"
+    >
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.description}>{DESCRIPTION}</Text>
         <View style={styles.modes}>

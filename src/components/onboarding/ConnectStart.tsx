@@ -13,6 +13,7 @@ import { ConnectStartCopy } from '../../copy';
 import { GhostexUiScale, GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import BottomSheet from '../common/BottomSheet';
+import { useSheetMount } from '../common/useSheetMount';
 import {
   CameraGlyph,
   ChevronRightGlyph,
@@ -120,18 +121,26 @@ export function ConnectActions({ onScan, onPaste, onTailscale, onSshDetails, ext
   );
 }
 
-/** "Other ways to connect": Paste a code and Use Tailscale, one row each. */
-export function OtherWaysSheet({
-  visible,
-  onClose,
-  onPaste,
-  onTailscale,
-}: {
+type OtherWaysSheetProps = {
   visible: boolean;
   onClose: () => void;
   onPaste: () => void;
   onTailscale: () => void;
-}) {
+};
+
+/** "Other ways to connect": Paste a code and Use Tailscale, one row each. */
+export function OtherWaysSheet(props: OtherWaysSheetProps) {
+  const { mounted, done } = useSheetMount(props.visible);
+  return mounted ? <OtherWaysSheetBody {...props} onClosed={done} /> : null;
+}
+
+function OtherWaysSheetBody({
+  visible,
+  onClose,
+  onPaste,
+  onTailscale,
+  onClosed,
+}: OtherWaysSheetProps & { onClosed: () => void }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const setupText = useSetupText();
@@ -141,7 +150,7 @@ export function OtherWaysSheet({
     { key: 'tailscale', Glyph: ShieldGlyph, ...copy.tailscale, onPress: onTailscale },
   ];
   return (
-    <BottomSheet visible={visible} onClose={onClose}>
+    <BottomSheet visible={visible} onClose={onClose} onClosed={onClosed}>
       <Text style={setupText.title}>{copy.title}</Text>
       <View style={styles.sheetRows}>
         {rows.map((row, index) => (

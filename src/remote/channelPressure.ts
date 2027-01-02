@@ -90,6 +90,12 @@ let handlers: ChannelPressureHandlers | null = null;
 /** Channels each computer refused in this app run, for the log's snapshots. */
 const refusedThisRun = new Map<string, number>();
 
+/** How many terminals of the computer are open on this phone, those of agents too. */
+export function terminalsOpen(machineId: string): number {
+  const open = handlers?.openTerminals(machineId);
+  return open === undefined ? 0 : open.agents + open.shells;
+}
+
 /**
  * The log's channel snapshot of one computer: what this phone admitted there, which is not the computer's own count
  * (a channel whose close never reached it still counts there). Lines name the computer by its id, which the export

@@ -44,6 +44,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FoldListFrame } from '../components/common/foldGap';
+import { useModalFadeMount } from '../components/common/useSheetMount';
 import { NoticeCard } from '../components/common/NoticeCard';
 import HeaderButton from '../components/common/HeaderButton';
 import NoticeToast, { type Notice } from '../components/common/NoticeToast';
@@ -700,33 +701,17 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
     ],
   );
 
-  const pickType = (type: TypeFilter | null) => {
+  const pickType = useCallback((type: TypeFilter | null) => {
     setTypes((current) =>
       type === null ? [] : current.includes(type) ? current.filter((id) => id !== type) : [...current, type],
     );
     setCollapsed(new Set());
-  };
-  const typeItems: ContextMenuItem[] = [
-    { kind: 'heading', key: 'types', label: DocsCopy.filterByType },
-    {
-      kind: 'item',
-      key: 'all',
-      label: DocsCopy.allFiles,
-      selected: types.length === 0,
-      onPress: () => pickType(null),
-    },
-    ...TYPE_FILTERS.map((filter): ContextMenuItem => ({
-      kind: 'item',
-      key: filter.id,
-      label: DocsCopy.typeFilterLabels[filter.id],
-      selected: types.includes(filter.id),
-      onPress: () => pickType(filter.id),
-    })),
-  ];
+  }, []);
   const pickedLabels = types.map((type) => DocsCopy.typeFilterLabels[type]);
 
   const closeRowMenu = () => setRowMenu((current) => (current === null ? null : { ...current, open: false }));
-  const menu = rowMenu?.menu ?? null;
+  const rowMenuMount = useModalFadeMount(rowMenu?.open === true);
+  const menu = rowMenuMount.mounted ? (rowMenu?.menu ?? null) : null;
   // Files: Open, Copy Full Path, Reference in Session, Share…; folders: Copy Full Path. Nothing that changes the
   // project.
   const rowMenuItem = (action: RowAction, row: RowMenu): ContextMenuItem => {
@@ -826,7 +811,9 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
             <View style={styles.searchField}>
               <FilesSearchBar query={query} onChange={setQuery} onFocusChange={setSearchFocused} />
             </View>
-            {inPane ? <PaneMenuButton refresh={refresh} projectName={projectName} typeItems={typeItems} /> : null}
+            {inPane ? (
+              <PaneMenuButton refresh={refresh} projectName={projectName} types={types} onPickType={pickType} />
+            ) : null}
           </View>
         )}
         {searchOnTop || searchFocused || query.length > 0 || searchIn === 'text' ? (
@@ -884,27 +871,36 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
           navigation={placement.navigation}
           projectName={projectName}
           refresh={refresh}
-          typeItems={typeItems}
+          types={types}
+          onPickType={pickType}
           onSearch={searchTakesHeader ? openSearch : null}
           hidden={searchOnTop}
         />
       ) : null}
-      <ContextMenu
-        visible={rowMenu?.open === true}
-        title={menu === null ? '' : menu.kind === 'file' ? menu.file.name : menu.folder.name}
-        subtitle={menuFolder.length > 0 ? `${projectName}/${menuFolder}` : projectName}
-        items={rowMenuItems}
-        onClose={closeRowMenu}
-        rowAnchor={menu?.anchor}
-        lifted={liftedRow}
-      />
+      {rowMenuMount.mounted ? (
+        <ContextMenu
+          visible={rowMenu?.open === true}
+          title={menu === null ? '' : menu.kind === 'file' ? menu.file.name : menu.folder.name}
+          subtitle={menuFolder.length > 0 ? `${projectName}/${menuFolder}` : projectName}
+          items={rowMenuItems}
+          onClose={closeRowMenu}
+          onDismissed={rowMenuMount.done}
+          rowAnchor={menu?.anchor}
+          lifted={liftedRow}
+        />
+      ) : null}
       <NoticeToast notice={notice} bottom={bottomInset + 16} />
     </View>
   );
 }
 
 /** The Files menu's rows: Refresh, the hidden files switch and the file types to list. */
-function useFilesMenuItems(refresh: () => void, typeItems: ContextMenuItem[], close: () => void): ContextMenuItem[] {
+function useFilesMenuItems(
+  refresh: () => void,
+  types: readonly TypeFilter[],
+  onPickType: (type: TypeFilter | null) => void,
+  close: () => void,
+): ContextMenuItem[] {
   const appearance = useAppearance();
   const showHidden = useSettingsStore((state) => state.settings.showHiddenFiles);
   const settingsHydrated = useSettingsStore((state) => state.hydrated);
@@ -938,18 +934,68 @@ function useFilesMenuItems(refresh: () => void, typeItems: ContextMenuItem[], cl
     },
     { kind: 'separator', key: 'before-types' },
     // Several types can be picked, so the menu stays open while they are.
-    ...typeItems,
+    { kind: 'heading', key: 'types', label: DocsCopy.filterByType },
+    {
+      kind: 'item',
+      key: 'all',
+      label: DocsCopy.allFiles,
+      selected: types.length === 0,
+      onPress: () => onPickType(null),
+    },
+    ...TYPE_FILTERS.map((filter): ContextMenuItem => ({
+      kind: 'item',
+      key: filter.id,
+      label: DocsCopy.typeFilterLabels[filter.id],
+      selected: types.includes(filter.id),
+      onPress: () => onPickType(filter.id),
+    })),
   ];
 }
 
-type FilesMenuProps = { projectName: string; refresh: () => void; typeItems: ContextMenuItem[] };
+type FilesMenuProps = {
+  projectName: string;
+  refresh: () => void;
+  types: readonly TypeFilter[];
+  onPickType: (type: TypeFilter | null) => void;
+};
+
+function FilesContextMenu(
+  props: FilesMenuProps & { visible: boolean; onClose: () => void; anchor?: MenuAnchor },
+) {
+  const { mounted, done } = useModalFadeMount(props.visible);
+  if (!mounted) return null;
+  return <FilesContextMenuBody {...props} onDismissed={done} />;
+}
+
+function FilesContextMenuBody({
+  visible,
+  projectName,
+  refresh,
+  types,
+  onPickType,
+  onClose,
+  onDismissed,
+  anchor,
+}: FilesMenuProps & { visible: boolean; onClose: () => void; onDismissed: () => void; anchor?: MenuAnchor }) {
+  const items = useFilesMenuItems(refresh, types, onPickType, onClose);
+  return (
+    <ContextMenu
+      visible={visible}
+      title={DocsCopy.listTitle}
+      subtitle={projectName}
+      items={items}
+      onClose={onClose}
+      onDismissed={onDismissed}
+      anchor={anchor}
+    />
+  );
+}
 
 /** The Files menu of a files pane on the iPhone Duo, which has no header: a ⋯ beside the search field. */
-function PaneMenuButton({ projectName, refresh, typeItems }: FilesMenuProps) {
+function PaneMenuButton({ projectName, refresh, types, onPickType }: FilesMenuProps) {
   const appearance = useAppearance();
   const menu = useHeaderMenu();
   const close = () => menu.setVisible(false);
-  const items = useFilesMenuItems(refresh, typeItems, close);
   return (
     <>
       <View style={paneStyles.menuButton}>
@@ -960,11 +1006,12 @@ function PaneMenuButton({ projectName, refresh, typeItems }: FilesMenuProps) {
           icon={<EllipsisIcon size={18} color={appearance.foreground} />}
         />
       </View>
-      <ContextMenu
+      <FilesContextMenu
         visible={menu.visible}
-        title={DocsCopy.listTitle}
-        subtitle={projectName}
-        items={items}
+        projectName={projectName}
+        refresh={refresh}
+        types={types}
+        onPickType={onPickType}
         onClose={close}
         anchor={menu.anchor}
       />
@@ -977,7 +1024,8 @@ function DocsScreenChrome({
   navigation,
   projectName,
   refresh,
-  typeItems,
+  types,
+  onPickType,
   onSearch,
   hidden,
 }: FilesMenuProps & {
@@ -1044,13 +1092,13 @@ function DocsScreenChrome({
     ),
   );
   const close = () => headerMenu.setVisible(false);
-  const items = useFilesMenuItems(refresh, typeItems, close);
   return (
-    <ContextMenu
+    <FilesContextMenu
       visible={headerMenu.visible}
-      title={DocsCopy.listTitle}
-      subtitle={projectName}
-      items={items}
+      projectName={projectName}
+      refresh={refresh}
+      types={types}
+      onPickType={onPickType}
       onClose={close}
       anchor={headerMenu.anchor}
     />

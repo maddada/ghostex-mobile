@@ -5,7 +5,11 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Glyph as CardGlyph } from '../cards/icons';
 import { useTranscriptTheme } from '../transcript/theme';
 import { Glyph } from './icons';
-import { MenuSheet } from './MenuSheet';
+import { MenuSheet, type MenuRow } from './MenuSheet';
+
+const COPY_SECRET_PATH_ROWS: MenuRow[] = [
+  { label: 'Copy private file path', iconPath: 'titlebar/copy.svg', command: { type: 'copyText' } },
+];
 
 // Q2058 D. Only a draft can be detached. Opening a private file offers its
 // path, never an image loader or a preview of the file.
@@ -48,14 +52,14 @@ export function SecretAttachment({
           <Glyph name="x" size={14} color={P.muted} />
         </Pressable>
       ) : null}
-      {open ? (
-        <MenuSheet
-          title={name}
-          rows={[{label: 'Copy private file path', iconPath: 'titlebar/copy.svg', command: {type: 'copyText'}}]}
-          onClose={() => setOpen(false)}
-          onCommand={() => { void Clipboard.setStringAsync(path); }}
-        />
-      ) : null}
+      <MenuSheet
+        title={name}
+        rows={open ? COPY_SECRET_PATH_ROWS : null}
+        onClose={() => setOpen(false)}
+        onCommand={() => {
+          void Clipboard.setStringAsync(path);
+        }}
+      />
     </View>
   );
 }

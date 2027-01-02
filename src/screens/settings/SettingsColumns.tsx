@@ -318,13 +318,20 @@ export function SettingsColumnsFrame({
   );
 
   const split = columns !== null;
+  // The menu editor wraps the title with Reset in its own scrollable header.
+  const editorTitle = columnRoute(route).page === 'customizeMenu';
   // A Settings screen with another one above it is out of sight (two columns change screens without an
   // animation), so it leaves the list to the screen on top: the stack holds one list, not one per screen.
   const covered = routes.at(-1)?.key !== routeKey;
   useStackScreenRail(
     useMemo(
-      () => ({ entries: [], reserveKeyboard: true, titleInContent: split, onBack: split ? leave : undefined }),
-      [leave, split],
+      () => ({
+        entries: [],
+        reserveKeyboard: true,
+        titleInContent: split || editorTitle,
+        onBack: split ? leave : undefined,
+      }),
+      [leave, split, editorTitle],
     ),
   );
 
@@ -363,7 +370,7 @@ export function SettingsColumnsFrame({
         </View>
       )}
       <View style={styles.page}>
-        {columns === null ? null : (
+        {columns === null || editorTitle ? null : (
           <ContentTitleRow
             title={title}
             tint={appearance.foreground}

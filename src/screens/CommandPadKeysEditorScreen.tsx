@@ -13,6 +13,7 @@ import { useNavigation } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import BottomSheet from '../components/common/BottomSheet';
+import { useSheetMount } from '../components/common/useSheetMount';
 import CommandPadKeyFace from '../components/terminal/CommandPadKeyFace';
 import { commandPadChoices, resolveCommandPadKeys } from '../components/terminal/commandPadKeys';
 import { CommandPadCopy, SettingsCopy } from '../copy';
@@ -33,7 +34,6 @@ const PREVIEW_GAP = 10;
 
 export default function CommandPadKeysEditorScreen() {
   const appearance = useAppearanceHeader();
-  const sheetStyles = useMemo(() => createSheetStyles(appearance), [appearance]);
   const navigation = useNavigation();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const storedKeys = useSettingsStore((state) => state.settings.commandPadKeys);
@@ -45,9 +45,7 @@ export default function CommandPadKeysEditorScreen() {
     [agentProfiles, extraKeysLayout],
   );
   const keys = useMemo(() => resolveCommandPadKeys(storedKeys, sources), [storedKeys, sources]);
-  const sections = useMemo(() => commandPadChoices(sources), [sources]);
   const [editing, setEditing] = useState<number | null>(null);
-  const editingName = editing === null ? '' : CommandPadCopy.positions[COMMAND_PAD_POSITIONS[editing]];
 
   const assign = (position: number, id: string): void => {
     const next = keys.map((key) => key.id);
@@ -110,59 +108,101 @@ export default function CommandPadKeysEditorScreen() {
           </View>
         </SettingsPageScrollView>
 
-        <BottomSheet visible={editing !== null} onClose={() => setEditing(null)}>
-          <View style={sheetStyles.head}>
-            <Text style={sheetStyles.title} accessibilityRole="header">
-              {CommandPadCopy.pickerTitle(editingName)}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              style={({ pressed }) => [sheetStyles.done, pressed && sheetStyles.donePressed]}
-              onPress={() => setEditing(null)}
-            >
-              <Text style={sheetStyles.doneLabel}>{CommandPadCopy.done}</Text>
-            </Pressable>
-          </View>
-          {sections.map((section) => (
-            <View key={section.title} style={sheetStyles.section}>
-              <Text style={sheetStyles.sectionTitle}>{section.title}</Text>
-              {section.choices.length === 0 ? (
-                <Text style={sheetStyles.empty}>{CommandPadCopy.customEmpty}</Text>
-              ) : (
-                <View style={sheetStyles.chips}>
-                  {section.choices.map((choice) => {
-                    const selected = editing !== null && keys[editing].id === choice.id;
-                    return (
-                      <Pressable
-                        key={choice.id}
-                        accessibilityRole="button"
-                        accessibilityLabel={choice.label}
-                        accessibilityState={{ selected }}
-                        style={({ pressed }) => [
-                          sheetStyles.chip,
-                          pressed && sheetStyles.chipPressed,
-                          selected && sheetStyles.chipSelected,
-                        ]}
-                        onPress={() => {
-                          if (editing !== null) assign(editing, choice.id);
-                        }}
-                      >
-                        <Text
-                          style={[sheetStyles.chipLabel, selected && sheetStyles.chipLabelSelected]}
-                          numberOfLines={1}
-                        >
-                          {choice.chip}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              )}
-            </View>
-          ))}
-        </BottomSheet>
+        <PadKeyPickerSheet
+          editing={editing}
+          appearance={appearance}
+          sources={sources}
+          selectedKeyId={editing === null ? null : keys[editing].id}
+          onAssign={(id) => {
+            if (editing !== null) assign(editing, id);
+          }}
+          onClose={() => setEditing(null)}
+        />
       </SafeAreaView>
     </SettingsColumnsFrame>
+  );
+}
+
+function PadKeyPickerSheet(props: {
+  editing: number | null;
+  appearance: Appearance;
+  sources: Parameters<typeof commandPadChoices>[0];
+  selectedKeyId: string | null;
+  onAssign: (id: string) => void;
+  onClose: () => void;
+}) {
+  const { mounted, done } = useSheetMount(props.editing !== null);
+  if (!mounted) return null;
+  return <PadKeyPickerSheetBody {...props} onClosed={done} />;
+}
+
+function PadKeyPickerSheetBody({
+  editing,
+  appearance,
+  sources,
+  selectedKeyId,
+  onAssign,
+  onClose,
+  onClosed,
+}: {
+  editing: number | null;
+  appearance: Appearance;
+  sources: Parameters<typeof commandPadChoices>[0];
+  selectedKeyId: string | null;
+  onAssign: (id: string) => void;
+  onClose: () => void;
+  onClosed: () => void;
+}) {
+  const sheetStyles = useMemo(() => createSheetStyles(appearance), [appearance]);
+  const sections = useMemo(() => commandPadChoices(sources), [sources]);
+  const editingName = editing === null ? '' : CommandPadCopy.positions[COMMAND_PAD_POSITIONS[editing]];
+  return (
+    <BottomSheet visible={editing !== null} onClose={onClose} onClosed={onClosed}>
+      <View style={sheetStyles.head}>
+        <Text style={sheetStyles.title} accessibilityRole="header">
+          {CommandPadCopy.pickerTitle(editingName)}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          style={({ pressed }) => [sheetStyles.done, pressed && sheetStyles.donePressed]}
+          onPress={onClose}
+        >
+          <Text style={sheetStyles.doneLabel}>{CommandPadCopy.done}</Text>
+        </Pressable>
+      </View>
+      {sections.map((section) => (
+        <View key={section.title} style={sheetStyles.section}>
+          <Text style={sheetStyles.sectionTitle}>{section.title}</Text>
+          {section.choices.length === 0 ? (
+            <Text style={sheetStyles.empty}>{CommandPadCopy.customEmpty}</Text>
+          ) : (
+            <View style={sheetStyles.chips}>
+              {section.choices.map((choice) => {
+                const selected = selectedKeyId === choice.id;
+                return (
+                  <Pressable
+                    key={choice.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={choice.label}
+                    accessibilityState={{ selected }}
+                    style={({ pressed }) => [
+                      sheetStyles.chip,
+                      pressed && sheetStyles.chipPressed,
+                      selected && sheetStyles.chipSelected,
+                    ]}
+                    onPress={() => onAssign(choice.id)}
+                  >
+                    <Text style={[sheetStyles.chipLabel, selected && sheetStyles.chipLabelSelected]} numberOfLines={1}>
+                      {choice.chip}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+        </View>
+      ))}
+    </BottomSheet>
   );
 }
 

@@ -9,15 +9,13 @@
  * scrolling, follows the finger 1:1 at 60fps, switches on a fast flick or past halfway, and snaps back
  * otherwise. Still never starts from a screen edge (`EDGE_MARGIN`), yields to inner horizontal scrolls
  * (`NestedHorizontalScroll`: code blocks, tables, image strips, file diffs), and backs off during text
- * selection / message-menu holds (`HOLD_MS`).
+ * selection / message-menu holds (`SWIPE_HOLD_MS`).
  */
 
 import { useCallback, useRef, type ReactNode } from 'react';
 
 import { HorizontalSwipeView, SWIPE_EDGE_MARGIN, type EntranceToken } from '../../components/common/HorizontalSwipe';
-
-/** A press held this long without travelling is a hold (selection, the message menu), never a swipe. */
-const HOLD_MS = 380;
+import { ChatSwipeArea, SWIPE_HOLD_MS, useChatSheet } from './chatPager';
 
 /** The page a swipe just left: the next chat shown within this window slides in from the other side. */
 const entranceBus: { current: EntranceToken | null } = { current: null };
@@ -29,17 +27,9 @@ export type TabSwipe = {
   onSwipe: (delta: -1 | 1) => void;
 };
 
-export function TabSwipeView({
-  swipe,
-  shown = true,
-  entranceKey,
-  children,
-}: {
+type TabSwipeViewProps = {
   swipe: TabSwipe | null;
-  /**
-   * Whether this chat is the selected tab's. A chat kept warm for a recent tab (`WarmChats.tsx`) stays mounted while
-   * another is shown, so it slides in when it is shown again rather than when it mounts.
-   */
+  /** Whether this page is the one on screen. */
   shown?: boolean;
   /**
    * The tab this page shows, where one page stays mounted across tabs (the terminal's state screen,
@@ -47,7 +37,24 @@ export function TabSwipeView({
    */
   entranceKey?: string;
   children: ReactNode;
-}) {
+};
+
+/** Around a chat's text or the terminal's state screen. On a sheet the whole chat is swiped (`chatPager.tsx`). */
+export function TabSwipeView(props: TabSwipeViewProps) {
+  const sheet = useChatSheet();
+  return sheet === null ? (
+    <PageSwipe {...props} />
+  ) : (
+    <ChatSwipeArea sheet={sheet}>{props.children}</ChatSwipeArea>
+  );
+}
+
+function PageSwipe({
+  swipe,
+  shown = true,
+  entranceKey,
+  children,
+}: TabSwipeViewProps) {
   const swipeRef = useRef(swipe);
   swipeRef.current = swipe;
 
@@ -80,7 +87,7 @@ export function TabSwipeView({
       entranceKey={entranceKey}
       shown={shown}
       edgeMargin={SWIPE_EDGE_MARGIN}
-      holdMs={HOLD_MS}
+      holdMs={SWIPE_HOLD_MS}
     >
       {children}
     </HorizontalSwipeView>

@@ -12,10 +12,10 @@
  * export says "Couldn't export" on its button.
  */
 
-import { useMemo, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Masked } from '../../broadcast/Masked';
 import Modal from './AppModal';
@@ -23,6 +23,7 @@ import { useFoldSheetMaxHeight } from './foldAvoidance';
 import KeyboardAvoidingContainer from './keyboard/KeyboardAvoidingContainer';
 import { useModalSafeArea } from './modalSafeArea';
 import SheetBackdrop from './SheetBackdrop';
+import { useModalFadeMount } from './useSheetMount';
 import * as Clipboard from 'expo-clipboard';
 
 import { formatLogTime, logEntryBuild, logEntryText, useAppLogStore } from '../../app/appLog';
@@ -42,7 +43,17 @@ const SHOWN_LINES = 300;
 /** The Modal's fade takes about 300 ms. */
 const EXPORT_ON_OPEN_DELAY_MS = 450;
 
-export default function LogsSheet({ visible, onClose, exportNow = false }: LogsSheetProps) {
+export default function LogsSheet(props: LogsSheetProps) {
+  const { mounted, done } = useModalFadeMount(props.visible);
+  return mounted ? <LogsSheetBody {...props} onAfterClose={done} /> : null;
+}
+
+function LogsSheetBody({
+  visible,
+  onClose,
+  exportNow = false,
+  onAfterClose,
+}: LogsSheetProps & { onAfterClose: () => void }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const safe = useModalSafeArea();
@@ -101,8 +112,20 @@ export default function LogsSheet({ visible, onClose, exportNow = false }: LogsS
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exportNow, visible]);
 
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  const onDismiss = useCallback(() => {
+    if (!visibleRef.current) onAfterClose();
+  }, [onAfterClose]);
+
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={onClose}
+      {...(Platform.OS === 'ios' ? { onDismiss } : {})}
+    >
       <KeyboardAvoidingContainer style={styles.fill}>
         <View style={[styles.backdrop, safe.frame]}>
           <SheetBackdrop onPress={onClose} hasCloseButton={false} />

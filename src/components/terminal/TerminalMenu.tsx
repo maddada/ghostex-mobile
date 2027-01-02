@@ -16,7 +16,7 @@
  * session menu everywhere; the "Agent Actions" and "Session" headings went with it).
  */
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { GhostexSession } from '../../contract/mobileSummary';
 import {
@@ -43,6 +43,7 @@ import {
 } from '../../screens/sessions-screen/sidebar-menus';
 import { delayedSendOnIn } from '../../sessions/delayedActionsSwitch';
 import { useAppearance } from '../../theme/useAppearance';
+import { useModalFadeMount } from '../common/useSheetMount';
 import ContextMenu, { type ContextMenuItem, type MenuAnchor } from '../sessions/ContextMenu';
 
 export type TerminalMenuActionId =
@@ -245,7 +246,22 @@ function terminalMenu(props: TerminalMenuProps, layout: SessionMenuLayout): Side
 }
 
 export default function TerminalMenu(props: TerminalMenuProps) {
-  const { visible, sessionTitle, onSelect, onSessionCommand, leadingItems = [], onClose, onDismissed, anchor } = props;
+  const { mounted, done } = useModalFadeMount(props.visible);
+  return mounted ? <TerminalMenuBody {...props} onAfterClose={done} /> : null;
+}
+
+function TerminalMenuBody(props: TerminalMenuProps & { onAfterClose: () => void }) {
+  const {
+    visible,
+    sessionTitle,
+    onSelect,
+    onSessionCommand,
+    leadingItems = [],
+    onClose,
+    onDismissed,
+    onAfterClose,
+    anchor,
+  } = props;
   const appearance = useAppearance();
   const layout = useSessionMenuLayout();
   // The submenus opened so far (Coordinator, Copy, More…), each a page of the same card.
@@ -286,58 +302,72 @@ export default function TerminalMenu(props: TerminalMenuProps) {
     sessionIsChief,
   ]);
 
-  const view = sidebarMenuView(
-    terminalMenu(props, layout),
-    menuPath,
-    {
-      openPath: (next) => {
-        if (
-          props.session !== null &&
-          props.machineId !== null &&
-          props.session.isCoordinator &&
-          next.length > 0 &&
-          next[next.length - 1] === entryLabel(layout, 'coordinator')
-        ) {
-          const target = machineRecordFor(props.machineId);
-          if (target !== null) {
-            prefetchCoordinatorPlaybook(target, props.session.projectId);
-            prefetchCoordinatorDetails(
-              target,
-              {
-                projectId: props.session.projectId,
-                sessionId: props.session.sessionId,
-                globalRef: props.session.globalRef,
-              },
-              { includeStandingRules: true },
-            );
+  const lastTitle = useRef(sessionTitle);
+  if (visible) lastTitle.current = sessionTitle;
+  const lastView = useRef<ReturnType<typeof sidebarMenuView> | null>(null);
+  if (visible || lastView.current === null) {
+    lastView.current = sidebarMenuView(
+      terminalMenu(props, layout),
+      menuPath,
+      {
+        openPath: (next) => {
+          if (
+            props.session !== null &&
+            props.machineId !== null &&
+            props.session.isCoordinator &&
+            next.length > 0 &&
+            next[next.length - 1] === entryLabel(layout, 'coordinator')
+          ) {
+            const target = machineRecordFor(props.machineId);
+            if (target !== null) {
+              prefetchCoordinatorPlaybook(target, props.session.projectId);
+              prefetchCoordinatorDetails(
+                target,
+                {
+                  projectId: props.session.projectId,
+                  sessionId: props.session.sessionId,
+                  globalRef: props.session.globalRef,
+                },
+                { includeStandingRules: true },
+              );
+            }
           }
-        }
-        setMenuPath(next);
+          setMenuPath(next);
+        },
+        run: (command) => {
+          // The session the row asked about, from the command itself.
+          if (command.type === 'killSession') {
+            onSessionCommand(command, command.target);
+            return;
+          }
+          if (command.type === 'host') onSelect(command.action as TerminalMenuActionId);
+          else if (props.session !== null && props.machineId !== null) {
+            onSessionCommand(command, { machineId: props.machineId, sessionId: props.session.sessionId });
+          }
+        },
       },
-      run: (command) => {
-        // The session the row asked about, from the command itself.
-        if (command.type === 'killSession') {
-          onSessionCommand(command, command.target);
-          return;
-        }
-        if (command.type === 'host') onSelect(command.action as TerminalMenuActionId);
-        else if (props.session !== null && props.machineId !== null) {
-          onSessionCommand(command, { machineId: props.machineId, sessionId: props.session.sessionId });
-        }
-      },
-    },
-    appearance.foreground,
-    { terminalLeading: leadingItems },
-  );
+      appearance.foreground,
+      { terminalLeading: leadingItems },
+    );
+  }
+  const view = lastView.current;
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  const onDismissedRef = useRef(onDismissed);
+  onDismissedRef.current = onDismissed;
+  const handleDismissed = useCallback(() => {
+    onDismissedRef.current?.();
+    if (!visibleRef.current) onAfterClose();
+  }, [onAfterClose]);
 
   return (
     <ContextMenu
       visible={visible}
-      title={sessionTitle}
+      title={lastTitle.current}
       {...(view.openedLabel !== null ? { subtitle: view.openedLabel } : {})}
       items={view.items}
       onClose={onClose}
-      onDismissed={onDismissed}
+      onDismissed={handleDismissed}
       anchor={anchor}
     />
   );

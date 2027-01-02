@@ -42,7 +42,7 @@
  */
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Platform, Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
+import { Keyboard, Platform, Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 
 import { Masked } from '../../../broadcast/Masked';
 import { useWasmMaskedText, useWasmMaskedTexts } from '../../../broadcast/wasmMask';
@@ -51,6 +51,7 @@ import type { ChatDocument, ChatPill, QuestionListRow, QuestionListSection } fro
 import type { RustChat } from '../../rust/useRustChat';
 import { MenuRowView } from '../composer/MenuSheet';
 import { Sheet } from '../composer/Sheet';
+import { useSheetMount } from '../../../components/common/useSheetMount';
 import { CollabShareMenu } from './CollabShareMenu';
 import { answeredColor } from './askCard';
 import { laterAction, removeAction, rowAge, statusLabel } from './questionAge';
@@ -195,15 +196,11 @@ const leftAt = new WeakMap<RustChat['onViewRequest'], { row: { id: string; over:
 export function QuestionsMenu({
   chat,
   document,
-  onDone,
-  onOpenResource,
   filtersOpen,
   onFiltersClose,
 }: {
   chat: RustChat;
   document: ChatDocument;
-  onDone: () => void;
-  onOpenResource: (action: UserAction) => void;
   /** The filter dropdown (`QuestionsFilterTrigger` in the sheet's header) is open. */
   filtersOpen: boolean;
   onFiltersClose: () => void;
@@ -281,14 +278,20 @@ export function QuestionsMenu({
   const content = useRef(0);
   const leaving = useRef({ tops, opened: lastOpened });
   leaving.current = { tops, opened: lastOpened };
-  const clicked = useRef<string | null>(null);
+  // Previous and Next in a page over the list move the mark: the list follows, so it comes back at that row.
+  useEffect(() => {
+    const top = leaving.current.tops.find((row) => row.id === lastOpened)?.top;
+    if (!placed.current || top === undefined) return;
+    if (top < past.current || top + ROW_HEIGHT > past.current + view.current)
+      list.current?.scrollTo({ y: Math.max(0, top - (view.current - ROW_HEIGHT) / 2), animated: false });
+  }, [lastOpened]);
   useEffect(
     () => () => {
       const y = past.current;
       const first = leaving.current.tops.filter((row) => row.top <= y).pop() ?? leaving.current.tops[0];
       leftAt.set(place, {
         row: y > 1 && first !== undefined ? { id: first.id, over: y - first.top } : null,
-        opened: clicked.current ?? leaving.current.opened,
+        opened: leaving.current.opened,
       });
     },
     [place],
@@ -385,15 +388,10 @@ export function QuestionsMenu({
             onToggle={() => toggle(section.id)}
             onLater={(action) => chat.dispatch(action)}
             onPick={(row) => {
-              // Either opens where it is and the chat stays put; the core marks the row, and a page gets Previous
-              // and Next.
-              clicked.current = row.id;
-              const open = { type: 'jumpToQuestion', id: row.id, list: true } as const;
-              if (row.kind === 'form' || row.kind === 'chart') onOpenResource(open);
-              else {
-                chat.dispatch(open);
-                onDone();
-              }
+              // It opens over the list, which stays for the next one (`PillMenuSheet`'s `over`); the core marks the
+              // row, and a page gets Previous and Next.
+              Keyboard.dismiss();
+              chat.dispatch({ type: 'jumpToQuestion', id: row.id, list: true });
             }}
           />
         ))}
@@ -723,7 +721,6 @@ export function Pill({
       <Glyph name={pillGlyph(pill.id, pill.running)} size={14} color={alert ?? P.cardMuted} />
       {/* Blocked has no word, like the ? pill: its glyph and red dot (gx-chat-core `blocked_pill`). */}
       {label.length > 0 ? <Text style={[styles.label, alert !== undefined && { color: alert }]}>{label}</Text> : null}
-      {/* Autopilot on: a green dot after its label (desktop chat_pills.rs `AUTOPILOT_ON_COLOR`). */}
       {pill.switch === true ? <View style={styles.switchOnDot} /> : null}
       {(pill.dots ?? []).length > 0 && (collapsed || pill.id !== 'board') ? (
         <InlineDots dots={pill.dots ?? []} />
@@ -781,7 +778,7 @@ export function OverflowPillRow({ pill, onPress }: { pill: ChatPill; onPress: ()
 /**
  * The Links pill, the strip's last: the sidebar badge's text and colours, much fainter (one link's ID
  * and "+N" for the others in the most pressing link's colour, its edge at 45% of it; muted and
- * dashed, "3 suggested", while the session only has suggestions). A tap opens the session's links sheet. Desktop: `links_pill.rs`;
+ * dashed while the session only has suggestions). A tap opens the session's links sheet. Desktop: `links_pill.rs`;
  * the user's words are on gx-core `SessionLinks::chat_pill`.
  */
 export function LinksPill({ pill, onPress }: { pill: SessionLinksChatPill; onPress: () => void }) {
@@ -919,21 +916,40 @@ function withAlpha(color: string, alpha: number): string {
     .padStart(2, '0')}`;
 }
 
-/** The sheet a pill opens: that panel's rows, titled by the pill. `open` is the pill's id, or null. */
-export function PillMenuSheet({
-  chat,
-  document,
-  open,
-  onClose,
-  onHost,
-}: {
+type PillMenuSheetProps = {
   chat: RustChat;
   document: ChatDocument;
   open: string | null;
   onClose: () => void;
   /** Runs a host action of the chat screen (Autopilot's "Autopilot settings…" row asks for `autopilotSettings`). */
   onHost?: (action: string) => void;
-}) {
+  /**
+   * The sheets Chat Resources opens a row in, drawn inside its own so they come up over it: iOS shows no sheet beside
+   * an open one.
+   *
+   * CDXC:SessionChat 2027-01-01 DECISION:
+   * User: "for this one let's keep resources open when i click on one to open it please right now i keep needing to lcick
+   * again on it to pick anbother one". The list stays under what a row opened and is there again, at its place, once
+   * that closes. Desktop: `stay_open` in native_chat/option_menu/window.rs.
+   */
+  over?: ReactNode;
+};
+
+/** The sheet a pill opens: that panel's rows, titled by the pill. `open` is the pill's id, or null. */
+export function PillMenuSheet(props: PillMenuSheetProps) {
+  const { mounted, done } = useSheetMount(props.open !== null);
+  return mounted ? <PillMenuSheetBody {...props} onAfterClose={done} /> : null;
+}
+
+function PillMenuSheetBody({
+  chat,
+  document,
+  open,
+  onClose,
+  onHost,
+  over,
+  onAfterClose,
+}: PillMenuSheetProps & { onAfterClose: () => void }) {
   const styles = useStyles();
   const questions = open === 'resources' && (document.openQuestions?.total ?? 0) > 0;
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -945,10 +961,15 @@ export function PillMenuSheet({
   const shown = questions
     ? ({ id: 'resources', label: 'Chat Resources' } as ChatPill)
     : (document.chatPills ?? []).find((pill) => pill.id === open);
+  const openedSheet = useRef(false);
+  if (shown !== undefined) openedSheet.current = true;
   // A panel that went away (the subagents finished) takes its sheet with it.
   useEffect(() => {
     if (open !== null && shown === undefined) onClose();
   }, [open, shown, onClose]);
+  useEffect(() => {
+    if (open === null && !openedSheet.current) onAfterClose();
+  }, [open, onAfterClose]);
   const close = () => {
     // The Threads list goes back to its first step, as folding the panel did (desktop `pill_menu_closed`).
     if (open === 'threads') chat.dispatch({ type: 'toggleCoordinatorThreadsMore', step: 0 });
@@ -1010,6 +1031,8 @@ export function PillMenuSheet({
       visible={shown !== undefined}
       onClose={close}
       onDismissed={onDismissed}
+      nested={over}
+      onAfterClose={onAfterClose}
       title={
         open === INTRO_PILL
           ? (coordinatorIntro(document)?.title ?? shown?.label ?? '')
@@ -1111,8 +1134,6 @@ export function PillMenuSheet({
         <QuestionsMenu
           chat={chat}
           document={document}
-          onDone={close}
-          onOpenResource={openModal}
           filtersOpen={filtersOpen}
           onFiltersClose={() => setFiltersOpen(false)}
         />
@@ -1122,7 +1143,11 @@ export function PillMenuSheet({
 }
 
 const useStyles = themedStyles((P) => ({
-  switchOnDot: { width: 7, height: 7, borderRadius: 3.5, backgroundColor: '#22c55e' },
+  /**
+   * CDXC:Autopilot 2027-01-02 DECISION:
+   * Match the active airplane dot to the Inbox heading in every theme.
+   */
+  switchOnDot: { width: 7, height: 7, borderRadius: 3.5, backgroundColor: P.foreground },
   /** A hidden page's pink dot while its questions wait (`PagePill`). */
   pageDot: { width: 7, height: 7, borderRadius: 3.5 },
   /** A hidden page's title in its pill, cut short with an ellipsis (`PagePill`). */

@@ -24,6 +24,11 @@ import type {
   ReadAloudMode,
   BarLayout,
   SshChannelStats,
+  DialReport,
+  LinkStats,
+  NetFeature,
+  NetworkKind,
+  TunnelCheck,
 } from './GhostexNative.types';
 
 declare class GhostexNativeModule extends NativeModule<GhostexNativeEvents> {
@@ -31,6 +36,62 @@ declare class GhostexNativeModule extends NativeModule<GhostexNativeEvents> {
   connect(machineId: string, config: SshConfig): Promise<void>;
   disconnect(machineId: string): Promise<void>;
   isConnected(machineId: string): Promise<boolean>;
+
+  /**
+   * iPhone: whether a connection, tunnel or terminal may be left from before the script restarted, answered at once. False
+   * only while the app has dialled nothing since it was started: the start then dials without asking for each. Ask before
+   * the first dial. Absent on Android and in older builds.
+   */
+  holdsConnections?(): boolean;
+
+  /**
+   * What this build's connection code can do beyond the 14.3.0 one (`NetFeature`). Absent in older builds. Ask through
+   * `src/remote/netFeatures.ts`.
+   */
+  netFeatures?(): NetFeature[];
+
+  /**
+   * When the app's screen was opened or came back to the front, in ms since 1970; null while there is none, as after a
+   * start for a notification. Right from the script's first line on, when `AppState` may still say `background`. `inFront`.
+   */
+  inFrontSince?(): number | null;
+
+  /** The steps of the last `connect` under `id`, for netlog; null when there was none in this run. `dialReport`. */
+  dialReport?(id: string): Promise<DialReport | null>;
+
+  /**
+   * Puts the connection dialled as `dialId` (`SshConfig.dialFor`) in use as `machineId`'s, in one step: whoever asks
+   * finds the old one or the new one, never none. The old one's forwards move over with their phone ports, so their
+   * addresses go on working; its terminals end as they do on a reconnect. Sends one `connected` state, and no
+   * `disconnected` for the old one. Rejects with `E_NOT_CONNECTED`, changing nothing, when the dial is not up. `sideDial`.
+   *
+   * With `keepAs` (`keepOld`), an id nothing uses, `dialId` included, the old connection goes on under that id with
+   * everything open on it: its commands and uploads, and the connections already made through its forwards, which
+   * `stopPortForward` then no longer ends. Only its terminals end, and it opens no forwards any more. `isConnected`,
+   * `linkStats`, `pingConnection` and `disconnect` take the id, and `onConnectionState` and `onLinkSilent` name it. An old
+   * connection that was gone already is not kept: `isConnected(keepAs)` is false then. One that came through Easy Connect
+   * ends with the computer's tunnel, so no `stopTailcatForward` before it is done.
+   */
+  switchConnection?(dialId: string, machineId: string, keepAs?: string): Promise<void>;
+
+  /**
+   * One round trip to the computer's SSH server, without a channel, a command or a slot: the milliseconds it took.
+   * Rejects with `E_TIMEOUT` after `timeoutMs` and with `E_NOT_CONNECTED` when the connection is gone; it never closes
+   * it. `linkPing`.
+   */
+  pingConnection?(machineId: string, timeoutMs: number): Promise<number>;
+
+  /** The connection's traffic and round trip; null without one. `linkPing`. */
+  linkStats?(machineId: string): Promise<LinkStats | null>;
+
+  /**
+   * Whether the computer answers through its Easy Connect tunnel, repairing the tunnel in place when it does not at
+   * once. Null when the computer has no tunnel. `tunnelRepair`.
+   */
+  checkTunnel?(machineId: string, timeoutMs: number): Promise<TunnelCheck | null>;
+
+  /** The phone's network now, for the timings kept per network. `networkKind`. */
+  networkKind?(): NetworkKind;
 
   /**
    * Tear down the tailcat forward (listener + tunnel + WireGuard stack) kept for
@@ -283,6 +344,16 @@ declare class GhostexNativeModule extends NativeModule<GhostexNativeEvents> {
    */
   saveImageToPhotos(fileUri: string, mimeType?: string): Promise<void>;
 
+  /** Android: whether `saveToDownloads` works on this phone (Android 10 and later). Absent in older apps and on iOS. */
+  canSaveToDownloads?(): boolean;
+
+  /**
+   * Android, only when `canSaveToDownloads()` is true: copies a `file://` file of the app's cache into the phone's
+   * Downloads, needing no permission, and answers its `content://` address. A name that is there already gets a number.
+   * Rejects with `E_SAVE_FAILED` and leaves nothing behind.
+   */
+  saveToDownloads?(fileUri: string, name: string, mimeType: string): Promise<string>;
+
   /**
    * Quick Look for one file of the app's temporary storage (`file://` address), over the current screen: a PDF handed
    * to the phone. Resolves once it has closed; rejects with `E_PREVIEW_UNAVAILABLE` when Quick Look cannot show the
@@ -334,6 +405,12 @@ declare class GhostexNativeModule extends NativeModule<GhostexNativeEvents> {
 
   /** Whether this device currently owns an active Tailscale IPv4 or IPv6 address. */
   isTailscaleConnected(): Promise<boolean>;
+
+  /**
+   * The same answer at once, for the dial at the start of the app: a promise answers only once the whole script has
+   * loaded. Absent in older builds.
+   */
+  tailscaleOnNow?(): boolean;
 
   /**
    * Evaluates `script` in the react-native-webview WebView whose view tag is `viewTag`, on the UI

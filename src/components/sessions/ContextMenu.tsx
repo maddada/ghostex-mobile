@@ -16,7 +16,7 @@
 
 import { AlertOutlet, closeOrCancelAlert } from '../common/dialog/AlertHost';
 import { useConfirmInPlace } from '../common/confirmInPlace';
-import { useMemo, Fragment, useState, type ReactElement, type ReactNode } from 'react';
+import { Fragment, useCallback, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
 import {
@@ -37,6 +37,7 @@ import { ContextMenuCopy } from '../../copy';
 
 import Modal from '../common/AppModal';
 import { useFoldCardPlacement } from '../common/foldAvoidance';
+import { useModalFadeMount } from '../common/useSheetMount';
 import { anchoredMenuOrigin, menuRoomBeside, rowMenuOrigin, type MenuRoom } from '../common/verticalBar/layout';
 import {
   useFoldDivisions,
@@ -244,7 +245,12 @@ function sameFrame(a: MenuAnchor | undefined, b: MenuAnchor | undefined): boolea
   );
 }
 
-export default function ContextMenu({
+export default function ContextMenu(props: ContextMenuProps) {
+  const { mounted, done } = useModalFadeMount(props.visible, props.inline === true);
+  return mounted ? <ContextMenuBody {...props} onAfterClose={done} /> : null;
+}
+
+function ContextMenuBody({
   visible,
   title,
   subtitle,
@@ -253,12 +259,13 @@ export default function ContextMenu({
   items,
   onClose,
   onDismissed,
+  onAfterClose,
   anchor: liveAnchor,
   maxHeight: cap,
   rowAnchor: liveRowAnchor,
   lifted,
   inline = false,
-}: ContextMenuProps) {
+}: ContextMenuProps & { onAfterClose: () => void }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const maskInputs = useMemo(() => {
@@ -610,6 +617,15 @@ export default function ContextMenu({
       </View>
     </View>
   );
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  const onDismissedRef = useRef(onDismissed);
+  onDismissedRef.current = onDismissed;
+  const handleDismiss = useCallback(() => {
+    onDismissedRef.current?.();
+    if (!visibleRef.current) onAfterClose();
+  }, [onAfterClose]);
+
   if (inline) return visible ? content : null;
   return (
     <Modal
@@ -617,7 +633,7 @@ export default function ContextMenu({
       transparent
       animationType="fade"
       onRequestClose={closeOrCancelAlert(onClose)}
-      onDismiss={onDismissed}
+      onDismiss={handleDismiss}
     >
       {content}
       <AlertOutlet active={visible} />

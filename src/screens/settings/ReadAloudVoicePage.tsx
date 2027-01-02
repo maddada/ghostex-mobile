@@ -164,6 +164,7 @@ function VoiceGroup({
           <ChoiceRow
             key={voice.name}
             label={voiceLabel(voice)}
+            verbatim
             selected={selected === voice.name}
             onPress={() => onChoose(voice.name)}
           />

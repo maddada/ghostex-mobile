@@ -68,6 +68,7 @@ import { onAutomationSaved } from '../automations/saved';
 import { ErrorCard } from '../chat/native/cards/ErrorCard';
 import { Glyph } from '../chat/native/transcript/icons';
 import ActionSheet from '../components/common/ActionSheet';
+import { useSheetMount } from '../components/common/useSheetMount';
 import { ComputerIcon } from '../components/common/computerSearch';
 import { showAlert } from '../components/common/dialog/alert';
 import HeaderButton from '../components/common/HeaderButton';
@@ -164,6 +165,8 @@ export default function AutomationsScreen({ navigation, route }: Props) {
     | null
   >(null);
   const [picking, setPicking] = useState<'machine' | 'project' | null>(null);
+  const machinePickerSheet = useSheetMount(picking === 'machine');
+  const projectPickerSheet = useSheetMount(picking === 'project');
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const ticketRef = useRef(0);
@@ -1105,66 +1108,72 @@ export default function AutomationsScreen({ navigation, route }: Props) {
         onClose={() => setDetailSheet(null)}
       />
 
-      <ActionSheet
-        visible={picking === 'machine'}
-        title={AutomationsCopy.pickComputer}
-        subtitle={AutomationsCopy.pickComputerSubtitle}
-        items={machines.map((machine) => ({
-          key: machine.id,
-          label: machineDisplayLabel(machine),
-          machineId: machine.id,
-          selected: machine.id === machineId,
-          onPress: () => {
-            setPicking(null);
-            if (machine.id !== machineId) {
-              setMachineId(machine.id);
-              setScope({ kind: 'all' });
-            }
-          },
-        }))}
-        onClose={() => setPicking(null)}
-      />
-
-      <ActionSheet
-        visible={picking === 'project'}
-        title={AutomationsCopy.pickProject}
-        subtitle={computerName}
-        items={[
-          {
-            key: '__all__',
-            label: AutomationsCopy.allProjects,
-            selected: scope.kind === 'all',
-            detail:
-              scope.kind === 'all'
-                ? AutomationsCopy.automationCount(currentState.automations.length)
-                : undefined,
+      {machinePickerSheet.mounted ? (
+        <ActionSheet
+          visible={picking === 'machine'}
+          title={AutomationsCopy.pickComputer}
+          subtitle={AutomationsCopy.pickComputerSubtitle}
+          items={machines.map((machine) => ({
+            key: machine.id,
+            label: machineDisplayLabel(machine),
+            machineId: machine.id,
+            selected: machine.id === machineId,
             onPress: () => {
               setPicking(null);
-              setScope({ kind: 'all' });
+              if (machine.id !== machineId) {
+                setMachineId(machine.id);
+                setScope({ kind: 'all' });
+              }
             },
-          },
-          ...projectChoices.map((project) => {
-            const selected = scope.kind === 'project' && scope.projectId === project.projectId;
-            const count = automationCountByProject.get(project.projectId);
-            return {
-              key: project.projectId,
-              label: project.label,
-              selected,
-              detail: count !== undefined ? AutomationsCopy.automationCount(count) : project.path || undefined,
+          }))}
+          onClose={() => setPicking(null)}
+          onClosed={machinePickerSheet.done}
+        />
+      ) : null}
+
+      {projectPickerSheet.mounted ? (
+        <ActionSheet
+          visible={picking === 'project'}
+          title={AutomationsCopy.pickProject}
+          subtitle={computerName}
+          items={[
+            {
+              key: '__all__',
+              label: AutomationsCopy.allProjects,
+              selected: scope.kind === 'all',
+              detail:
+                scope.kind === 'all'
+                  ? AutomationsCopy.automationCount(currentState.automations.length)
+                  : undefined,
               onPress: () => {
                 setPicking(null);
-                setScope({
-                  kind: 'project',
-                  projectId: project.projectId,
-                  projectName: project.label,
-                  projectPath: project.path,
-                });
+                setScope({ kind: 'all' });
               },
-            };
-          }),
-        ]}
-        onClose={() => setPicking(null)}
-      />
+            },
+            ...projectChoices.map((project) => {
+              const selected = scope.kind === 'project' && scope.projectId === project.projectId;
+              const count = automationCountByProject.get(project.projectId);
+              return {
+                key: project.projectId,
+                label: project.label,
+                selected,
+                detail: count !== undefined ? AutomationsCopy.automationCount(count) : project.path || undefined,
+                onPress: () => {
+                  setPicking(null);
+                  setScope({
+                    kind: 'project',
+                    projectId: project.projectId,
+                    projectName: project.label,
+                    projectPath: project.path,
+                  });
+                },
+              };
+            }),
+          ]}
+          onClose={() => setPicking(null)}
+          onClosed={projectPickerSheet.done}
+        />
+      ) : null}
     </View>
   );
 }

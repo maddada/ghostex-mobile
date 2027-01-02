@@ -159,7 +159,7 @@ async function timed(run: (signal: AbortSignal) => Promise<unknown>): Promise<nu
   return Math.min(Date.now() - startedAt, CHECK_TIMEOUT_MS);
 }
 
-async function roundTrip(machine: MachineRecord): Promise<number | null> {
+export async function roundTrip(machine: Parameters<typeof chatMachineLink>[0]): Promise<number | null> {
   const link = chatMachineLink(machine);
   const route = link.current();
   try {

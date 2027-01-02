@@ -92,6 +92,22 @@ export function ImageViewerModal({
   viewer: ImageViewerList | null;
   onChange: (next: ImageViewerList | null) => void;
 }) {
+  const image = viewer === null ? null : (viewer.images[viewer.index] ?? null);
+  if (viewer === null || image === null) return null;
+  return <ImageViewerBody chat={chat} viewer={viewer} image={image} onChange={onChange} />;
+}
+
+function ImageViewerBody({
+  chat,
+  viewer,
+  image,
+  onChange,
+}: {
+  chat: RustChat | null;
+  viewer: ImageViewerList;
+  image: ChatImage;
+  onChange: (next: ImageViewerList | null) => void;
+}) {
   const safe = useModalSafeArea();
   const { width, height } = useWindowDimensions();
   const [completed, setCompleted] = useState<string | null>(null);
@@ -103,7 +119,6 @@ export function ImageViewerModal({
   const scale = useSharedValue(1);
   const offsetX = useSharedValue(0);
   const offsetY = useSharedValue(0);
-  const image = viewer === null ? null : (viewer.images[viewer.index] ?? null);
   const source = useChatImage(chat, image);
   const [natural, setNatural] = useState<{ width: number; height: number } | null>(null);
   /**
@@ -118,7 +133,7 @@ export function ImageViewerModal({
    * picture rather than calling the file damaged, because nothing here has read its bytes.
    */
   const [broken, setBroken] = useState(false);
-  useHoldAutoReload(viewer !== null && image !== null, 'image-viewer');
+  useHoldAutoReload(true, 'image-viewer');
   // The unavailable card's place in the laptop pose; the stage it centres in covers the window.
   const unavailablePlacement = useFoldCardPlacement({ avoidsKeyboard: false });
   const uri = source.status === 'ready' && !broken ? source.uri : null;
@@ -133,9 +148,8 @@ export function ImageViewerModal({
     setNatural(null);
     setBroken(false);
     // A picture swiped away is still off the screen when the next one has the same bytes.
-  }, [readyUri, viewer?.index]);
+  }, [readyUri, viewer.index]);
 
-  if (viewer === null || image === null) return null;
   const close = () => onChange(null);
   const step = (delta: number) => {
     const next = viewer.index + delta;

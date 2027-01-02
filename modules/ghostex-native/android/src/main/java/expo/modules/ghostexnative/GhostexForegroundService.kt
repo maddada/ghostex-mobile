@@ -299,7 +299,7 @@ class GhostexForegroundService : Service() {
       .setPackage(packageName)
       .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     return NotificationCompat.Builder(this, VOICE_CHANNEL_ID)
-      .setSmallIcon(R.drawable.ic_ghostex_service)
+      .setSmallIcon(R.drawable.ic_ghostex_notification)
       .setColor(0xFF607D8B.toInt())
       .setContentTitle("Voice mode on")
       .setContentText(line)
@@ -349,7 +349,7 @@ class GhostexForegroundService : Service() {
       else -> "Reading ${state.title} aloud"
     }
     val builder = NotificationCompat.Builder(this, VOICE_CHANNEL_ID)
-      .setSmallIcon(R.drawable.ic_ghostex_service)
+      .setSmallIcon(R.drawable.ic_ghostex_notification)
       .setColor(0xFF607D8B.toInt())
       .setContentTitle("Voice mode on")
       .setContentText(line)
@@ -388,7 +388,7 @@ class GhostexForegroundService : Service() {
     readAloud?.let { return buildReadAloudNotification(it) }
     val rows = sessionRows
     val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-      .setSmallIcon(R.drawable.ic_ghostex_service)
+      .setSmallIcon(R.drawable.ic_ghostex_notification)
       .setColor(0xFF607D8B.toInt())
       .setContentTitle("Ghostex")
       .setContentText(summaryText(rows))
@@ -636,7 +636,7 @@ class GhostexForegroundService : Service() {
       val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
       val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
       val notification = NotificationCompat.Builder(context, VOICE_CHANNEL_ID)
-        .setSmallIcon(R.drawable.ic_ghostex_service)
+        .setSmallIcon(R.drawable.ic_ghostex_notification)
         .setColor(0xFF607D8B.toInt())
         .setContentTitle(title)
         .setContentText(text)

@@ -82,6 +82,8 @@ import { RECOMMENDED_STAR_ROOM, RecommendedStar, spokenAnswer } from './askCard'
 import { AutopilotLine, hasAutopilotLine } from './AutopilotLine';
 import { RequestWords } from './RequestWords';
 import { RelayedAsk, RelayedAskEnd } from './RelayedApprovalCard';
+import { useSettle } from '../../../components/common/useSettle';
+import { useSheetMount } from '../../../components/common/useSheetMount';
 import { useKeyboardTop } from '../../../components/common/keyboard/keyboardFrame';
 import { reopenReply, useQuestionReplyOwner } from '../transcript/QuestionReply';
 import { SecretPing, secretOfRow } from './SecretRequestCard';
@@ -171,9 +173,56 @@ export function useCatchUpRun(value: JsonRecord | null, dispatch: Dispatch) {
   }, [wait, command, dispatch]);
 }
 
+/** How long the sheet waits for the run it was opened for. */
+const STARTING_MS = 4_000;
+/** The sheet before the core says what the run begins with: as tall as it will be, its line of counts kept free. */
+const STARTING: JsonRecord = { phase: 'starting', counts: '\u00a0' };
+
+/**
+ * Catch up's sheet comes up on the tap on its ▶, and its first card comes into it when the core has it: the core's answer
+ * takes a third of a second and more on a phone.
+ */
+export function useCatchUpStart(run: JsonRecord | null): { value: JsonRecord | null; started: () => void; end: () => void } {
+  const [starting, setStarting] = useState(false);
+  const there = str(run, 'phase').length > 0;
+  useEffect(() => {
+    if (!starting) return undefined;
+    if (there) {
+      setStarting(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => setStarting(false), STARTING_MS);
+    return () => clearTimeout(timer);
+  }, [starting, there]);
+  const started = useCallback(() => setStarting(true), []);
+  const end = useCallback(() => setStarting(false), []);
+  return { value: there || !starting ? run : STARTING, started, end };
+}
+
+type CatchUpSheetProps = {
+  value: JsonRecord | null;
+  chat: RustChat;
+  /** Closed before the run was there. */
+  onEndStart: () => void;
+};
+
 /** The run's card in a sheet: a status, the pause, an ask, or the end. */
-export function CatchUpSheet({ value, chat }: { value: JsonRecord | null; chat: RustChat }) {
+export function CatchUpSheet(props: CatchUpSheetProps) {
+  const visible = props.value !== null && str(props.value, 'phase').length > 0;
+  const { mounted, done } = useSheetMount(visible);
+  return mounted ? <CatchUpSheetBody {...props} visible={visible} onAfterClose={done} /> : null;
+}
+
+function CatchUpSheetBody({
+  value,
+  chat,
+  onEndStart,
+  visible,
+  onAfterClose,
+}: CatchUpSheetProps & { visible: boolean; onAfterClose: () => void }) {
+  const styles = useStyles();
   const send = chat.dispatch as Dispatch;
+  const starting = value === STARTING;
   const close = obj(value?.close);
   // An open page hands over what was typed and not saved yet before a button takes it away.
   const leaving = useRef<(() => Promise<void>) | null>(null);
@@ -188,7 +237,6 @@ export function CatchUpSheet({ value, chat }: { value: JsonRecord | null; chat: 
     else void leave().finally(go);
   };
   const phase = str(value, 'phase');
-  const visible = value !== null && phase.length > 0;
   const owner = useQuestionReplyOwner();
   // An ask's Reply (desktop inbox_catch_up.rs `catch_up_reply_button`, #1553): the Reply sheet cannot
   // open over this one, so Catch up closes first and the Reply opens once it has gone (iOS reports
@@ -218,7 +266,12 @@ export function CatchUpSheet({ value, chat }: { value: JsonRecord | null; chat: 
   // Behind the line of the item it was opened on.
   const [openOn, setOpenOn] = useState<string | null>(null);
   const open = openOn === key && item !== null;
-  const closes = () => close !== null && dispatch(close as never);
+  const closes = () => {
+    if (starting) {
+      send({ type: 'inboxCatchUp', op: 'close' } as never);
+      onEndStart();
+    } else if (close !== null) dispatch(close as never);
+  };
   return (
     <Sheet
       visible={visible}
@@ -229,6 +282,7 @@ export function CatchUpSheet({ value, chat }: { value: JsonRecord | null; chat: 
         replyAfter.current = null;
         open?.();
       }}
+      onAfterClose={onAfterClose}
       header={
         value === null ? null : (
           <CatchUpLine
@@ -255,7 +309,9 @@ export function CatchUpSheet({ value, chat }: { value: JsonRecord | null; chat: 
       tall={!solo}
       maxHeight="100%"
     >
-      {value !== null ? (
+      {starting ? (
+        <View style={styles.fill} />
+      ) : value !== null ? (
         <CatchUpBody
           value={value}
           chat={chat}
@@ -970,16 +1026,21 @@ function StatusCard({
     tx.setValue(0);
     return () => clearTimeout(stays.current);
   }, [pageId, tx]);
+  const settle = useSettle();
   const pan = useMemo(
     () =>
       PanResponder.create(
         cardSwipe({
           follow: (dx) => tx.setValue(dx),
-          back: () => Animated.spring(tx, { toValue: 0, useNativeDriver: true, bounciness: 4 }).start(),
+          back: () => settle(tx, 0, () => Animated.spring(tx, { toValue: 0, useNativeDriver: true, bounciness: 4 })),
           away: (way) => {
             const command = way === 'right' ? actions.current.read : actions.current.later;
             if (command === null) return false;
-            Animated.timing(tx, { toValue: way === 'right' ? 480 : -480, duration: 160, useNativeDriver: true }).start(
+            const toValue = way === 'right' ? 480 : -480;
+            settle(
+              tx,
+              toValue,
+              () => Animated.timing(tx, { toValue, duration: 160, useNativeDriver: true }),
               () => {
                 dispatch(command as never);
                 clearTimeout(stays.current);
@@ -990,7 +1051,7 @@ function StatusCard({
           },
         }),
       ),
-    [dispatch, tx],
+    [dispatch, settle, tx],
   );
   const rotate = tx.interpolate({ inputRange: [-300, 0, 300], outputRange: ['-6deg', '0deg', '6deg'] });
   return (

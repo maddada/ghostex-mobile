@@ -26,6 +26,7 @@ import { listAnswers } from '../../../inventory/listAnswers';
 import { useInventoryStore } from '../../../inventory/store';
 import type { GroupKey } from '../../../search/groups';
 import type { SearchKind } from '../../../search/kinds';
+import type { Fingers } from '../../../search/order';
 import { canOpen, rowOfSession, type SearchRow } from '../../../search/rows';
 import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
 import { GhostexStrokeWidth, SetupPalette } from '../../../theme/palette';
@@ -57,6 +58,9 @@ type Section = {
   group: GroupKey | null;
   data: SearchRow[];
 };
+
+/** iOS also names the fingers on this list alone, which React Native's type leaves out. */
+type ListTouch = { nativeEvent: Record<'touches' | 'changedTouches', Fingers> & { targetTouches?: Fingers } };
 
 export default function SearchPanel({
   visible,
@@ -109,6 +113,7 @@ export default function SearchPanel({
   );
   const empty = query.trim().length === 0;
   const chats = useClosedChats({
+    visible,
     machines: reporting,
     query: history ? query : '',
     projectId: projectHistory?.projectId ?? null,
@@ -206,6 +211,7 @@ export default function SearchPanel({
     Keyboard.dismiss();
     setPreviewed(row);
   }, []);
+  const letGo = (touch?: ListTouch): void => search.follow((order) => order.release(touch?.nativeEvent.touches));
   const showMore = (section: Section): void => {
     if (section.kind !== null) setKind(section.kind);
     else if (section.group !== null) search.openGroup(section.group);
@@ -301,7 +307,10 @@ export default function SearchPanel({
               returnKeyType="search"
               submitBehavior="blurAndSubmit"
               // CDXC:Sessions 2026-12-24 DECISION: User picked "No row looks chosen before you touch it": the first row has no highlight, though the keyboard's Search key still opens it.
-              onSubmitEditing={() => setSubmitted(typed)}
+              onSubmitEditing={() => {
+                if (!search.showShortIds || typed !== query) setSubmitted(typed);
+                else if (first !== undefined) openRow(first);
+              }}
             />
             {typed.length > 0 && restoringKey === null ? (
               <Pressable
@@ -364,7 +373,18 @@ export default function SearchPanel({
           stickySectionHeadersEnabled={false}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
-          onTouchStart={search.touch}
+          onTouchStart={({ nativeEvent: { targetTouches, changedTouches } }: ListTouch) =>
+            search.follow((order) => order.touch(targetTouches ?? changedTouches))
+          }
+          onTouchEnd={letGo}
+          onTouchCancel={letGo}
+          onScrollBeginDrag={() => search.follow((order) => order.move('drag'))}
+          onScrollEndDrag={({ nativeEvent: { contentOffset: at, targetContentOffset: target } }) =>
+            // Android names no target and always tells the end of a glide, also when there is none.
+            search.follow((order) => order.move(target && Math.abs(target.y - at.y) < 0.5 ? null : 'glide'))
+          }
+          onMomentumScrollBegin={() => search.follow((order) => order.move('glide'))}
+          onMomentumScrollEnd={() => search.follow((order) => order.move(null, 'glide'))}
           style={styles.list}
           contentContainerStyle={styles.listContent}
           ListEmptyComponent={nothing}
@@ -379,9 +399,14 @@ export default function SearchPanel({
             : null
         }
         shown={maskText}
-        onClose={() => setPreviewed(null)}
+        onClose={() => {
+          setPreviewed(null);
+          // The finger that opened it may have lifted over the preview, unseen by the list.
+          letGo();
+        }}
         onOpen={(row) => {
           setPreviewed(null);
+          letGo();
           openRow(row);
         }}
       />

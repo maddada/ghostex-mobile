@@ -3,6 +3,7 @@
  * `apps/desktop/assets/titlebar/` (and React imports from `@tabler/icons-react`).
  */
 
+import { memo } from 'react';
 import Svg, { Path, Rect } from 'react-native-svg';
 
 import { COORDINATOR_CROWN_PATHS } from '../../../components/sessions/icons';
@@ -557,15 +558,12 @@ const GLYPHS = {
   // The More actions rows of layout A (CDXC:SessionChat 2026-11-12 in `menus.ts`), each its own glyph.
   robot: {
     paths: [
-      'M6 6a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v4a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2l0 -4',
-      'M12 2v2',
-      'M9 12v9',
-      'M15 12v9',
-      'M5 16l4 -2',
-      'M15 14l4 2',
-      'M9 18h6',
-      'M10 8v.01',
-      'M14 8v.01',
+      'M7 8h10a3 3 0 0 1 3 3v6a3 3 0 0 1 -3 3h-10a3 3 0 0 1 -3 -3v-6a3 3 0 0 1 3 -3',
+      'M12 8v-4',
+      'M2 13v2',
+      'M22 13v2',
+      'M9 13v2',
+      'M15 13v2',
     ],
   },
   folders: {
@@ -649,7 +647,7 @@ export function hasGlyph(name: string): name is GlyphName {
   return Object.prototype.hasOwnProperty.call(GLYPHS, name);
 }
 
-export function Glyph({
+export const Glyph = memo(function Glyph({
   name,
   size,
   color,
@@ -679,7 +677,7 @@ export function Glyph({
       ))}
     </Svg>
   );
-}
+});
 
 /** The permission mode pill's glyphs (`titlebar/mode-advance.svg`, `mode-pause.svg`). */
 export function ModeGlyph({ mode, color }: { mode: 'advance' | 'pause'; color: string }) {

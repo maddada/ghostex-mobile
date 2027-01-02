@@ -39,14 +39,18 @@ export function TablePreviewModal({
   preview: TablePreviewSource | null;
   onClose: () => void;
 }) {
+  if (preview === null) return null;
+  return <TablePreviewBody preview={preview} onClose={onClose} />;
+}
+
+function TablePreviewBody({ preview, onClose }: { preview: TablePreviewSource; onClose: () => void }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
-  useHoldAutoReload(preview !== null, 'table-preview');
+  useHoldAutoReload(true, 'table-preview');
   const safe = useModalSafeArea();
   const { width: screenWidth } = useWindowDimensions();
   const foldTop = useFoldSheetTop();
   const [copied, setCopied] = useState<string | null>(null);
-  if (preview === null) return null;
   const close = () => {
     setCopied(null);
     onClose();

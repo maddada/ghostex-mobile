@@ -254,7 +254,7 @@ function HexBlock({
         <PickerRow
           label="Hex model"
           dependent
-          options={hex.models.map((model) => ({ value: model.id, label: model.name }))}
+          options={hex.models.map((model) => ({ value: model.id, label: model.name, verbatim: true }))}
           value={hex.model ?? hexModel}
           onChange={(model) => void changeDictate(machine, { hexModel: model })}
           card={card}

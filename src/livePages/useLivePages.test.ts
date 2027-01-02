@@ -1,5 +1,5 @@
 import type { LivePage, LivePagesAnswer } from './search';
-import { inOneOrder, projectChoices, withPart } from './useLivePages';
+import { inOneOrder, projectChoices, withAnswer, withPart } from './useLivePages';
 
 declare const describe: (name: string, body: () => void) => void;
 declare const test: (name: string, body: () => void) => void;
@@ -68,4 +68,37 @@ describe('Live pages of several computers', () => {
       [{ a: 'P2' }, 1],
     ]);
   });
+});
+
+type Shown = Parameters<typeof withAnswer>[1];
+const answered = (machineId: string, ...pages: string[]): Shown => ({
+  machineId,
+  pages: pages.map((id) => ({ id })) as unknown as Shown['pages'],
+  answer: null,
+  missing: null,
+});
+const shown = (computers: readonly Shown[]) =>
+  computers.map(({ machineId, pages }) => [machineId, ...pages.map((page) => page.id)]);
+
+test('the first answer shows without the computers that still sleep', () => {
+  expect(shown(withAnswer(['a', 'b', 'c'], answered('b', 'b1'), []))).toEqual([['b', 'b1']]);
+});
+
+test('an answer keeps the order of the computers and what the others show', () => {
+  const before = [answered('a', 'a1'), answered('c', 'c1', 'c2')];
+  expect(shown(withAnswer(['a', 'b', 'c'], answered('b', 'b1'), before))).toEqual([
+    ['a', 'a1'],
+    ['b', 'b1'],
+    ['c', 'c1', 'c2'],
+  ]);
+  expect(shown(withAnswer(['a', 'c'], answered('c', 'c3'), before))).toEqual([
+    ['a', 'a1'],
+    ['c', 'c3'],
+  ]);
+});
+
+test('a computer that is no longer asked goes', () => {
+  expect(shown(withAnswer(['a'], answered('a', 'a2'), [answered('a', 'a1'), answered('b', 'b1')]))).toEqual([
+    ['a', 'a2'],
+  ]);
 });

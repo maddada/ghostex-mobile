@@ -15,7 +15,7 @@
  */
 
 import { useSyncExternalStore } from 'react';
-import { Keyboard, Platform, useWindowDimensions, type KeyboardEvent } from 'react-native';
+import { Dimensions, Keyboard, Platform, useWindowDimensions, type KeyboardEvent } from 'react-native';
 
 import { subscribeReduceMotion } from '../reduceMotion';
 import { configureKeyboardMotion, keyboardMoveDirection } from './keyboardMotion';
@@ -169,6 +169,21 @@ export function useKeyboardState(): KeyboardState {
 /** The keyboard's last reported frame, or null while it is hidden; the same object until it changes. */
 export function useKeyboardFrame(): KeyboardFrame | null {
   return useSyncExternalStore(subscribe, snapshot, snapshot);
+}
+
+/** Imperative subscription to keyboard frame changes without forcing React re-renders. */
+export function subscribeKeyboardFrame(listener: () => void): () => void {
+  return subscribe(listener);
+}
+
+/** The keyboard's current reported frame, or null while hidden (for imperative listeners). */
+export function currentKeyboardFrame(): KeyboardFrame | null {
+  return state.frame;
+}
+
+/** The keyboard's current top edge in window points, or null while hidden (for imperative listeners). */
+export function currentKeyboardTop(windowHeight = Dimensions.get('window').height): number | null {
+  return keyboardTopInWindow(state.frame?.top ?? null, windowHeight);
 }
 
 /** The keyboard's top edge in window points, or null while it is hidden. */

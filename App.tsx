@@ -15,16 +15,19 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import type { RootStackParamList } from './src/navigation/types';
 import { initAlerts } from './src/app/alerts';
+import { notePersonActive } from './src/app/personWaits';
 import { initAutoReconnect, redialAfterServerStop } from './src/app/autoReconnect';
 import { installEasyConnectLinkKeys } from './src/machines/easyConnectLinkKey';
 import { checkForCrashReport, noteCrashRoute } from './src/app/crashReports';
 import { initMobileAnalytics, reportMobileView } from './src/analytics/clientView';
+import { initNetlogSending } from './src/netlog/netlogSending';
 import { flushPendingDeepLink, initDeepLinks, navigationRef } from './src/app/deepLinks';
 import { initShareTarget } from './src/share/shareTarget';
 import { initAppLifecycle } from './src/app/lifecycle';
 import { reconcileInheritedNative } from './src/app/inheritedNative';
 import { preloadStartupStorage } from './src/app/startupStorage';
 import { hydrateRemoteEnvironments } from './src/remote/commands';
+import { initKeptSends } from './src/chat/rust/initKeptSends';
 import { hydrateServerEndpointCache } from './src/chat/rust/serverEndpoint';
 import { initRouteMoveBack } from './src/app/routeMoveBack';
 import { initSettingsSync } from './src/settingsSync/settingsSync';
@@ -39,6 +42,7 @@ import { initPersistentNotification } from './src/app/persistentNotification';
 import { securityNoticeTarget } from './src/app/securityNotice';
 import { movesSavedData } from './src/machines/sameServerHeal';
 import { useMachinesStore } from './src/machines/store';
+import { READ_MARKS_STORAGE_KEY } from './src/inventory/readMarks';
 import { useInventoryStore } from './src/inventory/store';
 import { initAttentionNotifications } from './src/notifications/feedStore';
 import { initPaneLayouts } from './src/panes/store';
@@ -48,6 +52,7 @@ import { useExtraKeysStore } from './src/settings/extraKeys';
 import { initSettingsNativeSync } from './src/settings/nativeSync';
 import { CHECK_ROWS_STORAGE_KEY, loadCheckRows } from './src/screens/settings/checkRows';
 import { useSettingsStore, useWordsInUse } from './src/settings/store';
+import { initReadMarks } from './src/terminal/attention';
 import { initChatGridClaim } from './src/terminal/chatGridClaim';
 import { initTerminalKeepAwake } from './src/terminal/keepAwake';
 import { initTerminalEvents, useTerminalStore } from './src/terminal/sessions';
@@ -74,6 +79,7 @@ import CrashReportPrompt from './src/components/common/CrashReportPrompt';
 import { useBarGeometryStore } from './src/components/common/verticalBar/barGeometry';
 import { useStackHeaderOptions } from './src/components/common/verticalBar/StackHeader';
 import VerticalBarArea, { useTwoColumns } from './src/components/common/verticalBar/VerticalBarArea';
+import { initChatReadAhead } from './src/chat/rust/readAhead';
 import { ChatCoreWebViewHost } from './src/chat/rust/wasm-core/ChatCoreWebView';
 import ExtraKeysEditorScreen from './src/screens/ExtraKeysEditorScreen';
 import FeedbackScreen from './src/screens/FeedbackScreen';
@@ -167,6 +173,7 @@ import { isSettingsRoute } from './src/screens/settings/columnRules';
 import { ArtPage } from './src/theme/ArtPage';
 import { ART_HEADER, isArtPage } from './src/theme/artPages';
 import { useHasScreenArtBackdrop } from './src/theme/ScreenArtBackdrop';
+import { iosScreenStatusBar } from './src/theme/statusBar';
 import { useAppearance } from './src/theme/useAppearance';
 import { useTerminalColours } from './src/theme/useTerminalColours';
 
@@ -292,11 +299,13 @@ function AppContent() {
       RELOAD_RESTORE_STORAGE_KEY,
       VOICE_CAPABLE_STORAGE_KEY,
       CHECK_ROWS_STORAGE_KEY,
+      READ_MARKS_STORAGE_KEY,
     ]);
     loadCheckRows();
     initTerminalEvents();
     initTabTitleSync();
     initNotSentKeys();
+    initReadMarks();
     initZmxDisplayPolicy();
     initAppLifecycle();
     initPersistentNotification();
@@ -309,6 +318,7 @@ function AppContent() {
     initWidgets();
     initPushNotifications();
     initAutoReconnect();
+    initKeptSends();
     initRouteMoveBack();
     // A computer that accepts this phone's own key ends the tunnel on the shared key: dial again on the new one.
     installEasyConnectLinkKeys(redialAfterServerStop);
@@ -318,6 +328,8 @@ function AppContent() {
     initTerminalKeepAwake();
     initChatGridClaim();
     initMobileAnalytics();
+    initNetlogSending();
+    initChatReadAhead();
     initPaneLayouts();
     initAppUpdates();
     // 11.8.0 is the last TestFlight build: a TestFlight install is asked once to switch to the App Store.
@@ -381,7 +393,7 @@ function AppContent() {
   }, []);
 
   return (
-    <GestureHandlerRootView style={styles.root}>
+    <GestureHandlerRootView style={styles.root} onTouchStart={notePersonActive}>
       <SafeAreaProvider>
         {/* Syncs natively downloaded OTA updates into overTheAir.ts without rendering UI. */}
         <OverTheAirWatcher />
@@ -428,6 +440,7 @@ function AppContent() {
                 headerStyle: { backgroundColor: appearance.background },
                 headerTintColor: appearance.foreground,
                 contentStyle: { backgroundColor: appearance.background },
+                ...iosScreenStatusBar(appearance.light),
               }}
             >
               {!hasMachines ? (

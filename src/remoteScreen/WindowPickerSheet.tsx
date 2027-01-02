@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useSheetMount } from '../components/common/useSheetMount';
 import type { MachineConnectionTarget } from '../machines/credentials';
 import { GhostexStrokeWidth } from '../theme/palette';
 import type { Appearance } from '../theme/useAppearance';
@@ -101,9 +102,16 @@ const badgeStyles = StyleSheet.create({
   },
 });
 
-export default function WindowPickerSheet({
+export default function WindowPickerSheet(props: WindowPickerSheetProps) {
+  const { mounted, done } = useSheetMount(props.visible);
+  if (!mounted) return null;
+  return <WindowPickerSheetBody {...props} onClosed={done} />;
+}
+
+function WindowPickerSheetBody({
   visible,
   onClose,
+  onClosed,
   machine,
   displays,
   windows,
@@ -117,7 +125,7 @@ export default function WindowPickerSheet({
   displaysOnly = false,
   onSelectWindow,
   onSelectDisplay,
-}: WindowPickerSheetProps) {
+}: WindowPickerSheetProps & { onClosed: () => void }) {
   const appearance = useRemoteScreenAppearance();
   const layout = useRemoteScreenLayout();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
@@ -205,6 +213,7 @@ export default function WindowPickerSheet({
       testID="window-picker-sheet"
       visible={visible}
       onClose={onClose}
+      onClosed={onClosed}
       title={SnapshotCopy.pickerTitle}
       side="left"
       portraitMaxHeight="82%"

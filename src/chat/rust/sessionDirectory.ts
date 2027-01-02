@@ -26,6 +26,7 @@ export function sameKnownSession(a: ChatKnownSession, b: ChatKnownSession): bool
     a.title === b.title &&
     a.agentId === b.agentId &&
     a.agentName === b.agentName &&
+    a.agentIcon === b.agentIcon &&
     a.coordinator === b.coordinator &&
     a.mainCoordinator === b.mainCoordinator &&
     a.coordinatorWorker === b.coordinatorWorker &&
@@ -94,6 +95,7 @@ export function currentSessionDirectory(): ChatKnownSession[] {
         title: session.displayTitle || session.title,
         agentId: session.agent,
         agentName: session.agentName,
+        agentIcon: session.agentIcon,
         coordinator: session.isCoordinator === true,
         // The `+` picker's "Main" (gx-chat-core `choice_detail`).
         mainCoordinator: session.isMainCoordinator === true,

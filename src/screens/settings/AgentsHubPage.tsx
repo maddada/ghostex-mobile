@@ -54,12 +54,12 @@ function folderName(path: string): string {
  * The projects the Project row offers on `machineId`: the computer's own projects (no worktrees, GBots, Autopilot or
  * the home folder), the one picked even when it isn't among them (a chat in a worktree), and No project first.
  */
-function useProjectOptions(machineId: string | null, picked: string): { value: string; label: string }[] {
+function useProjectOptions(machineId: string | null, picked: string) {
   const projects = useInventoryStore((state) =>
     machineId === null ? undefined : state.inventoriesByMachineId[machineId]?.summary?.projects,
   );
   return useMemo(() => {
-    const options = [{ value: '', label: AgentsHubCopy.noProject }];
+    const options = [{ value: '', label: AgentsHubCopy.noProject, verbatim: false }];
     const seen = new Set<string>(['']);
     for (const project of projects ?? []) {
       const path = project.path ?? '';
@@ -67,9 +67,9 @@ function useProjectOptions(machineId: string | null, picked: string): { value: s
       if (project.gbotsProject || project.autopilotSupervisorProject || project.isNoProject || project.isHome) continue;
       if (project.worktreeParentProjectId.length > 0 && path !== picked) continue;
       seen.add(path);
-      options.push({ value: path, label: project.name || folderName(path) });
+      options.push({ value: path, label: project.name || folderName(path), verbatim: true });
     }
-    if (!seen.has(picked)) options.push({ value: picked, label: folderName(picked) });
+    if (!seen.has(picked)) options.push({ value: picked, label: folderName(picked), verbatim: true });
     return options;
   }, [projects, picked]);
 }

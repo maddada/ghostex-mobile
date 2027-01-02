@@ -25,6 +25,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import Modal from '../../components/common/AppModal';
 import { useModalSafeArea } from '../../components/common/modalSafeArea';
+import { useModalFadeMount } from '../../components/common/useSheetMount';
 
 import { collabCall } from '../../chat/native/cards/collabCall';
 import { machineName, type MachineRecord } from '../../machines/store';
@@ -339,6 +340,7 @@ function CollabBody({
                 <LinkRow
                   key={share.shareId}
                   title={maskShareTitle(share.title)}
+                  verbatim
                   description={`${share.viewers.length} watching · link ${ends(share.expiresAtMs)} · Tap to stop sharing`}
                   onPress={() => void send({ op: 'stop', shareId: share.shareId })}
                 />
@@ -458,21 +460,41 @@ function logTitle(entry: LogEntry, broadcastMode = false, shownText = entry.text
  *
  * CDXC:Settings 2026-12-09 DECISION: User, on the long Settings pages that show a log: "we can move those logs to a pop up modal btw would be fine with me". The page keeps one Open log row and the entries open over it (desktop: settings_modal/fields/log_dialog.rs).
  */
-function LogSheet({
-  visible,
-  log,
-  broadcastMode,
-  onClose,
-}: {
+function LogSheet(props: {
   visible: boolean;
   log: LogEntry[];
   broadcastMode: boolean;
   onClose: () => void;
 }) {
+  const { mounted, done } = useModalFadeMount(props.visible);
+  if (!mounted) return null;
+  return <LogSheetBody {...props} onDismiss={done} />;
+}
+
+function LogSheetBody({
+  visible,
+  log,
+  broadcastMode,
+  onClose,
+  onDismiss,
+}: {
+  visible: boolean;
+  log: LogEntry[];
+  broadcastMode: boolean;
+  onClose: () => void;
+  onDismiss: () => void;
+}) {
   const appearance = useAppearance();
   const safe = useModalSafeArea();
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={onClose}
+      onDismiss={onDismiss}
+      statusBarTranslucent
+    >
       <Pressable
         accessibilityLabel="Close the guest messages log"
         onPress={onClose}

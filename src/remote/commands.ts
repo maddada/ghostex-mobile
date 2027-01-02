@@ -20,7 +20,7 @@ import {
   windowsRawProcess,
   wslProbeFailureDetail,
 } from './powershell';
-import { noteLinkAnswer, trackLinkTransfer } from './linkActivity';
+import { noteLinkAnswer, trackLinkUpload } from './linkActivity';
 import { type CommandPriority, MAX_ADMISSION_WAIT_MS, onConnectionEnding, withCommandChannel } from './channelBudget';
 import { resetAfterAbandonedUpload } from './channelPressure';
 import { logAppEvent } from '../app/appLog';
@@ -119,6 +119,7 @@ function exec(
   command: string,
   timeoutMs: number,
   priority: CommandPriority = 'normal',
+  beforeSend?: () => void,
 ): Promise<ExecResult> {
   return logFailedCommand(
     machineId,
@@ -126,7 +127,10 @@ function exec(
     withCommandChannel(
       machineId,
       timeoutMs,
-      () => noteLinkAnswer(machineId, GhostexNative.exec(machineId, command, timeoutMs)),
+      () => {
+        beforeSend?.();
+        return noteLinkAnswer(machineId, GhostexNative.exec(machineId, command, timeoutMs));
+      },
       priority,
     ),
   );
@@ -138,6 +142,7 @@ function execWithInput(
   input: string,
   timeoutMs: number,
   priority: CommandPriority = 'normal',
+  beforeSend?: () => void,
 ): Promise<ExecResult> {
   return logFailedCommand(
     machineId,
@@ -145,7 +150,10 @@ function execWithInput(
     withCommandChannel(
       machineId,
       timeoutMs,
-      () => noteLinkAnswer(machineId, GhostexNative.execWithInput(machineId, command, input, timeoutMs)),
+      () => {
+        beforeSend?.();
+        return noteLinkAnswer(machineId, GhostexNative.execWithInput(machineId, command, input, timeoutMs));
+      },
       priority,
     ),
   );
@@ -158,8 +166,11 @@ function commandVerb(command: string): string {
   return command.trim().split(/\s+/u)[0]?.slice(0, 24) ?? 'command';
 }
 
+export class CommandWithdrawn extends Error {}
+
 function logFailedCommand<T>(machineId: string, command: string, settled: Promise<T>): Promise<T> {
   return settled.catch((error: unknown) => {
+    if (error instanceof CommandWithdrawn) throw error;
     const code = (error as { code?: unknown } | null)?.code;
     const text = error instanceof Error ? error.message : String(error);
     logAppEvent(
@@ -303,7 +314,7 @@ function uploadNatively(machineId: string, localPath: string, remotePath: string
   // same length) when the reset looks for one. The slot is still given back only when the native call settles
   // (`withCommandChannel`), which the reset makes happen.
   const upload = withCommandChannel(machineId, MAX_ADMISSION_WAIT_MS, () =>
-    trackLinkTransfer(machineId, deadlineMs, () => {
+    trackLinkUpload(machineId, deadlineMs, () => {
       startDeadline();
       return GhostexNative.uploadFile(machineId, localPath, remotePath);
     }),
@@ -335,7 +346,7 @@ async function uploadInPieces(
           machineId,
           command,
           withCommandChannel(machineId, MAX_ADMISSION_WAIT_MS, () =>
-            trackLinkTransfer(machineId, timeoutMs, () =>
+            trackLinkUpload(machineId, timeoutMs, () =>
               GhostexNative.execWithInput(machineId, command, base64Bytes(piece), timeoutMs),
             ),
           ),
@@ -482,12 +493,13 @@ async function execScript(
   script: string,
   timeoutMs: number,
   priority: CommandPriority = 'normal',
+  beforeSend?: () => void,
 ): Promise<ExecResult> {
   // The script travels as base64 read through `$input`: a `[Console]::In` read hangs when it arrives late.
   const loader = powershellCommand(
     powershellPrelude + `& ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString(${stdinBase64Bytes})))`,
   );
-  return readableResult(await execWithInput(machineId, loader, stdinBase64(script), timeoutMs, priority));
+  return readableResult(await execWithInput(machineId, loader, stdinBase64(script), timeoutMs, priority, beforeSend));
 }
 
 function readableResult(result: ExecResult): ExecResult {
@@ -500,13 +512,15 @@ function runCommandForEnv(
   command: string,
   timeoutMs: number,
   priority: CommandPriority = 'normal',
+  beforeSend?: () => void,
 ): Promise<ExecResult> {
-  if (target.kind === 'posix') return exec(machineId, loginShellCommand(command), timeoutMs, priority);
+  if (target.kind === 'posix') return exec(machineId, loginShellCommand(command), timeoutMs, priority, beforeSend);
   return execScript(
     machineId,
     target.kind === 'powershell' ? windowsCliScript(cliArguments(command)) : wslScript(target, command),
     timeoutMs,
     priority,
+    beforeSend,
   );
 }
 
@@ -515,16 +529,22 @@ export async function execRemoteCommand(
   command: string,
   timeoutMs: number,
   priority: CommandPriority = 'normal',
+  /** A one-shot command checks its target after waiting for a channel. A nonzero exit cannot safely be replayed. */
+  beforeSend?: () => void,
 ): Promise<ExecResult> {
-  if (isDemoMachineId(machineId)) return execDemoCommand(command);
+  if (isDemoMachineId(machineId)) {
+    beforeSend?.();
+    return execDemoCommand(command);
+  }
   const target = await remoteEnvironment(machineId);
   const wasVerified = verifiedThisConnection.has(machineId);
-  const result = await runCommandForEnv(machineId, target, command, timeoutMs, priority);
+  const result = await runCommandForEnv(machineId, target, command, timeoutMs, priority, beforeSend);
   if (wasVerified) return result;
   if (result.exitCode === 0) {
     verifiedThisConnection.add(machineId);
     return result;
   }
+  if (beforeSend) return result;
   try {
     const fresh = await reprobeEnvironment(machineId);
     if (!sameRemoteEnvironment(target, fresh)) {

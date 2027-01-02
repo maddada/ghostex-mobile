@@ -17,6 +17,9 @@ object GhostexErrorCode {
   const val UNREACHABLE = "E_UNREACHABLE"
   const val REFUSED = "E_REFUSED"
   const val TIMEOUT = "E_TIMEOUT"
+
+  /** connect: `disconnect` or another connect under the same id called it off. */
+  const val CANCELLED = "E_CANCELLED"
   const val NOT_CONNECTED = "E_NOT_CONNECTED"
   const val CHANNEL_FAILED = "E_CHANNEL_FAILED"
   const val SFTP_FAILED = "E_SFTP_FAILED"
@@ -33,10 +36,10 @@ object GhostexErrorCode {
   /** shareContentUri: no screen to open the share sheet from, or no app takes the file. */
   const val SHARE_UNAVAILABLE = "E_SHARE_UNAVAILABLE"
 
-  /** saveImageToPhotos: the gallery refused the picture. */
+  /** saveImageToPhotos, saveToDownloads: the phone refused the file. */
   const val SAVE_FAILED = "E_SAVE_FAILED"
 
-  /** saveImageToPhotos: Android before 10, where saving would need the storage permission. */
+  /** saveImageToPhotos, saveToDownloads: Android before 10, where saving would need the storage permission. */
   const val SAVE_UNSUPPORTED = "E_SAVE_UNSUPPORTED"
 }
 

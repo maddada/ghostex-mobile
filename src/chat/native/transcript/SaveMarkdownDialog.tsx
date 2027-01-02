@@ -16,7 +16,6 @@
  */
 
 import { File, Paths } from 'expo-file-system';
-import { useRef } from 'react';
 import { ActivityIndicator, Platform, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import Modal from '../../../components/common/AppModal';
@@ -26,7 +25,7 @@ import KeyboardAwareScrollView from '../../../components/common/keyboard/Keyboar
 import type { RustChat } from '../../rust/useRustChat';
 import { useEchoedText } from '../cards/useEchoedText';
 import { Glyph } from '../composer/icons';
-import { isTrue, obj, str } from './json';
+import { isTrue, obj, str, type JsonRecord } from './json';
 import { useSaveMarkdownSource } from './saveMarkdownStore';
 import { useTranscriptTheme } from './theme';
 import { useHoldAutoReload } from '../../../updates/reloadRestore';
@@ -52,25 +51,23 @@ async function shareMarkdown(markdown: string, fileName: string): Promise<void> 
 }
 
 export function SaveMarkdownDialog({ chat }: { chat: RustChat }) {
+  const state = obj(chat.state?.document?.saveMarkdown);
+  if (state === null) return null;
+  return <SaveMarkdownDialogBody chat={chat} state={state} />;
+}
+
+function SaveMarkdownDialogBody({ chat, state }: { chat: RustChat; state: JsonRecord }) {
   const theme = useTranscriptTheme();
   const markdown = useSaveMarkdownSource((store) => store.markdown);
-  const state = obj(chat.state?.document?.saveMarkdown);
-  useHoldAutoReload(state !== null, 'save-markdown');
-  // Every open is a new sheet: the echo bookkeeping restarts with it.
-  const generation = useRef(0);
-  const wasOpen = useRef(false);
-  if (state !== null && !wasOpen.current) generation.current += 1;
-  wasOpen.current = state !== null;
-  const identity = String(generation.current);
+  useHoldAutoReload(true, 'save-markdown');
   const { dispatch } = chat;
-  const [folder, setFolder] = useEchoedText(identity, str(state, 'folder'), (value) =>
+  const [folder, setFolder] = useEchoedText('save-markdown', str(state, 'folder'), (value) =>
     dispatch({ type: 'markdownSaveFolder', value }),
   );
-  const [fileName, setFileName] = useEchoedText(identity, str(state, 'fileName'), (value) =>
+  const [fileName, setFileName] = useEchoedText('save-markdown', str(state, 'fileName'), (value) =>
     dispatch({ type: 'markdownSaveName', value }),
   );
   const placement = useFoldCardPlacement({ avoidsKeyboard: true, belowSafeAreaTop: true });
-  if (state === null) return null;
   const saving = isTrue(state, 'saving');
   const unavailable = isTrue(state, 'loading') || str(state, 'listingError').length > 0;
   const folderError = str(state, 'folderError') || str(state, 'listingError');

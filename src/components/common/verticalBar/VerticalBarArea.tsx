@@ -395,7 +395,6 @@ export default function VerticalBarArea({ children }: { children: ReactNode }) {
     canObserveBarLayout() ? { kind: 'waiting' } : { kind: 'none' },
   );
   const [rail, setRail] = useState<RailSlot | null>(null);
-  const keyboardFrame = useKeyboardFrame();
   const windowSize = useWindowDimensions();
   const sizeKey = windowSizeKey(windowSize);
   // The window size React Native reports, for the bar layout reports to note when they arrive. A report
@@ -413,11 +412,6 @@ export default function VerticalBarArea({ children }: { children: ReactNode }) {
   // never because one shows or hides. A frame left from before a turn or fold is not this window's and
   // teaches nothing (`keyboardHeightForWindow`).
   const keyboardHeight = useBarGeometryStore((state) => keyboardHeightFor(windowSize, state.keyboardHeights));
-  const recordKeyboardHeight = useBarGeometryStore((state) => state.recordKeyboardHeight);
-  useEffect(() => {
-    const height = keyboardHeightForWindow(keyboardFrame, windowSize);
-    if (height !== null) recordKeyboardHeight(sizeKey, height);
-  }, [keyboardFrame, windowSize, sizeKey, recordKeyboardHeight]);
   const live = observation.kind === 'live' ? observation.live : null;
   const waiting = observation.kind === 'waiting';
   const layout = useMemo(
@@ -552,6 +546,9 @@ export default function VerticalBarArea({ children }: { children: ReactNode }) {
                         ))}
                       </View>
                     ) : null}
+                    {canObserveBarLayout() ? (
+                      <KeyboardHeightRecorder windowSize={windowSize} sizeKey={sizeKey} />
+                    ) : null}
                     <MissingAgentNotice bar={space} />
                   </View>
                 </RailContext.Provider>
@@ -562,6 +559,26 @@ export default function VerticalBarArea({ children }: { children: ReactNode }) {
       </ChromeContext.Provider>
     </SpaceContext.Provider>
   );
+}
+
+/**
+ * Records the tallest keyboard seen for a window size (`barGeometry.ts`) without re-rendering
+ * `VerticalBarArea` on every keyboard frame. Mounted only where system bar layouts can be observed.
+ */
+function KeyboardHeightRecorder({
+  windowSize,
+  sizeKey,
+}: {
+  windowSize: { width: number; height: number };
+  sizeKey: string;
+}) {
+  const keyboardFrame = useKeyboardFrame();
+  const recordKeyboardHeight = useBarGeometryStore((state) => state.recordKeyboardHeight);
+  useEffect(() => {
+    const height = keyboardHeightForWindow(keyboardFrame, windowSize);
+    if (height !== null) recordKeyboardHeight(sizeKey, height);
+  }, [keyboardFrame, windowSize, sizeKey, recordKeyboardHeight]);
+  return null;
 }
 
 /**

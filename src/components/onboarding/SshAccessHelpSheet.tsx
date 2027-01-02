@@ -14,6 +14,7 @@ import Svg, { Path } from 'react-native-svg';
 import { SshAccessCopy } from '../../copy/machines';
 import { GhostexRadii, GhostexStrokeWidth, SetupPalette } from '../../theme/palette';
 import BottomSheet from '../common/BottomSheet';
+import { useSheetMount } from '../common/useSheetMount';
 import { SetupButton, StepNumber, useSetupText } from './SetupPrimitives';
 
 export type SshOs = 'macos' | 'windows' | 'linux';
@@ -127,11 +128,16 @@ export type SshAccessHelpSheetProps = {
   onClose: () => void;
 };
 
-export default function SshAccessHelpSheet({ os, onClose }: SshAccessHelpSheetProps) {
+export default function SshAccessHelpSheet(props: SshAccessHelpSheetProps) {
+  const { mounted, done } = useSheetMount(props.os !== null);
+  return mounted ? <SshAccessHelpSheetBody {...props} onClosed={done} /> : null;
+}
+
+function SshAccessHelpSheetBody({ os, onClose, onClosed }: SshAccessHelpSheetProps & { onClosed: () => void }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   return (
-    <BottomSheet visible={os !== null} onClose={onClose}>
+    <BottomSheet visible={os !== null} onClose={onClose} onClosed={onClosed}>
       {os !== null ? <SshAccessHelpContent os={os} /> : null}
       <SetupButton variant="primary" label={SshAccessCopy.done} onPress={onClose} style={styles.done} />
     </BottomSheet>

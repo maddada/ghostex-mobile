@@ -15,10 +15,25 @@ import { useMemo, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import BottomSheet from '../../components/common/BottomSheet';
+import { useSheetMount } from '../../components/common/useSheetMount';
 import { t } from '../../i18n';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
 export function CompactSizesSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+  const { mounted, done } = useSheetMount(visible);
+  if (!mounted) return null;
+  return <CompactSizesSheetBody visible={visible} onClose={onClose} onClosed={done} />;
+}
+
+function CompactSizesSheetBody({
+  visible,
+  onClose,
+  onClosed,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  onClosed: () => void;
+}) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
 
@@ -38,7 +53,7 @@ export function CompactSizesSheet({ visible, onClose }: { visible: boolean; onCl
   );
 
   return (
-    <BottomSheet visible={visible} onClose={onClose}>
+    <BottomSheet visible={visible} onClose={onClose} onClosed={onClosed}>
       <View style={styles.root}>
         <View style={styles.head}>
           <Text accessibilityRole="header" style={styles.title}>

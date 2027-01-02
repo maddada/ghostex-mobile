@@ -56,6 +56,7 @@ import { onPairingChanged } from '../machines/pairingEpoch';
 import { Glyph } from '../chat/native/transcript/icons';
 import { MONO_FONT, themedStyles, useTranscriptTheme } from '../chat/native/transcript/theme';
 import ActionSheet, { type ActionSheetItem } from '../components/common/ActionSheet';
+import { useSheetMount } from '../components/common/useSheetMount';
 import NoticeToast, { type Notice } from '../components/common/NoticeToast';
 import PromptDialog from '../components/common/PromptDialog';
 import { BeadsCopy } from '../copy';
@@ -237,7 +238,6 @@ function BeadScreenView({ navigation, route }: Props) {
 
   // Bead titles, labels and links are the project's own words: masked in Broadcast mode (the header too).
   const shownEpicTitle = useWasmMaskedText(epic !== null ? epic.title : '');
-  const maskedSheet = useWasmMaskedTexts([sheet?.title ?? '', sheet?.subtitle ?? '']);
   useLayoutEffect(() => {
     navigation.setOptions({
       title: shownEpicTitle,
@@ -696,13 +696,7 @@ function BeadScreenView({ navigation, route }: Props) {
           />
         </View>
       </ScrollView>
-      <ActionSheet
-        visible={sheet !== null}
-        title={maskedSheet(sheet?.title ?? '')}
-        subtitle={sheet?.subtitle !== undefined ? maskedSheet(sheet.subtitle) : undefined}
-        items={sheet?.items ?? []}
-        onClose={() => setSheet(null)}
-      />
+      <BeadActionSheet sheet={sheet} onClose={() => setSheet(null)} />
       {prompt !== null ? (
         <PromptDialog
           visible
@@ -722,6 +716,34 @@ function BeadScreenView({ navigation, route }: Props) {
       ) : null}
       <NoticeToast notice={toast} bottom={insets.bottom + 24} />
     </View>
+  );
+}
+
+function BeadActionSheet({ sheet, onClose }: { sheet: Sheet; onClose: () => void }) {
+  const { mounted, done } = useSheetMount(sheet !== null);
+  if (!mounted) return null;
+  return <BeadActionSheetBody sheet={sheet} onClose={onClose} onClosed={done} />;
+}
+
+function BeadActionSheetBody({
+  sheet,
+  onClose,
+  onClosed,
+}: {
+  sheet: Sheet;
+  onClose: () => void;
+  onClosed: () => void;
+}) {
+  const maskedSheet = useWasmMaskedTexts([sheet?.title ?? '', sheet?.subtitle ?? '']);
+  return (
+    <ActionSheet
+      visible={sheet !== null}
+      title={maskedSheet(sheet?.title ?? '')}
+      subtitle={sheet?.subtitle !== undefined ? maskedSheet(sheet.subtitle) : undefined}
+      items={sheet?.items ?? []}
+      onClose={onClose}
+      onClosed={onClosed}
+    />
   );
 }
 

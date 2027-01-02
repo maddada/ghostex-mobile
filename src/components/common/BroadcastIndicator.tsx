@@ -26,6 +26,11 @@ import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
 export default function BroadcastIndicator() {
   const active = useBroadcastMode();
+  if (!active) return null;
+  return <BroadcastIndicatorPill />;
+}
+
+function BroadcastIndicatorPill() {
   const autoSource = useBroadcastModeAuto();
   const autoOn = useBroadcastAutoOn();
   const asked = useBroadcastPillPlace();
@@ -35,8 +40,6 @@ export default function BroadcastIndicator() {
   const insets = useSafeAreaInsets();
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
-
-  if (!active) return null;
 
   const autoHint =
     autoSource.startsWith('phoneCapture:')

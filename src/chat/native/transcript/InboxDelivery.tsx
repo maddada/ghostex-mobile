@@ -1,8 +1,9 @@
 /**
  * What a coordinator's threads did, in its chat: a bubble with a small tail beside the thread's agent
- * icon. A tap on the icon names the chat and can open it. News, a delivery the user dealt with (with
- * the check on its corner) and an answered or seen Live page (with a small picture of itself, from
- * `PageCard.tsx`) all draw this way.
+ * icon, its time below. A tap on the icon names the chat and can open it. News, a delivery the user
+ * dealt with (a small check beside its time) and an answered or seen Live page (with a small picture
+ * of itself, from `PageCard.tsx`) all draw this way. A bubble that opens something stands out a little
+ * and ends in an arrow; one with nothing to open is flat.
  *
  * CDXC:Coordinators 2027-01-01 SEE-ALSO: packages/gx-chat-core/src/transcript/inbox_deliveries.rs
  * (the user's decisions, the words and the icons) and
@@ -14,6 +15,7 @@ import { Image, Pressable, Text, View, type LayoutChangeEvent } from 'react-nati
 
 import { showToast } from '../../../components/common/toastStore';
 import type { ProjectedMessage } from '../../rust/document';
+import { GhostexUiScale } from '../../../theme/palette';
 import { answeredColor } from '../cards/askCard';
 import { CardMoreMenu } from '../cards/CardMoreMenu';
 import { Glyph, hasGlyph } from '../composer/icons';
@@ -24,20 +26,20 @@ import { useTranscriptEnv } from './context';
 import { obj, str, type JsonRecord } from './json';
 import { Markdown } from './markdown/Markdown';
 import { OWNS_HOLD } from './messageSelection';
-import { QuietLinesContext } from './quietView';
+import { useQuietLines } from './quietLinesSource';
 import { inboxKeyOf, openWaitingCard } from './replyCardStore';
 import { highlightLabel, useRowFind } from './searchHighlight';
 import { steadyHold } from './steadyHold';
 import type { TranscriptTheme } from './theme';
 
-/** Set for a row that stands beside its thread's icon: its time, for the end of its words. */
+/** Set for a row that stands beside its thread's icon: its time, for the line below its bubble. */
 export const DeliveredRow = createContext<string | null>(null);
 
 /** `children` beside the icon of the thread `message` came from. */
 export function Delivered({ message, children }: { message: ProjectedMessage; children: ReactNode }) {
   const { dispatch, theme } = useTranscriptEnv();
   // A chat without headings for its days (an older computer) names the day in each time.
-  const headed = (useContext(QuietLinesContext)?.days.size ?? 0) > 0;
+  const headed = useQuietLines((lines) => (lines?.days.size ?? 0) > 0);
   const card = obj(obj(message.delivered)?.card);
   if (card === null) return <>{children}</>;
   const time = headed ? str(obj(message.delivered) ?? {}, 'time') || str(card, 'time') : str(obj(message.time) ?? {}, 'label');
@@ -59,19 +61,22 @@ export function Delivered({ message, children }: { message: ProjectedMessage; ch
       <View style={styles.beside}>
         <DeliveredRow.Provider value={time}>
           {news ? (
-            <Pressable
-              accessibilityRole={open === null ? undefined : 'button'}
-              disabled={open === null}
-              onPress={open ?? undefined}
-              style={({ pressed }) => [bubbleStyle(theme), pressed && { opacity: 0.8 }]}
-            >
-              <View style={styles.words}>
-                <View style={styles.said}>
-                  <Markdown text={message.text ?? ''} realText={message.realText} references={message.markdownReferences} />
+            <>
+              <Pressable
+                accessibilityRole={open === null ? undefined : 'button'}
+                disabled={open === null}
+                onPress={open ?? undefined}
+                style={({ pressed }) => bubbleStyle(theme, open !== null, pressed)}
+              >
+                <View style={styles.words}>
+                  <View style={styles.said}>
+                    <Markdown text={message.text ?? ''} realText={message.realText} references={message.markdownReferences} />
+                  </View>
+                  {open !== null ? <BubbleArrow /> : null}
                 </View>
-                <BubbleTime time={time} />
-              </View>
-            </Pressable>
+              </Pressable>
+              <UnderBubble time={time} />
+            </>
           ) : (
             children
           )}
@@ -88,17 +93,45 @@ const openThreadCommand = (session: JsonRecord) => ({
   sessionId: session.sessionId,
 });
 
-const bubbleStyle = (theme: TranscriptTheme) => [
+/** A bubble's look; one that `opens` something is a little above the chat, and sinks under a finger. */
+const bubbleStyle = (theme: TranscriptTheme, opens: boolean, pressed: boolean) => [
   styles.bubble,
   { backgroundColor: theme.cardRow, borderColor: theme.border },
+  opens && !pressed && { backgroundColor: theme.light ? theme.cardPanel : theme.neutralFill },
+  opens && { borderColor: pressed ? theme.cardMuted : theme.controlBorder },
 ];
 
-function BubbleTime({ time }: { time: string }) {
+/** What a bubble opens, at the end of its words: something in Ghostex, or a pull request. */
+function BubbleArrow({ out = false }: { out?: boolean }) {
   const { theme } = useTranscriptEnv();
-  return time.length > 0 ? <Text style={[styles.time, { color: theme.muted }]}>{time}</Text> : null;
+  return (
+    <View style={styles.arrow}>
+      <Glyph name={out ? 'arrow-up-right' : 'chevron-right'} size={15} color={theme.cardMuted} />
+    </View>
+  );
 }
 
-/** What the user dealt with: its icon and title, a page's picture on top and the check on the corner. */
+/** The line below a bubble: its time, and the check of what the user did, which a tap names. */
+function UnderBubble({ time, happened = '' }: { time: string; happened?: string }) {
+  const { theme } = useTranscriptEnv();
+  return (
+    <View style={styles.under}>
+      {time.length > 0 ? <Text style={[styles.time, { color: theme.muted }]}>{time}</Text> : null}
+      {happened.length > 0 ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={happened}
+          hitSlop={12}
+          onPress={() => showToast(happened, { kind: 'success' })}
+        >
+          <Glyph name="circle-check-filled" size={13} color={answeredColor(theme.light)} />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+/** What the user dealt with: its icon and title, a page's picture on top, its time and check below. */
 export function InboxCard({
   id,
   icon,
@@ -106,6 +139,7 @@ export function InboxCard({
   title,
   happened,
   picture,
+  opens = 'here',
   onPress,
   onHold,
   onLayout,
@@ -120,6 +154,8 @@ export function InboxCard({
   happened: string;
   /** A page's picture, as a data address. */
   picture?: string;
+  /** What a tap opens: something in Ghostex, a pull request, or nothing. */
+  opens?: 'here' | 'pullRequest' | 'nothing';
   onPress(): void;
   onHold(): void;
   onLayout?: (event: LayoutChangeEvent) => void;
@@ -132,15 +168,14 @@ export function InboxCard({
   return (
     <View style={styles.checked} onLayout={onLayout}>
       <Pressable
-        accessibilityRole="button"
+        accessibilityRole={opens === 'nothing' ? undefined : 'button'}
         accessibilityLabel={[label, title, happened].filter((part) => part.length > 0).join(', ')}
         onPress={onPress}
         {...steadyHold(onHold)}
         nativeID={OWNS_HOLD}
         style={({ pressed }) => [
-          bubbleStyle(theme),
+          bubbleStyle(theme, opens !== 'nothing', pressed),
           picture !== undefined && styles.pictured,
-          pressed && { opacity: 0.8 },
         ]}
       >
         {picture !== undefined ? (
@@ -153,21 +188,11 @@ export function InboxCard({
           <Text numberOfLines={3} style={[styles.title, { color: theme.foreground }]}>
             {highlightLabel(title, find, `inbox-delivery:${id}`)}
           </Text>
-          <BubbleTime time={time} />
+          {opens !== 'nothing' ? <BubbleArrow out={opens === 'pullRequest'} /> : null}
         </View>
         {children}
       </Pressable>
-      {happened.length > 0 ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={happened}
-          hitSlop={12}
-          onPress={() => showToast(happened, { kind: 'success' })}
-          style={[styles.check, { backgroundColor: theme.background }]}
-        >
-          <Glyph name="circle-check-filled" size={17} color={answeredColor(theme.light)} />
-        </Pressable>
-      ) : null}
+      <UnderBubble time={time} happened={happened} />
     </View>
   );
 }
@@ -180,8 +205,20 @@ export function InboxDelivery({ message, card }: { message: ProjectedMessage; ca
   const openThread = session === null ? null : openThreadCommand(session);
   const title = str(card, 'title');
   const pageUrl = str(obj(card.page), 'url');
-  // Its Live page, its card in the Inbox while the Inbox still has it, else the thread that sent it.
+  const link = str(card, 'link');
+  const opens =
+    link.length > 0
+      ? 'pullRequest'
+      : pageUrl.length > 0 || openThread !== null || inboxKeyOf(dispatch, str(card, 'itemId')) !== null
+        ? 'here'
+        : 'nothing';
+  // Its pull request, its Live page, its card in the Inbox while the Inbox still has it, else the
+  // thread that sent it.
   const open = () => {
+    if (link.length > 0) {
+      dispatch({ type: 'openMarkdownLink', href: link, external: false });
+      return;
+    }
     if (pageUrl.length > 0) {
       dispatch({ type: 'openMarkdownLink', href: pageUrl, external: false });
       return;
@@ -203,6 +240,7 @@ export function InboxDelivery({ message, card }: { message: ProjectedMessage; ca
       label={str(card, 'tooltip')}
       title={title}
       happened={str(card, 'happened')}
+      opens={opens}
       onPress={open}
       onHold={() => setHeld(true)}
     >
@@ -220,8 +258,8 @@ export function InboxDelivery({ message, card }: { message: ProjectedMessage; ca
 
 const AVATAR = 30;
 const RADIUS = 15;
-/** How far the check reaches over the bubble's corner. */
-const CHECK_OUT = 6;
+/** The line below a bubble, which its thread's icon stands above. */
+const UNDER = 20;
 
 const styles = chatTextSheet({
   row: { flexDirection: 'row', alignItems: 'flex-end', gap: 9, minWidth: 0 },
@@ -232,8 +270,9 @@ const styles = chatTextSheet({
     flexShrink: 0,
     alignItems: 'center',
     justifyContent: 'center',
+    marginBottom: UNDER,
   },
-  // Room at the right for the check, and so a bubble never reads as the user's own message.
+  // Room at the right, so a bubble never reads as the user's own message.
   beside: { flex: 1, minWidth: 0, paddingRight: 24 },
   bubble: {
     alignSelf: 'flex-start',
@@ -250,7 +289,8 @@ const styles = chatTextSheet({
   said: { flexShrink: 1, minWidth: 0 },
   icon: { alignSelf: 'flex-start', paddingTop: 3, marginRight: -2 },
   title: { flexShrink: 1, minWidth: 0, fontSize: 15, lineHeight: 21 },
-  time: { flexShrink: 0, fontSize: 11.5, lineHeight: 18 },
+  arrow: { flexShrink: 0, alignSelf: 'center', marginLeft: 'auto' },
+  under: { height: UNDER, flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 4 },
+  time: { flexShrink: 0, fontSize: GhostexUiScale.textTime },
   checked: { alignSelf: 'flex-start', maxWidth: '100%', minWidth: 0 },
-  check: { position: 'absolute', top: -CHECK_OUT, right: -CHECK_OUT, borderRadius: 9 },
 });

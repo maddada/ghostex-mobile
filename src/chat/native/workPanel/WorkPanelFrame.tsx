@@ -2,7 +2,7 @@
  * The Work panel's own part: the whole screen but the phone's status bar, its bar with the Inbox's buttons and the ×,
  * how it comes and goes, and the swipe down at its top that closes it. The rows are `WorkDock`'s (`WorkCards.tsx`).
  */
-import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
 import {
   Animated,
   Keyboard,
@@ -27,6 +27,7 @@ import { Glyph, type GlyphName } from '../cards/icons';
 import { useChatShown } from '../chatShown';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { SeenRowsArea, type SeenRows } from './SeenRows';
+import { useWorkPanelAfterClose } from './host';
 import { noteWorkPanelPlace, workPanelPlace } from './store';
 
 /** How far a finger goes down before the panel follows it, and to a side before it is a row's. */
@@ -37,6 +38,7 @@ export function WorkPanelFrame({
   open,
   held,
   onClose: close,
+  onAfterClose,
   buttons,
   top,
   rows,
@@ -50,6 +52,8 @@ export function WorkPanelFrame({
   /** The chat's masks are held: no row is drawn, and the list's place waits for them. */
   held: boolean;
   onClose: () => void;
+  /** Fires once the panel's closing animation finishes and its content has unmounted. */
+  onAfterClose?: () => void;
   /** Between the name and the ×. */
   buttons: ReactNode;
   /** Under the bar, over the list: it does not scroll away. */
@@ -78,25 +82,6 @@ export function WorkPanelFrame({
   };
 
   const drag = useRef(new Animated.Value(0)).current;
-  const [atTop, setAtTop] = useState(true);
-  const settle = () => Animated.spring(drag, { toValue: 0, overshootClamping: true, useNativeDriver: true }).start();
-  const scroll = useNativeGesture({});
-  const pan = usePanGesture({
-    runOnJS: true,
-    enabled: open && atTop,
-    activeOffsetY: DRAG_FROM,
-    failOffsetY: -DRAG_FROM / 2,
-    failOffsetX: [-DRAG_FROM, DRAG_FROM],
-    maxPointers: 1,
-    simultaneousWith: scroll,
-    onUpdate: ({ translationY }) => drag.setValue(Math.max(0, translationY)),
-    onDeactivate: ({ translationY, velocityY, canceled }) => {
-      const flicked = translationY > 0 && velocityY / 1000 >= GRABBER_CLOSE_VELOCITY;
-      if (!canceled && (translationY >= GRABBER_CLOSE_DISTANCE || flicked)) onClose();
-      else settle();
-    },
-  });
-
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const [listTop, setListTop] = useState(0);
   const place: DockArtPlace | null = size === null ? null : { x: styles.rows.padding, y: listTop, ...size };
@@ -105,6 +90,20 @@ export function WorkPanelFrame({
   useLayoutEffect(() => {
     if (!mounted) rows.reset();
   }, [mounted, rows]);
+  const layerAfterClose = useWorkPanelAfterClose();
+  const afterCloseRef = useRef({ onAfterClose, layerAfterClose });
+  afterCloseRef.current = { onAfterClose, layerAfterClose };
+  const openRef = useRef(open);
+  openRef.current = open;
+  const wasMounted = useRef(mounted);
+  useEffect(() => {
+    const prev = wasMounted.current;
+    wasMounted.current = mounted;
+    if (prev && !mounted && !openRef.current) {
+      afterCloseRef.current.onAfterClose?.();
+      afterCloseRef.current.layerAfterClose?.();
+    }
+  }, [mounted]);
   // Opened again while it still slides away after a swipe: not from where the finger left it.
   useLayoutEffect(() => {
     if (open) drag.setValue(0);
@@ -117,74 +116,116 @@ export function WorkPanelFrame({
   };
   const scrolled = (y: number) => {
     rows.scrolled(y);
-    setAtTop(y <= 0);
     if (open && restored.current) noteWorkPanelPlace(chat, y);
   };
   return (
     <>
-      <GestureDetector gesture={pan}>
-        <Animated.View
-          testID="work-panel"
-          accessibilityViewIsModal
-          accessibilityLabel="Work"
-          onAccessibilityEscape={onClose}
-          onLayout={onLayout}
-          pointerEvents={open ? 'auto' : 'none'}
-          style={[
-            StyleSheet.absoluteFill,
-            { backgroundColor: P.background, transform: [{ translateY: Animated.add(translateY, drag) }] },
-          ]}
-        >
-          <ScreenArtBackdrop baseColor={P.background} area="chat" lightOverride={P.light} />
-          <View style={{ height: insets.top }} />
-          <View style={[styles.bar, { marginLeft: insets.left, marginRight: insets.right }]}>
-            <View accessibilityRole="header" accessibilityLabel={InboxCopy.title} style={styles.name}>
-              <Glyph name="inbox" size={16} color={P.foreground} />
-              <Text style={styles.nameText} numberOfLines={1}>
-                {InboxCopy.title}
-              </Text>
-            </View>
-            {drawn.buttons}
-            <PanelButton icon="x" label="Close" onPress={onClose} testID="work-panel-close" />
-          </View>
-          {drawn.top}
-          <View
-            style={[styles.list, { marginLeft: insets.left, marginRight: insets.right }]}
-            onLayout={({ nativeEvent }) => setListTop(nativeEvent.layout.y)}
+      <SwipeDown drag={drag} onClose={onClose}>
+        {(scroll, tellTop) => (
+          <Animated.View
+            testID="work-panel"
+            accessibilityViewIsModal
+            accessibilityLabel="Work"
+            onAccessibilityEscape={onClose}
+            onLayout={onLayout}
+            pointerEvents={open ? 'auto' : 'none'}
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: P.background, transform: [{ translateY: Animated.add(translateY, drag) }] },
+            ]}
           >
-            <SeenRowsArea value={rows}>
-              {drawn.hold(
-                <GestureDetector gesture={scroll}>
-                  <StickyDockScroll
-                    ref={list}
-                    place={place}
-                    style={styles.fill}
-                    contentContainerStyle={[styles.rows, { paddingBottom: insets.bottom + styles.rows.padding }]}
-                    overScrollMode="never"
-                    keyboardShouldPersistTaps="handled"
-                    // What arrives above the rows in view pushes nothing under the thumb.
-                    maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 4 }}
-                    onScrolled={scrolled}
-                    onLayout={({ nativeEvent }) => rows.resized(nativeEvent.layout.height)}
-                    onContentSizeChange={(_, height) => {
-                      if (restored.current || held || height === 0) return;
-                      restored.current = true;
-                      const y = workPanelPlace(chat);
-                      if (y > 0) list.current?.scrollTo({ y, animated: false });
-                    }}
-                  >
-                    {drawn.children}
-                  </StickyDockScroll>
-                </GestureDetector>,
-              )}
-            </SeenRowsArea>
-          </View>
-        </Animated.View>
-      </GestureDetector>
+            <ScreenArtBackdrop baseColor={P.background} area="chat" lightOverride={P.light} />
+            <View style={{ height: insets.top }} />
+            <View style={[styles.bar, { marginLeft: insets.left, marginRight: insets.right }]}>
+              <View accessibilityRole="header" accessibilityLabel={InboxCopy.title} style={styles.name}>
+                <Glyph name="inbox" size={16} color={P.foreground} />
+                <Text style={styles.nameText} numberOfLines={1}>
+                  {InboxCopy.title}
+                </Text>
+              </View>
+              {drawn.buttons}
+              <PanelButton icon="x" label="Close" onPress={onClose} testID="work-panel-close" />
+            </View>
+            {drawn.top}
+            <View
+              style={[styles.list, { marginLeft: insets.left, marginRight: insets.right }]}
+              onLayout={({ nativeEvent }) => setListTop(nativeEvent.layout.y)}
+            >
+              <SeenRowsArea value={rows}>
+                {drawn.hold(
+                  <GestureDetector gesture={scroll}>
+                    <StickyDockScroll
+                      ref={list}
+                      place={place}
+                      style={styles.fill}
+                      contentContainerStyle={[styles.rows, { paddingBottom: insets.bottom + styles.rows.padding }]}
+                      overScrollMode="never"
+                      keyboardShouldPersistTaps="handled"
+                      // What arrives above the rows in view pushes nothing under the thumb.
+                      maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 4 }}
+                      onScrolled={(y) => {
+                        scrolled(y);
+                        tellTop(y <= 0);
+                      }}
+                      onLayout={({ nativeEvent }) => rows.resized(nativeEvent.layout.height)}
+                      onContentSizeChange={(_, height) => {
+                        if (restored.current || held || height === 0) return;
+                        restored.current = true;
+                        const y = workPanelPlace(chat);
+                        if (y > 0) list.current?.scrollTo({ y, animated: false });
+                      }}
+                    >
+                      {drawn.children}
+                    </StickyDockScroll>
+                  </GestureDetector>,
+                )}
+              </SeenRowsArea>
+            </View>
+          </Animated.View>
+        )}
+      </SwipeDown>
       {/* Beside the panel: it measures its place, which would be off the screen while the panel slides in. */}
       <ToastPlace active={open && shown} bottom={insets.bottom + 8} />
     </>
   );
+}
+
+/**
+ * The panel follows a finger down while its list is at the very top, and closes as it is let go far enough.
+ *
+ * CDXC:SessionChat 2027-01-02 WHY: on an Android phone the swipe did nothing in a panel opened again, until its list had
+ * been scrolled and was back at the top. The gesture was made once for all openings, and "not at the top" stayed from a
+ * panel closed further down. So both are made anew with each opening: keep this mounted only while the panel is.
+ */
+function SwipeDown({
+  drag,
+  onClose,
+  children,
+}: {
+  drag: Animated.Value;
+  onClose: () => void;
+  /** The panel, with its list's own scrolling and where that says whether it is at the top. */
+  children: (scroll: ReturnType<typeof useNativeGesture>, tellTop: (atTop: boolean) => void) => ReactElement;
+}) {
+  const [atTop, setAtTop] = useState(true);
+  const settle = () => Animated.spring(drag, { toValue: 0, overshootClamping: true, useNativeDriver: true }).start();
+  const scroll = useNativeGesture({});
+  const pan = usePanGesture({
+    runOnJS: true,
+    enabled: atTop,
+    activeOffsetY: DRAG_FROM,
+    failOffsetY: -DRAG_FROM / 2,
+    failOffsetX: [-DRAG_FROM, DRAG_FROM],
+    maxPointers: 1,
+    simultaneousWith: scroll,
+    onUpdate: ({ translationY }) => drag.setValue(Math.max(0, translationY)),
+    onDeactivate: ({ translationY, velocityY, canceled }) => {
+      const flicked = translationY > 0 && velocityY / 1000 >= GRABBER_CLOSE_VELOCITY;
+      if (!canceled && (translationY >= GRABBER_CLOSE_DISTANCE || flicked)) onClose();
+      else settle();
+    },
+  });
+  return <GestureDetector gesture={pan}>{children(scroll, setAtTop)}</GestureDetector>;
 }
 
 /** A button of the panel's bar: the Inbox bar's marks, each with a thumb's room. */

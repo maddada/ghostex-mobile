@@ -438,7 +438,7 @@ class PieceUpload {
       this.left = true;
       if (verb === 'put') {
         this.sentAt = performance.now();
-        this.endTransfer = beginLinkTransfer(machineId, COMMAND_DEADLINE_MS);
+        this.endTransfer = beginLinkTransfer(machineId, COMMAND_DEADLINE_MS, 'nothing');
       }
       const command = receiveCommand({
         verb,

@@ -11,6 +11,7 @@ import { create } from 'zustand';
 
 import { GhostexNative, type SshConfig } from '../../modules/ghostex-native/src';
 import { logAppEvent } from '../app/appLog';
+import { forgetEarlyFallback } from '../remote/earlyConnect';
 import {
   getEasyConnectSshKey,
   setEasyConnectAddresses,
@@ -18,7 +19,7 @@ import {
   setEasyConnectSshKey,
   type MachineConnectionTarget,
 } from './credentials';
-import { TAILSCALE_HEAD_START_SEC, type MachineRoute } from './routeChoice';
+import { RACED_TAILSCALE_TIMEOUT_SEC, type MachineRoute } from './routeChoice';
 import { tailcatSyntheticHost, useMachinesStore } from './store';
 
 export type { MachineRoute } from './routeChoice';
@@ -29,6 +30,11 @@ type RoutesState = {
 };
 
 export const useMachineRoutes = create<RoutesState>(() => ({ active: {} }));
+
+/** The route a connected computer with both is on now; null when it has one route only, or nothing was dialled yet. */
+export function getActiveRoute(machineId: string): MachineRoute | null {
+  return useMachineRoutes.getState().active[machineId] ?? null;
+}
 
 export function setActiveRoute(machineId: string, route: MachineRoute | null): void {
   if ((useMachineRoutes.getState().active[machineId] ?? null) === route) return;
@@ -117,6 +123,7 @@ export function noteEasyConnectOn(machineId: string, on: boolean): void {
   // Off there: the saved addresses go, so no later launch dials them (CDXC:RemotePairing 2026-11-13
   // in routeChoice.ts). The list is asked for again after a connect and comes back once it is on.
   if (!on) {
+    forgetEarlyFallback(machineId);
     const record = useMachinesStore.getState().machines.find((entry) => entry.id === machineId);
     if (record?.easyConnectPairedAt !== undefined && record.transport !== 'tailcat') {
       void setEasyConnectAddresses(machineId, '').catch(() => undefined);
@@ -174,6 +181,7 @@ export async function fallbackChoice(machineId: string): Promise<FallbackChoice 
 /** Saves the person's answer for this computer. */
 export function setFallbackChoice(machineId: string, choice: FallbackChoice): void {
   fallbackRead.add(machineId);
+  if (choice === 'no') forgetEarlyFallback(machineId);
   useEasyConnectFallback.setState((state) => ({ choices: { ...state.choices, [machineId]: choice } }));
   void AsyncStorage.setItem(FALLBACK_KEY(machineId), choice).catch(() => undefined);
 }
@@ -195,17 +203,14 @@ export function hasEasyConnectRoute(machine: Pick<MachineConnectionTarget, 'id' 
   return record?.easyConnectPairedAt !== undefined;
 }
 
-/**
- * `config` with Tailscale's short head start (`TAILSCALE_HEAD_START_SEC`) when this app build's
- * native connect takes a per-call timeout; unchanged on a build without it, which keeps its own.
- */
-export function withTailscaleHeadStart(config: SshConfig): SshConfig {
+/** `config` with `RACED_TAILSCALE_TIMEOUT_SEC`, or `seconds`; unchanged on an app build that takes no per-call timeout. */
+export function withRacedTailscaleTimeout(config: SshConfig, seconds = RACED_TAILSCALE_TIMEOUT_SEC): SshConfig {
   try {
     if (GhostexNative.supportsDialTimeout?.() !== true) return config;
   } catch {
     return config;
   }
-  return { ...config, dialTimeoutSec: TAILSCALE_HEAD_START_SEC };
+  return { ...config, dialTimeoutSec: seconds };
 }
 
 let lastTailscaleOnPhone: boolean | null = null;
@@ -264,6 +269,7 @@ export async function saveEasyConnectRoute(
 /** Drops the route (the computer removed this phone, or the person did). */
 export async function forgetEasyConnectRoute(machineId: string): Promise<void> {
   useMachinesStore.getState().setEasyConnectRoute(machineId, null);
+  forgetEarlyFallback(machineId);
   forgetKnown(machineId);
   setActiveRoute(machineId, null);
   await Promise.all([

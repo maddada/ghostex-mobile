@@ -1,0 +1,15 @@
+The Claude logo in the Ghostex main repo: packages/core-ui/assets/claude.svg
+Looked up on 1 January 2027.
+
+Origin:
+Bootstrap Icons 1.13.2, icons/claude.svg. Its licence has an entry of its own. The logo it draws is Anthropic's (https://claude.ai/favicon.svg).
+
+Compared with the source:
+The outline equals the Bootstrap Icons file number for number. The colour (#d97757) was added.
+
+Terms:
+https://www.anthropic.com/legal/trademark-guidelines
+"You may only use our trademarks as specifically permitted by us and only in materials we approve beforehand."
+
+https://www.anthropic.com/legal/trademark-guidelines
+"No alterations of our trademarks (changes to color, font, proportion, or otherwise) are permitted."
