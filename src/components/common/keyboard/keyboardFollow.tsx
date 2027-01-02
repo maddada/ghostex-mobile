@@ -9,7 +9,7 @@
  * could not bring.
  */
 
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Platform, useWindowDimensions } from 'react-native';
 import {
   runOnJS,
@@ -28,6 +28,7 @@ type KeyboardFollow = {
   readonly cover: SharedValue<number>;
   /** How far it will once it has come: what things are sized for as it starts to. */
   readonly expected: number;
+  readonly prepare: () => void;
 };
 
 const FollowContext = createContext<KeyboardFollow | null>(null);
@@ -65,18 +66,43 @@ function AndroidFollow({ follows, children }: Props) {
   const reportedNow = useSharedValue(reported);
   const seen = useSharedValue(false);
   const cover = useSharedValue(reported);
+  // Android can draw several frames of the IME before the first inset reaches React Native.
+  // On a tap reserve the height measured in this window. Release it if no keyboard arrives
+  // (for example, when a hardware keyboard was connected after the last tap).
+  const prepared = useSharedValue(0);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const prepare = useCallback(() => {
+    const last = seenCovers.get(size);
+    if (reported > 0 || !last) return;
+    prepared.value = last;
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      prepared.value = 0;
+    }, 700);
+  }, [prepared, reported, size]);
+  useEffect(
+    () => () => {
+      clearTimeout(timer.current);
+      prepared.value = 0;
+    },
+    [prepared, size],
+  );
   const [comes, setComes] = useState(false);
   useEffect(() => {
     reportedNow.value = reported;
     if (reported === 0) seen.value = false;
-    else seenCovers.set(size, reported);
+    else {
+      seenCovers.set(size, Math.max(reported, keyboard.height.value));
+      prepared.value = 0;
+    }
     setComes(false);
-  }, [reported, reportedNow, seen, size]);
+  }, [keyboard.height, prepared, reported, reportedNow, seen, size]);
   useAnimatedReaction(
-    () => ({ state: keyboard.state.value, height: keyboard.height.value, reported: reportedNow.value }),
+    () => ({ state: keyboard.state.value, height: keyboard.height.value, reported: reportedNow.value, pending: prepared.value }),
     (now, before) => {
       if (now.height > 0) seen.value = true;
-      cover.value = keyboardCover(now.state, now.height, seen.value, now.reported);
+      const actual = keyboardCover(now.state, now.height, seen.value, now.reported);
+      cover.value = now.state === KEYBOARD_OPENING || actual === 0 ? Math.max(actual, now.pending) : actual;
       if (now.state === before?.state) return;
       const moves = now.state === 1 || now.state === 3;
       runOnJS(setComes)(now.state === KEYBOARD_OPENING);
@@ -84,9 +110,14 @@ function AndroidFollow({ follows, children }: Props) {
     },
   );
   const expected = reported > 0 ? reported : comes ? (seenCovers.get(size) ?? windowHeight * GUESS) : 0;
-  const value = useMemo(() => (follows ? { cover, expected } : null), [cover, expected, follows]);
+  const value = useMemo(() => (follows ? { cover, expected, prepare } : null), [cover, expected, follows, prepare]);
   return <FollowContext.Provider value={value}>{children}</FollowContext.Provider>;
 }
+
+/** In a full-window Android chat the column includes this space. Panes already end at the keyboard. */
+export const useFollowedKeyboardHeight = (): number => useContext(FollowContext)?.expected ?? 0;
+
+export const usePrepareKeyboard = () => useContext(FollowContext)?.prepare;
 
 /** Whether this stands in a chat that follows the keyboard. */
 export const useFollowsKeyboard = (): boolean => useContext(FollowContext) !== null;

@@ -80,3 +80,15 @@ test('the list scrolls inside the room it has, and always shows a row', () => {
   expect(listHeight(264, 170)).toBe(160);
   expect(listHeight(264, 20)).toBe(KEPT_OVER_BOX - 10);
 });
+
+test('the Inbox gives up its bar on a short Android screen with the keyboard and dictation', () => {
+  // 1080 × 1840 at 420 dpi. The keyboard starts at 968 px, the chat at about 232 px.
+  const space = 613;
+  const keyboardHeight = 332;
+  const rows = { over: 152, dockBar: 47 };
+  const full = roomOverKeyboard({ ...rows, space, keyboardHeight });
+  const resized = roomOverKeyboard({ ...rows, space: space - keyboardHeight });
+  expect(full.dockFits).toBe(false);
+  expect(full.room - keyboardHeight).toBe(resized.room);
+  expect(full.most - keyboardHeight).toBe(resized.most);
+});

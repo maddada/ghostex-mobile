@@ -78,6 +78,7 @@ import { pickSettingsComputer } from '../../settings/settingsComputer';
 import { pickConnectorsComputer } from '../../settings/connectors';
 import GbotSettingsHost from '../../screens/sessions-screen/GbotSettingsHost';
 import type { GbotSettingsTab } from '../../screens/sessions-screen/GbotSettingsSheet';
+import { useFollowedKeyboardHeight } from '../../components/common/keyboard/keyboardFollow';
 import { useKeyboardTop } from '../../components/common/keyboard/keyboardFrame';
 import { keyboardPutAway } from '../../components/common/keyboard/keyboardPutAway';
 import { useArmedActions } from './armedActions';
@@ -1085,6 +1086,7 @@ export default function NativeChatScreen({
   // chat box (`dockHeightCap`), and whether the chat box has the caret with the keyboard up, which
   // folds the dock to its bar.
   const keyboardUp = useKeyboardTop() !== null;
+  const keyboardHeight = useFollowedKeyboardHeight();
   useEffect(() => {
     // A document that comes before the rows is neither: what stands under them comes with them.
     if (under === null || !roomCounts || keyboardUp || (coreThere && !loaded)) return;
@@ -1120,7 +1122,7 @@ export default function NativeChatScreen({
   const boxRoom =
     columnFrame.composerHeight < 0
       ? undefined
-      : roomOverKeyboard({ space, over: passingHeight, dockBar: dockShown ? DOCK_BAR_HEIGHT : 0 });
+      : roomOverKeyboard({ space, keyboardHeight, over: passingHeight, dockBar: dockShown ? DOCK_BAR_HEIGHT : 0 });
   // A chat beside this one looks as it will once its tab is selected, so a swipe ends in nothing that moves.
   const beside = parked && sheet !== null;
   // Swiped here with the keyboard up, until its box has the caret: it stays folded as it came (`keyboardRequests`).

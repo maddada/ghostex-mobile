@@ -1491,6 +1491,7 @@ export function NativeComposer({
 
   // ---- layout ------------------------------------------------------------------------------------
 
+  const { fontScale } = useWindowDimensions();
   if (state === null || input === null || model === null) return null;
   // The Mode row of the merged model sheet.
   const sheetMode: ModelSheetMode | null =
@@ -1522,7 +1523,6 @@ export function NativeComposer({
   const measured = frame.content >= 0 && frame.field >= 0;
   // Expanded (More actions' Expand), the field takes all of that room, so the box fills the chat.
   const fillsRoom = expanded === true && room !== undefined && measured;
-  const { fontScale } = useWindowDimensions();
   const aboveShown = aboveHeight > ROOT_TOP;
   // `bottom` is the padding below the composer (the keyboard's lift or the home indicator's inset), which
   // KeyboardLiftedView hands to its child in the very render it changes, so the box is never sized for

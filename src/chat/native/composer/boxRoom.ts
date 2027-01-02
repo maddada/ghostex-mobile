@@ -30,17 +30,20 @@ const WHOLE_BOX = 150;
  */
 export function roomOverKeyboard({
   space,
+  keyboardHeight = 0,
   over,
   dockBar,
 }: {
   space: number;
+  /** In a full-height column the box includes this lift. Only the Inbox fit check needs it separately. */
+  keyboardHeight?: number;
   /** The lines and lists over the Inbox at their own height (`PassingLines.tsx`), 0 without any. */
   over: number;
   /** The Inbox folded to its bar, 0 without an Inbox. */
   dockBar: number;
 }): { room: number; most: number; dockFits: boolean } {
   const kept = Math.min(Math.max(0, over), KEPT_OVER_BOX);
-  const dockFits = dockBar === 0 || space - dockBar - kept >= WHOLE_BOX;
+  const dockFits = dockBar === 0 || space - keyboardHeight - dockBar - kept >= WHOLE_BOX;
   const most = Math.max(0, space - (dockFits ? dockBar : 0));
   return { room: Math.max(0, most - kept), most, dockFits };
 }
