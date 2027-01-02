@@ -127,7 +127,7 @@ export function ConnectCard({
                       { backgroundColor: P.ink(pressed ? 0.14 : 0.08), borderColor: P.ink(0.14) },
                     ]}
                   >
-                    <Text numberOfLines={1} style={[styles.text, styles.strong, { color: body }]}>
+                    <Text style={[styles.text, styles.strong, styles.label, { color: body }]}>
                       {label}
                     </Text>
                     {opens ? <Glyph name="external-link" size={13} color={body} /> : null}
@@ -152,6 +152,7 @@ const styles = StyleSheet.create({
   words: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   dot: { width: 8, height: 8, borderRadius: 4, marginTop: (LINE - 8) / 2, backgroundColor: WAITING },
   failed: { color: FAILED },
+  label: { flexShrink: 1 },
   answer: { paddingHorizontal: 6, borderRadius: 6 },
   account: {
     flexDirection: 'row',

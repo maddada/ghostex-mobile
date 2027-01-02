@@ -11,12 +11,14 @@
  * (apps/desktop/src/app/native_chat/inbox_statuses.rs).
  */
 import { useRef, useState } from 'react';
-import { Platform, Pressable, Text, View, type ViewInstance } from 'react-native';
+import { Platform, Pressable, Text, View, useWindowDimensions, type ViewInstance } from 'react-native';
 
 import { coreText } from '../../../i18n/coreText';
 import { CountBadge } from '../../../components/common/CountBadge';
 import { InboxCopy } from '../../../copy';
 import type { ChatDocument } from '../../rust/document';
+import { FoldBox } from '../../../components/common/fold/FoldBox';
+import { firstRows } from '../../../components/common/fold/foldTarget';
 import { animateNextFold } from '../transcript/foldMotion';
 import { PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { ANSWER_TOUCH, AT_ONCE, useAnswerGuard, type AnswerGuard } from './AnswerGuard';
@@ -29,6 +31,7 @@ import { InboxRowIcon, InboxRowMarks, inboxRow } from './InboxRow';
 import { useReplyDraft, type ReplyDraftScope } from './replyDrafts';
 import type { MenuRow } from '../composer/MenuSheet';
 import { Sheet } from '../composer/Sheet';
+import { ActionRow, type RowAction } from './ActionRow';
 import { CardMoreMenu } from './CardMoreMenu';
 import {
   WorkButton,
@@ -179,7 +182,7 @@ export function StatusesSection({
   /** Queue it was tapped on a row: the list keeps its height (SuggestionQueue.tsx). */
   onQueued?: () => void;
   /** A row opened in place: the list brings all of it into view (`revealInDock`). */
-  onOpened?: (row: ViewInstance | null) => void;
+  onOpened?: (row: ViewInstance | null, rests: boolean) => void;
   /** The Catch up over what finished (`dockFinishedCatchUp`), for the Finished header's ▶. */
   catchUp?: JsonRecord | null;
   onCatchUp?: (command: JsonRecord) => void;
@@ -307,8 +310,9 @@ export function StatusesSection({
   const menuRows = workMenuRows(menuRow);
   const body = (
     <View>
-      {open
-        ? rows.map((row) => {
+      <FoldBox open={open}>
+        {({ whole }) => <>
+        {firstRows(rows, whole).map((row) => {
             const key = str(row, 'key');
             return (
               <StatusRow
@@ -340,9 +344,8 @@ export function StatusesSection({
                 }}
               />
             );
-          })
-        : null}
-      {open && more !== null && moreCommand !== null ? (
+          })}
+      {whole && more !== null && moreCommand !== null ? (
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ expanded: isTrue(more, 'expanded') }}
@@ -355,6 +358,8 @@ export function StatusesSection({
           <Text style={styles.more}>{str(more, 'label')}</Text>
         </Pressable>
       ) : null}
+      </>}
+      </FoldBox>
       {/*
         CDXC:Coordinators 2026-12-22 WHY: the Sheet stays mounted while no menu is open, as WorkCards.tsx keeps its
         own. Drawn only while `menuRow` was set, it left the tree in the update that closed it, and React Native's
@@ -441,7 +446,7 @@ function StatusRow({
   scope: ReplyDraftScope | null;
   dispatch: (action: never) => void;
   onToggle: () => void;
-  onOpened?: (row: ViewInstance | null) => void;
+  onOpened?: (row: ViewInstance | null, rests: boolean) => void;
   /** Opens the row's card in the dock's sheet. */
   onShow: () => void;
   onMenu?: () => void;
@@ -451,6 +456,8 @@ function StatusRow({
   const styles = useStyles();
   const view = useRef<ViewInstance | null>(null);
   const height = useRef(0);
+  const moving = useRef(false);
+  const { fontScale } = useWindowDimensions();
   const review = obj(row.review);
   const suggestion = obj(row.suggestion);
   const title = str(row, 'title');
@@ -459,17 +466,9 @@ function StatusRow({
   const thread = str(row, 'noteKind') === 'suggestion' ? '' : str(row, 'thread');
   const sent = noteAge(row);
   const text = plainLead(review !== null ? str(review, 'what') : str(row, 'body')) || str(row, 'foundBy');
-  return (
-    <View
-      ref={view}
-      style={open && styles.openRow}
-      onLayout={(event) => {
-        // Only when it grew, so rows that come or go around an open one don't move the list.
-        const { height: now } = event.nativeEvent.layout;
-        if (open && now > height.current) onOpened?.(view.current);
-        height.current = now;
-      }}
-    >
+  // Drawn open until it has closed.
+  const content = (open: boolean) => (
+    <View style={open && styles.openRow}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={[word, title, repeatWords(str(row, 'count')), ratingWords(row.priority), asks, thread, sent].filter((part) => part.length > 0).join(', ')}
@@ -510,6 +509,7 @@ function StatusRow({
       {!open ? null : suggestion !== null ? (
         <SuggestionFoot
           card={str(row, 'key')}
+          title={title}
           actions={suggestion}
           busy={isTrue(row, 'busy')}
           dispatch={dispatch}
@@ -520,6 +520,33 @@ function StatusRow({
       ) : (
         <StatusFoot row={row} thread={thread} list={list} dispatch={dispatch} onShow={onShow} />
       )}
+    </View>
+  );
+  return (
+    <View
+      ref={view}
+      onLayout={(event) => {
+        // Only when it grew, so rows that come or go around an open one don't move the list.
+        const { height: now } = event.nativeEvent.layout;
+        // While it opens every frame is higher: it is told once that it rests.
+        if (moving.current) return;
+        if (open && now > height.current) onOpened?.(view.current, height.current > 0 && Platform.OS !== 'ios');
+        height.current = now;
+      }}
+    >
+      <FoldBox
+        open={open}
+        least={Math.ceil(PROSE_LINE * fontScale) + 12}
+        onMoving={(moves) => {
+          moving.current = moves;
+        }}
+        onRest={(opened) => {
+          height.current = view.current?.getBoundingClientRect().height ?? 0;
+          if (opened) onOpened?.(view.current, true);
+        }}
+      >
+        {(drawn) => content(drawn.open)}
+      </FoldBox>
     </View>
   );
 }
@@ -555,32 +582,53 @@ function StatusFoot({
     dispatch(target as never);
     if (onOpen !== null) dispatch(onOpen as never);
   };
+  const open = coreText('Open');
+  const answerLabel = coreText(str(answer, 'label'));
+  const actions: RowAction[] = [
+    { key: 'open', label: open, icon: 'external-link', opens: true, onPress: openIt, button: (whole) => (
+      <WorkButton keep={whole} label={open} accessibilityLabel={`${open}: ${title}`} onPress={openIt} />
+    ) },
+  ];
+  if (answer !== null && answerCommand !== null) {
+    const press = list.press(waits.press(() => dispatch(answerCommand as never)));
+    // Left of Open, which stays where it is for a second tap while its page loads.
+    actions.unshift({
+      key: 'answer',
+      label: answerLabel,
+      icon: str(review, 'icon') === 'git-pull-request' ? 'git-merge' : 'check',
+      onPress: press,
+      button: (whole) => (
+        <WorkButton keep={whole} label={answerLabel} accessibilityLabel={`${answerLabel}: ${title}`} onPress={press} />
+      ),
+    });
+  }
+  if (seen !== null) {
+    const press = () => dispatch(seen as never);
+    actions.push({
+      key: 'seen',
+      label: seenLabel,
+      icon: 'check',
+      onPress: press,
+      button: () => (
+        <WorkButton iconOnly icon="check" label={seenLabel} accessibilityLabel={`${seenLabel}: ${title}`} onPress={press} />
+      ),
+    });
+  }
   return (
-    <View style={styles.suggestionFoot}>
-      <Text style={styles.rowThread} numberOfLines={1}>
-        {thread}
-      </Text>
-      <View style={styles.suggestionRight}>
-        {/* Left of Open, which stays where it is for a second tap while its page loads. */}
-        {answer !== null && answerCommand !== null ? (
-          <WorkButton
-            keep
-            label={coreText(str(answer, 'label'))}
-            accessibilityLabel={`${coreText(str(answer, 'label'))}: ${title}`}
-            onPress={list.press(waits.press(() => dispatch(answerCommand as never)))}
-          />
-        ) : null}
-        <WorkButton keep label={coreText('Open')} accessibilityLabel={`${coreText('Open')}: ${title}`} onPress={openIt} />
-        {seen !== null ? (
-          <WorkButton
-            iconOnly
-            icon="check"
-            label={seenLabel}
-            accessibilityLabel={`${seenLabel}: ${title}`}
-            onPress={() => dispatch(seen as never)}
-          />
-        ) : null}
-      </View>
+    <View style={styles.openFoot}>
+      <ActionRow
+        card={str(row, 'key')}
+        title={title}
+        actions={actions}
+        order={['answer', 'open', 'seen']}
+        lead={
+          thread.length > 0 ? (
+            <Text style={styles.rowThread} numberOfLines={1}>
+              {thread}
+            </Text>
+          ) : undefined
+        }
+      />
     </View>
   );
 }
@@ -631,6 +679,7 @@ export function SuggestionFoundBy({ row }: { row: JsonRecord }) {
  */
 export function SuggestionFoot({
   card,
+  title,
   actions,
   busy,
   dispatch,
@@ -642,6 +691,7 @@ export function SuggestionFoot({
 }: {
   /** The suggestion's row key (`useAnswerGuard`). */
   card: string;
+  title: string;
   actions: JsonRecord;
   busy: boolean;
   dispatch: (action: never) => void;
@@ -677,70 +727,117 @@ export function SuggestionFoot({
     if (afterSheet !== undefined) afterSheet(open);
     else open();
   };
+  const buttons: RowAction[] = [
+    { key: 'discard', action: obj(actions.notNow), icon: 'x' as const },
+    { key: 'later', action: obj(actions.later), icon: 'clock' as const },
+  ].flatMap(({ key, action, icon }): RowAction[] => {
+    if (action === null) return [];
+    const label = coreText(str(action, 'label'));
+    const press = guard.press(() => dispatch(action.command as never));
+    return [
+      {
+        key,
+        label,
+        icon,
+        disabled: busy,
+        onPress: press,
+        start: true,
+        button: (whole) => (
+          <Pressable
+            {...ANSWER_TOUCH}
+            accessibilityRole="button"
+            disabled={busy}
+            hitSlop={{ top: 12, bottom: 12, left: 4, right: 4 }}
+            onPress={press}
+            style={whole ? undefined : styles.shrinks}
+          >
+            <Text style={styles.notNow}>{label}</Text>
+          </Pressable>
+        ),
+      },
+    ];
+  });
+  if (reply !== null) {
+    const press = () => openReply(reply);
+    buttons.push({
+      key: 'reply',
+      label: InboxCopy.addToChat,
+      icon: 'arrow-back-up',
+      disabled: busy,
+      opens: true,
+      onPress: press,
+      button: (whole) => (
+        <WorkButton keep={whole} label={InboxCopy.addToChat} icon="arrow-back-up" disabled={busy} onPress={press} />
+      ),
+    });
+  }
+  /** One of the icons at the right. */
+  const iconButton = (key: string, label: string, icon: GlyphName, press: () => void, hasDot = false): RowAction => ({
+    key,
+    label,
+    icon,
+    disabled: busy,
+    hasDot,
+    onPress: press,
+    button: () => <WorkButton iconOnly icon={icon} label={label} hasDot={hasDot} disabled={busy} onPress={press} />,
+  });
+  if (comment !== null) {
+    buttons.push({
+      ...iconButton(
+        'comment',
+        coreText(str(comment, 'label')),
+        'message-plus',
+        () => openReply(comment),
+        commented.trim().length > 0,
+      ),
+      opens: true,
+    });
+  }
+  const queuePress = queueWaits ? guard.press : guard.tapThrough;
+  if (pause !== null && pauseCommand !== null) {
+    buttons.push(
+      iconButton(
+        'pause',
+        coreText(str(pause, 'label')),
+        'player-pause',
+        queuePress(() => {
+          if (onQueue !== undefined) onQueue(pauseCommand);
+          else if (guard.armed()) dispatch(pauseCommand as never);
+        }),
+      ),
+    );
+  }
+  if (doIt !== null) {
+    const queues = isTrue(doIt, 'queues');
+    const label = coreText(str(doIt, 'label'));
+    const press = queuePress(() => {
+      const command = obj(doIt.command);
+      if (command !== null && onQueue !== undefined && queues) onQueue(command);
+      else if (guard.armed()) dispatch(doIt.command as never);
+    });
+    buttons.push(
+      // Queue it is always an icon; Do it, of a gxserver from before the queue, has none.
+      queues
+        ? iconButton('doIt', label, 'playlist-add', press)
+        : {
+            key: 'doIt',
+            label,
+            icon: 'check',
+            disabled: busy,
+            onPress: press,
+            button: (whole) => <WorkButton keep={whole} label={label} disabled={busy} onPress={press} />,
+          },
+    );
+  }
   return (
-    <View style={styles.suggestionFoot}>
-      {quiet.map((action) => (
-        <Pressable
-          {...ANSWER_TOUCH}
-          key={str(action, 'label')}
-          accessibilityRole="button"
-          disabled={busy}
-          hitSlop={{ top: 12, bottom: 12, left: 4, right: 4 }}
-          onPress={guard.press(() => dispatch(action.command as never))}
-        >
-          <Text style={styles.notNow}>{coreText(str(action, 'label'))}</Text>
-        </Pressable>
-      ))}
-      <View style={styles.suggestionRight}>
-        {reply !== null ? (
-          <WorkButton
-            keep
-            label={InboxCopy.addToChat}
-            icon="arrow-back-up"
-            disabled={busy}
-            onPress={() => openReply(reply)}
-          />
-        ) : null}
-        {comment !== null ? (
-          <WorkButton
-            iconOnly
-            icon="message-plus"
-            label={coreText(str(comment, 'label'))}
-            hasDot={commented.trim().length > 0}
-            disabled={busy}
-            onPress={() => openReply(comment)}
-          />
-        ) : null}
-        {pause !== null && pauseCommand !== null ? (
-          <WorkButton
-            iconOnly
-            icon="player-pause"
-            label={coreText(str(pause, 'label'))}
-            disabled={busy}
-            onPress={(queueWaits ? guard.press : guard.tapThrough)(() => {
-              if (onQueue !== undefined) onQueue(pauseCommand);
-              else if (guard.armed()) dispatch(pauseCommand as never);
-            })}
-          />
-        ) : null}
-        {doIt !== null ? (
-          <WorkButton
-            // Queue it is always an icon; Do it, of a gxserver from before the queue, has none.
-            iconOnly={isTrue(doIt, 'queues')}
-            icon={isTrue(doIt, 'queues') ? 'playlist-add' : undefined}
-            label={coreText(str(doIt, 'label'))}
-            disabled={busy}
-            onPress={(queueWaits ? guard.press : guard.tapThrough)(() => {
-              const command = obj(doIt.command);
-              if (command !== null && onQueue !== undefined && isTrue(doIt, 'queues')) onQueue(command);
-              else if (guard.armed()) dispatch(doIt.command as never);
-            })}
-          />
-        ) : null}
-      </View>
+    <View style={styles.openFoot}>
+      <ActionRow card={card} title={title} actions={buttons} order={SUGGESTION_ORDER} inSheet={afterSheet !== undefined} />
     </View>
   );
 }
+
+/** A suggestion's buttons by their use: the last ones go behind the three dots first. */
+const SUGGESTION_ORDER = ['reply', 'doIt', 'discard', 'later', 'comment', 'pause'];
 
 /**
  * Quiet neutral availability badge on a Done status card (Q1088 `plain-pill`), matching desktop
@@ -885,7 +982,8 @@ const useStyles = themedStyles((P) => ({
     paddingHorizontal: 8,
     borderRadius: 8,
   },
-  openRow: { marginVertical: 2, borderRadius: 8, backgroundColor: P.ink(0.05) },
+  // No room over it: its line would jump as it opens.
+  openRow: { marginBottom: 2, borderRadius: 8, backgroundColor: P.ink(0.05) },
   openText: { paddingLeft: OPEN_TEXT_LEFT, paddingRight: 18, paddingBottom: 10 },
   openWords: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.cardMuted },
   openWord: { fontWeight: '500', color: P.muted },
@@ -906,15 +1004,12 @@ const useStyles = themedStyles((P) => ({
   more: { paddingLeft: 31, paddingRight: 8, paddingTop: 2, paddingBottom: 6, fontSize: PROSE_SIZE, color: P.muted },
   count: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0, paddingHorizontal: 4 },
   countNumber: { fontSize: WORKING_VISUAL.fontSize, color: P.muted, fontVariant: ['tabular-nums'] },
-  suggestionFoot: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  openFoot: {
     paddingLeft: OPEN_TEXT_LEFT,
     paddingRight: 8,
     paddingBottom: 8,
   },
-  suggestionRight: { flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 'auto' },
+  shrinks: { flexShrink: 1 },
   notNow: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted, paddingHorizontal: 4 },
   availabilityWrap: { flexDirection: 'row', marginTop: 8 },
   availabilityInline: { flexDirection: 'row', flexShrink: 1, maxWidth: '100%' },

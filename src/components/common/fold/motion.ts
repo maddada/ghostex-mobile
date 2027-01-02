@@ -1,6 +1,6 @@
 /**
- * How long and how things move that open and close: the rows of the project list (../../sessions/listFold/), the
- * Inbox over the chat box, and the arrows beside them.
+ * How long and how things move that open and close: the rows of the project list (components/sessions/listFold/), the
+ * Inbox with its sections and cards (FoldBox.tsx), and the arrows beside them.
  *
  * CDXC:Sessions 2027-01-02 DECISION: The user, of the project list: "I don't like that when I click on sessions or
  * terminals or parts these kind of like sections it's sometimes slow. It doesn't open and close very fast", and "it

@@ -35,12 +35,15 @@ import { Sheet } from '../composer/Sheet';
 import { TranscriptEnvProvider, useForkFromMessage, type TranscriptEnv } from '../transcript/context';
 import { DOCK_HEADER_PAD_R, DockHeaderEnd } from './InboxPings';
 import { InboxRowIcon, inboxRow } from './InboxRow';
+import { FoldBox } from '../../../components/common/fold/FoldBox';
+import { firstRows } from '../../../components/common/fold/foldTarget';
 import { animateNextFold } from '../transcript/foldMotion';
 import { Markdown } from '../transcript/markdown/Markdown';
 import { ReplyChip } from '../transcript/ReplyChip';
 import { strengthenedText } from '../transcript/textStrength';
 import { useDropWaitingReply, useQuestionReplyOwner } from '../transcript/QuestionReply';
 import { PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
+import { ActionRow } from './ActionRow';
 import { AgentMark } from './agentMark';
 import { askColor } from './askCard';
 import { Glyph, type GlyphName } from './icons';
@@ -138,7 +141,11 @@ export function BeingBuiltGroup({
   const body = (
     <>
       <ReadingSheet reading={reading} chat={chat} scope={scope} />
-      {open ? entries.map((entry) => <BeingBuiltEntry key={str(entry, 'id')} entry={entry} send={send} />) : null}
+      <FoldBox open={open}>
+        {({ whole }) =>
+          firstRows(entries, whole).map((entry) => <BeingBuiltEntry key={str(entry, 'id')} entry={entry} send={send} />)
+        }
+      </FoldBox>
     </>
   );
   if (part === 'header') return header;
@@ -244,17 +251,28 @@ export function BeingBuiltEntry({ entry, send }: { entry: JsonRecord; send: (com
       ) : null}
       {buttons.length > 0 ? (
         <View style={styles.buttons}>
-          {buttons.map((button) => (
-            <ToneButton
-              key={str(button, 'label')}
-              label={str(button, 'label')}
-              kind="secondary"
-              onPress={() => {
+          <ActionRow
+            card={str(entry, 'id')}
+            title={str(entry, 'title')}
+            order={buttons.map((button) => str(button, 'label'))}
+            actions={buttons.map((button) => {
+              const label = str(button, 'label');
+              const press = () => {
                 animateNextFold();
                 send(obj(button.command));
-              }}
-            />
-          ))}
+              };
+              const op = str(obj(button.command), 'op');
+              return {
+                key: label,
+                label,
+                icon: op === 'restart' ? 'refresh' : op === 'drop' ? 'x' : 'message',
+                opens: op === 'read',
+                onPress: press,
+                start: true,
+                button: () => <ToneButton label={label} kind="secondary" onPress={press} />,
+              };
+            })}
+          />
         </View>
       ) : null}
     </Pressable>
@@ -442,7 +460,7 @@ const useStyles = themedStyles((P) => ({
   ask: { paddingLeft: LEAD, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.prose },
   meta: { paddingLeft: LEAD, flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
   metaText: { fontSize: 12.5, lineHeight: 19, color: P.cardMuted, flexShrink: 1 },
-  buttons: { paddingLeft: LEAD, flexDirection: 'row', gap: 6, paddingTop: 4 },
+  buttons: { paddingLeft: LEAD, paddingTop: 4 },
   readingScroll: { flexGrow: 0 },
   readingBody: { paddingHorizontal: 16, paddingBottom: 12, gap: 6 },
   readingFoot: {
