@@ -29,7 +29,7 @@ export function linkStatus(state: MachineTabConnectionState, health: MachineHeal
   }
 }
 
-/** "Tailscale · 100.77.81.4 · 38 ms", "SSH · 192.168.1.20", "Easy Connect · Private Relay · 120 ms", "Easy Connect". */
+/** "Tailscale · 100.x.y.z · 38 ms", "SSH · 192.168.1.20", "Easy Connect · Private Relay · 120 ms", "Easy Connect". */
 export function routeLine(
   machine: Pick<MachineRecord, 'transport' | 'host' | 'tailscaleSsh'>,
   activeRoute: MachineRoute | undefined,
