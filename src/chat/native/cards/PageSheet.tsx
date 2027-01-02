@@ -1229,7 +1229,7 @@ export function PageSheet({
           hitSlop={6}
           style={({ pressed }) => [styles.share, pressed && { opacity: 0.6 }]}
         >
-          <Glyph name="share" size={18} color={P.primary} />
+          <Glyph name="share-dots" size={18} color={P.primary} />
         </Pressable>
       ) : null}
     </>
