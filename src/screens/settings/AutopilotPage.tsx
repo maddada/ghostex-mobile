@@ -20,6 +20,7 @@ import { machineName, type MachineRecord } from '../../machines/store';
 import { Masked } from '../../broadcast/Masked';
 import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import ActionSheet from '../../components/common/ActionSheet';
+import { useSheetMount } from '../../components/common/useSheetMount';
 import { useAppearance } from '../../theme/useAppearance';
 import { clockTime, useHour24 } from '../../time/clock';
 import { AutopilotSupervisorRows, type SupervisorLabels } from './AutopilotSupervisorRows';
@@ -298,6 +299,7 @@ function minuteFirst(line: string, atOnce: boolean): string {
  * read-only thread's cards for you, so its words stay true.
  */
 function readOnlyLine(config: Config): string {
+  if (config.readOnlyLeavePlan) return 'Autopilot can approve leaving Plan mode. With Skip permissions, Claude can then run commands beyond Autopilot’s limits.';
   return config.readOnlyLeavePlan === undefined
     ? "A read-only thread's cards always wait for you."
     : 'A read-only thread stays in plan mode: its reads are approved, the rest declined.';
@@ -538,6 +540,10 @@ function AutopilotBody({
   }, [focus]);
   const toggle = (fold: Fold) => setOpen((current) => (current === fold ? null : fold));
   const [sheet, setSheet] = useState<Sheet | null>(null);
+  const questionsSheet = useSheetMount(sheet === 'questions');
+  const permissionSheet = useSheetMount(sheet === 'permission');
+  const flaggedSheet = useSheetMount(sheet === 'flagged');
+  const ghCommandsSheet = useSheetMount(sheet === 'ghCommands');
   /** A sheet row's press: close the sheet, then save the pick when it differs. */
   const pick = (changed: boolean, patch: Partial<Config>) => {
     setSheet(null);
@@ -700,29 +706,32 @@ function AutopilotBody({
                 choices
                 onPress={() => setSheet('questions')}
               />
-              <ActionSheet
-                visible={sheet === 'questions'}
-                title="When it asks a question"
-                subtitle="After the time you pick without your answer, it picks each question's recommended choice. A question with none goes to the supervisor."
-                items={questionChoices.map((value) => ({
-                  key: value,
-                  label: QUESTION_VALUE[value],
-                  ...(value === 'wait'
-                    ? { detail: 'Questions wait for you.' }
-                    : value === '0'
-                      ? { detail: 'As soon as a question shows.' }
-                      : {}),
-                  selected: question === value,
-                  onPress: () =>
-                    pick(
-                      question !== value,
-                      value === 'wait'
-                        ? { answerQuestions: false }
-                        : { answerQuestions: true, answerAfterMinutes: Number(value) },
-                    ),
-                }))}
-                onClose={() => setSheet(null)}
-              />
+              {questionsSheet.mounted ? (
+                <ActionSheet
+                  visible={sheet === 'questions'}
+                  title="When it asks a question"
+                  subtitle="After the time you pick without your answer, it picks each question's recommended choice. A question with none goes to the supervisor."
+                  items={questionChoices.map((value) => ({
+                    key: value,
+                    label: QUESTION_VALUE[value],
+                    ...(value === 'wait'
+                      ? { detail: 'Questions wait for you.' }
+                      : value === '0'
+                        ? { detail: 'As soon as a question shows.' }
+                        : {}),
+                    selected: question === value,
+                    onPress: () =>
+                      pick(
+                        question !== value,
+                        value === 'wait'
+                          ? { answerQuestions: false }
+                          : { answerQuestions: true, answerAfterMinutes: Number(value) },
+                      ),
+                  }))}
+                  onClose={() => setSheet(null)}
+                  onClosed={questionsSheet.done}
+                />
+              ) : null}
             </SettingsSection>
             <SettingsSection name="settings:autopilot:permission">
               {!slim ? (
@@ -733,32 +742,35 @@ function AutopilotBody({
                     choices
                     onPress={() => setSheet('permission')}
                   />
-                  <ActionSheet
-                    visible={sheet === 'permission'}
-                    title="When it asks permission"
-                    subtitle={readOnlyLine(config)}
-                    items={(['wait', 'safe', 'all'] as const).map((value) => ({
-                      key: value,
-                      label: PERMISSION_VALUE[value],
-                      detail: minuteFirst(PERMISSION_LINE[value], atOnce),
-                      selected: permission === value,
-                      onPress: () =>
-                        pick(
-                          permission !== value,
-                          value === 'wait'
-                            ? { answerApprovals: false }
-                            : { answerApprovals: true, tier: value === 'safe' ? 'decide' : 'everything' },
-                        ),
-                    }))}
-                    onClose={() => setSheet(null)}
-                  />
+                  {permissionSheet.mounted ? (
+                    <ActionSheet
+                      visible={sheet === 'permission'}
+                      title="When it asks permission"
+                      subtitle={readOnlyLine(config)}
+                      items={(['wait', 'safe', 'all'] as const).map((value) => ({
+                        key: value,
+                        label: PERMISSION_VALUE[value],
+                        detail: minuteFirst(PERMISSION_LINE[value], atOnce),
+                        selected: permission === value,
+                        onPress: () =>
+                          pick(
+                            permission !== value,
+                            value === 'wait'
+                              ? { answerApprovals: false }
+                              : { answerApprovals: true, tier: value === 'safe' ? 'decide' : 'everything' },
+                          ),
+                      }))}
+                      onClose={() => setSheet(null)}
+                      onClosed={permissionSheet.done}
+                    />
+                  ) : null}
                   {/* Hidden while permission prompts wait for you (AGENTS.md, Q3107), and on a computer that
                     does not send the field yet. */}
                   {permission !== 'wait' && config.readOnlyLeavePlan !== undefined ? (
                     <ToggleRow
                       label="Let read-only threads leave plan mode"
                       dependent
-                      help="Autopilot approves a read-only helper's request to stop planning and start changing files. Its edits and commands are then judged like any other session's."
+                      help="Let Autopilot approve leaving Plan mode to edit files. With Skip permissions, Claude can then run commands without asking, even pushes, merges, releases and posts that Autopilot would block."
                       value={config.readOnlyLeavePlan}
                       onValueChange={(on) => set({ readOnlyLeavePlan: on })}
                     />
@@ -788,32 +800,35 @@ function AutopilotBody({
                   choices
                   onPress={() => setSheet('flagged')}
                 />
-                <ActionSheet
-                  visible={sheet === 'flagged'}
-                  title="Removals Claude flags as dangerous"
-                  items={[
-                    {
-                      key: 'leaveForMe',
-                      label: 'Leave for me',
-                      detail: "Commands like rm -rf . that Claude's own safety check stops always wait for you.",
-                      selected: config.flaggedRemovals !== 'askSupervisor',
-                      onPress: () =>
-                        pick(config.flaggedRemovals === 'askSupervisor', { flaggedRemovals: 'leaveForMe' }),
-                    },
-                    {
-                      key: 'askSupervisor',
-                      label: 'Approve dangerous commands after checking with supervisor model',
-                      detail: minuteFirst(
-                        "The supervisor checks the whole command first: it approves it, or declines it and tells the agent to do it another way. If the supervisor can't answer, the card waits for you.",
-                        atOnce,
-                      ),
-                      selected: config.flaggedRemovals === 'askSupervisor',
-                      onPress: () =>
-                        pick(config.flaggedRemovals !== 'askSupervisor', { flaggedRemovals: 'askSupervisor' }),
-                    },
-                  ]}
-                  onClose={() => setSheet(null)}
-                />
+                {flaggedSheet.mounted ? (
+                  <ActionSheet
+                    visible={sheet === 'flagged'}
+                    title="Removals Claude flags as dangerous"
+                    items={[
+                      {
+                        key: 'leaveForMe',
+                        label: 'Leave for me',
+                        detail: "Commands like rm -rf . that Claude's own safety check stops always wait for you.",
+                        selected: config.flaggedRemovals !== 'askSupervisor',
+                        onPress: () =>
+                          pick(config.flaggedRemovals === 'askSupervisor', { flaggedRemovals: 'leaveForMe' }),
+                      },
+                      {
+                        key: 'askSupervisor',
+                        label: 'Approve dangerous commands after checking with supervisor model',
+                        detail: minuteFirst(
+                          "The supervisor checks the whole command first: it approves it, or declines it and tells the agent to do it another way. If the supervisor can't answer, the card waits for you.",
+                          atOnce,
+                        ),
+                        selected: config.flaggedRemovals === 'askSupervisor',
+                        onPress: () =>
+                          pick(config.flaggedRemovals !== 'askSupervisor', { flaggedRemovals: 'askSupervisor' }),
+                      },
+                    ]}
+                    onClose={() => setSheet(null)}
+                    onClosed={flaggedSheet.done}
+                  />
+                ) : null}
               </SettingsSection>
             ) : null}
             {/* The hard limits show and count only with All but limits (Q3033). */}
@@ -852,19 +867,22 @@ function AutopilotBody({
                   choices
                   onPress={() => setSheet('ghCommands')}
                 />
-                <ActionSheet
-                  visible={sheet === 'ghCommands'}
-                  title="GitHub commands"
-                  subtitle={GH_COMMANDS_NOTE}
-                  items={GH_COMMANDS.map((choice) => ({
-                    key: choice.value,
-                    label: choice.label,
-                    detail: minuteFirst(choice.detail, atOnce),
-                    selected: config.ghCommands === choice.value,
-                    onPress: () => pick(choice.value !== config.ghCommands, { ghCommands: choice.value }),
-                  }))}
-                  onClose={() => setSheet(null)}
-                />
+                {ghCommandsSheet.mounted ? (
+                  <ActionSheet
+                    visible={sheet === 'ghCommands'}
+                    title="GitHub commands"
+                    subtitle={GH_COMMANDS_NOTE}
+                    items={GH_COMMANDS.map((choice) => ({
+                      key: choice.value,
+                      label: choice.label,
+                      detail: minuteFirst(choice.detail, atOnce),
+                      selected: config.ghCommands === choice.value,
+                      onPress: () => pick(choice.value !== config.ghCommands, { ghCommands: choice.value }),
+                    }))}
+                    onClose={() => setSheet(null)}
+                    onClosed={ghCommandsSheet.done}
+                  />
+                ) : null}
               </SettingsSection>
             ) : null}
             <SettingsSection name="settings:autopilot:advanced">

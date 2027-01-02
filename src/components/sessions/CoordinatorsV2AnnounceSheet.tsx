@@ -24,6 +24,7 @@ import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import { visualPageAddress, type ComputerAddress } from '../../webPreview/machineLinks';
 import BottomSheet from '../common/BottomSheet';
 import { DialogButton, DialogButtonPair } from '../common/dialog/DialogParts';
+import { useSheetMount } from '../common/useSheetMount';
 
 const SEEN_STORAGE_KEY = 'ghostex.coordinatorsV2AnnounceSeen.v1';
 
@@ -69,18 +70,20 @@ export function CoordinatorsV2AnnounceSheet({
   onOpenNumbersPage,
   onError,
 }: CoordinatorsV2AnnounceSheetProps) {
-  const appearance = useAppearance();
-  const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [target, setTarget] = useState<MachineConnectionTarget | null>(null);
   const [busy, setBusy] = useState(false);
   const [handshakeTick, setHandshakeTick] = useState(0);
   const checkedRef = useRef<Set<string>>(new Set());
+  const machineId = machine?.id ?? null;
 
   useEffect(() => {
-    return onChatLinkHandshake(() => {
-      setHandshakeTick((tick) => tick + 1);
+    if (machineId === null) return undefined;
+    return onChatLinkHandshake((connectedMachine) => {
+      if (connectedMachine.id === machineId && !checkedRef.current.has(machineId)) {
+        setHandshakeTick((tick) => tick + 1);
+      }
     });
-  }, []);
+  }, [machineId]);
 
   useEffect(() => {
     if (!canPresent || machine === null || isDemoMachine(machine)) {
@@ -170,8 +173,35 @@ export function CoordinatorsV2AnnounceSheet({
     })();
   }, [busy, onError, onOpenNumbersPage, target]);
 
+  const { mounted, done } = useSheetMount(target !== null);
+  return mounted ? (
+    <CoordinatorsV2AnnounceBody
+      visible={target !== null}
+      busy={busy}
+      onDismiss={dismiss}
+      onLookAtNumbers={lookAtNumbers}
+      onClosed={done}
+    />
+  ) : null;
+}
+
+function CoordinatorsV2AnnounceBody({
+  visible,
+  busy,
+  onDismiss,
+  onLookAtNumbers,
+  onClosed,
+}: {
+  visible: boolean;
+  busy: boolean;
+  onDismiss: () => void;
+  onLookAtNumbers: () => void;
+  onClosed: () => void;
+}) {
+  const appearance = useAppearance();
+  const styles = useMemo(() => createStyles(appearance), [appearance]);
   return (
-    <BottomSheet visible={target !== null} onClose={dismiss}>
+    <BottomSheet visible={visible} onClose={onDismiss} onClosed={onClosed}>
       <View style={styles.wrap}>
         <View style={styles.headRow}>
           <View style={styles.iconTile}>
@@ -194,8 +224,8 @@ export function CoordinatorsV2AnnounceSheet({
           New coordinators start on v2. The ones you have keep working on v1 until you migrate them on your computer.
         </Text>
         <DialogButtonPair style={styles.actions}>
-          <DialogButton label="Look at the numbers" kind="neutral" busy={busy} onPress={lookAtNumbers} />
-          <DialogButton label="Done" kind="primary" disabled={busy} onPress={dismiss} />
+          <DialogButton label="Look at the numbers" kind="neutral" busy={busy} onPress={onLookAtNumbers} />
+          <DialogButton label="Done" kind="primary" disabled={busy} onPress={onDismiss} />
         </DialogButtonPair>
       </View>
     </BottomSheet>

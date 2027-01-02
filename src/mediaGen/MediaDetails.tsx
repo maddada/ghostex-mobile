@@ -16,6 +16,7 @@ import { Masked } from '../broadcast/Masked';
 import { Glyph, type GlyphName } from '../chat/native/cards/icons';
 import { ImageViewerModal, type ImageViewerList } from '../chat/native/cards/ImageViewer';
 import BottomSheet from '../components/common/BottomSheet';
+import { useSheetMount } from '../components/common/useSheetMount';
 import { showAlert } from '../components/common/dialog/alert';
 import { dialogDangerLabel } from '../components/common/dialog/DialogParts';
 import { SoundPlayer } from '../components/sound/SoundPlayer';
@@ -29,20 +30,7 @@ import { mediaHasPicture } from './MediaGallery';
 import { mediaSoundLook } from './soundLook';
 import { soundTypeName } from './SoundSheet';
 
-export default function MediaDetails({
-  item,
-  thumb,
-  modelLabel,
-  computer,
-  onNeedThumb,
-  readFull,
-  readSound,
-  readFile,
-  onEdit,
-  onReuse,
-  onDelete,
-  onClose,
-}: {
+type MediaDetailsProps = {
   item: MediaGenerationItem | null;
   thumb: string | undefined;
   modelLabel: (item: MediaGenerationItem) => string;
@@ -59,7 +47,29 @@ export default function MediaDetails({
   onReuse: (item: MediaGenerationItem) => void;
   onDelete: (item: MediaGenerationItem) => void;
   onClose: () => void;
-}) {
+};
+
+export default function MediaDetails(props: MediaDetailsProps) {
+  const { mounted, done } = useSheetMount(props.item !== null);
+  if (!mounted) return null;
+  return <MediaDetailsBody {...props} onClosed={done} />;
+}
+
+function MediaDetailsBody({
+  item,
+  thumb,
+  modelLabel,
+  computer,
+  onNeedThumb,
+  readFull,
+  readSound,
+  readFile,
+  onEdit,
+  onReuse,
+  onDelete,
+  onClose,
+  onClosed,
+}: MediaDetailsProps & { onClosed: () => void }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const { width, height } = useWindowDimensions();
@@ -116,7 +126,7 @@ export default function MediaDetails({
   const failed = item?.status === 'failed';
   const path = item?.filePath ?? null;
   return (
-    <BottomSheet visible={item !== null} onClose={onClose}>
+    <BottomSheet visible={item !== null} onClose={onClose} onClosed={onClosed}>
       {item === null ? null : (
         <>
           {hasPicture ? (
@@ -199,7 +209,7 @@ export default function MediaDetails({
         </>
       )}
       {/* Inside this sheet's own Modal: iOS shows a second one only from the first. */}
-      <ImageViewerModal chat={null} viewer={viewer} onChange={setViewer} />
+      {viewer !== null ? <ImageViewerModal chat={null} viewer={viewer} onChange={setViewer} /> : null}
     </BottomSheet>
   );
 }

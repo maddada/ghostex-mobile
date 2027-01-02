@@ -21,6 +21,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Glyph } from '../../chat/native/cards/icons';
 import ActionSheet from '../../components/common/ActionSheet';
+import { useSheetMount } from '../../components/common/useSheetMount';
 import { NoticeCard, type NoticeAction } from '../../components/common/NoticeCard';
 import Chevron from '../../components/common/Chevron';
 import { AppSwitch } from '../../components/common/AppSwitch';
@@ -1193,6 +1194,7 @@ function PickerRowBody<Value extends string | number>({
   const { info } = useRowFrame();
   const { button, sheet, action } = useRowHelp(label, help);
   const [open, setOpen] = useState(false);
+  const sheetMount = useSheetMount(open);
   const current = t(options.find((option) => option.value === value)?.label ?? unset);
   const below = useValueBelow(t(label), current);
   return (
@@ -1213,23 +1215,26 @@ function PickerRowBody<Value extends string | number>({
         <Chevron down />
       </Pressable>
       {sheet}
-      <ActionSheet
-        visible={open}
-        title={t(sheetTitle ?? label)}
-        {...(subtitle !== undefined ? { subtitle: t(subtitle) } : {})}
-        items={options.map((option) => ({
-          key: String(option.value),
-          label: t(option.label),
-          ...(option.machineId !== undefined ? { machineId: option.machineId } : {}),
-          ...(option.detail !== undefined ? { detail: t(option.detail) } : {}),
-          selected: option.value === value,
-          onPress: () => {
-            setOpen(false);
-            if (option.value !== value) onChange(option.value);
-          },
-        }))}
-        onClose={() => setOpen(false)}
-      />
+      {sheetMount.mounted ? (
+        <ActionSheet
+          visible={open}
+          title={t(sheetTitle ?? label)}
+          {...(subtitle !== undefined ? { subtitle: t(subtitle) } : {})}
+          items={options.map((option) => ({
+            key: String(option.value),
+            label: t(option.label),
+            ...(option.machineId !== undefined ? { machineId: option.machineId } : {}),
+            ...(option.detail !== undefined ? { detail: t(option.detail) } : {}),
+            selected: option.value === value,
+            onPress: () => {
+              setOpen(false);
+              if (option.value !== value) onChange(option.value);
+            },
+          }))}
+          onClose={() => setOpen(false)}
+          onClosed={sheetMount.done}
+        />
+      ) : null}
     </SettingsSearchAnchor>
   );
 }

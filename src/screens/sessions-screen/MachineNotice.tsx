@@ -20,7 +20,7 @@ import { Pressable, StyleSheet, Text } from 'react-native';
 import { isSaid, noticeLine, type NoticeEntry } from '../../components/sessions/machineNotice';
 import { useAwayCardStore } from '../../components/sessions/AwayMark';
 import { ChevronRightGlyph } from '../../components/sessions/icons';
-import { SpinningLoader } from '../../components/sessions/MachineTabs';
+import { SpinningLoader } from '../../components/sessions/SpinningLoader';
 import { MachineNoticeCopy } from '../../copy';
 import { useAwayComputersStore } from '../../machines/awayComputers';
 import type { SidebarAppearance } from '../../theme/sidebarAppearance';

@@ -14,6 +14,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { useSheetMount } from '../components/common/useSheetMount';
 import { RemoteScreenCopy } from '../copy';
 import { GhostexStrokeWidth } from '../theme/palette';
 import type { Appearance } from '../theme/useAppearance';
@@ -398,9 +399,16 @@ export type ClipboardSheetProps = {
 type SendPhase = 'preview' | 'sending' | 'done' | 'failed';
 type CopyPhase = 'preview' | 'done';
 
-export default function ClipboardSheet({
+export default function ClipboardSheet(props: ClipboardSheetProps) {
+  const { mounted, done } = useSheetMount(props.visible);
+  if (!mounted) return null;
+  return <ClipboardSheetBody {...props} onClosed={done} />;
+}
+
+function ClipboardSheetBody({
   visible,
   onClose,
+  onClosed,
   onBack,
   computerName,
   remoteOs = 'macos',
@@ -413,7 +421,7 @@ export default function ClipboardSheet({
   initialDirection = 'send',
   clipboardProvider = defaultClipboardProvider,
   testID,
-}: ClipboardSheetProps) {
+}: ClipboardSheetProps & { onClosed: () => void }) {
   const appearance = useRemoteScreenAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const fg74 = viewerFg74(appearance);
@@ -891,6 +899,7 @@ export default function ClipboardSheet({
     <ViewerSheet
       visible={visible}
       onClose={onClose}
+      onClosed={onClosed}
       onBack={onBack ?? onClose}
       backAccessibilityLabel={RemoteScreenCopy.filesBack}
       title={RemoteScreenCopy.clipboardTitle}

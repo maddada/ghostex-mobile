@@ -19,6 +19,7 @@ const SOURCES = [
   'src/chat/native/transcript/UnsendControls.tsx',
   'src/copy.ts',
   'src/copy',
+  'src/coordinators/workKinds.ts',
   'src/i18n/cooldownReset.ts',
   'src/i18n/usageReason.ts',
   'src/screens/SettingsScreen.tsx',
@@ -37,6 +38,7 @@ const LOWER_CASE_WORDS = [
   'resets in {time}',
   'resets {day}',
   'then',
+  "claude.ai connectors and Remote Control don't work with it.",
 ];
 const NATIVE_NAMES = new Set([
   'English',

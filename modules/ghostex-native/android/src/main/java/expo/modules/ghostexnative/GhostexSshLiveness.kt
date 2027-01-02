@@ -6,11 +6,9 @@ import java.io.FilterInputStream
 import java.io.FilterOutputStream
 import java.io.InputStream
 import java.io.OutputStream
-import java.net.InetAddress
-import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.SocketAddress
 import java.util.concurrent.atomic.AtomicLong
-import javax.net.SocketFactory
 
 /**
  * CDXC:RemoteMachines 2026-11-14 WHY:
@@ -30,34 +28,26 @@ import javax.net.SocketFactory
  */
 internal class GhostexSshLiveness(private val machineId: String) {
   private val lastReadAt = AtomicLong(SystemClock.uptimeMillis())
+  private val lastWriteAt = AtomicLong(0)
   private val lastWriteProgressAt = AtomicLong(SystemClock.uptimeMillis())
   private val writtenBytes = AtomicLong(0)
+  private val readBytes = AtomicLong(0)
+
+  /** What [GhostexLinkWatch] goes by. */
+  val traffic = object : GhostexLinkWatch.Traffic {
+    override val lastReadAt: Long get() = this@GhostexSshLiveness.lastReadAt.get()
+    override val lastWriteAt: Long get() = this@GhostexSshLiveness.lastWriteAt.get()
+  }
+  val bytesIn: Long get() = readBytes.get()
+  val bytesOut: Long get() = writtenBytes.get()
+
+  /** Called after bytes were handed to the socket, on the thread that wrote them. */
+  @Volatile var onWrite: (() -> Unit)? = null
 
   @Volatile private var watchdog: Thread? = null
 
-  /** Creates the SSH socket so its reads and writes are seen here. */
-  val socketFactory: SocketFactory =
-    object : SocketFactory() {
-      override fun createSocket(): Socket = WatchedSocket()
-
-      override fun createSocket(host: String, port: Int): Socket =
-        WatchedSocket().apply { connect(InetSocketAddress(host, port)) }
-
-      override fun createSocket(host: String, port: Int, localHost: InetAddress, localPort: Int): Socket =
-        WatchedSocket().apply {
-          bind(InetSocketAddress(localHost, localPort))
-          connect(InetSocketAddress(host, port))
-        }
-
-      override fun createSocket(host: InetAddress, port: Int): Socket =
-        WatchedSocket().apply { connect(InetSocketAddress(host, port)) }
-
-      override fun createSocket(address: InetAddress, port: Int, localAddress: InetAddress, localPort: Int): Socket =
-        WatchedSocket().apply {
-          bind(InetSocketAddress(localAddress, localPort))
-          connect(InetSocketAddress(address, port))
-        }
-    }
+  /** A socket whose reads and writes are seen here. */
+  fun newSocket(): Socket = WatchedSocket()
 
   /** Milliseconds since the path last proved it moves. */
   fun silentMs(now: Long = SystemClock.uptimeMillis()): Long =
@@ -104,11 +94,15 @@ internal class GhostexSshLiveness(private val machineId: String) {
   }
 
   private fun noteRead(count: Int) {
-    if (count > 0) lastReadAt.set(SystemClock.uptimeMillis())
+    if (count <= 0) return
+    lastReadAt.set(SystemClock.uptimeMillis())
+    readBytes.addAndGet(count.toLong())
   }
 
   private fun noteWritten(count: Int) {
     if (count <= 0) return
+    lastWriteAt.set(SystemClock.uptimeMillis())
+    onWrite?.invoke()
     val before = writtenBytes.getAndAdd(count.toLong())
     if ((before + count) / WRITE_PROGRESS_BYTES != before / WRITE_PROGRESS_BYTES) {
       lastWriteProgressAt.set(SystemClock.uptimeMillis())
@@ -118,6 +112,12 @@ internal class GhostexSshLiveness(private val machineId: String) {
   private inner class WatchedSocket : Socket() {
     private var input: InputStream? = null
     private var output: OutputStream? = null
+
+    /** SSH sends small packets that belong together one by one; without this each waits for the one before to arrive. */
+    override fun connect(endpoint: SocketAddress, timeout: Int) {
+      super.connect(endpoint, timeout)
+      tcpNoDelay = true
+    }
 
     @Synchronized
     override fun getInputStream(): InputStream =

@@ -667,6 +667,7 @@ function normalizeRoot(root: JsonObject): GhostexMobileSummary {
     sidebarHideProjectsWithoutSessions: root.sidebarHideProjectsWithoutSessions === true,
     chiefShowOnAllSpaces: root.chiefShowOnAllSpaces === true,
     chiefConfirmNewChat: root.chiefConfirmNewChat !== false,
+    groupWorkingSessions: root.groupWorkingSessions === true,
     enableSessionParking: root.enableSessionParking !== false,
     sidebarActiveProjects: root.sidebarActiveProjects !== false,
     sidebarAutopilotInView: root.sidebarAutopilotInView === true,
@@ -674,7 +675,6 @@ function normalizeRoot(root: JsonObject): GhostexMobileSummary {
     gxAirArchiveAfter: typeof root.gxAirArchiveAfter === 'string' ? root.gxAirArchiveAfter : undefined,
     worktreeSessionsInProject: root.worktreeSessionsInProject !== false,
     mergeRepositoryCopies: root.sidebarMergeRepositoryCopies !== false,
-    separateByMachine: root.sidebarSeparateByMachine === true,
     hideDisconnectedMachines: root.sidebarHideDisconnectedMachines === true,
     pinnedSessionOrder: root.pinnedSessionOrder === 'recent' ? 'recent' : 'manual',
     unifiedSessionOrder:
@@ -688,6 +688,9 @@ function normalizeRoot(root: JsonObject): GhostexMobileSummary {
         ? root.projectSessionOrder
         : 'recent',
     capabilities: parseCapabilities(root.capabilities),
+    ...(Array.isArray(root.openPanes)
+      ? { openPanes: root.openPanes.filter((ref): ref is string => typeof ref === 'string') }
+      : {}),
   };
 }
 

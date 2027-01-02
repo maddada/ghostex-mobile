@@ -6,13 +6,14 @@
  * of what it is where the others have their arrow, and every button is a full finger wide.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Glyph, type GlyphName } from '../../chat/native/cards/icons';
 import { showToast } from '../common/appToast';
 import { nameWithBreaks } from '../common/nameBreaks';
 import { HostedDialogSheet } from '../common/dialog/AlertHost';
+import { useSheetMount } from '../common/useSheetMount';
 import { lookupMachineTarget } from '../../analytics/recordEvent';
 import { ComputerLoadCopy } from '../../copy';
 import { snoozeComputerLoad } from '../../machines/computerLoad';
@@ -47,7 +48,21 @@ const ICON_SLOP = { top: 2, bottom: 2 };
 
 export function ComputerResourcesSheet() {
   const machineId = useComputerResourcesSheetStore((state) => state.machineId);
+  const { mounted, done } = useSheetMount(machineId !== null);
+  return mounted ? <ComputerResourcesSheetBody machineId={machineId} onClosed={done} /> : null;
+}
+
+function ComputerResourcesSheetBody({
+  machineId,
+  onClosed,
+}: {
+  machineId: string | null;
+  onClosed: () => void;
+}) {
   const computerName = useComputerResourcesSheetStore((state) => state.computerName);
+  const lastComputerNameRef = useRef(computerName);
+  if (machineId !== null) lastComputerNameRef.current = computerName;
+  const shownComputerName = machineId !== null ? computerName : lastComputerNameRef.current;
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
 
@@ -83,16 +98,14 @@ export function ComputerResourcesSheet() {
   );
 
   useEffect(() => {
-    if (machineId === null) {
-      setSnapshot(null);
-      setError(null);
-      setExpanded({});
-      setMoreAgentsOpen(false);
-      setPendingRow({});
-      setDoneRow({});
-      setConfirmSleepId(null);
-      return;
-    }
+    if (machineId === null) return;
+    setSnapshot(null);
+    setError(null);
+    setExpanded({});
+    setMoreAgentsOpen(false);
+    setPendingRow({});
+    setDoneRow({});
+    setConfirmSleepId(null);
     void load(false);
   }, [machineId, load]);
 
@@ -238,7 +251,7 @@ export function ComputerResourcesSheet() {
   };
 
   const machine = snapshot?.machine;
-  const hostTitle = machine?.computerName || computerName || 'Resources';
+  const hostTitle = machine?.computerName || shownComputerName || 'Resources';
   const fillPct =
     machine != null && machine.totalRamMb > 0
       ? Math.min(100, Math.max(0, ((machine.usedRamMb || machine.appsAndAgentsMb) / machine.totalRamMb) * 100))
@@ -408,6 +421,7 @@ export function ComputerResourcesSheet() {
     <HostedDialogSheet
       visible={machineId !== null}
       onDismiss={closeComputerResourcesSheet}
+      onClosed={onClosed}
       accessibilityLabel={`Resources on ${hostTitle}`}
     >
       <View style={styles.sheet}>

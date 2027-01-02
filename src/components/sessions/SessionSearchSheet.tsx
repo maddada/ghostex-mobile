@@ -10,13 +10,15 @@
  * the Sessions screen starts without the settings, pages and Markdown it needs.
  */
 
-import { useRef } from 'react';
+import { useCallback, useRef } from 'react';
+import { Platform } from 'react-native';
 
 import type { GhostexSession } from '../../contract/mobileSummary';
 import type { MachineRecord } from '../../machines/store';
 import type { ChatFind, OtherTarget } from '../../search/rows';
 import type { ClosedSession } from '../../sessions/sessionSearch';
 import Modal from '../common/AppModal';
+import { useModalFadeMount } from '../common/useSheetMount';
 import type * as SearchPanelModule from './search/SearchPanel';
 
 export type ProjectHistoryScope = {
@@ -42,16 +44,26 @@ export type SessionSearchSheetProps = {
 };
 
 export default function SessionSearchSheet(props: SessionSearchSheetProps) {
-  const { visible, onDismissed } = props;
+  const { mounted, done } = useModalFadeMount(props.visible);
+  return mounted ? <SessionSearchSheetBody {...props} onAfterClose={done} /> : null;
+}
+
+function SessionSearchSheetBody(props: SessionSearchSheetProps & { onAfterClose: () => void }) {
+  const { visible, onDismissed, onAfterClose } = props;
   const panel = useRef<SearchPanelModule.SearchPanelHandle | null>(null);
   // While it goes away it keeps what it showed: the screen empties `projectHistory` as it closes.
   const lastProps = useRef(props);
   if (visible) lastProps.current = props;
-  const opened = useRef(false);
-  opened.current ||= visible;
-  const SearchPanel = opened.current
-    ? (require('./search/SearchPanel') as typeof SearchPanelModule).default
-    : null;
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  const onDismissedRef = useRef(onDismissed);
+  onDismissedRef.current = onDismissed;
+  const handleDismiss = useCallback(() => {
+    onDismissedRef.current?.();
+    if (!visibleRef.current) onAfterClose();
+  }, [onAfterClose]);
+  const SearchPanel = (require('./search/SearchPanel') as typeof SearchPanelModule).default;
+  const { onAfterClose: _onAfterClose, ...panelProps } = lastProps.current;
   return (
     <Modal
       visible={visible}
@@ -60,9 +72,9 @@ export default function SessionSearchSheet(props: SessionSearchSheetProps) {
       statusBarTranslucent
       onRequestClose={() => panel.current?.close()}
       onShow={() => panel.current?.focus()}
-      {...(onDismissed !== undefined ? { onDismiss: onDismissed } : {})}
+      {...(Platform.OS === 'ios' || onDismissed !== undefined ? { onDismiss: handleDismiss } : {})}
     >
-      {SearchPanel === null ? null : <SearchPanel {...lastProps.current} visible={visible} handle={panel} />}
+      <SearchPanel {...panelProps} visible={visible} handle={panel} />
     </Modal>
   );
 }

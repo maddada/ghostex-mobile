@@ -6,7 +6,7 @@
  * confirm on top and Cancel under it; Back, a tap outside or a drag down run `onDismiss`.
  */
 
-import { useMemo, type ReactNode } from 'react';
+import { useCallback, useMemo, useRef, type ReactNode } from 'react';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -14,6 +14,7 @@ import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import { useAnswerGuard } from '../../chat/native/cards/AnswerGuard';
 import { HostedDialogSheet } from './dialog/AlertHost';
 import { DialogButton, DialogButtons, DialogMessage, DialogTitle } from './dialog/DialogParts';
+import { useSheetMount } from './useSheetMount';
 
 import { GhostexStrokeWidth } from '../../theme/palette';
 
@@ -41,9 +42,22 @@ export type ConfirmDialogProps = {
   onCancel: () => void;
   /** A tap outside or the back gesture; `onCancel` when omitted. */
   onDismiss?: () => void;
+  /** The dialog has finished leaving (after slide-out on Android, and native Modal dismiss on iOS). */
+  onClosed?: () => void;
 };
 
-export default function ConfirmDialog({
+export default function ConfirmDialog(props: ConfirmDialogProps) {
+  const { mounted, done } = useSheetMount(props.visible);
+  const onClosedRef = useRef(props.onClosed);
+  onClosedRef.current = props.onClosed;
+  const handleClosed = useCallback(() => {
+    onClosedRef.current?.();
+    done();
+  }, [done]);
+  return mounted ? <ConfirmDialogBody {...props} onClosed={handleClosed} /> : null;
+}
+
+function ConfirmDialogBody({
   visible,
   title,
   body,
@@ -59,6 +73,7 @@ export default function ConfirmDialog({
   onConfirm,
   onCancel,
   onDismiss = onCancel,
+  onClosed,
 }: ConfirmDialogProps) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
@@ -67,7 +82,7 @@ export default function ConfirmDialog({
   const guard = useAnswerGuard(asksAbout ?? '', [], visible);
   const answer = (send: () => void) => (asksAbout === undefined ? send : guard.press(send));
   return (
-    <HostedDialogSheet visible={visible} onDismiss={onDismiss} accessibilityLabel={masked(title)}>
+    <HostedDialogSheet visible={visible} onDismiss={onDismiss} onClosed={onClosed} accessibilityLabel={masked(title)}>
       <DialogTitle>{masked(title)}</DialogTitle>
       {body !== undefined && body.length > 0 ? (
         <DialogMessage selectable={selectableBody}>{masked(body)}</DialogMessage>

@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text } from 'react-native';
 
+import { useSheetMount } from '../components/common/useSheetMount';
 import { RemoteScreenCopy } from '../copy';
 import type { Appearance } from '../theme/useAppearance';
 import type { PointerInputMode } from './preferences';
@@ -31,7 +32,18 @@ export type GestureGuideProps = {
   onDismiss: () => void;
 };
 
-export default function GestureGuide({ visible, currentMode, onDismiss }: GestureGuideProps) {
+export default function GestureGuide(props: GestureGuideProps) {
+  const { mounted, done } = useSheetMount(props.visible);
+  if (!mounted) return null;
+  return <GestureGuideBody {...props} onClosed={done} />;
+}
+
+function GestureGuideBody({
+  visible,
+  currentMode,
+  onDismiss,
+  onClosed,
+}: GestureGuideProps & { onClosed: () => void }) {
   const appearance = useRemoteScreenAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [tab, setTab] = useState<PointerInputMode>(currentMode);
@@ -64,6 +76,7 @@ export default function GestureGuide({ visible, currentMode, onDismiss }: Gestur
     <ViewerSheet
       visible={visible}
       onClose={onDismiss}
+      onClosed={onClosed}
       title={RemoteScreenCopy.guide.title}
       testID="gesture-guide-sheet"
     >

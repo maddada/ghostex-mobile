@@ -16,22 +16,31 @@ import React, { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { UserAction } from '../../rust/actions';
+import { useSheetMount } from '../../../components/common/useSheetMount';
 import { Glyph } from './icons';
 import { ErrorLine } from '../cards/ErrorLine';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { Sheet } from './Sheet';
 
-export function ContextEditorSheet({
-  editor,
-  dispatch,
-}: {
+type ContextEditorSheetProps = {
   editor: JsonRecord | null;
   dispatch: (action: UserAction) => void;
-}) {
+};
+
+export function ContextEditorSheet(props: ContextEditorSheetProps) {
+  const { mounted, done } = useSheetMount(props.editor !== null);
+  return mounted ? <ContextEditorSheetBody {...props} onAfterClose={done} /> : null;
+}
+
+function ContextEditorSheetBody({
+  editor,
+  dispatch,
+  onAfterClose,
+}: ContextEditorSheetProps & { onAfterClose: () => void }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(() => str(editor, 'query'));
   const open = editor !== null;
   useEffect(() => {
     if (open) setQuery(str(editor, 'query'));
@@ -44,6 +53,7 @@ export function ContextEditorSheet({
     <Sheet
       visible={open}
       onClose={() => dispatch({ type: 'contextCancel' })}
+      onAfterClose={onAfterClose}
       title="Customize session details"
       maxHeight="90%"
     >

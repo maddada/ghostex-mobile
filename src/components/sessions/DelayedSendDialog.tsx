@@ -27,6 +27,7 @@ import { useHoldAutoReload } from '../../updates/reloadRestore';
 import { formatDeadlineCountdown, remainingMsUntil, useNowTick } from './timerCountdown';
 import SheetBackdrop from '../common/SheetBackdrop';
 import { DialogButton, DialogButtonPair } from '../common/dialog/DialogParts';
+import { useSheetMount } from '../common/useSheetMount';
 
 /** After a delay uses whole minutes; Specific time can leave a partial minute. */
 export const DELAYED_SEND_MIN_DELAY_MS = 60_000;
@@ -199,6 +200,7 @@ export default function DelayedSendDialog({
   };
 
   const placement = useFoldCardPlacement({ avoidsKeyboard: true, belowSafeAreaTop: true });
+  const { mounted: pickerMounted, done: pickerDone } = useSheetMount(visible && pickerOpen);
   return (
     <Modal
       visible={visible}
@@ -384,19 +386,22 @@ export default function DelayedSendDialog({
           </View>
         </View>
       </KeyboardAvoidingContainer>
-      <DateTimeWheelSheet
-        inline
-        visible={visible && pickerOpen}
-        title="Send at"
-        value={specificTime}
-        min={new Date(nowMs)}
-        max={new Date(nowMs + DELAYED_SEND_MAX_DELAY_MS)}
-        onSet={(picked) => {
-          setSpecificTime(picked);
-          setPickerOpen(false);
-        }}
-        onCancel={() => setPickerOpen(false)}
-      />
+      {pickerMounted ? (
+        <DateTimeWheelSheet
+          inline
+          visible={visible && pickerOpen}
+          title="Send at"
+          value={specificTime}
+          min={new Date(nowMs)}
+          max={new Date(nowMs + DELAYED_SEND_MAX_DELAY_MS)}
+          onSet={(picked) => {
+            setSpecificTime(picked);
+            setPickerOpen(false);
+          }}
+          onCancel={() => setPickerOpen(false)}
+          onClosed={pickerDone}
+        />
+      ) : null}
     </Modal>
   );
 }

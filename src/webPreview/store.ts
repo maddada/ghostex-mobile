@@ -1,6 +1,6 @@
 /**
  * Web preview preferences: the port the user last previewed on each machine, so
- * the picker's manual field comes back prefilled with it, and the sites the user
+ * the picker's list puts it first, and the sites the user
  * asked for in desktop mode (the Desktop site switch). Persisted to
  * AsyncStorage the same way the header launcher preferences are
  * (src/components/sessions/launcherStore.ts).

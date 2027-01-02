@@ -1,8 +1,9 @@
 /**
- * Download: a file of the computer saved on the phone. Android saves it in the folder picked for downloads
- * (`downloadFolder.ts`), where a name that is there already gets a number. The iPhone has no Downloads folder apps may
- * write to: the share sheet offers Save to Files, Save Video, AirDrop and the rest. Either way the file is whole in the
- * cache first, so nothing half stays behind. Progress, Cancel and failures are the app's one toast.
+ * Download: a file of the computer saved on the phone. Android saves it straight into Downloads, or, where the app or
+ * Android is too old for that, in the folder picked once (`downloadFolder.ts`). A name that is there already gets a
+ * number. The iPhone has no Downloads folder apps may write to: the share sheet offers Save to Files, Save Video,
+ * AirDrop and the rest. Either way the file is whole in the cache first, so nothing half stays behind. Progress, Cancel
+ * and failures are the app's one toast.
  *
  * CDXC:SessionChat 2026-12-29 DECISION:
  * User: "make sure for all videos/images/audio/pdf etc media we have button to download (to download on another machine if
@@ -25,7 +26,7 @@ import { baseName } from '../docs/paths';
 import { useMachinesStore } from '../machines/store';
 import { mimeTypeForFileName, safeTransferFileName } from '../remoteScreen/filesApi';
 import { gxserverPhoneOrigin } from '../webPreview/machineLinks';
-import { downloadFolder, downloadFolderName } from './downloadFolder';
+import { downloadFolder, downloadFolderName, savesToDownloads } from './downloadFolder';
 
 /** `Intent.FLAG_GRANT_READ_URI_PERMISSION`: lets the opening app read the saved file. */
 const FLAG_GRANT_READ_URI_PERMISSION = 0x00000001;
@@ -94,35 +95,45 @@ export async function savePhoneFile(key: string, fileName: string, address: () =
 }
 
 async function saveOnAndroid(name: string, address: () => Promise<string>): Promise<void> {
-  const folder = await downloadFolder();
-  if (folder === null) return;
+  const direct = savesToDownloads();
+  const folder = direct ? null : await downloadFolder();
+  if (!direct && folder === null) return;
   const copy = await fetchCopy(name, address);
   if (copy === null) return;
   const type = mimeTypeForFileName(name);
-  let place: File;
+  let saved: string;
   try {
-    place = folder.createFile(name, type);
-    try {
-      await copyInto(copy.file, place);
-    } catch (failure) {
-      dropFile(place);
-      throw failure;
-    }
+    saved =
+      folder === null
+        ? ((await GhostexNative.saveToDownloads?.(copy.file.uri, name, type)) ?? '')
+        : await saveInFolder(copy.file, folder, name, type);
   } finally {
     copy.drop();
   }
-  showToast(SaveFileCopy.saved(name, downloadFolderName(folder.uri)), {
+  showToast(SaveFileCopy.saved(name, folder === null ? SaveFileCopy.downloads : downloadFolderName(folder.uri)), {
     action: {
       label: SaveFileCopy.open,
       onPress: () => {
         IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
-          data: place.uri,
+          data: saved,
           type,
           flags: FLAG_GRANT_READ_URI_PERMISSION,
         }).catch(() => showToast(SaveFileCopy.noApp, { error: true }));
       },
     },
   });
+}
+
+/** Answers the new file's address. */
+async function saveInFolder(copy: File, folder: Directory, name: string, type: string): Promise<string> {
+  const place = folder.createFile(name, type);
+  try {
+    await copyInto(copy, place);
+  } catch (failure) {
+    dropFile(place);
+    throw failure;
+  }
+  return place.uri;
 }
 
 async function saveOnIphone(name: string, address: () => Promise<string>): Promise<void> {

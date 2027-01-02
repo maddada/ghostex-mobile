@@ -209,6 +209,21 @@ export function coverRect(
   };
 }
 
+/**
+ * The tint over the artwork behind a Live page, from the one the chat has over it.
+ *
+ * CDXC:LivePages 2027-01-01 DECISION:
+ * User: a page in the app "needs a bit more to show the image behind the app" and "it's dimmed too much now vs the original". Live pages show more of the picture than the chat, as on the desktop (`live_page_tint` in apps/desktop/src/app/helpers/floating_glass.rs, same numbers). An artwork of the other mode keeps the chat's tint, so small grey text stays readable.
+ */
+function pageTint(tint: string, light: boolean, mode: ThemeArtwork['mode'] | undefined): string {
+  if (mode !== (light ? 'light' : 'dark')) return tint;
+  const parts = /^rgba\((\d+),(\d+),(\d+),([\d.]+)\)$/.exec(tint);
+  const alpha = Number(parts?.[4]);
+  if (parts === null || !(alpha < 0.995)) return tint;
+  const wanted = light ? Math.max(alpha * 0.56, 0.4) : Math.max(alpha * 0.67, 0.58);
+  return `rgba(${parts[1]},${parts[2]},${parts[3]},${Math.min(wanted, alpha).toFixed(3)})`;
+}
+
 function cssPx(value: number): string {
   return String(Math.round(value * 100) / 100);
 }
@@ -425,10 +440,10 @@ export function usePageArtBackdrop({
   const active = artwork !== undefined && sourceUri !== null;
   const tint = useMemo(
     () => {
-      const veil = combineArtTint(baseColor, stored.dim, light, 'chat');
+      const veil = pageTint(combineArtTint(baseColor, stored.dim, light, 'chat'), light, artwork?.mode);
       return wash === undefined ? veil : layerOverTint(wash, veil);
     },
-    [baseColor, stored.dim, light, wash],
+    [artwork?.mode, baseColor, stored.dim, light, wash],
   );
   const theme: 'light' | 'dark' = light ? 'light' : 'dark';
 

@@ -58,6 +58,7 @@ export type GroupKey =
 
 /** A group before its rows are cut to what it shows (order.ts). */
 export type SearchGroup = {
+  exactIds?: ReadonlySet<string>;
   key: GroupKey;
   heading: string;
   kind: SearchKind | null;
@@ -85,6 +86,7 @@ export type SearchComputer = {
 };
 
 export type SearchInput = {
+  showShortIds: boolean;
   kind: SearchKind;
   query: string;
   computers: readonly SearchComputer[];
@@ -245,6 +247,45 @@ function chatGroups(input: SearchInput, matcher: Matcher): SearchGroup[] {
       .slice(0, ROWS_READY)
       .map((found) => found.key),
   );
+  // Rank after name matching: an ID must not suppress a typo match or a genuine message jump.
+  const queries = input.showShortIds ? Matcher.idQueries(input.query) : null;
+  if (queries?.size) {
+    const exact = new Map<string, Found>();
+    const consider = (chat: Chat, id: string): void => {
+      const rest = queries.get(id);
+      if (!rest) return;
+      const name = 'open' in chat ? chat.open : chat.closed;
+      if (rest.score(name.title.folded, name.project.folded) === null && !rest.nearly(name.title.folded)) return;
+      const key = chatKey(chat);
+      exact.set(key, { key, at: name.at, score: 0, row: () => chatRow(matcher, key, chat, null) });
+    };
+    for (const computer of input.computers) {
+      for (const open of openChats(computer.summary)) consider({ computer, open }, open.session.sessionId);
+      for (const closed of closedOf(computer)) {
+        const { sessionId, projectId } = closed.closed;
+        if (!queries.has(sessionId)) continue;
+        const key = chatId(projectId, sessionId);
+        // Even a reopened worker that the ordinary open list filters out supersedes a cached closed chat.
+        if (computer.summary.sessions.some((s) => s.sessionId === sessionId && s.projectId === projectId)) continue;
+        // Previous Sessions may include workers. Only the names list confirms eligibility.
+        const answer = computer.messages;
+        if (answer?.value?.closed != null && !computer.names?.byId.has(key)) continue;
+        consider({ computer, closed }, sessionId);
+      }
+    }
+    if (exact.size) {
+      // Keep the existing name rank. Only chats added by ID need a new order.
+      const ranked = named.filter((hit) => exact.has(hit.key));
+      const others = named.filter((hit) => !exact.has(hit.key));
+      for (const hit of ranked) exact.delete(hit.key);
+      const ids = ranked.concat([...exact.values()].sort((a, b) => b.at - a.at));
+      chats.exactIds = new Set(ids.map((hit) => hit.key));
+      // The order keeper still needs the old last row until a touch finishes.
+      chats.found = [...ids, ...others.slice(0, ROWS_READY)];
+      const count = ids.length + others.length;
+      chats.total = chats.cap === ROWS_READY ? Math.min(count, ROWS_READY) : count;
+    }
+  }
   let settled = false;
   for (const computer of input.computers) {
     const answer = computer.messages;

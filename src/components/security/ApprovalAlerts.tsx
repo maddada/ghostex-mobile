@@ -18,6 +18,12 @@ import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import PairingCode from './PairingCode';
 
 export default function ApprovalAlerts() {
+  const hasAlerts = useApprovalAlerts((state) => state.alerts.length > 0);
+  if (!hasAlerts) return null;
+  return <ApprovalAlertsCard />;
+}
+
+function ApprovalAlertsCard() {
   const alerts = useApprovalAlerts((state) => state.alerts);
   const machines = useMachinesStore((state) => state.machines);
   const insets = useSafeAreaInsets();

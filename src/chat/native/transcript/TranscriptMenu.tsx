@@ -154,21 +154,23 @@ export function TranscriptMenuSheet({
   // The menu belongs to the chat on screen; leaving it drops a request still pending.
   useEffect(() => closeTranscriptMenu, []);
   const composerText = chat.state?.composer.text ?? '';
+  const quoteDeps = useRef({ active, chat, composerText, queryAsync });
+  quoteDeps.current = { active, chat, composerText, queryAsync };
   // The selection bar's Add to Chat (`addSelectionToChat`): the core's Add to Chat row for those words.
-  // Awaited: the core answers a moment later.
-  const quote = useCallback(
-    (selection: string) => {
-      void queryAsync('transcriptMenu', [{ href: null, selection, questionActive: active }]).then((answer) => {
-        const row = arr(answer)
-          .map((entry) => obj(entry))
-          .find((entry) => str(obj(entry?.command), 'type') === 'appendToDraft');
-        const text = str(obj(row?.command), 'text');
-        if (row?.disabled === true || text.length === 0) return;
-        chat.dispatch({ type: 'appendToDraft', text, draft: composerText });
-      });
-    },
-    [active, chat, composerText, queryAsync],
-  );
+  // Awaited: the core answers a moment later. Held behind refs so `quote`'s identity stays stable across
+  // keystrokes and chat-open frames instead of re-writing the shared store on every render.
+  const quote = useCallback((selection: string) => {
+    const { active: isActive, queryAsync: runQuery } = quoteDeps.current;
+    void runQuery('transcriptMenu', [{ href: null, selection, questionActive: isActive }]).then((answer) => {
+      const row = arr(answer)
+        .map((entry) => obj(entry))
+        .find((entry) => str(obj(entry?.command), 'type') === 'appendToDraft');
+      const text = str(obj(row?.command), 'text');
+      if (row?.disabled === true || text.length === 0) return;
+      const { chat: currentChat, composerText: currentDraft } = quoteDeps.current;
+      currentChat.dispatch({ type: 'appendToDraft', text, draft: currentDraft });
+    });
+  }, []);
   useEffect(() => {
     if (!enabled) return;
     useTranscriptMenuStore.setState({ quote });

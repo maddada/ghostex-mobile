@@ -3,6 +3,9 @@
  *
  * CDXC:Sessions 2026-12-27 DECISION: The user picked that the line goes away once the reader has used a long press in
  * the list for the first time.
+ *
+ * CDXC:Sessions 2027-01-01 WHY: it goes once the list is out of sight, not at the long press itself: at the list's end
+ * the rows slipped down under the finger by the line's height while the menu opened.
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -11,8 +14,11 @@ import { create } from 'zustand';
 
 const STORAGE_KEY = 'sessions.longPressUsed.v1';
 
-/** `unknown` until the phone's storage has answered, so the line never flashes up for someone who knows it. */
-const useHintStore = create<{ used: 'unknown' | 'yes' | 'no' }>(() => ({ used: 'unknown' }));
+/**
+ * `unknown` until the phone's storage has answered, so the line never flashes up for someone who knows it. `justNow`:
+ * used, and the list is still on screen with the line.
+ */
+const useHintStore = create<{ used: 'unknown' | 'yes' | 'no' | 'justNow' }>(() => ({ used: 'unknown' }));
 let reading = false;
 
 function read(): void {
@@ -26,12 +32,18 @@ function read(): void {
 }
 
 export function noteLongPress(): void {
-  if (useHintStore.getState().used === 'yes') return;
-  useHintStore.setState({ used: 'yes' });
+  const { used } = useHintStore.getState();
+  if (used === 'yes' || used === 'justNow') return;
+  useHintStore.setState({ used: used === 'no' ? 'justNow' : 'yes' });
   void AsyncStorage.setItem(STORAGE_KEY, '1').catch(() => undefined);
 }
 
-export function useLongPressHint(): boolean {
+/** `onScreen`: whether the list is in sight. */
+export function useLongPressHint(onScreen: boolean): boolean {
   useEffect(read, []);
-  return useHintStore((state) => state.used === 'no');
+  const used = useHintStore((state) => state.used);
+  useEffect(() => {
+    if (!onScreen && used === 'justNow') useHintStore.setState({ used: 'yes' });
+  }, [onScreen, used]);
+  return used === 'no' || used === 'justNow';
 }

@@ -33,6 +33,7 @@ import { LIVE_ACTIVITY_SUPPORTED } from '../../../notifications/liveActivity';
 import { LIVE_ACTIVITY_PUSH_SUPPORTED } from '../../../notifications/liveActivityPushStore';
 import { AndroidNotificationsCopy } from '../../../copy/androidNotifications';
 import { SaveFileCopy } from '../../../copy/savePhoneFile';
+import { savesToDownloads } from '../../../files/downloadFolder';
 import { NOTIFICATIONS_SUPPORTED } from '../../../notifications/notificationCentre';
 import { BUNDLED_SOUNDS } from '../../../notifications/sounds';
 import { ANALYTICS_PURPOSE_COPY, ANALYTICS_TOGGLE_TITLE } from '../../../copy/privacy';
@@ -331,15 +332,6 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     section: 'settings:sessions-list:sidebar',
     group: 'Layout',
     formerGroup: 'Sidebar',
-    title: 'Computers',
-    description: 'One list, or A tab each: one computer at a time, each with its own tab, project list and Spaces.',
-    catalog: 'sidebarSeparateByMachine',
-  },
-  {
-    page: 'sessionsList',
-    section: 'settings:sessions-list:sidebar',
-    group: 'Layout',
-    formerGroup: 'Sidebar',
     title: 'Merge copies of the same repository',
     description: 'Two folders of one computer that are copies of one repository show as one project.',
     catalog: 'sidebarMergeRepositoryCopies',
@@ -493,7 +485,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   {
     page: 'sessionsList',
     section: 'settings:sessions-list:looks',
-    group: 'On this phone',
+    group: 'Power User Flags',
     title: 'Bold coordinator title',
     description: "Draws each coordinator's title in bold in the Sessions list.",
     catalog: 'sessionsBoldCoordinatorTitle',
@@ -501,7 +493,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   {
     page: 'sessionsList',
     section: 'settings:sessions-list:looks',
-    group: 'On this phone',
+    group: 'Power User Flags',
     title: 'Project icons',
     description: "Each project's icon in the sessions list.",
     catalog: 'showProjectIcons',
@@ -510,7 +502,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   {
     page: 'sessionsList',
     section: 'settings:sessions-list:looks',
-    group: 'On this phone',
+    group: 'Power User Flags',
     title: 'Agent icons',
     description: "Each session's agent icon in the sessions list.",
     catalog: 'hideSessionAgentIconUntilHover',
@@ -519,7 +511,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   {
     page: 'sessionsList',
     section: 'settings:sessions-list:looks',
-    group: 'On this phone',
+    group: 'Power User Flags',
     title: 'Last active times',
     description: 'When each session was last active, in the sessions list.',
     catalog: 'hideLastActiveTimeOnSessionCards',
@@ -527,10 +519,17 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   {
     page: 'sessionsList',
     section: 'settings:sessions-list:looks',
-    group: 'On this phone',
+    group: 'Power User Flags',
     title: 'Sidebar groups opacity',
     description: 'Changes only group backgrounds and borders.',
     keywords: ['transparency', 'see-through'],
+  },
+  {
+    page: 'sessionsList',
+    section: 'settings:sessions-list:looks',
+    group: 'Power User Flags',
+    title: 'Show short session IDs',
+    catalog: 'showShortSessionIds',
   },
 
   // Chat
@@ -805,6 +804,13 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     description: 'Its own size for compacting an idle chat; until you pick one it follows Compact chats above for every agent.',
     anchor: row('Compact chats above'),
     catalog: 'grokIdleCompactAbove',
+  },
+  {
+    page: 'agent-claude',
+    section: 'settings:agent:long-chats',
+    title: 'Compact coordinators and workers above',
+    description: 'The size at which Claude coordinators and their workers are compacted, or Never.',
+    catalog: 'claudeCoordinatorCompactAbove',
   },
   {
     page: 'agent-claude',
@@ -1413,6 +1419,14 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   },
   {
     page: 'coordinators',
+    section: 'settings:coordinators:models',
+    group: 'Thread models',
+    title: 'Add kind of work',
+    description: 'Your own kinds of work, each with its models, another provider than the work, and its computer.',
+    keywords: ['review', 'another provider', 'most left to use', 'own kind'],
+  },
+  {
+    page: 'coordinators',
     section: 'settings:coordinators:low-usage',
     group: 'When usage runs low',
     title: 'When an agent runs low',
@@ -1720,7 +1734,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     keywords: ['am', 'pm', 'am pm', '12 hour', '24 hour', '12h', '24h', 'military time', 'clock', 'hours'],
     options: ['1:30 PM', '13:30'],
   },
-  ...(Platform.OS === 'android'
+  ...(Platform.OS === 'android' && !savesToDownloads()
     ? ([
         {
           page: 'general',

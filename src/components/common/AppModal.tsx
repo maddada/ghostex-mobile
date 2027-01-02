@@ -1,6 +1,7 @@
 /**
  * The app's `Modal`: React Native's own, with one rule on iOS: only one window moves at a time. Take `Modal` from here,
- * never from React Native, or its window slips past the rule. Android gets React Native's `Modal` unchanged.
+ * never from React Native, or its window slips past the rule. Android gets React Native's `Modal` at its whole height
+ * ({@link WholeWindowModal}).
  *
  * The rule holds only under the app's root (`App.tsx`), which gives `WindowPages`: this is a shared building block and
  * doesn't know the navigation itself. Drawn anywhere else, a window is React Native's own.
@@ -28,6 +29,7 @@
 import type { NavigationContext } from '@react-navigation/native';
 import { createContext, useContext, useEffect, useLayoutEffect, useState, type ContextType } from 'react';
 import { Modal, Platform, type ModalProps } from 'react-native';
+import { useSafeAreaFrame } from 'react-native-safe-area-context';
 
 /** iOS takes about 520 ms to fade or slide a window out. */
 const LEFT_TREE_MS = 650;
@@ -298,4 +300,16 @@ function AppModal(props: ModalProps) {
   return pages === null ? <Modal {...props} /> : <OneAtATimeModal {...props} pages={pages} />;
 }
 
-export default Platform.OS === 'ios' ? AppModal : Modal;
+/**
+ * Android's window, as high as the app from its first picture.
+ *
+ * CDXC:AppModal 2027-01-01 WHY: React Native lays a new window out without the height of the status and navigation bars
+ * (`getEncodedScreenSizeWithoutVerticalInsets`) and corrects that once Android has shown it. The app's windows reach
+ * under both bars, so a sheet slid up to a place that far too high and dropped, and a dialog hopped down by half of it.
+ */
+function WholeWindowModal(props: ModalProps) {
+  const { height } = useSafeAreaFrame();
+  return <Modal {...props} style={[props.style, { minHeight: height }]} />;
+}
+
+export default Platform.OS === 'ios' ? AppModal : WholeWindowModal;

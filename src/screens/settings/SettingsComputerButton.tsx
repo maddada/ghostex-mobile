@@ -8,6 +8,7 @@ import { Pressable, StyleSheet } from 'react-native';
 
 import { ComputerNameText } from '../../broadcast/ComputerName';
 import ActionSheet from '../../components/common/ActionSheet';
+import { useSheetMount } from '../../components/common/useSheetMount';
 import { ComputerIcon } from '../../components/common/computerSearch';
 import Chevron from '../../components/common/Chevron';
 import { usePermissionLabels } from '../../components/permissions/usePermissionLabels';
@@ -31,6 +32,7 @@ export function SettingsComputerButton({
   // Windows and WSL on one computer can share a name (CDXC:Permissions 2026-12-12 on usePermissionLabels).
   const label = usePermissionLabels();
   const [open, setOpen] = useState(false);
+  const sheetMount = useSheetMount(open);
   if (machine === null || machines.length < 2) return null;
   const name = label(machine, false, undefined, true);
   return (
@@ -60,22 +62,25 @@ export function SettingsComputerButton({
         </ComputerNameText>
         <Chevron down size={14} color={appearance.muted} />
       </Pressable>
-      <ActionSheet
-        visible={open}
-        title="Computer"
-        subtitle="Every page that saves on a computer uses the one you pick."
-        items={machines.map((entry) => ({
-          key: entry.id,
-          machineId: entry.id,
-          label: label(entry, true),
-          selected: entry.id === machine.id,
-          onPress: () => {
-            setOpen(false);
-            pickSettingsComputer(entry.id);
-          },
-        }))}
-        onClose={() => setOpen(false)}
-      />
+      {sheetMount.mounted ? (
+        <ActionSheet
+          visible={open}
+          title="Computer"
+          subtitle="Every page that saves on a computer uses the one you pick."
+          items={machines.map((entry) => ({
+            key: entry.id,
+            machineId: entry.id,
+            label: label(entry, true),
+            selected: entry.id === machine.id,
+            onPress: () => {
+              setOpen(false);
+              pickSettingsComputer(entry.id);
+            },
+          }))}
+          onClose={() => setOpen(false)}
+          onClosed={sheetMount.done}
+        />
+      ) : null}
     </>
   );
 }

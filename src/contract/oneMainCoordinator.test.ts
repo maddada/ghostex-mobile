@@ -86,7 +86,8 @@ test('projects that are drawn apart keep their own', () => {
   ];
   expect(crowns({ a: list(projects) })).toEqual(['ONE']);
   expect(crowns({ a: list(projects, {}, { sidebarMergeRepositoryCopies: false }) })).toEqual(['ONE', 'TWO']);
-  expect(crowns({ a: list(projects, {}, { sidebarSeparateByMachine: true }) })).toEqual(['ONE', 'TWO']);
+  // A computer of an older version that still sends its old one tab per computer is read as the one list.
+  expect(crowns({ a: list(projects, {}, { sidebarSeparateByMachine: true }) })).toEqual(['ONE']);
   // A copy without one of its own never gets the other copy's.
   const apart = list(projects.slice(0, 2), {}, { sidebarMergeRepositoryCopies: false });
   apart.summary!.sessions = apart.summary!.sessions.filter((session) => session.projectId === 'ONE');
