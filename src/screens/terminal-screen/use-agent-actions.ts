@@ -34,6 +34,7 @@ import {
 import {} from '../../chat/session-chat-helpers';
 import { loadHandoffPrefs } from '../../chat/native/composer/handoffPrefsStore';
 import { handoffLastTurns } from '../../contract/handoff/handoff';
+import { newTerminalPlace } from '../../terminal/terminalComputers';
 import { sessionRecord } from '../../chat/native/sessionShell';
 import type { GhostexSession } from '../../contract/mobileSummary';
 import { ProgressCopy, RenameCopy, SessionCopy } from '../../copy';
@@ -370,13 +371,15 @@ export function useTerminalAgentActions({
   );
 
   const handleNewTerminal = useCallback(async (): Promise<void> => {
-    const machineId = activeTab?.machineId ?? useMachinesStore.getState().selectedMachineId;
+    // Another computer picked in a terminal is for that one: the next starts where the chat is.
+    const place = newTerminalPlace(activeTab);
+    const machineId = place?.machineId ?? activeTab?.machineId ?? useMachinesStore.getState().selectedMachineId;
     if (machineId === null || machineId === undefined) return;
     const target = machineTargetFor(machineId);
     if (target === null) return;
     try {
       // New terminals open in the folder of the session being viewed.
-      await openShellTab(target, { cwd: sessionFolderFor(activeTab) });
+      await openShellTab(target, { cwd: place?.cwd ?? sessionFolderFor(activeTab) });
     } catch {
       // The store marks the tab failed; the state overlay surfaces it.
     }

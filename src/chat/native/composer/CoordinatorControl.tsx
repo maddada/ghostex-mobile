@@ -1,13 +1,20 @@
 import { Glyph } from './icons';
-import { ComputerChoiceRow, computerChoiceLabel, type ComputerChoices } from './ComputerChoiceRow';
 import { useEffect, useRef, useState } from 'react';
 import {
+  CoordinatorWorkKinds,
+  HereLine,
+  TextAction,
+  type WorkKindsChange,
+} from '../../../screens/settings/CoordinatorWorkKinds';
+import {
   Caption,
-  LinkRow,
   PickerRow,
   READABLE_COLUMN,
   SectionHeader,
+  SegmentedRow,
+  SettingsGroup,
   SettingsRowGroup,
+  ToggleRow,
   useSettingsStyles,
 } from '../../../screens/settings/SettingsControls';
 import {
@@ -20,6 +27,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Modal from '../../../components/common/AppModal';
 import MarkdownBox from '../../../components/common/MarkdownBox';
@@ -28,7 +36,6 @@ import { useKeyboardTop } from '../../../components/common/keyboard/keyboardFram
 import { useModalSafeArea } from '../../../components/common/modalSafeArea';
 import { sessionChatRpc } from '../../rust/transport';
 import type { MachineConnectionTarget } from '../../../machines/credentials';
-import { useKnowsAnyFreeComputer } from '../../../machines/anyFreeComputer';
 import { pairingEpoch, samePairing } from '../../../machines/pairingEpoch';
 import {
   getCachedControlPanel,
@@ -38,12 +45,29 @@ import {
   type StandingRule,
   type StandingRuleTrigger,
 } from '../../../coordinators/coordinatorCache';
+import {
+  agentName,
+  COMPUTER_RULES,
+  computerWords,
+  dropKind,
+  kindsOf,
+  kindTitle,
+  LOW_USAGE,
+  ownRowChanges,
+  panelRows,
+  pickLabel,
+  putKind,
+  ROW_KEYS,
+  withOwnRows,
+  type NoRoom,
+  type OwnRows,
+  type WorkKind,
+} from '../../../coordinators/workKinds';
 import { useTranscriptTheme } from '../transcript/theme';
 import { useAppearance } from '../../../theme/useAppearance';
 import { shortDayAndClock, useHour24 } from '../../../time/clock';
 import { useHoldAutoReload } from '../../../updates/reloadRestore';
 
-type Rule = { when: string; agent: string; model: string; effort: string; computer: string };
 const checks = {
   workItems: 'Work items',
   inboxAndPages: 'Inbox and Live pages',
@@ -56,14 +80,13 @@ const checks = {
 type Check = keyof typeof checks;
 type Config = {
   profile: string;
-  rules: Rule[];
-  fallback: Rule;
   mode: string;
   sections: Record<string, string>;
   workerRules: string | null;
   customPrompt: string | null;
   extraRules: string | null;
-} & Record<Check, boolean | null>;
+} & Partial<OwnRows> &
+  Record<Check, boolean | null>;
 export type CoordinatorDraft = {
   config: Config;
   goal: string;
@@ -91,15 +114,28 @@ type Page = {
   revision: string;
   profiles: Record<string, Config>;
   pending: { id?: string; draft?: CoordinatorDraft; revision?: string };
-  defaults: Omit<Config, 'sections'> & { sections: { id: string; label: string; body: string }[]; firstLine: string };
-  agents: { agentId: string; name: string; models: (Option & { efforts: Option[] })[] }[];
-  computers: { host: string; main: string | null; rows: { id: string; name: string; available: boolean }[] };
+  defaults: Omit<Config, 'sections' | keyof OwnRows> & {
+    sections: { id: string; label: string; body: string }[];
+    firstLine: string;
+    continueWorkers?: boolean;
+    closeFinished?: boolean;
+  };
+  agents: { agentId: string; name: string; icon?: string }[];
+  /** Settings' own rows; without `allKinds` on a computer with an older Ghostex. */
+  shared?: {
+    allKinds?: WorkKind[];
+    carryOn?: boolean;
+    lowUsage?: { choice?: string; otherAgent?: string | null };
+  };
+  /** Settings' rule for each computer. */
+  computerRules?: { serverId?: string; name: string; rule: string; local?: boolean; offline?: boolean }[];
+  noRoom?: NoRoom[];
   /** Absent on a computer with an older Ghostex. */
   changes?: Change[];
   stamp?: string;
 };
 const tabs = [
-  'Thread rules',
+  'Thread models',
   'Goal & instructions',
   'Memory',
   'Playbook',
@@ -118,12 +154,22 @@ const plainObject = (v: unknown): v is Record<string, unknown> =>
   Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-/** What tells one rule of a list from the others: a standing rule's id, or the task a thread rule is about. Null for any other list item. */
+/** What tells one rule of a list from the others: a standing rule's or a kind of work's id. Null for any other list item. */
 function ruleKey(item: unknown): string | null {
   if (!plainObject(item)) return null;
-  if (typeof item.id === 'string' && item.id.trim()) return 'id ' + item.id.trim();
-  if (!('model' in item) || typeof item.when !== 'string' || !item.when.trim()) return null;
-  return 'when ' + item.when.trim().toLowerCase();
+  return typeof item.id === 'string' && item.id.trim() ? 'id ' + item.id.trim() : null;
+}
+
+/** A panel's answer with the rows of Settings written down in every draft of it. */
+function withAllOwnRows(page: Page): Page {
+  if (page.shared?.allKinds === undefined) return page;
+  const draft = (of: CoordinatorDraft): CoordinatorDraft => ({ ...of, config: withOwnRows(of.config) });
+  return {
+    ...page,
+    draft: draft(page.draft),
+    pending: page.pending?.draft === undefined ? page.pending : { ...page.pending, draft: draft(page.pending.draft) },
+    profiles: Object.fromEntries(Object.entries(page.profiles).map(([name, config]) => [name, withOwnRows(config)])),
+  };
 }
 
 const sameRule = (list: unknown[], item: unknown) => {
@@ -131,30 +177,15 @@ const sameRule = (list: unknown[], item: unknown) => {
   return wanted === null ? undefined : list.find((other) => ruleKey(other) === wanted);
 };
 
-/** Picked together: a model belongs to its agent and an effort to its model. */
-const ONE_PICK = ['agent', 'model', 'effort'];
-
-/** Where the rule open at `edit` is once `before` became `now` (one past the last is Everything else); null when it is gone. */
-function movedEdit(edit: number | null, before: unknown[], now: unknown[]): number | null {
-  if (edit === null) return null;
-  if (edit >= before.length) return now.length;
-  const rule = before[edit];
-  const wanted = ruleKey(rule);
-  const exact = now.findIndex((other) => same(other, rule));
-  const index = exact >= 0 ? exact : now.findIndex((other) => wanted !== null && ruleKey(other) === wanted);
-  return index < 0 ? null : index;
-}
-
 /** `draft` with what changed from `old` to `latest` taken over wherever the user had not edited it. */
 function rebase(old: unknown, draft: unknown, latest: unknown): unknown {
   if (plainObject(draft) && plainObject(latest)) {
     const was = plainObject(old) ? old : {};
     const out: Record<string, unknown> = {};
-    const picked = ONE_PICK.every((k) => k in draft) && ONE_PICK.some((k) => !same(draft[k], was[k]));
     for (const k of new Set([...Object.keys(draft), ...Object.keys(latest)])) {
       if (!(k in draft) && k in was) continue; // Removed by the user.
       if (!(k in latest) && k in draft && same(draft[k], was[k])) continue;
-      out[k] = picked && ONE_PICK.includes(k) ? draft[k] : rebase(was[k], draft[k], latest[k]);
+      out[k] = rebase(was[k], draft[k], latest[k]);
     }
     return out;
   }
@@ -252,7 +283,6 @@ export function CoordinatorControl({
     [loadingVisible, setLoadingVisible] = useState(false),
     [error, setError] = useState(''),
     [tab, setTab] = useState(0),
-    [edit, setEdit] = useState<number | null>(null),
     [picker, setPicker] = useState(''),
     [ask, setAsk] = useState(''),
     [profile, setProfile] = useState(''),
@@ -263,14 +293,13 @@ export function CoordinatorControl({
     [section, setSection] = useState(''),
     [guide, setGuide] = useState(''),
     [worker, setWorker] = useState(''),
-    [tryCase, setTry] = useState<number | null>(null);
+    [tryKind, setTryKind] = useState<string | null>(null);
   const mountedRef = useRef(true);
   const openSeqRef = useRef(0);
   const pendingRefreshRef = useRef(false);
   const loadingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const live = useRef({ open, busy, page, draft, proposal, edit, openSeq: openSeqRef.current });
-  live.current = { open, busy, page, draft, proposal, edit, openSeq: openSeqRef.current };
-  const knowsAnyFreeComputer = useKnowsAnyFreeComputer(machine, open);
+  const live = useRef({ open, busy, page, draft, proposal, openSeq: openSeqRef.current });
+  live.current = { open, busy, page, draft, proposal, openSeq: openSeqRef.current };
   useHoldAutoReload(open, 'coordinator-control');
   useEffect(() => {
     mountedRef.current = true;
@@ -285,7 +314,7 @@ export function CoordinatorControl({
   }, []);
   useEffect(() => {
     if (open) scroll.current?.scrollTo({ y: 0, animated: false });
-  }, [open, tab, review, edit, error]);
+  }, [open, tab, review, error]);
 
   const clearLoadingTimer = () => {
     if (loadingTimerRef.current !== null) {
@@ -326,7 +355,7 @@ export function CoordinatorControl({
     const startedDetailsGen = getDetailsMutationGen(machine.id, projectId, sessionId);
     const startedPairing = pairingEpoch(machine.id);
     if (options.clearErrorOnStart || missingRevision) setError('');
-    const answer = await request('read');
+    const answer = await request('read', { room: true });
     if (!mountedRef.current || !samePairing(machine.id, startedPairing)) return;
     const now = live.current;
     if (answer.error !== null) {
@@ -342,8 +371,9 @@ export function CoordinatorControl({
       }
       return;
     }
-    const latest = answer.result as Page;
-    if (!latest?.draft) return;
+    const read = answer.result as Page;
+    if (!read?.draft) return;
+    const latest = withAllOwnRows(read);
     recordControlPanelSnapshot(machine.id, projectId, sessionId, latest, {
       fromSave: false,
       startedDetailsGen,
@@ -359,19 +389,17 @@ export function CoordinatorControl({
     if (!now.page || !now.draft || now.page.stamp !== seen) return;
     pendingRefreshRef.current = false;
     setError('');
-    const latestForState: Page = !sessionId && initial ? { ...latest, draft: initial } : latest;
+    const latestForState = !sessionId && initial ? withAllOwnRows({ ...latest, draft: initial }) : latest;
     if (now.proposal && latestForState.pending.id !== now.page.pending.id) {
       setProposal(false);
       setReview(false);
       // What the user edited on top of it stays.
       const next = rebase(now.page.pending.draft, now.draft, latestForState.draft) as CoordinatorDraft;
-      setEdit(movedEdit(now.edit, now.draft.config.rules, next.config.rules));
       setDraft(next);
     } else if (now.proposal && latestForState.pending.draft && same(now.draft, now.page.pending.draft)) {
       setDraft(latestForState.pending.draft);
     } else {
       const next = rebase(now.page.draft, now.draft, latestForState.draft) as CoordinatorDraft;
-      setEdit(movedEdit(now.edit, now.draft.config.rules, next.config.rules));
       setDraft(next);
     }
     setPage(latestForState);
@@ -445,6 +473,7 @@ export function CoordinatorControl({
         proposalId: page?.pending.id,
         draft,
         name: profile,
+        ...(op === 'read' ? { room: true } : {}),
       });
       if (!mountedRef.current || !samePairing(machine.id, startedPairing)) return;
       clearLoadingTimer();
@@ -460,17 +489,16 @@ export function CoordinatorControl({
         });
         if (!live.current.open || openSeqRef.current !== seq) return;
         pendingRefreshRef.current = false;
-        const base = initial ?? result.draft;
-        const nextPage: Page = { ...result, draft: base };
-        live.current = { ...live.current, page: nextPage, draft: base, proposal: false, edit: null };
+        const nextPage = withAllOwnRows({ ...result, draft: initial ?? result.draft });
+        const base = nextPage.draft;
+        live.current = { ...live.current, page: nextPage, draft: base, proposal: false };
         setPage(nextPage);
         setDraft(base);
         setReview(false);
         setProposal(false);
         setTab(0);
-        setEdit(null);
         setPicker('');
-        setTry(null);
+        setTryKind(null);
         setProfile('');
         setSection('');
       } else if (op === 'preview') {
@@ -478,7 +506,7 @@ export function CoordinatorControl({
         setGuide(result.guide);
         setWorker(result.worker);
       } else if (op === 'saveProfile' && page && draft) {
-        const nextPage: Page = { ...page, profiles: result.profiles };
+        const nextPage = withAllOwnRows({ ...page, profiles: result.profiles });
         // In new-coordinator draft mode (`!sessionId`), keep the server's cached default draft
         // rather than persisting the private `initial` launch draft into the shared cache.
         const cachedDraft = !sessionId
@@ -583,9 +611,8 @@ export function CoordinatorControl({
     setReview(false);
     setProposal(false);
     setTab(0);
-    setEdit(null);
     setPicker('');
-    setTry(null);
+    setTryKind(null);
     setProfile('');
     setSection('');
     setGuide('');
@@ -594,8 +621,8 @@ export function CoordinatorControl({
     setLoadingVisible(false);
     setBusy(false);
     if (cached !== null) {
-      const base = initial ?? cached.draft;
-      const seeded: Page = { ...cached, draft: base };
+      const seeded = withAllOwnRows({ ...cached, draft: initial ?? cached.draft });
+      const base = seeded.draft;
       setPage(seeded);
       setDraft(base);
       setOpen(true);
@@ -605,7 +632,6 @@ export function CoordinatorControl({
         page: seeded,
         draft: base,
         proposal: false,
-        edit: null,
         openSeq: seq,
       };
       // Cached data renders immediately on Frame 0; refresh quietly in place while preserving edits.
@@ -620,7 +646,6 @@ export function CoordinatorControl({
         page: undefined,
         draft: undefined,
         proposal: false,
-        edit: null,
         openSeq: seq,
       };
       scheduleLoadingIndicator(seq);
@@ -696,14 +721,194 @@ export function CoordinatorControl({
       {!items.some((item) => item.value === value) ? <Caption>{value + ' · unavailable'}</Caption> : null}
     </View>
   );
-  const changes = open && page && draft ? diff(page.draft, draft) : [];
+  /** The rows that Settings has too, left to `ownRowChanges`. */
+  const withoutRows = (of: CoordinatorDraft) => ({
+    ...of,
+    config: Object.fromEntries(
+      Object.entries(of.config).filter(([key]) => !(ROW_KEYS as readonly string[]).includes(key)),
+    ),
+  });
+  const computersOf = (data: Page) =>
+    (data.computerRules ?? []).flatMap(({ serverId, name, offline = false, local = false }) =>
+      serverId ? [{ id: serverId, name, offline, local }] : [],
+    );
+  const changes =
+    open && page && draft
+      ? [
+          ...ownRowChanges(page.draft.config, draft.config, page.agents, computersOf(page)).map(
+            ([title, before, after]) => title + '\n' + before + ' → ' + after,
+          ),
+          ...diff(withoutRows(page.draft), withoutRows(draft)),
+        ]
+      : [];
+  /** The rows of Settings › Coordinators, as this coordinator uses them. */
+  function threadModels(d: CoordinatorDraft, data: Page, pending: boolean) {
+    const settings = data.shared?.allKinds === undefined ? undefined : kindsOf(data.shared);
+    if (settings === undefined)
+      return label("Update Ghostex on that computer to change this coordinator's thread models here.");
+    const own = withOwnRows(d.config);
+    const config = (patch: Partial<Config>) => {
+      if (!busy) setDraft({ ...d, config: { ...d.config, ...patch } });
+    };
+    const rows = panelRows(settings, own.work);
+    const computers = computersOf(data);
+    const change = (next: WorkKindsChange) => {
+      if (next.type === 'put') config({ work: putKind(settings, own.work, next.kind) });
+      else if (next.type !== 'page') config({ work: dropKind(own.work, next.id) });
+    };
+    const low = data.shared?.lowUsage ?? {};
+    const lowUsage = (patch: Partial<OwnRows['lowUsage']>) => config({ lowUsage: { ...own.lowUsage, ...patch } });
+    const choice = own.lowUsage.choice ?? low.choice ?? 'ask';
+    const carryOn = data.shared?.carryOn !== false;
+    const rule = (id: string, next: { name: string; rule: string } | null) => {
+      const { [id]: _, ...others } = own.computerRules;
+      config({ computerRules: next === null ? others : { ...others, [id]: next } });
+    };
+    const here = (back: () => void) => (
+      <View style={{ paddingHorizontal: 12, paddingBottom: 8 }}>
+        <HereLine onUseSettings={back} />
+      </View>
+    );
+    const used = rows.map((row) => row.kind).filter((kind) => kind.unused !== true);
+    const tried = used.find((kind) => kind.id === tryKind);
+    return (
+      <>
+        <SectionHeader
+          title="Thread models"
+          help="The same as in Settings. What you change here counts only in this coordinator."
+        />
+        <CoordinatorWorkKinds
+          panel
+          machine={machine}
+          rows={rows}
+          agents={data.agents}
+          noRoom={data.noRoom}
+          computers={computers}
+          ownKinds
+          lists
+          disabled={busy}
+          call={(method, params) => sessionChatRpc(machine, method, params)}
+          onChange={change}
+          onError={setError}
+          onLeave={closePanel}
+          footer={
+            <>
+              {sessionId && !changes.length && !pending ? (
+                <TextAction label="Ask agent" onPress={() => setPicker(picker === 'ask' ? '' : 'ask')} />
+              ) : null}
+              <TextAction
+                label="Try thread"
+                onPress={() => setTryKind(tryKind === null ? (used[0]?.id ?? null) : null)}
+              />
+            </>
+          }
+        />
+        {picker === 'ask' ? (
+          <>
+            {field(ask, setAsk, 'What should your coordinator change?')}
+            {button('Add to chat', () => {
+              if (ask.trim()) {
+                onAsk(ask);
+                closePanel();
+                setAsk('');
+              }
+            })}
+          </>
+        ) : null}
+        {tryKind !== null ? (
+          <>
+            {menu(
+              'Kind of work',
+              used.map((kind) => ({ value: kind.id, label: kindTitle(kind) })),
+              tried?.id ?? used[0]?.id ?? '',
+              setTryKind,
+            )}
+            {tried === undefined
+              ? null
+              : label(
+                  tried.models.map(pickLabel).join(', ') +
+                    ' · ' +
+                    computerWords(tried.computer ?? '', computers) +
+                    '\n' +
+                    (tried.models.length < 2
+                      ? 'A model you name in the chat takes priority.'
+                      : tried.mostLeft === true
+                        ? 'Starts with the one that has the most left to use before its reset.'
+                        : 'Starts with the first that has room.'),
+                  true,
+                )}
+          </>
+        ) : null}
+        <SectionHeader title="When usage runs low" />
+        <SettingsGroup>
+          {/* Only a list of models has a next one. */}
+          {rows.some((row) => row.kind.models.length > 1) ? (
+            <View>
+              <ToggleRow
+                label="Go on with the next model"
+                help="When a thread's model runs out while it works, the thread goes on with the next model in its list. Off, it waits and you pick on its card."
+                value={own.lowUsage.carryOn ?? carryOn}
+                onValueChange={(on) => lowUsage({ carryOn: on === carryOn ? null : on })}
+              />
+              {own.lowUsage.carryOn !== null ? here(() => lowUsage({ carryOn: null })) : null}
+            </View>
+          ) : null}
+          <View>
+            <SegmentedRow
+              label="When an agent runs low"
+              options={LOW_USAGE}
+              value={choice as (typeof LOW_USAGE)[number]['value']}
+              onChange={(next) => lowUsage({ choice: next === (low.choice ?? 'ask') ? null : next })}
+            />
+            {own.lowUsage.choice !== null ? here(() => lowUsage({ choice: null })) : null}
+          </View>
+          {choice === 'switch' ? (
+            <View>
+              <PickerRow
+                label="Switch to"
+                dependent
+                help="Each kind of work moves to this agent's model and effort for that kind."
+                options={data.agents.map((agent) => ({
+                  value: agent.agentId,
+                  label: `${agentName(agent.name)}, matched by kind`,
+                }))}
+                value={own.lowUsage.otherAgent ?? low.otherAgent ?? null}
+                onChange={(next) => lowUsage({ otherAgent: next === low.otherAgent ? null : next })}
+              />
+              {own.lowUsage.otherAgent !== null ? here(() => lowUsage({ otherAgent: null })) : null}
+            </View>
+          ) : null}
+        </SettingsGroup>
+        {computers.length > 0 ? (
+          <>
+            <SectionHeader title="Where threads run" help="When agents may start work on each computer." />
+            <SettingsGroup>
+              {(data.computerRules ?? []).map(({ serverId: id, name, rule: base }) =>
+                id ? (
+                  <View key={id}>
+                    <PickerRow
+                      label={name}
+                      options={COMPUTER_RULES}
+                      value={own.computerRules[id]?.rule ?? base}
+                      onChange={(next) => rule(id, next === base ? null : { name, rule: next })}
+                    />
+                    {own.computerRules[id] !== undefined ? here(() => rule(id, null)) : null}
+                  </View>
+                ) : null,
+              )}
+            </SettingsGroup>
+          </>
+        ) : null}
+      </>
+    );
+  }
   function content(d: CoordinatorDraft, data: Page) {
     const c = d.config,
       def = data.defaults,
       pending = data.pending.id && !proposal;
     // The coordinator's own latest change, on every page but the one that lists them all.
     const recent =
-      tab !== 6 && !review && edit === null
+      tab !== 6 && !review
         ? data.changes?.find(
             (v) => v.by === 'coordinator' && v.canUndo && Date.now() - Date.parse(v.at) < 24 * 60 * 60 * 1000,
           )
@@ -714,41 +919,36 @@ export function CoordinatorControl({
       .join('\n\n');
     const config = (patch: Partial<Config>) => setDraft({ ...d, config: { ...c, ...patch } });
     const back = () => {
-      setEdit(null);
       setPicker('');
-      setTry(null);
+      setTryKind(null);
       setReview(false);
       setError('');
     };
-    const computers: ComputerChoices = { ...data.computers, anyFree: knowsAnyFreeComputer };
-    const describe = (r: Rule) => {
-      const m = r.agent ? r : c.fallback;
-      return (
-        (data.agents.find((a) => a.agentId === m.agent)?.models.find((v) => v.value === m.model)?.label ||
-          m.model ||
-          m.agent ||
-          'Shared work settings') +
-        ' ' +
-        m.effort +
-        '\n' +
-        computerChoiceLabel(computers, r.computer || c.fallback.computer || 'default')
-      );
-    };
-    const rule = edit === null ? undefined : (c.rules[edit] ?? c.fallback);
-    const change = (patch: Partial<Rule>) => {
-      if (edit === null || !rule) return;
-      const next = { ...rule, ...patch };
-      if (edit === c.rules.length) config({ fallback: next });
-      else config({ rules: c.rules.map((r, i) => (i === edit ? next : r)) });
-    };
-    const agent = data.agents.find((a) => a.agentId === rule?.agent),
-      model = agent?.models.find((m) => m.value === rule?.model);
-    const move = (i: number, to: number) => {
-      const list = [...c.rules];
-      list.splice(to, 0, ...list.splice(i, 1));
-      config({ rules: list });
-      setEdit(to);
-    };
+    const own = withOwnRows(c);
+    const here = (changed: boolean, back: () => void) =>
+      changed ? (
+        <View style={{ paddingHorizontal: 12, paddingBottom: 8 }}>
+          <HereLine onUseSettings={() => !busy && back()} />
+        </View>
+      ) : null;
+    /** A switch that Settings has too: the same value as there is none of its own. */
+    const ownSwitch = (
+      title: string,
+      help: string | string[],
+      base: boolean,
+      value: boolean | null,
+      set: (next: boolean | null) => void,
+    ) => (
+      <View>
+        <ToggleRow
+          label={title}
+          help={help}
+          value={value ?? base}
+          onValueChange={(on) => !busy && set(on === base ? null : on)}
+        />
+        {here(value !== null, () => set(null))}
+      </View>
+    );
     const part = def.sections.find((s) => s.id === section) ?? def.sections[0];
     const prompt = (key: 'extraRules' | 'customPrompt' | 'workerRules') => (
       <>
@@ -845,113 +1045,8 @@ export function CoordinatorControl({
           </>
         ) : (
           <>
-            {tab !== 0 || edit !== null ? <SectionHeader title={tabs[tab] ?? 'Coordinator'} /> : null}
-            {tab === 0 ? (
-              rule && edit !== null ? (
-                <>
-                  {edit < c.rules.length
-                    ? field(rule.when, (when) => change({ when }), 'When the task is about…')
-                    : label('Everything else')}
-                  {menu(
-                    'Agent',
-                    [
-                      { value: '', label: edit === c.rules.length ? 'Shared work settings' : 'Use Everything else' },
-                      ...data.agents.map((a) => ({ value: a.agentId, label: a.name })),
-                    ],
-                    rule.agent,
-                    (v) => change({ agent: v, model: '', effort: '' }),
-                  )}
-                  {agent
-                    ? menu('Model', [{ value: '', label: 'Agent default' }, ...agent.models], rule.model, (v) =>
-                        change({ model: v, effort: '' }),
-                      )
-                    : null}
-                  {model?.efforts.length
-                    ? menu('Effort', [{ value: '', label: 'Model default' }, ...model.efforts], rule.effort, (v) =>
-                        change({ effort: v }),
-                      )
-                    : null}
-                  <View pointerEvents={busy ? 'none' : 'auto'}>
-                    <ComputerChoiceRow
-                      choices={computers}
-                      value={rule.computer || (edit === c.rules.length ? 'default' : '')}
-                      offersElse={edit < c.rules.length}
-                      onChange={(computer) => {
-                        if (!busy) change({ computer });
-                      }}
-                    />
-                  </View>
-                  {edit < c.rules.length ? (
-                    <>
-                      {edit > 0 ? button('Move up', () => move(edit, edit - 1)) : null}
-                      {edit + 1 < c.rules.length ? button('Move down', () => move(edit, edit + 1)) : null}
-                      {button('Remove rule', () => {
-                        config({ rules: c.rules.filter((_, i) => i !== edit) });
-                        back();
-                      })}
-                    </>
-                  ) : null}
-                  {button('Back to rules', back)}
-                </>
-              ) : (
-                <>
-                  <View
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      flexWrap: 'wrap',
-                    }}
-                  >
-                    <Text accessibilityRole="header" style={[styles.cardLabel, { fontWeight: '600', paddingLeft: 4 }]}>
-                      Thread rules
-                    </Text>
-                    {action('+ Add rule', () => {
-                      config({ rules: [...c.rules, { when: '', agent: '', model: '', effort: '', computer: '' }] });
-                      setEdit(c.rules.length);
-                    })}
-                  </View>
-                  {picker === 'ask' ? (
-                    <>
-                      {field(ask, setAsk, 'What should your coordinator change?')}
-                      {button('Add to chat', () => {
-                        if (ask.trim()) {
-                          onAsk(ask);
-                          closePanel();
-                          setAsk('');
-                        }
-                      })}
-                    </>
-                  ) : null}
-                  {tryCase !== null
-                    ? label('Choose a rule to preview. Implementation stays with the original designer.')
-                    : null}
-                  {[...c.rules, c.fallback].map((r, i) => (
-                    <LinkRow
-                      key={i}
-                      title={i === c.rules.length ? 'Everything else' : i + 1 + '   ' + r.when}
-                      description={describe(r)}
-                      selected={i === tryCase}
-                      onPress={() => {
-                        if (busy) return;
-                        if (tryCase === null) setEdit(i);
-                        else setTry(i);
-                      }}
-                    />
-                  ))}
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 16 }}>
-                    {action(tryCase === null ? 'Try a thread' : 'End preview', () =>
-                      setTry(tryCase === null ? c.rules.length : null),
-                    )}
-                    {sessionId && !changes.length && !pending ? action('Ask agent', () => setPicker('ask')) : null}
-                  </View>
-                  {label(
-                    'The first matching rule wins. Follow-ups stay in the same thread. Unavailable picks wait.',
-                    true,
-                  )}
-                </>
-              )
-            ) : null}
+            {tab !== 0 ? <SectionHeader title={tabs[tab] ?? 'Coordinator'} /> : null}
+            {tab === 0 ? threadModels(d, data, Boolean(pending)) : null}
             {tab === 1 ? (
               <>
                 {label('Goal')}
@@ -1149,6 +1244,27 @@ export function CoordinatorControl({
                     {prompt('extraRules')}
                   </>
                 )}
+                {data.shared?.allKinds !== undefined ? (
+                  <SettingsGroup>
+                    {ownSwitch(
+                      'Continue worker threads after Ghostex closes',
+                      'Worker threads that were working when Ghostex or the computer closed continue by themselves when it starts again, compacting long ones first. Off, their coordinator asks you first with Continue and Not now.',
+                      def.continueWorkers !== false,
+                      own.continueWorkers,
+                      (continueWorkers) => config({ continueWorkers }),
+                    )}
+                    {ownSwitch(
+                      'Close finished workers',
+                      [
+                        "A worker's chat closes by itself two hours after it finishes. Anything it still needs from you goes to your Inbox first.",
+                        'Pinned chats and chats with unmerged work stay open, and a closed chat opens again with its history.',
+                      ],
+                      def.closeFinished !== false,
+                      own.closeFinished,
+                      (closeFinished) => config({ closeFinished }),
+                    )}
+                  </SettingsGroup>
+                ) : null}
               </>
             ) : null}
             {tab === 4 ? (
@@ -1228,7 +1344,7 @@ export function CoordinatorControl({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={triggerLabel}
-        accessibilityHint="Edit thread rules, profiles, memory and instructions"
+        accessibilityHint="Edit thread models, profiles, memory and instructions"
         hitSlop={4}
         style={({ pressed }) => ({
           flexDirection: 'row',
@@ -1256,6 +1372,8 @@ export function CoordinatorControl({
         onRequestClose={closePanel}
       >
         <SafeAreaProvider>
+          {/* Android's windows are outside the app's own gesture root. */}
+          <GestureHandlerRootView style={{ flex: 1 }}>
           <ControlPanelPage>
             <View style={[READABLE_COLUMN, { flexDirection: 'row', alignItems: 'center', padding: 12, gap: 8 }]}>
               <Pressable
@@ -1304,8 +1422,7 @@ export function CoordinatorControl({
                   <>
                     {button('Back', () => {
                       setReview(false);
-                      setEdit(null);
-                      setTry(null);
+                      setTryKind(null);
                       setPicker('');
                       setError('');
                     })}
@@ -1322,9 +1439,8 @@ export function CoordinatorControl({
                     {button('Discard draft', () => {
                       setDraft(page.draft);
                       setProposal(false);
-                      setEdit(null);
                       setPicker('');
-                      setTry(null);
+                      setTryKind(null);
                       setError('');
                     })}
                     {!page.pending.id || proposal ? button('Review changes', () => setReview(true), true) : null}
@@ -1333,6 +1449,7 @@ export function CoordinatorControl({
               </View>
             ) : null}
           </ControlPanelPage>
+          </GestureHandlerRootView>
         </SafeAreaProvider>
       </Modal>
     </>

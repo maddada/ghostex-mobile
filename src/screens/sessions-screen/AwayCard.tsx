@@ -10,7 +10,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import BottomSheet from '../../components/common/BottomSheet';
 import { useAwayCardStore } from '../../components/sessions/AwayMark';
 import { agoText, failureTitle, machineShortName } from '../../components/sessions/machineNotice';
-import { SpinningLoader } from '../../components/sessions/MachineTabs';
+import { SpinningLoader } from '../../components/sessions/SpinningLoader';
 import { MachineNoticeCopy } from '../../copy';
 import type { FailureReasonCode } from '../../inventory/client';
 import { useInventoryStore } from '../../inventory/store';

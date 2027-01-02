@@ -1,8 +1,10 @@
 /**
  * The ⋯ button of a Ghostex form card, a page card and the page sheet's bar, and the menu it opens
  * (`MenuSheet`): Snooze first (User: "put snooze as top option here"), with its lengths (`contract/unified/snooze.ts`, gx-chat-core
- * `questions/later.rs` `snooze_at`) and, for a page, Export page and Import answers (`pageExport.ts`),
- * as the desktop page window's ⋯ menu holds them.
+ * `questions/later.rs` `snooze_at`) and, for a page, the rows of the desktop page window's ⋯ menu.
+ *
+ * CDXC:LivePages 2027-01-01 DECISION:
+ * User: "i like the idea to just have "share" and have all the share methods there in 1 modal". So Share link, Export page, Send to Claude and Import answers are one row, Share…, and the page sheet has Share right of its ⋯ (Q4162), as on the desktop (gx-chat-core `extras/page_menu.rs`).
  *
  * CDXC:SessionChat 2026-11-16 DECISION:
  * The user picked the ⋯ menus for starring a page on the phone (Q3546 on the star-resources page):
@@ -24,13 +26,12 @@ import { useRef, useState } from 'react';
 import * as Clipboard from 'expo-clipboard';
 import { Platform, Pressable, StyleSheet } from 'react-native';
 
-import { InboxCopy, SendToClaudeCopy } from '../../../copy';
+import { InboxCopy, SharePageCopy } from '../../../copy';
 import { CUSTOM_SNOOZE_LABEL, SNOOZE_CHOICES, withSnoozeLength } from '../../../contract/unified/snooze';
 import type { UserAction } from '../../rust/actions';
 import { MenuSheet, type MenuRow } from '../composer/MenuSheet';
 import { Glyph } from '../composer/icons';
 import { pageIdOfUrl, pageLink } from '../referenceLabel';
-import { pickExportedAnswers } from './pageExport';
 
 /** The menu's Snooze row: opens the app's Snooze lengths, with Custom… after a line. */
 export function snoozeRow(id: string): MenuRow {
@@ -55,13 +56,9 @@ export function starRow(pageId: string, starred: boolean): MenuRow {
   };
 }
 
-/** A page's Share link row (shown only when the connected computer advertises `shareLinks`). */
-export function shareLinkRow(shared = false): MenuRow {
-  return {
-    label: shared ? 'Shared · Manage link…' : 'Share link…',
-    iconPath: shared ? 'titlebar/world.svg' : 'titlebar/link.svg',
-    command: { local: 'shareLink' },
-  };
+/** A page's Share row, which opens every way to share it (`sharing/ShareLinkSheet.tsx`). */
+export function shareRow(): MenuRow {
+  return { label: SharePageCopy.row, iconPath: 'titlebar/share.svg', command: { local: 'shareLink' } };
 }
 
 /**
@@ -76,17 +73,6 @@ export function answerRow(pageId: string, answer: 'sent' | 'takenBack'): MenuRow
         command: { type: 'takeBackAnswer', id: pageId },
       }
     : { label: InboxCopy.putBack, iconPath: 'titlebar/circle-check.svg', command: { type: 'putAnswerBack', id: pageId } };
-}
-
-/** A page's Export page, Send to Claude (`claude`: its computer can) and Import answers rows. */
-export function pageRows(pageId: string, claude: boolean): MenuRow[] {
-  return [
-    { label: 'Export page', iconPath: 'titlebar/file-down.svg', command: { type: 'exportPage', pageId } },
-    ...(claude
-      ? [{ label: SendToClaudeCopy.row, iconPath: 'titlebar/send.svg', command: { local: 'sendToClaude' } }]
-      : []),
-    { label: 'Import answers', iconPath: 'titlebar/file-up.svg', command: { local: 'importAnswers' } },
-  ];
 }
 
 /**
@@ -104,9 +90,8 @@ export function referenceRows(copied: string, pill: string): MenuRow[] {
 /**
  * A page's ⋯ rows, in the order of the desktop's page window menu (`more_menu_panel.rs`
  * `menu_lines` and `more_lines`): "Your answer" (Take back answer, once it is answered), "Off my list" (Snooze while the page waits, Dismiss), "Tell the agent"
- * (Ask for changes), "Use elsewhere" (Copy reference, Share link when the computer offers links),
- * then More with Find in page, Star, Export page, Import answers and Light theme (Dark theme on a light page). `shared` is whether the page
- * already has a link, `null` when Share link is not offered. The reference
+ * (Ask for changes), "Use elsewhere" (Copy reference, Share),
+ * then More with Find in page, Star and Light theme (Dark theme on a light page). The reference
  * (`[<label of its title>](page:<id>)`) names the page by the 32-hex id of its address
  * (`/visual/<id>`): `pageId` when it is one, else the one in `url`; the row is left out without one.
  */
@@ -115,7 +100,6 @@ export function pageMenuRows(
   {
     snooze,
     starred,
-    shared,
     title = '',
     url = '',
     theme = null,
@@ -125,11 +109,9 @@ export function pageMenuRows(
     referenceInChat = false,
     answer = null,
     reload = false,
-    claude = false,
   }: {
     snooze: boolean;
     starred: boolean;
-    shared: boolean | null;
     title?: string;
     url?: string;
     /** The page's theme while the reader may switch it; `null` leaves the theme row out. */
@@ -146,8 +128,6 @@ export function pageMenuRows(
     answer?: 'sent' | 'takenBack' | null;
     /** Show Find in page first and Reload last under More: the page is open. */
     reload?: boolean;
-    /** Show Send to Claude under More: the page's computer can (`sharing/sendToClaude.ts`). */
-    claude?: boolean;
   },
 ): MenuRow[] {
   const id = /^[0-9a-f]{32}$/iu.test(pageId) ? pageId : pageIdOfUrl(url);
@@ -180,7 +160,7 @@ export function pageMenuRows(
     ),
     ...section('Use elsewhere', [
       ...(link.length > 0 ? referenceRows(link, link).slice(0, referenceInChat ? 2 : 1) : []),
-      ...(shared !== null ? [shareLinkRow(shared)] : []),
+      shareRow(),
     ]),
     { separator: true },
     {
@@ -191,7 +171,6 @@ export function pageMenuRows(
           ? [{ label: 'Find in page', iconPath: 'titlebar/search.svg', command: { local: 'findInPage' } }]
           : []),
         starRow(pageId, starred),
-        ...pageRows(pageId, claude),
         // The page's theme is switched here, not on the page (CDXC:SessionChat 2026-12-06 DECISION in
         // server/src/visual_pages/kit.rs; the desktop's page window menu has the same row).
         ...(theme !== null ? [pageThemeRow(theme)] : []),
@@ -248,7 +227,6 @@ export function CardMoreMenu({
   color,
   onSnoozed,
   onShare,
-  onSendToClaude,
   onTheme,
   onAskForChanges,
   onDismissed,
@@ -265,7 +243,6 @@ export function CardMoreMenu({
   color: string;
   onSnoozed?: () => void;
   onShare?: () => void;
-  onSendToClaude?: () => void;
   /** The page's theme was switched (`pageThemeRow`). */
   onTheme?: (theme: 'dark' | 'light') => void;
   /** Ask for changes… was picked (opens the page's inline drawer). */
@@ -291,17 +268,9 @@ export function CardMoreMenu({
     setPressed(false);
     onHeldClose?.();
   };
-  // The answers picker waits for the menu to finish going away: iOS presents it from the top view
+  // What opens next waits for the menu to finish going away: iOS presents it from the top view
   // controller, which the closing sheet still is (CDXC in screens/terminal-screen/use-agent-actions.ts).
   const pending = useRef<(() => void) | null>(null);
-  const importAnswers = () => {
-    void pickExportedAnswers().then(
-      (text) => {
-        if (text !== null) dispatch({ type: 'importPageAnswers', text });
-      },
-      () => undefined,
-    );
-  };
   if (rows.length === 0) return null;
   return (
     <>
@@ -360,16 +329,6 @@ export function CardMoreMenu({
               if (Platform.OS === 'ios') pending.current = onAskForChanges;
               else onAskForChanges();
             }
-            return;
-          }
-          if (command.local === 'sendToClaude') {
-            if (Platform.OS === 'ios') pending.current = onSendToClaude ?? null;
-            else onSendToClaude?.();
-            return;
-          }
-          if (command.local === 'importAnswers') {
-            if (Platform.OS === 'ios') pending.current = importAnswers;
-            else importAnswers();
             return;
           }
           dispatch(command as UserAction);

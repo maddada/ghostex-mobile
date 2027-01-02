@@ -50,6 +50,7 @@ import { reportTerminalSurface } from '../analytics/clientView';
 import ProgressOverlay from '../components/common/ProgressOverlay';
 import PromptDialog from '../components/common/PromptDialog';
 import { letGoOfKeyboard } from '../components/common/keyboard/letGoOfKeyboard';
+import { KeyboardFollowProvider } from '../components/common/keyboard/keyboardFollow';
 import { useKeyboardState, useKeyboardTop } from '../components/common/keyboard/keyboardFrame';
 import { measureInWindow } from '../components/common/measureInWindow';
 import { useLaptopFold } from '../components/common/verticalBar/laptopFold';
@@ -136,7 +137,7 @@ import { canForkAgentSession, renameInitialTitle } from '../sessions/sessionComm
 import { AirChatHeader, useAirOwner } from '../gxAir/owner';
 import { useGxAirShown } from '../gxAir/store';
 import { useSettingsStore } from '../settings/store';
-import { acknowledgeSessionAttention } from '../terminal/attention';
+import { acknowledgeSessionAttention, setSessionOnScreen } from '../terminal/attention';
 import { useTerminalStore, type TerminalTab } from '../terminal/sessions';
 import { useOnlyChatView } from '../sessions/agentsInTerminalSwitch';
 import { toggleSessionView, useSavedChatView } from '../terminal/terminalHold';
@@ -489,6 +490,8 @@ export default function TerminalScreen({ navigation, route }: Props) {
   // does and lifts nothing itself. The one place that decides it.
   const slidesWithKeyboard = Platform.OS === 'ios' && (twoPanes !== null || !chatModeActive);
   const mountedTerminalSessionKey = activeTab !== null && !chatModeActive && isFocused ? activeTab.sessionKey : null;
+  // The chat in the whole window makes the keyboard's room itself on Android (`keyboardFollow.tsx`).
+  const chatFollowsKeyboard = Platform.OS === 'android' && chatModeActive && twoPanes === null;
   const { keyboardVisible, bottomInset, visibleWindowBottom, hideMotionMs } = useKeyboardMetrics({
     slides: slidesWithKeyboard,
     // Summoned while scrolled back (keyboard button, tap, focus): show the input area, with the keyboard.
@@ -538,8 +541,17 @@ export default function TerminalScreen({ navigation, route }: Props) {
     );
     // The tab object changes on every store update; the key and the title are what matter.
   }, [readAloudKey, readAloudTitle]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The session in front is read however it came there; the chats mounted beside it are not (`WarmChats`).
+  const readMachineId = isFocused ? (activeTab?.machineId ?? null) : null;
+  const readSessionId = isFocused ? (activeTab?.ghostexSessionId ?? null) : null;
+  useEffect(() => {
+    setSessionOnScreen(
+      readMachineId === null || readSessionId === null ? null : { machineId: readMachineId, sessionId: readSessionId },
+    );
+  }, [readMachineId, readSessionId]);
   useEffect(
     () => () => {
+      setSessionOnScreen(null);
       coverTerminalUntilCaughtUp(null);
       setMountedSessionKeys(null, null);
       setChatGridSessionKey(null);
@@ -610,7 +622,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
    * under the keyboard.
    */
   const reconcileBottomEdgeWithVisibleWindow = useCallback((): void => {
-    if (!keyboardVisible || visibleWindowBottom === null) return;
+    if (chatFollowsKeyboard || !keyboardVisible || visibleWindowBottom === null) return;
     requestAnimationFrame(() => {
       bottomEdgeFrameRef.current?.measureInWindow((_x, y, _width, height) => {
         const signedOcclusion = y + height + ANDROID_KEYBOARD_GAP - visibleWindowBottom;
@@ -621,15 +633,15 @@ export default function TerminalScreen({ navigation, route }: Props) {
         });
       });
     });
-  }, [keyboardVisible, visibleWindowBottom]);
+  }, [chatFollowsKeyboard, keyboardVisible, visibleWindowBottom]);
 
   useEffect(() => {
-    if (!keyboardVisible) {
+    if (!keyboardVisible || chatFollowsKeyboard) {
       setKeyboardOcclusionCorrection(0);
       return;
     }
     reconcileBottomEdgeWithVisibleWindow();
-  }, [keyboardVisible, reconcileBottomEdgeWithVisibleWindow, visibleWindowBottom]);
+  }, [chatFollowsKeyboard, keyboardVisible, reconcileBottomEdgeWithVisibleWindow, visibleWindowBottom]);
 
   const dismissKeyboard = useCallback((): void => {
     setTapKeyboardHint(false);
@@ -1364,7 +1376,9 @@ export default function TerminalScreen({ navigation, route }: Props) {
    * A question card standing in its place keeps the spacer, inside the chat: each chat beside the others has its own.
    */
   const chatBottomRoom =
-    headerPlacement.kind === 'top' && !(Platform.OS === 'android' && keyboardVisible) ? insets.bottom : 0;
+    headerPlacement.kind === 'top' && (chatFollowsKeyboard || !(Platform.OS === 'android' && keyboardVisible))
+      ? insets.bottom
+      : 0;
   // The same buttons in the iPhone Duo's side bar (rail) and status band (`useTerminalRailButtons`).
   const railButtons = useTerminalRailButtons({
     appearance,
@@ -1651,6 +1665,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
         };
 
   return (
+    <KeyboardFollowProvider follows={chatFollowsKeyboard}>
     <ChatArtTopContext.Provider value={chatArtTop}>
     <WorkPanelHost onSwipeBack={workPanelBackStands ? backInWorkPanel : null}>
     <View
@@ -1665,7 +1680,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
           // well moves the chat composer twice (all the way to the top).
           // The iOS terminal is not resized at all: it slides (`terminalOffset`).
           paddingBottom:
-            keyboardVisible && !slidesWithKeyboard && (!chatModeActive || Platform.OS === 'android')
+            keyboardVisible && !slidesWithKeyboard && !chatFollowsKeyboard && (!chatModeActive || Platform.OS === 'android')
               ? bottomInset + keyboardOcclusionCorrection
               : 0,
         },
@@ -2221,5 +2236,6 @@ export default function TerminalScreen({ navigation, route }: Props) {
     </View>
     </WorkPanelHost>
     </ChatArtTopContext.Provider>
+    </KeyboardFollowProvider>
   );
 }

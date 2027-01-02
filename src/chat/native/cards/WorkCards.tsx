@@ -66,6 +66,7 @@ import { SenderLine } from './SenderLine';
 import { nextOptimisticToggle, reconcileOptimisticToggle, type OptimisticToggle } from './optimisticToggle';
 import { usePageCountRefresh } from './pageCounts';
 import { ToneButton } from './ToneCard';
+import { ActionRow, useRowRoom, type RowAction } from './ActionRow';
 import { RecommendedStar, spokenAnswer } from './askCard';
 import { coreText } from '../../../i18n/coreText';
 import { AgentMark } from './agentMark';
@@ -107,7 +108,7 @@ import {
 } from '../transcript/context';
 import { strengthenedText } from '../transcript/textStrength';
 import { LinkWords } from '../transcript/LinkWords';
-import { Sheet } from '../composer/Sheet';
+import { LastingSheets, Sheet } from '../composer/Sheet';
 import {
   OPENED_ROW_GAP,
   STATUS_COLOR,
@@ -318,6 +319,17 @@ export function dockHeightCap(space: number, keyboardUp: boolean): number {
   return Math.min(DOCK_MAX_HEIGHT, Math.max(0, space) * share);
 }
 
+/** What the dock keeps when room is short: its bar with the gaps, but never more than there is over the chat box (`space`, undefined until measured). */
+export function dockFloor(bar: number, space: number | undefined): number | undefined {
+  return space === undefined ? undefined : Math.min(bar, Math.max(0, space));
+}
+
+/** The dock folded to its bar, with the gaps over and under it. */
+export const DOCK_BAR_HEIGHT = DOCK_HEAD_HEIGHT + DOCK_BORDERS + 10;
+
+/** The least an open dock takes: its bar, the least of its rows, its borders and the gap above it. */
+export const DOCK_LEAST_HEIGHT = DOCK_HEAD_HEIGHT + DOCK_MIN_ROWS + DOCK_BORDERS + 8;
+
 /**
  * Whether the dock's rows would have less room than a title and one row under it: a phone on its side, a low window.
  * It comes folded to its header row then and opens with a tap, as it does while somebody types.
@@ -384,7 +396,9 @@ export const WorkDock = memo(function WorkDock({
   typing = false,
   low = false,
   errorShown = false,
+  givesWay = false,
   maxHeight,
+  space,
   artFrame,
   gapBelow = 6,
   panelKey = '',
@@ -421,8 +435,12 @@ export const WorkDock = memo(function WorkDock({
   low?: boolean;
   /** An error banner sits above the dock: fold to the header row until the error clears or the user expands it. */
   errorShown?: boolean;
+  /** A question in the chat box's place needs all the room (`questionRoom`): not drawn, and as it was once that ends. */
+  givesWay?: boolean;
   /** The most height the whole dock may take (`dockHeightCap`); its rows scroll inside past it. */
   maxHeight?: number;
+  /** The room over the chat box, or the question in its place, once measured (`dockFloor`). */
+  space?: number;
   /** The view the chat's artwork fills, for the sticky headers (`DockStick.tsx`). */
   artFrame?: RefObject<ViewInstance | null>;
   /** The space under it: the stack's gap to the working card, or its share of the gap to the box. */
@@ -1216,51 +1234,74 @@ export const WorkDock = memo(function WorkDock({
     <InWorkPanelLayer key="panel" id={panelKey} open={panelOpen} shown={panelShown && panel?.aside !== true}>
       <TranscriptFlagsProvider value={flags}>
         <TranscriptEnvProvider value={env}>
-          <WorkPanelFrame
-            chat={panelKey}
-            open={panelOpen}
-            held={document === null}
-            onClose={() => closeWorkPanel(panelKey)}
-            rows={panelRows}
-            list={panelList}
-            buttons={
-              <>
-                {catchUpButton !== null ? <CatchUpButton value={catchUpButton} dispatch={(command) => startCatchUp(command as unknown as JsonRecord)} /> : null}
-                {canFoldAll ? <PanelButton icon={foldLook.icon} label={foldLook.label} onPress={foldAllSections} /> : null}
-                {clearInbox !== null ? (
-                  <PanelButton icon="dots" label={InboxCopy.allActions} onPress={() => setHeadMenu(true)} />
-                ) : null}
-              </>
-            }
-            top={<WorkTopic board={board} dispatch={chat.dispatch} />}
-            hold={(list) => (
-              <InboxHoldArea
-                fills
-                waiting={heldPings.waiting + heldStatusRows.waiting}
-                onHold={holdInbox}
-                onRelease={() => setHold(null)}
-                onShowWaiting={() => setHold({ rows: heldKeys(rows), statuses: heldKeys(statusRows) })}
-              >
-                <QuestionFlashProvider value={outerFlash}>{list}</QuestionFlashProvider>
-              </InboxHoldArea>
-            )}
-          >
-            {panelOpen ? panelSections() : null}
-          </WorkPanelFrame>
+          <LastingSheets>
+            <WorkPanelFrame
+              chat={panelKey}
+              open={panelOpen}
+              held={document === null}
+              onClose={() => closeWorkPanel(panelKey)}
+              rows={panelRows}
+              list={panelList}
+              buttons={
+                <>
+                  {catchUpButton !== null ? <CatchUpButton value={catchUpButton} dispatch={(command) => startCatchUp(command as unknown as JsonRecord)} /> : null}
+                  {canFoldAll ? <PanelButton icon={foldLook.icon} label={foldLook.label} onPress={foldAllSections} /> : null}
+                  {clearInbox !== null ? (
+                    <PanelButton icon="dots" label={InboxCopy.allActions} onPress={() => setHeadMenu(true)} />
+                  ) : null}
+                </>
+              }
+              top={<WorkTopic board={board} dispatch={chat.dispatch} />}
+              hold={(list) => (
+                <InboxHoldArea
+                  fills
+                  waiting={heldPings.waiting + heldStatusRows.waiting}
+                  onHold={holdInbox}
+                  onRelease={() => setHold(null)}
+                  onShowWaiting={() => setHold({ rows: heldKeys(rows), statuses: heldKeys(statusRows) })}
+                >
+                  <QuestionFlashProvider value={outerFlash}>{list}</QuestionFlashProvider>
+                </InboxHoldArea>
+              )}
+            >
+              {panelOpen ? panelSections() : null}
+            </WorkPanelFrame>
+          </LastingSheets>
         </TranscriptEnvProvider>
       </TranscriptFlagsProvider>
     </InWorkPanelLayer>
   );
   const cardShown = document !== null && workDockShown(document);
+  // Around both, so a sheet opened from the card outlives the card too, when its last row was answered.
+  const withSheets = (card: ReactNode) => (
+    <TranscriptFlagsProvider value={flags}>
+      <TranscriptEnvProvider value={env}>
+        <LastingSheets>
+          {workPanel}
+          {card}
+        </LastingSheets>
+      </TranscriptEnvProvider>
+    </TranscriptFlagsProvider>
+  );
   if (document === null || (!cardShown && !panelOpen)) {
     shownCollapsed.current = null;
-    return <>{workPanel}</>;
+    return withSheets(null);
   }
   const card = (
     <TranscriptFlagsProvider key="card" value={flags}>
       <TranscriptEnvProvider value={env}>
         {!cardShown ? null : (
-          <View ref={dockColumn} style={[styles.dockColumn, { paddingBottom: gapBelow }]} onLayout={placeArt}>
+          <View
+            ref={dockColumn}
+            style={[
+              styles.dockColumn,
+              // Where room is short the cards above it scroll (`PassingLines.tsx`); its bar is never cut.
+              // Only the chat box goes before it: with less room than the bar over the box, the bar gives way after all.
+              { paddingBottom: gapBelow, minHeight: dockFloor(STACK_GAP + lineHeight + headHeight + gapBelow, space) },
+              givesWay ? styles.dockGone : null,
+            ]}
+            onLayout={placeArt}
+          >
             {computerAbove !== null ? (
               <ComputerAbove computer={computerAbove} dispatch={dispatch} onHeight={lineMeasured} />
             ) : null}
@@ -1591,12 +1632,7 @@ export const WorkDock = memo(function WorkDock({
       </TranscriptEnvProvider>
     </TranscriptFlagsProvider>
   );
-  return (
-    <>
-      {workPanel}
-      {card}
-    </>
-  );
+  return withSheets(card);
 }, sameInbox);
 
 /** About how tall a row of one line is, before it was drawn. */
@@ -2400,6 +2436,18 @@ function DockRow({
             <Text style={styles.dockAge}>{snoozedAge}</Text>
           ) : undefined
         }
+        leadingAction={
+          autopilot != null
+            ? { label: autopilot.label, icon: 'plane', onPress: autopilot.onPress }
+            : str(statusAction, 'label').length > 0 && obj(statusAction?.command) !== null
+              ? {
+                  label: str(statusAction, 'label'),
+                  icon: 'external-link',
+                  opens: true,
+                  onPress: () => dispatch(statusAction?.command as never),
+                }
+              : undefined
+        }
         answers={answers}
         reply={reply}
         replied={str(row, 'replied')}
@@ -2432,6 +2480,7 @@ function DockRow({
     suggestion !== null ? (
       <SuggestionFoot
         card={str(row, 'key')}
+        title={str(row, 'title')}
         actions={suggestion}
         busy={busy}
         dispatch={dispatch}
@@ -2819,6 +2868,9 @@ function CommandStrip({
     return () => clearTimeout(timer);
   }, [copied]);
 
+  // Between the strip's sides (`cmdStrip`, `cmdLiveBox`).
+  const [roomProbe, actionRoom] = useRowRoom(compact ? 8 : 10);
+
   const connect = obj(row.connect);
   if (connect !== null) {
     const card = <ConnectCard card={connect} body={body} dispatch={dispatch} computerName={computerName} />;
@@ -2853,13 +2905,43 @@ function CommandStrip({
     setCopied(true);
   };
 
+  const copyLabel = copied ? 'Copied' : 'Copy';
+  const copyAction: RowAction = {
+    key: 'copy',
+    label: copyLabel,
+    icon: copied ? 'check' : 'copy',
+    onPress: copyNow,
+    button: () => (
+      <Pressable
+        accessibilityRole="button"
+        {...commandLabel('Copy command ', cleanCmd)}
+        hitSlop={WORK_BUTTON_SLOP}
+        onPress={copyNow}
+        style={({ pressed }) => [styles.cmdQuietBtn, pressed && { backgroundColor: P.ink(0.08) }]}
+      >
+        <Glyph name={copied ? 'check' : 'copy'} size={12} color={P.cardMuted} />
+        <Text style={styles.cmdQuietBtnText}>{copyLabel}</Text>
+      </Pressable>
+    ),
+  };
+  const stripActions = (actions: RowAction[]) => (
+    <ActionRow
+      card={str(row, 'key')}
+      title={str(row, 'title')}
+      actions={actions}
+      order={['run', 'stop', 'output', 'copy']}
+      room={actionRoom}
+    />
+  );
+
   if (runState.length === 0) {
+    const runNow = () => dispatch(runAction as never);
     const runButton = (
       <Pressable
         accessibilityRole="button"
         {...(ownLabel.length > 0 ? { accessibilityLabel: runLabel } : commandLabel(`${runLabel}: `, cleanCmd))}
         hitSlop={WORK_BUTTON_SLOP}
-        onPress={() => dispatch(runAction as never)}
+        onPress={runNow}
         style={({ pressed }) => [styles.cmdRunBtn, pressed && { backgroundColor: P.ink(0.14) }]}
       >
         <Glyph name={ownLabel.length > 0 ? 'external-link' : 'player-play'} size={11} color={body} />
@@ -2872,22 +2954,14 @@ function CommandStrip({
     }
     const strip = (
       <View style={[styles.cmdStrip, compact && styles.cmdStripCompact]}>
+        {roomProbe}
         <Text numberOfLines={compact ? 1 : undefined} style={[styles.cmdStripCode, { color: body }]}>
           {cleanCmd}
         </Text>
-        <View style={styles.cmdStripActions}>
-          <Pressable
-            accessibilityRole="button"
-            {...commandLabel('Copy command ', cleanCmd)}
-            hitSlop={WORK_BUTTON_SLOP}
-            onPress={copyNow}
-            style={({ pressed }) => [styles.cmdQuietBtn, pressed && { backgroundColor: P.ink(0.08) }]}
-          >
-            <Glyph name={copied ? 'check' : 'copy'} size={12} color={P.cardMuted} />
-            <Text style={styles.cmdQuietBtnText}>{copied ? 'Copied' : 'Copy'}</Text>
-          </Pressable>
-          {runButton}
-        </View>
+        {stripActions([
+          copyAction,
+          { key: 'run', label: runLabel, icon: 'player-play', onPress: runNow, button: () => runButton },
+        ])}
       </View>
     );
     return compact ? <View style={styles.commandStripLine}>{strip}</View> : strip;
@@ -2936,8 +3010,59 @@ function CommandStrip({
   const showHint = hint.length > 0 && (!compact || runState === 'waiting');
   const outputLines = hasOutput ? output.trimEnd().split('\n').slice(-12).join('\n') : '';
 
+  const quietAction = (key: string, label: string, icon: GlyphName, press: () => void): RowAction => ({
+    key,
+    label,
+    icon,
+    onPress: press,
+    button: () => (
+      <Pressable
+        accessibilityRole="button"
+        hitSlop={WORK_BUTTON_SLOP}
+        onPress={press}
+        style={({ pressed }) => [styles.cmdQuietBtn, pressed && { backgroundColor: P.ink(0.08) }]}
+      >
+        <Text style={styles.cmdQuietBtnText}>{label}</Text>
+      </Pressable>
+    ),
+  });
+  const liveActions: RowAction[] = [];
+  if (hasOutput) {
+    const label = outputOpen ? 'Hide output' : runState === 'succeeded' ? 'View output' : 'Show output';
+    liveActions.push(
+      quietAction('output', label, 'terminal-2', () => {
+        animateNextFold();
+        setOutputOpen((was) => !was);
+      }),
+    );
+  }
+  if (showStop && stopAction !== null) {
+    liveActions.push(quietAction('stop', 'Stop', 'player-stop', () => dispatch(stopAction as never)));
+  }
+  if (showRetry) {
+    const retry = () => dispatch(runAction as never);
+    liveActions.push(copyAction, {
+      key: 'run',
+      label: 'Retry',
+      icon: 'refresh',
+      onPress: retry,
+      button: () => (
+        <Pressable
+          accessibilityRole="button"
+          hitSlop={WORK_BUTTON_SLOP}
+          onPress={retry}
+          style={({ pressed }) => [styles.cmdRunBtn, pressed && { backgroundColor: P.ink(0.14) }]}
+        >
+          <Glyph name="refresh" size={11} color={body} />
+          <Text style={[styles.cmdRunBtnText, { color: body }]}>Retry</Text>
+        </Pressable>
+      ),
+    });
+  }
+
   const liveStrip = (
     <View style={[styles.cmdLiveBox, compact && styles.cmdStripCompact]}>
+      {roomProbe}
       <View style={styles.cmdLiveRow}>
         <View style={styles.cmdLiveStatus}>
           {runState === 'succeeded' ? (
@@ -2949,55 +3074,7 @@ function CommandStrip({
             {statusLabel}
           </Text>
         </View>
-        <View style={styles.cmdStripActions}>
-          {hasOutput ? (
-            <Pressable
-              accessibilityRole="button"
-              hitSlop={WORK_BUTTON_SLOP}
-              onPress={() => {
-                animateNextFold();
-                setOutputOpen((was) => !was);
-              }}
-              style={({ pressed }) => [styles.cmdQuietBtn, pressed && { backgroundColor: P.ink(0.08) }]}
-            >
-              <Text style={styles.cmdQuietBtnText}>
-                {outputOpen ? 'Hide output' : runState === 'succeeded' ? 'View output' : 'Show output'}
-              </Text>
-            </Pressable>
-          ) : null}
-          {showStop && stopAction !== null ? (
-            <Pressable
-              accessibilityRole="button"
-              hitSlop={WORK_BUTTON_SLOP}
-              onPress={() => dispatch(stopAction as never)}
-              style={({ pressed }) => [styles.cmdQuietBtn, pressed && { backgroundColor: P.ink(0.08) }]}
-            >
-              <Text style={styles.cmdQuietBtnText}>Stop</Text>
-            </Pressable>
-          ) : null}
-          {showRetry ? (
-            <>
-              <Pressable
-                accessibilityRole="button"
-                hitSlop={WORK_BUTTON_SLOP}
-                onPress={copyNow}
-                style={({ pressed }) => [styles.cmdQuietBtn, pressed && { backgroundColor: P.ink(0.08) }]}
-              >
-                <Glyph name={copied ? 'check' : 'copy'} size={12} color={P.cardMuted} />
-                <Text style={styles.cmdQuietBtnText}>{copied ? 'Copied' : 'Copy'}</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                hitSlop={WORK_BUTTON_SLOP}
-                onPress={() => dispatch(runAction as never)}
-                style={({ pressed }) => [styles.cmdRunBtn, pressed && { backgroundColor: P.ink(0.14) }]}
-              >
-                <Glyph name="refresh" size={11} color={body} />
-                <Text style={[styles.cmdRunBtnText, { color: body }]}>Retry</Text>
-              </Pressable>
-            </>
-          ) : null}
-        </View>
+        {liveActions.length > 0 ? stripActions(liveActions) : null}
       </View>
       {showHint ? <Text style={styles.cmdLiveHint}>{hint}</Text> : null}
       {outputOpen && hasOutput ? (
@@ -3652,6 +3729,7 @@ function WorkFoldLine({ card, dispatch }: { card: JsonRecord; dispatch: Dispatch
 const useStyles = themedStyles((P) => ({
   stack: { gap: 6, marginTop: 8 },
   dock: { gap: 6, paddingHorizontal: 12, paddingBottom: 6 },
+  dockGone: { display: 'none' },
   dockCards: { gap: 6 },
   dockLine: {
     flexDirection: 'row',
@@ -3903,6 +3981,7 @@ const useStyles = themedStyles((P) => ({
     color: P.cardMuted,
   },
   cmdRunBtn: {
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
@@ -3914,6 +3993,7 @@ const useStyles = themedStyles((P) => ({
     borderColor: P.ink(0.14),
   },
   cmdRunBtnText: {
+    flexShrink: 1,
     fontSize: CODE_SIZE,
     fontWeight: '500',
   },

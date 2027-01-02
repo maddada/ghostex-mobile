@@ -155,7 +155,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "autopilotReadOnlyLeavePlan": {
     "title": "Let read-only helper threads leave plan mode",
-    "subtitle": "Off by default. When on, a read-only helper's request to stop planning and start changing files is approved instead of keeping it in plan mode.",
+    "subtitle": "Off by default. Let Autopilot approve leaving Plan mode to edit files. With Skip permissions, Claude can then run commands without asking, even pushes, merges, releases and posts that Autopilot would block.",
     "options": [],
     "keywords": []
   },
@@ -309,9 +309,28 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     ],
     "keywords": []
   },
+  "claudeCoordinatorCompactAbove": {
+    "title": "Compact coordinators and workers above",
+    "subtitle": "The size at which Claude coordinators and their worker threads are compacted, while they work and, with Compact idle chats on, while they sit idle. Larger chats use up your limit faster.\n\nWith Never, Ghostex sets no size and Claude decides by itself, in a 1M chat at about 367K. 400K and 500K let a chat grow past that. Applies to Claude sessions started or resumed after you change it.",
+    "options": [
+      "100K",
+      "100000",
+      "200K",
+      "200000",
+      "300K",
+      "300000",
+      "400K",
+      "400000",
+      "500K",
+      "500000",
+      "Never",
+      "never"
+    ],
+    "keywords": []
+  },
   "claudeIdleCompactAbove": {
     "title": "Compact chats above",
-    "subtitle": "The size at and above which a chat counts as long, for every agent: an idle chat is compacted, and Ghostex compacts before carrying a session on after a restart or a usage-limit reset. An agent's row can set its own size for idle compaction. Coordinators, leads and chats with a standing role can compact at a quiet moment. For Claude Code in those roles, the default is 250K unless you saved a size.",
+    "subtitle": "The size at and above which a chat counts as long, for every agent: an idle chat is compacted, and Ghostex compacts before carrying a session on after a restart or a usage-limit reset. An agent's row can set its own size for idle compaction.",
     "options": [
       "100K",
       "100000",
@@ -405,7 +424,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "compactWorkersBeforeReturn": {
     "title": "Compact workers before giving them more work",
-    "subtitle": "When a worker thread has been idle for a while, Ghostex compacts it before its coordinator sends it something new. This saves usage. Your own messages never wait.\n\nOnly workers as big as Compact chats above, under For every agent, are compacted.",
+    "subtitle": "When a worker thread has been idle for a while, Ghostex compacts it before its coordinator sends it something new. This saves usage. Your own messages never wait.\n\nOnly big workers are compacted: Claude's from the size in Compact coordinators and workers above, other agents' from Compact chats above under For every agent.",
     "options": [],
     "keywords": []
   },
@@ -1183,7 +1202,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "sidebarHideDisconnectedMachines": {
     "title": "Hide sessions and projects from computers that aren't connected",
-    "subtitle": "Leave a computer that isn't connected out of the Project sidebar: its sessions leave every project, and a project only it has is hidden. They come back when it reconnects. Off: its last sessions stay, faded. The Unified sidebar always leaves it out. The phone follows this. Shown while Computers is set to One list.",
+    "subtitle": "Leave a computer that isn't connected out of the Project sidebar: its sessions leave every project, and a project only it has is hidden. They come back when it reconnects. Off: its last sessions stay, faded. The Unified sidebar always leaves it out. The phone follows this.",
     "options": [],
     "keywords": [
       "offline",
@@ -1199,13 +1218,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "sidebarMergeRepositoryCopies": {
     "title": "Merge copies of the same repository",
-    "subtitle": "Show two folders on this computer that are copies of the same repository (the same git remote, opened at the same folder inside it) as one project, with the sessions of both. Turn off to give each folder its own project with only its own sessions. Copies on different computers are one project either way. The phone follows this. Shown while Computers is set to One list.",
-    "options": [],
-    "keywords": []
-  },
-  "sidebarSeparateByMachine": {
-    "title": "Computers",
-    "subtitle": "One list (the default): every connected computer in one list, where a project on several computers is one entry with the sessions of all of them, and Spaces and project groups are shared by all of them. A tab each: one computer at a time, each with its own tab, project list and Spaces.",
+    "subtitle": "Show two folders on this computer that are copies of the same repository (the same git remote, opened at the same folder inside it) as one project, with the sessions of both. Turn off to give each folder its own project with only its own sessions. Copies on different computers are one project either way. The phone follows this.",
     "options": [],
     "keywords": []
   },
@@ -1297,7 +1310,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "sidebarView": {
     "title": "Sidebar",
-    "subtitle": "Project sidebar lists each project with its sessions under it. Unified sidebar shows every session in one list, with the ones that need you on top. Both show every connected computer together unless Computers is set to A tab each.",
+    "subtitle": "Project sidebar lists each project with its sessions under it. Unified sidebar shows every session in one list, with the ones that need you on top. Both show every connected computer together.",
     "options": [
       "Project sidebar",
       "project",

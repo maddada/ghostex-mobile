@@ -4,7 +4,6 @@
  */
 
 import { ConnectionsCopy } from '../copy';
-import type { MachineTabConnectionState } from '../components/sessions/MachineTabs';
 import type { MachineInventory } from '../inventory/store';
 import { latestRoundTrip, type MachineHealth } from './connectionHealthModel';
 import { easyConnectRouteName, type EasyConnectPath } from './easyConnectPathModel';
@@ -13,10 +12,12 @@ import { sshRouteLabel, type MachineRecord } from './store';
 
 export type LinkStatus = 'failed' | 'slow' | 'connecting' | 'connected' | 'notConnected';
 
+export type MachineConnectionState = 'busy' | 'connected' | 'disconnected' | 'failed';
+
 /** Problems first, then the rest (the sheet's order). */
 export const LINK_STATUS_ORDER: readonly LinkStatus[] = ['failed', 'slow', 'connecting', 'connected', 'notConnected'];
 
-export function linkStatus(state: MachineTabConnectionState, health: MachineHealth | undefined): LinkStatus {
+export function linkStatus(state: MachineConnectionState, health: MachineHealth | undefined): LinkStatus {
   switch (state) {
     case 'failed':
       return 'failed';
@@ -54,7 +55,7 @@ export function inventoryConnectionState(
         fromCache?: boolean;
       })
     | undefined,
-): MachineTabConnectionState {
+): MachineConnectionState {
   // CDXC:RemoteMachines 2026-11-15 DECISION:
   // User (phone, offline Windows PC): "I already see red icon for the machine". A computer whose last read failed is red
   // while its retries run (the sheet's Retry shows the busy part), not a grey loading ring; the ring is the first

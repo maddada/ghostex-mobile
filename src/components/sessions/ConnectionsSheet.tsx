@@ -2,7 +2,7 @@
  * The Connections sheet: every computer's link, problems first. Computers with the same problem share one box that
  * names it and says what to do once (src/components/sessions/connectionProblems.ts); each computer is a slim row with
  * its live route; the computers that are fine sit in a quiet list below. Opened from the Sessions screen's line about
- * a computer with a problem, or from a computer tab that has one; Logs and Connection settings sit at its foot.
+ * a computer with a problem; Logs and Connection settings sit at its foot.
  *
  * CDXC:RemoteMachines 2026-11-12 DECISION:
  * User (Q2740, Q2742): a computer that can't connect shows its own icon red, "and when they click we show the panel
@@ -27,7 +27,7 @@ import { SetupButton } from '../onboarding/SetupPrimitives';
 import { ComputerIconGlyph } from './ComputerIconGlyph';
 import { groupConnectionEntries, type ProblemGroup } from './connectionProblems';
 import { CloudGlyph, RefreshGlyph, SettingsGlyph } from './icons';
-import { SpinningLoader } from './MachineTabs';
+import { SpinningLoader } from './SpinningLoader';
 import type { ConnectionEntry } from './useConnectionEntries';
 import type { LinkStatus } from '../../machines/linkStatus';
 import { EasyConnectFallbackSwitch } from '../../screens/machine-form/EasyConnectFallbackSwitch';

@@ -28,6 +28,7 @@ import { showToast } from '../../components/common/appToast';
 import { AGENT_ICONS } from '../../assets/agentIcons.generated';
 import { isSessionChatSupportedAgent } from '../../chat/session-chat-helpers';
 import { runGhostexCli } from '../../components/sessions/cli';
+import { computersShown } from '../../components/sessions/ComputersMenu';
 import { loadCoordinatorPlaybook as loadPlaybook } from './CoordinatorPlaybookSheet';
 import { type ContextMenuItem, type MenuAnchor } from '../../components/sessions/ContextMenu';
 import type { WorkChipActions } from '../../components/sessions/WorkChips';
@@ -38,6 +39,7 @@ import { noteNewSessionIn, projectChoicesNow, repoKeyOfProject } from './new-ses
 import { ShareNewChatCopy } from '../../copy/share';
 import type { NewChatOpener } from './newChatOpener';
 import { agentMenuNotice } from './new-session-button';
+import { shownCopyOf, type HiddenComputers } from '../../components/sessions/shownComputers';
 import { useUnifiedListStore } from './unified-list-store';
 import { hidesProjectsWithoutSessions, type DrawerBlock } from '../../components/sessions/drawerModel';
 import {
@@ -149,6 +151,7 @@ import { setProjectAutopilot, useProjectAutopilotStore } from '../../machines/pr
 import {
   enabledMachines,
   isMachineEnabled,
+  machineDisplayLabel,
   machineName,
   useMachinesStore,
   type MachineRecord,
@@ -1210,11 +1213,22 @@ export function useSessionsScreenMenus({
   };
 
   /** One of the phone's own project menu rows (./sidebar-menus.ts `ProjectOwnAction`). */
+  /** A project's Computers row, while more than one computer is in the list. */
+  const projectComputersRow = ({ header }: ProjectContext): { on: string } | { shown: string } | null => {
+    const rows = header.computers ?? [];
+    if (rows.length > 1) return { shown: computersShown(rows) };
+    const only = useMachinesStore.getState().machines.find((entry) => entry.id === rows[0]?.machineId);
+    return only === undefined ? null : { on: machineDisplayLabel(only) };
+  };
+
   const runProjectOwn = (ctx: ProjectContext, action: ProjectOwnAction): void => {
     const { header } = ctx;
     switch (action) {
       case 'projectActions':
         setOverlay({ kind: 'actionsMenu', ctx });
+        return;
+      case 'computers':
+        setOverlay({ kind: 'projectComputers', ctx });
         return;
       case 'renameProject':
         setOverlay(NONE);
@@ -1389,6 +1403,7 @@ export function useSessionsScreenMenus({
         collections: summary?.projectCollections ?? [],
         own,
         ownDisabled,
+        computers: projectComputersRow(ctx),
         autopilot: home || bot === true ? null : (autopilotByMachineId[ctx.machine.id]?.[header.projectId] ?? null),
         folders: home || bot === true ? null : projectFoldersOf(header),
         mute:
@@ -1725,14 +1740,14 @@ export function useSessionsScreenMenus({
   };
 
   /**
-   * Machine tab long-press menu (mobile-06-sessions.html): the four rows the
+   * A computer's menu, from the Computers list (mobile-06-sessions.html): the four rows the
    * mockup lists, then the machine-scoped entry points that have no other
    * always-visible home. Retry drops and re-establishes the connection, like
    * the desktop tab glyph; Hide flips the same "Show in Sessions" switch the
    * Machines list and Edit machine expose, without touching live terminals.
    */
   const machineMenuItems = (target: MachineRecord): ContextMenuItem[] => {
-    // Same tab order as the strip: the visible machines in saved order. Like the
+    // The visible machines in saved order. Like the
     // project menu's Move rows, an edge row stays but is disabled; with a single
     // machine neither row shows.
     const visibleMachines = useMachinesStore.getState().machines.filter(isMachineEnabled);
@@ -1742,9 +1757,9 @@ export function useSessionsScreenMenus({
         ? [
             {
               kind: 'item',
-              key: 'move-left',
-              label: StripCopy.menu.moveLeft,
-              icon: <ArrowGlyph size={14} color={menuIconColor} direction="left" />,
+              key: 'move-up',
+              label: StripCopy.menu.moveUp,
+              icon: <ArrowGlyph size={14} color={menuIconColor} direction="up" />,
               disabled: tabIndex === 0,
               onPress: () => {
                 setOverlay(NONE);
@@ -1753,9 +1768,9 @@ export function useSessionsScreenMenus({
             },
             {
               kind: 'item',
-              key: 'move-right',
-              label: StripCopy.menu.moveRight,
-              icon: <ArrowGlyph size={14} color={menuIconColor} direction="right" />,
+              key: 'move-down',
+              label: StripCopy.menu.moveDown,
+              icon: <ArrowGlyph size={14} color={menuIconColor} direction="down" />,
               disabled: tabIndex === visibleMachines.length - 1,
               onPress: () => {
                 setOverlay(NONE);
@@ -2335,18 +2350,25 @@ export function useSessionsScreenMenus({
    * open session's project; with no open session, in the one project the Unified list is filtered to
    * (`filteredNewSessionTarget`), else No project (falling back to `unifiedNewSessionTarget`), and
    * opens its empty chat without showing a picker. With no connected project to start in, returns
-   * false so the screen offers Add computer, Add project, or says why.
+   * false so the screen offers Add computer, Add project, or says why. It starts on a computer the list shows
+   * (`shownCopyOf`), also from a chat on a hidden one.
    */
   const openNewSessionMenu = (input: {
     currentMachineId: string;
     selectedSessionKey: string | null;
     unifiedOn: boolean;
+    /** What the list leaves out. */
+    hidden: HiddenComputers;
     /** Shows what else can start there instead of starting a chat: the arrow beside New session on the computer. */
     menu?: boolean;
   }): boolean => {
-    const { currentMachineId, selectedSessionKey, unifiedOn } = input;
+    const { currentMachineId, selectedSessionKey, unifiedOn, hidden } = input;
     const inventories = useInventoryStore.getState().inventoriesByMachineId;
     const machines = enabledMachines(useMachinesStore.getState());
+    const connected = machines.flatMap(({ id }) => {
+      const summary = inventories[id]?.summary ?? null;
+      return summary === null || inventories[id]?.lastError != null ? [] : [{ machineId: id, summary }];
+    });
     const findConnectedHeader = (
       machineId: string,
       projectId: string,
@@ -2362,7 +2384,8 @@ export function useSessionsScreenMenus({
     let resolved: { machine: MachineRecord; header: ProjectHeaderItem } | null = null;
     const active = activeProjectOf(selectedSessionKey);
     if (active !== null) {
-      resolved = findConnectedHeader(active.machineId, active.projectId);
+      const copy = shownCopyOf(connected, active, hidden);
+      resolved = findConnectedHeader(copy.machineId, copy.projectId);
     } else if (unifiedOn) {
       const target = filteredNewSessionTarget(
         useUnifiedListStore.getState().filter,
@@ -2377,6 +2400,8 @@ export function useSessionsScreenMenus({
         ...machines.filter((entry) => entry.id === currentMachineId),
         ...machines.filter((entry) => entry.id !== currentMachineId),
       ];
+      const hides = (entry: MachineRecord): number => Number(hidden.machines.includes(entry.id));
+      preferredOrder.sort((a, b) => hides(a) - hides(b));
       for (const candidate of preferredOrder) {
         const homeId = noProjectIdIn(inventories[candidate.id]?.summary ?? null);
         if (homeId !== null) {

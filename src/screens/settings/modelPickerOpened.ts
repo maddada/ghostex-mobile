@@ -7,7 +7,7 @@
  * SEE-ALSO: server/src/agent_model_reads.rs (the user's decision),
  * packages/gx-chat-core/src/menus/picker/refresh.rs (`opened`).
  */
-import type { MachineRecord } from '../../machines/store';
+import type { MachineConnectionTarget } from '../../machines/credentials';
 import { chatMachineLink } from '../../chat/rust/machine-link';
 
 /** Reading Claude's list opens its own picker in a hidden terminal on the computer. */
@@ -18,7 +18,7 @@ const READ_TIMEOUT_MS = 120_000;
  * answer for a sheet that has closed or moved on is dropped.
  */
 export function modelPickerOpened(
-  machine: MachineRecord,
+  machine: MachineConnectionTarget,
   menu: Record<string, unknown>,
   told: { current: string | null },
   readAgain: () => void,

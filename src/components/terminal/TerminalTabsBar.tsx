@@ -41,6 +41,7 @@ import { HorizontalFade } from '../../chat/native/transcript/verticalFade';
 import type { ChatPager } from '../../chat/native/chatPager';
 import { CloseIcon } from './icons';
 import { StripPill } from './StripPill';
+import { TabComputer } from './TabComputer';
 import type { BarId } from './tabDrag/model';
 import type { TabDrag } from './tabDrag/TabDrag';
 import {
@@ -171,6 +172,7 @@ function TabButton({
         onPress={() => onSelect(tab.sessionKey)}
       >
         {dotColor !== null && <View style={[styles.statusDot, { backgroundColor: dotColor }]} />}
+        <TabComputer tab={tab} selected={selected} color={chrome.foreground} />
         <Text style={[styles.tabTitle, { color: chrome.foreground }]} numberOfLines={1}>
           {shownTitle}
         </Text>

@@ -1,11 +1,13 @@
 /**
- * Session-attention acknowledgement (desktop parity): tapping a session row in
- * the sessions drawer or a terminal tab clears that session's attention
- * status, exactly like clicking a session in the desktop gpui sidebar. Runs
- * `ghostex acknowledge-session-attention` and optimistically clears the local
- * inventory dot; the poll loop restores server truth if the CLI call fails.
+ * Session-attention acknowledgement (desktop parity): opening a session clears its attention status, exactly like
+ * clicking a session in the desktop gpui sidebar, and so does a turn that finishes in the chat on screen
+ * (`setSessionOnScreen`). The dot goes at once (inventory/readMarks.ts) and `ghostex acknowledge-session-attention` tells
+ * the computer, again later if it can't be reached now.
  */
 
+import { AppState } from 'react-native';
+
+import { isInFront } from '../app/foregroundClock';
 import { chatMachineLink } from '../chat/rust/machine-link';
 import { acknowledgeAttentionCommand, acknowledgeCoordinatorThreadsCommand } from '../commands/ghostexCli';
 import { runGhostexCli } from '../components/sessions/cli';
@@ -17,17 +19,28 @@ import {
   type GhostexSummaryCapabilities,
 } from '../contract/mobileSummary';
 import { isDemoMachine } from '../demo/identity';
+import {
+  addReadMark,
+  attentionEvent,
+  dropReadMarks,
+  inAttention,
+  loadReadMarks,
+  readMarks,
+  type ReadMark,
+} from '../inventory/readMarks';
 import { useInventoryStore } from '../inventory/store';
 import { useMachinesStore } from '../machines/store';
-import type { MachineRecord } from '../machines/store';
 import { useTerminalStore } from './sessions';
 
 const TERMINAL_ESCAPE_RPC_TIMEOUT_MS = 5_000;
 
 /**
- * Fire-and-forget: no-op unless the session's current display status is
- * `attention` (matching the desktop's acknowledge guard, which never clears
+ * Fire-and-forget: no-op unless the session is in attention, which a sleeping one can be too: its row keeps the dot of
+ * the turn it finished before it fell asleep (like the desktop's `attention::acknowledge`, which never clears
  * working/done/error states on click).
+ *
+ * CDXC:Notifications 2027-01-02 WHY: this asked `displayStatus`, which names a sleeping chat "idle" or "sleep". The dot of
+ * a chat that had finished and then fallen asleep was drawn but never cleared by opening it.
  */
 export function acknowledgeSessionAttention(machineId: string, sessionId: string): void {
   // The computer's own list: the drawn one holds a coordinator's finished turn back (`holdFinishedTurns`).
@@ -46,18 +59,105 @@ export function acknowledgeSessionAttention(machineId: string, sessionId: string
         // Best effort, like the desktop's: the threads keep their dot until the next view.
       });
   }
-  if (displayStatus(session) !== 'attention') return;
-  clearAttention(machine, sessionId);
+  if (inAttention(session)) markRead(machineId, session);
 }
 
-function clearAttention(machine: MachineRecord, sessionId: string): void {
-  useInventoryStore.getState().acknowledgeAttentionLocally(machine.id, sessionId);
-  void runGhostexCli(machine, acknowledgeAttentionCommand(sessionId))
+function markRead(machineId: string, session: GhostexSession): void {
+  const mark = { machineId, sessionId: session.sessionId, event: attentionEvent(session) };
+  // The command names only a session. Hide the dot now, but send only after a live list confirms the same turn.
+  if (addReadMark(mark)) settleReadMarks();
+}
+
+/** When each mark was last sent and how often, so a computer that refuses it is not asked on every list. */
+const sent = new WeakMap<ReadMark, { at: number; times: number }>();
+const SEND_AGAIN_MS = 15_000;
+const SEND_AGAIN_MAX_MS = 60 * 60_000;
+
+function sendReadMark(mark: ReadMark): void {
+  const machine = useMachinesStore.getState().machines.find((entry) => entry.id === mark.machineId);
+  if (machine === undefined) return;
+  sent.set(mark, { at: Date.now(), times: (sent.get(mark)?.times ?? 0) + 1 });
+  void runGhostexCli(machine, acknowledgeAttentionCommand(mark.sessionId))
     .then(() => useInventoryStore.getState().refreshMachine(machine))
     .catch(() => {
-      // Failed acknowledge: the cleared fingerprint makes the next poll
-      // restore the server-side attention state.
+      // The mark stays, and goes again with a later list of that computer (`settleReadMarks`).
     });
+}
+
+/**
+ * Goes through the marks with the lists the computers sent: one whose event the computer no longer shows is done, one it
+ * still shows is sent again. Only a list read after the last sending counts.
+ */
+function settleReadMarks(): void {
+  if (readMarks().length === 0) return;
+  const { inventoriesByMachineId } = useInventoryStore.getState();
+  const { hydrated, machines } = useMachinesStore.getState();
+  const now = Date.now();
+  const done: ReadMark[] = [];
+  const again: ReadMark[] = [];
+  for (const mark of readMarks()) {
+    if (hydrated && !machines.some((entry) => entry.id === mark.machineId)) {
+      done.push(mark);
+      continue;
+    }
+    const inventory = inventoriesByMachineId[mark.machineId];
+    if (inventory === undefined || inventory.fromCache || inventory.lastError !== null) continue;
+    if (inventory.serverSummary === null || inventory.loadedAt === null) continue;
+    const session = inventory.serverSummary.sessions.find((entry) => entry.sessionId === mark.sessionId);
+    if (session === undefined || !inAttention(session) || attentionEvent(session) !== mark.event) {
+      done.push(mark);
+      continue;
+    }
+    const last = sent.get(mark);
+    const wait = last === undefined ? 0 : Math.min(SEND_AGAIN_MS * 2 ** (last.times - 1), SEND_AGAIN_MAX_MS);
+    if (last === undefined || (inventory.loadedAt > last.at && now - last.at >= wait)) again.push(mark);
+  }
+  again.forEach(sendReadMark);
+  dropReadMarks(done);
+}
+
+/** The session whose chat or terminal the user looks at, never one that is only loaded beside it. */
+let onScreen: { machineId: string; sessionId: string } | null = null;
+
+/**
+ * The terminal screen names the session it shows, or null while another screen covers it. Opening one, however it was
+ * opened (the list, a swipe, a notification, a link, after a restart), reads it.
+ */
+export function setSessionOnScreen(next: { machineId: string; sessionId: string } | null): void {
+  onScreen = next;
+  if (next !== null && isInFront()) acknowledgeSessionAttention(next.machineId, next.sessionId);
+}
+
+/**
+ * A turn that finished in front of the user is read, and so is one the list only now tells of (the chat was opened
+ * before its computer answered). What waits for an answer keeps its mark: it is not done by being on screen.
+ */
+function readOnScreen(): void {
+  if (onScreen === null || !isInFront()) return;
+  const { machineId, sessionId } = onScreen;
+  const inventory = useInventoryStore.getState().inventoriesByMachineId[machineId];
+  const summary = inventory?.serverSummary;
+  const session = summary?.sessions.find((entry) => entry.sessionId === sessionId);
+  if (session !== undefined && isFinishedUnseen(session, summary?.capabilities ?? NO_SUMMARY_CAPABILITIES)) {
+    markRead(machineId, session);
+  }
+}
+
+let installed = false;
+
+/** Keeps what was read until each computer knows it. */
+export function initReadMarks(): void {
+  if (installed) return;
+  installed = true;
+  void loadReadMarks().then(settleReadMarks);
+  useInventoryStore.subscribe((state, previous) => {
+    if (state.inventoriesByMachineId === previous.inventoriesByMachineId) return;
+    readOnScreen();
+    settleReadMarks();
+  });
+  AppState.addEventListener('change', (next) => {
+    if (next === 'active' && onScreen !== null) acknowledgeSessionAttention(onScreen.machineId, onScreen.sessionId);
+  });
 }
 
 /**
@@ -115,7 +215,7 @@ function acknowledgeRemoteSubworkers(machineId: string, session: GhostexSession)
     for (const subworker of sessions) {
       // Not `acknowledgeSessionAttention`: a helper asleep after its turn shows as asleep there, dot or not.
       if (refs.has(subworker.globalRef) && isFinishedUnseen(subworker, capabilities))
-        clearAttention(machine, subworker.sessionId);
+        markRead(machine.id, subworker);
     }
   }
 }

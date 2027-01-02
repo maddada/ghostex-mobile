@@ -100,7 +100,7 @@ function mainsOf(lists: Readonly<Record<string, ComputerList>>): Main[] {
       const parent =
         settings?.worktreeSessionsInProject === false ? undefined : projects.get(own?.worktreeParentProjectId ?? '');
       const project = parent ?? own;
-      const folder = project === undefined || settings?.separateByMachine === true ? null : repositoryFolder(project);
+      const folder = project === undefined ? null : repositoryFolder(project);
       const id = `${machineId}:${project?.projectId ?? session.projectId}`;
       mains.push({
         machineId,
@@ -166,7 +166,7 @@ export function mainCoordinatorToWriteTo(
     (main) => main.machineId === machineId && [projectId, parentId].includes(main.session.projectId),
   );
   const home = summary?.projects.find((candidate) => candidate.projectId === parentId) ?? project;
-  const folder = home === undefined || summary?.separateByMachine === true ? null : repositoryFolder(home);
+  const folder = home === undefined ? null : repositoryFolder(home);
   // While one computer's copies are entries of their own, only a main one here says which entry this is.
   const isOneEntry = summary?.mergeRepositoryCopies !== false;
   const group = here?.group ?? (folder === null || !isOneEntry ? null : `${folder}\n0`);

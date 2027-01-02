@@ -37,7 +37,9 @@ import { Glyph } from '../../chat/native/cards/icons';
 import type { PageBar, PageBarHost, PageBarRow } from '../../chat/native/cards/pageBar';
 import type { SheetSize } from '../../chat/native/cards/pageArtBackdrop';
 import type { MenuRow } from '../../chat/native/composer/MenuSheet';
+import { LastingSheets } from '../../chat/native/composer/Sheet';
 import { findMachineRecord, useCloudBoxesStore } from '../../cloudBoxes/store';
+import { closeSheetPage } from '../../components/common/AppModal';
 import KeyboardAvoidingContainer from '../../components/common/keyboard/KeyboardAvoidingContainer';
 import { useKeyboardTop } from '../../components/common/keyboard/keyboardFrame';
 import { useModalSafeArea } from '../../components/common/modalSafeArea';
@@ -132,7 +134,9 @@ export default function InboxCatchUpScreen({ navigation }: Props) {
   return (
     <View style={[styles.fill, { backgroundColor: appearance.background }]}>
       <CatchUpBackdrop open onSize={setSize} />
-      {run !== null ? <Run run={run} size={size} back={back} mask={masked} onLeave={leave} /> : null}
+      <LastingSheets>
+        {run !== null ? <Run run={run} size={size} back={back} mask={masked} onLeave={leave} /> : null}
+      </LastingSheets>
     </View>
   );
 }
@@ -214,7 +218,8 @@ function Run({
   useEffect(() => {
     if (!backToList) return;
     endInboxRunAtList(masked);
-    onLeave();
+    // The Snooze sheet that answered the last item is still closing, and would go with the page.
+    closeSheetPage(onLeave);
     // Once, as it ends.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [backToList]);

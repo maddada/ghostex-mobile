@@ -537,8 +537,6 @@ export type GhostexMobileSummary = {
    * of one repository as one project. On unless the computer sends `false`.
    */
   mergeRepositoryCopies?: boolean;
-  /** The computer's Separate by machine, under which its list never merges copies. Off unless the computer sends `true`. */
-  separateByMachine?: boolean;
   /**
    * The computer's Advanced > Hide sessions and projects from computers that aren't connected (CDXC:RemoteMachines
    * 2026-11-15 in packages/gx-core/src/sidebar_view/merged.rs). Off unless the computer sends `true`.
@@ -563,6 +561,8 @@ export type GhostexMobileSummary = {
    * sends none).
    */
   projectSessionOrder?: ProjectSessionOrder;
+  /** The chats with a pane in Ghostex Flow on this computer, as `globalRef`s (inventory/openPanes.ts). */
+  openPanes?: string[];
   /**
    * Group working sessions (`groupWorkingSessions`): the Project list puts each project's working sessions in a
    * Working section. Off when absent from both the summary and Sidebar organization sync.
