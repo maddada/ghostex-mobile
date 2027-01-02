@@ -23,6 +23,7 @@ import type {
   GhostexSidebarSpace,
   GhostexSummaryCapabilities,
 } from './mobileSummary';
+import type { LeftOutComputers } from '../components/sessions/shownComputers';
 import { placeName, placesOf } from '../spaces/homeSpace';
 import { homeChatsOf } from './homeChats';
 import { folderInRepository, mergeRepoIdentities, projectRepoKey, repoIdentity } from './unified/repo';
@@ -43,6 +44,8 @@ export type MergedComputers = {
   copies: Map<string, ProjectCopyOrigin[]>;
   /** How many computers the list was made of. */
   computerCount: number;
+  /** What hidden computers left out of it (components/sessions/shownComputers.ts). */
+  leftOut?: LeftOutComputers;
 };
 
 function displayName(project: GhostexProject): string {
@@ -317,14 +320,21 @@ export function mergeComputers(computers: readonly MergeComputer[]): MergedCompu
 /**
  * The copy of an entry its header creates in: the one a session of the entry last started in, else the selected
  * computer's (gx-core merged.rs, Q1353). Of the copies on computers that answer while there is one: nothing can start on
- * a computer that can't be reached.
+ * a computer that can't be reached. And of the copies on computers that show while one does.
  */
 export function creatingCopy(
   merged: MergedComputers,
   entryProjectId: string,
   answers: (machineId: string) => boolean,
 ): ProjectCopyOrigin | null {
-  const every = merged.copies.get(entryProjectId) ?? [];
+  const all = merged.copies.get(entryProjectId) ?? [];
+  const { leftOut } = merged;
+  const shown = all.filter(
+    (copy) =>
+      leftOut === undefined ||
+      (!leftOut.machines.has(copy.machineId) && !leftOut.copies.has(`${copy.machineId}:${copy.projectId}`)),
+  );
+  const every = shown.length > 0 ? shown : all;
   const answering = every.filter((copy) => answers(copy.machineId));
   const copies = answering.length > 0 ? answering : every;
   if (copies.length === 0) return null;
