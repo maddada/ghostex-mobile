@@ -1,9 +1,11 @@
 /**
  * The usage of a computer's accounts, in a usage pane and full screen: the chat Accounts panel's head ("Accounts &
  * limits on <computer>" and Refresh) and a card per saved account, in the order the user arranged them, closest to a
- * limit first until then (the chat core's `limitsCards`; holding a card and dragging it moves it, limitsDrag.ts): its logo, name and email, then every limit as the same row (name, a bar filled with what is used, the
- * % used and when it resets), and how many limit resets are left. An account whose limits could not be read says so with Try again; a login without
- * usage says "Usage is unavailable for this login." instead.
+ * limit first until then (the chat core's `limitsCards`; holding a card and dragging it moves it, limitsDrag.ts). A card
+ * is its logo, name and one line (the chat core's `menus/account_line.rs`); a tap opens it: email, every limit as the
+ * same row (name, a bar filled with what is used, the % used and when it resets), and how many limit resets are left.
+ * Used-up accounts are behind one closed row under the others. An account whose limits could not be read says so with
+ * Try again; a login without usage says "Usage is unavailable for this login." instead.
  *
  * The usage is read when the view opens, again every 30 seconds while it stays open (the chat's accounts poll; the
  * computer answers from its last reading while that is under two minutes old) and on Refresh, which asks for a fresh
@@ -30,7 +32,17 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useMemo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
 
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, type ViewInstance } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  type StyleProp,
+  type ViewInstance,
+  type ViewStyle,
+} from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 
 import { AGENT_ICONS } from '../assets/agentIcons.generated';
@@ -41,7 +53,9 @@ import { COMMAND_ICONS } from '../assets/tablerIcons.generated';
 import { useBroadcastMode } from '../settingsSync/broadcastMode';
 
 import { randomUuid } from '../chat/rust/host-records';
+import { modeLook } from '../chat/native/composer/OptionPills';
 import { unreachableMessage } from '../chat/rust/machine-link';
+import Chevron from '../components/common/Chevron';
 import { NoticeCard } from '../components/common/NoticeCard';
 import { FoldListFrame } from '../components/common/foldGap';
 import { measureInWindow } from '../components/common/measureInWindow';
@@ -75,6 +89,7 @@ import {
   usageProviderIconId,
   usageProviderLabel,
   type LimitBar,
+  type LineLimit,
   type LastReset,
   type LimitReset,
   type LimitsAccount,
@@ -226,11 +241,11 @@ function ComputerUsage({
   const [drag, setDrag] = useState<{ key: string; dy: number } | null>(null);
   const movable = known && reading.order !== null;
   const moveCard = useCallback(
-    (key: string, finger: { x: number; y: number }) => {
+    (key: string, finger: { x: number; y: number }, places: readonly string[]) => {
       setDrag(null);
       const shown = (reading.accounts ?? []).map((account) => account.limitsKey).filter((k) => k.length > 0);
       measureInWindow(listRef, (frame) => {
-        const target = cardUnderFinger(shown, cardFrames.current, frame, finger);
+        const target = cardUnderFinger(places, cardFrames.current, frame, finger);
         const order = target === null ? null : orderAfterDrop(shown, key, target);
         const machine = machineTargetFor(machineId);
         if (order === null || machine === null) return;
@@ -298,6 +313,62 @@ function ComputerUsage({
         }
       },
     };
+  };
+
+  // CDXC:AgentProviders 2027-01-02 DECISION: User: "anything that's finished I want it like a little bit faded shown
+  // under the like part at the bottom like that's collapsed always I just have to click to see it". Used-up accounts are
+  // behind one closed row under the others, the one that is back first at the top, and every card is one line until it is
+  // tapped (gx-chat-core `menus/account_line.rs`), as the computer's sidebar has them.
+  const [usedUpOpen, setUsedUpOpen] = useState(false);
+  const entries: CardEntry[] = [
+    ...(accounts ?? []).map((account, index) => ({
+      key: `${account.provider}:${account.id}`,
+      account,
+      slotIndex: index,
+      own: true,
+    })),
+    ...others.map((account, index) => ({
+      key: `${account.machineId ?? ''}:other:${account.provider}:${account.id}`,
+      account,
+      slotIndex: (accounts?.length ?? 0) + index,
+      own: false,
+    })),
+  ];
+  const usable = entries.filter((entry) => !inUsedUpRow(entry.account));
+  const usedUp = entries
+    .filter((entry) => inUsedUpRow(entry.account))
+    .sort((a, b) => backAt(a.account) - backAt(b.account));
+  // What a dragged card can be dropped on, top to bottom; only the computer's own cards move.
+  const places = [...usable.map(placeOf), ...(usedUp.length > 0 ? ['used-up'] : [])];
+  const cardOf = (entry: CardEntry, row: UsedUpRow | null) => {
+    const { account, own, key, slotIndex } = entry;
+    const place = placeOf(entry);
+    return (
+      <MovableCard
+        key={key}
+        movable={own && row === null && movable && account.limitsKey.length > 0}
+        dy={drag !== null && drag.key === place ? drag.dy : null}
+        onLayout={(frame) => cardFrames.current.set(place, frame)}
+        onLift={() => setDrag({ key: place, dy: 0 })}
+        onMove={(dy) => setDrag((was) => (was === null || was.key !== place ? was : { ...was, dy }))}
+        onDrop={(finger) => moveCard(place, finger, places)}
+        onCancel={() => setDrag(null)}
+        style={
+          row === null ? undefined : row === 'closed' ? styles.hidden : row === 'last' ? styles.usedUpLast : styles.usedUpCard
+        }
+      >
+        <AccountSection
+          account={account}
+          slotIndex={slotIndex}
+          refreshing={own && (refreshing === account.id || (account.usageOnly && busy))}
+          onRefresh={
+            own && known && refreshing === null && (!account.usageOnly || !busy) ? () => refreshAccount(account) : null
+          }
+          computer={own && account.machineId === undefined ? computer : (account.readingFrom ?? computer)}
+          {...actionsOf(account, own)}
+        />
+      </MovableCard>
+    );
   };
 
   const strip = (
@@ -374,47 +445,37 @@ function ComputerUsage({
         {accounts !== null && accounts.length === 0 && others.length === 0 ? (
           <Text style={styles.paragraph}>{UsageCopy.noAccounts(computer)}</Text>
         ) : null}
-        {/* The cards' frame is the cards and nothing else, which a drop's place (limitsDrag.ts) relies on. */}
-        {accounts !== null && accounts.length > 0 ? (
-        <View ref={listRef} collapsable={false} style={styles.cards}>
-        {accounts.map((account, index) => (
-          <MovableCard
-            key={`${account.provider}:${account.id}`}
-            movable={movable && account.limitsKey.length > 0}
-            dy={drag !== null && drag.key === account.limitsKey ? drag.dy : null}
-            onLayout={(frame) => cardFrames.current.set(account.limitsKey, frame)}
-            onLift={() => setDrag({ key: account.limitsKey, dy: 0 })}
-            onMove={(dy) => setDrag((was) => (was === null || was.key !== account.limitsKey ? was : { ...was, dy }))}
-            onDrop={(finger) => moveCard(account.limitsKey, finger)}
-            onCancel={() => setDrag(null)}
-          >
-          <AccountSection
-            account={account}
-            slotIndex={index}
-            refreshing={refreshing === account.id || (account.usageOnly && busy)}
-            onRefresh={
-              known && refreshing === null && (!account.usageOnly || !busy)
-                ? () => refreshAccount(account)
-                : null
-            }
-            computer={account.machineId === undefined ? computer : (account.readingFrom ?? computer)}
-            {...actionsOf(account, true)}
-          />
-          </MovableCard>
-        ))}
-        </View>
+        {/* One list in one frame, whose places a drop (limitsDrag.ts) reads. Every card is its child under its own key,
+            also while the used-up row is closed: an account that runs out or comes back keeps its card's state, and with
+            it a limit reset still being used. */}
+        {usable.length + usedUp.length > 0 ? (
+          <View ref={listRef} collapsable={false} style={styles.cards}>
+            {usable.map((entry) => cardOf(entry, null))}
+            {usedUp.length > 0 ? (
+              <View
+                key="used-up"
+                style={[styles.usedUpHead, usedUpOpen && styles.usedUpHeadOpen]}
+                onLayout={(event) => {
+                  const { y, height } = event.nativeEvent.layout;
+                  cardFrames.current.set('used-up', { y, height });
+                }}
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: usedUpOpen }}
+                  onPress={() => setUsedUpOpen((was) => !was)}
+                  style={styles.usedUpRow}
+                >
+                  <Text style={styles.usedUpLabel}>{UsageCopy.usedUp(usedUp.length)}</Text>
+                  <Chevron down={usedUpOpen} size={16} color={appearance.muted} />
+                </Pressable>
+              </View>
+            ) : null}
+            {usedUp.map((entry, index) =>
+              cardOf(entry, usedUpOpen ? (index === usedUp.length - 1 ? 'last' : 'open') : 'closed'),
+            )}
+          </View>
         ) : null}
-        {others.map((account, index) => (
-          <AccountSection
-            key={`${account.machineId ?? ''}:${account.provider}:${account.id}`}
-            account={account}
-            slotIndex={(accounts?.length ?? 0) + index}
-            computer={account.readingFrom ?? computer}
-            refreshing={false}
-            onRefresh={null}
-            {...actionsOf(account, false)}
-          />
-        ))}
         {joined && !offline && offlineNames.length > 0 ? (
           <Text style={styles.paragraph}>
             {offlineNames.length === 1
@@ -447,6 +508,25 @@ function ComputerUsage({
   );
 }
 
+type CardEntry = { key: string; account: LimitsAccount; slotIndex: number; own: boolean };
+
+/** A used-up account's card under its row: hidden while that is closed, the last one rounded at the bottom. */
+type UsedUpRow = 'closed' | 'open' | 'last';
+
+/** A signed-out account says so at the top, whatever its last reading was. */
+function inUsedUpRow(account: LimitsAccount): boolean {
+  return account.line.usedUp !== null && !account.signedOut && !account.signInIgnored;
+}
+
+function backAt(account: LimitsAccount): number {
+  return account.line.usedUp?.backAt ?? Number.POSITIVE_INFINITY;
+}
+
+/** A card's name among the frames: its key in the saved order, which another computer's card has none of. */
+function placeOf({ key, account, own }: CardEntry): string {
+  return own && account.limitsKey.length > 0 ? account.limitsKey : `card ${key}`;
+}
+
 /** A key's place in `order`; keys it lacks go after, keeping their order (a stable sort). */
 function placeIn(order: readonly string[], key: string): number {
   const at = order.indexOf(key);
@@ -465,6 +545,7 @@ function MovableCard({
   onMove,
   onDrop,
   onCancel,
+  style,
   children,
 }: {
   movable: boolean;
@@ -475,6 +556,7 @@ function MovableCard({
   onMove: (dy: number) => void;
   onDrop: (finger: { x: number; y: number }) => void;
   onCancel: () => void;
+  style?: StyleProp<ViewStyle>;
   children: ReactNode;
 }) {
   const pan = usePanGesture({
@@ -495,7 +577,7 @@ function MovableCard({
           const { y, height } = event.nativeEvent.layout;
           onLayout({ y, height });
         }}
-        style={dy === null ? null : [liftedStyles.lifted, { transform: [{ translateY: dy }] }]}
+        style={[style, dy !== null && [liftedStyles.lifted, { transform: [{ translateY: dy }] }]]}
       >
         {children}
       </View>
@@ -566,8 +648,57 @@ function AccountSection({
       ? account.details.map((entry) => `${entry.label} ${entry.value}`).join(' · ')
       : '';
   const shownUsageError = useWasmMaskedText(usageReason(account.usageError));
+  // One line until it is tapped; then everything the card has, which stays mounted when it closes again (a limit reset
+  // under way keeps its key, see ResetsFooter). A card with something to say or to sign in to is always open.
+  const { shown, usedUp } = account.line;
+  const folds = !broadcastMode && amber === null && !account.signInIgnored && (shown !== null || usedUp !== null);
+  const [open, setOpen] = useState(false);
+  const [opened, setOpened] = useState(false);
+  const closed = folds && !open;
+  const mark =
+    Icon !== undefined ? (
+      <View style={styles.icon}>
+        <Icon size={16} color={iconColor} />
+      </View>
+    ) : null;
+  const line = closed ? (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ expanded: false }}
+      accessibilityLabel={`${displayName}, ${
+        usedUp !== null ? UsageCopy.backIn(usedUp.backIn) : UsageCopy.lineUsed(shown!.label, shown!.used)
+      }`}
+      onPress={() => {
+        setOpen(true);
+        setOpened(true);
+      }}
+      style={({ pressed }) => [styles.account, usedUp !== null && styles.usedUpLine, pressed && styles.pressed]}
+    >
+      <View style={styles.nameLine}>
+        {mark}
+        <Text style={styles.name} numberOfLines={1}>
+          {displayName}
+        </Text>
+        {usedUp !== null ? <Text style={styles.lineTime}>{usedUp.label}</Text> : null}
+        <Text style={[styles.lineTime, usedUp !== null && styles.lineBack]}>
+          {usedUp !== null ? usedUp.backIn : (shown?.resetIn ?? '')}
+        </Text>
+      </View>
+      {usedUp === null && shown !== null ? (
+        <View style={styles.limitRow}>
+          {shown.fiveHours ? <Text style={styles.lineTime}>{shown.label}</Text> : null}
+          <View style={styles.limitMeter}>
+            <UsageLine used={shown.used} color={lineColor(shown.tone, appearance)} />
+          </View>
+        </View>
+      ) : null}
+    </Pressable>
+  ) : null;
+  if (closed && !opened) return line;
   return (
-    <View style={styles.account}>
+    <>
+    {line}
+    <View style={[styles.account, closed && styles.hidden]}>
       {/* CDXC:AgentProviders 2026-11-20 DECISION: User, of an amber account whose usage said nothing about it: "I see
           it's yellow so it's not connected, but when I open it it doesn't say anything about this so I can fix it with 1
           click". A signed-out account's section opens with where it is signed out and Sign in again, which runs that
@@ -618,12 +749,17 @@ function AccountSection({
         </View>
       ) : null}
       <View style={styles.nameLine}>
-        {Icon !== undefined ? (
-          <View style={styles.icon}>
-            <Icon size={16} color={iconColor} />
-          </View>
-        ) : null}
-        <Text style={styles.name}>{displayName}</Text>
+        <Pressable
+          accessibilityRole={folds ? 'button' : undefined}
+          accessibilityState={folds ? { expanded: true } : undefined}
+          disabled={!folds}
+          hitSlop={10}
+          onPress={() => setOpen(false)}
+          style={styles.nameButton}
+        >
+          {mark}
+          <Text style={styles.name}>{displayName}</Text>
+        </Pressable>
         {/* A hub account is read by the computer through its hub on its own schedule: it has no Refresh now. */}
         {account.readingFrom || account.hub.length > 0 || tryAgain ? null : refreshing ? (
           <ActivityIndicator size="small" color={appearance.muted} style={styles.accountRefresh} />
@@ -701,6 +837,7 @@ function AccountSection({
         />
       ) : null}
     </View>
+    </>
   );
 }
 
@@ -983,14 +1120,26 @@ function ResetsFooter({
 /** A bar filled with what is used: muted, full-strength once nearly used up. */
 function LimitMeter({ bar }: { bar: LimitBar }) {
   const appearance = useAppearance();
+  return <UsageLine used={bar.used} color={bar.nearlyUsedUp ? appearance.foreground : appearance.muted} />;
+}
+
+/** The chat box's faint yellow and red (OptionPills.tsx), grey until then. */
+function lineColor(tone: LineLimit['tone'], appearance: Appearance): string {
+  return tone === 'normal' ? appearance.muted : modeLook(tone === 'full' ? 'bypass' : 'auto', appearance.light).color;
+}
+
+function UsageLine({ used, color }: { used: number; color: string }) {
+  const appearance = useAppearance();
   return (
     <View style={{ height: 6, borderRadius: 3, backgroundColor: appearance.control, overflow: 'hidden' }}>
       <View
         style={{
-          width: `${bar.used}%`,
+          width: `${used}%`,
+          // A start of a percent is still a dot.
+          minWidth: used > 0 ? 6 : 0,
           height: 6,
           borderRadius: 3,
-          backgroundColor: bar.nearlyUsedUp ? appearance.foreground : appearance.muted,
+          backgroundColor: color,
         }}
       />
     </View>
@@ -1019,6 +1168,23 @@ const createStyles = (appearance: Appearance) =>
     paragraph: { color: appearance.muted, fontSize: 13, lineHeight: 18 },
     account: { gap: 10, padding: 12, borderRadius: GhostexUiScale.chat, backgroundColor: appearance.panel },
     nameLine: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 20 },
+    nameButton: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 },
+    lineTime: { color: appearance.muted, fontSize: 12 },
+    lineBack: { color: appearance.foreground },
+    hidden: { display: 'none' },
+    // The used-up accounts are one card: its row, and under it each account against the one before.
+    usedUpHead: { borderRadius: GhostexUiScale.chat, backgroundColor: appearance.panel },
+    usedUpHeadOpen: { borderBottomLeftRadius: 0, borderBottomRightRadius: 0 },
+    usedUpRow: { flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingHorizontal: 12 },
+    usedUpLabel: { flex: 1, color: appearance.muted, fontSize: 13, fontWeight: '500' },
+    usedUpCard: { marginTop: -12, backgroundColor: appearance.panel },
+    usedUpLast: {
+      marginTop: -12,
+      backgroundColor: appearance.panel,
+      borderBottomLeftRadius: GhostexUiScale.chat,
+      borderBottomRightRadius: GhostexUiScale.chat,
+    },
+    usedUpLine: { opacity: 0.68, minHeight: 44, paddingVertical: 8, justifyContent: 'center' },
     icon: { width: 16, height: 16 },
     name: { flex: 1, minWidth: 0, color: appearance.foreground, fontSize: 14, fontWeight: '600' },
     // Close under the name, and in line with it past the icon.

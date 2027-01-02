@@ -113,6 +113,25 @@ export type LimitBar = {
   readonly resetIn: string | null;
 };
 
+/** A limit as the account's one line shows it (the chat core's `menus/account_line.rs`). */
+export type LineLimit = {
+  /** "7d", "5h", "Fable", or Antigravity's "Gemini" and "Claude"; empty when it has no short name. */
+  readonly label: string;
+  /** What is used, 0 to 100. */
+  readonly used: number;
+  readonly tone: 'normal' | 'warn' | 'full';
+  /** The five hours stand in for the week, which the line says. */
+  readonly fiveHours: boolean;
+  /** "2d 3h", or null without a reset still to come. */
+  readonly resetIn: string | null;
+};
+
+/** What a closed card shows: one line, or the limit that ran out and the time until the account is back. */
+export type AccountLine = {
+  readonly shown: LineLimit | null;
+  readonly usedUp: { readonly label: string; readonly backIn: string; readonly backAt: number } | null;
+};
+
 /** One of an account's limit resets, as the chat core's `limitsCards` gives it. */
 export type LimitReset = {
   /** "<id>#<n>": tells apart the resets of one grant. */
@@ -144,6 +163,7 @@ export type LimitsAccount = UsageAccount & {
   readonly machineId?: string;
   /** In the order the computer lists them; empty when none could be read. */
   readonly limits: readonly LimitBar[];
+  readonly line: AccountLine;
   /** Soonest expiring first; empty when the computer sent no details. */
   readonly limitResets: readonly LimitReset[];
   /** No limit could be read and Try again can read it again (the core's rule, the computer's too). */
@@ -444,7 +464,14 @@ export function orderByLimitsCards(accounts: readonly UsageAccount[], cards: unk
     const limitResets = arr(obj(card)?.resets)
       .map(limitReset)
       .filter((reset): reset is LimitReset => reset !== null);
-    ordered.push({ ...account, limits, limitResets, tryAgain: isTrue(card, 'tryAgain'), limitsKey: str(card, 'key') });
+    ordered.push({
+      ...account,
+      limits,
+      line: accountLine(obj(card)?.line),
+      limitResets,
+      tryAgain: isTrue(card, 'tryAgain'),
+      limitsKey: str(card, 'key'),
+    });
   }
   return ordered;
 }
@@ -470,6 +497,33 @@ function limitReset(value: unknown): LimitReset | null {
     note: orNull(str(value, 'note')),
     scope: orNull(str(value, 'scope').trim()),
     confirm: str(value, 'confirm'),
+  };
+}
+
+function accountLine(value: unknown): AccountLine {
+  const shown = obj(obj(value)?.shown);
+  const used = num(shown, 'used');
+  const tone = str(shown, 'tone');
+  const resetIn = str(shown, 'resetIn');
+  const usedUp = obj(obj(value)?.usedUp);
+  return {
+    shown:
+      used === null
+        ? null
+        : {
+            label: str(shown, 'label'),
+            used: Math.min(100, Math.max(0, used)),
+            tone: tone === 'warn' || tone === 'full' ? tone : 'normal',
+            fiveHours: isTrue(shown, 'fiveHours'),
+            resetIn: resetIn.length > 0 ? resetIn : null,
+          },
+    usedUp: usedUp
+      ? {
+          label: str(usedUp, 'label'),
+          backIn: str(usedUp, 'backIn'),
+          backAt: num(usedUp, 'backAt') ?? Number.POSITIVE_INFINITY,
+        }
+      : null,
   };
 }
 

@@ -119,6 +119,7 @@ export function useAccountReadings(
     return {
       ...account,
       limits: source.limits,
+      line: source.line,
       readAt: source.readAt,
       stale: source.stale,
       readingFrom: source.readingFrom,

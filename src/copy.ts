@@ -2042,6 +2042,11 @@ export const UsageCopy = localized({
   /** The countdown under a meter's bar. */
   resetIn: (resetIn: string) => `↻ ${resetIn}`,
   /** A Limits row's reset time, after its reset icon: the bare countdown, or "now" under a minute. */
+  /** The closed row of used-up accounts under the others. */
+  usedUp: (count: number) => fill('{count} used up', { count }),
+  /** A closed card for VoiceOver, after the account's name. */
+  lineUsed: (limit: string, used: number) => fill('{limit} {used}% used', { limit, used }),
+  backIn: (time: string) => fill('Used up, back in {time}', { time }),
   resetTime: (resetIn: string) => (resetIn === 'due' ? 'now' : resetIn),
   /** A limit for VoiceOver: its name, what is used and when it resets. */
   limitUsed: (limit: string, value: string, usedUp: boolean, resetIn: string | null) =>
