@@ -14,9 +14,20 @@ export type Overtaken = { list: MemoryList; was: MemoryRow; text: string };
 
 const samePlace = (one: Place, two: Place) => one.list === two.list && same(one.row, two.row);
 
+/**
+ * Whether `there` is still what the user did that with. A time set elsewhere goes well with words typed here, but
+ * removing or moving the rule would undo it.
+ */
+const isAsItWas = (old: MemoryRow, there: MemoryRow, isEdit: boolean) =>
+  isEdit ||
+  typeof old === 'string' ||
+  typeof there === 'string' ||
+  (there.when === old.when && there.confirmed === old.confirmed);
+
 /** `changes` once the row at `from` in the draft is at `to`, or is gone. */
 export function withChange(changes: readonly RowChange[], from: Place, to: Place | null): RowChange[] {
-  const isIt = (change: RowChange) => change.to !== null && samePlace(change.to, from);
+  // By its id: another device's change of its time may have come in since.
+  const isIt = ({ to: now }: RowChange) => now?.list === from.list && placeOf([now.row], from.row) === 0;
   if (changes.some(isIt)) return changes.map((change) => (isIt(change) ? { ...change, to } : change));
   const isSame = to !== null && to.list === from.list && wordsOf(to.row) === wordsOf(from.row);
   return isSame ? [...changes] : [...changes, { from, to }];
@@ -87,7 +98,7 @@ export function withoutOvertaken(
       continue;
     }
     const there = foundIn(rowsOf(latest, list), from.row);
-    if (there !== null && wordsOf(there) === wordsOf(from.row)) {
+    if (there !== null && wordsOf(there) === wordsOf(from.row) && isAsItWas(old, there, to?.list === list)) {
       const now = to !== null && to.list === list ? to.row : null;
       if (now === null || typeof now === 'string' || typeof there === 'string' || now.id === there.id) {
         kept.push({ from: { list, row: there }, to });

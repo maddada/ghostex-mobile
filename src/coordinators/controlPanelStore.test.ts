@@ -439,6 +439,32 @@ describe('rules and notes', () => {
     }
   });
 
+  test('removing or moving one whose time was changed elsewhere just before leaves both lists as they are', async () => {
+    for (const act of ['removeRow', 'moveRow'] as const) {
+      const box = computer();
+      const store = await opened(box);
+      const [rule] = start.standingRules!;
+      const changed = { ...rule!, when: 'after-approval' as const };
+      store.type('goal', 'Typed');
+      box.change({ draft: { ...box.panel.draft, standingRules: [changed] } });
+      store[act]('standingRules', rule!);
+      await settle();
+      const { goal, standingRules, sharedStandingRules } = box.panel.draft;
+      expect([goal, standingRules, sharedStandingRules]).toEqual(['Typed', [changed], []]);
+      expect(store.getState().draft?.standingRules).toEqual([changed]);
+      expect(store.getState().error).toBe('This changed meanwhile. Look at it again.');
+      // Once more: a move takes the newer time along.
+      store[act]('standingRules', changed);
+      await settle();
+      const there = box.panel.draft.sharedStandingRules?.map(({ when, text }) => [when, text]);
+      expect([box.panel.draft.standingRules, there]).toEqual([
+        [],
+        act === 'moveRow' ? [['after-approval', rule!.text]] : [],
+      ]);
+      expect(store.getState().error).toBe('');
+    }
+  });
+
   test('one that was typed and then moved is asked about when it was changed elsewhere just before', async () => {
     const box = computer();
     const store = await opened(box);

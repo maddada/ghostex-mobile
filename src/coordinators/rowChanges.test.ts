@@ -36,6 +36,7 @@ const meet = (from: Place, to: Place | null, there: Place | null) => {
 describe('a rule or a note both sides changed', () => {
   const old = rule('r1', 'Ask first');
   const newer = rule('r1', 'Never ask');
+  const later = { ...old, when: 'after-approval' as const };
   const cases: [string, Place, Place | null, Place | null, string | null][] = [
     ['typed, and changed there', own(old), own(rule('r1', 'Ask twice')), own(newer), 'Ask twice'],
     ['typed, and removed there', own(old), own(rule('r1', 'Ask twice')), null, 'Ask twice'],
@@ -44,6 +45,10 @@ describe('a rule or a note both sides changed', () => {
     ['moved, and removed there', own(old), shared(rule('', 'Ask first')), null, null],
     ['typed and moved, and changed there', own(old), shared(rule('', 'Ask twice')), own(newer), 'Ask twice'],
     ['moved back, and changed there', shared(old), own(rule('', 'Ask first')), shared(newer), null],
+    ['removed, and its time changed there', own(old), null, own(later), null],
+    ['moved, and its time changed there', own(old), shared(rule('', 'Ask first')), own(later), null],
+    ['moved, and kept there', own({ ...old, confirmed: false }), shared(rule('', 'Ask first')), own(old), null],
+    ['typed and moved, and its time changed there', own(old), shared(rule('', 'Ask twice')), own(later), 'Ask twice'],
     ['a note typed, and changed there', own('Mondays'), own('Tuesdays'), own('Fridays'), 'Tuesdays'],
     ['a note moved, and changed there', own('Mondays'), shared('Mondays'), own('Fridays'), null],
     ['a note typed and moved, and changed there', own('Mondays'), shared('Tuesdays'), own('Fridays'), 'Tuesdays'],
@@ -71,9 +76,23 @@ describe('a rule or a note both sides changed', () => {
 
   test('what nobody else touched is still to be saved', () => {
     for (const to of [null, own(rule('r1', 'Ask twice')), shared(rule('', 'Ask first'))]) {
-      const met = meet(own(old), to, own({ ...old, when: 'before-done' }));
+      const met = meet(own(old), to, own(old));
       expect([met.isTheirs, met.overtaken, met.isWithheld, met.changes.length]).toEqual([false, [], false, 1]);
     }
+  });
+
+  test('words typed here and a time set there go together, also when it is moved after that', () => {
+    const typed = own(rule('r1', 'Ask twice'));
+    const latest = draft(own(later));
+    const met = withoutOvertaken(withChange([], own(old), typed), draft(own(old)), draft(typed), latest);
+    const both = { ...later, text: 'Ask twice' };
+    expect(rebase(met.base, met.draft, latest)).toEqual(draft(own(both)));
+    expect([met.overtaken, met.isWithheld]).toEqual([[], false]);
+    const moved = shared({ ...both, id: '' });
+    const changes = withChange(met.changes, own(both), moved);
+    expect(changes).toEqual([{ from: own(later), to: moved }]);
+    const after = withoutOvertaken(changes, latest, draft(moved), latest);
+    expect(rebase(after.base, after.draft, latest)).toEqual(draft(moved));
   });
 });
 
