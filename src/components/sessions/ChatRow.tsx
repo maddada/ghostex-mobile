@@ -71,6 +71,7 @@ import {
   unsentDotLabel,
 } from './sessionStatus';
 import StatusDotStack, { GhostexAiDot } from './StatusDotStack';
+import { useTapOrHold } from './tapOrHold';
 import { useShortSessionId } from './ShortSessionId';
 import { ChipGlyph, type WorkChipActions } from './WorkChips';
 
@@ -362,6 +363,7 @@ function ChatRow(props: ChatRowProps) {
   );
   const openMenu = (): void =>
     rowRef.current?.measureInWindow((x, y, width, height) => actions.menu(item, { x, y, width, height }));
+  const press = useTapOrHold(() => actions.open(item), openMenu);
   return (
     <Animated.View style={{ opacity: dimSleeping && asleep ? 0.5 : opacity }}>
       <Pressable
@@ -372,8 +374,7 @@ function ChatRow(props: ChatRowProps) {
         // On Android a value alone would take the place of the words in the row.
         accessibilityLabel={spokenValue === undefined ? undefined : id ? `${shownName}, ${id.spoken}` : shownName}
         accessibilityValue={spokenValue}
-        onPress={() => actions.open(item)}
-        onLongPress={openMenu}
+        {...press}
         style={({ pressed }) => [
           styles.row,
           { paddingLeft: indent },

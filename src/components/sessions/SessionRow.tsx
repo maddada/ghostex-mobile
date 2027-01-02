@@ -72,6 +72,7 @@ import { CoordinatorFold } from './CoordinatorFold';
 import { BranchGlyph } from './unified/glyphs';
 import { Glyph as TranscriptGlyph } from '../../chat/native/transcript/icons';
 import StatusDotStack from './StatusDotStack';
+import { useTapOrHold } from './tapOrHold';
 import { CoordinatorBadgeView, FoldedStatusIndicator } from './CoordinatorBadgeView';
 import {
   BoxGlyph,
@@ -737,6 +738,7 @@ export default function SessionRow({
     if (node === null) return;
     node.measureInWindow((x, y, width, height) => onMenu({ x, y, width, height }));
   };
+  const press = useTapOrHold(onPress, openMenuFromRow);
 
   return (
     <Animated.View
@@ -751,8 +753,7 @@ export default function SessionRow({
           active ? { backgroundColor: activeBackground } : null,
           !active && pressed ? { backgroundColor: pressedBackground } : null,
         ]}
-        onPress={onPress}
-        onLongPress={openMenuFromRow}
+        {...press}
       >
         {active ? <SelectedCardOutline /> : null}
         {openOnComputer && !active ? <OpenDot left={ds(1)} middle={TOUCH_ROW_HEIGHT / 2} /> : null}
