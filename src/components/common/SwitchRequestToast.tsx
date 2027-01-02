@@ -18,7 +18,7 @@
  * takes this setting from it; agents can't set it.
  */
 import { useEffect, useMemo, useRef } from 'react';
-import { Animated, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { navigationRef, openDeepLink, tapOpens } from '../../app/deepLinks';
 import { Masked } from '../../broadcast/Masked';
@@ -29,6 +29,7 @@ import { openAgentPage } from '../../notifications/agentPages';
 import { machineDisplayLabel, useMachinesStore } from '../../machines/store';
 import {
   dismissSwitchRequest,
+  holdSwitchRequest,
   SWITCH_REQUEST_DURATION_MS,
   useSwitchRequestStore,
 } from '../../notifications/switchRequestStore';
@@ -45,13 +46,15 @@ export default function SwitchRequestToast() {
 
   useEffect(() => {
     if (active === null) return undefined;
-    // What is left of its time, when it is drawn anew.
-    const left = Math.max(0, active.receivedAt + SWITCH_REQUEST_DURATION_MS - Date.now());
+    // What is left of its time, when it is drawn anew. It stands still while a finger holds the card.
+    const left = Math.max(0, active.receivedAt + SWITCH_REQUEST_DURATION_MS - (active.heldAt ?? Date.now()));
     progress.setValue(left / SWITCH_REQUEST_DURATION_MS);
+    if (active.heldAt !== undefined) return undefined;
     const anim = Animated.timing(progress, {
       toValue: 0,
       duration: left,
-      useNativeDriver: false,
+      easing: Easing.linear,
+      useNativeDriver: true,
     });
     anim.start();
     return () => anim.stop();
@@ -147,16 +150,12 @@ export default function SwitchRequestToast() {
     accept();
   };
 
-  const progressWidth = progress.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['0%', '100%'],
-  });
-
   return (
     <ToastSurface
       key={request.id}
       leaving={false}
       onGone={() => dismissSwitchRequest(request.id)}
+      onHeld={(held) => holdSwitchRequest(request.id, held)}
       testID="switch-request-toast"
     >
       <View style={styles.card} accessibilityRole="alert">
@@ -234,7 +233,7 @@ export default function SwitchRequestToast() {
           </View>
         </View>
         <View style={styles.progressTrack} pointerEvents="none">
-          <Animated.View style={[styles.progressFill, { width: progressWidth }]} />
+          <Animated.View style={[styles.progressFill, { transform: [{ scaleX: progress }] }]} />
         </View>
       </View>
     </ToastSurface>
@@ -359,8 +358,10 @@ function createStyles(appearance: Appearance) {
       height: 2,
       backgroundColor: light ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.1)',
     },
+    // It empties to the left by its scale, which moves without laying anything out.
     progressFill: {
       height: '100%',
+      transformOrigin: 'left',
       backgroundColor: light ? '#2563eb' : '#60a5fa',
     },
   });

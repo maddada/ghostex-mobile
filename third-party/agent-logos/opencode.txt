@@ -1,0 +1,15 @@
+The OpenCode logo in the Ghostex main repo: packages/core-ui/assets/opencode.svg
+Looked up on 1 January 2027.
+
+Origin:
+OpenCode's brand page, the logo in https://opencode.ai/brand/files/opencode-logo-dark-square.svg.
+
+Compared with the source:
+The shapes are the same at a tenth of the size. The colours differ: the maker's is white or black with grey, the file here is blue.
+
+Terms:
+https://opencode.ai/brand
+"OpenCode and the OpenCode logo are trademarks of Anomaly. Do not use them to suggest that Anomaly endorses or sponsors you, in your product or company name, or on merchandise without permission."
+
+https://opencode.ai/brand
+"Do not recolor the logo in new colors."

@@ -1,0 +1,11 @@
+The Qoder logo in the Ghostex main repo: packages/core-ui/assets/qoder.svg
+Looked up on 1 January 2027.
+
+Origin:
+Not found. The file came with commit 789c37c9da (23 May 2026), which names no source.
+
+Compared with the maker's logo:
+It is not Qoder's logo: the maker's (https://qoder.com/favIcon.svg) is made of two overlapping rounded shapes, the file here is a plain letter Q.
+
+Terms:
+None known. Without a known origin nothing says under which terms this drawing may be used.

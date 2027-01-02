@@ -25,11 +25,14 @@
  * GhostexWebViewPost (Kotlin and Swift).
  */
 
+import { AppState } from 'react-native';
+
 import { logAppEvent } from '../../../app/appLog';
 import { ChatCoreError } from '../core-types';
 import { GhostexNative } from '../../../../modules/ghostex-native/src';
+import { netSpan, type NetSpan } from '../../../netlog/netlog';
 import { formatBridgeScript, SHARED_DIRECTORY, withSharedDirectory } from './bridgeEncoding';
-import { PAGE_COPY_FAILED_CODE, PageRestarts } from './pageLoad';
+import { PAGE_COPY_FAILED_CODE, type PageFailureDecision, PageRestarts } from './pageLoad';
 
 /** One request the page answers (`{id, op, handle?, args?}` in the page's protocol). */
 export type WasmCoreRequest = { op: string; handle?: number; args?: readonly unknown[] };
@@ -47,6 +50,11 @@ const PAGE_CALL_TIMEOUT_MS = READY_TIMEOUT_MS + 10_000;
  * reloads, so a phone that once opened a huge chat gets the memory back.
  */
 const RELOAD_AT_BYTES = 96 * 1024 * 1024;
+/** A silence check this late means the app itself was held up, so the answers that came meanwhile are read first. */
+const LATE_CHECK_MS = 1_000;
+
+/** A clock that only runs forward, unlike the time of day. */
+const elapsedMs = (): number => performance.now();
 
 type Phase = 'unmounted' | 'loading' | 'ready' | 'failed';
 
@@ -68,6 +76,8 @@ class WasmCoreBridge {
   private readonly pending = new Map<number, Pending>();
   private waiting: { resolve: () => void; reject: (error: ChatCoreError) => void }[] = [];
   private readyTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Times the page from its mount until it takes requests. */
+  private startStep: NetSpan | null = null;
   private readonly lostListeners = new Set<() => void>();
   private readonly viewListeners = new Set<() => void>();
   private readonly readyListeners = new Set<() => void>();
@@ -77,11 +87,26 @@ class WasmCoreBridge {
   /** Goes up each time a page becomes ready: every page that answers has its own number, also one after a death. */
   private pageGeneration = 0;
   private liveHandles = 0;
+  private readonly grown = new Set<() => void>();
+  /** Runs while the page owes an answer with the app in front (`watchSilence`). */
+  private silenceTimer: ReturnType<typeof setTimeout> | null = null;
+  /** When the page last said something, or began to owe an answer. */
+  private heardAt = 0;
+
+  constructor() {
+    // The system holds the page back with the app, so its time begins anew in front.
+    AppState.addEventListener('change', () => {
+      this.stopSilenceWatch();
+      this.watchSilence();
+    });
+  }
 
   // ---- the WebView's side (ChatCoreWebView.tsx) ----------------------------------------------
 
   /** The WebView mounted (or remounted after a reload) and starts loading the page. */
   mounted(): void {
+    this.startStep?.end('cancelled');
+    this.startStep = netSpan(null, 'core.start');
     this.phase = 'loading';
     this.failure = null;
     this.viewTag = null;
@@ -90,6 +115,7 @@ class WasmCoreBridge {
 
   /** The WebView unmounted (a reload remounts it): every core in it is gone. */
   unmounted(): void {
+    this.startStep?.end('cancelled');
     this.phase = 'unmounted';
     this.viewTag = null;
     this.lose('The chat core page was closed.');
@@ -133,12 +159,17 @@ class WasmCoreBridge {
    * forever and the chat never learned why.
    */
   died(reason: string): void {
+    this.restart(reason, () => this.restarts.onFailure(reason, Date.now()));
+  }
+
+  private restart(reason: string, decide: () => PageFailureDecision): void {
+    this.startStep?.end('failed');
     this.lastError = reason;
     // A reload is already on its way: another report of the same failure (the content process
     // ending after the load error) doesn't spend another try.
     if (this.reloadTimer !== null) return;
     if (this.phase === 'failed') return;
-    const decision = this.restarts.onFailure(reason, Date.now());
+    const decision = decide();
     if (decision.kind === 'giveUp') {
       console.warn(`[chat-core] gave up: ${decision.message}`);
       logAppEvent(`Chat engine: ${decision.message}`);
@@ -165,6 +196,8 @@ class WasmCoreBridge {
    * app restart rather than reopening the chat.
    */
   fail(reason: string, { retryable = false, restartApp = false }: { retryable?: boolean; restartApp?: boolean } = {}): void {
+    this.stopSilenceWatch();
+    this.startStep?.end('failed');
     this.phase = 'failed';
     this.failure = reason;
     this.failureRetryable = retryable;
@@ -180,6 +213,7 @@ class WasmCoreBridge {
     } catch {
       return;
     }
+    this.heardAt = elapsedMs();
     if (message.type === 'ready') {
       if (message.decompressor === 'js') {
         const reason = typeof message.streamError === 'string' ? message.streamError : 'DecompressionStream unavailable';
@@ -266,7 +300,7 @@ class WasmCoreBridge {
       let sentIds: number[] = [];
       const timer = setTimeout(() => {
         abandoned = true;
-        for (const id of sentIds) this.pending.delete(id);
+        this.forget(sentIds);
         reject(new ChatCoreError('timeout', `The chat core did not answer ${request.op} in time.`));
       }, timeoutMs);
       this.send([request], () => abandoned)
@@ -348,7 +382,7 @@ class WasmCoreBridge {
       let sentIds: number[] = [];
       const timer = setTimeout(() => {
         abandoned = true;
-        for (const id of sentIds) this.pending.delete(id);
+        this.forget(sentIds);
         reject(new ChatCoreError('timeout', `The chat core did not answer ${request.op} in time.`));
       }, timeoutMs);
       this.send([request], () => abandoned)
@@ -389,7 +423,8 @@ class WasmCoreBridge {
     page: number;
     answers: Promise<{ ok: true; value: unknown } | { ok: false; error: ChatCoreError }>[];
   } | null> {
-    await this.ready();
+    // A page that is ready gets the request before this returns: no other work of the app comes in between.
+    if (this.phase !== 'ready') await this.ready();
     if (abandoned()) return null;
     const page = this.pageGeneration;
     const tag = this.viewTag;
@@ -410,8 +445,9 @@ class WasmCoreBridge {
         ? { id: ids[0], ...requests[0] }
         : { batch: requests.map((request, index) => ({ id: ids[index], ...request })) };
     const script = formatBridgeScript(message);
-    const directory = requests.some((request) => request.args?.[0] === SHARED_DIRECTORY.event);
+    const directory = requests.some(({ args }) => Array.isArray(args?.[0]) && args[0].includes(SHARED_DIRECTORY.event));
     GhostexNative.postToWebView(tag, directory ? withSharedDirectory(script) : script);
+    this.watchSilence();
     return { ids, page, answers };
   }
 
@@ -437,21 +473,70 @@ class WasmCoreBridge {
   /** A chat disposed its core; the last one out reloads a grown page. */
   coreDisposed(): void {
     this.liveHandles = Math.max(0, this.liveHandles - 1);
-    if (this.liveHandles > 0 || this.phase !== 'ready') return;
+    if (this.phase !== 'ready') return;
     void this.call({ op: 'memoryBytes' })
       .then((bytes) => {
-        if (typeof bytes === 'number' && bytes > RELOAD_AT_BYTES && this.liveHandles === 0) this.reload();
+        if (typeof bytes !== 'number' || bytes <= RELOAD_AT_BYTES) return;
+        if (this.liveHandles === 0) this.reload();
+        else for (const listener of this.grown) listener();
       })
       .catch(() => undefined);
   }
 
+  /** The page has grown and chats still run in it: whoever keeps one that nobody looks at ends it, so it can reload. */
+  onGrown(listener: () => void): void {
+    this.grown.add(listener);
+  }
+
   // ---- inside ------------------------------------------------------------------------------------
+
+  /**
+   * Starts the page again when it owes an answer and says nothing for too long with the app in front.
+   *
+   * CDXC:SessionChat 2027-01-01 WHY: a page that was up but stopped answering left every chat, Usage, Accounts, Beads and
+   * Cloud Boxes waiting until the app was force-quit; only a dictation had a watch (`RustChatHost.watchDictations`).
+   * The page works on one request at a time, so a long one looks the same as a page that is stuck: the wait is long, any
+   * message starts it over, and it grows with each restart it causes until the page is left alone
+   * (pageLoad.ts PAGE_SILENCE_LIMITS_MS). Otherwise a slow phone with one heavy chat would restart the page for good.
+   */
+  private watchSilence(): void {
+    if (this.silenceTimer !== null || this.phase !== 'ready' || this.pending.size === 0) return;
+    if (AppState.currentState === 'background' || AppState.currentState === 'inactive') return;
+    this.heardAt = elapsedMs();
+    this.checkSilenceIn(this.restarts.silenceLimitMs(Date.now()));
+  }
+
+  private checkSilenceIn(ms: number): void {
+    const due = elapsedMs() + ms;
+    this.silenceTimer = setTimeout(() => {
+      const now = elapsedMs();
+      const left = this.heardAt + this.restarts.silenceLimitMs(Date.now()) - now;
+      if (left > 0) this.checkSilenceIn(left);
+      else if (now - due > LATE_CHECK_MS) this.checkSilenceIn(LATE_CHECK_MS);
+      else {
+        this.silenceTimer = null;
+        const reason = 'The chat core page stopped answering.';
+        this.restart(reason, () => this.restarts.onSilence(Date.now()));
+      }
+    }, ms);
+  }
+
+  private stopSilenceWatch(): void {
+    if (this.silenceTimer !== null) clearTimeout(this.silenceTimer);
+    this.silenceTimer = null;
+  }
+
+  /** Nobody waits for these answers any more. */
+  private forget(ids: readonly number[]): void {
+    for (const id of ids) this.pending.delete(id);
+    if (this.pending.size === 0) this.stopSilenceWatch();
+  }
 
   private settle(reply: Reply): void {
     if (typeof reply.id !== 'number') return;
     const pending = this.pending.get(reply.id);
     if (pending === undefined) return;
-    this.pending.delete(reply.id);
+    this.forget([reply.id]);
     if (reply.ok) pending.resolve(reply.result);
     else
       pending.reject(
@@ -463,6 +548,7 @@ class WasmCoreBridge {
     const error = new ChatCoreError('lost', reason);
     const pending = [...this.pending.values()];
     this.pending.clear();
+    this.stopSilenceWatch();
     for (const request of pending) request.reject(error);
     this.liveHandles = 0;
     for (const listener of [...this.lostListeners]) listener();
@@ -475,6 +561,7 @@ class WasmCoreBridge {
   private becomeReady(): void {
     if (this.phase !== 'loading' || !this.pageReady || this.viewTag === null) return;
     this.phase = 'ready';
+    this.startStep?.end();
     this.pageGeneration += 1;
     this.restarts.onReady();
     this.lastError = null;

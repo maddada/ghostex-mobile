@@ -14,7 +14,7 @@
  * Moving back is tried only once Tailscale is up on the phone and a separate test connection over
  * it got through: on Android a new connection for a computer drops the old one at once, so trying
  * Tailscale on the live connection would cut Easy Connect even when Tailscale can't reach.
- * SEE-ALSO: src/remote/connection.ts (`connectEitherRoute`), src/app/routeMoveBack.ts,
+ * SEE-ALSO: src/remote/connection.ts (`planDial`), src/app/routeMoveBack.ts,
  * server/src/remote_access/tailnet_owner.rs in the Ghostex repo.
  */
 
@@ -39,11 +39,24 @@ export function triesOtherRoute(errorCode: unknown): boolean {
 }
 
 /**
- * How long Tailscale's TCP connect may take before a computer that also has Easy Connect tries Easy
- * Connect (the head start the user picked), only while Easy Connect is on there (2026-11-13 above). Only app builds whose native connect takes a per-call
- * timeout use it; older builds wait out their own (8 s on Android, 20 s on iOS).
+ * How long Tailscale is dialled alone before Easy Connect joins it, for a computer that also has Easy Connect, only while
+ * Easy Connect is on there (2026-11-13 above). Tailscale goes on beside it, and the first to connect is used
+ * (src/remote/dialRace.ts).
+ *
+ * CDXC:RemotePairing 2026-12-31 DECISION:
+ * "Shorten Tailscale's 2-second head start before Easy Connect joins in?" User: "Half a second". Tailscale stays first.
  */
-export const TAILSCALE_HEAD_START_SEC = 2;
+export const TAILSCALE_HEAD_START_MS = 500;
+
+/** How long Easy Connect is dialled alone where it goes first (Tailscale is off on this phone), before the last try joins. */
+export const EASY_CONNECT_HEAD_START_MS = 2_000;
+
+/**
+ * How long Tailscale's TCP connect may take while Easy Connect is dialled beside it, in seconds: Android's own limit. The
+ * iPhone's is 20 s, and a connect there holds a thread until it ends. App builds whose native connect takes no per-call
+ * timeout keep their own.
+ */
+export const RACED_TAILSCALE_TIMEOUT_SEC = 8;
 
 /** How often a computer on Easy Connect checks whether Tailscale reaches it again. */
 export const MOVE_BACK_INTERVAL_MS = 15_000;

@@ -15,11 +15,13 @@ import { wasmCoreBridge } from '../chat/rust/wasm-core/bridge';
 import type { MachineConnectionTarget } from '../machines/credentials';
 import {
   buildUsageMeters,
+  lastReset,
   orderByLimitsCards,
   savedAccountRows,
   savedLimitsOrder,
   withHubAccounts,
   withUsageAccounts,
+  type LastReset,
   type LimitsAccount,
 } from './usageMeters';
 
@@ -123,6 +125,17 @@ export async function readAccountMeters(machine: MachineConnectionTarget): Promi
   return rows.accounts.filter((row) =>
     BORROWED_PROVIDERS.includes(row.provider) && row.id.length > 0 && !row.hub && row.limits.length > 0
   );
+}
+
+/** The last reset used through that computer, by account id. Only `list` carries it, so it is not part of the poll. */
+export async function readLastResets(machine: MachineConnectionTarget, computer: string): Promise<Map<string, LastReset>> {
+  const found = new Map<string, LastReset>();
+  for (const row of savedAccountRows(await readAccountsAnswer(machine, false))) {
+    const id = (row as { id?: unknown } | null)?.id;
+    const last = lastReset(row, computer);
+    if (typeof id === 'string' && last !== null) found.set(id, last);
+  }
+  return found;
 }
 
 async function projectLimits(answer: unknown): Promise<LimitsReading> {

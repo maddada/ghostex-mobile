@@ -20,7 +20,7 @@ import {
   windowsRawProcess,
   wslProbeFailureDetail,
 } from './powershell';
-import { noteLinkAnswer, trackLinkTransfer } from './linkActivity';
+import { noteLinkAnswer, trackLinkUpload } from './linkActivity';
 import { type CommandPriority, MAX_ADMISSION_WAIT_MS, onConnectionEnding, withCommandChannel } from './channelBudget';
 import { resetAfterAbandonedUpload } from './channelPressure';
 import { logAppEvent } from '../app/appLog';
@@ -314,7 +314,7 @@ function uploadNatively(machineId: string, localPath: string, remotePath: string
   // same length) when the reset looks for one. The slot is still given back only when the native call settles
   // (`withCommandChannel`), which the reset makes happen.
   const upload = withCommandChannel(machineId, MAX_ADMISSION_WAIT_MS, () =>
-    trackLinkTransfer(machineId, deadlineMs, () => {
+    trackLinkUpload(machineId, deadlineMs, () => {
       startDeadline();
       return GhostexNative.uploadFile(machineId, localPath, remotePath);
     }),
@@ -346,7 +346,7 @@ async function uploadInPieces(
           machineId,
           command,
           withCommandChannel(machineId, MAX_ADMISSION_WAIT_MS, () =>
-            trackLinkTransfer(machineId, timeoutMs, () =>
+            trackLinkUpload(machineId, timeoutMs, () =>
               GhostexNative.execWithInput(machineId, command, base64Bytes(piece), timeoutMs),
             ),
           ),

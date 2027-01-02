@@ -1,0 +1,12 @@
+The Cursor logo in the Ghostex main repo: packages/core-ui/assets/cursor-cli.svg
+Looked up on 1 January 2027.
+
+Origin:
+Cursor's brand assets, downloaded from https://cursor.com/brand: "General Logos/Cube/SVG/CUBE_2D_LIGHT.svg".
+
+Compared with the source:
+The silhouettes are the same (0.00% of the pixels differ). The file here takes its colour from the app.
+
+Terms:
+https://cursor.com/brand
+Offers the logos for download as "Resources to represent Cursor consistently and accurately". No licence and no ban on this use was found there.

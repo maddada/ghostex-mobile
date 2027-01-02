@@ -667,6 +667,7 @@ function normalizeRoot(root: JsonObject): GhostexMobileSummary {
     sidebarHideProjectsWithoutSessions: root.sidebarHideProjectsWithoutSessions === true,
     chiefShowOnAllSpaces: root.chiefShowOnAllSpaces === true,
     chiefConfirmNewChat: root.chiefConfirmNewChat !== false,
+    groupWorkingSessions: root.groupWorkingSessions === true,
     enableSessionParking: root.enableSessionParking !== false,
     sidebarActiveProjects: root.sidebarActiveProjects !== false,
     sidebarAutopilotInView: root.sidebarAutopilotInView === true,

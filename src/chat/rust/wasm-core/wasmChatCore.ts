@@ -22,6 +22,8 @@ const SPARE_DELAY_MS = 1_500;
  * shows waits for that answer. An empty core costs next to nothing to keep.
  */
 let spare: Promise<number> | null = null;
+/** The spare core's handle once the page answered it. */
+let spareHandle: number | null = null;
 let spareTimer: ReturnType<typeof setTimeout> | null = null;
 
 async function newHandle(): Promise<number> {
@@ -37,29 +39,40 @@ function makeSpareSoon(): void {
     if (spare !== null || wasmCoreBridge.currentPage() === null) return;
     const made = newHandle();
     spare = made;
-    made.catch(() => {
-      if (spare === made) spare = null;
-    });
+    made.then(
+      (value) => {
+        if (spare === made) spareHandle = value;
+      },
+      () => {
+        if (spare === made) spare = null;
+      },
+    );
   }, SPARE_DELAY_MS);
 }
 
-function takeHandle(): Promise<number> {
-  const handle = spare ?? newHandle();
+function takeHandle(): { handle: Promise<number>; known: number | null } {
+  const taken = { handle: spare ?? newHandle(), known: spareHandle };
   spare = null;
+  spareHandle = null;
   makeSpareSoon();
-  return handle;
+  return taken;
 }
 
 wasmCoreBridge.onLost(() => {
   spare = null;
+  spareHandle = null;
 });
 wasmCoreBridge.subscribeReady(makeSpareSoon);
 
 export function createWasmChatCore(): ChatCoreBackend {
   let disposed = false;
   let lost = false;
-  const handle = takeHandle().then((value) => {
+  const taken = takeHandle();
+  /** Null until the page named this chat's core. */
+  let known = taken.known;
+  const handle = taken.handle.then((value) => {
     wasmCoreBridge.coreCreated();
+    known = value;
     return value;
   });
   // Keeps an unawaited rejection from surfacing; every caller awaits `handle` itself.
@@ -77,15 +90,33 @@ export function createWasmChatCore(): ChatCoreBackend {
   };
 
   return {
-    async handleBatch(events) {
-      const id = await live();
-      if (events.some((event) => event.eventJson === SHARED_DIRECTORY.event)) postSessionDirectory();
-      const answers = await wasmCoreBridge.batch(
-        events.map((event) => ({ op: 'handle', handle: id, args: [event.eventJson, event.contextJson] })),
-      );
-      return answers.map((answer): HandledEvent =>
-        answer.ok ? { ok: true, effects: answer.value as ChatCoreEffect[] } : { ok: false, error: answer.error },
-      );
+    starting() {
+      return known !== null && !disposed && !lost && wasmCoreBridge.currentPage() !== null ? null : live();
+    },
+    async settle(events, contextJson, stored, lastRevision, nowMs, along) {
+      // Without a wait in between: a chat's first message leaves in the tap, before Android's main thread mounts its screen.
+      const id = known !== null && !disposed && !lost ? known : await live();
+      if (events.includes(SHARED_DIRECTORY.event)) postSessionDirectory();
+      const answer = (await wasmCoreBridge.call({
+        op: 'settle',
+        handle: id,
+        args: [events, contextJson, stored, lastRevision, nowMs, along],
+      })) as {
+        lead: number;
+        left: number;
+        effects: (ChatCoreEffect[] | { error: { code: string; message: string } })[];
+        frame: ChatFrame | null;
+      };
+      return {
+        handled: answer.effects.map((effects): HandledEvent =>
+          Array.isArray(effects)
+            ? { ok: true, effects }
+            : { ok: false, error: new ChatCoreError(effects.error.code, effects.error.message) },
+        ),
+        frame: answer.frame,
+        lead: answer.lead,
+        left: answer.left,
+      };
     },
     async frame(lastRevision, nowMs) {
       const id = await live();

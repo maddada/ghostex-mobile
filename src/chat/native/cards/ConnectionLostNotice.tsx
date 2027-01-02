@@ -133,8 +133,10 @@ function useConnectionLost(machine: MachineConnectionTarget, active: boolean): {
     }
     const link = chatMachineLink(latest.current);
     const update = () => setSince(link.silentSince());
+    const unwatch = link.watchSilence(update);
+    // Only now does the link count from this look (`silentSince`).
     update();
-    return link.watchSilence(update);
+    return unwatch;
   }, [active, machine.id]);
   const [stuck, setStuck] = useState(false);
   useEffect(() => {
