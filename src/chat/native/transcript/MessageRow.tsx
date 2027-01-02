@@ -202,6 +202,7 @@ function useMessageMenu(
           selection,
           actions,
           message: true,
+          messageId: message.id,
           ownPrompt,
           ...(selectedWords !== undefined ? { selectedWords } : {}),
           ...(drawnWords !== undefined ? { drawnSelection: drawnWords } : {}),

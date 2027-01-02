@@ -12,7 +12,7 @@ import type { MentionTarget } from './mentionedSession';
  * A message's own action, offered under the core's Copy row (Edit, Unsend,
  * Rewind, Save prompt, Save to md...). `icon` is a glyph name `MenuSheet` can draw.
  */
-export type MessageMenuAction = { label: string; icon: string; run: () => void };
+export type MessageMenuAction = { label: string; icon: string; run: () => void; /** A line under it. */ ends?: boolean };
 
 /**
  * `selection` is what the menu's Copy and Add to Chat take (a message's whole text); `selectedWords`
@@ -29,6 +29,8 @@ export type MenuRequest = {
   mention: MentionTarget | null;
   /** A prompt or a reply was held: its menu shows the selection rows or its own rows, never both (`TranscriptMenu.tsx`). */
   message: boolean;
+  /** The message it is about: its Unsend countdown stands still while the menu is up (`UnsendControls.tsx`). */
+  messageId: string | null;
   /**
    * One of the user's own prompts was held. Everything else is the agent's text, which offers no
    * Save as Boost (CDXC:Boosts 2026-12-03 in gx-chat-core `composer/transcript_menu.rs`).
@@ -55,6 +57,7 @@ export function openTranscriptMenu(request: {
   selectedWords?: string;
   mention?: MentionTarget;
   message?: boolean;
+  messageId?: string;
   ownPrompt?: boolean;
 }): void {
   const href = request.href !== undefined && request.href.length > 0 ? request.href : null;
@@ -72,13 +75,14 @@ export function openTranscriptMenu(request: {
       selectedWords: words.length > 0 ? words : null,
       mention,
       message: request.message === true,
+      messageId: request.messageId ?? null,
       ownPrompt: request.ownPrompt === true,
     },
   });
 }
 
 /** A menu of a message's own actions alone, with no Copy row (the three dots beside a message that waits). */
-export function openMessageActionsMenu(actions: MessageMenuAction[]): void {
+export function openMessageActionsMenu(messageId: string, actions: MessageMenuAction[]): void {
   useTranscriptMenuStore.setState({
     request: {
       href: null,
@@ -88,6 +92,7 @@ export function openMessageActionsMenu(actions: MessageMenuAction[]): void {
       selectedWords: null,
       mention: null,
       message: true,
+      messageId,
       ownPrompt: true,
     },
   });
