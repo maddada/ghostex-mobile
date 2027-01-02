@@ -155,7 +155,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "autopilotReadOnlyLeavePlan": {
     "title": "Let read-only helper threads leave plan mode",
-    "subtitle": "Off by default. When on, a read-only helper's request to stop planning and start changing files is approved instead of keeping it in plan mode.",
+    "subtitle": "Off by default. Let Autopilot approve leaving Plan mode to edit files. With Skip permissions, Claude can then run commands without asking, even pushes, merges, releases and posts that Autopilot would block.",
     "options": [],
     "keywords": []
   },

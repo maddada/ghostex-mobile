@@ -298,6 +298,7 @@ function minuteFirst(line: string, atOnce: boolean): string {
  * read-only thread's cards for you, so its words stay true.
  */
 function readOnlyLine(config: Config): string {
+  if (config.readOnlyLeavePlan) return 'Autopilot can approve leaving Plan mode. With Skip permissions, Claude can then run commands beyond Autopilot’s limits.';
   return config.readOnlyLeavePlan === undefined
     ? "A read-only thread's cards always wait for you."
     : 'A read-only thread stays in plan mode: its reads are approved, the rest declined.';
@@ -758,7 +759,7 @@ function AutopilotBody({
                     <ToggleRow
                       label="Let read-only threads leave plan mode"
                       dependent
-                      help="Autopilot approves a read-only helper's request to stop planning and start changing files. Its edits and commands are then judged like any other session's."
+                      help="Let Autopilot approve leaving Plan mode to edit files. With Skip permissions, Claude can then run commands without asking, even pushes, merges, releases and posts that Autopilot would block."
                       value={config.readOnlyLeavePlan}
                       onValueChange={(on) => set({ readOnlyLeavePlan: on })}
                     />
