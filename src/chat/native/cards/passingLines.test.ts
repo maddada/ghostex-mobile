@@ -80,7 +80,8 @@ test('a question in the place of the chat box fits over the keyboard, with the l
   // A phone on its side with the keyboard up: no room for both, so the Inbox gives way.
   expect(at(412, 120, 89)).toBe(alone(120));
   expect(at(412, 218, 89)).toBe(alone(218));
-  expect(at(412, 219, 89)).toBe(both(130));
+  expect(at(500, 268, 89)).toBe(alone(268));
+  expect(at(412, 269, 89)).toBe(both(180));
   // Without an Inbox nothing gives way, however low it is.
   expect(at(360, 90, 0)).toBe(both(90));
 });
