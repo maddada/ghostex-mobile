@@ -21,6 +21,7 @@ import type { UserAction } from '../../rust/actions';
 import type { ChatDocument } from '../../rust/document';
 import { useChatViewSize } from '../chatPlacement';
 import type { RustChat } from '../../rust/useRustChat';
+import { CONFIRM_ARMED_LABEL } from '../../../components/common/confirmInPlace';
 import { phoneKeepsCancel } from './dialogCancel';
 import { foldedNoticeChoices } from './answers';
 import { arr, asJson, isTrue, num, obj, realStr, str } from './json';
@@ -825,14 +826,22 @@ function CollapsedDetailBlock({
 }
 
 /** One row of a notice's action menu: its whole label and what picking it does. */
-type ActionMenuEntry = { label: string; run: () => void };
+type ActionMenuEntry = {
+  label: string;
+  run: () => void;
+  /** What it does, for a choice that can't be taken back. */
+  description?: string;
+  /** Asks this in the row's own place before it runs. */
+  confirm?: string;
+};
 
 /**
  * A notice's `actionMenu` (gx-chat-core questions/account_wait.rs `wait_action_menu`), as the rows the phone can act on, or null
  * when it has none. A sign-in or Accounts row opens the computer's Accounts screen, Pick an account the account panel, Not now
  * closes the card, and any other row sends its `answer`. A row whose app action this chat cannot run is left out.
  */
-function actionMenuEntries(
+/** The choices of a menu the chat core worded (`actionMenu`): a card's, or the usage mark's (`UsageMark.tsx`). */
+export function actionMenuEntries(
   notice: Record<string, unknown>,
   dispatch: RustChat['dispatch'],
   onHostAction: CardHostAction | undefined,
@@ -858,7 +867,13 @@ function actionMenuEntries(
     } else if (kind === 'dismiss') {
       entries.push({ label, run: () => dispatch({ type: 'dismissNotice' }) });
     } else {
-      entries.push({ label, run: () => dispatch({ type: 'answer', answer: asJson(item.answer) }) });
+      const description = str(item, 'description');
+      entries.push({
+        label,
+        run: () => dispatch({ type: 'answer', answer: asJson(item.answer) }),
+        ...(description.length > 0 ? { description } : {}),
+        ...(item.confirm === true ? { confirm: str(item, 'confirmLabel') || CONFIRM_ARMED_LABEL } : {}),
+      });
     }
   }
   if (entries.length === 0) return null;

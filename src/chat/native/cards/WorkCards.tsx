@@ -154,6 +154,8 @@ import {
   RestMark,
 } from './InboxStatuses';
 import { SuggestionReports } from './SuggestionReports';
+import type { CardHostAction } from './types';
+import { UsageMark, dockUsageMark, usageMarkWidth } from './UsageMark';
 import { InboxHoldArea, heldKeys, holdRows, mergesDrawn, onlyDrawn, type InboxHold } from './InboxHold';
 import {
   CatchUpButton,
@@ -380,7 +382,7 @@ export function WorkDock({
   /** Opens the Work sheet, as the Work pill does (the chat screen's pill sheet). */
   onOpenWork?: () => void;
   /** A row's button that opens something of the app's (`{ type: 'hostAction', action }`, gx-chat-core `extras/dock_stack.rs`): Pick model. */
-  onHostAction?: (action: string) => void;
+  onHostAction?: CardHostAction;
   /** Shows the chat's toast for an ask settled elsewhere while its sheet was open: "Answered" or "Withdrawn". */
   onAskSettled?: (title: string) => void;
   /** Shows the chat's toast with Undo after Clear Inbox or the Statuses' Mark all read (gx-chat-core
@@ -405,7 +407,7 @@ export function WorkDock({
       ...coreChat,
       dispatch: ((action: { type?: unknown; action?: unknown }) => {
         if (action?.type === 'hostAction') {
-          if (typeof action.action === 'string') onHostAction?.(action.action);
+          if (typeof action.action === 'string') onHostAction?.(action.action as Parameters<CardHostAction>[0]);
           return;
         }
         // What it answers with is in the chat under an open panel.
@@ -1218,6 +1220,9 @@ export function WorkDock({
                 board={board}
                 pingCount={dockPingCount(document)}
                 reviewCount={dockReviewCount(document)}
+                usageMark={dockUsageMark(document)}
+                dispatch={dispatch}
+                onHostAction={onHostAction}
                 collapsible={collapsible}
                 open={!collapsed}
                 onOpenGroup={(group) =>
@@ -1671,7 +1676,8 @@ export function workDockShown(document: ChatDocument): boolean {
     dockSnoozed(document).length > 0 ||
     dockRecent(document).length > 0 ||
     dockBeingBuilt(document) !== null ||
-    dockCatchUp(document) !== null
+    dockCatchUp(document) !== null ||
+    dockUsageMark(document) !== null
   ) {
     return true;
   }
@@ -1830,7 +1836,14 @@ function DockHeader({
   onHeight,
   catchUp = null,
   onCatchUp,
+  usageMark = null,
+  dispatch,
+  onHostAction,
 }: {
+  /** The usage warning's mark (`UsageMark.tsx`), which always keeps its place. */
+  usageMark?: JsonRecord | null;
+  dispatch: RustChat['dispatch'];
+  onHostAction?: CardHostAction | undefined;
   rows: JsonRecord[];
   board: JsonRecord | null;
   /** The unread statuses: a gray number of its own beside the pings, never among them (Q648). */
@@ -1894,7 +1907,8 @@ function DockHeader({
     (board !== null ? 28 + HEAD_GAP : 0) -
     (collapsible ? 28 + HEAD_GAP : 0) -
     catchUpButtonWidth(catchUp) -
-    HEAD_GAP;
+    HEAD_GAP -
+    (usageMark !== null ? HEAD_GAP : 0);
   const chipWidth = (count: number, word: string | null) =>
     HEAD_CHIP_PAD * 2 + 13 + 5 + String(count).length * 8 + (word !== null ? 4 + word.length * 7.4 : 0);
   // What fits, tried in the order things drop: [statuses count, words, Inbox word, In progress].
@@ -1907,6 +1921,7 @@ function DockHeader({
     if (statuses && allStatuses > 0) {
       widths.push(chipWidth(allStatuses, words && shownCounts.length === 0 ? 'statuses' : null));
     }
+    widths[0] = (widths[0] ?? 0) + usageMarkWidth(usageMark, words === true);
     return widths.reduce((sum, value) => sum + value, 0) + HEAD_GAP * Math.max(0, widths.length - 1) <= room;
   };
   const [showStatuses, named, showInboxLabel, showMoving] = HEAD_STAGES.find(fits) ?? [false, false, false, false];
@@ -2008,6 +2023,9 @@ function DockHeader({
           );
         })}
         <StatusCount count={shownStatusCount} named={named && counts.length === 0} />
+        {usageMark !== null ? (
+          <UsageMark mark={usageMark} named={named === true} dispatch={dispatch} onHostAction={onHostAction} />
+        ) : null}
       </View>
       <View style={styles.dockKeys}>
         {catchUp !== null && onCatchUp !== undefined ? (
