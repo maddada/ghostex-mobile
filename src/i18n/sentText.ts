@@ -96,11 +96,13 @@ function filledIn(sentence: string, text: string): Record<string, string> | null
 
 export function sentText(text: string): string {
   if (SENT.includes(text)) return t(text);
-  // The longest: "{sentence} changed" would also fit what a longer one says.
+  // The longest: "Playbook: {sentence} changed" and not a shorter one that also fits. One that starts with its own words
+  // goes first: "{sentence} turned off" also fits a rule someone wrote that ends so.
+  const weight = (sentence: string) => (sentence.startsWith('{') ? 0 : 10_000) + sentence.length;
   let best: { sentence: string; filled: Record<string, string> } | null = null;
   for (const sentence of SENT) {
     const filled = filledIn(sentence, text);
-    if (filled !== null && sentence.length > (best?.sentence.length ?? 0)) best = { sentence, filled };
+    if (filled !== null && (best === null || weight(sentence) > weight(best.sentence))) best = { sentence, filled };
   }
   if (best === null) return text;
   const { sentence, filled } = best;

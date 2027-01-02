@@ -113,7 +113,7 @@ export function sameKind(one: WorkKind, two: WorkKind): boolean {
   );
 }
 
-/** "Opus 5.6 · High, GPT 6.2 Sol · High +1". */
+/** The models of a kind on one line: the first two with their effort, and how many more there are. */
 export function modelsInShort(kind: WorkKind): string {
   const short = kind.models.slice(0, 2).map(pickLabel).join(', ');
   return kind.models.length > 2 ? `${short} +${kind.models.length - 2}` : short;

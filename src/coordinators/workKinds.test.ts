@@ -45,6 +45,7 @@ describe("a coordinator's kinds of work", () => {
     expect(panelRows(settings, own).map((row) => row.settings)).toEqual(['opus, sol', undefined]);
     // The same models with another rule have nothing to compare.
     const rule = putKind(settings, [], { ...settings[0]!, models: [opus!, sol!], mostLeft: true });
-    expect(panelRows(settings, rule)[0]).toMatchObject({ changed: true, settings: undefined });
+    const [row] = panelRows(settings, rule);
+    expect([row?.changed, row?.settings]).toEqual([true, undefined]);
   });
 });

@@ -437,18 +437,18 @@ export const latestChanges = (panel: Panel): Change[] =>
     }))
   ).map((change) => ({ ...change, text: sentText(change.text) }));
 
-/** "2:05 PM" today, "24 Dec, 2:05 PM" before, on this phone's clock. */
+/** When it was, on this phone's clock: the time alone today, with its day before. */
 export function changeTime(at: string, now = new Date()): string {
   const date = new Date(at);
   if (Number.isNaN(date.getTime())) return '';
   return date.toDateString() === now.toDateString() ? clockTime(date) : shortDayAndClock(date);
 }
 
-/** "3 things changed here", or null with none. */
+/** How many things a page has that are not as in Settings, in words; null with none. */
 export function changedHere(count: number): string | null {
   if (count === 0) return null;
   return count === 1 ? t('1 thing changed here') : fill('{count} things changed here', { count });
 }
 
-/** How a message to the coordinator begins that changes its Control panel (its playbook looks for it). */
+/** How a message to the coordinator begins that changes its Control panel; its playbook says what to do with one. */
 export const chatRequest = (): string => `${t('Change your Control panel:')} `;
