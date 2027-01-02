@@ -41,23 +41,35 @@ export function CompactPromptCard({
   composer: RustChatHost['composerInput'];
   dispatch: (action: UserAction) => void;
 }) {
+  if (offer == null || offer.open !== true) return null;
+  return <OpenCompactPromptCard offer={offer} composer={composer} dispatch={dispatch} />;
+}
+
+function OpenCompactPromptCard({
+  offer,
+  composer,
+  dispatch,
+}: {
+  offer: CompactBeforeSendOffer;
+  composer: RustChatHost['composerInput'];
+  dispatch: (action: UserAction) => void;
+}) {
   const styles = useStyles();
   const P = useTranscriptTheme();
-  const open = offer !== null && offer !== undefined && offer.open === true;
-  const choice = offer?.choice === 'compact' ? 'compact' : 'send';
-  const autoRun = open ? (offer?.autoRun ?? null) : null;
-  const countdownLabel = open ? (offer?.countdownLabel ?? null) : null;
+  const choice = offer.choice === 'compact' ? 'compact' : 'send';
+  const autoRun = offer.autoRun ?? null;
+  const countdownLabel = offer.countdownLabel ?? null;
   const autoRan = useRef<number | null>(null);
 
   // Android hardware Back closes an open compact prompt instead of leaving the chat.
   useEffect(() => {
-    if (!open || Platform.OS !== 'android') return undefined;
+    if (Platform.OS !== 'android') return undefined;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       composer.dismissCompactPrompt();
       return true;
     });
     return () => subscription.remove();
-  }, [composer, open]);
+  }, [composer]);
 
   // The countdown ended with no pick: run the saved one once, as if its button was pressed.
   useEffect(() => {
@@ -71,8 +83,6 @@ export function CompactPromptCard({
     if (choice === 'send') composer.submit('send', { bypassCompactPrompt: true });
     else composer.submit('compact');
   }, [autoRun, choice, composer]);
-
-  if (!open || offer === null || offer === undefined) return null;
 
   const onClose = () => {
     composer.dismissCompactPrompt();

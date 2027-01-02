@@ -159,6 +159,7 @@ export function useDictation(
   machine: MachineConnectionTarget | null,
   onError: (message: string) => void,
   chat: DictationChat,
+  away = false,
 ) {
   const { dispatch, targets } = chat;
   /** "Dictate on this phone" (Settings › Dictation): the phone's recognizer types the words, not the computer. */
@@ -225,41 +226,47 @@ export function useDictation(
     if (mounted.current) setWaiting(found);
   }, [machine]);
 
+  const engineMachineRef = useRef<MachineConnectionTarget | null>(machine);
   useEffect(() => {
-    setEngine(null);
-    if (available) void refreshEngine();
-  }, [available, refreshEngine]);
+    if (engineMachineRef.current !== machine) {
+      engineMachineRef.current = machine;
+      setEngine(null);
+    }
+    if (!away && available) void refreshEngine();
+  }, [available, away, machine, refreshEngine]);
 
   useEffect(() => {
+    if (away) return;
     void loadPhoneDictation();
-  }, []);
+  }, [away]);
 
   useEffect(() => {
     if (!DICTATION_ENABLED || machine === null) {
       setAvailable(false);
       return undefined;
     }
-    const link = chatMachineLink(machine);
     // The phone's own recognizer needs no computer that dictates.
     const refresh = () => setAvailable(dictationSupported(machine) || (onPhone && phoneRecognizerAvailable()));
     refresh();
+    if (away) return undefined;
+    const link = chatMachineLink(machine);
     void link.route().then(refresh, refresh);
     return link.onRouteChange(refresh);
-  }, [machine, onPhone]);
+  }, [away, machine, onPhone]);
 
   // A recording left from before (the chat closed, the app restarted, a send that never went) is offered while the row is free.
   useEffect(() => {
-    if (available && phase === 'idle') void refreshWaiting();
-  }, [available, phase, refreshWaiting]);
+    if (!away && available && phase === 'idle') void refreshWaiting();
+  }, [available, away, phase, refreshWaiting]);
 
   // A recording waits again, or no longer does (`voice/dictation.ts`): whichever chat box is on
   // screen then shows it, not only the one that asked for its words.
   useEffect(() => {
-    if (!available) return undefined;
+    if (away || !available) return undefined;
     return onWaitingChanged(() => {
       if (phaseRef.current === 'idle') void refreshWaiting();
     });
-  }, [available, refreshWaiting]);
+  }, [available, away, refreshWaiting]);
 
   // Read aloud keeps quiet while the microphone records (the core's `setDictating`), so the
   // recording never takes in the phone's own voice; transcribing no longer listens.

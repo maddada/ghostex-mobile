@@ -45,6 +45,16 @@ test('a message the core took back goes no further, and the same message sent ag
   expect(await whileOut(message, async (out) => out.givenUp)).toBe(false);
 });
 
+test('a request stops once it is for another pairing, and goes on under its own', async () => {
+  let pairing = 'first';
+  const goes = () => pairing === 'first';
+  const send = (params) => whileOut(params, async (out) => (await Bun.sleep(1), out.givenUp ? 'stopped' : 'sent'), goes);
+  expect(await send(message)).toBe('sent');
+  const going = [send(message), send({ title: 'no message' })];
+  pairing = 'second';
+  expect(await Promise.all(going)).toEqual(['stopped', 'stopped']);
+});
+
 test('a request that is no message is never stopped', async () => {
   expect(await whileOut({ content: 'Hello' }, async (out) => (giveUpSend('pc', {}), out.givenUp))).toBe(false);
 });

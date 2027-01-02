@@ -1194,6 +1194,12 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "options": [],
     "keywords": []
   },
+  "showShortSessionIds": {
+    "title": "Show short session IDs",
+    "subtitle": "Show the short ID beside each chat in the sidebar and find the chat by typing its full ID in search.",
+    "options": [],
+    "keywords": []
+  },
   "sidebarActiveProjects": {
     "title": "Show the Active projects star in the Spaces bar",
     "subtitle": "Add a star tab at the start of the Spaces bar that pulls together every project you are currently working on across all Spaces (any project with a busy session, one that started waiting for you in the last 24 hours, or used in the last 8 hours), so you can switch between them without changing Spaces. Right-click the star to hide it.",

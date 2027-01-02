@@ -11,6 +11,7 @@ import { workActions } from './workActions';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import type { RustChat } from '../../rust/useRustChat';
+import { useSheetMount } from '../../../components/common/useSheetMount';
 import { Sheet } from '../composer/Sheet';
 import { MONO_FONT, CODE_SIZE, PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { Glyph, type GlyphName } from './icons';
@@ -34,6 +35,7 @@ import { shortAge } from './questionAge';
 
 /** The Done green of the Recent drawer's marks. */
 const DONE_GREEN = '#2fa865';
+const EMPTY_RECENT: JsonRecord[] = [];
 
 /** What the Recent sheet shows: the history list, or one answer (`back` when opened from it). */
 export type RecentView = { mode: 'history' } | { mode: 'answer'; key: string; back: boolean } | null;
@@ -168,22 +170,30 @@ export function RecentRow({ row, chat, onPress }: { row: JsonRecord; chat: RustC
   );
 }
 
-/** A Recent row's menu, opened from the row or from its card (`leave` closes the card first). */
-function RecentMenu({
-  row,
-  rows,
-  chat,
-  visible,
-  onClose,
-  leave,
-}: {
+type RecentMenuProps = {
   row: JsonRecord;
   rows: WorkMenuRow[];
   chat: RustChat;
   visible: boolean;
   onClose: () => void;
   leave?: (then: () => void) => void;
-}) {
+};
+
+/** A Recent row's menu, opened from the row or from its card (`leave` closes the card first). */
+function RecentMenu(props: RecentMenuProps) {
+  const { mounted, done } = useSheetMount(props.visible);
+  return mounted ? <RecentMenuBody {...props} onAfterClose={done} /> : null;
+}
+
+function RecentMenuBody({
+  row,
+  rows,
+  chat,
+  visible,
+  onClose,
+  onAfterClose,
+  leave,
+}: RecentMenuProps & { onAfterClose: () => void }) {
   const owner = useQuestionReplyOwner();
   const scope = replyDraftScopeOf(chat.dispatch);
   // iOS opens the reply only once the menu has gone (WorkCards.tsx `afterMenuDismiss`).
@@ -197,6 +207,7 @@ function RecentMenu({
         afterDismiss.current = null;
         run?.();
       }}
+      onAfterClose={onAfterClose}
       title={str(row, 'title')}
     >
       <WorkMenuList
@@ -240,18 +251,30 @@ export function RecentAllRow({ more, onPress }: { more: number; onPress: () => v
   );
 }
 
-/** The Recent sheet: the history list or one read-only answer. */
-export function RecentSheet({
-  view,
-  recent,
-  chat,
-  show,
-}: {
+type RecentSheetProps = {
   view: RecentView;
   recent: JsonRecord[];
   chat: RustChat;
   show: (view: RecentView) => void;
-}) {
+};
+
+/** The Recent sheet: the history list or one read-only answer. */
+export function RecentSheet(props: RecentSheetProps) {
+  const { view, recent } = props;
+  const isVisible =
+    view !== null && (view.mode === 'history' || recent.some((row) => str(row, 'key') === view.key));
+  const { mounted, done } = useSheetMount(isVisible);
+  return mounted ? <RecentSheetBody {...props} visible={isVisible} onAfterClose={done} /> : null;
+}
+
+function RecentSheetBody({
+  view,
+  recent,
+  chat,
+  show,
+  visible,
+  onAfterClose,
+}: RecentSheetProps & { visible: boolean; onAfterClose: () => void }) {
   const P = useTranscriptTheme();
   const answer = view?.mode === 'answer' ? (recent.find((row) => str(row, 'key') === view.key) ?? null) : null;
   const age = answer !== null ? shortAge(str(answer, 'age')) : '';
@@ -276,13 +299,14 @@ export function RecentSheet({
   });
   return (
     <Sheet
-      visible={view !== null && (view.mode === 'history' || answer !== null)}
+      visible={visible}
       onClose={() => show(null)}
       onDismissed={() => {
         const run = afterCard.current;
         afterCard.current = null;
         run?.();
       }}
+      onAfterClose={onAfterClose}
       title={
         view?.mode === 'history'
           ? 'Answered in the last 24 hours'
@@ -350,7 +374,7 @@ export function ReplyCardSheet({ chat }: { chat: RustChat }) {
   return (
     <RecentSheet
       view={card === null ? null : { mode: 'answer', key: str(card, 'key'), back: false }}
-      recent={card === null ? [] : [card]}
+      recent={card === null ? EMPTY_RECENT : [card]}
       chat={chat}
       show={closeReplyCard}
     />

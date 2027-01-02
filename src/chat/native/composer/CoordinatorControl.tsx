@@ -34,6 +34,7 @@ import MarkdownBox from '../../../components/common/MarkdownBox';
 import KeyboardAvoidingContainer from '../../../components/common/keyboard/KeyboardAvoidingContainer';
 import { useKeyboardTop } from '../../../components/common/keyboard/keyboardFrame';
 import { useModalSafeArea } from '../../../components/common/modalSafeArea';
+import { useModalFadeMount } from '../../../components/common/useSheetMount';
 import { sessionChatRpc } from '../../rust/transport';
 import type { MachineConnectionTarget } from '../../../machines/credentials';
 import { pairingEpoch, samePairing } from '../../../machines/pairingEpoch';
@@ -258,28 +259,90 @@ function ControlPanelPage({ children }: React.PropsWithChildren) {
   );
 }
 
-export function CoordinatorControl({
-  machine,
-  projectId,
-  sessionId,
-  initial,
-  onDraft,
-  onAsk,
-}: {
+type CoordinatorControlProps = {
   machine: MachineConnectionTarget;
   projectId: string;
   sessionId: string;
   initial?: CoordinatorDraft;
   onDraft: (d: CoordinatorDraft) => void;
   onAsk: (request: string) => void;
+};
+
+function seedCachedControlPanel(
+  machineId: string,
+  projectId: string,
+  sessionId: string,
+  initial?: CoordinatorDraft,
+): { page: Page; draft: CoordinatorDraft } | null {
+  const cached = getCachedControlPanel<Page>(machineId, projectId, sessionId);
+  if (cached === null) return null;
+  const page = withAllOwnRows({ ...cached, draft: initial ?? cached.draft });
+  return { page, draft: page.draft };
+}
+
+export function CoordinatorControl(props: CoordinatorControlProps) {
+  const P = useTranscriptTheme();
+  const [open, setOpen] = useState(false);
+  const { mounted, done } = useModalFadeMount(open);
+  const triggerLabel = props.initial ? 'Control panel · Edited' : 'Control panel';
+  return (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={triggerLabel}
+        accessibilityHint="Edit thread models, profiles, memory and instructions"
+        hitSlop={4}
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          flexShrink: 0,
+          gap: 5,
+          height: 25,
+          paddingHorizontal: 8,
+          paddingVertical: 2,
+          borderRadius: 999,
+          borderWidth: 1,
+          borderColor: P.ink(0.1),
+          backgroundColor: pressed ? P.ink(0.08) : 'transparent',
+        })}
+        onPress={() => setOpen(true)}
+      >
+        <Glyph name="coordinator-crown-points" size={14} color={P.cardMuted} />
+      </Pressable>
+      {mounted ? (
+        <CoordinatorControlModal
+          {...props}
+          open={open}
+          onClose={() => setOpen(false)}
+          onDismiss={done}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function CoordinatorControlModal({
+  machine,
+  projectId,
+  sessionId,
+  initial,
+  onDraft,
+  onAsk,
+  open,
+  onClose,
+  onDismiss,
+}: CoordinatorControlProps & {
+  open: boolean;
+  onClose: () => void;
+  onDismiss: () => void;
 }) {
   useHour24();
   const P = useTranscriptTheme();
   const { background } = useAppearance();
   const styles = useSettingsStyles();
   const scroll = useRef<ScrollViewInstance>(null);
-  const [open, setOpen] = useState(false),
-    [busy, setBusy] = useState(false),
+  const [initialSeed] = useState(() => seedCachedControlPanel(machine.id, projectId, sessionId, initial));
+  const [busy, setBusy] = useState(false),
     [loadingVisible, setLoadingVisible] = useState(false),
     [error, setError] = useState(''),
     [tab, setTab] = useState(0),
@@ -288,8 +351,8 @@ export function CoordinatorControl({
     [profile, setProfile] = useState(''),
     [review, setReview] = useState(false),
     [proposal, setProposal] = useState(false),
-    [page, setPage] = useState<Page>(),
-    [draft, setDraft] = useState<CoordinatorDraft>(),
+    [page, setPage] = useState<Page | undefined>(() => initialSeed?.page),
+    [draft, setDraft] = useState<CoordinatorDraft | undefined>(() => initialSeed?.draft),
     [section, setSection] = useState(''),
     [guide, setGuide] = useState(''),
     [worker, setWorker] = useState(''),
@@ -338,8 +401,8 @@ export function CoordinatorControl({
     clearLoadingTimer();
     setLoadingVisible(false);
     setBusy(false);
-    setOpen(false);
     live.current = { ...live.current, open: false, busy: false, openSeq: openSeqRef.current };
+    onClose();
   };
 
   const missingRevision = Boolean(sessionId) && (!page?.revision || page.revision.trim().length === 0);
@@ -603,10 +666,32 @@ export function CoordinatorControl({
       }
     }
   };
-  const openControlPanel = () => {
+  const openedOnceRef = useRef(false);
+  useEffect(() => {
+    if (!open) {
+      openSeqRef.current += 1;
+      pendingRefreshRef.current = false;
+      clearLoadingTimer();
+      setLoadingVisible(false);
+      setBusy(false);
+      live.current = { ...live.current, open: false, busy: false, openSeq: openSeqRef.current };
+      return;
+    }
     const seq = ++openSeqRef.current;
-    const cached = getCachedControlPanel<Page>(machine.id, projectId, sessionId);
     pendingRefreshRef.current = false;
+    if (!openedOnceRef.current) {
+      openedOnceRef.current = true;
+      live.current = { ...live.current, open: true, busy: false, openSeq: seq };
+      if (live.current.page !== undefined) {
+        // Cached data renders immediately on Frame 0; refresh quietly in place while preserving edits.
+        void refresh(live.current.page.stamp, { openSeq: seq, clearErrorOnStart: true });
+      } else {
+        scheduleLoadingIndicator(seq);
+        void call('read', seq);
+      }
+      return;
+    }
+    const seeded = seedCachedControlPanel(machine.id, projectId, sessionId, initial);
     setError('');
     setReview(false);
     setProposal(false);
@@ -620,26 +705,22 @@ export function CoordinatorControl({
     clearLoadingTimer();
     setLoadingVisible(false);
     setBusy(false);
-    if (cached !== null) {
-      const seeded = withAllOwnRows({ ...cached, draft: initial ?? cached.draft });
-      const base = seeded.draft;
-      setPage(seeded);
-      setDraft(base);
-      setOpen(true);
+    if (seeded !== null) {
+      setPage(seeded.page);
+      setDraft(seeded.draft);
       live.current = {
         open: true,
         busy: false,
-        page: seeded,
-        draft: base,
+        page: seeded.page,
+        draft: seeded.draft,
         proposal: false,
         openSeq: seq,
       };
       // Cached data renders immediately on Frame 0; refresh quietly in place while preserving edits.
-      void refresh(seeded.stamp, { openSeq: seq, clearErrorOnStart: true });
+      void refresh(seeded.page.stamp, { openSeq: seq, clearErrorOnStart: true });
     } else {
       setPage(undefined);
       setDraft(undefined);
-      setOpen(true);
       live.current = {
         open: true,
         busy: false,
@@ -651,7 +732,8 @@ export function CoordinatorControl({
       scheduleLoadingIndicator(seq);
       void call('read', seq);
     }
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
   // Long text scrolls in its own box, so the page's title and buttons keep their place.
   const readingHeight = useWindowDimensions().height * 0.5;
   const label = (s: string, muted = false) =>
@@ -1338,120 +1420,96 @@ export function CoordinatorControl({
     );
   }
   const edited = proposal || changes.length > 0;
-  const triggerLabel = initial ? 'Control panel · Edited' : 'Control panel';
   return (
-    <>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={triggerLabel}
-        accessibilityHint="Edit thread models, profiles, memory and instructions"
-        hitSlop={4}
-        style={({ pressed }) => ({
-          flexDirection: 'row',
-          alignItems: 'center',
-          flexShrink: 0,
-          gap: 5,
-          height: 25,
-          paddingHorizontal: 8,
-          paddingVertical: 2,
-          borderRadius: 999,
-          borderWidth: 1,
-          borderColor: P.ink(0.1),
-          backgroundColor: pressed ? P.ink(0.08) : 'transparent',
-        })}
-        onPress={openControlPanel}
-      >
-        <Glyph name="coordinator-crown-points" size={14} color={P.cardMuted} />
-      </Pressable>
-      {/* A page's own colour is see-through over the theme's picture, and nothing but white lies behind a window. */}
-      <Modal
-        animationType="slide"
-        presentationStyle="pageSheet"
-        backdropColor={background}
-        visible={open}
-        onRequestClose={closePanel}
-      >
-        <SafeAreaProvider>
-          {/* Android's windows are outside the app's own gesture root. */}
-          <GestureHandlerRootView style={{ flex: 1 }}>
-          <ControlPanelPage>
-            <View style={[READABLE_COLUMN, { flexDirection: 'row', alignItems: 'center', padding: 12, gap: 8 }]}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Close Control panel"
-                onPress={closePanel}
-                style={{ width: 44, height: 44, justifyContent: 'center', alignItems: 'center' }}
-              >
-                <Glyph name="chevron-left" size={24} color={P.foreground} />
-              </Pressable>
-              <View style={{ flex: 1 }}>
-                <Text accessibilityRole="header" style={[styles.cardLabel, { fontSize: 18, fontWeight: '600' }]}>
-                  Control panel
-                </Text>
-                <Caption>{sessionId ? 'Running coordinator' : 'New coordinator'}</Caption>
-              </View>
-            </View>
-            <ScrollView
-              ref={scroll}
-              keyboardShouldPersistTaps="handled"
-              style={READABLE_COLUMN}
-              contentContainerStyle={[styles.list, { paddingTop: 0 }]}
+    /* A page's own colour is see-through over the theme's picture, and nothing but white lies behind a window. */
+    <Modal
+      animationType="slide"
+      presentationStyle="pageSheet"
+      backdropColor={background}
+      visible={open}
+      onRequestClose={closePanel}
+      onDismiss={onDismiss}
+    >
+      <SafeAreaProvider>
+        {/* Android's windows are outside the app's own gesture root. */}
+        <GestureHandlerRootView style={{ flex: 1 }}>
+        <ControlPanelPage>
+          <View style={[READABLE_COLUMN, { flexDirection: 'row', alignItems: 'center', padding: 12, gap: 8 }]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close Control panel"
+              onPress={closePanel}
+              style={{ width: 44, height: 44, justifyContent: 'center', alignItems: 'center' }}
             >
-              {!page && loadingVisible && !error ? (
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8 }}>
-                  <ActivityIndicator size="small" color={P.muted} />
-                  {label('Loading Control panel…', true)}
-                </View>
-              ) : null}
-              {busy && page ? label('Working…') : null}
-              {error ? (
-                <>
-                  {label(error)}
-                  {missingRevision
-                    ? button('Try again', () => void refresh(page?.stamp, { clearErrorOnStart: true }))
-                    : button(page ? 'Discard and reload' : 'Try again', () => void call('read'))}
-                </>
-              ) : null}
-              {page && draft ? content(draft, page) : null}
-            </ScrollView>
-            {page && draft && (review || edited) ? (
-              <View
-                style={[READABLE_COLUMN, { flexDirection: 'row', justifyContent: 'flex-end', padding: 12, gap: 8 }]}
-              >
-                {review ? (
-                  <>
-                    {button('Back', () => {
-                      setReview(false);
-                      setTryKind(null);
-                      setPicker('');
-                      setError('');
-                    })}
-                    {button(
-                      sessionId ? 'Apply changes' : 'Use for launch',
-                      () => void call(sessionId ? 'save' : 'validate'),
-                      true,
-                      'apply-changes',
-                      Boolean(sessionId) && missingRevision,
-                    )}
-                  </>
-                ) : (
-                  <>
-                    {button('Discard draft', () => {
-                      setDraft(page.draft);
-                      setProposal(false);
-                      setPicker('');
-                      setTryKind(null);
-                      setError('');
-                    })}
-                    {!page.pending.id || proposal ? button('Review changes', () => setReview(true), true) : null}
-                  </>
-                )}
+              <Glyph name="chevron-left" size={24} color={P.foreground} />
+            </Pressable>
+            <View style={{ flex: 1 }}>
+              <Text accessibilityRole="header" style={[styles.cardLabel, { fontSize: 18, fontWeight: '600' }]}>
+                Control panel
+              </Text>
+              <Caption>{sessionId ? 'Running coordinator' : 'New coordinator'}</Caption>
+            </View>
+          </View>
+          <ScrollView
+            ref={scroll}
+            keyboardShouldPersistTaps="handled"
+            style={READABLE_COLUMN}
+            contentContainerStyle={[styles.list, { paddingTop: 0 }]}
+          >
+            {!page && loadingVisible && !error ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8 }}>
+                <ActivityIndicator size="small" color={P.muted} />
+                {label('Loading Control panel…', true)}
               </View>
             ) : null}
-          </ControlPanelPage>
-          </GestureHandlerRootView>
-        </SafeAreaProvider>
-      </Modal>
-    </>
+            {busy && page ? label('Working…') : null}
+            {error ? (
+              <>
+                {label(error)}
+                {missingRevision
+                  ? button('Try again', () => void refresh(page?.stamp, { clearErrorOnStart: true }))
+                  : button(page ? 'Discard and reload' : 'Try again', () => void call('read'))}
+              </>
+            ) : null}
+            {page && draft ? content(draft, page) : null}
+          </ScrollView>
+          {page && draft && (review || edited) ? (
+            <View
+              style={[READABLE_COLUMN, { flexDirection: 'row', justifyContent: 'flex-end', padding: 12, gap: 8 }]}
+            >
+              {review ? (
+                <>
+                  {button('Back', () => {
+                    setReview(false);
+                    setTryKind(null);
+                    setPicker('');
+                    setError('');
+                  })}
+                  {button(
+                    sessionId ? 'Apply changes' : 'Use for launch',
+                    () => void call(sessionId ? 'save' : 'validate'),
+                    true,
+                    'apply-changes',
+                    Boolean(sessionId) && missingRevision,
+                  )}
+                </>
+              ) : (
+                <>
+                  {button('Discard draft', () => {
+                    setDraft(page.draft);
+                    setProposal(false);
+                    setPicker('');
+                    setTryKind(null);
+                    setError('');
+                  })}
+                  {!page.pending.id || proposal ? button('Review changes', () => setReview(true), true) : null}
+                </>
+              )}
+            </View>
+          ) : null}
+        </ControlPanelPage>
+        </GestureHandlerRootView>
+      </SafeAreaProvider>
+    </Modal>
   );
 }

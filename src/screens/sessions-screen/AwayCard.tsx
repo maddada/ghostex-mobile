@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import BottomSheet from '../../components/common/BottomSheet';
+import { useSheetMount } from '../../components/common/useSheetMount';
 import { useAwayCardStore } from '../../components/sessions/AwayMark';
 import { agoText, failureTitle, machineShortName } from '../../components/sessions/machineNotice';
 import { SpinningLoader } from '../../components/sessions/SpinningLoader';
@@ -40,6 +41,23 @@ export function AwayCard({
   onCheck: () => void;
 }) {
   const machineId = useAwayCardStore((state) => state.machineId);
+  const { mounted, done } = useSheetMount(machineId !== null);
+  return mounted ? (
+    <AwayCardBody machineId={machineId} appearance={appearance} onCheck={onCheck} onClosed={done} />
+  ) : null;
+}
+
+function AwayCardBody({
+  machineId,
+  appearance,
+  onCheck,
+  onClosed,
+}: {
+  machineId: string | null;
+  appearance: SidebarAppearance;
+  onCheck: () => void;
+  onClosed: () => void;
+}) {
   const since = useAwayComputersStore((state) => (machineId === null ? undefined : state.away[machineId]));
   const phoneOffline = useAwayComputersStore((state) => state.phoneOffline);
   const machine = useMachinesStore((state) => state.machines.find((entry) => entry.id === machineId));
@@ -52,13 +70,16 @@ export function AwayCard({
   const [trying, setTrying] = useState(false);
   const latest = useRef(machineId);
   latest.current = machineId;
+  const everOpened = useRef(open);
+  if (open) everOpened.current = true;
   const close = (): void => useAwayCardStore.setState({ machineId: null });
   useEffect(() => {
     if (!open) {
       close();
       setTrying(false);
     }
-  }, [open]);
+    if (machineId === null && !everOpened.current) onClosed();
+  }, [open, machineId, onClosed]);
 
   const retry = (): void => {
     if (machineId === null) return;
@@ -75,7 +96,7 @@ export function AwayCard({
 
   const ago = since === undefined ? '' : agoText(since, now);
   return (
-    <BottomSheet visible={open} onClose={close}>
+    <BottomSheet visible={open} onClose={close} onClosed={onClosed}>
       <View style={styles.card}>
         <Text accessibilityRole="header" style={[styles.title, { color: appearance.foreground }]}>
           {phoneOffline

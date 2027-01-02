@@ -34,6 +34,7 @@ import { ZoomSurface, maxZoomFor } from '../chat/native/cards/ImageViewer';
 import Modal from '../components/common/AppModal';
 import { WIDE_MAX_WIDTH } from '../components/common/dialog/DialogSheet';
 import SheetBackdrop from '../components/common/SheetBackdrop';
+import { useSheetMount } from '../components/common/useSheetMount';
 import { RemoteScreenCopy } from '../copy';
 import { nameWithBreaks } from '../components/common/nameBreaks';
 import { FileKindIcon } from '../files/FileRows';
@@ -98,16 +99,23 @@ export type FilesSheetProps = {
   testID?: string;
 };
 
-export default function FilesSheet({
+export default function FilesSheet(props: FilesSheetProps) {
+  const { mounted, done } = useSheetMount(props.visible);
+  if (!mounted) return null;
+  return <FilesSheetBody {...props} onClosed={done} />;
+}
+
+function FilesSheetBody({
   visible,
   onClose,
+  onClosed,
   viewerUri,
   computerName,
   capabilities,
   onOpenPicture,
   onSubLayerChange,
   testID,
-}: FilesSheetProps) {
+}: FilesSheetProps & { onClosed: () => void }) {
   const appearance = useRemoteScreenAppearance();
   const layout = useRemoteScreenLayout();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
@@ -145,9 +153,12 @@ export default function FilesSheet({
   folderRef.current = folder;
 
   const hasSubLayer = sendPickerOpen || zipTarget !== null || notice !== null || picturePreview !== null;
+  const onSubLayerChangeRef = useRef(onSubLayerChange);
+  onSubLayerChangeRef.current = onSubLayerChange;
   useEffect(() => {
     onSubLayerChange?.(hasSubLayer);
   }, [hasSubLayer, onSubLayerChange]);
+  useEffect(() => () => onSubLayerChangeRef.current?.(false), []);
 
   // Dismiss inner layers before the outer viewer Back handler closes the sheet.
   useEffect(() => {
@@ -448,6 +459,7 @@ export default function FilesSheet({
         visible={visible}
         covered={hasSubLayer}
         onClose={onClose}
+        onClosed={onClosed}
         scrollable={false}
         portraitHeight={portraitHeight}
         portraitMaxHeight="88%"
@@ -752,8 +764,20 @@ function TransferRow({
 }
 
 /** Screen: source picker dialog with Photos and videos, Camera, and Files rows. */
-function SendSourceSheet({
-  visible,
+function SendSourceSheet(props: {
+  visible: boolean;
+  folderTitle: string;
+  computerName: string;
+  onDismiss: () => void;
+  onPhotos: () => void;
+  onCamera: () => void;
+  onFiles: () => void;
+}) {
+  if (!props.visible) return null;
+  return <SendSourceSheetBody {...props} />;
+}
+
+function SendSourceSheetBody({
   folderTitle,
   computerName,
   onDismiss,
@@ -761,7 +785,6 @@ function SendSourceSheet({
   onCamera,
   onFiles,
 }: {
-  visible: boolean;
   folderTitle: string;
   computerName: string;
   onDismiss: () => void;
@@ -772,7 +795,6 @@ function SendSourceSheet({
   const appearance = useRemoteScreenAppearance();
   const layout = useRemoteScreenLayout();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
-  if (!visible) return null;
 
   const wide = layout.isLandscape;
   const bottomPad = Math.max(layout.bottomInset, 16) + 8;

@@ -15,8 +15,8 @@
  * (with the keyboard up, above it: the keyboard-avoiding layer).
  */
 
-import { createContext, useContext, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { Animated, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Animated, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import Modal from '../../../components/common/AppModal';
@@ -26,10 +26,12 @@ import KeyboardAvoidingContainer from '../../../components/common/keyboard/Keybo
 import { AlertOutlet, closeOrCancelAlert } from '../../../components/common/dialog/AlertHost';
 import { SheetKeeper } from '../../../components/common/lastingSheets';
 import { useGrabberDrag } from '../../../components/common/useGrabberDrag';
+import { useSheetMount } from '../../../components/common/useSheetMount';
 import { useSheetPresence } from '../../../components/common/useSheetPresence';
 import { useHoldAutoReload } from '../../../updates/reloadRestore';
 import { Glyph } from './icons';
-import { PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
+import { SheetSubtitle } from './SheetSubtitle';
+import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 
 const TITLE_LINE = 20;
 
@@ -46,7 +48,7 @@ export type SheetProps = {
   /**
    * A muted line under the title, as a pill menu's header has its detail beside its title on the
    * desktop (`pill_menu_header` in chat_pills.rs): "2 threads waiting for you", "3 hidden". Only a
-   * sheet that passes one draws it.
+   * sheet that passes one draws it. A longer one unfolds (`SheetSubtitle.tsx`).
    */
   subtitle?: string;
   /** Drawn in place of the title and its line, right under a slimmer grabber. */
@@ -68,6 +70,8 @@ export type SheetProps = {
   backdrop?: ReactNode;
   /** iOS: the sheet finished going away, so another view controller (a picker) can present. */
   onDismissed?: () => void;
+  /** The sheet finished closing (after slide-out on Android, and after native Modal dismiss on iOS). */
+  onAfterClose?: () => void;
 };
 
 const KeeperContext = createContext<SheetKeeper<SheetProps> | null>(null);
@@ -110,8 +114,8 @@ function KeptSheet({ keeper, props }: { keeper: SheetKeeper<SheetProps>; props: 
 }
 
 /**
- * A chat has about thirty sheets and most are never opened, so one costs nothing before its first opening: each used to
- * be worked out again at every change of the chat and every move of the keyboard.
+ * A chat has about thirty sheets and most are never opened, so one costs nothing before its first opening and releases
+ * its hooks and Modal again once its closing animation (and on iOS, native dismissal) finishes.
  */
 export function Sheet(props: SheetProps) {
   const keeper = useContext(KeeperContext);
@@ -122,7 +126,18 @@ export function Sheet(props: SheetProps) {
 }
 
 function SheetWindow(props: SheetProps) {
-  const { visible, onClose, onDismissed, nested: nestedSheets } = props;
+  const { mounted, done } = useSheetMount(props.visible);
+  const onAfterCloseRef = useRef(props.onAfterClose);
+  onAfterCloseRef.current = props.onAfterClose;
+  const handleAfterClose = useCallback(() => {
+    done();
+    onAfterCloseRef.current?.();
+  }, [done]);
+  return mounted ? <OpenedSheet {...props} onAfterClose={handleAfterClose} /> : null;
+}
+
+function OpenedSheet(props: SheetProps) {
+  const { visible, onClose, onDismissed, onAfterClose, nested: nestedSheets } = props;
   const styles = useStyles();
   const P = useTranscriptTheme();
   const insets = useSafeAreaInsets();
@@ -132,19 +147,37 @@ function SheetWindow(props: SheetProps) {
   // The Modal outlives `visible` until the panel has slid away (`useSheetPresence`).
   const { mounted, progress, translateY, fade, panelRef, onPanelLayout } = useSheetPresence(visible);
   useHoldAutoReload(mounted, 'sheet');
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  const mountedRef = useRef(mounted);
+  mountedRef.current = mounted;
+  const onDismissedRef = useRef(onDismissed);
+  onDismissedRef.current = onDismissed;
+  const onAfterCloseRef = useRef(onAfterClose);
+  onAfterCloseRef.current = onAfterClose;
+  const wasMounted = useRef(mounted);
+  useEffect(() => {
+    const prev = wasMounted.current;
+    wasMounted.current = mounted;
+    if (prev && !mounted && Platform.OS !== 'ios') onAfterCloseRef.current?.();
+  }, [mounted]);
   // What the panel shows: the live props, then the last ones while it slides away.
   const lastProps = useRef(props);
   if (visible) lastProps.current = props;
   const { title, wholeTitle, onBack, accessory, subtitle, header, tall, children, backdrop, maxHeight = '80%' } = lastProps.current;
   const { fontScale } = useWindowDimensions();
   const drag = useGrabberDrag(visible, onClose);
+  const handleDismiss = useCallback(() => {
+    onDismissedRef.current?.();
+    if (!visibleRef.current && !mountedRef.current) onAfterCloseRef.current?.();
+  }, []);
   return (
     <Modal
       visible={mounted}
       transparent
       animationType="none"
       onRequestClose={closeOrCancelAlert(onBack ?? onClose)}
-      {...(onDismissed !== undefined ? { onDismiss: onDismissed } : {})}
+      {...(Platform.OS === 'ios' || onDismissed !== undefined ? { onDismiss: handleDismiss } : {})}
       statusBarTranslucent
     >
       <KeyboardAvoidingContainer safeAreaTop style={styles.fill} pointerEvents={visible ? 'auto' : 'none'}>
@@ -210,9 +243,7 @@ function SheetWindow(props: SheetProps) {
             </View>
           ) : null}
           {header === undefined && subtitle !== undefined && subtitle.length > 0 ? (
-            <Text style={styles.subtitle} numberOfLines={1}>
-              {subtitle}
-            </Text>
+            <SheetSubtitle text={subtitle} />
           ) : null}
           {children}
           {nestedSheets}
@@ -255,6 +286,4 @@ const useStyles = themedStyles((P) => ({
   titleText: { color: P.foreground, fontSize: 15, lineHeight: TITLE_LINE, fontWeight: '600' },
   title: { flex: 1 },
   wholeTitle: { flex: 1 },
-  /** The pill sheets' muted detail line (`AgentPanels.tsx` `MenuMeta`'s look), tucked under the title. */
-  subtitle: { color: P.cardMuted, fontSize: PROSE_SIZE, paddingHorizontal: 16, marginTop: -4, paddingBottom: 8 },
 }));

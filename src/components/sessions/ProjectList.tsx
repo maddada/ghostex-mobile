@@ -24,7 +24,7 @@
  */
 
 import { BellOffGlyph } from '../../notifications/icons';
-import { useCallback, useMemo, useRef, type ReactElement, type ReactNode } from 'react';
+import { createContext, memo, useContext, useMemo, useRef, type ReactElement, type ReactNode } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useWasmMaskedText } from '../../broadcast/wasmMask';
@@ -62,7 +62,6 @@ import ChatRow, {
 } from './ChatRow';
 import { ChiefPlaceholderRow } from './ChiefRow';
 import type { MenuAnchor } from './ContextMenu';
-import type { DrawerBlock } from './drawerModel';
 import {
   FolderGlyph,
   LaptopOffGlyph,
@@ -74,7 +73,7 @@ import { GbotTile } from './GbotFace';
 import { ListLoading } from './ListLoading';
 import { noteLongPress } from './longPressHint';
 import { ProjectFolderRows, ProjectFoldersChip } from './ProjectFolders';
-import { projectListRows, type ProjectListRow } from './projectListRows';
+import type { ProjectListRow } from './projectListRows';
 import { collectionHeaderTint, inkStyleSheets, inkWash, ProjectIcon, projectRailColor, useSidebarInk } from './rows';
 import { SectionActiveRing } from './SectionKindLabelRow';
 import StatusDotStack from './StatusDotStack';
@@ -88,6 +87,8 @@ export type ProjectListActions = {
   /** `machineId`: the computer whose list this is, not the one the coordinator runs on. */
   toggleCoordinator: (machineId: string, item: SessionItem) => void;
   toggleCoordinatorOlder: (machineId: string, coordinatorKey: string) => void;
+  /** The folder chip: a project's folder rows; on a closed project it opens the project with them. */
+  toggleFolders: (machineId: string, header: ProjectHeaderItem) => void;
   openSession: (machineId: string, item: SessionItem) => void;
   sessionMenu: (machineId: string, item: SessionItem, anchor: MenuAnchor) => void;
   projectMenu: (machineId: string, header: ProjectHeaderItem) => void;
@@ -121,7 +122,6 @@ export type ProjectListActions = {
 };
 
 export type ProjectListInput = {
-  blocks: readonly DrawerBlock[];
   /** The open session's attachSessionKey (`<machineId>:<sessionId>`). */
   selectedSessionKey: string | null;
   appearance: SidebarAppearance;
@@ -152,15 +152,21 @@ type TileCounts = Pick<
 >;
 const anyOf = (counts: TileCounts): boolean => Object.values(countsOf(counts)).some((count) => count > 0);
 
-/** The list's props for a FlatList of `ProjectListRow`s. */
-export function useProjectList(input: ProjectListInput): {
-  data: ProjectListRow[];
-  keyExtractor: (row: ProjectListRow) => string;
-  renderItem: (info: { item: ProjectListRow }) => ReactElement | null;
-} {
-  const { blocks, tileColumns, selectedSessionKey, appearance, voiceCallSessionKey } = input;
+type DrawRow = (row: ProjectListRow) => ReactElement | null;
+
+/** How a row is drawn now. It changes with every drawing of the page, and not when something in the list folds. */
+export const DrawRowContext = createContext<DrawRow>(() => null);
+
+const Row = memo(function Row({ row }: { row: ProjectListRow }) {
+  return useContext(DrawRowContext)(row);
+});
+
+export const projectListKey = (row: ProjectListRow): string => `${row.machineId}:${row.key}`;
+export const renderProjectListRow = ({ item }: { item: ProjectListRow }): ReactElement => <Row row={item} />;
+
+/** Draws a row with what the page knows; `input` is a new one with every drawing of the page. */
+export function useDrawRow(input: ProjectListInput): DrawRow {
   const words = useWordsInUse();
-  const data = useMemo(() => projectListRows(blocks, tileColumns), [blocks, tileColumns]);
   // The rows keep one set of callbacks, which read what the page last drew with.
   const latest = useRef(input);
   latest.current = input;
@@ -176,9 +182,9 @@ export function useProjectList(input: ProjectListInput): {
     }),
     [],
   );
-  const renderItem = useCallback(
-    ({ item: row }: { item: ProjectListRow }): ReactElement | null => {
-      const { actions, summaryOf, groupsOpacityPercent } = latest.current;
+  return useMemo(
+    (): DrawRow => (row) => {
+      const { selectedSessionKey, appearance, voiceCallSessionKey, actions, summaryOf, groupsOpacityPercent } = input;
       // A group's own rows stand one step further in.
       const edge = LIST_EDGE + (row.inGroup === true ? LIST_STEP : 0);
       const drawn = ((): ReactElement | null => {
@@ -219,7 +225,7 @@ export function useProjectList(input: ProjectListInput): {
             );
           }
           case 'project':
-            return <ProjectHeader row={row} input={latest} />;
+            return <ProjectHeader row={row} input={input} />;
           case 'underHeader':
             return <UnderHeader row={row} actions={actions} />;
           case 'group':
@@ -252,18 +258,17 @@ export function useProjectList(input: ProjectListInput): {
               return <QuietRow text={SessionsPageCopy.sayHi} indent={edge} onPress={open} />;
             }
             // The project's remembered agent (GitHub #1426); a terminal only when no agent is offered.
-            const agent = latest.current.primaryAgent(header);
             const [machineId, target] = acting(row.machineId, header);
             return (
               <QuietRow
                 text={row.text}
                 indent={edge}
                 lead={<PlusGlyph size={18} color={appearance.muted} />}
-                onPress={() =>
-                  agent !== null
-                    ? actions.launchPrimary(machineId, target, agent)
-                    : actions.createProjectTerminal(machineId, target)
-                }
+                onPress={() => {
+                  const agent = latest.current.primaryAgent(header);
+                  if (agent !== null) actions.launchPrimary(machineId, target, agent);
+                  else actions.createProjectTerminal(machineId, target);
+                }}
               />
             );
           }
@@ -285,7 +290,7 @@ export function useProjectList(input: ProjectListInput): {
               </View>
             );
           case 'state':
-            return latest.current.hideStateCard(row.machineId, row.item) ? null : (
+            return input.hideStateCard(row.machineId, row.item) ? null : (
               <StateCard row={row} actions={actions} />
             );
         }
@@ -306,13 +311,11 @@ export function useProjectList(input: ProjectListInput): {
         </View>
       );
     },
-    // The list draws a row again only when its data or this changes: `words` is the language the rows speak.
-    [appearance, chat, selectedSessionKey, voiceCallSessionKey, words],
+    // `words` is the language the rows speak.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [chat, input, words],
   );
-  return { data, keyExtractor, renderItem };
 }
-
-const keyExtractor = (row: ProjectListRow): string => `${row.machineId}:${row.key}`;
 
 /**
  * Where a header's creating actions go: in the one list of every computer, the copy of the entry a session last
@@ -447,10 +450,10 @@ function ProjectHeader({
   input,
 }: {
   row: Extract<ProjectListRow, { kind: 'project' }>;
-  input: { readonly current: ProjectListInput };
+  input: ProjectListInput;
 }) {
   const { header, machineId } = row;
-  const { actions, hideProjectIcons, appearance, blocks } = input.current;
+  const { actions, hideProjectIcons, appearance } = input;
   const ink = useSidebarInk();
   const showIcons = useSettingsStore((state) => state.settings.sessionsShowProjectIcons);
   const chats = header.isNoProject === true;
@@ -471,7 +474,6 @@ function ProjectHeader({
   ) : showIcons ? (
     <ProjectIcon icon={header.icon} title={shownTitle} size={LIST_ICON} />
   ) : null;
-  const firstBlock = blocks[0];
   return (
     <HeaderRow
       title={title}
@@ -484,7 +486,7 @@ function ProjectHeader({
       containsActive={header.containsActive}
       counts={header}
       surface={appearance.background}
-      first={firstBlock?.kind === 'project' && firstBlock.card.header.key === header.key}
+      first={row.first}
       onToggle={() => actions.toggleProject(machineId, header)}
       onOpen={bot === undefined ? undefined : () => actions.openGbot(...acting(machineId, header))}
       onMenu={menu}
@@ -495,7 +497,13 @@ function ProjectHeader({
             title={shownTitle}
             onOpen={() => actions.projectComputers(...acting(machineId, header))}
           />
-          {chats || bot !== undefined ? null : <ProjectFoldersChip machineId={machineId} header={header} />}
+          {chats || bot !== undefined ? null : (
+            <ProjectFoldersChip
+              machineId={machineId}
+              header={header}
+              onToggle={() => actions.toggleFolders(machineId, header)}
+            />
+          )}
           {problem === undefined ? null : (
             <View style={styles.besideButton}>
               <HeaderButton

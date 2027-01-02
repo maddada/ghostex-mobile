@@ -51,6 +51,7 @@ import type { ChatDocument, ChatPill, QuestionListRow, QuestionListSection } fro
 import type { RustChat } from '../../rust/useRustChat';
 import { MenuRowView } from '../composer/MenuSheet';
 import { Sheet } from '../composer/Sheet';
+import { useSheetMount } from '../../../components/common/useSheetMount';
 import { CollabShareMenu } from './CollabShareMenu';
 import { answeredColor } from './askCard';
 import { laterAction, removeAction, rowAge, statusLabel } from './questionAge';
@@ -916,15 +917,7 @@ function withAlpha(color: string, alpha: number): string {
     .padStart(2, '0')}`;
 }
 
-/** The sheet a pill opens: that panel's rows, titled by the pill. `open` is the pill's id, or null. */
-export function PillMenuSheet({
-  chat,
-  document,
-  open,
-  onClose,
-  onHost,
-  over,
-}: {
+type PillMenuSheetProps = {
   chat: RustChat;
   document: ChatDocument;
   open: string | null;
@@ -941,7 +934,23 @@ export function PillMenuSheet({
    * that closes. Desktop: `stay_open` in native_chat/option_menu/window.rs.
    */
   over?: ReactNode;
-}) {
+};
+
+/** The sheet a pill opens: that panel's rows, titled by the pill. `open` is the pill's id, or null. */
+export function PillMenuSheet(props: PillMenuSheetProps) {
+  const { mounted, done } = useSheetMount(props.open !== null);
+  return mounted ? <PillMenuSheetBody {...props} onAfterClose={done} /> : null;
+}
+
+function PillMenuSheetBody({
+  chat,
+  document,
+  open,
+  onClose,
+  onHost,
+  over,
+  onAfterClose,
+}: PillMenuSheetProps & { onAfterClose: () => void }) {
   const styles = useStyles();
   const questions = open === 'resources' && (document.openQuestions?.total ?? 0) > 0;
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -953,10 +962,15 @@ export function PillMenuSheet({
   const shown = questions
     ? ({ id: 'resources', label: 'Chat Resources' } as ChatPill)
     : (document.chatPills ?? []).find((pill) => pill.id === open);
+  const openedSheet = useRef(false);
+  if (shown !== undefined) openedSheet.current = true;
   // A panel that went away (the subagents finished) takes its sheet with it.
   useEffect(() => {
     if (open !== null && shown === undefined) onClose();
   }, [open, shown, onClose]);
+  useEffect(() => {
+    if (open === null && !openedSheet.current) onAfterClose();
+  }, [open, onAfterClose]);
   const close = () => {
     // The Threads list goes back to its first step, as folding the panel did (desktop `pill_menu_closed`).
     if (open === 'threads') chat.dispatch({ type: 'toggleCoordinatorThreadsMore', step: 0 });
@@ -1019,6 +1033,7 @@ export function PillMenuSheet({
       onClose={close}
       onDismissed={onDismissed}
       nested={over}
+      onAfterClose={onAfterClose}
       title={
         open === INTRO_PILL
           ? (coordinatorIntro(document)?.title ?? shown?.label ?? '')

@@ -15,6 +15,7 @@
  */
 
 import type { GhostexAttentionKind, GhostexGbotsBot } from '../mobileSummary';
+import { sessionIdWord } from '../../sessions/shortSessionId';
 import { ACTIVE_SPACE_LABEL, activeBotIds, activeProjectEnds, ghostexAiRefs } from '../../spaces/activeProjects';
 import { isWorker } from '../coordinatorTree';
 import { mergedRepoIdentities, repoIdentity, type RepoIdentity } from './repo';
@@ -190,6 +191,7 @@ export type UnifiedMachineInput<S = unknown> = {
 };
 
 export type UnifiedSettings = {
+  showShortIds?: boolean;
   /** `unifiedWorkingSection`: working sessions fold into the Working shelf. */
   workingSection: boolean;
   /** `enableSessionParking`: parked sessions sit in the Parked shelf. */
@@ -408,18 +410,16 @@ function keeps(filter: UnifiedFilter, row: UnifiedRow<unknown>, machineKey: stri
   );
 }
 
-/** Builds the list. */
-/** Whether every word typed in the search field is in a row's title, project, branch or computer. */
-function queryMatches(query: string, row: UnifiedRow<unknown>): boolean {
-  const words = query
-    .toLowerCase()
-    .split(/\s+/u)
-    .filter((word) => word.length > 0);
+/** Each word must match the title, project, branch, computer or an enabled short ID. */
+function queryMatches(query: string, row: UnifiedRow<unknown>, showShortIds: boolean): boolean {
+  const words = query.split(/\s+/u).filter((word) => word.length > 0);
   if (words.length === 0) return true;
   const haystack = [row.session.title ?? '', row.repo.label, row.session.branch ?? '', row.machineLabel ?? '']
     .join('\n')
     .toLowerCase();
-  return words.every((word) => haystack.includes(word));
+  return words.every(
+    (word) => haystack.includes(word.toLowerCase()) || (showShortIds && sessionIdWord(word) === row.session.sessionId),
+  );
 }
 
 /**
@@ -427,14 +427,19 @@ function queryMatches(query: string, row: UnifiedRow<unknown>): boolean {
  * a repository, computer or Space pick the row does not match is cleared, and so is a search it does not match.
  * `null` when the filter already keeps the row. A row's computer key is `local` when its card names no computer.
  */
-export function admittingFilter(filter: UnifiedFilter, row: UnifiedRow<unknown>): UnifiedFilter | null {
+export function admittingFilter(
+  filter: UnifiedFilter,
+  row: UnifiedRow<unknown>,
+  showShortIds: boolean,
+): UnifiedFilter | null {
   const machineKey = row.machineLabel === null ? LOCAL_MACHINE_KEY : row.machine;
-  if (keeps(filter, row, machineKey) && queryMatches(filter.query ?? '', row)) return null;
+  const matches = queryMatches(filter.query ?? '', row, showShortIds);
+  if (keeps(filter, row, machineKey) && matches) return null;
   const lifted: UnifiedFilter = { ...filter };
   if (filter.repos.length > 0 && !filter.repos.includes(row.repo.key)) lifted.repos = [];
   if (filter.machines.length > 0 && !filter.machines.includes(machineKey)) lifted.machines = [];
   if (!spacesKeep(filter, row)) lifted.spaces = [];
-  if (!queryMatches(lifted.query ?? '', row)) lifted.query = '';
+  if (!matches) lifted.query = '';
   return lifted;
 }
 
@@ -592,7 +597,7 @@ export function buildUnifiedList<S>(
       row,
       key: unifiedCoordinatorKey(row.machine, session.projectId, session.sessionId),
       parent,
-      matched: keeps(filter, row, machineKey) && queryMatches(filter.query ?? '', row),
+      matched: keeps(filter, row, machineKey) && queryMatches(filter.query ?? '', row, settings.showShortIds === true),
     };
   });
   const byGlobalRef = new Map<string, NestInput<S>>();

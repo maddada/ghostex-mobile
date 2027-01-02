@@ -22,12 +22,15 @@ import {
 } from '../../settings/permissionLevel';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import BottomSheet from '../common/BottomSheet';
+import { useSheetMount } from '../common/useSheetMount';
 import { LevelChoices, SkipNoticeSheet } from './LevelChoices';
 import { usePermissionLabels } from './usePermissionLabels';
 
 const ASKED_STORAGE_KEY = 'ghostex.permissionLevelAsked.v1';
 /** How long other post-pairing prompts wait for a newly paired computer's first handshake. The sheet itself waits on. */
 const PRE_HANDSHAKE_WAIT_MS = 4_000;
+/** Grace period for SkipNoticeSheet's slide-out and iOS Modal dismissal before releasing the body. */
+const SKIP_CLOSE_SETTLE_MS = 450;
 
 async function readAsked(): Promise<Record<string, boolean>> {
   try {
@@ -51,13 +54,7 @@ async function markAsked(machineId: string): Promise<void> {
   }
 }
 
-export function PairingLevelSheet({
-  canPresent,
-  onOpenChange,
-  onSettled,
-  onSaved,
-  onError,
-}: {
+type PairingLevelSheetProps = {
   /** Sessions is in front, with no other sheet, overlay or question open. */
   canPresent: boolean;
   /** The sheet opened or closed, so another one-time sheet waits its turn. */
@@ -66,10 +63,31 @@ export function PairingLevelSheet({
   onSettled?: (machineId: string) => void;
   onSaved: (message: string) => void;
   onError: (message: string) => void;
-}) {
-  const appearance = useAppearance();
-  const styles = useMemo(() => createStyles(appearance), [appearance]);
+};
+
+export function PairingLevelSheet(props: PairingLevelSheetProps) {
   const pairedId = useJustPairedStore((state) => state.levelMachineId);
+  const [keepMounted, setKeepMounted] = useState(pairedId !== null);
+  if (pairedId !== null && !keepMounted) setKeepMounted(true);
+  const pairedIdRef = useRef(pairedId);
+  pairedIdRef.current = pairedId;
+  const onIdle = useCallback(() => {
+    if (pairedIdRef.current === null) setKeepMounted(false);
+  }, []);
+  return pairedId !== null || keepMounted ? (
+    <PairingLevelSheetBody {...props} pairedId={pairedId} onIdle={onIdle} />
+  ) : null;
+}
+
+function PairingLevelSheetBody({
+  pairedId,
+  canPresent,
+  onOpenChange,
+  onSettled,
+  onSaved,
+  onError,
+  onIdle,
+}: PairingLevelSheetProps & { pairedId: string | null; onIdle: () => void }) {
   const [shown, setShown] = useState<string | null>(null);
   const targetId = shown ?? pairedId;
   const machine = useMachinesStore((state) => state.machines.find((entry) => entry.id === targetId) ?? null);
@@ -223,38 +241,95 @@ export function PairingLevelSheet({
   };
 
   const visible = shown !== null && machine !== null && machine.id === shown;
+  const mainVisible = visible && !noticeOpen;
+  const skipVisible = visible && noticeOpen;
+  const mainSheet = useSheetMount(mainVisible);
+  const [skipMounted, setSkipMounted] = useState(skipVisible);
+  if (skipVisible && !skipMounted) setSkipMounted(true);
+  useEffect(() => {
+    if (skipVisible || !skipMounted) return undefined;
+    const timer = setTimeout(() => setSkipMounted(false), SKIP_CLOSE_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [skipVisible, skipMounted]);
+
+  useEffect(() => {
+    if (pairedId === null && shown === null && !mainSheet.mounted && !skipMounted) onIdle();
+  }, [pairedId, shown, mainSheet.mounted, skipMounted, onIdle]);
+
   return (
     <>
-      <BottomSheet visible={visible && !noticeOpen} onClose={close}>
-        <View style={styles.wrap} testID="pairing-level-sheet">
-          <Text style={styles.title}>{PermissionsCopy.sheet.title(computer)}</Text>
-          <Text style={styles.body}>{PermissionsCopy.sheet.body}</Text>
-          <LevelChoices
-            level={level}
-            disabled={busy}
-            onPick={setLevel}
-            folderTrustOffOn={folderTrustStaysOff ? computer : null}
-          />
-          <Text style={styles.body}>{PermissionsCopy.footer}</Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ busy }}
-            disabled={busy}
-            onPress={proceed}
-            style={({ pressed }) => [styles.button, pressed && styles.buttonPressed, busy && styles.busy]}
-          >
-            <Text style={styles.buttonLabel}>{busy ? PermissionsCopy.saving : PermissionsCopy.sheet.continue}</Text>
-          </Pressable>
-        </View>
-      </BottomSheet>
-      <SkipNoticeSheet
-        computer={computer}
-        visible={visible && noticeOpen}
-        busy={busy}
-        onCancel={() => setNoticeOpen(false)}
-        onConfirm={() => void save('skip-permissions')}
-      />
+      {mainSheet.mounted ? (
+        <PairingLevelDialog
+          visible={mainVisible}
+          computer={computer}
+          level={level}
+          busy={busy}
+          folderTrustStaysOff={folderTrustStaysOff}
+          onPick={setLevel}
+          onProceed={proceed}
+          onClose={close}
+          onClosed={mainSheet.done}
+        />
+      ) : null}
+      {skipMounted ? (
+        <SkipNoticeSheet
+          computer={computer}
+          visible={skipVisible}
+          busy={busy}
+          onCancel={() => setNoticeOpen(false)}
+          onConfirm={() => void save('skip-permissions')}
+        />
+      ) : null}
     </>
+  );
+}
+
+function PairingLevelDialog({
+  visible,
+  computer,
+  level,
+  busy,
+  folderTrustStaysOff,
+  onPick,
+  onProceed,
+  onClose,
+  onClosed,
+}: {
+  visible: boolean;
+  computer: string;
+  level: PermissionLevel;
+  busy: boolean;
+  folderTrustStaysOff: boolean;
+  onPick: (level: PermissionLevel) => void;
+  onProceed: () => void;
+  onClose: () => void;
+  onClosed: () => void;
+}) {
+  const appearance = useAppearance();
+  const styles = useMemo(() => createStyles(appearance), [appearance]);
+  return (
+    <BottomSheet visible={visible} onClose={onClose} onClosed={onClosed}>
+      <View style={styles.wrap} testID="pairing-level-sheet">
+        <Text style={styles.title}>{PermissionsCopy.sheet.title(computer)}</Text>
+        <Text style={styles.body}>{PermissionsCopy.sheet.body}</Text>
+        <LevelChoices
+          level={level}
+          disabled={busy}
+          onPick={onPick}
+          folderTrustOffOn={folderTrustStaysOff ? computer : null}
+        />
+        <Text style={styles.body}>{PermissionsCopy.footer}</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ busy }}
+          disabled={busy}
+          onPress={onProceed}
+          style={({ pressed }) => [styles.button, pressed && styles.buttonPressed, busy && styles.busy]}
+        >
+          <Text style={styles.buttonLabel}>{busy ? PermissionsCopy.saving : PermissionsCopy.sheet.continue}</Text>
+        </Pressable>
+      </View>
+    </BottomSheet>
   );
 }
 

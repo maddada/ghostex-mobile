@@ -7,6 +7,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 
+import { useIsFocused } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as Clipboard from 'expo-clipboard';
 import { StyleSheet, Text, View } from 'react-native';
@@ -194,11 +195,14 @@ function Run({
   const [pageBar, setPageBar] = useState<{ of: string; bar: PageBar } | null>(null);
   /** The item whose page sent something. */
   const [sentOn, setSentOn] = useState<string | null>(null);
+  const isFocused = useIsFocused();
   const pressPage = useRef<((id: PageBarRow | 'send') => void) | null>(null);
   useEffect(() => {
+    if (!isFocused) return undefined;
+    setNowMs(Date.now());
     const timer = setInterval(() => setNowMs(Date.now()), CLOCK_TICK_MS);
     return () => clearInterval(timer);
-  }, []);
+  }, [isFocused]);
 
   const step = run.step();
   const on = JSON.stringify(run.current);

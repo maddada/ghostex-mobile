@@ -1233,11 +1233,13 @@ export default function TerminalScreen({ navigation, route }: Props) {
       />
     ) : null;
   const broadcastMode = useBroadcastMode();
+  const agentTitleNeeded =
+    activeSession !== null && (agentOverlay.kind === 'delayedSend' || agentOverlay.kind === 'skills');
   const rawAgentSessionTitle =
     activeSession === null || activeSession.displayTitle.length === 0
       ? SessionCopy.fallbackTitle
       : activeSession.displayTitle;
-  const agentSessionTitle = useWasmMaskedText(rawAgentSessionTitle);
+  const agentSessionTitle = useWasmMaskedText(agentTitleNeeded ? rawAgentSessionTitle : '');
   // Shell tabs have no gxserver session record; the menu still names the thing
   // it acts on, so fall back to the tab's own title before the generic copy.
   const rawMenuTitle =
@@ -1246,7 +1248,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
       : activeTab !== null && activeTab.title.length > 0
         ? activeTab.title
         : SessionCopy.fallbackTitle;
-  const menuTitle = useWasmMaskedText(rawMenuTitle);
+  const menuTitle = useWasmMaskedText(menuVisible ? rawMenuTitle : '');
   const nativeTerminalMasking =
     typeof GhostexNative.supportsTerminalMasking === 'function' && GhostexNative.supportsTerminalMasking();
   const terminalCovered = broadcastMode && !nativeTerminalMasking;

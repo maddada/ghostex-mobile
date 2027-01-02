@@ -193,7 +193,10 @@ function QuestionPromptCard({ chat, document, room }: { chat: RustChat; document
   const cardHeight = Math.max(maxHeight, QUESTION_LEAST_HEIGHT + (allowCustom ? answerHeight : 0));
   // Leave the buttons (32), gap (8), footer padding and borders (24) below the input.
   // A longer reply scrolls inside the field when the keyboard leaves only a few lines.
-  const inputLimit = Math.max(36, Math.min(96, maxHeight - 64));
+  // In landscape Gboard can leave only 72 points. Keep both button targets at 32 and fit
+  // the field (30 including borders), row gap (4) and bottom padding (2) above the keyboard.
+  const compact = allowCustom && maxHeight < 38 + 64;
+  const inputLimit = compact ? 28 : Math.min(96, maxHeight - 64);
   const footer = (
     <>
       {allowCustom ? (
@@ -205,7 +208,7 @@ function QuestionPromptCard({ chat, document, room }: { chat: RustChat; document
               onSelectionChange={(event) => {
                 selection.current = event.nativeEvent.selection;
               }}
-              style={[styles.answerInput, { maxHeight: inputLimit }]}
+              style={[styles.answerInput, { maxHeight: inputLimit }, compact && styles.compactInput]}
               value={answerWords(other)}
               onChangeText={(words) => setOther(withWords(otherRef.current, words))}
               editable={!busy}
@@ -217,7 +220,13 @@ function QuestionPromptCard({ chat, document, room }: { chat: RustChat; document
               placeholder={draft.indices.length > 0 ? 'Add a note (optional)' : 'Or type your own answer'}
               placeholderTextColor={P.placeholder}
             />
-            <AddPicturesButton color={P.muted} pressedColor={P.pressedFill} disabled={busy} onPress={pictures.pick} />
+            <AddPicturesButton
+              style={compact && styles.compactPhoto}
+              color={P.muted}
+              pressedColor={P.pressedFill}
+              disabled={busy}
+              onPress={pictures.pick}
+            />
           </View>
           <AnswerPictureTiles
             answer={other}
@@ -246,6 +255,7 @@ function QuestionPromptCard({ chat, document, room }: { chat: RustChat; document
     <AskCard
       head={head}
       footer={footer}
+      footerStyle={compact && styles.compactFooter}
       style={{ maxHeight: cardHeight }}
       bodyStyle={styles.shrinks}
     >
@@ -371,6 +381,9 @@ const useStyles = themedStyles((P) => ({
     alignItems: 'center',
     gap: 8,
   },
+  compactFooter: { rowGap: 4, paddingBottom: 2 },
+  compactInput: { paddingVertical: 4 },
+  compactPhoto: { height: 28 },
   answerTiles: {
     paddingBottom: 8,
   },

@@ -26,6 +26,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useWasmMaskedTexts } from '../broadcast/wasmMask';
 import ActionSheet from '../components/common/ActionSheet';
 import BottomSheet from '../components/common/BottomSheet';
+import { useSheetMount } from '../components/common/useSheetMount';
 import KeyboardAvoidingContainer from '../components/common/keyboard/KeyboardAvoidingContainer';
 import { useKeyboardTop } from '../components/common/keyboard/keyboardFrame';
 import { NoticeCard } from '../components/common/NoticeCard';
@@ -119,6 +120,8 @@ export default function LivePagesScreen(_: Props) {
   // Other words or filters: their list starts at its top.
   useEffect(() => list.current?.scrollToOffset({ offset: 0, animated: false }), [filter]);
   const [sheet, setSheet] = useState<'project' | 'answered' | 'starred' | null>(null);
+  const answeredSheet = useSheetMount(sheet === 'answered');
+  const starredSheet = useSheetMount(sheet === 'starred');
   const [width, setWidth] = useState(0);
   const columns = Math.max(1, Math.floor((width - 24 + GAP) / (NARROWEST_CARD + GAP)));
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -347,30 +350,50 @@ export default function LivePagesScreen(_: Props) {
         onPick={(choice) => narrow({ project: choice })}
         onClose={() => setSheet(null)}
       />
-      <ActionSheet
-        visible={sheet === 'answered'}
-        title={LivePagesCopy.answeredTitle}
-        items={choices(answeredLabel, answered, (value) => narrow({ answered: value }))}
-        onClose={() => setSheet(null)}
-      />
-      <ActionSheet
-        visible={sheet === 'starred'}
-        title={LivePagesCopy.starredTitle}
-        items={choices(starredLabel, starred, (value) => narrow({ starred: value }))}
-        onClose={() => setSheet(null)}
-      />
+      {answeredSheet.mounted ? (
+        <ActionSheet
+          visible={sheet === 'answered'}
+          title={LivePagesCopy.answeredTitle}
+          items={choices(answeredLabel, answered, (value) => narrow({ answered: value }))}
+          onClose={() => setSheet(null)}
+          onClosed={answeredSheet.done}
+        />
+      ) : null}
+      {starredSheet.mounted ? (
+        <ActionSheet
+          visible={sheet === 'starred'}
+          title={LivePagesCopy.starredTitle}
+          items={choices(starredLabel, starred, (value) => narrow({ starred: value }))}
+          onClose={() => setSheet(null)}
+          onClosed={starredSheet.done}
+        />
+      ) : null}
     </KeyboardAvoidingContainer>
   );
 }
 
 /** The project filter: the projects that have Live pages, the ones with the most first. */
-function ProjectSheet({
+function ProjectSheet(props: {
+  visible: boolean;
+  projects: readonly ProjectChoice[];
+  picked: ProjectChoice | null;
+  shown: (text: string) => string;
+  onPick: (choice: ProjectChoice | null) => void;
+  onClose: () => void;
+}) {
+  const { mounted, done } = useSheetMount(props.visible);
+  if (!mounted) return null;
+  return <ProjectSheetBody {...props} onClosed={done} />;
+}
+
+function ProjectSheetBody({
   visible,
   projects,
   picked,
   shown,
   onPick,
   onClose,
+  onClosed,
 }: {
   visible: boolean;
   projects: readonly ProjectChoice[];
@@ -378,6 +401,7 @@ function ProjectSheet({
   shown: (text: string) => string;
   onPick: (choice: ProjectChoice | null) => void;
   onClose: () => void;
+  onClosed: () => void;
 }) {
   const { appearance, styles: find } = useFindStyles();
   const [typed, setTyped] = useState('');
@@ -392,7 +416,7 @@ function ProjectSheet({
     onPick(choice);
   };
   return (
-    <BottomSheet visible={visible} onClose={close}>
+    <BottomSheet visible={visible} onClose={close} onClosed={onClosed}>
       <Text style={find.sheetTitle}>{LivePagesCopy.project}</Text>
       <TextInput
         keyboardAppearance={appearance.light ? 'light' : 'dark'}

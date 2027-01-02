@@ -36,6 +36,7 @@ import type { RustChat } from '../../rust/useRustChat';
 import { useChatViewSize } from '../chatPlacement';
 import { Glyph as ComposerGlyph } from '../composer/icons';
 import { Sheet } from '../composer/Sheet';
+import { useSheetMount } from '../../../components/common/useSheetMount';
 import {
   ChatImagesProvider,
   useForkFromMessage,
@@ -76,20 +77,40 @@ export function SentHistoryPill({ open, onPress }: { open: boolean; onPress: () 
 }
 
 export function SentHistorySheet({ chat, document }: { chat: RustChat; document: ChatDocument }) {
+  const open = document.sentHistory?.open === true;
+  const { mounted, done } = useSheetMount(open);
+  return mounted ? (
+    <SentHistorySheetBody chat={chat} document={document} open={open} onAfterClose={done} />
+  ) : null;
+}
+
+function SentHistorySheetBody({
+  chat,
+  document,
+  open,
+  onAfterClose,
+}: {
+  chat: RustChat;
+  document: ChatDocument;
+  open: boolean;
+  onAfterClose: () => void;
+}) {
   const history = document.sentHistory;
+  const lastHistory = useRef(history);
+  if (history !== undefined) lastHistory.current = history;
+  const shown = history ?? lastHistory.current;
   const styles = useStyles();
   const P = useTranscriptTheme();
   const { height } = useChatViewSize();
   const dispatch = chat.dispatch;
   const fork = useForkFromMessage();
-  const [query, setQuery] = useState(history?.query ?? '');
+  const [query, setQuery] = useState(shown?.query ?? '');
   const [held, setHeld] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   /** An answered page or form to open once the sheet has gone (iOS). */
   const openAfterDismiss = useRef<UserAction | null>(null);
-  const open = history?.open === true;
   // Newest first, for the inverted list, which draws the first at the bottom.
-  const newestFirst = useMemo(() => [...(history?.items ?? [])].reverse(), [history?.items]);
+  const newestFirst = useMemo(() => [...(shown?.items ?? [])].reverse(), [shown?.items]);
   useEffect(() => {
     if (!open) {
       setQuery('');
@@ -97,7 +118,6 @@ export function SentHistorySheet({ chat, document }: { chat: RustChat; document:
       setCopied(null);
     }
   }, [open]);
-  if (history === undefined) return null;
   const close = () => dispatch({ type: 'sentHistoryClose' });
   const onDismissed = () => {
     const action = openAfterDismiss.current;
@@ -111,13 +131,13 @@ export function SentHistorySheet({ chat, document }: { chat: RustChat; document:
     else dispatch(action);
     close();
   };
-  if (!open)
+  if (!open || shown === undefined)
     return (
-      <Sheet visible={false} onClose={close} onDismissed={onDismissed} title="History">
+      <Sheet visible={false} onClose={close} onDismissed={onDismissed} onAfterClose={onAfterClose} title="History">
         {null}
       </Sheet>
     );
-  const items = history.items ?? [];
+  const items = shown.items ?? [];
   const canFork = fork !== null && document.forkFromMessageAvailable === true;
   const canRewind = document.rewindAvailable === true && document.rewindEnabled === true;
   const cardContext: SentCardContext = {
@@ -136,14 +156,14 @@ export function SentHistorySheet({ chat, document }: { chat: RustChat; document:
     if (!keepOpen) close();
     action();
   };
-  const caption = history.loadingMore ? 'Loading older…' : history.caption;
+  const caption = shown.loadingMore ? 'Loading older…' : shown.caption;
   let list;
-  if (history.loading && items.length === 0) {
+  if (shown.loading && items.length === 0) {
     list = <Text style={styles.empty}>Reading your messages…</Text>;
-  } else if (history.error !== null && history.error !== undefined) {
-    list = <Text style={styles.error}>{history.error}</Text>;
+  } else if (shown.error !== null && shown.error !== undefined) {
+    list = <Text style={styles.error}>{shown.error}</Text>;
   } else if (items.length === 0) {
-    list = <Text style={styles.empty}>{history.emptyLabel}</Text>;
+    list = <Text style={styles.empty}>{shown.emptyLabel}</Text>;
   } else {
     const renderCard = ({ item }: { item: SentHistoryItem }) => (
           <SentCard
@@ -200,7 +220,7 @@ export function SentHistorySheet({ chat, document }: { chat: RustChat; document:
           // The end of an inverted list is its top: the oldest card.
           onEndReachedThreshold={MORE_AHEAD}
           onEndReached={() => {
-            if (history.hasMore && !history.loadingMore) dispatch({ type: 'sentHistoryMore' });
+            if (shown.hasMore && !shown.loadingMore) dispatch({ type: 'sentHistoryMore' });
           }}
           ListFooterComponent={<Text style={styles.hint}>Tap a card to put it in the chat box; hold it for its actions.</Text>}
         />
@@ -208,7 +228,7 @@ export function SentHistorySheet({ chat, document }: { chat: RustChat; document:
     );
   }
   return (
-    <Sheet visible onClose={close} onDismissed={onDismissed} title="History" subtitle={caption}>
+    <Sheet visible onClose={close} onDismissed={onDismissed} onAfterClose={onAfterClose} title="History" subtitle={caption}>
       <View style={styles.sheetBody}>
         <View style={styles.search}>
           <ComposerGlyph name="search" size={14} color={P.muted} />
@@ -220,13 +240,13 @@ export function SentHistorySheet({ chat, document }: { chat: RustChat; document:
               setQuery(text);
               dispatch({ type: 'sentHistoryFilter', text });
             }}
-            placeholder={history.searchPlaceholder || 'Search your messages'}
+            placeholder={shown.searchPlaceholder || 'Search your messages'}
             placeholderTextColor={P.muted}
             autoCorrect={false}
             autoCapitalize="none"
           />
         </View>
-        <Filters history={history} dispatch={dispatch} />
+        <Filters history={shown} dispatch={dispatch} />
         {list}
       </View>
     </Sheet>

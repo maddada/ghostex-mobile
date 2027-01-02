@@ -28,6 +28,7 @@ import {
 import { AGENT_ICONS } from '../../../assets/agentIcons.generated';
 import { CountBadge } from '../../../components/common/CountBadge';
 import { SwitchRow } from '../../../components/common/SwitchRow';
+import { useSheetMount } from '../../../components/common/useSheetMount';
 import type { UserAction } from '../../rust/actions';
 import { Spinner } from '../cards/primitives';
 import { agentAccent } from './agentColors';
@@ -73,17 +74,7 @@ export type ModelSheetMode = {
   rows: JsonRecord[];
 };
 
-export function ModelMenuSheet({
-  menu,
-  visible,
-  ownProvider,
-  onClose,
-  dispatch,
-  mode,
-  header,
-  footer,
-  applyLabel,
-}: {
+type ModelMenuSheetProps = {
   menu: JsonRecord | null;
   visible: boolean;
   /**
@@ -107,7 +98,30 @@ export function ModelMenuSheet({
   /** Drawn under the button: what else can be done with the pick (`CoordinatorWorkPickRows.tsx`). */
   footer?: ReactNode;
   applyLabel?: string;
-}) {
+};
+
+export function ModelMenuSheet(props: ModelMenuSheetProps) {
+  const { visible, menu, onClose } = props;
+  // The picker goes away with the document's `modelMenu`, as desktop closes its card.
+  useEffect(() => {
+    if (visible && menu === null) onClose();
+  }, [visible, menu, onClose]);
+  const { mounted, done } = useSheetMount(visible && menu !== null);
+  return mounted ? <ModelMenuSheetBody {...props} onAfterClose={done} /> : null;
+}
+
+function ModelMenuSheetBody({
+  menu,
+  visible,
+  ownProvider,
+  onClose,
+  dispatch,
+  mode,
+  header,
+  footer,
+  applyLabel,
+  onAfterClose,
+}: ModelMenuSheetProps & { onAfterClose: () => void }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
   const { height } = useWindowDimensions();
@@ -135,8 +149,9 @@ export function ModelMenuSheet({
   const dispatchRef = useRef(dispatch);
   dispatchRef.current = dispatch;
 
+  const shown = visible && menu !== null;
   useEffect(() => {
-    if (!visible) return;
+    if (!shown) return;
     // Every visit starts on the session's own agent with an empty search (state.rs, `show_model_menu`).
     setHelpOpen(false);
     setCursor(null);
@@ -147,7 +162,7 @@ export function ModelMenuSheet({
     setModeOpen(false);
     scrollUntil.current = Date.now() + SCROLL_WINDOW_MS;
     dispatchRef.current({ type: 'modelMenuView', tab: null, query: '' });
-  }, [visible]);
+  }, [shown]);
 
   const tab = str(menu, 'tab');
   useEffect(() => {
@@ -156,11 +171,6 @@ export function ModelMenuSheet({
     setAbout(null);
     scrollUntil.current = Date.now() + SCROLL_WINDOW_MS;
   }, [tab]);
-
-  // The picker goes away with the document's `modelMenu`, as desktop closes its card.
-  useEffect(() => {
-    if (visible && menu === null) onClose();
-  }, [visible, menu, onClose]);
 
   const searchEnabled = isTrue(menu, 'searchEnabled');
   // Fetch latest models at the right end of the search field, as on desktop (`render_model_refresh`):
@@ -342,8 +352,9 @@ export function ModelMenuSheet({
 
   return (
     <Sheet
-      visible={visible && menu !== null}
+      visible={shown}
       onClose={onClose}
+      onAfterClose={onAfterClose}
       {...(open !== undefined
         ? { title: str(open, 'label'), onBack: () => setOpenButton(null) }
         : modeOpen && mode

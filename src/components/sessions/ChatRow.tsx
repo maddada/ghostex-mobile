@@ -16,8 +16,9 @@
  * full name when i hold on it": the menu's top has both (screens/sessions-screen/SessionsScreenOverlays.tsx).
  */
 
-import { memo, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Animated, I18nManager, Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native';
+import Reanimated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { AGENT_ICONS } from '../../assets/agentIcons.generated';
 import { useWasmMaskedText } from '../../broadcast/wasmMask';
@@ -41,12 +42,12 @@ import { useComputerTabIcon } from '../../machines/computerIcons';
 import { PLAIN_COMPUTER } from '../../machines/computerLook';
 import { useSettingsStore } from '../../settings/store';
 import { mixHexColors, SidebarPalette } from '../../theme/palette';
+import { useReduceMotion } from '../common/reduceMotion';
 import { useAway, useAwayOpacity, useAwayValue } from './AwayMark';
 import { ComputerIconGlyph } from './ComputerIconGlyph';
 import type { MenuAnchor } from './ContextMenu';
 import { crewTint } from './CoordinatorBadgeView';
 import {
-  ChevronDownGlyph,
   ChevronRightGlyph,
   ClockGlyph,
   CoordinatorGlyph,
@@ -56,8 +57,10 @@ import {
   HeadsetGlyph,
   PencilGlyph,
 } from './icons';
+import { FOLD_MOTION } from '../common/fold/motion';
 import MergedPrSheet from './MergedPrSheet';
 import { OPEN_DOT_SIZE, OpenDot } from './OpenDot';
+import { sameSessionItem } from './projectListRows';
 import { ds, inkStyleSheets, inkWash, STATUS_DOT_SIZE, useSidebarInk } from './rows';
 import { looksAsleep, useCompletionFlash, useRenameShake, useRowLabelClock } from './SessionRow';
 import {
@@ -71,6 +74,7 @@ import {
   unsentDotLabel,
 } from './sessionStatus';
 import StatusDotStack, { GhostexAiDot } from './StatusDotStack';
+import { useShortSessionId } from './ShortSessionId';
 import { ChipGlyph, type WorkChipActions } from './WorkChips';
 
 /** The list's side margin, where a project's arrow stands. */
@@ -128,13 +132,24 @@ function shortAge(atIso: string, nowMs: number): string | null {
   return minutes < 1440 ? `${Math.floor(minutes / 60)}h` : `${Math.floor(minutes / 1440)}d`;
 }
 
-/** The arrow of whatever folds: it points at the words beside it while closed, and down while open. */
+/** The arrow of whatever folds: it points at the words beside it while closed, and turns down as it opens. */
 export function FoldArrow({ collapsed }: { collapsed: boolean }) {
   const ink = useSidebarInk();
-  if (!collapsed) return <ChevronDownGlyph size={LIST_ARROW} color={ink.muted} />;
+  const reduceMotion = useReduceMotion();
+  const turn = useSharedValue(collapsed ? 0 : 1);
+  const drawn = useRef(collapsed);
+  useEffect(() => {
+    if (drawn.current === collapsed) return;
+    drawn.current = collapsed;
+    const to = collapsed ? 0 : 1;
+    turn.value = reduceMotion ? to : withTiming(to, FOLD_MOTION);
+  }, [collapsed, reduceMotion, turn]);
+  const turned = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.value * 90}deg` }] }));
   return (
     <View style={I18nManager.isRTL ? styles.mirrored : null}>
-      <ChevronRightGlyph size={LIST_ARROW} color={ink.muted} />
+      <Reanimated.View style={turned}>
+        <ChevronRightGlyph size={LIST_ARROW} color={ink.muted} />
+      </Reanimated.View>
     </View>
   );
 }
@@ -216,6 +231,7 @@ function ChatRow(props: ChatRowProps) {
   const maskedName = useWasmMaskedText(name);
   // Ghostex AI's name and a computer's own name stay real.
   const shownName = fixedName === undefined ? maskedName : name;
+  const id = useShortSessionId(item.chiefRow === true ? '' : session.sessionId, ink);
 
   const tag = resolveSessionTag(session, props.customSessionTags);
   const iconId = resolveAgentArtId(session.agentIcon, session.agentName.length > 0 ? session.agentName : session.agent);
@@ -368,7 +384,7 @@ function ChatRow(props: ChatRowProps) {
         ref={rowRef}
         accessibilityRole="button"
         // On Android a value alone would take the place of the words in the row.
-        accessibilityLabel={spokenValue === undefined ? undefined : shownName}
+        accessibilityLabel={spokenValue === undefined ? undefined : id ? `${shownName}, ${id.spoken}` : shownName}
         accessibilityValue={spokenValue}
         onPress={() => actions.open(item)}
         onLongPress={openMenu}
@@ -431,6 +447,7 @@ function ChatRow(props: ChatRowProps) {
         {nameText}
         <View style={styles.end}>
           {marks}
+          {id?.chip}
           {quota !== null ? (
             <View accessible accessibilityLabel={quotaBadgeAccessibilityLabel(quota)} style={styles.pair}>
               <ClockGlyph size={14} color={amber} />
@@ -460,20 +477,13 @@ function ChatRow(props: ChatRowProps) {
           onKeep={() => answer('keep')}
           onCleanUp={() => answer('cleanUp')}
           onClose={() => setSheet(false)}
+          onClosed={() => {
+            setSheet(false);
+            setSheetUsed(false);
+          }}
         />
       ) : null}
     </Animated.View>
-  );
-}
-
-function sameFields(left: unknown, right: unknown, depth = 0): boolean {
-  if (Object.is(left, right)) return true;
-  if (depth > 2 || left === null || right === null || typeof left !== 'object' || typeof right !== 'object')
-    return false;
-  const keys = Object.keys(right);
-  return (
-    keys.length === Object.keys(left).length &&
-    keys.every((key) => sameFields(left[key as never], right[key as never], depth + 1))
   );
 }
 
@@ -481,8 +491,7 @@ function sameFields(left: unknown, right: unknown, depth = 0): boolean {
 export default memo(ChatRow, (before, after) =>
   (Object.keys(after) as (keyof ChatRowProps)[]).every((key) =>
     key === 'item'
-      ? before.item.session === after.item.session &&
-        sameFields({ ...before.item, session: 0 }, { ...after.item, session: 0 })
+      ? sameSessionItem(before.item, after.item)
       : Object.is(before[key], after[key]),
   ),
 );

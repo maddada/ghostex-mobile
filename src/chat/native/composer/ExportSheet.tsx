@@ -26,6 +26,7 @@ import {
 
 import { MaskedPath } from '../../../broadcast/Masked';
 import { SwitchRow } from '../../../components/common/SwitchRow';
+import { useSheetMount } from '../../../components/common/useSheetMount';
 import { SLIDER_THUMB_SIZE, SLIDER_TOUCH_HEIGHT, useSliderTouch } from '../../../components/common/useSliderTouch';
 import {
   HANDOFF_HISTORY_STOPS,
@@ -72,19 +73,27 @@ type Stage =
   | { kind: 'done'; path: string }
   | { kind: 'failed'; message: string };
 
-export function ExportSheet({
-  visible,
-  machine,
-  projectId,
-  sessionId,
-  onClose,
-}: {
+type ExportSheetProps = {
   visible: boolean;
   machine: MachineConnectionTarget;
   projectId: string;
   sessionId: string;
   onClose: () => void;
-}) {
+};
+
+export function ExportSheet(props: ExportSheetProps) {
+  const { mounted, done } = useSheetMount(props.visible);
+  return mounted ? <ExportSheetBody {...props} onAfterClose={done} /> : null;
+}
+
+function ExportSheetBody({
+  visible,
+  machine,
+  projectId,
+  sessionId,
+  onClose,
+  onAfterClose,
+}: ExportSheetProps & { onAfterClose: () => void }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
   const [stage, setStage] = useState<Stage>({ kind: 'options' });
@@ -134,7 +143,6 @@ export function ExportSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, prefsLoaded, includeKey]);
 
-  if (!visible) return null;
   // Shown once the computer has counted, so a computer that would ignore `--last-turns` never shows it.
   const historySupported = turnCount !== null && turnCount.count !== null;
   const historyEstimate =
@@ -170,7 +178,13 @@ export function ExportSheet({
   };
 
   return (
-    <Sheet visible onClose={busy ? () => undefined : onClose} title={TITLE} maxHeight="90%">
+    <Sheet
+      visible={visible}
+      onClose={busy ? () => undefined : onClose}
+      onAfterClose={onAfterClose}
+      title={TITLE}
+      maxHeight="90%"
+    >
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.description}>{DESCRIPTION}</Text>
         {!done ? (

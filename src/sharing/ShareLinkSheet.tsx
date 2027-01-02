@@ -84,9 +84,22 @@ export function ShareLinkSheet({
   target: ShareSheetTarget | null;
   onClose: () => void;
 }) {
+  if (!visible || target === null) return null;
+  return <ShareLinkSheetBody machine={machine} target={target} onClose={onClose} />;
+}
+
+function ShareLinkSheetBody({
+  machine,
+  target,
+  onClose,
+}: {
+  machine: MachineConnectionTarget | undefined;
+  target: ShareSheetTarget;
+  onClose: () => void;
+}) {
   const appearance = useAppearance();
   const broadcastMode = useBroadcastMode();
-  useHoldAutoReload(visible && target !== null, 'share-link');
+  useHoldAutoReload(true, 'share-link');
   const safe = useModalSafeArea();
   const [state, setState] = useState<SharingState | null>(null);
   const [loading, setLoading] = useState(false);
@@ -101,7 +114,7 @@ export function ShareLinkSheet({
   /** Counts the reads of the sharing state, so one that a newer state overtook changes nothing. */
   const read = useRef(0);
   const linkKey =
-    machine === undefined || target === null
+    machine === undefined
       ? null
       : shareLinkKey(machine.id, target.kind === 'page' ? `page:${target.pageId}` : `port:${target.port}`);
 
@@ -128,14 +141,10 @@ export function ShareLinkSheet({
   }, [machine, supportsLinks]);
 
   useEffect(() => {
-    if (visible && machine && linkKey !== null) {
+    if (machine && linkKey !== null) {
       void reload();
-    } else if (!visible) {
-      setError(null);
-      setCopied(null);
-      setPickedPlace(null);
     }
-  }, [visible, machine, linkKey, reload]);
+  }, [machine, linkKey, reload]);
 
   const showCopied = useCallback((which: 'link' | 'code' | 'reference', ms: number) => {
     setCopied(which);
@@ -144,7 +153,7 @@ export function ShareLinkSheet({
 
   // While the sheet is open it says itself how its link goes, also one it finds being made.
   useEffect(() => {
-    if (!visible || linkKey === null) return undefined;
+    if (linkKey === null) return undefined;
     setBusy(isMakingShareLink(linkKey));
     return watchShareLink(linkKey, (outcome) => {
       setBusy(false);
@@ -159,10 +168,10 @@ export function ShareLinkSheet({
       }
       if (outcome.copied) showCopied('link', NEW_LINK_COPIED_MS);
     });
-  }, [visible, linkKey, reload, showCopied]);
+  }, [linkKey, reload, showCopied]);
 
   const activeShare: ShareItem | null = (() => {
-    if (!state || !target) return null;
+    if (!state) return null;
     if (target.kind === 'page') {
       return state.shares.find((s) => s.kind === 'page' && s.pageId === target.pageId) ?? null;
     }
@@ -170,12 +179,12 @@ export function ShareLinkSheet({
   })();
 
   const enabled = state?.config?.enabled ?? true;
-  const pageId = target?.kind === 'page' ? target.pageId : null;
-  const account = useOnlineAccount(visible && supportsLinks && pageId !== null ? machine : undefined);
+  const pageId = target.kind === 'page' ? target.pageId : null;
+  const account = useOnlineAccount(supportsLinks && pageId !== null ? machine : undefined);
   const { claude, error: claudeError, ask: askClaude } = useClaudePage(
-    visible && supportsLinks ? machine : undefined,
+    supportsLinks ? machine : undefined,
     pageId,
-    target?.title ?? '',
+    target.title,
   );
   const inChat = canSendToClaude(machine);
   const places: Place[] = ['computer'];
@@ -190,7 +199,7 @@ export function ShareLinkSheet({
       ? 'computer'
       : (pickedPlace ?? (last !== undefined && linked.includes(last) ? last : (linked[0] ?? last ?? 'computer')));
   const shownShare = activePlace === place ? activeShare : null;
-  useCopyGoingOnline(visible ? machine : undefined, activeShare?.online?.state === 'goingOnline', setState);
+  useCopyGoingOnline(machine, activeShare?.online?.state === 'goingOnline', setState);
 
   const enableSharing = async () => {
     if (!machine || busy) return;
@@ -211,7 +220,7 @@ export function ShareLinkSheet({
   };
 
   const createShare = () => {
-    if (!machine || !target || linkKey === null || busy) return;
+    if (!machine || linkKey === null || busy) return;
     keepPlace();
     const payload =
       target.kind === 'page'
@@ -257,12 +266,10 @@ export function ShareLinkSheet({
     else run();
   };
 
-  const rawTitleLabel =
-    target !== null ? (target.kind === 'page' ? target.title : `${target.title} (:${target.port})`) : '';
+  const rawTitleLabel = target.kind === 'page' ? target.title : `${target.title} (:${target.port})`;
   const titleLabel = useWasmMaskedText(rawTitleLabel);
   const shownError = useWasmMaskedText(error ?? claudeError ?? '');
   const c = useSheetColors();
-  if (!visible || !target) return null;
 
   const linkParts = (url: string, who: string, share: ShareItem | null) => {
     const working = share === null || (share.offline !== true && share.online?.state !== 'goingOnline');
@@ -456,7 +463,7 @@ export function ShareLinkSheet({
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <View style={[styles.backdrop, safe.frame]}>
         <SheetBackdrop onPress={onClose} hasCloseButton />
         <ScrollView

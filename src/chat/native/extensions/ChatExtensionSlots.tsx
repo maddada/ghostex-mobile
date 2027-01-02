@@ -166,8 +166,9 @@ function SlotView({
   // A height the page asked for with `ghostex.resize`, for this revision.
   const [asked, setAsked] = useState<{ revision: number; height: number } | null>(null);
 
-  // The page, again whenever its revision moves.
+  // The page, again whenever its revision moves; skipped while covered in Broadcast mode.
   useEffect(() => {
+    if (covered) return undefined;
     let live = true;
     setFailed(false);
     const revision = slot.revision;
@@ -185,7 +186,7 @@ function SlotView({
     return () => {
       live = false;
     };
-  }, [machine, session, slot.extension, slot.id, slot.revision]);
+  }, [covered, machine, session, slot.extension, slot.id, slot.revision]);
 
   const deliver = (message: unknown): void => deliverTo(webview.current, message);
 

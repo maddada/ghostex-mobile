@@ -4,21 +4,31 @@
  * held to its band, where a longer message scrolls (`useFoldCardPlacement`).
  */
 
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { GhostexStrokeWidth } from '../../theme/palette';
 import Modal from './AppModal';
 import { useFoldCardPlacement } from './foldAvoidance';
 import { useModalSafeArea } from './modalSafeArea';
+import { useModalFadeMount } from './useSheetMount';
 
 export type ProgressOverlayProps = {
   visible: boolean;
   message: string;
 };
 
-export default function ProgressOverlay({ visible, message }: ProgressOverlayProps) {
+export default function ProgressOverlay(props: ProgressOverlayProps) {
+  const { mounted, done } = useModalFadeMount(props.visible);
+  return mounted ? <ProgressOverlayBody {...props} onAfterClose={done} /> : null;
+}
+
+function ProgressOverlayBody({
+  visible,
+  message,
+  onAfterClose,
+}: ProgressOverlayProps & { onAfterClose: () => void }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const safe = useModalSafeArea();
@@ -26,8 +36,18 @@ export default function ProgressOverlay({ visible, message }: ProgressOverlayPro
   // Callers empty the message as they close it, and the card still shows while it fades out.
   const [shownMessage, setShownMessage] = useState(message);
   if (visible && message !== shownMessage) setShownMessage(message);
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  const onDismiss = useCallback(() => {
+    if (!visibleRef.current) onAfterClose();
+  }, [onAfterClose]);
   return (
-    <Modal visible={visible} transparent animationType="fade">
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      {...(Platform.OS === 'ios' ? { onDismiss } : {})}
+    >
       <View style={[styles.backdrop, safe.cardPadding(24), placement.style]}>
         <View
           style={[styles.card, { maxHeight: placement.maxHeight ?? '100%' }]}

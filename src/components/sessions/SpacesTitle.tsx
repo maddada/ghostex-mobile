@@ -24,11 +24,11 @@
  * name and the buttons go up a little, and the notice has the page's whole width below them, for a long computer name.
  */
 
-import { useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
-import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
+import { useWasmMaskedText, useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import { tileStatusLines, type TileStatusCounts } from '../../contract/grouping';
 import { SessionCopy, SessionGroupsCopy } from '../../copy';
 import { SessionsPageCopy } from '../../copy/sessionsPage';
@@ -37,7 +37,8 @@ import { dropPosition, foundSpaces, MANY_SPACES, movedTo } from '../../spaces/sp
 import { GhostexRadii } from '../../theme/palette';
 import { useAppearance } from '../../theme/useAppearance';
 import BottomSheet from '../common/BottomSheet';
-import { FixedHandle, ReorderHandle } from '../common/ReorderHandle';
+import { ReorderHandle, FixedHandle } from '../common/ReorderHandle';
+import { useSheetMount } from '../common/useSheetMount';
 import { ChevronDownGlyph, EyeGlyph, EyeOffGlyph } from './icons';
 import { useSidebarInk } from './rows';
 import { AutopilotGlyph, SpaceIcon } from './SpaceTabs';
@@ -87,115 +88,17 @@ export type SpacesTitleProps = {
 };
 
 export default function SpacesTitle(props: SpacesTitleProps): ReactElement {
-  const { spaces, selectedSpaceId, countsBySpaceId, onSelect, autopilot, hidden, workspace } = props;
+  const { spaces, selectedSpaceId, autopilot } = props;
   const appearance = useAppearance();
   const ink = useSidebarInk();
   const [open, setOpen] = useState(false);
+  const { mounted: pickerMounted, done: pickerDone } = useSheetMount(open);
   const [titleRoom, setTitleRoom] = useState(0);
   const { fontScale } = useWindowDimensions();
   const [, setMeasured] = useState(0);
-  const [typed, setTyped] = useState('');
-  const [drag, setDrag] = useState<{ id: string; dy: number } | null>(null);
-  const frames = useRef(new Map<string, { y: number; height: number }>());
-  const show = (): void => {
-    setTyped('');
-    setOpen(true);
-  };
-  const many = spaces.length >= MANY_SPACES;
-  const movable = many && typed.trim().length === 0 ? spaces.filter(props.canMove).map((space) => space.spaceId) : [];
-  const move = (spaceId: string, position: number): void => {
-    const next = movedTo(movable, spaceId, position);
-    if (next !== movable) props.onOrder(next);
-  };
-  const drop = (spaceId: string, dy: number): void => {
-    setDrag(null);
-    const frame = frames.current.get(spaceId);
-    if (frame === undefined) return;
-    move(spaceId, dropPosition(movable, spaceId, frame.y + frame.height / 2 + dy, frames.current));
-  };
-  const projectsBySpace = new Map(open ? spaces.map((space) => [space.spaceId, props.projectsIn(space.spaceId)]) : []);
-  const mask = useWasmMaskedTexts(
-    spaces.flatMap((space) => [
-      space.name,
-      space.joinedWorkspaceName ?? '',
-      projectsBySpace.get(space.spaceId) ?? '',
-    ]),
-  );
   const selected = spaces.find((space) => space.spaceId === selectedSpaceId);
-  const title = autopilot?.shown === true ? SessionCopy.autopilotKindLabel : mask(selected?.name ?? '');
-  const found = open && many ? foundSpaces(spaces, typed) : spaces;
-  const colorOf = (counts: TileStatusCounts | undefined): string | null =>
-    counts === undefined ? null : tileStatusColor(counts);
-  const row = (
-    key: string,
-    shown: boolean,
-    icon: ReactNode,
-    name: string,
-    under: string,
-    counts: TileStatusCounts | undefined,
-    onPress: () => void,
-    onLongPress: (() => void) | undefined,
-    /** The row has a handle beside it, and the two share one highlight. */
-    withHandle = false,
-  ): ReactElement => {
-    const color = colorOf(counts);
-    return (
-      <Pressable
-        key={key}
-        accessibilityRole="button"
-        accessibilityState={{ selected: shown }}
-        accessibilityLabel={[name, under, ...(counts === undefined ? [] : tileStatusLines(counts))]
-          .filter((part) => part.length > 0)
-          .join(', ')}
-        accessibilityHint={onLongPress === undefined ? undefined : SessionsPageCopy.spaceMenuHint}
-        onPress={() => {
-          setOpen(false);
-          onPress();
-        }}
-        onLongPress={
-          onLongPress === undefined
-            ? undefined
-            : () => {
-                setOpen(false);
-                onLongPress();
-              }
-        }
-        style={({ pressed }) => [styles.sheetRow, (shown && !withHandle) || (pressed && !shown) ? { backgroundColor: appearance.cardActive } : null]}
-      >
-        <View style={styles.lead}>{icon}</View>
-        <View style={styles.words}>
-          <Text
-            style={[styles.name, shown ? styles.nameShown : null, { color: appearance.foreground }]}
-            numberOfLines={2}
-          >
-            {name}
-          </Text>
-          {under.length > 0 ? (
-            <Text style={[styles.under, { color: ink.muted }]} numberOfLines={1}>
-              {under}
-            </Text>
-          ) : null}
-        </View>
-        {color !== null ? <View style={[styles.dot, { backgroundColor: color }]} /> : null}
-      </Pressable>
-    );
-  };
-  /**
-   * A row that keeps its place, beside rows with a handle.
-   *
-   * CDXC:Spaces 2026-12-31 DECISION:
-   * User, of the Spaces sheet: "here, please add the handle for active projects, but make it a little bit dimmed so all of them align their dots." So every row that can't be moved has the handle too, dimmed and without a function.
-   */
-  const fixedRow = (key: string, shown: boolean, line: ReactElement): ReactElement =>
-    movable.length === 0 ? (
-      line
-    ) : (
-      <View key={key} style={[styles.movable, shown ? { backgroundColor: appearance.cardActive } : null]}>
-        <View style={styles.words}>{line}</View>
-        <FixedHandle color={ink.muted} />
-      </View>
-    );
-  const hiddenColor = colorOf(hidden?.counts);
+  const maskedSelectedName = useWasmMaskedText(selected?.name ?? '');
+  const title = autopilot?.shown === true ? SessionCopy.autopilotKindLabel : maskedSelectedName;
   const scale = titleScale(title, titleRoom);
   return (
     <>
@@ -206,7 +109,7 @@ export default function SpacesTitle(props: SpacesTitleProps): ReactElement {
             accessibilityLabel={title}
             accessibilityHint={SessionsPageCopy.titleHint}
             accessibilityState={{ expanded: open }}
-            onPress={show}
+            onPress={() => setOpen(true)}
             onLongPress={props.onMenu}
             onLayout={(event) => setTitleRoom(event.nativeEvent.layout.width)}
             style={styles.title}
@@ -248,138 +151,255 @@ export default function SpacesTitle(props: SpacesTitleProps): ReactElement {
           </View>
         )}
       </View>
-      <BottomSheet visible={open} onClose={() => setOpen(false)} scrollEnabled={drag === null}>
-        {/* Android's windows are outside the app's own gesture root. */}
-        <GestureHandlerRootView style={styles.sheet}>
-          <View style={styles.sheetHead}>
-            <Text style={[styles.sheetTitle, { color: appearance.foreground }]} accessibilityRole="header">
-              {SessionsPageCopy.spaces}
+      {pickerMounted ? (
+        <SpacesPickerSheet {...props} open={open} onClose={() => setOpen(false)} onClosed={pickerDone} />
+      ) : null}
+    </>
+  );
+}
+
+function SpacesPickerSheet(
+  props: SpacesTitleProps & {
+    open: boolean;
+    onClose: () => void;
+    onClosed: () => void;
+  },
+): ReactElement {
+  const { spaces, selectedSpaceId, countsBySpaceId, onSelect, autopilot, hidden, workspace, open, onClose, onClosed } =
+    props;
+  const appearance = useAppearance();
+  const ink = useSidebarInk();
+  const [typed, setTyped] = useState('');
+  const [drag, setDrag] = useState<{ id: string; dy: number } | null>(null);
+  const frames = useRef(new Map<string, { y: number; height: number }>());
+  useEffect(() => {
+    if (open) setTyped('');
+  }, [open]);
+  const many = spaces.length >= MANY_SPACES;
+  const movable = many && typed.trim().length === 0 ? spaces.filter(props.canMove).map((space) => space.spaceId) : [];
+  const move = (spaceId: string, position: number): void => {
+    const next = movedTo(movable, spaceId, position);
+    if (next !== movable) props.onOrder(next);
+  };
+  const drop = (spaceId: string, dy: number): void => {
+    setDrag(null);
+    const frame = frames.current.get(spaceId);
+    if (frame === undefined) return;
+    move(spaceId, dropPosition(movable, spaceId, frame.y + frame.height / 2 + dy, frames.current));
+  };
+  const projectsBySpace = new Map(open ? spaces.map((space) => [space.spaceId, props.projectsIn(space.spaceId)]) : []);
+  const mask = useWasmMaskedTexts(
+    spaces.flatMap((space) => [
+      space.name,
+      space.joinedWorkspaceName ?? '',
+      projectsBySpace.get(space.spaceId) ?? '',
+    ]),
+  );
+  const found = open && many ? foundSpaces(spaces, typed) : spaces;
+  const colorOf = (counts: TileStatusCounts | undefined): string | null =>
+    counts === undefined ? null : tileStatusColor(counts);
+  const row = (
+    key: string,
+    shown: boolean,
+    icon: ReactNode,
+    name: string,
+    under: string,
+    counts: TileStatusCounts | undefined,
+    onPress: () => void,
+    onLongPress: (() => void) | undefined,
+    /** The row has a handle beside it, and the two share one highlight. */
+    withHandle = false,
+  ): ReactElement => {
+    const color = colorOf(counts);
+    return (
+      <Pressable
+        key={key}
+        accessibilityRole="button"
+        accessibilityState={{ selected: shown }}
+        accessibilityLabel={[name, under, ...(counts === undefined ? [] : tileStatusLines(counts))]
+          .filter((part) => part.length > 0)
+          .join(', ')}
+        accessibilityHint={onLongPress === undefined ? undefined : SessionsPageCopy.spaceMenuHint}
+        onPress={() => {
+          onClose();
+          onPress();
+        }}
+        onLongPress={
+          onLongPress === undefined
+            ? undefined
+            : () => {
+                onClose();
+                onLongPress();
+              }
+        }
+        style={({ pressed }) => [styles.sheetRow, (shown && !withHandle) || (pressed && !shown) ? { backgroundColor: appearance.cardActive } : null]}
+      >
+        <View style={styles.lead}>{icon}</View>
+        <View style={styles.words}>
+          <Text
+            style={[styles.name, shown ? styles.nameShown : null, { color: appearance.foreground }]}
+            numberOfLines={2}
+          >
+            {name}
+          </Text>
+          {under.length > 0 ? (
+            <Text style={[styles.under, { color: ink.muted }]} numberOfLines={1}>
+              {under}
             </Text>
-            {workspace}
-          </View>
-          {many ? (
-            <TextInput
-              accessibilityLabel={SessionsPageCopy.findSpace}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardAppearance={appearance.light ? 'light' : 'dark'}
-              onChangeText={setTyped}
-              onSubmitEditing={() => {
-                const first = typed.trim().length > 0 ? found[0] : undefined;
-                if (first === undefined) return;
-                setOpen(false);
-                onSelect(first.spaceId);
-              }}
-              placeholder={SessionsPageCopy.findSpace}
-              placeholderTextColor={appearance.muted}
-              returnKeyType="go"
-              style={[
-                styles.search,
-                { backgroundColor: appearance.input, borderColor: appearance.border, color: appearance.foreground },
-              ]}
-              value={typed}
-            />
           ) : null}
-          {found.length === 0 ? (
-            <Text style={[styles.under, styles.none, { color: ink.muted }]}>{SessionsPageCopy.noSpaceFound}</Text>
-          ) : null}
-          {autopilot === undefined || typed.trim().length > 0
-            ? null
-            : fixedRow(
+        </View>
+        {color !== null ? <View style={[styles.dot, { backgroundColor: color }]} /> : null}
+      </Pressable>
+    );
+  };
+  /**
+   * A row that keeps its place, beside rows with a handle.
+   *
+   * CDXC:Spaces 2026-12-31 DECISION:
+   * User, of the Spaces sheet: "here, please add the handle for active projects, but make it a little bit dimmed so all of them align their dots." So every row that can't be moved has the handle too, dimmed and without a function.
+   */
+  const fixedRow = (key: string, shown: boolean, line: ReactElement): ReactElement =>
+    movable.length === 0 ? (
+      line
+    ) : (
+      <View key={key} style={[styles.movable, shown ? { backgroundColor: appearance.cardActive } : null]}>
+        <View style={styles.words}>{line}</View>
+        <FixedHandle color={ink.muted} />
+      </View>
+    );
+  const hiddenColor = colorOf(hidden?.counts);
+  return (
+    <BottomSheet visible={open} onClose={onClose} onClosed={onClosed} scrollEnabled={drag === null}>
+      {/* Android's windows are outside the app's own gesture root. */}
+      <GestureHandlerRootView style={styles.sheet}>
+        <View style={styles.sheetHead}>
+          <Text style={[styles.sheetTitle, { color: appearance.foreground }]} accessibilityRole="header">
+            {SessionsPageCopy.spaces}
+          </Text>
+          {workspace}
+        </View>
+        {many ? (
+          <TextInput
+            accessibilityLabel={SessionsPageCopy.findSpace}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardAppearance={appearance.light ? 'light' : 'dark'}
+            onChangeText={setTyped}
+            onSubmitEditing={() => {
+              const first = typed.trim().length > 0 ? found[0] : undefined;
+              if (first === undefined) return;
+              onClose();
+              onSelect(first.spaceId);
+            }}
+            placeholder={SessionsPageCopy.findSpace}
+            placeholderTextColor={appearance.muted}
+            returnKeyType="go"
+            style={[
+              styles.search,
+              { backgroundColor: appearance.input, borderColor: appearance.border, color: appearance.foreground },
+            ]}
+            value={typed}
+          />
+        ) : null}
+        {found.length === 0 ? (
+          <Text style={[styles.under, styles.none, { color: ink.muted }]}>{SessionsPageCopy.noSpaceFound}</Text>
+        ) : null}
+        {autopilot === undefined || typed.trim().length > 0
+          ? null
+          : fixedRow(
+              'autopilot',
+              autopilot.shown,
+              row(
                 'autopilot',
                 autopilot.shown,
-                row(
-                  'autopilot',
-                  autopilot.shown,
-                  <AutopilotGlyph size={LEAD} color={ink.muted} />,
-                  SessionCopy.autopilotKindLabel,
-                  '',
-                  autopilot.counts,
-                  autopilot.onPress,
-                  undefined,
-                  movable.length > 0,
-                ),
-              )}
-          {found.map((space) => {
-            const shown = space.spaceId === selectedSpaceId && autopilot?.shown !== true;
-            const at = movable.indexOf(space.spaceId);
-            const name = mask(space.name);
-            const projects = mask(projectsBySpace.get(space.spaceId) ?? '');
-            const from = space.joinedWorkspaceName === undefined ? '' : mask(space.joinedWorkspaceName);
-            const under = [from, projects.toLowerCase() === name.toLowerCase() ? '' : projects]
-              .filter((part) => part.length > 0)
-              .join(' · ');
-            const line = row(
-              space.spaceId,
-              shown,
-              <View style={space.hidden ? styles.dimmed : null}>
-                <SpaceIcon item={space} size={LEAD} />
-              </View>,
-              name,
-              under,
-              countsBySpaceId[space.spaceId],
-              () => onSelect(space.spaceId),
-              () => props.onSpaceMenu(space),
-              movable.length > 0,
-            );
-            if (at < 0) return fixedRow(space.spaceId, shown, line);
-            const dy = drag !== null && drag.id === space.spaceId ? drag.dy : null;
-            return (
-              // A view of its own from the start: one Android only makes once the row lifts takes the touch away.
-              <View
-                key={space.spaceId}
-                collapsable={false}
-                onLayout={(event) => {
-                  const { y, height } = event.nativeEvent.layout;
-                  frames.current.set(space.spaceId, { y, height });
-                }}
-                style={[
-                  styles.movable,
-                  dy === null
-                    ? shown
-                      ? { backgroundColor: appearance.cardActive }
-                      : null
-                    : [styles.lifted, { backgroundColor: appearance.cardActive, transform: [{ translateY: dy }] }],
-                ]}
-              >
-                <View style={styles.words}>{line}</View>
-                <ReorderHandle
-                  label={SessionGroupsCopy.tags.handleLabel(name, at + 1, movable.length)}
-                  color={ink.muted}
-                  onAccessibilityAction={(event) =>
-                    move(space.spaceId, at + (event.nativeEvent.actionName === 'moveUp' ? -1 : 1))
-                  }
-                  onLift={() => setDrag({ id: space.spaceId, dy: 0 })}
-                  onMove={(moved) => setDrag({ id: space.spaceId, dy: moved })}
-                  onDrop={(moved) => drop(space.spaceId, moved)}
-                  onCancel={() => setDrag(null)}
-                />
-              </View>
-            );
-          })}
-          {hidden === undefined || typed.trim().length > 0 ? null : (
-            // It stays open: what comes back is in this list.
-            <Pressable
-              accessibilityRole="switch"
-              accessibilityState={{ checked: hidden.shown }}
-              accessibilityLabel={[SessionsPageCopy.showHidden, ...(hidden.counts === undefined ? [] : tileStatusLines(hidden.counts))].join(', ')}
-              onPress={hidden.onPress}
-              style={({ pressed }) => [
-                styles.sheetRow,
-                movable.length > 0 ? styles.besideHandles : null,
-                pressed ? { backgroundColor: appearance.cardActive } : null,
+                <AutopilotGlyph size={LEAD} color={ink.muted} />,
+                SessionCopy.autopilotKindLabel,
+                '',
+                autopilot.counts,
+                autopilot.onPress,
+                undefined,
+                movable.length > 0,
+              ),
+            )}
+        {found.map((space) => {
+          const shown = space.spaceId === selectedSpaceId && autopilot?.shown !== true;
+          const at = movable.indexOf(space.spaceId);
+          const name = mask(space.name);
+          const projects = mask(projectsBySpace.get(space.spaceId) ?? '');
+          const from = space.joinedWorkspaceName === undefined ? '' : mask(space.joinedWorkspaceName);
+          const under = [from, projects.toLowerCase() === name.toLowerCase() ? '' : projects]
+            .filter((part) => part.length > 0)
+            .join(' · ');
+          const line = row(
+            space.spaceId,
+            shown,
+            <View style={space.hidden ? styles.dimmed : null}>
+              <SpaceIcon item={space} size={LEAD} />
+            </View>,
+            name,
+            under,
+            countsBySpaceId[space.spaceId],
+            () => onSelect(space.spaceId),
+            () => props.onSpaceMenu(space),
+            movable.length > 0,
+          );
+          if (at < 0) return fixedRow(space.spaceId, shown, line);
+          const dy = drag !== null && drag.id === space.spaceId ? drag.dy : null;
+          return (
+            // A view of its own from the start: one Android only makes once the row lifts takes the touch away.
+            <View
+              key={space.spaceId}
+              collapsable={false}
+              onLayout={(event) => {
+                const { y, height } = event.nativeEvent.layout;
+                frames.current.set(space.spaceId, { y, height });
+              }}
+              style={[
+                styles.movable,
+                dy === null
+                  ? shown
+                    ? { backgroundColor: appearance.cardActive }
+                    : null
+                  : [styles.lifted, { backgroundColor: appearance.cardActive, transform: [{ translateY: dy }] }],
               ]}
             >
-              <View style={styles.lead}>
-                {hidden.shown ? <EyeGlyph size={LEAD} color={ink.muted} /> : <EyeOffGlyph size={LEAD} color={ink.muted} />}
-              </View>
-              <Text style={[styles.words, styles.name, { color: ink.muted }]}>{SessionsPageCopy.showHidden}</Text>
-              {hiddenColor === null ? null : <View style={[styles.dot, { backgroundColor: hiddenColor }]} />}
-            </Pressable>
-          )}
-        </GestureHandlerRootView>
-      </BottomSheet>
-    </>
+              <View style={styles.words}>{line}</View>
+              <ReorderHandle
+                label={SessionGroupsCopy.tags.handleLabel(name, at + 1, movable.length)}
+                color={ink.muted}
+                onAccessibilityAction={(event) =>
+                  move(space.spaceId, at + (event.nativeEvent.actionName === 'moveUp' ? -1 : 1))
+                }
+                onLift={() => setDrag({ id: space.spaceId, dy: 0 })}
+                onMove={(moved) => setDrag({ id: space.spaceId, dy: moved })}
+                onDrop={(moved) => drop(space.spaceId, moved)}
+                onCancel={() => setDrag(null)}
+              />
+            </View>
+          );
+        })}
+        {hidden === undefined || typed.trim().length > 0 ? null : (
+          // It stays open: what comes back is in this list.
+          <Pressable
+            accessibilityRole="switch"
+            accessibilityState={{ checked: hidden.shown }}
+            accessibilityLabel={[SessionsPageCopy.showHidden, ...(hidden.counts === undefined ? [] : tileStatusLines(hidden.counts))].join(', ')}
+            onPress={hidden.onPress}
+            style={({ pressed }) => [
+              styles.sheetRow,
+              movable.length > 0 ? styles.besideHandles : null,
+              pressed ? { backgroundColor: appearance.cardActive } : null,
+            ]}
+          >
+            <View style={styles.lead}>
+              {hidden.shown ? <EyeGlyph size={LEAD} color={ink.muted} /> : <EyeOffGlyph size={LEAD} color={ink.muted} />}
+            </View>
+            <Text style={[styles.words, styles.name, { color: ink.muted }]}>{SessionsPageCopy.showHidden}</Text>
+            {hiddenColor === null ? null : <View style={[styles.dot, { backgroundColor: hiddenColor }]} />}
+          </Pressable>
+        )}
+      </GestureHandlerRootView>
+    </BottomSheet>
   );
 }
 

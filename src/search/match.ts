@@ -8,6 +8,7 @@
  */
 
 import { withinOneEdit } from '../screens/settings/search/fuzzyMatch';
+import { sessionIdWord } from '../sessions/shortSessionId';
 
 /** Where words are in a text, as string index ranges. */
 export type Ranges = [number, number][];
@@ -38,8 +39,8 @@ export function fold(text: string): string {
   return out;
 }
 
-/** The words and quoted phrases a query looks for, folded, with the quotes iPhone keyboards type made plain. */
-export function searchTerms(query: string): string[] {
+/** Preserve the spelling of identifiers before accent folding for names. */
+function rawTerms(query: string): string[] {
   const out: string[] = [];
   let current = '';
   let inQuotes = false;
@@ -63,7 +64,13 @@ export function searchTerms(query: string): string[] {
     }
   }
   flush();
-  return out.map(fold).filter((term) => term.length > 0);
+  return out;
+}
+
+export function searchTerms(query: string): string[] {
+  return rawTerms(query)
+    .map(fold)
+    .filter((term) => term.length > 0);
 }
 
 /** A name with its folded form, so a key press compares it without folding it again. */
@@ -103,6 +110,19 @@ export class Matcher {
 
   get empty(): boolean {
     return this.terms.length === 0;
+  }
+
+  /** After an ID matches, the remaining words must still match the name or project. */
+  static idQueries(query: string): Map<string, Matcher> {
+    const words = rawTerms(query);
+    const queries = new Map<string, Matcher>();
+    for (const word of words) {
+      const id = sessionIdWord(word);
+      if (id === null || queries.has(id)) continue;
+      const rest = words.filter((part) => sessionIdWord(part) !== id);
+      queries.set(id, new Matcher('', rest.map(fold).filter(Boolean)));
+    }
+    return queries;
   }
 
   /** 1 when every word is a whole word of `folded`, 0.8 when one only starts a word, 0.3 inside one; null without one. */

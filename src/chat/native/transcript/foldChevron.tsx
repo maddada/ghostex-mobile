@@ -12,6 +12,7 @@
 import { useEffect } from 'react';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 
+import { FOLD_MOTION } from '../../../components/common/fold/motion';
 import { FOLD_MS } from './foldMotion';
 import { Glyph } from './icons';
 
@@ -23,18 +24,21 @@ export function FoldChevron({
   color,
   half = false,
   hideWhenShut = false,
+  withBox = false,
 }: {
   open: boolean;
   size: number;
   color: string;
   half?: boolean;
   hideWhenShut?: boolean;
+  /** Beside what a `FoldBox` opens: it turns as that moves. */
+  withBox?: boolean;
 }) {
   const reduceMotion = useReducedMotion();
   const turn = useSharedValue(open ? 1 : 0);
   useEffect(() => {
-    turn.value = reduceMotion ? (open ? 1 : 0) : withTiming(open ? 1 : 0, { duration: FOLD_MS, easing: CURVE });
-  }, [open, reduceMotion, turn]);
+    turn.value = reduceMotion ? (open ? 1 : 0) : withTiming(open ? 1 : 0, withBox ? FOLD_MOTION : { duration: FOLD_MS, easing: CURVE });
+  }, [open, reduceMotion, turn, withBox]);
   const degrees = half ? 180 : 90;
   const style = useAnimatedStyle(() => ({
     transform: [{ rotate: `${turn.value * degrees}deg` }],
