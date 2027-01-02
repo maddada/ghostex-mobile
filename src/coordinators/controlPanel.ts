@@ -203,6 +203,9 @@ function withItsYes(merged: unknown, mine: unknown, latest: unknown): unknown {
   return 'confirmed' in latest && merged.text !== mine.text ? { ...merged, confirmed: latest.confirmed } : merged;
 }
 
+/** Whether a list is one choice with its order, as the models of a kind of work are: its rows have no ids to go by. */
+const isOneChoice = (list: unknown[]): boolean => list.some((item) => plainObject(item) && !('id' in item));
+
 /** `draft` with what changed from `old` to `latest` taken over wherever the user had not edited it. */
 export function rebase<T>(old: unknown, draft: T, latest: T): T;
 export function rebase(old: unknown, draft: unknown, latest: unknown): unknown {
@@ -218,7 +221,12 @@ export function rebase(old: unknown, draft: unknown, latest: unknown): unknown {
   }
   if (same(draft, old)) return latest;
   // A list both changed: the user's, without what was taken out meanwhile and with what was added.
-  if (Array.isArray(old) && Array.isArray(draft) && Array.isArray(latest)) {
+  if (
+    Array.isArray(old) &&
+    Array.isArray(draft) &&
+    Array.isArray(latest) &&
+    ![old, draft, latest].some(isOneChoice)
+  ) {
     const has = (list: unknown[], item: unknown) => list.some((other) => same(other, item));
     return [
       ...draft

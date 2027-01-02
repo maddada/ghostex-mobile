@@ -46,7 +46,11 @@ const isBranch = (value: unknown): value is object => typeof value === 'object' 
 function raw(from: unknown, to: unknown, where: string): string[] {
   if (same(from, to)) return [];
   const name = where === '' ? '' : `${where}: `;
-  if (!isBranch(from) && !isBranch(to)) return [`${name}${String(from ?? '–')} → ${String(to ?? '–')}`];
+  const isPlain = (side: unknown) => !isBranch(side) && side !== null && side !== undefined;
+  if (isPlain(from) || isPlain(to) || (!isBranch(from) && !isBranch(to))) {
+    const [before, after] = [from, to].map((side) => (isBranch(side) ? JSON.stringify(side) : String(side ?? '–')));
+    return [`${name}${before} → ${after}`];
+  }
   const [was, now] = [from, to].map((side) => (isBranch(side) ? side : {}) as Record<string, unknown>) as [
     Record<string, unknown>,
     Record<string, unknown>,

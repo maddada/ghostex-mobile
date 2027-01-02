@@ -29,6 +29,20 @@ describe("a coordinator's kinds of work", () => {
     ]);
   });
 
+  test("a kind only there without models shows the focused work's until its own are picked", () => {
+    const [opus, sol] = settings[0]!.models;
+    const all: WorkKind[] = [...settings, { id: 'hard', name: '', models: [sol!, opus!] }];
+    const own: WorkKind[] = [{ id: 'case-1', name: 'Shop texts', models: [], only: true }];
+    const shown = (rows: WorkKind[]) => panelRows(all, rows).at(-1)!.kind;
+    expect(shown(own).models).toEqual([sol, opus]);
+    // As this coordinator has them, not as Settings does.
+    expect(shown(putKind(all, own, { ...all[2]!, models: [opus!] })).models).toEqual([opus]);
+    const renamed = putKind(all, own, { ...shown(own), name: 'Texts' });
+    expect(renamed).toEqual([{ ...own[0]!, name: 'Texts' }]);
+    const picked = putKind(all, renamed, { ...shown(renamed), models: [opus!] });
+    expect(picked).toEqual([{ ...own[0]!, name: 'Texts', models: [opus] }]);
+  });
+
   test('a computer from before own kinds has the fixed ones with their further models', () => {
     const [opus, sol] = settings[0]!.models;
     const kinds = kindsOf({ work: { large: opus, hard: opus, simple: sol }, then: { large: [sol!] } });

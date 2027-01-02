@@ -133,9 +133,16 @@ export function panelRows(settings: WorkKind[], own: WorkKind[]): KindRow[] {
     const changed = !sameKind(kind, base);
     return { kind, only: false, changed, ...(sameModels(kind, base) ? {} : { settings: modelsInShort(base) }) };
   });
+  // One without models of its own starts the focused work's, as its threads do.
+  const focused = rows.find(({ kind }) => kind.id === 'hard')?.kind.models ?? [];
+  const only = own.filter((kind) => kind.only === true);
   return [
     ...rows,
-    ...own.filter((kind) => kind.only === true).map((kind) => ({ kind, only: true, changed: false })),
+    ...only.map((kind) => ({
+      kind: (kind.models ?? []).length === 0 ? { ...kind, models: focused } : kind,
+      only: true,
+      changed: false,
+    })),
   ];
 }
 
@@ -143,9 +150,12 @@ export function panelRows(settings: WorkKind[], own: WorkKind[]): KindRow[] {
 export function putKind(settings: WorkKind[], own: WorkKind[], kind: WorkKind): WorkKind[] {
   const base = settings.find((entry) => entry.id === kind.id);
   if (kind.only !== true && base !== undefined && sameKind(kind, base)) return dropKind(own, kind.id);
-  return own.some((entry) => entry.id === kind.id)
-    ? own.map((entry) => (entry.id === kind.id ? kind : entry))
-    : [...own, kind];
+  const was = own.find((entry) => entry.id === kind.id);
+  if (was === undefined) return [...own, kind];
+  // One that follows others' models goes on doing so until its own are picked.
+  const shown = panelRows(settings, own).find((row) => row.kind.id === kind.id)?.kind;
+  const follows = (was.models ?? []).length === 0 && shown !== undefined && sameModels(shown, kind);
+  return own.map((entry) => (entry !== was ? entry : follows ? { ...kind, models: [] } : kind));
 }
 
 export const dropKind = (own: WorkKind[], id: string): WorkKind[] => own.filter((entry) => entry.id !== id);

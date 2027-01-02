@@ -77,6 +77,20 @@ describe('two changes of the same list', () => {
     const mine = { ...draft, standingRules: [{ ...rule('1', 'Mine, typed') }, rule('2', 'Heard', false)] };
     expect(rebase(draft, mine, latest).standingRules?.map(({ text }) => text)).toEqual(['Mine, typed', 'New there']);
   });
+
+  test('the models of a kind of work are one choice, the rest of the kind goes together', () => {
+    const models = ['a', 'b', 'c', 'd', 'e', 'f'].map((model) => ({ agent: 'claude', model, effort: '' }));
+    const of = (first: string, more = {}): CoordinatorDraft => ({
+      ...draft,
+      config: {
+        ...draft.config,
+        work: [{ id: 'hard', name: '', models: [{ ...models[0]!, model: first }, ...models.slice(1)], ...more }],
+      },
+    });
+    const both = rebase(of('a'), of('mine'), of('theirs', { mostLeft: true }));
+    expect(both).toEqual(of('mine', { mostLeft: true }));
+    expect(rebase(of('a'), of('a', { mostLeft: true }), of('theirs'))).toEqual(of('theirs', { mostLeft: true }));
+  });
 });
 
 describe('an older Ghostex', () => {
@@ -151,9 +165,10 @@ describe('an older Ghostex', () => {
       ['Control panel changed', 'profile: – → Shop'],
     ]);
     // From before Settings' rows were here: all there is, in its own names.
-    const old = { ...waiting, shared: undefined, pending: { id: 'p', draft: { ...draft, config: { ...config, rules: [{ agent: 'codex' }] } } } };
+    const old = { ...waiting, shared: undefined, pending: { id: 'p', draft: { ...draft, config: { ...config, rules: [{ agent: 'codex' }], fallback: { agent: 'claude' } } } } };
     expect(suggested(old as unknown as Panel)).toEqual([
       { text: 'Control panel changed', page: 'playbook', words: 'rules 0 agent: – → codex' },
+      { text: 'Control panel changed', page: 'playbook', words: 'fallback agent: – → claude' },
     ]);
   });
 });
