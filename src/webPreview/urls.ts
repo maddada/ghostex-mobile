@@ -142,6 +142,11 @@ export function parsePortInput(value: string): number | null {
   return isValidPort(port) ? port : null;
 }
 
+/** Whether typed text means an address (`3000`, `localhost`, `example.com`), not a word to look for (`shop`). */
+export function looksLikeAddress(value: string): boolean {
+  return /^(?:\d+|localhost|.*[.:/].*)$/i.test(value.trim());
+}
+
 /** Accept a full address, a bare hostname, or a computer-side port number. */
 export function parseAddressInput(value: string): string | null {
   const text = value.trim();
@@ -180,4 +185,12 @@ export function localPreviewUrl(scheme: 'http' | 'https', localPort: number, pat
 export function remoteDisplayAddress(remotePort: number, pathAndQuery: string): string {
   const path = pathAndQuery === '/' ? '/' : pathAndQuery;
   return `localhost:${remotePort}${path}`;
+}
+
+/** The address as the web page's header names it: the site without `www.`, with its port where the address names one. */
+export function shortAddress(url: string): string {
+  const parsed = parseHttpUrl(url);
+  if (parsed === null) return url;
+  const host = parsed.host.replace(/^www\./, '');
+  return parsed.port === DEFAULT_PORT_BY_SCHEME[parsed.scheme] ? host : `${host}:${parsed.port}`;
 }

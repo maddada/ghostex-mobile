@@ -12,6 +12,10 @@
  * and says why above it. Open means mounted: in a pane while the terminal screen shows the panes (also under a screen
  * opened over it), full screen while the Usage screen is open.
  *
+ * With several computers the Limits are one list of every computer's accounts, each once, as the chat list is
+ * (useAccountReadings.ts). The computer the view was opened for only gives the cards their order, and a connected one
+ * stands in while it is offline; a line under the cards names the computers that are.
+ *
  * A strip at the top switches Limits (all of the above), Cost and Tokens (`CostView`: the computer's Usage dashboard,
  * every paired computer added together). Each pane remembers its last tab (`usageTabStore.ts`); a new one opens on
  * Limits. The accounts are read only while Limits shows.
@@ -38,6 +42,7 @@ import { useBroadcastMode } from '../settingsSync/broadcastMode';
 
 import { randomUuid } from '../chat/rust/host-records';
 import { unreachableMessage } from '../chat/rust/machine-link';
+import { NoticeCard } from '../components/common/NoticeCard';
 import { FoldListFrame } from '../components/common/foldGap';
 import { measureInWindow } from '../components/common/measureInWindow';
 import { ChevronDownGlyph } from '../components/sessions/icons';
@@ -46,12 +51,15 @@ import { NO_BAR_INSETS } from '../components/common/verticalBar/layout';
 import { useScrollToBarEdges } from '../components/common/verticalBar/VerticalBarArea';
 import { UsageCopy } from '../copy';
 import { usageReason } from '../i18n/usageReason';
+import { useInventoryStore } from '../inventory/store';
+import { useComputersOnce } from '../machines/computersInUse';
+import { inventoryConnectionState, linkStatus } from '../machines/linkStatus';
 import { machineDisplayLabel, machineName, useMachinesStore } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
 import type { PaneBarInset } from '../panes/geometry';
 import { machineTargetFor } from '../screens/terminal-screen/session-lookups';
 import { GhostexUiScale, GhostexRadii } from '../theme/palette';
-import { dayAndClock, useHour24 } from '../time/clock';
+import { useHour24, weekdayAndClock } from '../time/clock';
 
 import SegmentedStrip from '../components/common/SegmentedStrip';
 
@@ -62,16 +70,15 @@ import { cardUnderFinger, orderAfterDrop, type CardFrame } from './limitsDrag';
 import CostView from './CostView';
 import { useUsageTab, type UsageTab } from './usageTabStore';
 import {
+  NEEDS_SIGN_IN_AMBER,
   usageProviderIconColor,
   usageProviderIconId,
   usageProviderLabel,
   type LimitBar,
+  type LastReset,
   type LimitReset,
   type LimitsAccount,
 } from './usageMeters';
-
-/** Settings > Accounts' "Needs sign-in" amber on the computer (settings_modal/tabs/accounts/widgets.rs). */
-const NEEDS_SIGN_IN_AMBER = { dark: '#fcd34d', light: '#b45309' } as const;
 
 /** How long a card is held before it lifts and follows the finger, as a Session Tags row's handle. */
 const LIFT_HOLD_MS = 250;
@@ -94,21 +101,43 @@ type Reading = {
 
 const TABS: readonly UsageTab[] = ['limits', 'cost', 'tokens'];
 
-export default function UsageView({
-  machineId,
-  placement,
-  paneKey,
-}: {
+type Props = {
   machineId: string;
   placement: UsagePlacement;
   /** The pane this view is in (`usage:<origin>`), whose last tab it opens on; full screen keeps its pane's. */
   paneKey: string;
-}) {
+};
+
+export default function UsageView({ machineId, ...rest }: Props) {
+  const inventories = useInventoryStore((state) => state.inventoriesByMachineId);
+  const states = useComputersOnce()
+    .filter((machine) => machine.transport !== 'demo')
+    .map((machine) => ({ machine, state: inventoryConnectionState(inventories[machine.id]) }));
+  const [lead, setLead] = useState(machineId);
+  const standIn =
+    inventoryConnectionState(inventories[lead]) === 'failed'
+      ? states.find(({ state }) => linkStatus(state, undefined) === 'connected')
+      : undefined;
+  if (standIn !== undefined && standIn.machine.id !== lead) setLead(standIn.machine.id);
+  const offline = states.filter(({ state }) => state === 'failed').map(({ machine }) => machineDisplayLabel(machine));
+  return <ComputerUsage key={lead} machineId={lead} computers={states.length} offline={offline} {...rest} />;
+}
+
+/** The view for one computer: another one starts afresh, so no answer of the last is shown under its name. */
+function ComputerUsage({
+  machineId,
+  placement,
+  paneKey,
+  computers,
+  offline: offlineNames,
+}: Props & { computers: number; offline: readonly string[] }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const record = useMachinesStore((state) => state.machines.find((machine) => machine.id === machineId) ?? null);
   const computer = record === null ? machineId : machineDisplayLabel(record);
   const known = record !== null;
+  const joined = computers > 1 && record?.transport !== 'demo';
+  const connection = useInventoryStore((state) => inventoryConnectionState(state.inventoriesByMachineId[machineId]));
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [tab, setTab] = useUsageTab(paneKey);
   const limits = tab === 'limits';
@@ -235,6 +264,41 @@ export default function UsageView({
     reading.accounts,
     READ_EVERY_MS,
   );
+  // Its chat list can't be read either: said at once, where this read only fails after its own wait.
+  const offline = known && connection === 'failed' && (accounts === null || error !== null);
+  // A card's buttons act on the computer its account is on, then that computer is read again.
+  const ownerOf = (account: LimitsAccount) => account.machineId ?? machineId;
+  const readOwner = (account: LimitsAccount) => {
+    if (account.machineId === undefined) read(false);
+    else refreshPeers.current();
+  };
+  const actionsOf = (account: LimitsAccount, own: boolean) => {
+    // Another computer's quick reading alone names no computer to act on yet.
+    if (!known || account.usageOnly || (!own && account.machineId === undefined)) return { onIgnore: null, onSignIn: null, onUseReset: null };
+    return {
+      onIgnore: (ignored: boolean) => {
+        const machine = machineTargetFor(ownerOf(account));
+        if (machine === null) return;
+        // The computer's answer either way: a computer too old to keep it shows the warning again.
+        setSignInIgnored(machine, account.id, ignored).then(
+          () => readOwner(account),
+          () => readOwner(account),
+        );
+      },
+      onSignIn: () =>
+        navigation.navigate('Accounts', { machineId: ownerOf(account), reconnectAccountId: account.id }),
+      onUseReset: async (reset: LimitReset, requestId: string) => {
+        const machine = machineTargetFor(ownerOf(account));
+        if (machine === null) throw new Error(UsageCopy.resetFailed);
+        try {
+          return await redeemLimitReset(machine, account.id, reset.id, requestId);
+        } finally {
+          // The computer read the account again before answering: show its new limits and count.
+          readOwner(account);
+        }
+      },
+    };
+  };
 
   const strip = (
     <View style={[styles.tabs, { paddingLeft: inset.left, paddingRight: inset.right }]}>
@@ -273,7 +337,7 @@ export default function UsageView({
       >
         <View style={styles.head}>
           <Text style={styles.headTitle} accessibilityRole="header">
-            {UsageCopy.head(computer)}
+            {joined ? UsageCopy.headAll : UsageCopy.head(computer)}
           </Text>
           <Pressable
             accessibilityRole="button"
@@ -290,14 +354,19 @@ export default function UsageView({
             <COMMAND_ICONS.refresh size={17} color={appearance.foreground} />
           </Pressable>
         </View>
-        {error !== null ? (
+        {offline ? (
+          <NoticeCard
+            icon="wifi-off"
+            title={joined ? UsageCopy.allOffline : UsageCopy.computerOffline(computer)}
+          />
+        ) : error !== null ? (
           <View accessibilityRole="alert" style={styles.alert}>
             <Text style={styles.paragraph}>
               <Masked text={error} />
             </Text>
           </View>
         ) : null}
-        {accounts === null && error === null ? (
+        {accounts === null && error === null && !offline ? (
           <View style={styles.pending}>
             <ActivityIndicator size="small" color={appearance.muted} accessibilityLabel={UsageCopy.loading} />
           </View>
@@ -328,39 +397,8 @@ export default function UsageView({
                 ? () => refreshAccount(account)
                 : null
             }
-            computer={computer}
-            onIgnore={
-              known && !account.usageOnly
-                ? (ignored: boolean) => {
-                    const machine = machineTargetFor(machineId);
-                    if (machine === null) return;
-                    // The computer's answer either way: a computer too old to keep it shows the warning again.
-                    setSignInIgnored(machine, account.id, ignored).then(
-                      () => read(false),
-                      () => read(false),
-                    );
-                  }
-                : null
-            }
-            onSignIn={
-              known && !account.usageOnly
-                ? () => navigation.navigate('Accounts', { machineId, reconnectAccountId: account.id })
-                : null
-            }
-            onUseReset={
-              known && !account.usageOnly
-                ? async (reset: LimitReset, requestId: string) => {
-                    const machine = machineTargetFor(machineId);
-                    if (machine === null) throw new Error(UsageCopy.resetFailed);
-                    try {
-                      return await redeemLimitReset(machine, account.id, reset.id, requestId);
-                    } finally {
-                      // The computer read the account again before answering: show its new limits and count.
-                      read(false);
-                    }
-                  }
-                : null
-            }
+            computer={account.machineId === undefined ? computer : (account.readingFrom ?? computer)}
+            {...actionsOf(account, true)}
           />
           </MovableCard>
         ))}
@@ -368,17 +406,22 @@ export default function UsageView({
         ) : null}
         {others.map((account, index) => (
           <AccountSection
-            key={account.id}
+            key={`${account.machineId ?? ''}:${account.provider}:${account.id}`}
             account={account}
             slotIndex={(accounts?.length ?? 0) + index}
             computer={account.readingFrom ?? computer}
             refreshing={false}
             onRefresh={null}
-            onIgnore={null}
-            onSignIn={null}
-            onUseReset={null}
+            {...actionsOf(account, false)}
           />
         ))}
+        {joined && !offline && offlineNames.length > 0 ? (
+          <Text style={styles.paragraph}>
+            {offlineNames.length === 1
+              ? UsageCopy.oneOffline(offlineNames[0]!)
+              : UsageCopy.someOffline(offlineNames.join(', '))}
+          </Text>
+        ) : null}
         {known ? (
           <View style={styles.footerRow}>
             <Pressable
@@ -651,6 +694,8 @@ function AccountSection({
         <ResetsFooter
           count={account.resets}
           resets={account.limitResets}
+          lastReset={account.lastReset}
+          computer={computer}
           ready={account.status === 'ready'}
           onUse={onUseReset}
         />
@@ -753,18 +798,23 @@ function LimitsList({ limits }: { limits: readonly LimitBar[] }) {
 
 /**
  * A Limits card's footer (Q688 in gx-chat-core `menus/limits_cards.rs`): "N limit resets left" and, behind a chevron
- * alone, the account's resets, each with when it expires and its own Use. Use asks "Use this reset now?" in place with
+ * alone, the account's resets, each with what it clears, when it expires and its own Use, and under them who used the
+ * last one (shown without opening anything when none is left). Use asks "Use this reset now?" in place with
  * what the reset clears and how many are left after it; Reset uses it on the computer, as the computer's own Limits card
  * does (usage_window/limits_resets.rs).
  */
 function ResetsFooter({
   count,
   resets,
+  lastReset,
+  computer,
   ready,
   onUse,
 }: {
   count: number;
   resets: readonly LimitReset[];
+  lastReset: LastReset | null;
+  computer: string;
   ready: boolean;
   onUse: ((reset: LimitReset, requestId: string) => Promise<{ outcome: string; message: string }>) | null;
 }) {
@@ -835,13 +885,33 @@ function ResetsFooter({
                     <Text style={styles.resetNumberText}>{index + 1}</Text>
                   </View>
                   <View style={styles.resetText}>
-                    <Text style={styles.resetExpires} numberOfLines={1}>
-                      {UsageCopy.resetScoped(
-                        reset.scope,
-                        reset.expiresIn !== null ? UsageCopy.resetExpiresIn(reset.expiresIn) : UsageCopy.resetNoExpiry,
-                      )}
-                    </Text>
-                    {reset.expiresAt !== null ? <Text style={styles.resetDate}>{localDate(reset.expiresAt)}</Text> : null}
+                    {/* CDXC:AgentProviders 2027-01-01 DECISION: User (Q4167 "Yes, both", on "A clearer account page"):
+                        each reset says what it clears, above when it expires. It names the one model a reset may be
+                        for, so it stands without the scope's label. A chat core from before it keeps the old lines. */}
+                    {reset.clears !== null ? (
+                      <>
+                        <Text style={styles.resetExpires}>{reset.clears}</Text>
+                        <Text style={styles.resetDate}>
+                          {reset.expiresAt !== null
+                            ? UsageCopy.resetExpiresOn(reset.expiresAt, reset.expiresIn)
+                            : UsageCopy.resetNoExpiry}
+                        </Text>
+                      </>
+                    ) : (
+                      <>
+                        <Text style={styles.resetExpires} numberOfLines={1}>
+                          {UsageCopy.resetScoped(
+                            reset.scope,
+                            reset.expiresIn !== null
+                              ? UsageCopy.resetExpiresIn(reset.expiresIn)
+                              : UsageCopy.resetNoExpiry,
+                          )}
+                        </Text>
+                        {reset.expiresAt !== null ? (
+                          <Text style={styles.resetDate}>{weekdayAndClock(reset.expiresAt)}</Text>
+                        ) : null}
+                      </>
+                    )}
                     {reset.note !== null ? <Text style={styles.resetNote}>{reset.note}</Text> : null}
                   </View>
                   {running ? (
@@ -898,6 +968,9 @@ function ResetsFooter({
           })}
         </View>
       ) : null}
+      {lastReset !== null && (listOpen || shown.length === 0) ? (
+        <Text style={styles.resetDate}>{UsageCopy.lastReset(lastReset, computer)}</Text>
+      ) : null}
       {result !== null ? (
         <Text style={[styles.resetResult, result.outcome === 'success' && { color: appearance.foreground }]}>
           {result.message}
@@ -905,13 +978,6 @@ function ResetsFooter({
       ) : null}
     </View>
   );
-}
-
-/** "Tue, Dec 8, 9:00 PM" in the phone's time zone. */
-function localDate(at: string): string {
-  const date = new Date(at);
-  if (Number.isNaN(date.getTime())) return '';
-  return dayAndClock(date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }), date);
 }
 
 /** A bar filled with what is used: muted, full-strength once nearly used up. */
@@ -939,7 +1005,7 @@ const createStyles = (appearance: Appearance) =>
     cards: { gap: 12 },
     head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingLeft: 4 },
     // Takes the room the Refresh button leaves, so a long computer name wraps instead of pushing Refresh off-screen.
-    headTitle: { flex: 1, minWidth: 0, color: appearance.foreground, fontSize: 16, fontWeight: '600' },
+    headTitle: { flexShrink: 1, flexGrow: 1, minWidth: 0, color: appearance.foreground, fontSize: 16, fontWeight: '600' },
     refresh: { width: 44, height: 44, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
     pressed: { backgroundColor: appearance.cardActive },
     dim: { opacity: 0.45 },

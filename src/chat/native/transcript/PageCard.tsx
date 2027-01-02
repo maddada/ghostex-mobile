@@ -17,6 +17,7 @@ import { useMachinesStore } from '../../../machines/store';
 import { useMachineShares, useShareLinksSupported } from '../../../sharing/api';
 import { canSendToClaude, sendPageToClaude } from '../../../sharing/sendToClaude';
 import { ShareLinkSheet } from '../../../sharing/ShareLinkSheet';
+import { keepPageCardTitle } from '../../../livePages/cardTitles';
 import { useNativeChatUi, useTranscriptEnv, useTranscriptFlags } from './context';
 import { useSmallPageCards } from './replyFolds';
 import { Glyph as ComposerGlyph } from '../composer/icons';
@@ -207,6 +208,12 @@ function PageCardBody({
     );
     return () => clearTimeout(timer);
   }, [collapsed, dispatch, pageId, retryInMs, revision, thumbnailTheme]);
+
+  // For its sheet, until the page says its own (`livePages/cardTitles.ts`).
+  const machineId = machine?.id;
+  useEffect(() => {
+    if (machineId !== undefined && pageId.length > 0) keepPageCardTitle(machineId, pageId, title);
+  }, [machineId, pageId, title]);
 
   // Answered, with the reader's answers card right under it, which names the page and opens it
   // again (Q2995, desktop `answers_right_below`).

@@ -44,6 +44,7 @@ import { transcriptItemKey, type ChatDocument, type TranscriptItem } from '../..
 import type { RustChat } from '../../rust/useRustChat';
 import { EmptyTranscript, LoadingNotice } from '../cards';
 import { holdForAnswer, holdsTranscript, releaseAnswerHold, useAnswerHold } from './answerHold';
+import { AwayFromBottom } from './awayFromBottom';
 import { useReaderPlace } from './readerPlace';
 import { createRowsOnScreen, RowOnScreenContext, type RowsOnScreen } from './rowsOnScreen';
 import { QuestionReplyHost } from './QuestionReply';
@@ -86,10 +87,12 @@ import { REPLY_FADE_MS, useReplyArrival } from './replyArrival';
 import { chatLookOf } from './context';
 import { rowGapOf, useRowGap } from './messageSpacing';
 import { StatusTail } from '../cards/WorkingCard';
+import { placeInList, useDrawnRows, type Row } from './drawnRows';
 import { foldsKeyOf, quietLinesOf, statusShown, withRunningEnd } from './quietLines';
 import { QUIET_LINE_HEIGHT } from './quietWork';
 import { useDisclosure } from './state';
-import { DayHeading, QuietItem, QuietLinesContext, QuietRow, useQuietRow } from './quietView';
+import { QuietLinesContext, useQuietLinesSource } from './quietLinesSource';
+import { DayHeading, QuietItem, QuietRow, useQuietRow } from './quietView';
 import { ReplyFoldsProvider, SmallPageCardsProvider, useAboveNewestReply } from './replyFolds';
 import {
   clearActiveTranscriptOffset,
@@ -147,8 +150,6 @@ export type NativeTranscriptProps = {
   /** Stable `${machineId}:${sessionId}` key used to save and restore scroll offset across OTA reloads. */
   sessionKey?: string;
 };
-
-type Row = { item: TranscriptItem; index: number };
 
 export { useTranscriptTheme } from './theme';
 
@@ -275,7 +276,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
   const painted = main && items === undefined ? chat.painted : null;
   const document = painted?.document ?? state?.document ?? null;
   const rows = items ?? painted?.items ?? state?.items ?? NO_ROWS;
-  const firstRow = painted?.from ?? 0;
+  const places = painted?.places ?? null;
   const inert = painted !== null;
   const { dispatch } = chat;
 
@@ -289,6 +290,8 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
   const listEdges = useScrollToBarEdges(undefined, main ? null : NO_BAR_INSETS);
   const hasScreenArt = useHasScreenArtBackdrop(theme.light);
   const [awayFromBottom, setAwayFromBottom] = useState(false);
+  const away = useMemo(() => new AwayFromBottom(SCROLL_BOTTOM.edgeThreshold, setAwayFromBottom), []);
+  useEffect(() => () => away.stop(), [away]);
   const [statusOutOfSight, setStatusOutOfSight] = useState(false);
   const look = chatLookOf(document);
   // Message spacing: the space every row ends with (`messageSpacing.ts`).
@@ -297,16 +300,25 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
   const quietView = document?.quietView;
   const workCards = document?.workCards;
   const status = main && statusShown(document);
-  const rowsEnd = firstRow + rows.length;
+  const rowsEnd = places === null ? rows.length : (places.at(-1) ?? -1) + 1;
   const quietLines = useMemo(
     () => (main && document !== null ? withRunningEnd(quietLinesOf(document), document, rowsEnd) : null),
     [main, quietView, workCards, rowsEnd, status, document?.workingCard?.labelKind], // eslint-disable-line react-hooks/exhaustive-deps
   );
-  const data = useMemo(() => {
-    const reversed: Row[] = [];
-    for (let at = rows.length - 1; at >= 0; at -= 1) reversed.push({ item: rows[at]!, index: firstRow + at });
-    return reversed;
-  }, [firstRow, rows]);
+  const { disclosures } = useNativeChatUi();
+  // Newest first, without the rows a shut line holds (`drawnRows.ts`).
+  const quietSource = useQuietLinesSource(quietLines);
+  const data = useDrawnRows(rows, places, quietLines, disclosures);
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const linesRef = useRef(quietLines);
+  linesRef.current = quietLines;
+  /** Scrolls to the transcript's row `item`, or to the shut line that holds it; false when the list has neither. */
+  const scrollToRow = useCallback((item: number, viewPosition: number, animated: boolean): boolean => {
+    const index = placeInList(dataRef.current, linesRef.current, item);
+    if (index >= 0) listRef.current?.scrollToIndex({ index, viewPosition, animated });
+    return index >= 0;
+  }, []);
 
   // Transcript search: highlight the words that matched in the rows that hold them, and bring the
   // selected one into view once per explicit navigation (`search.rs`).
@@ -331,10 +343,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
     }
     if (activeItem === null || searchRevision === scrolledRevision.current) return;
     scrolledRevision.current = searchRevision;
-    const position = rows.length - 1 - activeItem;
-    if (position >= 0 && position < rows.length) {
-      listRef.current?.scrollToIndex({ index: position, viewPosition: 0.5, animated: true });
-    }
+    scrollToRow(activeItem, 0.5, true);
   }, [activeItem, rows.length, searchOpen, searchRevision]);
 
   // Files and links: a row's jump scrolls to the message (or the turn holding it) once per click
@@ -350,10 +359,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
     }
     if (filesJumpRevision === filesJumped.current) return;
     filesJumped.current = filesJumpRevision;
-    const position = rows.length - 1 - filesJumpItem;
-    if (position >= 0 && position < rows.length) {
-      listRef.current?.scrollToIndex({ index: position, viewPosition: 0.5, animated: true });
-    }
+    scrollToRow(filesJumpItem, 0.5, true);
   }, [filesJumpItem, filesJumpRevision, rows.length]);
 
   // History: a card's jump scrolls to its message once per tap (`composer/sent_history.rs`).
@@ -371,10 +377,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
     if (sentJumpRevision === sentJumped.current) return;
     sentJumped.current = sentJumpRevision;
     setLanded(sentJump?.mark === true ? { item: sentJumpItem, revision: sentJumpRevision } : null);
-    const position = rows.length - 1 - sentJumpItem;
-    if (position >= 0 && position < rows.length) {
-      listRef.current?.scrollToIndex({ index: position, viewPosition: 0.5, animated: true });
-    }
+    scrollToRow(sentJumpItem, 0.5, true);
   }, [sentJump?.mark, sentJumpItem, sentJumpRevision, rows.length]);
 
   // The Previous question pill and Q-tag links: scroll to the reply holding the question once per
@@ -406,13 +409,13 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
     }
     if (questionJump === null || questionJumpRevision === questionJumped.current) return;
     questionJumped.current = questionJumpRevision;
-    const position = rows.length - 1 - questionJump.item;
     const question = questionJump.question ?? null;
-    if (position >= 0 && position < rows.length) {
-      // Not animated, so the row's place can be measured as soon as it is drawn; rows above it
-      // that were never measured do not matter, since the question is measured where it landed.
-      questionRetry.current = true;
-      listRef.current?.scrollToIndex({ index: position, viewPosition: 0, animated: false });
+    // Not animated, so the row's place can be measured as soon as it is drawn; rows above it
+    // that were never measured do not matter, since the question is measured where it landed.
+    questionRetry.current = true;
+    if (!scrollToRow(questionJump.item, 0, false)) {
+      questionRetry.current = false;
+    } else {
       if (settleTimer.current !== null) clearTimeout(settleTimer.current);
       const target = questionJump.target;
       let tries = 0;
@@ -496,8 +499,6 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
   // exact viewport Y once FlatList lays it out so variable-height cards never cause a 1-turn drift.
   const restoredScrollFor = useRef<string | null>(null);
   const restoreTargetRef = useRef<(PendingRestoreScroll & { until: number; snapped: boolean; jumpedIndex: boolean }) | null>(null);
-  const dataRef = useRef(data);
-  dataRef.current = data;
   const applyPendingRestoreScroll = useCallback(() => {
     const target = restoreTargetRef.current;
     if (target === null) return;
@@ -548,7 +549,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
     if (saved === null) return;
     restoredScrollFor.current = sessionKey;
     listOffset.current = saved.offset;
-    setAwayFromBottom(saved.offset > SCROLL_BOTTOM.edgeThreshold);
+    away.placed(saved.offset);
     setStatusOutOfSight(saved.offset > QUIET_LINE_HEIGHT + rowGap);
     noteActiveTranscriptOffset(sessionKey, saved.offset);
     restoreTargetRef.current = { ...saved, until: Date.now() + 2_500, snapped: false, jumpedIndex: false };
@@ -590,15 +591,15 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
         } else if (restoring.anchorKey === undefined && Math.abs(offset - restoring.offset) <= 4) {
           restoreTargetRef.current = null;
         } else {
-          setAwayFromBottom(offset > SCROLL_BOTTOM.edgeThreshold);
+          away.placed(offset);
           return;
         }
       }
-      setAwayFromBottom(offset > SCROLL_BOTTOM.edgeThreshold);
+      away.scrolled(offset);
       if (main && active && sessionKey) noteActiveTranscriptOffset(sessionKey, offset);
       place.onScroll();
     },
-    [active, main, place, rowGap, sessionKey],
+    [active, away, main, place, rowGap, sessionKey],
   );
   const releaseHolds = useCallback(() => {
     releaseAnswerHold();
@@ -607,8 +608,13 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
   const onScrollBeginDrag = useCallback(() => {
     restoreTargetRef.current = null;
     releaseHolds();
+    away.held(true);
     place.onDragStart();
-  }, [place, releaseHolds]);
+  }, [away, place, releaseHolds]);
+  const onScrollEndDrag = useCallback(() => {
+    away.held(false);
+    place.onDragEnd();
+  }, [away, place]);
   const onContentSizeChange = useCallback(() => {
     if (restoreTargetRef.current !== null) {
       applyPendingRestoreScroll();
@@ -786,7 +792,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
             : { minIndexForVisible: 0, autoscrollToTopThreshold: SCROLL_BOTTOM.edgeThreshold }
         }
         onScrollBeginDrag={onScrollBeginDrag}
-        onScrollEndDrag={place.onDragEnd}
+        onScrollEndDrag={onScrollEndDrag}
         onMomentumScrollBegin={place.onCoastStart}
         onMomentumScrollEnd={place.onCoastEnd}
         onContentSizeChange={onContentSizeChange}
@@ -836,7 +842,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
               style={[styles.root, { backgroundColor: main && hasScreenArt ? 'transparent' : theme.background }]}
               accessibilityLabel="Conversation"
             >
-              <QuietLinesContext.Provider value={quietLines}>{body}</QuietLinesContext.Provider>
+              <QuietLinesContext.Provider value={quietSource}>{body}</QuietLinesContext.Provider>
               {interruptToast ? (
                 /*
                  * CDXC:SessionChat 2026-10-15 DECISION:

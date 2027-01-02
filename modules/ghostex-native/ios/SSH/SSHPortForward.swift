@@ -27,6 +27,8 @@ final class PortForwardChannel {
     let remotePort: Int
     let channel: OpaquePointer
     let connection: NWConnection
+    /// The listener it came in through.
+    weak var forward: PortForwardListener?
 
     /// Bytes read from the phone-side socket that libssh2 has not accepted yet.
     var pendingToRemote = Data()
@@ -46,23 +48,66 @@ final class PortForwardChannel {
     }
 }
 
-/// One live forward: the loopback listener plus the channels it has spawned.
-final class PortForwardListener {
+/// A channel to a forward's target, and the session it belongs to: a pointer of a freed session is never used.
+struct SSHOpenedChannel: @unchecked Sendable {
+    let channel: OpaquePointer
+    let generation: Int
+}
+
+/// A channel asked for while the sign-in was still unanswered. `opener` holds the channel-open claim until it settles.
+struct SSHEarlyOpen: @unchecked Sendable {
+    let target: SSHForwardTarget
+    let opener: UUID
+    /// There already; otherwise the next libssh2 call for the same target goes on with it.
+    let channel: OpaquePointer?
+}
+
+/// A channel that is open already, or on its way.
+typealias SSHChannelOpening = Task<SSHOpenedChannel, Error>
+
+/// One live forward: the loopback listener plus the channels it has spawned. Only its owner's actor touches it, except
+/// `owner` itself, which changes when another connection takes the forward over.
+final class PortForwardListener: @unchecked Sendable {
     let remotePort: Int
     /// direct-tcpip target host, resolved on the remote machine.
     let remoteHost: String
-    let localPort: Int
+    /// Set once the listener is ready, before anyone learns of it.
+    var localPort = 0
     let listener: NWListener
     var channelIds: Set<UUID> = []
+    /// Channels to the target asked for ahead; the first accepted connections get them, in this order.
+    var readyChannels: [SSHChannelOpening] = []
+
+    private let lock = NSLock()
+    private weak var currentOwner: SSHConnection?
+
+    /// The connection it dials through.
+    var owner: SSHConnection? {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return currentOwner
+        }
+        set {
+            lock.lock()
+            defer { lock.unlock() }
+            currentOwner = newValue
+        }
+    }
 
     /// Every listener and connection callback runs here; the actor owns the state.
     static let queue = DispatchQueue(label: "app.ghostex.mobile.portforward", qos: .userInitiated)
 
-    init(remotePort: Int, remoteHost: String, localPort: Int, listener: NWListener) {
+    init(remotePort: Int, remoteHost: String, listener: NWListener, owner: SSHConnection) {
         self.remotePort = remotePort
         self.remoteHost = remoteHost
-        self.localPort = localPort
         self.listener = listener
+        self.currentOwner = owner
+    }
+
+    func close() {
+        listener.stateUpdateHandler = nil
+        listener.cancel()
     }
 }
 
@@ -142,15 +187,21 @@ extension SSHConnection {
         #endif
         return 15
     }
+    /// How long a forward's open channel waits for the first connection: a server drops one that never says anything.
+    private static var readyChannelNanoseconds: UInt64 { 5_000_000_000 }
+    /// How long a channel opened with the sign-in waits for its `startPortForward`.
+    private static var earlyChannelNanoseconds: UInt64 { 10_000_000_000 }
+    /// Channels one `openForwards` entry may ask for, whatever the number says.
+    private static var maxEarlyChannels: Int { 4 }
     /// A loopback listener that has not reached `.ready` by then never will.
     private static var listenerReadyTimeoutNanoseconds: UInt64 { 10_000_000_000 }
 
     /**
      * Start (or reuse) the loopback forward for `remoteHost:remotePort` on the machine and
-     * return the port it listens on here. One probe channel is opened and closed first, so
-     * a port nothing is bound to, and an sshd that refuses forwarding, fail here instead of
-     * leaving the app with a listener that can never carry a byte. A live forward for the
-     * same port that dials another host is replaced.
+     * return the port it listens on here. One channel is opened first, so a port nothing is
+     * bound to, and an sshd that refuses forwarding, fail here instead of leaving the app
+     * with a listener that can never carry a byte; it then carries the forward's first
+     * connection. A live forward for the same port that dials another host is replaced.
      *
      * The host is the caller's for the reason in the Android module's `startPortForward`
      * (GhostexSshConnection.kt): gxserver binds `127.0.0.1` only, and Windows OpenSSH resolves
@@ -161,7 +212,7 @@ extension SSHConnection {
         guard remotePort >= Self.minTCPPort, remotePort <= Self.maxTCPPort else {
             throw SSHError.portOutOfRange(remotePort)
         }
-        guard isConnected else { throw SSHError.notConnected }
+        guard isConnected, !isHandingOver else { throw SSHError.notConnected }
         if let existing = portForwards[remotePort] {
             if existing.remoteHost == remoteHost {
                 return existing.localPort
@@ -181,26 +232,41 @@ extension SSHConnection {
          */
         let generation = portForwardTeardownGeneration
 
-        let probe = try await openDirectChannel(remoteHost: remoteHost, remotePort: remotePort)
-        retireChannel(probe)
+        var ahead = earlyChannels.removeValue(forKey: SSHForwardTarget(host: remoteHost, port: remotePort)) ?? []
+        let opening = ahead.isEmpty ? nil : ahead.removeFirst()
+        // Whatever ends this start before the listener has them.
+        defer { for further in ahead { discardOnceOpen(further) } }
+        let first = try await firstChannel(opening, remoteHost: remoteHost, remotePort: remotePort)
 
-        guard isConnected, portForwardTeardownGeneration == generation else {
+        guard isConnected, !isHandingOver, portForwardTeardownGeneration == generation else {
+            discard(first)
             throw SSHError.notConnected
         }
-        // A concurrent start for the same port may have finished while the probe ran.
+        // A concurrent start for the same port may have finished while the channel opened.
         if let existing = portForwards[remotePort], existing.remoteHost == remoteHost {
+            discard(first)
             return existing.localPort
         }
 
-        let forward = try await makeLoopbackListener(remotePort: remotePort, remoteHost: remoteHost)
+        let forward: PortForwardListener
+        do {
+            forward = try await makeLoopbackListener(remotePort: remotePort, remoteHost: remoteHost)
+        } catch {
+            discard(first)
+            throw error
+        }
         if let existing = portForwards[remotePort], existing.remoteHost == remoteHost {
-            forward.listener.cancel()
+            forward.close()
+            discard(first)
             return existing.localPort
         }
-        guard isConnected, portForwardTeardownGeneration == generation else {
-            forward.listener.cancel()
+        guard isConnected, !isHandingOver, portForwardTeardownGeneration == generation else {
+            forward.close()
+            discard(first)
             throw SSHError.notConnected
         }
+        keepReady([SSHChannelOpening { first }] + ahead, for: forward)
+        ahead = []
         // A concurrent start that dials another host finished first; the later one replaces it.
         if portForwards[remotePort] != nil {
             stopPortForward(remotePort: remotePort)
@@ -215,17 +281,18 @@ extension SSHConnection {
 
     /// Close the forward for `remotePort`, including its in-flight channels. No-op when absent.
     func stopPortForward(remotePort: Int) {
-        guard let forward = portForwards.removeValue(forKey: remotePort) else { return }
+        let further = furtherForwards.filter { $0.remotePort == remotePort }
+        furtherForwards.removeAll { $0.remotePort == remotePort }
+        let forwards = [portForwards.removeValue(forKey: remotePort)].compactMap { $0 } + further
+        guard !forwards.isEmpty else { return }
         portForwardTeardownGeneration += 1
         logger.info(
             "stopPortForward \(self.config.machineId, privacy: .public) remotePort=\(remotePort)"
         )
-        forward.listener.stateUpdateHandler = nil
-        forward.listener.cancel()
-        for id in Array(forward.channelIds) {
-            closeForwardChannel(id)
+        for forward in forwards {
+            forward.close()
+            endConnections(of: forward)
         }
-        forward.channelIds.removeAll()
     }
 
     /// Live forwards, lowest remote port first.
@@ -235,19 +302,240 @@ extension SSHConnection {
             .sorted { $0.remotePort < $1.remotePort }
     }
 
-    /// Tear every forward down. Called whenever the session behind them goes away.
+    /// Tear every forward down. Called whenever the session behind them goes away. While another connection takes
+    /// over, the listeners stay open for it (`releaseForwards`) and only what runs through them ends.
     func closeAllPortForwards() {
-        let forwards = portForwards
-        portForwards.removeAll()
-        portForwardTeardownGeneration += 1
-        for forward in forwards.values {
-            forward.listener.stateUpdateHandler = nil
-            forward.listener.cancel()
-            forward.channelIds.removeAll()
-        }
+        endForwards()
         for id in Array(forwardChannels.keys) {
             closeForwardChannel(id)
         }
+    }
+
+    private func endForwards(keepingConnections: Bool = false) {
+        // A listener the last switch left beside the port's own is only worth keeping while something uses it.
+        let unused = furtherForwards.filter { $0.channelIds.isEmpty }
+        let used = Array(portForwards.values) + furtherForwards.filter { !$0.channelIds.isEmpty }
+        portForwards.removeAll()
+        furtherForwards.removeAll()
+        portForwardTeardownGeneration += 1
+        for forward in unused { forward.close() }
+        if isHandingOver {
+            parkedForwards += used
+        } else {
+            for forward in used { forward.close() }
+        }
+        if keepingConnections {
+            for state in forwardChannels.values { state.forward = nil }
+            for forward in used { forward.channelIds.removeAll() }
+        }
+        for forward in unused + used { endConnections(of: forward) }
+    }
+
+    private func endConnections(of forward: PortForwardListener) {
+        let ready = forward.readyChannels
+        forward.readyChannels = []
+        for opening in ready { discardOnceOpen(opening) }
+        for id in Array(forward.channelIds) {
+            closeForwardChannel(id)
+        }
+        forward.channelIds.removeAll()
+    }
+
+    // MARK: Taking over
+
+    /// The forwards of a connection that is being replaced (after `beginHandover`), without what ran through them: that
+    /// ends, or stays with this connection when it `goesOn`.
+    func releaseForwards(goesOn: Bool) -> [PortForwardListener] {
+        if goesOn { endForwards(keepingConnections: true) } else { closeAllPortForwards() }
+        defer { parkedForwards.removeAll() }
+        return parkedForwards
+    }
+
+    /**
+     * Goes on with the forwards of the connection this one replaces, with their phone ports, so a page or socket
+     * address made from one stays right; connections through them reconnect to it.
+     */
+    func takeOver(_ forwards: [PortForwardListener]) {
+        guard isConnected else {
+            for forward in forwards { forward.close() }
+            return
+        }
+        for forward in forwards {
+            forward.owner = self
+            watchForwardListener(forward)
+            let own = portForwards[forward.remotePort]
+            // The previous connection's main ones come first and stay the ones given out: a page keeps its address however
+            // often this happens.
+            if let own, own.remoteHost != forward.remoteHost || forwards.contains(where: { $0 === own }) {
+                furtherForwards.append(forward)
+                continue
+            }
+            // This connection's own listener for the port may carry a connection already, opened before the switch.
+            if let own { furtherForwards.append(own) }
+            portForwards[forward.remotePort] = forward
+        }
+    }
+
+    private func carries(_ forward: PortForwardListener) -> Bool {
+        portForwards[forward.remotePort] === forward || furtherForwards.contains { $0 === forward }
+    }
+
+    /// Whether a connection accepted by `forward` is this one's to serve. One that goes on beside its successor
+    /// finishes what it had accepted by the time that one took the forward.
+    private func serves(_ forward: PortForwardListener) -> Bool {
+        isConnected && (carries(forward) || isHandingOver)
+    }
+
+    // MARK: Channels opened ahead
+
+    /// The forward whose first channel is asked for together with the sign-in.
+    var firstEarlyTarget: SSHForwardTarget? {
+        config.openForwards.first { Self.isTCPPort($0.target.port) }?.target
+    }
+
+    private static func isTCPPort(_ port: Int) -> Bool { port >= minTCPPort && port <= maxTCPPort }
+
+    /**
+     * Signs in with `step`, a libssh2 sign-in with a key, and asks for the first channel to `target` right behind the
+     * signed request.
+     *
+     * CDXC:RemoteMachines 2026-12-31 WHY:
+     * The channel used to be asked for after the sign-in's answer, a round trip of its own. A server reads what comes
+     * behind the signature once the sign-in is through, and answers both together (measured against OpenSSH 10.6 at
+     * 300 ms: 7.1 round trips up to the first answer instead of 8.1). libssh2 first asks whether the key would do and
+     * signs only after a yes, so the request leaves behind the second packet: a key the computer does not know never
+     * gets that far.
+     * SEE-ALSO: GhostexSshSignIn.kt, which does the same on Android.
+     */
+    func signIn(_ session: OpaquePointer, askingFor target: SSHForwardTarget?, step: () -> Int32) -> Int32 {
+        guard let target else { return step() }
+        let sentBefore = sendQueue.acceptedPackets
+        let deadline = Date().addingTimeInterval(config.connectionTimeout)
+        var asked = false
+        // Only libssh2 stops waiting here. The send queue still drains itself: the I/O loop does not run yet.
+        libssh2_session_set_blocking(session, 0)
+        defer { libssh2_session_set_blocking(session, 1) }
+        while true {
+            let result = step()
+            guard result == LIBSSH2_ERROR_EAGAIN else { return result }
+            if !asked, sendQueue.acceptedPackets - sentBefore >= 2 {
+                asked = true
+                askEarly(session, for: target)
+                // It may have read the sign-in's answer from the socket already.
+                continue
+            }
+            if Date() >= deadline { return LIBSSH2_ERROR_TIMEOUT }
+            var pfd = pollfd(fd: socket, events: Int16(POLLIN), revents: 0)
+            _ = poll(&pfd, 1, 250)
+        }
+    }
+
+    private func askEarly(_ session: OpaquePointer, for target: SSHForwardTarget) {
+        let opener = UUID()
+        guard claimChannelOpen(opener) else { return }
+        let channel = libssh2_channel_direct_tcpip_ex(
+            session, target.host, Int32(target.port), Self.forwardLoopbackHost, 0
+        )
+        if channel != nil || libssh2_session_last_errno(session) == LIBSSH2_ERROR_EAGAIN {
+            earlyOpen = SSHEarlyOpen(target: target, opener: opener, channel: channel)
+        } else {
+            releaseChannelOpen(opener)
+        }
+    }
+
+    /// Asks for the channels of `openForwards` as soon as the sign-in is through, without the app having to ask.
+    func openEarlyChannels() {
+        let begun = earlyOpen
+        earlyOpen = nil
+        for forward in config.openForwards {
+            let target = forward.target
+            guard Self.isTCPPort(target.port), earlyChannels[target] == nil else { continue }
+            // libssh2 opens one channel at a time, so each further one is a round trip behind the one before it.
+            let openings = (0..<min(max(forward.channels, 1), Self.maxEarlyChannels)).map { index in
+                openAhead(
+                    target,
+                    step: index == 0 ? dialSteps.begin("forward.open") : nil,
+                    begun: index == 0 && begun?.target == target ? begun : nil
+                )
+            }
+            earlyChannels[target] = openings
+            Task {
+                try? await Task.sleep(nanoseconds: Self.earlyChannelNanoseconds)
+                // Nobody asked for the forward after all.
+                guard self.earlyChannels[target] == openings else { return }
+                self.earlyChannels[target] = nil
+                for opening in openings { self.discardOnceOpen(opening) }
+            }
+        }
+    }
+
+    private func openAhead(
+        _ target: SSHForwardTarget, step: SSHDialSteps.Step?, begun: SSHEarlyOpen?
+    ) -> SSHChannelOpening {
+        let steps = dialSteps
+        return Task { () throws -> SSHOpenedChannel in
+            do {
+                let channel = try await self.openDirectChannel(
+                    remoteHost: target.host, remotePort: target.port, begun: begun
+                )
+                if let step { steps.end(step, .ok) }
+                return SSHOpenedChannel(channel: channel, generation: self.sessionGeneration)
+            } catch {
+                if let step { steps.end(step, .init(error)) }
+                throw error
+            }
+        }
+    }
+
+    /// The channel a new forward starts with: the one opened with the sign-in when there is one.
+    private func firstChannel(
+        _ opening: SSHChannelOpening?, remoteHost: String, remotePort: Int
+    ) async throws -> SSHOpenedChannel {
+        if let opening {
+            let opened = try await opening.value
+            if isUsable(opened) { return opened }
+            discard(opened)
+        }
+        let channel = try await openDirectChannel(remoteHost: remoteHost, remotePort: remotePort)
+        return SSHOpenedChannel(channel: channel, generation: sessionGeneration)
+    }
+
+    private func isUsable(_ opened: SSHOpenedChannel) -> Bool {
+        opened.generation == sessionGeneration && libssh2Session != nil && libssh2_channel_eof(opened.channel) == 0
+    }
+
+    private func discard(_ opened: SSHOpenedChannel) {
+        guard opened.generation == sessionGeneration, libssh2Session != nil else { return }
+        retireChannel(opened.channel)
+    }
+
+    /// Closes a channel asked for ahead that nobody needs, once it is there.
+    private func discardOnceOpen(_ opening: SSHChannelOpening) {
+        Task {
+            if let opened = try? await opening.value { self.discard(opened) }
+        }
+    }
+
+    private func keepReady(_ openings: [SSHChannelOpening], for forward: PortForwardListener) {
+        forward.readyChannels = openings
+        Task { [weak forward] in
+            try? await Task.sleep(nanoseconds: Self.readyChannelNanoseconds)
+            guard let forward, self.carries(forward) else { return }
+            let unused = forward.readyChannels
+            forward.readyChannels = []
+            for opening in unused { self.discardOnceOpen(opening) }
+        }
+    }
+
+    /// The next channel asked for ahead that opened and still lives.
+    private func nextReadyChannel(of forward: PortForwardListener) async -> OpaquePointer? {
+        while !forward.readyChannels.isEmpty {
+            let opening = forward.readyChannels.removeFirst()
+            guard let opened = try? await opening.value else { continue }
+            if isUsable(opened) { return opened.channel }
+            discard(opened)
+        }
+        return nil
     }
 
     // MARK: Listener
@@ -272,9 +560,16 @@ extension SSHConnection {
             )
         }
 
-        listener.newConnectionHandler = { [weak self] connection in
+        let forward = PortForwardListener(
+            remotePort: remotePort, remoteHost: remoteHost, listener: listener, owner: self
+        )
+        listener.newConnectionHandler = { [weak forward] connection in
+            guard let forward, let owner = forward.owner else {
+                connection.cancel()
+                return
+            }
             let box = PortForwardConnectionBox(connection)
-            Task { await self?.acceptForwardConnection(box, remotePort: remotePort) }
+            Task { await owner.acceptForwardConnection(box, through: forward) }
         }
 
         do {
@@ -327,7 +622,8 @@ extension SSHConnection {
             listener.cancel()
             throw SSHError.socketError("Loopback listener did not report a port")
         }
-        return PortForwardListener(remotePort: remotePort, remoteHost: remoteHost, localPort: Int(port), listener: listener)
+        forward.localPort = Int(port)
+        return forward
     }
 
     /**
@@ -337,29 +633,34 @@ extension SSHConnection {
      * than left in the table for `listPortForwards` to report.
      */
     private func watchForwardListener(_ forward: PortForwardListener) {
-        let remotePort = forward.remotePort
-        forward.listener.stateUpdateHandler = { [weak self] state in
+        forward.listener.stateUpdateHandler = { [weak forward] state in
             switch state {
             case .failed, .cancelled:
-                Task { await self?.noteForwardListenerDied(remotePort: remotePort) }
+                guard let forward, let owner = forward.owner else { return }
+                Task { await owner.noteForwardListenerDied(forward) }
             default:
                 break
             }
         }
     }
 
-    private func noteForwardListenerDied(remotePort: Int) {
-        guard portForwards[remotePort] != nil else { return }
+    private func noteForwardListenerDied(_ forward: PortForwardListener) {
+        guard carries(forward) else { return }
         logger.warning(
-            "portForward \(self.config.machineId, privacy: .public):\(remotePort) listener stopped; dropping the forward"
+            "portForward \(self.config.machineId, privacy: .public):\(forward.remotePort) listener stopped; dropping the forward"
         )
-        stopPortForward(remotePort: remotePort)
+        if portForwards[forward.remotePort] === forward { portForwards[forward.remotePort] = nil }
+        furtherForwards.removeAll { $0 === forward }
+        portForwardTeardownGeneration += 1
+        forward.close()
+        endConnections(of: forward)
     }
 
     /// Give one accepted socket its own channel. Every failure here closes that socket only.
-    private func acceptForwardConnection(_ box: PortForwardConnectionBox, remotePort: Int) async {
+    private func acceptForwardConnection(_ box: PortForwardConnectionBox, through forward: PortForwardListener) async {
         let connection = box.connection
-        guard let forward = portForwards[remotePort], isConnected else {
+        let remotePort = forward.remotePort
+        guard serves(forward) else {
             connection.cancel()
             return
         }
@@ -367,7 +668,11 @@ extension SSHConnection {
 
         let channel: OpaquePointer
         do {
-            channel = try await openDirectChannel(remoteHost: forward.remoteHost, remotePort: remotePort)
+            if let ready = await nextReadyChannel(of: forward) {
+                channel = ready
+            } else {
+                channel = try await openDirectChannel(remoteHost: forward.remoteHost, remotePort: remotePort)
+            }
         } catch {
             let detail = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
             logger.warning(
@@ -378,20 +683,25 @@ extension SSHConnection {
         }
 
         // The forward may have been stopped, or the connection replaced, while it opened.
-        guard portForwards[remotePort] === forward else {
+        guard serves(forward) else {
             connection.cancel()
             retireChannel(channel)
             return
         }
 
         let id = UUID()
-        forwardChannels[id] = PortForwardChannel(
+        let state = PortForwardChannel(
             id: id,
             remotePort: remotePort,
             channel: channel,
             connection: connection
         )
-        forward.channelIds.insert(id)
+        forwardChannels[id] = state
+        // Another connection's by now, when it was taken over meanwhile.
+        if carries(forward) {
+            state.forward = forward
+            forward.channelIds.insert(id)
+        }
         startIOLoop()
         armForwardReceive(id)
     }
@@ -403,7 +713,9 @@ extension SSHConnection {
      * the shell and exec channels keep flowing while the remote answers; the channel-open
      * claim is what keeps this from clobbering another opener's session state.
      */
-    private func openDirectChannel(remoteHost: String, remotePort: Int) async throws -> OpaquePointer {
+    private func openDirectChannel(
+        remoteHost: String, remotePort: Int, begun: SSHEarlyOpen? = nil
+    ) async throws -> OpaquePointer {
         /*
          * Bounded on both halves: waiting for the claim, and holding it across
          * the EAGAIN retries below. An open still in flight when the bound passes
@@ -411,13 +723,22 @@ extension SSHConnection {
          * (SSHChannelOpens.swift), never longer.
          */
         let generation = sessionGeneration
-        let opener = try await awaitChannelOpenClaim(timeout: Self.directChannelOpenTimeout)
+        if let begun, let channel = begun.channel {
+            releaseChannelOpen(begun.opener)
+            return channel
+        }
+        let opener: UUID
+        if let begun {
+            opener = begun.opener
+        } else {
+            opener = try await awaitChannelOpenClaim(timeout: Self.directChannelOpenTimeout)
+        }
         let deadline = Date().addingTimeInterval(Self.directChannelOpenTimeout)
         let target = Self.forwardLoopbackHost
         let open: (OpaquePointer) -> OpaquePointer? = { session in
             libssh2_channel_direct_tcpip_ex(session, remoteHost, Int32(remotePort), target, 0)
         }
-        var started = false
+        var started = begun != nil
         do {
             while true {
                 try Task.checkCancellation()
@@ -646,7 +967,7 @@ extension SSHConnection {
 
     private func closeForwardChannel(_ id: UUID) {
         guard let state = forwardChannels.removeValue(forKey: id) else { return }
-        portForwards[state.remotePort]?.channelIds.remove(id)
+        state.forward?.channelIds.remove(id)
         state.connection.cancel()
         retireChannel(state.channel)
     }

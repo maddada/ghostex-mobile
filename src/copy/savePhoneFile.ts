@@ -9,6 +9,7 @@ export const SaveFileCopy = localized({
   downloading: (name: string) => fill('Downloading {name}…', { name }),
   cancel: 'Cancel',
   saved: (name: string, folder: string) => fill('{name} is saved in {folder}.', { name, folder }),
+  downloads: 'Downloads',
   folderTitle: 'Where should downloads go?',
   folderText:
     'Android gives apps no access to Downloads itself, only to a folder in it. Make or pick one there, then tap Use this folder. Ghostex saves every download in it from then on.',

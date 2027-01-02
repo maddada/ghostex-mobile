@@ -1,0 +1,12 @@
+The Factory Droid logo in the Ghostex main repo: packages/core-ui/assets/factory-droid.svg
+Looked up on 1 January 2027.
+
+Origin:
+Factory's website icon, https://factory.ai/favicon.svg.
+
+Compared with the source:
+The outline equals that file number for number. The file here is cropped to the visible mark.
+
+Terms:
+https://factory.ai/legal/terms-of-service
+Says nothing about others using Factory's logo. No brand page was found (https://factory.ai/brand does not exist).

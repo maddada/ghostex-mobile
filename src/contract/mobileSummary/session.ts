@@ -565,7 +565,7 @@ export type GhostexMobileSummary = {
   projectSessionOrder?: ProjectSessionOrder;
   /**
    * Group working sessions (`groupWorkingSessions`): the Project list puts each project's working sessions in a
-   * Working section. Only Sidebar organization sync carries it (settingsSync/sidebarOrganization.ts); off when absent.
+   * Working section. Off when absent from both the summary and Sidebar organization sync.
    */
   groupWorkingSessions?: boolean;
   /**

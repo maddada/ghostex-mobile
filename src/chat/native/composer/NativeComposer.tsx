@@ -183,6 +183,8 @@ export type NativeComposerProps = {
   focusRequestId?: number;
   /** Called when the chat box takes or loses the caret (the dock folds while it has it, `WorkDock`). */
   onFocusChange?: (focused: boolean) => void;
+  /** Another tab's chat is in front: this one takes no keyboard by itself, such as for a draft from the computer. */
+  away?: boolean;
   /** Called when the text grows past, or back under, the lines the dock folds for (`composerRows.ts`). */
   onLongTextChange?: (long: boolean) => void;
   /**
@@ -368,6 +370,7 @@ export function NativeComposer({
   openAccountsRequestId = 0,
   focusRequestId = 0,
   onFocusChange,
+  away = false,
   onLongTextChange,
   openModelRequestId = 0,
   voiceCallTitle = '',
@@ -707,10 +710,12 @@ export function NativeComposer({
   // A secret request's card on screen keeps the keyboard: the composer is not focused for it (`useSecretCardOnScreen`).
   const secretOpen = useRef(false);
   secretOpen.current = useSecretCardOnScreen();
+  const isAway = useRef(away);
+  isAway.current = away;
   useEffect(
     () =>
       chat.onViewRequest((request) => {
-        if (request.kind === 'focusComposer' && !secretOpen.current) field.current?.focus();
+        if (request.kind === 'focusComposer' && !secretOpen.current && !isAway.current) field.current?.focus();
       }),
     [chat.onViewRequest],
   );
