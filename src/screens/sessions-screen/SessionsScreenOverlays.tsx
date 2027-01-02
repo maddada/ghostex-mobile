@@ -941,7 +941,11 @@ export function SessionsScreenOverlays({
         />
       ) : null}
 
-      <MenuControlPanel of={overlay.kind === 'controlPanel' ? overlay.of : null} onClose={() => setOverlay(NONE)} />
+      <MenuControlPanel
+        of={overlay.kind === 'controlPanel' ? overlay.of : null}
+        goToChat={(chat) => navigation.navigate('Terminal', chat)}
+        onClose={() => setOverlay(NONE)}
+      />
 
       {overlay.kind === 'actionsMenu' ? (
         <ContextMenu

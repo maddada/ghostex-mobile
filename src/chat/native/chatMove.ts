@@ -327,7 +327,7 @@ async function carry(from: MachineConnectionTarget, chat: Place, request: ChatMo
 }
 
 /** Resolves once the tab is the one on screen, or `opening` is over. */
-function tabOnScreen(sessionKey: string, opening: Promise<void>): Promise<void> {
+function tabOnScreen(sessionKey: string, opening: Promise<unknown>): Promise<void> {
   return new Promise((resolve) => {
     const unsubscribe = useTerminalStore.subscribe((state) => {
       if (state.selectedSessionKey === sessionKey) done();

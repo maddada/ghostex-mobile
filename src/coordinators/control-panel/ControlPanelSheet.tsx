@@ -88,7 +88,16 @@ export default function ControlPanelSheet(props: ControlPanelSheetProps) {
 export type PanelOf = { machine: MachineConnectionTarget; projectId: string; sessionId: string };
 
 /** The Control panel a menu opens; null closes it. "Change it in the chat" opens the coordinator's chat. */
-export function MenuControlPanel({ of, onClose }: { of: PanelOf | null; onClose: () => void }) {
+export function MenuControlPanel({
+  of,
+  goToChat,
+  onClose,
+}: {
+  of: PanelOf | null;
+  /** From the list of chats: shows the chat that was opened. */
+  goToChat?: (chat: { sessionKey: string; machineId: string; title: string }) => void;
+  onClose: () => void;
+}) {
   const [last, setLast] = useState(of);
   if (of !== null && of !== last) setLast(of);
   const shown = of ?? last;
@@ -103,7 +112,9 @@ export function MenuControlPanel({ of, onClose }: { of: PanelOf | null; onClose:
       sessionId={sessionId}
       onChat={(text) => {
         stageComposerInsert(machine.id, projectId, sessionId, text);
-        void openSessionTab(machine, sessionId, projectId);
+        void openSessionTab(machine, sessionId, projectId).then((sessionKey) =>
+          goToChat?.({ sessionKey, machineId: machine.id, title: sessionTitle(machine.id, sessionId) }),
+        );
       }}
       onClose={onClose}
     />

@@ -68,7 +68,7 @@ export function sessionTitle(machineId: string, sessionId: string): string {
 
 /**
  * Opens (or re-selects) a session's tab, which puts that session's chat on screen. `wanted` false by the time the tab
- * is there: it opens without coming to the front.
+ * is there: it opens without coming to the front. Gives the tab's key, for a screen that has to go to the chat itself.
  */
 export async function openSessionTab(
   machine: MachineConnectionTarget,
@@ -76,7 +76,7 @@ export async function openSessionTab(
   projectId: string,
   terminal = false,
   wanted: () => boolean = () => true,
-): Promise<void> {
+): Promise<string> {
   const record = machineRecordFor(machine.id);
   if (record !== null) await useInventoryStore.getState().refreshMachine(record);
   const title = sessionRecord(machine.id, sessionId)?.displayTitle;
@@ -93,6 +93,7 @@ export async function openSessionTab(
   if (terminal) saveTerminalView(sessionKey);
   const { selectedSessionKey, selectTab } = useTerminalStore.getState();
   if (selectedSessionKey === sessionKey || wanted()) selectTab(sessionKey);
+  return sessionKey;
 }
 
 /**
