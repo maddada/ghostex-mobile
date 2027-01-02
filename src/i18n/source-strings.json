@@ -4033,6 +4033,7 @@
  "Sends when the dialog in Terminal view closes.",
  "Sends when the model changes.",
  "Sends when this chat wakes up.",
+ "Sends when you resume this chat.",
  "Sends when {computer} is back.",
  "Sensitive action",
  "Sent",
