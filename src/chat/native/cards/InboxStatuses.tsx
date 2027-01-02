@@ -1,8 +1,8 @@
 /**
  * The Inbox's Statuses section (gx-chat-core `extras::inbox_statuses`, the dock's `statuses`): the
  * Live pages that ask nothing and the to-do style statuses, under the asks, each one line: a mark
- * (a page, or a to-do's checkbox), its title and when it was sent (no swipe). A tap opens the row
- * in place with its buttons (`StatusRow`). Its header folds it (the core keeps the fold); "N more"
+ * (a page, or a to-do's checkbox), its title and when it was sent (no swipe). A tap opens a Live page
+ * directly or reveals the other rows’ buttons in place (`StatusRow`). Its header folds it (the core keeps the fold); "N more"
  * shows the rest in place; its header clears them all with the Inbox's Undo toast. The phone only
  * lays out what the core gives; an older core sends no `statuses` (or no `seen`) and draws less.
  *
@@ -414,8 +414,7 @@ function plainLead(markdown: string): string {
 
 /**
  * One row of Review, Suggestions or Finished: its mark, its title and when it came, on one line, with a suggestion's
- * rating or Merge? before the time. A tap opens it in place: the whole title, the first lines of its text (a tap on
- * them opens its card) and its buttons. A long press has its actions (`workMenuRows`).
+ * rating or Merge? before the time. A long press has its actions (`workMenuRows`).
  *
  * CDXC:Inbox 2026-12-29 DECISION:
  * User, of a suggestion's row with its word, its time in the middle and two buttons over three lines: "I don't like the
@@ -423,6 +422,9 @@ function plainLead(markdown: string): string {
  * like a Ping's, no buttons until a tap opens it in place, one row open at a time. The word (Bug, Risk) and the thread's name
  * are left to the open row and the card. Supersedes, for the phone's Inbox above the chat box, the 2026-12-26 Queue it
  * and Dismiss on every row, the 2026-12-21 check under a Finished row's age, and opening a page or card with the first tap.
+ *
+ * CDXC:Inbox 2027-01-02 DECISION:
+ * Live pages open on the first tap, including a status that links to one. This supersedes the 29 Dec expansion rule for pages only.
  * SEE-ALSO: packages/gx-chat-core/src/extras/inbox_review.rs in the main repo (what waits in Review, and its buttons).
  */
 function StatusRow({
@@ -466,16 +468,25 @@ function StatusRow({
   const thread = str(row, 'noteKind') === 'suggestion' ? '' : str(row, 'thread');
   const sent = noteAge(row);
   const text = plainLead(review !== null ? str(review, 'what') : str(row, 'body')) || str(row, 'foundBy');
+  // Older cores provide a linked page only as the status action. The review button can already mean Seen or Merge.
+  const action = obj(row.statusAction);
+  const page = obj(row.open) ?? (isTrue(action, 'page') && str(row, 'noteKind') !== 'suggestion' ? obj(action?.command) : null);
+  const press = () => {
+    if (page === null) return onToggle();
+    dispatch(page as never);
+    const onOpen = obj(review?.onOpen);
+    if (onOpen !== null) dispatch(onOpen as never);
+  };
   // Drawn open until it has closed.
   const content = (open: boolean) => (
     <View style={open && styles.openRow}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={[word, title, repeatWords(str(row, 'count')), ratingWords(row.priority), asks, thread, sent].filter((part) => part.length > 0).join(', ')}
-        accessibilityState={{ expanded: open }}
+        accessibilityState={page === null ? { expanded: open } : undefined}
         {...workActions(onMenu)}
         style={({ pressed }) => [styles.row, pressed && { backgroundColor: P.ink(0.04) }]}
-        onPress={onToggle}
+        onPress={press}
       >
         <View style={inboxRow.line}>
           <InboxRowIcon>
@@ -522,6 +533,7 @@ function StatusRow({
       )}
     </View>
   );
+  if (page !== null) return content(false);
   return (
     <View
       ref={view}
@@ -575,8 +587,8 @@ function StatusFoot({
   const seenLabel = coreText(str(row, 'seenLabel') || 'Seen');
   // It comes beside Open as soon as that was tapped, so a second quick tap would answer what nobody has seen yet.
   const waits = useAnswerGuard(str(row, 'key'), [realStr(answer, 'label')]);
-  // A page, or the link of an item in Review (its pull request); without one, its card.
-  const target = !isTrue(row, 'note') ? obj(row.open) : review !== null ? obj(obj(row.statusAction)?.command) : null;
+  // A non-page Review link (such as a pull request), otherwise the card.
+  const target = review !== null ? obj(obj(row.statusAction)?.command) : null;
   const openIt = () => {
     if (target === null) return onShow();
     dispatch(target as never);
