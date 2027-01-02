@@ -4,7 +4,7 @@ import type { MachineInventory } from '../../inventory/store';
 import type { MachineRecord } from '../../machines/store';
 import { ACTIVE_SPACE_ID } from '../../spaces/activeProjects';
 import { buildDrawerList, type DrawerCollapseInput } from './drawerModel';
-import { projectListRows } from './projectListRows';
+import { projectListRows, reuseRows } from './projectListRows';
 
 declare const test: (name: string, body: () => void) => void;
 declare const expect: (value: unknown) => { toBe(expected: unknown): void; toEqual(expected: unknown): void };
@@ -71,4 +71,35 @@ test('A coordinator on another computer opens in the list of every computer, by 
   const key = sessionItemCoordinatorKey(coordinator.item);
   expect(ids(rows({ [coordinator.item.machineId]: [key] }))).toEqual(['C', 'S']);
   expect(ids(rows({ [coordinator.machineId]: [key] }))).toEqual(['C', 'S', 'W']);
+});
+
+test('A list built anew keeps the rows that say the same, so only the others are drawn again', () => {
+  const inventoriesByMachineId = { here: computer([{ sessionId: 'S' }, { sessionId: 'T' }]) };
+  const build = (open: string[]) =>
+    projectListRows(
+      buildDrawerList({
+        nowMs: NOW,
+        machines: [{ id: 'here', name: 'here' }] as MachineRecord[],
+        selectedMachineId: 'here',
+        inventoriesByMachineId,
+        selectedSpaceId: ACTIVE_SPACE_ID,
+        selectedWorkspaceId: null,
+        collapse: {
+          expandedProjectsByMachine: { here: open },
+          expandedCollectionsByMachine: {},
+          expandedGroupsByMachine: {},
+          collapsedSessionKindsByMachine: {},
+        },
+      }),
+      null,
+    );
+  const open = build([]).flatMap((row) => (row.kind === 'project' ? [row.header.projectKey] : []));
+  const before = build(open);
+  expect(reuseRows(before, build(open)) === before).toBe(true);
+  const closed = reuseRows(before, build([]));
+  expect(closed.map((row) => row.kind)).toEqual(['project']);
+  const opened = reuseRows(closed, build(open));
+  expect(opened.filter((row) => !before.some((old) => old.key === row.key))).toEqual([]);
+  // Only the project itself says something else; its chats are the computer's own, so they say the same.
+  expect(reuseRows(before, build(open)).every((row, index) => row === before[index])).toBe(true);
 });
