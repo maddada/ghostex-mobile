@@ -23,7 +23,7 @@
  */
 
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import { ScrollView, StyleSheet, View, type ScrollViewInstance, type ViewInstance } from 'react-native';
+import { Platform, ScrollView, StyleSheet, View, type ScrollViewInstance, type ViewInstance } from 'react-native';
 
 import type { ChatDocument } from '../../rust/document';
 import { useChatPlacement, useChatViewSize } from '../chatPlacement';
@@ -34,7 +34,7 @@ import { ComposerCards, composerCardsShown } from './ComposerCards';
 import { ComposerNotReadyCard } from './ComposerNotReadyCard';
 import { arr, obj, str } from './json';
 import { NoticeCard } from './NoticeCard';
-import { CARD_BAND_SHARE, QUESTION_LEAST_HEIGHT, QuestionCard, questionReplacesComposer, questionRoom } from './QuestionCard';
+import { CARD_BAND_SHARE, QuestionCard, questionReplacesComposer, questionRoom } from './QuestionCard';
 import { SafetyStopCard } from './SafetyStopCard';
 import { SecretRequestCards, secretCardsApart } from './SecretRequestCard';
 import type { CardHostAction } from './types';
@@ -213,6 +213,14 @@ export function QuestionInBoxPlace({
   const { height } = useChatViewSize();
   const { inPane } = useChatPlacement();
   const band = useRef<ScrollViewInstance>(null);
+  // On iOS scrollToEnd sees the old height while the keyboard animates. Put offset zero at
+  // the bottom like the transcript, so the buttons stay anchored throughout the resize.
+  // Android scrolls focused fields into view itself and needs ordinary scroll coordinates.
+  const fromBottom = Platform.OS === 'ios' && styles.fromBottom;
+  const showAnswer = () => {
+    if (fromBottom) band.current?.scrollTo({ y: 0, animated: false });
+    else band.current?.scrollToEnd({ animated: false });
+  };
   const anchor = useRef<ViewInstance>(null);
   const keyboard = useKeyboardInset(anchor);
   // A pane ends at the keyboard already. Over it the card keeps the stack's gap.
@@ -232,18 +240,17 @@ export function QuestionInBoxPlace({
     >
       <ScrollView
         ref={band}
-        // Lower than the card (a line came above, the keyboard), its foot with the answer field and Send stays in view.
-        onLayout={() => band.current?.scrollToEnd({ animated: false })}
-        onContentSizeChange={() => band.current?.scrollToEnd({ animated: false })}
-        style={[styles.band, { maxHeight: room }]}
-        contentContainerStyle={[styles.stack, { paddingBottom: gapBelow }]}
+        onLayout={showAnswer}
+        onContentSizeChange={showAnswer}
+        style={[styles.band, { maxHeight: room }, fromBottom]}
+        contentContainerStyle={[styles.stack, { paddingBottom: gapBelow }, fromBottom]}
         keyboardShouldPersistTaps="handled"
         nestedScrollEnabled
       >
         <QuestionCard
           chat={chat}
           document={document}
-          maxHeight={Math.max(QUESTION_LEAST_HEIGHT, room - STACK_GAP - gapBelow)}
+          maxHeight={Math.max(0, room - STACK_GAP - gapBelow)}
         />
       </ScrollView>
     </View>
@@ -258,6 +265,7 @@ export const STACK_GAP = 8;
 export const COMPOSER_TOP_PADDING = 6;
 
 const styles = StyleSheet.create({
+  fromBottom: { transform: [{ scaleY: -1 }] },
   boxPlace: {
     width: '100%',
     flexShrink: 1,

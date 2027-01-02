@@ -45,7 +45,7 @@ function questionCardMaxHeight(viewHeight: number): number {
 }
 
 /** The least the card takes: its head and its foot with the answer field and Send. It is never capped below this. */
-export const QUESTION_LEAST_HEIGHT = 170;
+const QUESTION_LEAST_HEIGHT = 170;
 /** With the gaps over and under it. */
 const QUESTION_LEAST_ROOM = QUESTION_LEAST_HEIGHT + 10;
 
@@ -190,7 +190,10 @@ function QuestionPromptCard({ chat, document, room }: { chat: RustChat; document
   // In a very short column the outer band scrolls to Send. Keep the full footer inside the card
   // even after the field grows or pictures add a row.
   const [answerHeight, setAnswerHeight] = useState(0);
-  const cardHeight = allowCustom ? Math.max(maxHeight, QUESTION_LEAST_HEIGHT + answerHeight) : maxHeight;
+  const cardHeight = Math.max(maxHeight, QUESTION_LEAST_HEIGHT + (allowCustom ? answerHeight : 0));
+  // Leave the buttons (32), gap (8), footer padding and borders (24) below the input.
+  // A longer reply scrolls inside the field when the keyboard leaves only a few lines.
+  const inputLimit = Math.max(36, Math.min(96, maxHeight - 64));
   const footer = (
     <>
       {allowCustom ? (
@@ -202,7 +205,7 @@ function QuestionPromptCard({ chat, document, room }: { chat: RustChat; document
               onSelectionChange={(event) => {
                 selection.current = event.nativeEvent.selection;
               }}
-              style={styles.answerInput}
+              style={[styles.answerInput, { maxHeight: inputLimit }]}
               value={answerWords(other)}
               onChangeText={(words) => setOther(withWords(otherRef.current, words))}
               editable={!busy}
@@ -373,7 +376,6 @@ const useStyles = themedStyles((P) => ({
   answerInput: {
     flex: 1,
     minWidth: 0,
-    maxHeight: 96,
     color: P.foreground,
     fontSize: 13.5,
     lineHeight: 20,
