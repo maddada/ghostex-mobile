@@ -494,7 +494,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   {
     page: 'sessionsList',
     section: 'settings:sessions-list:looks',
-    group: 'On this phone',
+    group: 'Power User Flags',
     title: 'Bold coordinator title',
     description: "Draws each coordinator's title in bold in the Sessions list.",
     catalog: 'sessionsBoldCoordinatorTitle',
@@ -502,7 +502,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   {
     page: 'sessionsList',
     section: 'settings:sessions-list:looks',
-    group: 'On this phone',
+    group: 'Power User Flags',
     title: 'Project icons',
     description: "Each project's icon in the sessions list.",
     catalog: 'showProjectIcons',
@@ -511,7 +511,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   {
     page: 'sessionsList',
     section: 'settings:sessions-list:looks',
-    group: 'On this phone',
+    group: 'Power User Flags',
     title: 'Agent icons',
     description: "Each session's agent icon in the sessions list.",
     catalog: 'hideSessionAgentIconUntilHover',
@@ -520,7 +520,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   {
     page: 'sessionsList',
     section: 'settings:sessions-list:looks',
-    group: 'On this phone',
+    group: 'Power User Flags',
     title: 'Last active times',
     description: 'When each session was last active, in the sessions list.',
     catalog: 'hideLastActiveTimeOnSessionCards',
@@ -528,17 +528,17 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   {
     page: 'sessionsList',
     section: 'settings:sessions-list:looks',
-    group: 'On this phone',
-    title: 'Show short session IDs',
-    catalog: 'showShortSessionIds',
+    group: 'Power User Flags',
+    title: 'Sidebar groups opacity',
+    description: 'Changes only group backgrounds and borders.',
+    keywords: ['transparency', 'see-through'],
   },
   {
     page: 'sessionsList',
     section: 'settings:sessions-list:looks',
-    group: 'On this phone',
-    title: 'Sidebar groups opacity',
-    description: 'Changes only group backgrounds and borders.',
-    keywords: ['transparency', 'see-through'],
+    group: 'Power User Flags',
+    title: 'Show short session IDs',
+    catalog: 'showShortSessionIds',
   },
 
   // Chat
