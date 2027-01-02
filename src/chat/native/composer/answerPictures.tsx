@@ -168,11 +168,13 @@ export function AnswerPictureTiles({
 
 /** The photo button beside an answer box. */
 export function AddPicturesButton({
+  style,
   color,
   pressedColor,
   disabled = false,
   onPress,
 }: {
+  style?: StyleProp<ViewStyle>;
   color: string;
   pressedColor: string;
   disabled?: boolean;
@@ -187,6 +189,7 @@ export function AddPicturesButton({
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
+        style,
         disabled && styles.disabled,
         pressed && { backgroundColor: pressedColor },
       ]}
