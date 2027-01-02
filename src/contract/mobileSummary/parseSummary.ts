@@ -689,6 +689,9 @@ function normalizeRoot(root: JsonObject): GhostexMobileSummary {
         ? root.projectSessionOrder
         : 'recent',
     capabilities: parseCapabilities(root.capabilities),
+    ...(Array.isArray(root.openPanes)
+      ? { openPanes: root.openPanes.filter((ref): ref is string => typeof ref === 'string') }
+      : {}),
   };
 }
 

@@ -42,6 +42,7 @@ import type {
 import type { GhostexAgentLauncher, GhostexMobileSummary } from '../../contract/mobileSummary';
 import { SessionsPageCopy } from '../../copy/sessionsPage';
 import { t } from '../../i18n';
+import { useProjectHidesOpen } from '../../inventory/openPanes';
 import SessionTile from '../../screens/wall/SessionTile';
 import WallTileRow from '../../screens/wall/WallTileRow';
 import { useSettingsStore, useWordsInUse } from '../../settings/store';
@@ -72,6 +73,7 @@ import {
 import { GbotTile } from './GbotFace';
 import { ListLoading } from './ListLoading';
 import { noteLongPress } from './longPressHint';
+import { OPEN_DOT_SIZE, OpenDot } from './OpenDot';
 import { ProjectFolderRows, ProjectFoldersChip } from './ProjectFolders';
 import { projectListRows, type ProjectListRow } from './projectListRows';
 import { collectionHeaderTint, inkStyleSheets, inkWash, ProjectIcon, projectRailColor, useSidebarInk } from './rows';
@@ -342,6 +344,7 @@ function HeaderRow({
   lead,
   collapsed,
   containsActive,
+  hidesOpen = false,
   counts,
   surface,
   first = false,
@@ -362,6 +365,8 @@ function HeaderRow({
   collapsed: boolean;
   /** Closed with the open session inside. */
   containsActive: boolean;
+  /** Closed with a chat inside that is open on the computer. */
+  hidesOpen?: boolean;
   counts: TileCounts;
   surface: string;
   first?: boolean;
@@ -399,6 +404,9 @@ function HeaderRow({
         containsActive ? inkStyle.active : pressed ? inkStyle.pressed : null,
       ]}
     >
+      {hidesOpen && !containsActive ? (
+        <OpenDot left={(LIST_MARGIN - OPEN_DOT_SIZE) / 2} middle={HEADER_HEIGHT / 2} />
+      ) : null}
       {onOpen === undefined ? (
         <View style={small ? styles.lead : null}>
           <FoldArrow collapsed={collapsed} />
@@ -460,6 +468,12 @@ function ProjectHeader({
   const computers = header.chatsOn ?? header.machineIds ?? [acting(machineId, header)[0]];
   const away = useAllAway(computers) && (header.collapsed || header.sessionCount === 0);
   const awayValue = useAwayValue(computers[0], away);
+  const folders = header.copies?.map(({ projectId }) => ({ machineId, projectId })) ?? [];
+  const hidesOpen = useProjectHidesOpen(header.collapsed, [
+    { machineId, projectId: header.projectId },
+    ...folders,
+    ...(header.everyCopy ?? []),
+  ]);
   // A GBot's face always shows: it is what tells a bot from a project.
   const lead = bot !== undefined ? (
     <GbotTile bot={bot} size={LIST_ICON} />
@@ -479,6 +493,7 @@ function ProjectHeader({
       value={awayValue}
       collapsed={header.collapsed}
       containsActive={header.containsActive}
+      hidesOpen={hidesOpen}
       counts={header}
       surface={appearance.background}
       first={firstBlock?.kind === 'project' && firstBlock.card.header.key === header.key}
