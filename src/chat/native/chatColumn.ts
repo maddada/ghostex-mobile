@@ -110,20 +110,24 @@ export function useChatColumn(loaded: boolean) {
     if (column.current === null || transcript.current === null) return;
     setFrame(measureChatColumn(column.current, transcript.current, composer.current));
   }, []);
-  const measurements = useMemo(() => columnMeasurements(read), [read]);
+  // While the Inbox opens or folds every frame has another layout: only where it rests counts. But the keyboard comes in
+  // the same moment, and the box must fit over it: another height of the whole column counts on the next frame.
+  const still = useRef(true);
+  const measurements = useMemo(
+    () =>
+      columnMeasurements(() => {
+        if (still.current) read();
+        else if (column.current !== null) setFrame(withColumnHeight(column.current.offsetHeight));
+      }),
+    [read],
+  );
   useEffect(() => measurements.cancel, [measurements]);
   // With the first rows the chat box gets taller and the dock comes, whose height cap counts with the box. Read a frame
   // later, the dock was drawn too tall first and the text over it moved up and down again.
   useLayoutEffect(() => {
     if (loaded) read();
   }, [loaded, read]);
-  // While the Inbox opens or folds every frame has another layout: only where it rests counts. But the keyboard comes in
-  // the same moment, and the box must fit over it at once: another height of the whole column always counts.
-  const still = useRef(true);
-  const measure = useCallback(() => {
-    if (still.current) measurements.measure();
-    else if (column.current !== null) setFrame(withColumnHeight(column.current.offsetHeight));
-  }, [measurements]);
+  const measure = measurements.measure;
   const moving = useCallback(
     (moves: boolean) => {
       still.current = !moves;
