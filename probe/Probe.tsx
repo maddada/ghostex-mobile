@@ -6,18 +6,19 @@
 import { NavigationContainer, NavigationContext } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Fragment, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
-import { LayoutAnimation, Modal as PlainModal, Pressable, Settings, Text, View } from 'react-native';
+import { LayoutAnimation, Modal as PlainModal, PanResponder, Pressable, Settings, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as SheetModule from '../src/chat/native/composer/Sheet';
 import * as AppModal from '../src/components/common/AppModal';
+import { KEYBOARD_HIDE_MOTION } from '../src/components/common/keyboard/keyboardMotion';
 
 const { Sheet } = SheetModule;
 const Lasting: ComponentType<{ children: ReactNode }> = (SheetModule as any).LastingSheets ?? Fragment;
 const hasFix = (SheetModule as any).LastingSheets !== undefined;
 const Stack = createNativeStackNavigator();
 
-type Case = { leave: 'open' | 'close'; at: number; layout: boolean; inner: boolean; pop: boolean };
+type Case = { leave: 'open' | 'close'; at: number; layout: boolean; inner: boolean; pop: boolean; keyboard?: true };
 const CASES: Case[] = [];
 for (const pop of [false, true])
   for (const inner of [false, true])
@@ -25,6 +26,12 @@ for (const pop of [false, true])
       for (const at of [0, 60, 150, 400]) CASES.push({ leave: 'open', at, layout, inner, pop });
       for (const at of [0, 100, 190, 210, 260]) CASES.push({ leave: 'close', at, layout, inner, pop });
     }
+
+// 72 to 89: a page that closes with the motion the app itself asks for when the keyboard goes, which eases no removal.
+for (const inner of [false, true]) {
+  for (const at of [0, 60, 150, 400]) CASES.push({ leave: 'open', at, layout: false, inner, pop: true, keyboard: true });
+  for (const at of [0, 100, 190, 210, 260]) CASES.push({ leave: 'close', at, layout: false, inner, pop: true, keyboard: true });
+}
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 type Shown = { id: number; open: boolean; inner: boolean } | null;
@@ -78,6 +85,7 @@ async function runCase(c: Case) {
   await wait(c.at);
   const leave = () => {
     if (c.layout) LayoutAnimation.configureNext(LayoutAnimation.create(200, 'easeInEaseOut', 'opacity'));
+    if (c.keyboard) LayoutAnimation.configureNext(KEYBOARD_HIDE_MOTION);
     if (c.pop) live.nav.goBack();
     // The next card comes at once and its sheet opens with it, as when somebody answers fast.
     else live.set({ id: ++serial, open: true, inner: false });
@@ -97,6 +105,30 @@ async function runCase(c: Case) {
 
 /** What the driver gave at launch (`-probeFrom 12`), which iOS puts among the app's settings as words. */
 const given = (name: string, fallback: number) => Number(Settings.get(name) ?? fallback);
+
+/** A button that goes away under the finger: 1 is an ordinary one, 2 never hands its touch over, like the app's notices. */
+function Vanishing({ kind }: { kind: number }) {
+  const [gone, setGone] = useState(false);
+  const pan = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: () => setGone(true),
+    }),
+  ).current;
+  if (gone) return null;
+  const words = <Text style={{ padding: 30, fontSize: 20, color: 'white', backgroundColor: '#640' }}>vanish {kind}</Text>;
+  const place = { position: 'absolute', top: 130, alignSelf: 'center' } as const;
+  return kind === 1 ? (
+    <Pressable style={place} accessibilityRole="button" accessibilityLabel="vanish 1" onPressIn={() => setGone(true)}>
+      {words}
+    </Pressable>
+  ) : (
+    <View style={place} accessible accessibilityRole="button" accessibilityLabel="vanish 2" {...pan.panHandlers}>
+      {words}
+    </View>
+  );
+}
 
 function Home({ navigation }: any) {
   live.nav = navigation;
@@ -126,6 +158,7 @@ function Home({ navigation }: any) {
     <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', gap: 40, backgroundColor: '#123' }}>
       {button(`next ${from} ${CASES.length} ${state} ${hasFix ? 'repair' : 'main'}`, () => void next())}
       {button(`taps ${taps}`, () => setTaps((count) => count + 1))}
+      {given('probeVanish', 0) > 0 ? <Vanishing kind={given('probeVanish', 0)} /> : null}
       {control ? (
         <PlainModal transparent visible>
           <View />
