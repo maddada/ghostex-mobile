@@ -20,6 +20,7 @@ type OpenTrace = {
   answered: NetSpan;
   painted: NetSpan;
   live: NetSpan;
+  older: NetSpan;
 };
 
 const traces = new Map<string, OpenTrace>();
@@ -32,6 +33,7 @@ export function markSessionOpenTap(sessionKey: string): void {
   left?.answered.end('cancelled');
   left?.painted.end('cancelled');
   left?.live.end('cancelled');
+  left?.older.end('cancelled');
   netEvent(machineId, 'chat.open');
   traces.set(sessionKey, {
     startedAt: Date.now(),
@@ -40,6 +42,7 @@ export function markSessionOpenTap(sessionKey: string): void {
     answered: netSpan(machineId, 'chat.answer'),
     painted: netSpan(machineId, 'chat.painted'),
     live: netSpan(machineId, 'chat.live'),
+    older: netSpan(machineId, 'chat.olderRows'),
   });
   if (__DEV__) console.info(`[session-open] ${sessionKey} tap`);
 }
@@ -50,6 +53,11 @@ export function markSessionOpenTap(sessionKey: string): void {
  */
 export function markSessionAnswer(sessionKey: string, kind: 'read' | 'stream', bytes?: number): void {
   traces.get(sessionKey)?.answered.end('ok', { kind, bytes });
+}
+
+/** The rows above the last ones a chat opened with are in too, and what they were: nothing for one that was whole. */
+export function markOlderRows(sessionKey: string, later: { rows: number; bytes: number; pages: number }): void {
+  traces.get(sessionKey)?.older.end('ok', later);
 }
 
 export function markSessionOpen(sessionKey: string, stage: SessionOpenStage): void {

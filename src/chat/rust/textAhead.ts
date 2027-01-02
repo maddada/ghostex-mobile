@@ -22,12 +22,12 @@ import {
   addComputerSettings,
   chatStartConfig,
   coreContext,
-  firstRead,
   runningRustChatHost,
   rustChatKey,
   storageKeyOf,
   type RustChatTarget,
 } from './host';
+import { firstRead } from './firstRead';
 import { rowsToKeep, writePaintedChat } from './paintedChat';
 import { projectOrigin } from './projectOrigin';
 import { sessionChatRpc, type RpcAnswer } from './transport';

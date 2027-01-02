@@ -45,6 +45,7 @@ import { boxForward, boxHandshake, closeBoxForward, type BoxEndpoint } from '../
 import { cloudBoxEntryOfMachine, homeMachineOf } from '../../cloudBoxes/store';
 import { isCloudBoxMachineId, isReachable } from '../../cloudBoxes/types';
 import { isDemoMachine } from '../../demo/identity';
+import type { ReadCost } from './olderRows';
 import type { RpcAnswer } from './transport';
 import type { SendOut } from './sendsOut';
 import type { ChatRpcProblem } from './core-types';
@@ -151,6 +152,13 @@ const HEAVY_READ_METHODS = new Set([
 ]);
 /** The heavy reads that bring a picture or a page, which can be many times larger than a chat. */
 const FILE_READ_METHODS = new Set(['readSessionChatImage', 'readVisualPageThumbnail', 'readVisualPageSource']);
+/** What the answers of a chat's reads cost (`olderRows.ts`). */
+const readCosts = new WeakMap<object, ReadCost>();
+export function readAnswerCost({ result }: RpcAnswer): ReadCost | undefined {
+  return typeof result === 'object' && result !== null ? readCosts.get(result) : undefined;
+}
+/** What an answer that came in one piece took for the way there and back, and for the computer's own work, at most. */
+const WAY_AND_WORK_MS = 800;
 /** Requests that only read, so a lost one may simply be asked again. */
 const READ_ONLY_METHODS = new Set([
   'readSessionChat',
@@ -349,6 +357,9 @@ type HeaderWebSocket = new (
   options: { headers: Record<string, string> },
 ) => WebSocket;
 
+/** A place in a chat's stream, as a read of the chat names it: the frames after it are what came since. */
+export type StreamPlace = { epoch: number; seq: number };
+
 /** One conversation the socket follows. */
 type Follower = {
   projectId: string;
@@ -356,7 +367,9 @@ type Follower = {
   limit: number;
   onFrame(frame: Record<string, unknown>, rawJson?: string): void;
   /** The newest frame handed to this chat, which a resubscribe resumes from (`CHAT_RESUME_CAPABILITY`). */
-  position?: { serverId: string; epoch: number; seq: number };
+  position?: { serverId: string } & StreamPlace;
+  /** Until the first frame is here: where the chat's first read ended, or `waits` while that read is still out. */
+  from?: 'waits' | StreamPlace;
 };
 
 /**
@@ -538,6 +551,8 @@ class ChatMachineLink {
   private watchedSince = 0;
   private unwatchedAt = 0;
   private connectedAt: number | null = null;
+  /** Which gxserver numbers the places in its chats, as its last socket said. */
+  private serverId: string | null = null;
   /** Whether the socket was opened straight through the tunnel before the SSH connection was up. */
   private besideSsh = false;
   /** The socket is still on the connection before the one in use, for the chat it is about to bring (`moveOver`). */
@@ -1510,8 +1525,16 @@ class ChatMachineLink {
       ? beginLinkTransfer(this.machine.id, timeoutMs, FILE_READ_METHODS.has(method) ? 'file' : 'answer')
       : null;
     const ended = transfer ?? noteAsked(this.machine.id);
+    let firstPieceAt: number | null = null;
+    const signOfRead = (): void => {
+      if (method !== 'readSessionChat') return;
+      const { projectId, sessionId } = params as { projectId: string; sessionId: string };
+      this.readsCame.set(followerKey(projectId, sessionId), Date.now());
+    };
     // While its pieces arrive it is only slow, however long it takes.
     const came = (bytes: number): void => {
+      firstPieceAt ??= Date.now();
+      signOfRead();
       transfer?.came(bytes);
       clearTimeout(timer);
       const left = Math.max(askedAt + timeoutMs - Date.now(), TRANSFER_SILENCE_MS);
@@ -1538,7 +1561,9 @@ class ChatMachineLink {
         body: JSON.stringify({ protocolVersion: PROTOCOL_VERSION, params: params ?? {} }),
         signal: controller.signal,
       });
+      signOfRead();
       const text = await (transfer === null ? response.text() : answerText(response, came));
+      signOfRead();
       ended(true, text.length);
       if (observedPort === undefined && !replacedByPhoneSince(this.machine.id, askedAt)) this.heard();
       // A refused token means gxserver issued a new one; the next request asks for it.
@@ -1585,7 +1610,13 @@ class ChatMachineLink {
         const message = "Ghostex on the computer didn't answer properly. Check that it's open there, then try again.";
         return { kind: 'answered', answer: { error: { code: null, message, endpoint } } };
       }
-      return { kind: 'answered', answer: { result: envelope.result ?? null, error: null } };
+      const result = envelope.result ?? null;
+      if (method === 'readSessionChat' && typeof result === 'object' && result !== null) {
+        const ms = Date.now() - (firstPieceAt ?? askedAt + WAY_AND_WORK_MS);
+        const firstMs = firstPieceAt === null ? undefined : firstPieceAt - askedAt;
+        readCosts.set(result, { bytes: text.length, ms: Math.max(0, ms), firstMs });
+      }
+      return { kind: 'answered', answer: { result, error: null } };
     } catch (error) {
       // The raw OkHttp text ("unexpected end of stream on http://127.0.0.1:…") is for logcat only.
       console.warn(`[chat-link] ${method} lost: ${errorMessage(error)}`);
@@ -1612,6 +1643,8 @@ class ChatMachineLink {
     limit: number,
     onFrame: (frame: Record<string, unknown>, rawJson?: string) => void,
     unseen = false,
+    /** `waits`: the chat is asked for once `followFrom` says from where. */
+    from?: 'waits' | StreamPlace,
   ): void {
     const key = followerKey(projectId, sessionId);
     const existing = this.followers.get(key);
@@ -1620,7 +1653,8 @@ class ChatMachineLink {
       existing.onFrame = onFrame;
       return;
     }
-    this.followers.set(key, { projectId, sessionId, limit, onFrame });
+    const follower: Follower = { projectId, sessionId, limit, onFrame, from };
+    this.followers.set(key, follower);
     if (!unseen) noteChatAttention();
     // The chat is not live until the socket opens (`silentSince`).
     if (!this.socketOpen) this.setSilence(this.silence ?? Date.now());
@@ -1628,10 +1662,50 @@ class ChatMachineLink {
       clearTimeout(this.idleTimer);
       this.idleTimer = null;
     }
-    if (this.socketOpen) {
-      this.send(this.subscribeMessage(this.followers.get(key)!));
-      this.oweSnapshot();
-    } else this.ensureSocket();
+    if (this.socketOpen) this.subscribe([follower]);
+    else this.ensureSocket();
+  }
+
+  /**
+   * A chat followed with `waits` is asked for now: from the place its first read ended at, or all of it where that read
+   * named none.
+   *
+   * CDXC:SessionChat 2027-01-02 WHY: gxserver has one follower a chat for all apps, whose window only grows. With the
+   * chat open on the computer too, a subscribe for 40 rows brought all 300 (15.1.0, 15.2.0).
+   */
+  followFrom(projectId: string, sessionId: string, place?: StreamPlace): void {
+    const follower = this.followers.get(followerKey(projectId, sessionId));
+    if (follower?.from !== 'waits') return;
+    follower.from = place;
+    if (this.socketOpen) this.subscribe([follower]);
+  }
+
+  /** When something of the answer to one of a chat's reads last came in. */
+  private readonly readsCame = new Map<string, number>();
+  readCameAt(projectId: string, sessionId: string): number | undefined {
+    return this.readsCame.get(followerKey(projectId, sessionId));
+  }
+
+  /** Whether it is asked for later: its first read is still out, or the socket hasn't said whose place that names. */
+  private asksLater({ from, position }: Follower): boolean {
+    if (from === undefined || position !== undefined) return false;
+    return from === 'waits' || (this.serverId === null && this.resumes());
+  }
+
+  private resumes(): boolean {
+    return this.capabilities()?.includes(CHAT_RESUME_CAPABILITY) === true;
+  }
+
+  /** Asks the open socket for these chats, but for those asked for later. */
+  private subscribe(followers: Follower[], carried?: ReadonlyMap<string, string>): void {
+    let asked = false;
+    for (const follower of followers) {
+      if (this.asksLater(follower)) continue;
+      asked = true;
+      const message = this.subscribeMessage(follower);
+      if (carried?.get(followerKey(follower.projectId, follower.sessionId)) !== message) this.send(message);
+    }
+    if (asked) this.oweSnapshot();
   }
 
   /** Subscribes a followed conversation again, which makes gxserver send a fresh snapshot. */
@@ -1642,14 +1716,14 @@ class ChatMachineLink {
     // fresh authoritative snapshot + resets its per-socket `coordinatorThreadsPatch` base
     // (matching desktop `native.rs` and `web.rs`).
     follower.position = undefined;
-    if (!this.socketOpen) return;
-    this.send(this.subscribeMessage(follower));
-    this.oweSnapshot();
+    follower.from = undefined;
+    if (this.socketOpen) this.subscribe([follower]);
   }
 
   /** Stops following a conversation. The socket closes a while after its last follower leaves. */
   unfollow(projectId: string, sessionId: string): void {
     const key = followerKey(projectId, sessionId);
+    this.readsCame.delete(key);
     if (!this.followers.delete(key)) return;
     if (this.followers.size === 0) this.setSilence(null);
     if (this.socketOpen) this.send(JSON.stringify({ type: 'unsubscribeSessionChat', projectId, sessionId }));
@@ -1669,6 +1743,7 @@ class ChatMachineLink {
     if (!endpoint.capabilities.includes(FIRST_MESSAGES_CAPABILITY)) return carried;
     let chars = 2;
     for (const [key, follower] of this.followers) {
+      if (this.asksLater(follower)) continue;
       const message = this.subscribeMessage(follower);
       chars += message.length + 1;
       if (carried.size === MAX_FIRST_MESSAGES || chars > MAX_FIRST_CHARS) break;
@@ -1678,10 +1753,10 @@ class ChatMachineLink {
   }
 
   private subscribeMessage(follower: Follower): string {
-    const resume =
-      follower.position !== undefined && this.capabilities()?.includes(CHAT_RESUME_CAPABILITY) === true
-        ? { resume: follower.position }
-        : {};
+    const { from, position } = follower;
+    const { serverId } = this;
+    const place = position ?? (typeof from === 'object' && serverId !== null ? { serverId, ...from } : undefined);
+    const resume = place !== undefined && this.resumes() ? { resume: place } : {};
     return JSON.stringify({
       type: 'subscribeSessionChat',
       projectId: follower.projectId,
@@ -1711,7 +1786,7 @@ class ChatMachineLink {
   /**
    * Starts opening the chat WebSocket ahead of `follow()` when the socket route is already
    * established, so the WS upgrade completes in parallel with `readComposerBoot` + WASM start
-   * and first chat open can use `lightSeed` without a duplicate 300-row HTTP fetch.
+   * and the first chat to open finds it there.
    */
   warmSocket(): void {
     if (this.state.kind !== 'socket' || this.socket !== null || this.connecting || this.retryTimer !== null) return;
@@ -1762,7 +1837,9 @@ class ChatMachineLink {
       this.replaceSocket();
       return;
     }
-    for (const follower of this.followers.values()) this.send(this.subscribeMessage(follower));
+    for (const follower of this.followers.values()) {
+      if (!this.asksLater(follower)) this.send(this.subscribeMessage(follower));
+    }
     if (this.resumeTimer !== null) clearTimeout(this.resumeTimer);
     const generation = this.socketGeneration;
     this.resumeTimer = setTimeout(() => {
@@ -1981,19 +2058,14 @@ class ChatMachineLink {
       this.failedOpens = 0;
       // gxserver has no replay: every open subscribes every follower, and each answers with a
       // fresh snapshot that replaces whatever a dropped socket lost.
-      for (const [key, follower] of this.followers) {
-        const message = this.subscribeMessage(follower);
-        if (carried.get(key) !== message) this.send(message);
-      }
+      this.subscribe([...this.followers.values()], carried);
       for (const [key, message] of carried) {
         // Left while the socket opened.
         if (this.followers.has(key)) continue;
         const { projectId, sessionId } = JSON.parse(message) as { projectId: string; sessionId: string };
         this.send(JSON.stringify({ type: 'unsubscribeSessionChat', projectId, sessionId }));
       }
-      if (this.followers.size > 0) {
-        this.oweSnapshot();
-      } else if (this.idleTimer === null) {
+      if (this.followers.size === 0 && this.idleTimer === null) {
         // Warmed before `follow()` arrived: close if no follower subscribes within the idle window.
         this.idleTimer = setTimeout(() => {
           this.idleTimer = null;
@@ -2105,6 +2177,12 @@ class ChatMachineLink {
       if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return;
       frame = parsed as Record<string, unknown>;
     } catch {
+      return;
+    }
+    if (frame.type === 'eventStreamReady' && typeof frame.serverId === 'string') {
+      const later = this.serverId === null ? [...this.followers.values()].filter((each) => this.asksLater(each)) : [];
+      this.serverId = frame.serverId;
+      if (later.length > 0) this.subscribe(later);
       return;
     }
     if (frame.type === 'agentModelCatalogChanged' && typeof frame.catalog === 'object' && frame.catalog !== null) {

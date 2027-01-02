@@ -700,6 +700,8 @@ export type ChatDocument = {
   earlierPageCursor: number;
   /** A "Load earlier" read is in flight. Desktop: `pagination.rs`. */
   loadingEarlier: boolean;
+  /** Whether rows of the chat's window are still to come above the last ones it opened with (`rust/olderRows.ts`). */
+  olderRowsOwed?: boolean;
   /** Ids of turns whose reply is final (per-message actions show only there).
    * Desktop: `message_actions.rs`. */
   finalIds: string[];

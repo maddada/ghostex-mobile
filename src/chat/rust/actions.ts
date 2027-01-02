@@ -495,6 +495,10 @@ export type ActionFields = {
   computerRetry: {};
   refresh: {};
   loadEarlier: {};
+  /** The rest of the window a chat opened with only the last rows of (`olderRows.ts`). */
+  loadOlder: {};
+  /** Whether the reader is further up than the newest rows. */
+  readerPlace: { up: boolean };
   /** Read a completed turn's off-screen work: `work` is the item's `deferred` value. */
   loadWork: { id: string; work: Json };
 };
