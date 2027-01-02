@@ -149,6 +149,7 @@ function PaperclipGlyph({ size, color }: GlyphProps) {
 
 /** Every icon id a session menu names, to its glyph. */
 const SESSION_MENU_GLYPHS: Readonly<Record<string, (props: GlyphProps) => ReactElement>> = {
+  'adjustments-horizontal': COMMAND_ICONS['adjustments-horizontal']!,
   alarm: AlarmGlyph,
   archive: ArchiveGlyph,
   'arrow-bar-to-down': ArrowBarToDownGlyph,

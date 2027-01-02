@@ -161,6 +161,8 @@ export type Panel = {
   history?: Change[];
   changes?: SwitchChange[];
   stamp?: string;
+  /** The rules and notes of all the project's coordinators that one that isn't started yet begins with. */
+  projectShared?: Partial<Pick<CoordinatorDraft, 'sharedStandingRules' | 'sharedMemory'>>;
 };
 
 export type PageId = 'overview' | 'models' | 'memory' | 'playbook';
@@ -276,6 +278,12 @@ export function placeOf(all: readonly MemoryRow[], row: MemoryRow): number {
 export function memoryRows(draft: CoordinatorDraft, own: 'standingRules' | 'memory'): { list: MemoryList; row: MemoryRow }[] {
   const all = [otherList(own), own].flatMap((list) => rowsOf(draft, list).map((row) => ({ list, row })));
   return [...all.filter(({ row }) => isHeard(row)), ...all.filter(({ row }) => !isHeard(row))];
+}
+
+/** What a coordinator that isn't started yet gets from its project, shown and not changed there. */
+export function givenRows(panel: Panel, own: 'standingRules' | 'memory'): MemoryRow[] {
+  const given = panel.projectShared;
+  return (own === 'memory' ? given?.sharedMemory : given?.sharedStandingRules) ?? [];
 }
 
 /** Where a text of the panel stands in the draft. */

@@ -14,6 +14,7 @@ import {
   changeTime,
   differences,
   followsSettings,
+  givenRows,
   hasSuggestion,
   isOlder,
   kindRows,
@@ -156,7 +157,8 @@ function StartsWith({ panel, draft, project, go }: PageProps) {
     const count = (lists: readonly ('standingRules' | 'memory' | 'sharedStandingRules' | 'sharedMemory')[]): number =>
       lists.flatMap((list) => rowsOf(draft, list)).filter((row) => wordsOf(row).trim() !== '').length;
     const own = count(['standingRules', 'memory']);
-    const shared = count(['sharedStandingRules', 'sharedMemory']);
+    const given = givenRows(panel, 'standingRules').length + givenRows(panel, 'memory').length;
+    const shared = count(['sharedStandingRules', 'sharedMemory']) + given;
     if (own + shared === 0) return t('Nothing yet');
     return own === 0 && project !== ''
       ? fill('{count} from all coordinators in {project}', { count: shared, project })

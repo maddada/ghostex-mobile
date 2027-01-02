@@ -1,5 +1,6 @@
 import {
   differences,
+  givenRows,
   isOwnText,
   latestChanges,
   memoryRows,
@@ -92,5 +93,20 @@ describe('an older Ghostex', () => {
       ['Goal changed', 'overview'],
       ['Notes changed', 'memory'],
     ]);
+  });
+});
+
+describe('a coordinator that is not started yet', () => {
+  test('shows what its project gives it, beside its own draft', () => {
+    const fresh: Panel = {
+      ...panel,
+      projectShared: { sharedStandingRules: [rule('P1', 'Check phone width')], sharedMemory: ['Deploys on Tuesdays'] },
+    };
+    expect(givenRows(fresh, 'standingRules').map((row) => (typeof row === 'string' ? row : row.text))).toEqual([
+      'Check phone width',
+    ]);
+    expect(givenRows(fresh, 'memory')).toEqual(['Deploys on Tuesdays']);
+    // An older Ghostex doesn't say it.
+    expect(givenRows(panel, 'memory')).toEqual([]);
   });
 });

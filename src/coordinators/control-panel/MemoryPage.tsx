@@ -16,6 +16,7 @@ import { TextAction } from '../../screens/settings/CoordinatorWorkKinds';
 import { SettingsGroup, useSettingsStyles } from '../../screens/settings/SettingsControls';
 import { useAppearance } from '../../theme/useAppearance';
 import {
+  givenRows,
   isHeard,
   memoryRows,
   otherList,
@@ -89,7 +90,7 @@ export function MemoryPage(props: PageProps) {
 }
 
 function MemoryHalf({ half, pick, ...props }: PageProps & { half: Half; pick: (timed: Timed) => void }) {
-  const { store, state, draft, fresh } = props;
+  const { store, state, panel, draft, project, fresh } = props;
   const styles = useSettingsStyles();
   const { muted } = useAppearance();
   const { own, title, note, add, placeholder } = half;
@@ -99,6 +100,15 @@ function MemoryHalf({ half, pick, ...props }: PageProps & { half: Half; pick: (t
     <>
       <Heading title={title} note={note} />
       <SettingsGroup>
+        {givenRows(panel, own).map((row, at) => (
+          <View key={`given:${at}`} style={[styles.groupedLine, local.row]}>
+            {typeof row === 'string' ? null : <Text style={styles.linkDescription}>{timeLabel(row.when)}</Text>}
+            <Text style={[styles.cardLabel, local.text]}>
+              <Masked text={wordsOf(row)} />
+            </Text>
+            <Everyone project={project} />
+          </View>
+        ))}
         {rows.map(({ list, row }, at) => (
           <Row
             key={`${list}:${typeof row === 'string' || row.id === '' ? `${at}:${wordsOf(row)}` : row.id}`}
@@ -151,10 +161,6 @@ function Row({
   const { edit } = state;
   const isEdited = edit !== null && edit.was !== null && edit.list === list && placeOf([row], edit.was) === 0;
   const isShared = list === 'sharedStandingRules' || list === 'sharedMemory';
-  const everyone =
-    project === ''
-      ? t('All coordinators in this project')
-      : fill('All coordinators in {project}', { project });
   return (
     <View style={[styles.groupedLine, local.row]}>
       {typeof row === 'string' ? null : (
@@ -174,14 +180,7 @@ function Row({
           </Text>
         </Pressable>
       )}
-      {isShared && !isEdited ? (
-        <View style={local.shared}>
-          <Glyph name="users" size={14} color={muted} />
-          <Text style={[styles.linkDescription, local.project]}>
-            <Masked text={everyone} />
-          </Text>
-        </View>
-      ) : null}
+      {isShared && !isEdited ? <Everyone project={project} /> : null}
       {isEdited ? (
         <Actions>
           {Array.isArray(draft[otherList(list)]) ? (
@@ -198,7 +197,7 @@ function Row({
             >
               <Glyph name={isShared ? 'user' : 'users'} size={14} color={muted} />
               <Text style={[local.action, { color: muted }]}>
-                {isShared ? t('Only in this coordinator') : <Masked text={everyone} />}
+                {isShared ? t('Only in this coordinator') : <Masked text={everyone(project)} />}
               </Text>
             </Pressable>
           ) : null}
@@ -224,6 +223,26 @@ function Row({
   );
 }
 
+const everyone = (project: string): string =>
+  project === '' ? t('All coordinators in this project') : fill('All coordinators in {project}', { project });
+
+/** Says under a rule or note that all the project's coordinators have it. */
+function Everyone({ project }: Pick<PageProps, 'project'>) {
+  const styles = useSettingsStyles();
+  const { muted } = useAppearance();
+  return (
+    <View style={local.shared}>
+      <Glyph name="users" size={14} color={muted} />
+      <Text style={[styles.linkDescription, local.project]}>
+        <Masked text={everyone(project)} />
+      </Text>
+    </View>
+  );
+}
+
+const timeLabel = (when: StandingRuleTrigger): string =>
+  t(STANDING_TRIGGERS.find(({ value }) => value === when)?.label ?? 'Always');
+
 /** `row` as it stands in `all` after its words were changed to `text`. */
 function moved(all: readonly MemoryRow[] | undefined, row: MemoryRow, text: string): MemoryRow | undefined {
   const words = text.trim();
@@ -233,7 +252,7 @@ function moved(all: readonly MemoryRow[] | undefined, row: MemoryRow, text: stri
 
 function When({ when, onPress }: { when: StandingRuleTrigger; onPress: () => void }) {
   const styles = useSettingsStyles();
-  const label = t(STANDING_TRIGGERS.find(({ value }) => value === when)?.label ?? 'Always');
+  const label = timeLabel(when);
   return (
     <Pressable
       accessibilityRole="button"
