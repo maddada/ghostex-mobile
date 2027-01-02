@@ -57,6 +57,12 @@ export function measureChatColumn(
   };
 }
 
+/** The same column at another height, as the keyboard comes or goes. */
+export const withColumnHeight =
+  (height: number) =>
+  (was: ChatColumnFrame): ChatColumnFrame =>
+    was.height < 0 || settled(was.height, height) ? was : { ...was, height };
+
 /**
  * The cap the Inbox is drawn with (`keptDockCap.ts`): the chat's `own` once it rests, until then the one that chat had
  * in such a window, or any chat.
@@ -111,10 +117,12 @@ export function useChatColumn(loaded: boolean) {
   useLayoutEffect(() => {
     if (loaded) read();
   }, [loaded, read]);
-  // While the Inbox opens or folds every frame has another layout: only where it rests counts.
+  // While the Inbox opens or folds every frame has another layout: only where it rests counts. But the keyboard comes in
+  // the same moment, and the box must fit over it at once: another height of the whole column always counts.
   const still = useRef(true);
   const measure = useCallback(() => {
     if (still.current) measurements.measure();
+    else if (column.current !== null) setFrame(withColumnHeight(column.current.offsetHeight));
   }, [measurements]);
   const moving = useCallback(
     (moves: boolean) => {

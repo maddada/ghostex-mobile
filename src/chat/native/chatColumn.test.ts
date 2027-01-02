@@ -1,4 +1,4 @@
-import { columnMeasurements, measureChatColumn } from './chatColumn';
+import { columnMeasurements, measureChatColumn, withColumnHeight } from './chatColumn';
 
 declare const test: (name: string, body: () => void) => void;
 declare const expect: (value: unknown) => { toBe(expected: unknown): void };
@@ -65,4 +65,13 @@ test('a burst of layout events during rotation reads the final geometry once, ou
   expect(queue.size).toBe(1);
   measurements.cancel();
   expect(queue.size).toBe(0);
+});
+
+test('while the Inbox folds only another height of the whole column counts, such as the keyboard coming', () => {
+  const was = { height: 780, transcriptTop: 0, between: 300, composerHeight: 150 };
+  expect(withColumnHeight(780)(was)).toBe(was);
+  const now = withColumnHeight(345)(was);
+  expect(now.height).toBe(345);
+  expect(now.between).toBe(300);
+  expect(withColumnHeight(345)(initial)).toBe(initial);
 });

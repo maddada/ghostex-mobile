@@ -23,9 +23,11 @@ import {
   AppState,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
   type LayoutChangeEvent,
   type ViewInstance,
 } from 'react-native';
@@ -36,6 +38,7 @@ import type { ChatDocument } from '../../rust/document';
 import type { SubmitMode } from '../../rust/composer';
 import type { RustChat } from '../../rust/useRustChat';
 import { AttachmentPreviews } from './AttachmentPreviews';
+import { boxPlan, type BoxPlan } from './boxRoom';
 import { FirstMessageCard } from './FirstMessageCard';
 import { clipboardHasImage, pickAttachments, savePastedImage, type AttachSource } from './attachments';
 import { projectDraft } from './chipText';
@@ -198,11 +201,14 @@ export type NativeComposerProps = {
   /** A GBot's chat: the GBot's name, that row then being "Call <GBot>". */
   voiceCallGbotName?: string;
   /**
-   * The most height the composer may take, measured by the screen (`NativeChatScreen`). The field
-   * gives up lines to stay inside it, so the footer row with Send never ends up under the keyboard;
-   * absent, the field grows to its share of a usual chat's height.
+   * The height the composer may take, measured by the screen (`roomOverKeyboard`). The field gives up lines to stay
+   * inside it; absent, the field grows to its share of a usual chat's height.
    */
   room?: number;
+  /** The most it can have at all: past it the box's own parts give way (`boxPlan`), so Send never ends up under the keyboard. */
+  roomMost?: number;
+  /** The chat's height the text field takes its share of. */
+  shareRoom?: number;
   /** The chat's pill strip (`PillsStrip.tsx`), drawn along the box's top edge inside its border; not in a pane. */
   strip?: ReactNode;
   /** Renders the chat's pill strip with the draft's "No project" and "Coordinator" toggles when active. */
@@ -259,8 +265,12 @@ const CARD_PADDING = 14;
 const CLEARANCE = 8;
 /** The chat's height before the screen has measured it, for the field's share of it. */
 const CHAT_HEIGHT_ESTIMATE = 640;
-/** The fewest the field shrinks to when the room is short: two lines, which scroll inside it. */
-const INPUT_MIN_HEIGHT = 44;
+/** The gap over the box (`styles.root`), and what the rows on top of it add to their own height: the root's gap, less that one. */
+const ROOT_TOP = 6;
+const ROOT_GAP = 8;
+const ABOVE_GAPS = ROOT_GAP - ROOT_TOP;
+/** What the pictures' scrolling place keeps over them, for the round ✕ on them. */
+const HEAD_TOP = 4;
 /** The box's one border: a hairline along its top edge (`styles.dock`). */
 const CARD_BORDER = StyleSheet.hairlineWidth;
 /** How often a composer focus may re-read the agent's screen for the readiness light. */
@@ -377,6 +387,8 @@ export function NativeComposer({
   voiceCallTitle = '',
   voiceCallGbotName = '',
   room,
+  roomMost,
+  shareRoom,
   strip,
   renderStrip,
   sleeping = false,
@@ -625,30 +637,26 @@ export function NativeComposer({
     const repoKey = pendingTarget?.repoKey || repoKeyOfProject(effectiveMachineId, effectiveProjectId);
     setMachineChoice(draftProjectChoices(effectiveMachineId || from.id).find((choice) => choice.repoKey === repoKey) ?? null);
   };
-  /**
-   * What the expanded composer measures around its field: the card's top inside the composer, the
-   * card's content at its natural height and the field's own height. The room left for the field is
-   * `room` minus everything else (`inputMaxHeight` below).
-   */
-  const [frame, setFrame] = useState({ cardTop: -1, content: -1, field: -1 });
+  /** The box's parts at the heights they have by themselves, which `boxPlan` shares the room out to. */
+  const [frame, setFrame] = useState({ content: -1, field: -1, head: 0 });
   const contentRef = useRef<ViewInstance>(null);
   const fieldRef = useRef<ViewInstance>(null);
-  /** The pill strip's height at the box's top, which the field gives up too. */
+  const headRef = useRef<ViewInstance>(null);
+  const [aboveHeight, setAboveHeight] = useState(0);
+  const [headHeight, setHeadHeight] = useState(0);
   const [stripHeight, setStripHeight] = useState(0);
-  /** The status line's height under the box, inside its background, which the field gives up too. */
   const [statusLineHeight, setStatusLineHeight] = useState(0);
-  const measureCardTop = useCallback((value: number) => {
-    const cardTop = Math.round(value);
-    setFrame((now) => (now.cardTop === cardTop ? now : { ...now, cardTop }));
-  }, []);
-  // The content and the field in it, always read together: from their own layout events one came before
+  // The content and what scrolls in it, always read together: from their own layout events one came before
   // the other, and their difference sized the field wrong for a render (`../chatColumn.ts`).
   const measureContent = useCallback(() => {
     if (contentRef.current === null || fieldRef.current === null) return;
     const content = contentRef.current.offsetHeight;
     const fieldHeight = fieldRef.current.offsetHeight;
+    const head = headRef.current?.offsetHeight ?? 0;
     setFrame((now) =>
-      now.content === content && now.field === fieldHeight ? now : { ...now, content, field: fieldHeight }
+      now.content === content && now.field === fieldHeight && now.head === head
+        ? now
+        : { content, field: fieldHeight, head },
     );
   }, []);
   const field = useRef<ComposerInputHandle>(null);
@@ -1507,38 +1515,43 @@ export function NativeComposer({
   const statusLineShown = statusLine && !compact;
   /*
    * CDXC:SessionChat 2026-10-28 DECISION:
-   * User: "I should always be able to click on the send for the composer in all cases". With the
-   * keyboard open, an attachment and a long draft, the field grew until the footer (model, Send)
-   * sat under the keyboard on Android. The field now takes only the room the screen has left
-   * (`room`, which keeps a strip of the transcript) after the composer's other rows, the card's
-   * attachments and footer and the keyboard's padding, between two lines and its share of the chat (`fieldMaxHeight`),
-   * and scrolls the rest of the draft inside itself.
+   * User: "I should always be able to click on the send for the composer in all cases". The text field and, where the box
+   * alone is too tall, the box's other parts take only the room the screen has left for it (`boxPlan`).
    */
-  const measured = frame.cardTop >= 0 && frame.content >= 0 && frame.field >= 0;
-  // `bottom` is the padding below the composer (the keyboard's lift or the home indicator's inset), which
-  // KeyboardLiftedView hands to its child in the very render it changes, so the field is never sized for
-  // the previous keyboard.
+  const measured = frame.content >= 0 && frame.field >= 0;
   // Expanded (More actions' Expand), the field takes all of that room, so the box fills the chat.
   const fillsRoom = expanded === true && room !== undefined && measured;
-  const shareOfChat = fieldMaxHeight(room ?? CHAT_HEIGHT_ESTIMATE);
-  const roomForField = (bottom: number): number =>
+  const { fontScale } = useWindowDimensions();
+  const aboveShown = aboveHeight > ROOT_TOP;
+  // `bottom` is the padding below the composer (the keyboard's lift or the home indicator's inset), which
+  // KeyboardLiftedView hands to its child in the very render it changes, so the box is never sized for
+  // the previous keyboard.
+  const planFor = (bottom: number): BoxPlan | null =>
     room === undefined || !measured
-      ? shareOfChat
-      : room -
-        (frame.cardTop +
-          (compact ? 0 : stripHeight) +
-          CARD_BORDER * 2 +
-          (frame.content - frame.field) +
-          (statusLineShown ? statusLineHeight : 0) +
-          bottom);
-  const inputMaxHeightFor = (bottom: number): number =>
-    Math.max(INPUT_MIN_HEIGHT, fillsRoom ? roomForField(bottom) : Math.min(shareOfChat, roomForField(bottom)));
+      ? null
+      : boxPlan(
+          {
+            fixed: ROOT_TOP + CARD_BORDER * 2 + (frame.content - frame.field - frame.head) + bottom,
+            above: aboveShown ? aboveHeight + ABOVE_GAPS : 0,
+            status: statusLineShown ? statusLineHeight : 0,
+            strip: compact ? 0 : stripHeight,
+            head: headHeight,
+          },
+          {
+            room,
+            most: roomMost ?? room,
+            cap: fieldMaxHeight(shareRoom ?? room),
+            fills: fillsRoom,
+            fontScale,
+          },
+        );
+  const inputMaxHeightFor = (plan: BoxPlan | null): number => plan?.field ?? fieldMaxHeight(shareRoom ?? room ?? CHAT_HEIGHT_ESTIMATE);
 
   // The compact form, Gx Air's small box and a Live page's own box keep their one line.
-  const inputMinHeightFor = (bottom: number): number | undefined =>
+  const inputMinHeightFor = (plan: BoxPlan | null): number | undefined =>
     fillsRoom
-      ? inputMaxHeightFor(bottom)
-      : fieldMinHeight(compact || calm || pageBox ? 1 : chatMinLines, inputMaxHeightFor(bottom));
+      ? inputMaxHeightFor(plan)
+      : fieldMinHeight(compact || calm || pageBox ? 1 : chatMinLines, inputMaxHeightFor(plan));
 
   const draftToggles: DraftStripToggles | null =
     document?.worktreeTray != null && document.worktreeTray.status == null
@@ -1777,434 +1790,475 @@ export function NativeComposer({
 
   return (
     <KeyboardLiftedView style={styles.root} padBelow={false} floating standsOn={queuePanel.height}>
-      {(bottom) => (
-        <>
-          {/* A draft saved elsewhere is offered by the Saved draft pill in the box's pill strip (`cards/SavedDraftPill.tsx`). */}
-          {/* A refused operation's error line is the card band's (`ComposerNotReadyCard`), where desktop draws it; drawing it here too showed it twice. */}
-          {document !== null ? (
-            <FilesLinksCard
-              filesLinks={document.filesLinks}
-              file={chat.machine === null ? null : { machineId: chat.machine.id, projectId, sessionId }}
-              dispatch={dispatch}
-            />
-          ) : null}
-          <PassingFromBox lines={passing} shown={passingShown} list={suggestionsList} />
-          {document?.runLocation ? <RunLocationRow row={document.runLocation} dispatch={dispatch} /> : null}
-          <PhoneDictationSheet
-            visible={dictation.choices}
-            computer={machineLabel ?? 'Your computer'}
-            onClose={dictation.closeChoices}
-            onUsePhone={() => void dictation.dictateOnPhone()}
-            onSetUpHex={setUpHex}
-          />
-          <ProjectPickerSheet
-            visible={projectChoices !== null}
-            allComputers
-            title="Choose a project"
-            choices={projectChoices ?? []}
-            computer={effectiveMachineId || null}
-            onClose={() => setProjectChoices(null)}
-            onPick={(choice, machineIndex) => {
-              setProjectChoices(null);
-              const picked = choice.machines[machineIndex];
-              // The chat's own project on its own computer: nothing to change. (The sheet hands over the choice
-              // with `selected` set to the picked computer, so `selected` can't tell a pick on another computer.)
-              if (picked?.machineId === effectiveMachineId && picked.projectId === effectiveProjectId) {
-                // The project's own row while one of its worktrees is picked in the Existing list: back to its own folder.
-                if (pendingTarget === null && document?.worktreeTray?.mode === 'existingWorktree') {
-                  void runCommand({ type: 'setDraftWorktree', mode: 'folder' });
-                }
-                return;
-              }
-              if (picked !== undefined && picked.connected) {
-                setPendingTargetHere({
-                  repoKey: choice.repoKey,
-                  machineId: picked.machineId,
-                  projectId: picked.projectId,
-                  label: choice.label,
-                  isMainHub: choice.repoKey === NO_PROJECT_REPO_KEY || isHomeProject(picked.machineId, picked.projectId),
-                });
-              }
-            }}
-            onPickWorktree={(choice, worktree) => {
-              setProjectChoices(null);
-              // A worktree that is no project yet is picked in the chat's Existing list; the computer makes it a
-              // project when the first message is sent.
-              if (worktree.key !== null) {
-                void runCommand({ type: 'setDraftWorktree', mode: 'existingWorktree', worktreeKey: worktree.key });
-                return;
-              }
-              const machine = choice.machines[choice.selected];
-              if (machine === undefined || !machine.connected) return;
-              if (machine.machineId === effectiveMachineId && worktree.projectId === effectiveProjectId) return;
-              setPendingTargetHere({
-                repoKey: choice.repoKey,
-                machineId: machine.machineId,
-                projectId: worktree.projectId,
-                label: choice.label,
-                isMainHub: false,
-              });
-            }}
-          />
-          <MachinePickerSheet
-            visible={machineChoice !== null}
-            machines={machineChoice?.machines ?? []}
-            currentMachineId={effectiveMachineId || null}
-            onClose={() => setMachineChoice(null)}
-            onPick={(picked) => {
-              const choice = machineChoice;
-              setMachineChoice(null);
-              if (choice !== null) {
-                setPendingTargetHere({
-                  repoKey: choice.repoKey,
-                  machineId: picked.machineId,
-                  projectId: picked.projectId,
-                  label: choice.label,
-                  isMainHub: choice.repoKey === NO_PROJECT_REPO_KEY || isHomeProject(picked.machineId, picked.projectId),
-                });
-              }
-            }}
-          />
-          {document?.worktreeTray && !(calm && !document.worktreeTray.busy && !document.worktreeTray.status) ? (
-            <WorktreeTray
-              tray={
-                pendingTarget !== null
-                  ? {
-                      ...document.worktreeTray,
-                      projectName: pendingTarget.label,
-                      busy: pendingMoveInFlight,
-                      status: null,
-                      // The repos are the current project's.
-                      repos: null,
-                      where:
-                        targetTray !== null && targetTray.worktreeName !== null && targetWhere !== 'newWorktree'
-                          ? { ...wherePart('folder'), label: targetTray.worktreeName, glyph: 'stack' }
-                          : targetWhere !== null || (!pendingTarget.isMainHub && pendingTarget.machineId !== chat.machine?.id)
-                            ? wherePart(targetWhere)
-                            : null,
-                      detail:
-                        targetTray !== null && targetTray.currentBranch !== null && targetWhere !== 'newWorktree'
-                          ? {
-                              kind: 'branch',
-                              glyph: 'git-branch',
-                              label: targetTray.currentBranch,
-                              menu: null,
-                              placeholder: false,
-                            }
-                          : null,
-                    }
-                  : document.worktreeTray
-              }
-              openRows={(title, rows, search) => setMenu({ kind: 'rows', title, rows, search: search ?? null })}
-              runCommand={(command) => void runCommand(command)}
-              retry={() => submitDraft('send')}
-              projectLabel={projectChipLabel}
-              openProjects={() => {
-                if (effectiveMachineId.length === 0) {
-                  setProjectChoices([]);
-                  return;
-                }
-                // The chat's own worktree list goes under its project too: it has the worktrees that are no project yet.
-                const listed =
-                  pendingTarget === null
-                    ? (document?.worktreeTray?.worktrees ?? []).map((worktree) => ({
-                        projectId: '',
-                        label: worktree.name,
-                        ...(worktree.realName !== undefined && worktree.realName.length > 0
-                          ? { matchLabel: worktree.realName }
-                          : {}),
-                        branch: worktree.branch.length > 0 ? worktree.branch : null,
-                        key: worktree.worktreeKey,
-                      }))
-                    : [];
-                setProjectChoices(
-                  addListedWorktrees(draftProjectChoices(effectiveMachineId), effectiveMachineId, effectiveProjectId, listed),
-                );
-              }}
-              machineLabel={machineChipLabel}
-              machineShortName={machineShortName}
-              openMachines={openMachines}
-              noProject={noProjectOn}
-            />
-          ) : null}
-          {/*
-            CDXC:SessionChat 2026-12-26 DECISION:
-            User: "Can we please make the chat box not full width? I know I changed this recently, but it feels not right. It
-            needs to match the inboxes' width, basically, and the roundness and all of that." The box floats as wide as the
-            Inbox above it (`dockColumn` in WorkCards.tsx), with its corners, its fill and no border (the ring's colour while
-            it has the caret); the status line stays inside it. Supersedes the square full-width dock of 2026-11-28.
-          */}
-          <View
-            style={[
-              styles.dock,
-              focused ? styles.dockFocused : null,
-              { marginBottom: bottom, backgroundColor: glassFills.composerBackground },
-            ]}
-            onLayout={(event: LayoutChangeEvent) => measureCardTop(event.nativeEvent.layout.y)}
-          >
-            <View style={styles.card}>
-              {/* The chat's pills ride in a strip along the box's top edge, inside its border (`PillsStrip.tsx`); what the box holds under it is unchanged. */}
-              {stripNode !== undefined && !compact ? (
-                <View
-                  onLayout={(event: LayoutChangeEvent) => setStripHeight(Math.round(event.nativeEvent.layout.height))}
-                >
-                  {stripNode}
-                </View>
+      {(bottom) => {
+        const plan = planFor(bottom);
+        const aboveRoom = plan === null ? undefined : Math.max(0, plan.above - ABOVE_GAPS);
+        return (
+          <>
+            {/* A draft saved elsewhere is offered by the Saved draft pill in the box's pill strip (`cards/SavedDraftPill.tsx`). */}
+            {/* A refused operation's error line is the card band's (`ComposerNotReadyCard`), where desktop draws it; drawing it here too showed it twice. */}
+            {/* What stands on the box as part of it. Where room is short it scrolls, and goes before the box does. */}
+            <ScrollView
+              style={[
+                styles.above,
+                !aboveShown
+                  ? { marginBottom: -ROOT_GAP }
+                  : aboveRoom === undefined
+                    ? null
+                    : { maxHeight: aboveRoom, marginBottom: aboveRoom === 0 ? -ABOVE_GAPS : 0 },
+              ]}
+              contentContainerStyle={styles.aboveRows}
+              onContentSizeChange={(_width, height) => setAboveHeight(Math.round(height))}
+              alwaysBounceVertical={false}
+              keyboardShouldPersistTaps="handled"
+              nestedScrollEnabled
+            >
+              {document !== null ? (
+                <FilesLinksCard
+                  filesLinks={document.filesLinks}
+                  file={chat.machine === null ? null : { machineId: chat.machine.id, projectId, sessionId }}
+                  dispatch={dispatch}
+                />
               ) : null}
-              <View>
-                <Pressable
-                  ref={contentRef}
-                  accessible={false}
-                  onPress={() => {
-                    field.current?.focus();
-                  }}
-                  onLayout={(event: LayoutChangeEvent) => {
-                    setFooterWidth(Math.round(event.nativeEvent.layout.width) - CARD_PADDING * 2);
-                    measureContent();
-                  }}
-                  style={styles.cardBody}
-                >
-                  {/* A new coordinator's first message, waiting for Start (`FirstMessageCard.tsx`); desktop draws it above the image tiles too. */}
-                  {document !== null ? (
-                    <FirstMessageCard document={document} dispatch={dispatch} />
-                  ) : null}
-                  {document !== null ? (
-                    <AttachmentPreviews
-                      references={references}
-                      pending={document.pendingAttachments}
-                      images={state.images}
-                      draft={text}
-                      active={activeImage}
-                      dispatch={dispatch}
-                      waiting={model?.heldSend != null}
-                      failed={model?.failedPictures}
-                      onDropFailed={chat.dropFailedPicture}
-                    />
-                  ) : null}
-                  {document === null ? null : pageBox ? (
-                    <QueueList document={document} dispatch={dispatch} />
-                  ) : queueRows(document).length > 0 ? (
-                    <QueueLine document={document} open={queuePanel.open} onPress={queuePanel.toggle} />
-                  ) : null}
-                  <View style={[styles.editorRow, oneRow ? styles.oneRowEditor : null]}>
-                        <View
-                          ref={fieldRef}
-                          style={styles.grow}
-                          onLayout={measureContent}
-                        >
-                          <ComposerInput
-                            ref={field}
-                            model={model}
-                            input={{
-                              ...input,
-                              focused: () => {
-                                setFocused(true);
-                                queuePanel.focused();
-                                if (machineId !== null) chatBoxFocused(attachSessionKey(machineId, sessionId));
-                                onFocusChange?.(true);
-                                input.focused();
-                                readTerminalTail();
-                              },
-                              blurred: () => {
-                                setFocused(false);
-                                onFocusChange?.(false);
-                                input.blurred();
-                              },
-                            }}
-                            references={references}
-                            parsedFor={text}
-                            parseAnswered={parseAnswered}
-                            parse={parseDraftReferences}
-                            placeholder={placeholder}
-                            maxHeight={inputMaxHeightFor(bottom)}
-                            minHeight={inputMinHeightFor(bottom)}
-                            rightRoom={oneRow ? 0 : CARD_PADDING}
-                            onTextChange={(next) => {
-                              pendingSuggestionPickRef.current = false;
-                              sendAfterSuggestionPickRef.current = false;
-                              if (next.length > 0 && chat.machine !== null) {
-                                markDraftTouched(attachSessionKey(chat.machine.id, sessionId));
-                              }
-                              setText(next);
-                            }}
-                            onCaret={setCaret}
-                            onHoldQuote={holdQuote}
-                            onPrivatePaste={
-                              document?.canAttachSecret
-                                ? (value) => {
-                                    if (!privatePaste(value)) return false;
-                                    offerPrivatePaste(value, (text) => field.current?.insertAtCaret(text));
-                                    return true;
-                                  }
-                                : undefined
-                            }
-                            onLongPaste={(pasted, before, start, end) => {
-                              if (chat.machine !== null) markDraftTouched(attachSessionKey(chat.machine.id, sessionId));
-                              chat.attachLongPaste(pasted, before, start, end);
-                            }}
-                            onImages={(event) => {
-                              if (chat.machine !== null) markDraftTouched(attachSessionKey(chat.machine.id, sessionId));
-                              receiveImages(event);
-                            }}
-                            enterSends={chatEnterSends && !pageBox}
-                            autoList={chatAutoList}
-                            onHardwareSend={() => {
-                              if (pendingSuggestionPickRef.current) {
-                                sendAfterSuggestionPickRef.current = true;
-                                return;
-                              }
-                              const popup = obj(document?.suggestions);
-                              if (popup !== null && Array.isArray(popup.rows) && popup.rows.length > 0) {
-                                if (isTrue(popup, 'sendOnEnter')) {
-                                  submitDraft('send');
-                                } else {
-                                  pendingSuggestionPickRef.current = true;
-                                  sendAfterSuggestionPickRef.current = false;
-                                  dispatch({ type: 'suggestionKey', key: 'enter' });
+              <PassingFromBox lines={passing} shown={passingShown} list={suggestionsList} />
+              {document?.runLocation ? <RunLocationRow row={document.runLocation} dispatch={dispatch} /> : null}
+              <PhoneDictationSheet
+                visible={dictation.choices}
+                computer={machineLabel ?? 'Your computer'}
+                onClose={dictation.closeChoices}
+                onUsePhone={() => void dictation.dictateOnPhone()}
+                onSetUpHex={setUpHex}
+              />
+              <ProjectPickerSheet
+                visible={projectChoices !== null}
+                allComputers
+                title="Choose a project"
+                choices={projectChoices ?? []}
+                computer={effectiveMachineId || null}
+                onClose={() => setProjectChoices(null)}
+                onPick={(choice, machineIndex) => {
+                  setProjectChoices(null);
+                  const picked = choice.machines[machineIndex];
+                  // The chat's own project on its own computer: nothing to change. (The sheet hands over the choice
+                  // with `selected` set to the picked computer, so `selected` can't tell a pick on another computer.)
+                  if (picked?.machineId === effectiveMachineId && picked.projectId === effectiveProjectId) {
+                    // The project's own row while one of its worktrees is picked in the Existing list: back to its own folder.
+                    if (pendingTarget === null && document?.worktreeTray?.mode === 'existingWorktree') {
+                      void runCommand({ type: 'setDraftWorktree', mode: 'folder' });
+                    }
+                    return;
+                  }
+                  if (picked !== undefined && picked.connected) {
+                    setPendingTargetHere({
+                      repoKey: choice.repoKey,
+                      machineId: picked.machineId,
+                      projectId: picked.projectId,
+                      label: choice.label,
+                      isMainHub: choice.repoKey === NO_PROJECT_REPO_KEY || isHomeProject(picked.machineId, picked.projectId),
+                    });
+                  }
+                }}
+                onPickWorktree={(choice, worktree) => {
+                  setProjectChoices(null);
+                  // A worktree that is no project yet is picked in the chat's Existing list; the computer makes it a
+                  // project when the first message is sent.
+                  if (worktree.key !== null) {
+                    void runCommand({ type: 'setDraftWorktree', mode: 'existingWorktree', worktreeKey: worktree.key });
+                    return;
+                  }
+                  const machine = choice.machines[choice.selected];
+                  if (machine === undefined || !machine.connected) return;
+                  if (machine.machineId === effectiveMachineId && worktree.projectId === effectiveProjectId) return;
+                  setPendingTargetHere({
+                    repoKey: choice.repoKey,
+                    machineId: machine.machineId,
+                    projectId: worktree.projectId,
+                    label: choice.label,
+                    isMainHub: false,
+                  });
+                }}
+              />
+              <MachinePickerSheet
+                visible={machineChoice !== null}
+                machines={machineChoice?.machines ?? []}
+                currentMachineId={effectiveMachineId || null}
+                onClose={() => setMachineChoice(null)}
+                onPick={(picked) => {
+                  const choice = machineChoice;
+                  setMachineChoice(null);
+                  if (choice !== null) {
+                    setPendingTargetHere({
+                      repoKey: choice.repoKey,
+                      machineId: picked.machineId,
+                      projectId: picked.projectId,
+                      label: choice.label,
+                      isMainHub: choice.repoKey === NO_PROJECT_REPO_KEY || isHomeProject(picked.machineId, picked.projectId),
+                    });
+                  }
+                }}
+              />
+              {document?.worktreeTray && !(calm && !document.worktreeTray.busy && !document.worktreeTray.status) ? (
+                <WorktreeTray
+                  tray={
+                    pendingTarget !== null
+                      ? {
+                          ...document.worktreeTray,
+                          projectName: pendingTarget.label,
+                          busy: pendingMoveInFlight,
+                          status: null,
+                          // The repos are the current project's.
+                          repos: null,
+                          where:
+                            targetTray !== null && targetTray.worktreeName !== null && targetWhere !== 'newWorktree'
+                              ? { ...wherePart('folder'), label: targetTray.worktreeName, glyph: 'stack' }
+                              : targetWhere !== null || (!pendingTarget.isMainHub && pendingTarget.machineId !== chat.machine?.id)
+                                ? wherePart(targetWhere)
+                                : null,
+                          detail:
+                            targetTray !== null && targetTray.currentBranch !== null && targetWhere !== 'newWorktree'
+                              ? {
+                                  kind: 'branch',
+                                  glyph: 'git-branch',
+                                  label: targetTray.currentBranch,
+                                  menu: null,
+                                  placeholder: false,
                                 }
-                                return;
-                              }
-                              if (
-                                model.ready &&
-                                !holdSend &&
-                                (hasDraft || draftCoordinatorMode || (document?.pendingAttachments ?? 0) > 0)
-                              ) {
-                                submitDraft('send');
-                              } else if (!chatEnterSends && !hasDraft && (document?.unsending?.length ?? 0) > 0) {
-                                // Ctrl+Return (Cmd+Return on iPhone) in the empty box sends what still waits, as on the
-                                // computer (gx-chat-core composer/unsend.rs). Only while it is the key that sends: with
-                                // Return sending, the native view reports both keys alike, and a second Return must not
-                                // skip the wait.
-                                dispatch({ type: 'sendWaitingNow' });
-                              }
-                            }}
-                          />
-                        </View>
-                  </View>
-                  {oneRow ? (
-                    <View pointerEvents="box-none" style={[styles.footer, styles.oneRowFooter]}>
-                      {options}
-                      {toolbar}
-                    </View>
-                  ) : null}
-                  {/* Quiet lines about the box itself, under its text (`BoxNotes.tsx`). */}
-                  <SecretSendWarning model={model} cardOpen={secretRequestOpen(document)} />
-                  {document !== null ? <BoxNotes document={document} /> : null}
-                  {oneRow ? null : (
-                    <View style={styles.footer}>
-                      {options}
-                      {toolbar}
-                    </View>
-                  )}
-                  {/* The text and the pills at their full size, unseen: the line count and what the controls are fitted from. */}
-                  <View
-                    style={styles.measure}
-                    pointerEvents="none"
-                    accessibilityElementsHidden
-                    importantForAccessibility="no-hide-descendants"
-                  >
-                    {shownText.length > 0 ? (
-                      <Text
-                        style={[
-                          styles.measureText,
-                          { width: Math.max(1, footerWidth - (calm ? ONE_ROW_LEFT + ONE_ROW_RIGHT : 0)) },
-                        ]}
-                        onLayout={(event: LayoutChangeEvent) => setTextHeight(event.nativeEvent.layout.height)}
-                      >
-                        {shownText}
-                      </Text>
-                    ) : null}
-                    {document !== null ? (
-                      <View
-                        style={styles.measurePills}
-                        onLayout={(event: LayoutChangeEvent) =>
-                          setOptionsWidth(Math.round(event.nativeEvent.layout.width))
+                              : null,
                         }
-                      >
-                        <OptionPills
-                          document={
-                            {
-                              ...document,
-                              composerOverflow: { overflowed: [], optionsOverflowed: false },
-                            } as ChatDocument
-                          }
-                          onOpen={() => undefined}
-                          modelOnly={compact}
+                      : document.worktreeTray
+                  }
+                  openRows={(title, rows, search) => setMenu({ kind: 'rows', title, rows, search: search ?? null })}
+                  runCommand={(command) => void runCommand(command)}
+                  retry={() => submitDraft('send')}
+                  projectLabel={projectChipLabel}
+                  openProjects={() => {
+                    if (effectiveMachineId.length === 0) {
+                      setProjectChoices([]);
+                      return;
+                    }
+                    // The chat's own worktree list goes under its project too: it has the worktrees that are no project yet.
+                    const listed =
+                      pendingTarget === null
+                        ? (document?.worktreeTray?.worktrees ?? []).map((worktree) => ({
+                            projectId: '',
+                            label: worktree.name,
+                            ...(worktree.realName !== undefined && worktree.realName.length > 0
+                              ? { matchLabel: worktree.realName }
+                              : {}),
+                            branch: worktree.branch.length > 0 ? worktree.branch : null,
+                            key: worktree.worktreeKey,
+                          }))
+                        : [];
+                    setProjectChoices(
+                      addListedWorktrees(draftProjectChoices(effectiveMachineId), effectiveMachineId, effectiveProjectId, listed),
+                    );
+                  }}
+                  machineLabel={machineChipLabel}
+                  machineShortName={machineShortName}
+                  openMachines={openMachines}
+                  noProject={noProjectOn}
+                />
+              ) : null}
+            </ScrollView>
+            {/*
+              CDXC:SessionChat 2026-12-26 DECISION:
+              User: "Can we please make the chat box not full width? I know I changed this recently, but it feels not right. It
+              needs to match the inboxes' width, basically, and the roundness and all of that." The box floats as wide as the
+              Inbox above it (`dockColumn` in WorkCards.tsx), with its corners, its fill and no border (the ring's colour while
+              it has the caret); the status line stays inside it. Supersedes the square full-width dock of 2026-11-28.
+            */}
+            <View
+              style={[
+                styles.dock,
+                focused ? styles.dockFocused : null,
+                { marginBottom: bottom, backgroundColor: glassFills.composerBackground },
+              ]}
+            >
+              <View style={styles.card}>
+                {/* The chat's pills ride in a strip along the box's top edge, inside its border (`PillsStrip.tsx`); what the box holds under it is unchanged. */}
+                {stripNode !== undefined && !compact ? (
+                  <View
+                    style={plan?.strip === false ? styles.gone : null}
+                    onLayout={(event: LayoutChangeEvent) => {
+                      // While it is gone its height stays known, for when it fits again.
+                      if (plan?.strip !== false) setStripHeight(Math.round(event.nativeEvent.layout.height));
+                    }}
+                  >
+                    {stripNode}
+                  </View>
+                ) : null}
+                <View>
+                  <Pressable
+                    ref={contentRef}
+                    accessible={false}
+                    onPress={() => {
+                      field.current?.focus();
+                    }}
+                    onLayout={(event: LayoutChangeEvent) => {
+                      setFooterWidth(Math.round(event.nativeEvent.layout.width) - CARD_PADDING * 2);
+                      measureContent();
+                    }}
+                    style={styles.cardBody}
+                  >
+                    <ScrollView
+                      ref={headRef as never}
+                      style={[
+                        styles.head,
+                        headHeight <= HEAD_TOP ? { marginBottom: -LIST_GAP } : null,
+                        plan === null ? null : { maxHeight: plan.head },
+                      ]}
+                      contentContainerStyle={styles.headRows}
+                      onLayout={measureContent}
+                      onContentSizeChange={(_width, height) => setHeadHeight(Math.round(height))}
+                      alwaysBounceVertical={false}
+                      keyboardShouldPersistTaps="handled"
+                      nestedScrollEnabled
+                    >
+                      {/* A new coordinator's first message, waiting for Start (`FirstMessageCard.tsx`); desktop draws it above the image tiles too. */}
+                      {document !== null ? (
+                        <FirstMessageCard document={document} dispatch={dispatch} />
+                      ) : null}
+                      {document !== null ? (
+                        <AttachmentPreviews
+                          references={references}
+                          pending={document.pendingAttachments}
+                          images={state.images}
+                          draft={text}
+                          active={activeImage}
+                          dispatch={dispatch}
+                          waiting={model?.heldSend != null}
+                          failed={model?.failedPictures}
+                          onDropFailed={chat.dropFailedPicture}
                         />
+                      ) : null}
+                      {document === null ? null : pageBox ? (
+                        <QueueList document={document} dispatch={dispatch} />
+                      ) : queueRows(document).length > 0 ? (
+                        <QueueLine document={document} open={queuePanel.open} onPress={queuePanel.toggle} />
+                      ) : null}
+                    </ScrollView>
+                    <View style={[styles.editorRow, oneRow ? styles.oneRowEditor : null]}>
+                          <View
+                            ref={fieldRef}
+                            style={styles.grow}
+                            onLayout={measureContent}
+                          >
+                            <ComposerInput
+                              ref={field}
+                              model={model}
+                              input={{
+                                ...input,
+                                focused: () => {
+                                  setFocused(true);
+                                  queuePanel.focused();
+                                  if (machineId !== null) chatBoxFocused(attachSessionKey(machineId, sessionId));
+                                  onFocusChange?.(true);
+                                  input.focused();
+                                  readTerminalTail();
+                                },
+                                blurred: () => {
+                                  setFocused(false);
+                                  onFocusChange?.(false);
+                                  input.blurred();
+                                },
+                              }}
+                              references={references}
+                              parsedFor={text}
+                              parseAnswered={parseAnswered}
+                              parse={parseDraftReferences}
+                              placeholder={placeholder}
+                              maxHeight={inputMaxHeightFor(plan)}
+                              minHeight={inputMinHeightFor(plan)}
+                              rightRoom={oneRow ? 0 : CARD_PADDING}
+                              onTextChange={(next) => {
+                                pendingSuggestionPickRef.current = false;
+                                sendAfterSuggestionPickRef.current = false;
+                                if (next.length > 0 && chat.machine !== null) {
+                                  markDraftTouched(attachSessionKey(chat.machine.id, sessionId));
+                                }
+                                setText(next);
+                              }}
+                              onCaret={setCaret}
+                              onHoldQuote={holdQuote}
+                              onPrivatePaste={
+                                document?.canAttachSecret
+                                  ? (value) => {
+                                      if (!privatePaste(value)) return false;
+                                      offerPrivatePaste(value, (text) => field.current?.insertAtCaret(text));
+                                      return true;
+                                    }
+                                  : undefined
+                              }
+                              onLongPaste={(pasted, before, start, end) => {
+                                if (chat.machine !== null) markDraftTouched(attachSessionKey(chat.machine.id, sessionId));
+                                chat.attachLongPaste(pasted, before, start, end);
+                              }}
+                              onImages={(event) => {
+                                if (chat.machine !== null) markDraftTouched(attachSessionKey(chat.machine.id, sessionId));
+                                receiveImages(event);
+                              }}
+                              enterSends={chatEnterSends && !pageBox}
+                              autoList={chatAutoList}
+                              onHardwareSend={() => {
+                                if (pendingSuggestionPickRef.current) {
+                                  sendAfterSuggestionPickRef.current = true;
+                                  return;
+                                }
+                                const popup = obj(document?.suggestions);
+                                if (popup !== null && Array.isArray(popup.rows) && popup.rows.length > 0) {
+                                  if (isTrue(popup, 'sendOnEnter')) {
+                                    submitDraft('send');
+                                  } else {
+                                    pendingSuggestionPickRef.current = true;
+                                    sendAfterSuggestionPickRef.current = false;
+                                    dispatch({ type: 'suggestionKey', key: 'enter' });
+                                  }
+                                  return;
+                                }
+                                if (
+                                  model.ready &&
+                                  !holdSend &&
+                                  (hasDraft || draftCoordinatorMode || (document?.pendingAttachments ?? 0) > 0)
+                                ) {
+                                  submitDraft('send');
+                                } else if (!chatEnterSends && !hasDraft && (document?.unsending?.length ?? 0) > 0) {
+                                  // Ctrl+Return (Cmd+Return on iPhone) in the empty box sends what still waits, as on the
+                                  // computer (gx-chat-core composer/unsend.rs). Only while it is the key that sends: with
+                                  // Return sending, the native view reports both keys alike, and a second Return must not
+                                  // skip the wait.
+                                  dispatch({ type: 'sendWaitingNow' });
+                                }
+                              }}
+                            />
+                          </View>
+                    </View>
+                    {oneRow ? (
+                      <View pointerEvents="box-none" style={[styles.footer, styles.oneRowFooter]}>
+                        {options}
+                        {toolbar}
                       </View>
                     ) : null}
-                  </View>
-                </Pressable>
+                    {/* Quiet lines about the box itself, under its text (`BoxNotes.tsx`). */}
+                    <SecretSendWarning model={model} cardOpen={secretRequestOpen(document)} />
+                    {document !== null ? <BoxNotes document={document} /> : null}
+                    {oneRow ? null : (
+                      <View style={styles.footer}>
+                        {options}
+                        {toolbar}
+                      </View>
+                    )}
+                    {/* The text and the pills at their full size, unseen: the line count and what the controls are fitted from. */}
+                    <View
+                      style={styles.measure}
+                      pointerEvents="none"
+                      accessibilityElementsHidden
+                      importantForAccessibility="no-hide-descendants"
+                    >
+                      {shownText.length > 0 ? (
+                        <Text
+                          style={[
+                            styles.measureText,
+                            { width: Math.max(1, footerWidth - (calm ? ONE_ROW_LEFT + ONE_ROW_RIGHT : 0)) },
+                          ]}
+                          onLayout={(event: LayoutChangeEvent) => setTextHeight(event.nativeEvent.layout.height)}
+                        >
+                          {shownText}
+                        </Text>
+                      ) : null}
+                      {document !== null ? (
+                        <View
+                          style={styles.measurePills}
+                          onLayout={(event: LayoutChangeEvent) =>
+                            setOptionsWidth(Math.round(event.nativeEvent.layout.width))
+                          }
+                        >
+                          <OptionPills
+                            document={
+                              {
+                                ...document,
+                                composerOverflow: { overflowed: [], optionsOverflowed: false },
+                              } as ChatDocument
+                            }
+                            onOpen={() => undefined}
+                            modelOnly={compact}
+                          />
+                        </View>
+                      ) : null}
+                    </View>
+                  </Pressable>
+                </View>
               </View>
+              {statusLineShown && document !== null ? (
+                <View
+                  style={[styles.statusLine, plan?.status === false ? styles.gone : null]}
+                  onLayout={(event: LayoutChangeEvent) => {
+                    if (plan?.status !== false) setStatusLineHeight(Math.round(event.nativeEvent.layout.height));
+                  }}
+                >
+                  <StatusLine document={document} dispatch={dispatch} />
+                </View>
+              ) : null}
             </View>
-            {statusLineShown && document !== null ? (
-              <View
-                style={styles.statusLine}
-                onLayout={(event: LayoutChangeEvent) => setStatusLineHeight(Math.round(event.nativeEvent.layout.height))}
-              >
-                <StatusLine document={document} dispatch={dispatch} />
+            {document !== null && queuePanel.height > 0 ? (
+              <View style={styles.queuePanel}>
+                <QueuePanelList
+                  document={document}
+                  dispatch={(action) => {
+                    dispatch(action);
+                    // Its words go into the box, to be changed there. One with pictures stays (core `PICTURES_NOT_EDITED`).
+                    if (action.type !== 'removeQueue' || action.edit !== true) return;
+                    const edited = queueRows(document).find((prompt) => prompt.id === action.promptId);
+                    if ((edited?.images?.length ?? 0) === 0) focusField();
+                  }}
+                  height={queuePanel.height}
+                  bottomInset={insets.bottom}
+                />
               </View>
             ) : null}
-          </View>
-          {document !== null && queuePanel.height > 0 ? (
-            <View style={styles.queuePanel}>
-              <QueuePanelList
-                document={document}
-                dispatch={(action) => {
-                  dispatch(action);
-                  // Its words go into the box, to be changed there. One with pictures stays (core `PICTURES_NOT_EDITED`).
-                  if (action.type !== 'removeQueue' || action.edit !== true) return;
-                  const edited = queueRows(document).find((prompt) => prompt.id === action.promptId);
-                  if ((edited?.images?.length ?? 0) === 0) focusField();
-                }}
-                height={queuePanel.height}
-                bottomInset={insets.bottom}
-              />
-            </View>
-          ) : null}
-          <MenuSheet
-            rows={menu?.kind === 'rows' ? menu.rows : null}
-            {...(menu?.kind === 'rows' && menu.title !== undefined ? { title: menu.title } : {})}
-            onClose={closeMenu}
-            onCommand={runCommand}
-            onDismissed={onMenuDismissed}
-            onOpenSubmenu={(submenuTitle) => {
-              if (
-                chat.machine === null ||
-                submenuTitle !== entryLabel(sessionMenuLayoutNow(), 'coordinator')
-              ) {
-                return;
-              }
-              const summary = useInventoryStore.getState().inventoriesByMachineId[chat.machine.id]?.summary;
-              const currentSession = summary?.sessions.find((entry) => entry.sessionId === sessionId) ?? null;
-              if (currentSession === null || !currentSession.isCoordinator) return;
-              prefetchCoordinatorPlaybook(chat.machine, currentSession.projectId);
-              prefetchCoordinatorDetails(
-                chat.machine,
-                {
-                  projectId: currentSession.projectId,
-                  sessionId: currentSession.sessionId,
-                  globalRef: currentSession.globalRef,
-                },
-                { includeStandingRules: true },
-              );
-            }}
-            search={menu?.kind === 'rows' ? (menu.search ?? null) : null}
-            {...(menu?.kind === 'rows' && menu.pasteImage === true
-              ? { header: <PasteImageRow onImage={attachPastedImage} /> }
-              : {})}
-          />
-          <ModelMenuSheet
-            menu={obj(document?.modelMenu)}
-            visible={menu?.kind === 'model'}
-            ownProvider={str(document?.modelMenuContext, 'provider')}
-            onClose={closeMenu}
-            dispatch={dispatch}
-            mode={sheetMode}
-          />
-          <ContextEditorSheet editor={obj(document?.contextEditor)} dispatch={dispatch} />
-        </>
-      )}
+            <MenuSheet
+              rows={menu?.kind === 'rows' ? menu.rows : null}
+              {...(menu?.kind === 'rows' && menu.title !== undefined ? { title: menu.title } : {})}
+              onClose={closeMenu}
+              onCommand={runCommand}
+              onDismissed={onMenuDismissed}
+              onOpenSubmenu={(submenuTitle) => {
+                if (
+                  chat.machine === null ||
+                  submenuTitle !== entryLabel(sessionMenuLayoutNow(), 'coordinator')
+                ) {
+                  return;
+                }
+                const summary = useInventoryStore.getState().inventoriesByMachineId[chat.machine.id]?.summary;
+                const currentSession = summary?.sessions.find((entry) => entry.sessionId === sessionId) ?? null;
+                if (currentSession === null || !currentSession.isCoordinator) return;
+                prefetchCoordinatorPlaybook(chat.machine, currentSession.projectId);
+                prefetchCoordinatorDetails(
+                  chat.machine,
+                  {
+                    projectId: currentSession.projectId,
+                    sessionId: currentSession.sessionId,
+                    globalRef: currentSession.globalRef,
+                  },
+                  { includeStandingRules: true },
+                );
+              }}
+              search={menu?.kind === 'rows' ? (menu.search ?? null) : null}
+              {...(menu?.kind === 'rows' && menu.pasteImage === true
+                ? { header: <PasteImageRow onImage={attachPastedImage} /> }
+                : {})}
+            />
+            <ModelMenuSheet
+              menu={obj(document?.modelMenu)}
+              visible={menu?.kind === 'model'}
+              ownProvider={str(document?.modelMenuContext, 'provider')}
+              onClose={closeMenu}
+              dispatch={dispatch}
+              mode={sheetMode}
+            />
+            <ContextEditorSheet editor={obj(document?.contextEditor)} dispatch={dispatch} />
+          </>
+        );
+      }}
     </KeyboardLiftedView>
   );
 }
@@ -2279,7 +2333,13 @@ function ToolbarButton({
 }
 
 const useStyles = themedStyles((P) => ({
-  root: { gap: 8, paddingHorizontal: 10, paddingTop: 6, backgroundColor: 'transparent' },
+  root: { gap: ROOT_GAP, paddingHorizontal: 10, paddingTop: ROOT_TOP, backgroundColor: 'transparent' },
+  /** The rows on top of the box: as wide as the root and up to its top, so a card's round ✕ on its corner isn't cut. */
+  above: { flexGrow: 0, flexShrink: 0, marginHorizontal: -10, marginTop: -ROOT_TOP },
+  aboveRows: { gap: ROOT_GAP, paddingHorizontal: 10, paddingTop: ROOT_TOP },
+  head: { flexGrow: 0, flexShrink: 0, marginTop: -HEAD_TOP },
+  headRows: { gap: LIST_GAP, paddingTop: HEAD_TOP },
+  gone: { display: 'none' },
   error: { color: P.error, fontSize: 13, paddingHorizontal: 8 },
   /** The box: the Inbox's width (12 from each side, the root's 10 and 2) and corners. */
   dock: {
