@@ -108,7 +108,7 @@ import {
 } from '../transcript/context';
 import { strengthenedText } from '../transcript/textStrength';
 import { LinkWords } from '../transcript/LinkWords';
-import { Sheet } from '../composer/Sheet';
+import { LastingSheets, Sheet } from '../composer/Sheet';
 import {
   OPENED_ROW_GAP,
   STATUS_COLOR,
@@ -1231,45 +1231,58 @@ export const WorkDock = memo(function WorkDock({
     <InWorkPanelLayer key="panel" id={panelKey} open={panelOpen} shown={panelShown && panel?.aside !== true}>
       <TranscriptFlagsProvider value={flags}>
         <TranscriptEnvProvider value={env}>
-          <WorkPanelFrame
-            chat={panelKey}
-            open={panelOpen}
-            held={document === null}
-            onClose={() => closeWorkPanel(panelKey)}
-            rows={panelRows}
-            list={panelList}
-            buttons={
-              <>
-                {catchUpButton !== null ? <CatchUpButton value={catchUpButton} dispatch={(command) => startCatchUp(command as unknown as JsonRecord)} /> : null}
-                {canFoldAll ? <PanelButton icon={foldLook.icon} label={foldLook.label} onPress={foldAllSections} /> : null}
-                {clearInbox !== null ? (
-                  <PanelButton icon="dots" label={InboxCopy.allActions} onPress={() => setHeadMenu(true)} />
-                ) : null}
-              </>
-            }
-            top={<WorkTopic board={board} dispatch={chat.dispatch} />}
-            hold={(list) => (
-              <InboxHoldArea
-                fills
-                waiting={heldPings.waiting + heldStatusRows.waiting}
-                onHold={holdInbox}
-                onRelease={() => setHold(null)}
-                onShowWaiting={() => setHold({ rows: heldKeys(rows), statuses: heldKeys(statusRows) })}
-              >
-                <QuestionFlashProvider value={outerFlash}>{list}</QuestionFlashProvider>
-              </InboxHoldArea>
-            )}
-          >
-            {panelOpen ? panelSections() : null}
-          </WorkPanelFrame>
+          <LastingSheets>
+            <WorkPanelFrame
+              chat={panelKey}
+              open={panelOpen}
+              held={document === null}
+              onClose={() => closeWorkPanel(panelKey)}
+              rows={panelRows}
+              list={panelList}
+              buttons={
+                <>
+                  {catchUpButton !== null ? <CatchUpButton value={catchUpButton} dispatch={(command) => startCatchUp(command as unknown as JsonRecord)} /> : null}
+                  {canFoldAll ? <PanelButton icon={foldLook.icon} label={foldLook.label} onPress={foldAllSections} /> : null}
+                  {clearInbox !== null ? (
+                    <PanelButton icon="dots" label={InboxCopy.allActions} onPress={() => setHeadMenu(true)} />
+                  ) : null}
+                </>
+              }
+              top={<WorkTopic board={board} dispatch={chat.dispatch} />}
+              hold={(list) => (
+                <InboxHoldArea
+                  fills
+                  waiting={heldPings.waiting + heldStatusRows.waiting}
+                  onHold={holdInbox}
+                  onRelease={() => setHold(null)}
+                  onShowWaiting={() => setHold({ rows: heldKeys(rows), statuses: heldKeys(statusRows) })}
+                >
+                  <QuestionFlashProvider value={outerFlash}>{list}</QuestionFlashProvider>
+                </InboxHoldArea>
+              )}
+            >
+              {panelOpen ? panelSections() : null}
+            </WorkPanelFrame>
+          </LastingSheets>
         </TranscriptEnvProvider>
       </TranscriptFlagsProvider>
     </InWorkPanelLayer>
   );
   const cardShown = document !== null && workDockShown(document);
+  // Around both, so a sheet opened from the card outlives the card too, when its last row was answered.
+  const withSheets = (card: ReactNode) => (
+    <TranscriptFlagsProvider value={flags}>
+      <TranscriptEnvProvider value={env}>
+        <LastingSheets>
+          {workPanel}
+          {card}
+        </LastingSheets>
+      </TranscriptEnvProvider>
+    </TranscriptFlagsProvider>
+  );
   if (document === null || (!cardShown && !panelOpen)) {
     shownCollapsed.current = null;
-    return <>{workPanel}</>;
+    return withSheets(null);
   }
   const card = (
     <TranscriptFlagsProvider key="card" value={flags}>
@@ -1616,12 +1629,7 @@ export const WorkDock = memo(function WorkDock({
       </TranscriptEnvProvider>
     </TranscriptFlagsProvider>
   );
-  return (
-    <>
-      {workPanel}
-      {card}
-    </>
-  );
+  return withSheets(card);
 }, sameInbox);
 
 /** About how tall a row of one line is, before it was drawn. */
