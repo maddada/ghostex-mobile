@@ -210,6 +210,7 @@ function QuestionPromptCard({ chat, document, room }: { chat: RustChat; document
               onChangeText={(words) => setOther(withWords(otherRef.current, words))}
               editable={!busy}
               multiline
+              disableFullscreenUI
               submitBehavior="submit"
               returnKeyType="send"
               onSubmitEditing={next}
