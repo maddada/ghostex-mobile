@@ -110,6 +110,8 @@ export type LeftPicture = FailedPicture & { inText: boolean };
 
 export type ComposerHooks = {
   dispatch(action: UserAction): void;
+  /** null keeps the draft, including its outstanding uploads. */
+  preparePictures?(action: UserAction): UserAction | null;
   document(): ChatDocument | null;
   onChange(): void;
   /** Send was pressed while `sendBlockedReason` holds: show the core's `sendBlockedToast`. */
@@ -360,7 +362,7 @@ export class ComposerModel {
     // The stand-ins of uploads still on their way never leave: the core writes their landed references where the
     // first one stood (`caret`), the way it writes them at the caret for a send made before the stand-ins existed.
     const { text: sent, firstAt } = stripUploadTokens(this.state.text);
-    if (sent.trim().length === 0 && !uploading) return false;
+    if (sent.trim().length === 0 && !uploading && !(firstAt !== null && this.hooks.preparePictures)) return false;
     if (stash && document?.queue.capabilities.canStash !== true) return false;
     if (mode !== 'send' && mode !== 'handoff' && document?.queue.capabilities.canQueue !== true) return false;
     const blocked = document?.sendBlockedReason ?? null;
@@ -407,6 +409,8 @@ export class ComposerModel {
       ...(interrupt ? { interrupt } : {}),
       ...(uploading ? { caret: firstAt ?? utf16Caret(sent, this.state.selection.end) } : {}),
     } as UserAction;
+    const prepared = this.hooks.preparePictures ? this.hooks.preparePictures(submission) : submission;
+    if (prepared === null) return false;
     if (uploading) {
       this.uploads.claimed.push(...this.uploads.saving.splice(0));
       const kept = new Set(findUploadTokens(this.state.text).map((entry) => entry.token));
@@ -433,7 +437,7 @@ export class ComposerModel {
       useTranscriptBottomStore.getState().jumpToBottom?.();
     }
     if (mode === 'send') this.startsIn = null;
-    this.hooks.dispatch(submission);
+    this.hooks.dispatch(prepared);
     return true;
   }
 
@@ -486,6 +490,11 @@ export class ComposerModel {
     for (const { inText, key: _key, ...picture } of left) {
       if (!inText || (picture.token !== undefined && present.has(picture.token))) this.uploadFailed(picture);
     }
+  }
+
+  /** A returned picture and a new pick must never share a token, even after a restart. */
+  reserveUploadTokens(through: number): void {
+    this.lastUploadToken = Math.max(this.lastUploadToken, through);
   }
 
   /** An upload into the field began (`RustChatHost.attachFiles`); answers the id the core knows it by. */

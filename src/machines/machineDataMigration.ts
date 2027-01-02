@@ -177,5 +177,10 @@ export async function migrateMachineData(
   const rows = await storage.multiGet(keys);
   const plan = planStorageMigration(rows, renames, skipKeys, marks);
   if (plan.set.length > 0) await storage.multiSet(plan.set);
+  // Keep the source rows until every picture send (even one still waiting for
+  // its first chat write) has moved. A failed join resumes at the next startup.
+  // Already moved entries have the kept key and keep their original send id.
+  const { movePictureEntries } = await import('../chat/rust/pictureJournal');
+  movePictureEntries(renames, marks);
   if (plan.remove.length > 0) await storage.multiRemove(plan.remove);
 }
