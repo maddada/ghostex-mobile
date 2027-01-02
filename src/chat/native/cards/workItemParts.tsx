@@ -37,6 +37,7 @@ import {
 import { ratingWords } from '../../../inbox/rating';
 import { SidebarPalette } from '../../../theme/palette';
 import { runSnoozeChoice } from '../../../components/common/dialog/pickSnoozeEnd';
+import { useSheetMount } from '../../../components/common/useSheetMount';
 import { ANSWER_TOUCH, useAnswerGuard, type AnswerGuard } from './AnswerGuard';
 import { coreText } from '../../../i18n/coreText';
 import { ActionRow, MoreActions, type RowAction } from './ActionRow';
@@ -162,28 +163,59 @@ function ItemPills({ pills, fit, dispatch }: { pills: JsonRecord[]; fit: PillFit
           </Pressable>
         ))
       )}
-      <Sheet visible={reading !== null} onClose={() => setReading(null)} title="Work items">
-        <View>
-          {(reading ?? []).map((pill, index) => (
-            <Pressable
-              key={`read:${index}`}
-              accessibilityRole="button"
-              onPress={() => {
-                setReading(null);
-                open(pill);
-              }}
-              style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}
-            >
-              <View style={[styles.pillDot, { backgroundColor: STATUS_COLOR[str(pill, 'state')] ?? P.cardMuted }]} />
-              <Text style={[styles.menuText, { flex: 1 }]} numberOfLines={2}>
-                {str(pill, 'tip')}
-              </Text>
-              <Glyph name="external-link" size={15} color={P.cardMuted} />
-            </Pressable>
-          ))}
-        </View>
-      </Sheet>
+      <ItemPillsSheet pills={reading} onClose={() => setReading(null)} onOpen={open} />
     </>
+  );
+}
+
+function ItemPillsSheet({
+  pills,
+  onClose,
+  onOpen,
+}: {
+  pills: JsonRecord[] | null;
+  onClose: () => void;
+  onOpen: (pill: JsonRecord) => void;
+}) {
+  const { mounted, done } = useSheetMount(pills !== null);
+  return mounted ? <ItemPillsSheetBody pills={pills} onClose={onClose} onAfterClose={done} onOpen={onOpen} /> : null;
+}
+
+function ItemPillsSheetBody({
+  pills,
+  onClose,
+  onAfterClose,
+  onOpen,
+}: {
+  pills: JsonRecord[] | null;
+  onClose: () => void;
+  onAfterClose: () => void;
+  onOpen: (pill: JsonRecord) => void;
+}) {
+  const styles = useStyles();
+  const P = useTranscriptTheme();
+  return (
+    <Sheet visible={pills !== null} onClose={onClose} onAfterClose={onAfterClose} title="Work items">
+      <View>
+        {(pills ?? []).map((pill, index) => (
+          <Pressable
+            key={`read:${index}`}
+            accessibilityRole="button"
+            onPress={() => {
+              onClose();
+              onOpen(pill);
+            }}
+            style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}
+          >
+            <View style={[styles.pillDot, { backgroundColor: STATUS_COLOR[str(pill, 'state')] ?? P.cardMuted }]} />
+            <Text style={[styles.menuText, { flex: 1 }]} numberOfLines={2}>
+              {str(pill, 'tip')}
+            </Text>
+            <Glyph name="external-link" size={15} color={P.cardMuted} />
+          </Pressable>
+        ))}
+      </View>
+    </Sheet>
   );
 }
 
@@ -321,59 +353,122 @@ export function WorkDescription({
   title: string;
   dispatch: (action: never) => void;
 }) {
-  const styles = useStyles();
-  const P = useTranscriptTheme();
   const [open, setOpen] = useState(false);
-  const commands = messageCommands(text);
-  const copySource = realText !== undefined && realText.length > 0 ? realText : text;
-  const items: { label: string; icon: GlyphName; run: () => void }[] = [
-    { label: 'Copy text', icon: 'copy', run: () => void Clipboard.setStringAsync(plainWords(copySource)) },
-  ];
-  commands.forEach(({ command, label, inline }, index) => {
-    // Show the drawn (masked) label in the menu (or its number when empty), never the real decoded command.
-    const suffix = label.length > 0 ? (label.length > 32 ? `${label.slice(0, 31)}\u2026` : label) : `${index + 1}`;
-    const named = commands.length > 1 ? ` ${suffix}` : '';
-    if (inline) {
-      items.push({ label: `Copy command${named}`, icon: 'copy', run: () => void Clipboard.setStringAsync(command) });
-      items.push({
-        label: `Paste in terminal${named}`,
-        icon: 'terminal-2',
-        run: () => dispatch({ type: 'pasteInTerminal', command } as never),
-      });
-    } else {
-      items.push({
-        label: `Run in terminal${named}`,
-        icon: 'terminal-2',
-        run: () => dispatch({ type: 'runInTerminal', command } as never),
-      });
-    }
-  });
   return (
     <>
       <Pressable accessibilityHint="Long-press to copy" delayLongPress={350} onLongPress={() => setOpen(true)}>
         <Markdown text={text} realText={realText} color={color} breaks wrapCode selectable={false} />
       </Pressable>
-      <Sheet visible={open} onClose={() => setOpen(false)} title={title}>
-        <View>
-          {items.map((item, index) => (
-            <Pressable
-              key={`${item.label}:${index}`}
-              accessibilityRole="button"
-              onPress={() => {
-                setOpen(false);
-                item.run();
-              }}
-              style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}
-            >
-              <Glyph name={item.icon} size={15} color={P.cardMuted} />
-              <Text style={styles.menuText} numberOfLines={1}>
-                {item.label}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-      </Sheet>
+      <WorkDescriptionSheet
+        open={open}
+        text={text}
+        realText={realText}
+        title={title}
+        dispatch={dispatch}
+        onClose={() => setOpen(false)}
+      />
     </>
+  );
+}
+
+function WorkDescriptionSheet({
+  open,
+  text,
+  realText,
+  title,
+  dispatch,
+  onClose,
+}: {
+  open: boolean;
+  text: string;
+  realText?: string;
+  title: string;
+  dispatch: (action: never) => void;
+  onClose: () => void;
+}) {
+  const { mounted, done } = useSheetMount(open);
+  return mounted ? (
+    <WorkDescriptionSheetBody
+      open={open}
+      text={text}
+      realText={realText}
+      title={title}
+      dispatch={dispatch}
+      onClose={onClose}
+      onAfterClose={done}
+    />
+  ) : null;
+}
+
+function WorkDescriptionSheetBody({
+  open,
+  text,
+  realText,
+  title,
+  dispatch,
+  onClose,
+  onAfterClose,
+}: {
+  open: boolean;
+  text: string;
+  realText?: string;
+  title: string;
+  dispatch: (action: never) => void;
+  onClose: () => void;
+  onAfterClose: () => void;
+}) {
+  const styles = useStyles();
+  const P = useTranscriptTheme();
+  const commands = open ? messageCommands(text) : [];
+  const copySource = realText !== undefined && realText.length > 0 ? realText : text;
+  const items: { label: string; icon: GlyphName; run: () => void }[] = open
+    ? [
+        { label: 'Copy text', icon: 'copy', run: () => void Clipboard.setStringAsync(plainWords(copySource)) },
+        ...commands.flatMap(({ command, label, inline }, index): { label: string; icon: GlyphName; run: () => void }[] => {
+          // Show the drawn (masked) label in the menu (or its number when empty), never the real decoded command.
+          const suffix = label.length > 0 ? (label.length > 32 ? `${label.slice(0, 31)}\u2026` : label) : `${index + 1}`;
+          const named = commands.length > 1 ? ` ${suffix}` : '';
+          if (inline) {
+            return [
+              { label: `Copy command${named}`, icon: 'copy', run: () => void Clipboard.setStringAsync(command) },
+              {
+                label: `Paste in terminal${named}`,
+                icon: 'terminal-2',
+                run: () => dispatch({ type: 'pasteInTerminal', command } as never),
+              },
+            ];
+          }
+          return [
+            {
+              label: `Run in terminal${named}`,
+              icon: 'terminal-2',
+              run: () => dispatch({ type: 'runInTerminal', command } as never),
+            },
+          ];
+        }),
+      ]
+    : [];
+  return (
+    <Sheet visible={open} onClose={onClose} onAfterClose={onAfterClose} title={title}>
+      <View>
+        {items.map((item, index) => (
+          <Pressable
+            key={`${item.label}:${index}`}
+            accessibilityRole="button"
+            onPress={() => {
+              onClose();
+              item.run();
+            }}
+            style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}
+          >
+            <Glyph name={item.icon} size={15} color={P.cardMuted} />
+            <Text style={styles.menuText} numberOfLines={1}>
+              {item.label}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+    </Sheet>
   );
 }
 
@@ -1139,7 +1234,7 @@ export function WorkAnswerLine({
           openReply(reply, chooser === 'sheet');
         }
       : undefined;
-  const list = (
+  const renderList = () => (
     <GuardedList card={card} words={words}>
       {(by) =>
         multiple ? (
@@ -1243,19 +1338,78 @@ export function WorkAnswerLine({
               </Text>
             ))
         : null}
-      {fold && chooser === 'inline' && choosing ? <View style={styles.choicesBox}>{list}</View> : null}
+      {fold && chooser === 'inline' && choosing ? <View style={styles.choicesBox}>{renderList()}</View> : null}
       {fold && chooser === 'sheet' ? (
-        <Sheet
+        <WorkAnswerChoicesSheet
           visible={choosing}
           onClose={() => setChoosing(false)}
           onDismissed={choicesDismissed}
           title={CHOOSE_ANSWER}
-        >
-          {question.length > 0 ? <Text style={[styles.choiceQuestion, { color: P.cardMuted }]}>{question}</Text> : null}
-          {list}
-        </Sheet>
+          question={question}
+          renderList={renderList}
+        />
       ) : null}
     </View>
+  );
+}
+
+function WorkAnswerChoicesSheet({
+  visible,
+  onClose,
+  onDismissed,
+  title,
+  question,
+  renderList,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  onDismissed: () => void;
+  title: string;
+  question: string;
+  renderList: () => ReactNode;
+}) {
+  const { mounted, done } = useSheetMount(visible);
+  return mounted ? (
+    <WorkAnswerChoicesSheetBody
+      visible={visible}
+      onClose={onClose}
+      onDismissed={onDismissed}
+      onAfterClose={done}
+      title={title}
+      question={question}
+      renderList={renderList}
+    />
+  ) : null;
+}
+
+function WorkAnswerChoicesSheetBody({
+  visible,
+  onClose,
+  onDismissed,
+  onAfterClose,
+  title,
+  question,
+  renderList,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  onDismissed: () => void;
+  onAfterClose: () => void;
+  title: string;
+  question: string;
+  renderList: () => ReactNode;
+}) {
+  const styles = useStyles();
+  const P = useTranscriptTheme();
+  return (
+    <Sheet visible={visible} onClose={onClose} onDismissed={onDismissed} onAfterClose={onAfterClose} title={title}>
+      {visible ? (
+        <>
+          {question.length > 0 ? <Text style={[styles.choiceQuestion, { color: P.cardMuted }]}>{question}</Text> : null}
+          {renderList()}
+        </>
+      ) : null}
+    </Sheet>
   );
 }
 

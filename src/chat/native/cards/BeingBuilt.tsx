@@ -32,6 +32,7 @@ import type { ChatDocument, SentHistoryItem } from '../../rust/document';
 import type { RustChat } from '../../rust/useRustChat';
 import { MenuSheet } from '../composer/MenuSheet';
 import { Sheet } from '../composer/Sheet';
+import { useSheetMount } from '../../../components/common/useSheetMount';
 import { TranscriptEnvProvider, useForkFromMessage, type TranscriptEnv } from '../transcript/context';
 import { DOCK_HEADER_PAD_R, DockHeaderEnd } from './InboxPings';
 import { InboxRowIcon, inboxRow } from './InboxRow';
@@ -280,15 +281,23 @@ export function BeingBuiltEntry({ entry, send }: { entry: JsonRecord; send: (com
  * (`sentCardActions.ts`). Mention and the ⋯'s rows close the sheet; on iOS what they open waits for it to go.
  * CDXC:Coordinators 2026-12-08 SEE-ALSO: the user's decision is in gx-chat-core `extras/being_built_reading.rs`.
  */
-function ReadingSheet({
-  reading,
-  chat,
-  scope,
-}: {
+type ReadingSheetProps = {
   reading: JsonRecord | null;
   chat: RustChat;
   scope: ReplyDraftScope | null;
-}) {
+};
+
+function ReadingSheet(props: ReadingSheetProps) {
+  const { mounted, done } = useSheetMount(props.reading !== null);
+  return mounted ? <ReadingSheetBody {...props} onAfterClose={done} /> : null;
+}
+
+function ReadingSheetBody({
+  reading,
+  chat,
+  scope,
+  onAfterClose,
+}: ReadingSheetProps & { onAfterClose: () => void }) {
   const theme = useTranscriptTheme();
   const styles = useStyles();
   const dispatch = chat.dispatch;
@@ -344,6 +353,7 @@ function ReadingSheet({
         setShown(null);
         run?.();
       }}
+      onAfterClose={onAfterClose}
       title={str(value, 'title')}
       subtitle={shortAge(str(value, 'age'))}
       maxHeight="85%"

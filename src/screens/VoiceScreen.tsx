@@ -52,6 +52,7 @@ import { MESSAGE_TEXT_SELECTABLE } from '../chat/native/transcript/messageSelect
 import { useTranscriptTheme } from '../chat/native/transcript/theme';
 import ActionSheet from '../components/common/ActionSheet';
 import BottomSheet from '../components/common/BottomSheet';
+import { useSheetMount } from '../components/common/useSheetMount';
 import KeyboardAvoidingContainer from '../components/common/keyboard/KeyboardAvoidingContainer';
 import { useKeyboardTop } from '../components/common/keyboard/keyboardFrame';
 import { useScrollToBarEdges } from '../components/common/verticalBar/VerticalBarArea';
@@ -272,6 +273,20 @@ function speedLabel(speed: number): string {
 
 /** The voice list: the computer's voices for the conversation's provider, the current one checked. */
 function VoicePickerSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+  const { mounted, done } = useSheetMount(visible);
+  if (!mounted) return null;
+  return <VoicePickerSheetBody visible={visible} onClose={onClose} onClosed={done} />;
+}
+
+function VoicePickerSheetBody({
+  visible,
+  onClose,
+  onClosed,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  onClosed: () => void;
+}) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const provider = useVoiceStore((state) => state.provider);
@@ -282,7 +297,7 @@ function VoicePickerSheet({ visible, onClose }: { visible: boolean; onClose: () 
   const gbotName = useVoiceStore((state) => state.focus?.gbot?.name ?? null);
   const scroll = useRef<ScrollViewInstance>(null);
   return (
-    <BottomSheet visible={visible} onClose={onClose} scrollRef={scroll}>
+    <BottomSheet visible={visible} onClose={onClose} onClosed={onClosed} scrollRef={scroll}>
       <Text style={styles.sheetTitle}>
         {gbotName !== null ? `${gbotName}'s voice` : `${voiceProviderName(provider)} voice`}
       </Text>
@@ -327,6 +342,20 @@ function VoicePickerSheet({ visible, onClose }: { visible: boolean; onClose: () 
  * current voice (CDXC:VoiceMode 2026-11-08 in voice/voiceList.ts), which the shared sheet does not do.
  */
 function VoiceSpeedSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+  const { mounted, done } = useSheetMount(visible);
+  if (!mounted) return null;
+  return <VoiceSpeedSheetBody visible={visible} onClose={onClose} onClosed={done} />;
+}
+
+function VoiceSpeedSheetBody({
+  visible,
+  onClose,
+  onClosed,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  onClosed: () => void;
+}) {
   const current = useVoiceStore((state) => state.speed);
   return (
     <ActionSheet
@@ -342,12 +371,27 @@ function VoiceSpeedSheet({ visible, onClose }: { visible: boolean; onClose: () =
         },
       }))}
       onClose={onClose}
+      onClosed={onClosed}
     />
   );
 }
 
 /** The gear's sheet: the computer's call mode (`voiceAgentCallMode`), with each mode's pricing. */
 function VoiceSettingsSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+  const { mounted, done } = useSheetMount(visible);
+  if (!mounted) return null;
+  return <VoiceSettingsSheetBody visible={visible} onClose={onClose} onClosed={done} />;
+}
+
+function VoiceSettingsSheetBody({
+  visible,
+  onClose,
+  onClosed,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  onClosed: () => void;
+}) {
   const current = useVoiceStore((state) => state.callMode);
   const live = useVoiceStore((state) => state.callModeLive);
   return (
@@ -366,6 +410,7 @@ function VoiceSettingsSheet({ visible, onClose }: { visible: boolean; onClose: (
         },
       }))}
       onClose={onClose}
+      onClosed={onClosed}
     />
   );
 }
@@ -488,6 +533,20 @@ function SessionsStrip({ onOpen }: { onOpen: () => void }) {
 
 /** The call's sessions; a tap on one of this computer's moves the call to it, the others are dimmed. */
 function VoiceSessionsSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+  const { mounted, done } = useSheetMount(visible);
+  if (!mounted) return null;
+  return <VoiceSessionsSheetBody visible={visible} onClose={onClose} onClosed={done} />;
+}
+
+function VoiceSessionsSheetBody({
+  visible,
+  onClose,
+  onClosed,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  onClosed: () => void;
+}) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const list = useVoiceStore((state) => state.callSessions);
@@ -497,7 +556,7 @@ function VoiceSessionsSheet({ visible, onClose }: { visible: boolean; onClose: (
     (list?.sessions ?? []).flatMap((session) => [session.title, callSessionDetail(session)]),
   );
   return (
-    <BottomSheet visible={visible && shown} onClose={onClose}>
+    <BottomSheet visible={visible && shown} onClose={onClose} onClosed={onClosed}>
       <Text style={styles.sheetTitle}>Sessions in this call</Text>
       {(list?.sessions ?? []).map((session) => {
         const target = callSessionFocusTarget(session);
@@ -974,7 +1033,7 @@ export default function VoiceScreen({ navigation }: Props) {
       <VoicePickerSheet visible={pickerOpen && canPickVoice} onClose={() => setPickerOpen(false)} />
       <VoiceSpeedSheet visible={speedOpen && active} onClose={() => setSpeedOpen(false)} />
       <VoiceSettingsSheet visible={settingsOpen && active} onClose={() => setSettingsOpen(false)} />
-      <VoiceSessionsSheet visible={sessionsOpen} onClose={() => setSessionsOpen(false)} />
+      <VoiceSessionsSheet visible={sessionsOpen && sessionsShown} onClose={() => setSessionsOpen(false)} />
     </SafeAreaView>
   );
 }

@@ -21,6 +21,7 @@ import { extractAgentSessionModes } from '../../settings/agentSessionMode';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import BottomSheet from '../common/BottomSheet';
 import { DialogButton, DialogButtonPair } from '../common/dialog/DialogParts';
+import { useSheetMount } from '../common/useSheetMount';
 
 const SEEN_STORAGE_KEY = 'ghostex.nativeModeAnnounceSeen.v1';
 // Cursor CLI is left out: it is no longer offered for new chats (CDXC:AgentLauncher 2026-12-03,
@@ -119,8 +120,6 @@ export function NativeModeAnnounceSheet({
   onEnabled: (summary: string) => void;
   onError: (message: string) => void;
 }) {
-  const appearance = useAppearance();
-  const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [target, setTarget] = useState<MachineConnectionTarget | null>(null);
   const [busy, setBusy] = useState(false);
   const [handshakeTick, setHandshakeTick] = useState(0);
@@ -128,7 +127,12 @@ export function NativeModeAnnounceSheet({
 
   useEffect(() => {
     return onChatLinkHandshake((connectedMachine, capabilities) => {
-      if (machine !== null && connectedMachine.id === machine.id && capabilities.includes('nativeModeSwitch')) {
+      if (
+        machine !== null &&
+        connectedMachine.id === machine.id &&
+        !checkedRef.current.has(connectedMachine.id) &&
+        capabilities.includes('nativeModeSwitch')
+      ) {
         setHandshakeTick((n) => n + 1);
       }
     });
@@ -271,8 +275,35 @@ export function NativeModeAnnounceSheet({
     })();
   }, [busy, machineName, onEnabled, onError, target]);
 
+  const { mounted, done } = useSheetMount(target !== null);
+  return mounted ? (
+    <NativeModeAnnounceBody
+      visible={target !== null}
+      busy={busy}
+      onDismiss={dismiss}
+      onTurnOn={turnOn}
+      onClosed={done}
+    />
+  ) : null;
+}
+
+function NativeModeAnnounceBody({
+  visible,
+  busy,
+  onDismiss,
+  onTurnOn,
+  onClosed,
+}: {
+  visible: boolean;
+  busy: boolean;
+  onDismiss: () => void;
+  onTurnOn: () => void;
+  onClosed: () => void;
+}) {
+  const appearance = useAppearance();
+  const styles = useMemo(() => createStyles(appearance), [appearance]);
   return (
-    <BottomSheet visible={target !== null} onClose={dismiss}>
+    <BottomSheet visible={visible} onClose={onDismiss} onClosed={onClosed}>
       <View style={styles.wrap}>
         <View style={styles.headRow}>
           <View style={styles.iconTile}>
@@ -284,8 +315,8 @@ export function NativeModeAnnounceSheet({
           Claude Code, Codex, Antigravity, OpenCode, Pi, OMP, Hermes Agent and Grok Build now run natively: Ghostex talks to the agent directly, so chats are more stable.
         </Text>
         <DialogButtonPair style={styles.actions}>
-          <DialogButton label="Later" kind="neutral" disabled={busy} onPress={dismiss} />
-          <DialogButton label="Turn on" kind="primary" busy={busy} onPress={turnOn} />
+          <DialogButton label="Later" kind="neutral" disabled={busy} onPress={onDismiss} />
+          <DialogButton label="Turn on" kind="primary" busy={busy} onPress={onTurnOn} />
         </DialogButtonPair>
       </View>
     </BottomSheet>

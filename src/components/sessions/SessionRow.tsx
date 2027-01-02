@@ -1012,6 +1012,10 @@ export default function SessionRow({
           onKeep={() => answerFromSheet('keep')}
           onCleanUp={() => answerFromSheet('cleanUp')}
           onClose={() => setMergeSheetOpen(false)}
+          onClosed={() => {
+            setMergeSheetOpen(false);
+            setMergeSheetUsed(false);
+          }}
         />
       ) : null}
     </Animated.View>

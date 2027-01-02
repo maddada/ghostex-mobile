@@ -5,7 +5,7 @@
  * (`HostedDialogSheet`), riding on the keyboard: the confirm button on top, Cancel under it.
  */
 
-import { useMemo, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
 import { Pressable, StyleSheet, Switch, Text, TextInput } from 'react-native';
@@ -15,6 +15,7 @@ import { colorWithOpacity, GhostexRadii, GhostexStrokeWidth } from '../../theme/
 import { HostedDialogSheet } from './dialog/AlertHost';
 import { DialogButton, DialogButtons, DialogTitle } from './dialog/DialogParts';
 import KeyboardAwareScrollView from './keyboard/KeyboardAwareScrollView';
+import { useSheetMount } from './useSheetMount';
 
 export type PromptDialogProps = {
   visible: boolean;
@@ -43,9 +44,22 @@ export type PromptDialogProps = {
   busy?: boolean;
   onSubmit: (value: string, checkboxValue: boolean) => void;
   onCancel: () => void;
+  /** The dialog has finished leaving (after slide-out on Android, and native Modal dismiss on iOS). */
+  onClosed?: () => void;
 };
 
-export default function PromptDialog({
+export default function PromptDialog(props: PromptDialogProps) {
+  const { mounted, done } = useSheetMount(props.visible);
+  const onClosedRef = useRef(props.onClosed);
+  onClosedRef.current = props.onClosed;
+  const handleClosed = useCallback(() => {
+    onClosedRef.current?.();
+    done();
+  }, [done]);
+  return mounted ? <PromptDialogBody {...props} onClosed={handleClosed} /> : null;
+}
+
+function PromptDialogBody({
   visible,
   title,
   body,
@@ -63,6 +77,7 @@ export default function PromptDialog({
   busy = false,
   onSubmit,
   onCancel,
+  onClosed,
 }: PromptDialogProps) {
   const appearance = useAppearance();
   const styles = useMemo(() => createPromptDialogStyles(appearance), [appearance]);
@@ -80,7 +95,7 @@ export default function PromptDialog({
   }, [visible, initialValue, initialCheckboxValue, secureTextEntry]);
 
   return (
-    <HostedDialogSheet visible={visible} onDismiss={onCancel} accessibilityLabel={masked(title)}>
+    <HostedDialogSheet visible={visible} onDismiss={onCancel} onClosed={onClosed} accessibilityLabel={masked(title)}>
       <KeyboardAwareScrollView bounces={false} style={styles.sheetScroll} keyboardShouldPersistTaps="handled">
         <DialogTitle>{masked(title)}</DialogTitle>
         {body !== undefined && body.length > 0 ? <Text style={styles.sheetBody}>{masked(body)}</Text> : null}

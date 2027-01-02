@@ -22,6 +22,7 @@ import { Glyph as CardGlyph } from '../cards/icons';
 import { suggestionIcon } from '../cards/InboxStatuses';
 import { ToneButton } from '../cards/ToneCard';
 import { PictureTile } from './AttachmentPreviews';
+import { useSheetMount } from '../../../components/common/useSheetMount';
 import { Markdown } from '../transcript/markdown/Markdown';
 import { Sheet } from './Sheet';
 import { useDispatchWithAnswerCancel } from '../transcript/context';
@@ -261,18 +262,26 @@ export function QueueList({
  * the to-do opens in (WorkCards.tsx), with the whole message and the chat box's own picture tiles; a tile opens the
  * viewer. It closes by itself once the message goes out or is deleted.
  */
-function QueuedMessageSheet({
-  prompt,
-  actions,
-  dispatch,
-  onClose,
-}: {
+type QueuedMessageSheetProps = {
   prompt: QueuedPrompt | undefined;
   /** The row's own buttons (`rowActions`). */
   actions: readonly RowAction[];
   dispatch: (action: UserAction) => void;
   onClose: () => void;
-}) {
+};
+
+function QueuedMessageSheet(props: QueuedMessageSheetProps) {
+  const { mounted, done } = useSheetMount(props.prompt !== undefined);
+  return mounted ? <QueuedMessageSheetBody {...props} onAfterClose={done} /> : null;
+}
+
+function QueuedMessageSheetBody({
+  prompt,
+  actions,
+  dispatch,
+  onClose,
+  onAfterClose,
+}: QueuedMessageSheetProps & { onAfterClose: () => void }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
   // The words marked as a sent prompt's bubble is, so a picture written into them draws as its thumbnail (core
@@ -301,6 +310,7 @@ function QueuedMessageSheet({
     <Sheet
       visible={prompt !== undefined}
       onClose={onClose}
+      onAfterClose={onAfterClose}
       title={(prompt?.detailTitle ?? '').length > 0 ? prompt?.detailTitle : t('Queued message')}
       subtitle={status.length > 0 ? status : undefined}
       maxHeight="85%"

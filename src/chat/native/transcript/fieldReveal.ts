@@ -13,7 +13,8 @@
 import { createContext, useContext, useEffect, useRef, type RefObject } from 'react';
 import { TextInput, type FlatList } from 'react-native';
 
-import { useKeyboardTop } from '../../../components/common/keyboard/keyboardFrame';
+import { currentKeyboardTop, subscribeKeyboardFrame } from '../../../components/common/keyboard/keyboardFrame';
+import { useChatShown } from '../chatShown';
 
 /** Space kept between the field and the transcript's edges. */
 const REVEAL_MARGIN = 12;
@@ -32,15 +33,16 @@ export function useRevealFocusedField(): () => void {
 
 /**
  * The reveal for one inverted transcript list. `offset` is the list's current scroll offset, which
- * for an inverted list is the distance from the bottom.
+ * for an inverted list is the distance from the bottom. Uses an imperative keyboard listener so
+ * keyboard events never force `NativeTranscript` to re-render.
  */
 export function useTranscriptFieldReveal<T>(
   listRef: RefObject<FlatList<T> | null>,
   offset: RefObject<number>,
+  active?: boolean,
 ): () => void {
-  const keyboardTop = useKeyboardTop();
-  const keyboardTopRef = useRef(keyboardTop);
-  keyboardTopRef.current = keyboardTop;
+  const shown = useChatShown();
+  const isActive = active ?? shown;
 
   const revealRef = useRef<() => void>(noop);
   revealRef.current = () => {
@@ -57,7 +59,7 @@ export function useTranscriptFieldReveal<T>(
           scroll.measureInWindow((_lx, listTop, _lw, listHeight) => {
             input.measureInWindow((_x, top, _width, height) => {
               const visibleTop = listTop + REVEAL_MARGIN;
-              const visibleBottom = Math.min(listTop + listHeight, keyboardTopRef.current ?? Infinity) - REVEAL_MARGIN;
+              const visibleBottom = Math.min(listTop + listHeight, currentKeyboardTop() ?? Infinity) - REVEAL_MARGIN;
               const bottom = top + height;
               // How far the rows must move up (positive) or down (negative) on screen.
               let shift = 0;
@@ -80,8 +82,16 @@ export function useTranscriptFieldReveal<T>(
 
   // The keyboard opening (or changing height) can leave the focused field under it.
   useEffect(() => {
-    if (keyboardTop !== null) revealRef.current();
-  }, [keyboardTop]);
+    if (!isActive) return undefined;
+    let lastTop = currentKeyboardTop();
+    if (lastTop !== null) revealRef.current();
+    return subscribeKeyboardFrame(() => {
+      const nextTop = currentKeyboardTop();
+      if (nextTop === lastTop) return;
+      lastTop = nextTop;
+      if (nextTop !== null) revealRef.current();
+    });
+  }, [isActive]);
 
   const stable = useRef(() => revealRef.current());
   return stable.current;

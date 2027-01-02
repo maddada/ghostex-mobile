@@ -60,7 +60,12 @@ export type ReconnectOverlayProps = {
   testID?: string;
 };
 
-export default function ReconnectOverlay({
+export default function ReconnectOverlay(props: ReconnectOverlayProps) {
+  if (props.mode === null) return null;
+  return <ReconnectOverlayBody {...props} mode={props.mode} />;
+}
+
+function ReconnectOverlayBody({
   mode,
   computerName,
   layout,
@@ -75,13 +80,13 @@ export default function ReconnectOverlay({
   onRetry,
   onClose,
   testID,
-}: ReconnectOverlayProps) {
+}: Omit<ReconnectOverlayProps, 'mode'> & { mode: ReconnectOverlayMode }) {
   const appearance = useRemoteScreenAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [autoTimedOut, setAutoTimedOut] = useState(false);
 
-  const isReconnecting = mode?.kind === 'reconnecting';
-  const explicitTimedOut = mode?.kind === 'reconnecting' && mode.timedOut === true;
+  const isReconnecting = mode.kind === 'reconnecting';
+  const explicitTimedOut = mode.kind === 'reconnecting' && mode.timedOut === true;
 
   useEffect(() => {
     if (!isReconnecting || explicitTimedOut) {
@@ -92,8 +97,6 @@ export default function ReconnectOverlay({
     const timer = setTimeout(() => setAutoTimedOut(true), reconnectTimeoutMs);
     return () => clearTimeout(timer);
   }, [isReconnecting, explicitTimedOut, reconnectTimeoutMs]);
-
-  if (mode === null) return null;
 
   const fg74 = viewerFg74(appearance);
   const fg55 = viewerFg55(appearance);

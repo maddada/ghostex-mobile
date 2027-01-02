@@ -8,7 +8,7 @@
  * PR chip did (`WorkChipActions.openLink`). The buttons stay neutral, never the accent colour.
  */
 
-import { useMemo } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useWasmMaskedText } from '../../broadcast/wasmMask';
@@ -18,6 +18,7 @@ import { SessionCopy } from '../../copy';
 import { SidebarPalette } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import BottomSheet from '../common/BottomSheet';
+import { useSheetMount } from '../common/useSheetMount';
 import { BranchGlyph } from './unified/glyphs';
 import { ChipGlyph } from './WorkChips';
 
@@ -35,9 +36,22 @@ export type MergedPrSheetProps = {
   onKeep: () => void;
   onCleanUp: () => void;
   onClose: () => void;
+  /** Fired once the sheet has finished closing (after slide-out on Android, and native Modal dismiss on iOS). */
+  onClosed?: () => void;
 };
 
-export default function MergedPrSheet({
+export default function MergedPrSheet(props: MergedPrSheetProps) {
+  const { mounted, done } = useSheetMount(props.visible);
+  const onClosedRef = useRef(props.onClosed);
+  onClosedRef.current = props.onClosed;
+  const handleClosed = useCallback(() => {
+    onClosedRef.current?.();
+    done();
+  }, [done]);
+  return mounted ? <MergedPrSheetBody {...props} onClosed={handleClosed} /> : null;
+}
+
+function MergedPrSheetBody({
   visible,
   prNumber,
   prUrl,
@@ -47,6 +61,7 @@ export default function MergedPrSheet({
   onKeep,
   onCleanUp,
   onClose,
+  onClosed,
 }: MergedPrSheetProps) {
   const appearance = useAppearance();
   // Branch names are the user's own text: masked in Broadcast mode.
@@ -78,7 +93,7 @@ export default function MergedPrSheet({
     </Pressable>
   );
   return (
-    <BottomSheet visible={visible} onClose={onClose}>
+    <BottomSheet visible={visible} onClose={onClose} onClosed={onClosed}>
       <View style={styles.wrap}>
         <View style={styles.headRow} accessible accessibilityRole="header">
           <ChipGlyph glyph="merged" color={SidebarPalette.WORK_MERGED} size={18} />

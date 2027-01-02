@@ -129,7 +129,11 @@ import { reportMissingAgentError } from '../../../agents/missingAgent';
 import { MachinePickerSheet } from './MachinePickerSheet';
 import { repoKeyOfProject } from '../../../screens/sessions-screen/new-session-place';
 import { machineTargetFor } from '../../../screens/terminal-screen/session-lookups';
-import { addListedWorktrees, type UnifiedProjectChoice } from '../../../contract/unified/choices';
+import {
+  addListedWorktrees,
+  type UnifiedChoiceMachine,
+  type UnifiedProjectChoice,
+} from '../../../contract/unified/choices';
 import { useComputerShortName } from '../../../machines/computerIcons';
 import { enabledMachines, machineDisplayLabel, useMachinesStore } from '../../../machines/store';
 import { WorktreeTray } from './WorktreeTray';
@@ -247,6 +251,8 @@ export type NativeComposerProps = {
 };
 
 const DEFAULT_HOST_ACTIONS: readonly string[] = ['terminalView'];
+const EMPTY_CHOICES: UnifiedProjectChoice[] = [];
+const EMPTY_MACHINES: UnifiedChoiceMachine[] = [];
 
 /** Toolbar geometry the overflow fit is computed from (`toolbar.rs`, `composer_measurement`). */
 const CONTROL_WIDTH = 32;
@@ -682,8 +688,6 @@ export function NativeComposer({
    * in the chat.
    */
   const [attachError, setAttachError] = useState<string | null>(null);
-  // Broadcast mode: an attach error can name a path with the computer's user in it.
-  const shownAttachError = useWasmMaskedText(attachError ?? '');
   const [focused, setFocused] = useState(false);
   const pendingPick = useRef<AttachSource | null>(null);
   /** A `/`, `@` or `+` the send menu chose, typed into the draft when the menu has closed. */
@@ -699,6 +703,7 @@ export function NativeComposer({
     chat.machine,
     (message) => onHostAction?.('toast', { message, level: 'error' }),
     dictationChat,
+    away,
   );
 
   // A secret request's card on screen keeps the keyboard: the composer is not focused for it (`useSecretCardOnScreen`).
@@ -1495,7 +1500,7 @@ export function NativeComposer({
   if (state === null || input === null || model === null) return null;
   // The Mode row of the merged model sheet.
   const sheetMode: ModelSheetMode | null =
-    document !== null && hasModeRow(document)
+    menu?.kind === 'model' && document !== null && hasModeRow(document)
       ? {
           label: modeName(obj(document.optionLabels)),
           note: str(obj(document.optionLabels), 'modeNote'),
@@ -1747,7 +1752,7 @@ export function NativeComposer({
   const suggestionsList = document?.suggestions ? (
     <Suggestions data={document.suggestions} dispatch={dispatchSuggestion} />
   ) : null;
-  const passing = (
+  const passing = !passingShown ? null : (
     <>
       {document !== null ? <NotePanel note={document.note} dispatch={dispatch} /> : null}
       {document !== null ? <CatchUpCard catchUp={document.catchUp} dispatch={dispatch} /> : null}
@@ -1755,14 +1760,7 @@ export function NativeComposer({
         <CompactPromptCard offer={document.compactBeforeSend} composer={input} dispatch={dispatch} />
       ) : null}
       {attachError !== null ? (
-        <DictationCard
-          icon="alert-circle"
-          hue={toneLook('error', P.light).hue}
-          title="Couldn't attach"
-          text={shownAttachError}
-          onDismiss={() => setAttachError(null)}
-          dismissLabel="Dismiss"
-        />
+        <AttachErrorCard error={attachError} onDismiss={() => setAttachError(null)} />
       ) : null}
       {document?.clearArmed ? <ClearArmedLine line={document.clearArmed} dispatch={dispatch} /> : null}
       <DictationBar
@@ -1834,7 +1832,7 @@ export function NativeComposer({
                 visible={projectChoices !== null}
                 allComputers
                 title="Choose a project"
-                choices={projectChoices ?? []}
+                choices={projectChoices ?? EMPTY_CHOICES}
                 computer={effectiveMachineId || null}
                 onClose={() => setProjectChoices(null)}
                 onPick={(choice, machineIndex) => {
@@ -1881,7 +1879,7 @@ export function NativeComposer({
               />
               <MachinePickerSheet
                 visible={machineChoice !== null}
-                machines={machineChoice?.machines ?? []}
+                machines={machineChoice?.machines ?? EMPTY_MACHINES}
                 currentMachineId={effectiveMachineId || null}
                 onClose={() => setMachineChoice(null)}
                 onPick={(picked) => {
@@ -2262,6 +2260,23 @@ export function NativeComposer({
         );
       }}
     </KeyboardLiftedView>
+  );
+}
+
+/** Masked attach error card: only calls `useWasmMaskedText` while an error is actually shown. */
+function AttachErrorCard({ error, onDismiss }: { error: string; onDismiss: () => void }) {
+  const P = useTranscriptTheme();
+  // Broadcast mode: an attach error can name a path with the computer's user in it.
+  const shown = useWasmMaskedText(error);
+  return (
+    <DictationCard
+      icon="alert-circle"
+      hue={toneLook('error', P.light).hue}
+      title="Couldn't attach"
+      text={shown}
+      onDismiss={onDismiss}
+      dismissLabel="Dismiss"
+    />
   );
 }
 

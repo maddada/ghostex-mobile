@@ -25,17 +25,9 @@ import { isUploadPath } from '../../rust/uploadTokens';
 /** Under the failed tiles: what happened, and that Send uploads them again. */
 export const PICTURE_FAILED_WORDS = "Couldn't upload. Press Send to try again.";
 
-export function AttachmentPreviews({
-  references,
-  pending,
-  images,
-  draft,
-  active,
-  dispatch,
-  waiting = false,
-  failed = [],
-  onDropFailed,
-}: {
+const EMPTY_FAILED: readonly FailedPicture[] = [];
+
+type AttachmentPreviewsProps = {
   references: readonly ComposerReference[];
   pending: number;
   /** Send was pressed while an upload was still on its way (`ComposerModelState.heldSend`). */
@@ -48,7 +40,28 @@ export function AttachmentPreviews({
   failed?: readonly FailedPicture[];
   /** A failed picture's remove button. */
   onDropFailed?: (key: number) => void;
-}) {
+};
+
+export function AttachmentPreviews(props: AttachmentPreviewsProps) {
+  const { references, pending, failed = EMPTY_FAILED } = props;
+  const hasVisibleRef = references.some(
+    (reference) => reference.kind === 'secret' || (reference.kind === 'image' && !isUploadPath(reference.path)),
+  );
+  if (!hasVisibleRef && pending === 0 && failed.length === 0) return null;
+  return <AttachmentPreviewsBody {...props} failed={failed} />;
+}
+
+function AttachmentPreviewsBody({
+  references,
+  pending,
+  images,
+  draft,
+  active,
+  dispatch,
+  waiting = false,
+  failed,
+  onDropFailed,
+}: AttachmentPreviewsProps & { failed: readonly FailedPicture[] }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
   // A picture still uploading has its stand-in in the text and the spinner tile below, not a tile of its own.
@@ -67,7 +80,6 @@ export function AttachmentPreviews({
     }
   }, [tiles, images, dispatch]);
   const secrets = references.filter((reference) => reference.kind === 'secret');
-  if (secrets.length === 0 && tiles.length === 0 && pending === 0 && failed.length === 0) return null;
   const viewerImages: ChatImage[] = tiles.map((tile) => ({
     transport: 'read',
     path: tile.path,

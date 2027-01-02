@@ -6,14 +6,16 @@
  */
 import { useEffect } from 'react';
 import type { UserAction } from '../../rust/actions';
+import { useChatInView } from '../transcript/context';
 
 /** How often a drawn page row asks for its counts (desktop `PAGE_COUNTS_EVERY`). */
 const PAGE_COUNTS_EVERY_MS = 5000;
 
 export function usePageCountRefresh(dispatch: (action: UserAction) => void, pageIds: string[]): void {
+  const inView = useChatInView();
   const key = [...new Set(pageIds.filter((id) => id.length > 0))].sort().join('\n');
   useEffect(() => {
-    if (key.length === 0) return undefined;
+    if (!inView || key.length === 0) return undefined;
     const ids = key.split('\n');
     const ask = () => {
       for (const pageId of ids) {
@@ -25,5 +27,5 @@ export function usePageCountRefresh(dispatch: (action: UserAction) => void, page
     return () => clearInterval(timer);
     // The ids are the key; `dispatch` is the chat's own and stays the same.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [inView, key]);
 }

@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import Modal from '../components/common/AppModal';
+import { useModalFadeMount } from '../components/common/useSheetMount';
 import {
   AGENT_HOTKEY_LABEL_MAX_LENGTH,
   AGENT_HOTKEYS_MAX_PER_AGENT,
@@ -34,14 +35,11 @@ function makeHotkeyId(agentId: ConfigurableAgentId): string {
 export default function AgentHotkeysEditorScreen() {
   const appearance = useAppearanceHeader();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
-  const safe = useModalSafeArea();
   const profiles = useAgentHotkeysStore((state) => state.profiles);
   const saveProfile = useAgentHotkeysStore((state) => state.saveProfile);
   const resetAgent = useAgentHotkeysStore((state) => state.resetAgent);
   const [agentId, setAgentId] = useState<ConfigurableAgentId>('codex');
   const [agentPickerVisible, setAgentPickerVisible] = useState(false);
-  // Half folded like a laptop the agent picker stands below the fold, or above it when it does not fit.
-  const pickerPlacement = useFoldCardPlacement({ avoidsKeyboard: false });
   const [editingId, setEditingId] = useState<string | null>(null);
   const [label, setLabel] = useState('');
   const [hotkey, setHotkey] = useState('');
@@ -266,35 +264,72 @@ export default function AgentHotkeysEditorScreen() {
           </Pressable>
         </SettingsPageScrollView>
 
-        <Modal
-          animationType="fade"
-          transparent
+        <AgentPickerModal
           visible={agentPickerVisible}
-          onRequestClose={() => setAgentPickerVisible(false)}
-        >
-          <Pressable
-            style={[styles.backdrop, safe.cardPadding(24), pickerPlacement.style]}
-            onPress={() => setAgentPickerVisible(false)}
-          >
-            <ScrollView style={styles.pickerCard} onLayout={pickerPlacement.onCardLayout} contentContainerStyle={{ padding: 14, gap: 6 }}>
-              <Text style={styles.pickerTitle}>Select agent</Text>
-              {CONFIGURABLE_AGENT_IDS.map((option) => (
-                <Pressable
-                  key={option}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: option === agentId }}
-                  style={styles.pickerRow}
-                  onPress={() => chooseAgent(option)}
-                >
-                  <Text style={styles.pickerRowLabel}>{AGENT_NAMES[option]}</Text>
-                  {option === agentId ? <Text style={styles.selectedMark}>✓</Text> : null}
-                </Pressable>
-              ))}
-            </ScrollView>
-          </Pressable>
-        </Modal>
+          agentId={agentId}
+          styles={styles}
+          onChoose={chooseAgent}
+          onClose={() => setAgentPickerVisible(false)}
+        />
       </SafeAreaView>
     </SettingsColumnsFrame>
+  );
+}
+
+function AgentPickerModal(props: {
+  visible: boolean;
+  agentId: ConfigurableAgentId;
+  styles: ReturnType<typeof createStyles>;
+  onChoose: (agentId: ConfigurableAgentId) => void;
+  onClose: () => void;
+}) {
+  const { mounted, done } = useModalFadeMount(props.visible);
+  if (!mounted) return null;
+  return <AgentPickerModalBody {...props} onDismiss={done} />;
+}
+
+function AgentPickerModalBody({
+  visible,
+  agentId,
+  styles,
+  onChoose,
+  onClose,
+  onDismiss,
+}: {
+  visible: boolean;
+  agentId: ConfigurableAgentId;
+  styles: ReturnType<typeof createStyles>;
+  onChoose: (agentId: ConfigurableAgentId) => void;
+  onClose: () => void;
+  onDismiss: () => void;
+}) {
+  const safe = useModalSafeArea();
+  // Half folded like a laptop the agent picker stands below the fold, or above it when it does not fit.
+  const pickerPlacement = useFoldCardPlacement({ avoidsKeyboard: false });
+  return (
+    <Modal animationType="fade" transparent visible={visible} onRequestClose={onClose} onDismiss={onDismiss}>
+      <Pressable style={[styles.backdrop, safe.cardPadding(24), pickerPlacement.style]} onPress={onClose}>
+        <ScrollView
+          style={styles.pickerCard}
+          onLayout={pickerPlacement.onCardLayout}
+          contentContainerStyle={{ padding: 14, gap: 6 }}
+        >
+          <Text style={styles.pickerTitle}>Select agent</Text>
+          {CONFIGURABLE_AGENT_IDS.map((option) => (
+            <Pressable
+              key={option}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: option === agentId }}
+              style={styles.pickerRow}
+              onPress={() => onChoose(option)}
+            >
+              <Text style={styles.pickerRowLabel}>{AGENT_NAMES[option]}</Text>
+              {option === agentId ? <Text style={styles.selectedMark}>✓</Text> : null}
+            </Pressable>
+          ))}
+        </ScrollView>
+      </Pressable>
+    </Modal>
   );
 }
 

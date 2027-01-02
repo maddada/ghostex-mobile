@@ -24,7 +24,7 @@ import {
 } from '../../rust/document';
 import type { RustChat } from '../../rust/useRustChat';
 import { Glyph, type GlyphName } from './icons';
-import { isTrue, obj, str } from './json';
+import { isTrue, obj, str, type JsonRecord } from './json';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { useHoldAutoReload } from '../../../updates/reloadRestore';
 import { ChatButton } from './primitives';
@@ -41,14 +41,28 @@ export function SubagentViewer({
   /** The transcript menu's sheet, mounted inside this modal so it shows over it. */
   menu?: ReactNode;
 }) {
+  const state = obj(chat.state?.document?.subagent);
+  if (state === null) return null;
+  return <SubagentViewerBody chat={chat} state={state} renderItem={renderItem} menu={menu} />;
+}
+
+function SubagentViewerBody({
+  chat,
+  state,
+  renderItem,
+  menu,
+}: {
+  chat: RustChat;
+  state: JsonRecord;
+  renderItem?: TranscriptItemRenderer;
+  menu?: ReactNode;
+}) {
   const styles = useStyles();
   const P = useTranscriptTheme();
   const safe = useModalSafeArea();
   const foldTop = useFoldSheetTop();
-  const state = obj(chat.state?.document?.subagent);
-  useHoldAutoReload(state !== null, 'subagent-viewer');
+  useHoldAutoReload(true, 'subagent-viewer');
   const items = chat.state?.subagentItems ?? [];
-  if (state === null) return null;
   const { dispatch } = chat;
   const close = () => dispatch({ type: 'subagentClose' });
   const error = str(state, 'error');

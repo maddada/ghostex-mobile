@@ -460,6 +460,10 @@ function ChatRow(props: ChatRowProps) {
           onKeep={() => answer('keep')}
           onCleanUp={() => answer('cleanUp')}
           onClose={() => setSheet(false)}
+          onClosed={() => {
+            setSheet(false);
+            setSheetUsed(false);
+          }}
         />
       ) : null}
     </Animated.View>

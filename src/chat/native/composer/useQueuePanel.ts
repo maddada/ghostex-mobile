@@ -9,12 +9,12 @@
  * always folds, computer folds from 3", so one message is a line here too.
  */
 
-import { useCallback, useEffect, useReducer, useRef } from 'react';
-import { BackHandler, Keyboard, useWindowDimensions } from 'react-native';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { BackHandler, Dimensions, Keyboard } from 'react-native';
 
-import { useKeyboardTop } from '../../../components/common/keyboard/keyboardFrame';
+import { currentKeyboardTop, subscribeKeyboardFrame } from '../../../components/common/keyboard/keyboardFrame';
 import { useFollowsKeyboard } from '../../../components/common/keyboard/keyboardFollow';
-import { useChatViewSize } from '../chatPlacement';
+import { useChatPlacement } from '../chatPlacement';
 import { nextPhase, queuePanelHeight } from './queuePanelPhase';
 
 /** How long the room stays for a keyboard that was asked for. None comes with a hardware keyboard. */
@@ -22,6 +22,34 @@ const KEYBOARD_WAIT = 700;
 
 /** The keyboard's height last seen in a window of this size, for every chat. */
 const seenHeights = new Map<string, number>();
+
+function recordCurrentKeyboardHeight(): number | null {
+  const win = Dimensions.get('window');
+  const top = currentKeyboardTop(win.height);
+  if (top !== null) seenHeights.set(`${win.width}x${win.height}`, win.height - top);
+  return top;
+}
+
+let keyboardTrackers = 0;
+let stopTrackingKeyboard: (() => void) | null = null;
+
+/** Keeps `seenHeights` updated from keyboard frames without triggering React re-renders on closed/empty queues. */
+function trackKeyboardHeight(): () => void {
+  recordCurrentKeyboardHeight();
+  if (keyboardTrackers === 0) {
+    stopTrackingKeyboard = subscribeKeyboardFrame(() => {
+      recordCurrentKeyboardHeight();
+    });
+  }
+  keyboardTrackers += 1;
+  return () => {
+    keyboardTrackers -= 1;
+    if (keyboardTrackers === 0) {
+      stopTrackingKeyboard?.();
+      stopTrackingKeyboard = null;
+    }
+  };
+}
 
 export type QueuePanel = {
   readonly open: boolean;
@@ -46,20 +74,38 @@ export function useQueuePanel({
 }): QueuePanel {
   const [phase, tell] = useReducer(nextPhase, 'closed');
   const wanted = messages > 0;
-  const window = useWindowDimensions();
-  const chatHeight = useChatViewSize().height;
-  const keyboardTop = useKeyboardTop();
-  const up = keyboardTop !== null;
-  const size = `${window.width}x${window.height}`;
+  const active = wanted && phase !== 'closed';
+  const placement = useChatPlacement();
+  const [windowSize, setWindowSize] = useState(() => Dimensions.get('window'));
+  const [keyboardUp, setKeyboardUp] = useState(false);
   /** The keyboard was up when the list opened. */
   const typed = useRef(false);
 
+  useEffect(() => trackKeyboardHeight(), []);
+
   useEffect(() => {
-    if (keyboardTop !== null) seenHeights.set(size, window.height - keyboardTop);
-  }, [keyboardTop, size, window.height]);
-  useEffect(() => {
-    if (up) tell({ type: 'keyboard' });
-  }, [up]);
+    if (!active) return undefined;
+    let prevUp = recordCurrentKeyboardHeight() !== null;
+    setKeyboardUp(prevUp);
+    setWindowSize(Dimensions.get('window'));
+    const update = () => {
+      const nextUp = recordCurrentKeyboardHeight() !== null;
+      const becameUp = !prevUp && nextUp;
+      prevUp = nextUp;
+      setKeyboardUp(nextUp);
+      if (becameUp) tell({ type: 'keyboard' });
+    };
+    const stopKeyboard = subscribeKeyboardFrame(update);
+    const dimSub = Dimensions.addEventListener('change', () => {
+      setWindowSize(Dimensions.get('window'));
+      update();
+    });
+    return () => {
+      stopKeyboard();
+      dimSub.remove();
+    };
+  }, [active]);
+
   useEffect(() => tell({ type: 'close' }), [chat]);
   useEffect(() => {
     if (!wanted) tell({ type: 'close' });
@@ -84,18 +130,22 @@ export function useQueuePanel({
       if (typed.current) focusField();
       return;
     }
-    typed.current = up;
-    tell({ type: 'toggle', typed: up });
+    const upNow = recordCurrentKeyboardHeight() !== null;
+    typed.current = upNow;
+    setKeyboardUp(upNow);
+    tell({ type: 'toggle', typed: upNow });
     Keyboard.dismiss();
-  }, [phase, up, focusField]);
+  }, [phase, focusField]);
   const focused = useCallback(() => tell({ type: 'focused' }), []);
 
   // Where the chat box follows the keyboard the list stands behind it as it goes and comes, so the box holds still.
   const follows = useFollowsKeyboard();
-  const shows = wanted && phase !== 'closed' && (follows || !up);
+  const shows = active && (follows || !keyboardUp);
+  const size = `${windowSize.width}x${windowSize.height}`;
+  const chatHeight = placement.inPane && placement.size !== null ? placement.size.height : windowSize.height;
   return {
     open: wanted && phase === 'open',
-    height: shows ? queuePanelHeight(seenHeights.get(size), window.height, chatHeight) : 0,
+    height: shows ? queuePanelHeight(seenHeights.get(size), windowSize.height, chatHeight) : 0,
     toggle,
     focused,
   };

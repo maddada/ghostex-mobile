@@ -74,9 +74,10 @@ import {
 import { useServerMachineId } from '../transcript/mentionedSession';
 import { Glyph, type GlyphName } from '../composer/icons';
 import { MachinePickerSheet } from '../composer/MachinePickerSheet';
-import { MenuSheet, menuRows } from '../composer/MenuSheet';
+import { MenuSheet, menuRows, type MenuRow } from '../composer/MenuSheet';
 import { ProjectPickerSheet } from '../composer/ProjectPickerSheet';
 import { Sheet } from '../composer/Sheet';
+import { useSheetMount } from '../../../components/common/useSheetMount';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { PILL_RADIUS } from './pillShape';
 
@@ -285,6 +286,19 @@ export function WherePill({
  * closed: the sheet opens at once and says it is reading until the computer's answer moves the
  * revision on, so its rows are the folder's branches now. A row's command goes to the core as it is.
  */
+const EMPTY_BRANCH_ROWS: MenuRow[] = [];
+
+function BranchReadingHeader() {
+  const styles = useStyles();
+  const P = useTranscriptTheme();
+  return (
+    <View style={styles.reading} accessibilityRole="progressbar" accessibilityLabel="Reading branches">
+      <ActivityIndicator size="small" color={P.cardMuted} />
+      <Text style={styles.readingText}>Reading branches…</Text>
+    </View>
+  );
+}
+
 export function BranchSheet({
   pill,
   askedAt,
@@ -296,33 +310,25 @@ export function BranchSheet({
   onClose: () => void;
   dispatch: (action: UserAction) => void;
 }) {
-  const styles = useStyles();
-  const P = useTranscriptTheme();
   const menu = pill?.branchMenu ?? null;
   const revision = menu?.revision ?? 0;
   const loaded = askedAt !== null && menu !== null && revision > askedAt;
   // One list per answer, so what is typed in the search stays while the chat's other state moves.
-  const rows = useMemo(() => (loaded ? menuRows(menu?.rows) : []), [loaded, revision]);
+  const rows = useMemo(() => (loaded ? menuRows(menu?.rows) : EMPTY_BRANCH_ROWS), [loaded, revision]);
   // The pill stopped offering the list, or the read failed (the core said why in a toast).
   const nothing = askedAt !== null && (menu === null || (loaded && rows.length === 0));
   useEffect(() => {
     if (nothing) onClose();
   }, [nothing, onClose]);
+  const closed = askedAt === null || nothing;
   return (
     <MenuSheet
-      rows={askedAt === null || nothing ? null : rows}
+      rows={closed ? null : rows}
       title="Switch this folder to"
       onClose={onClose}
       onCommand={(command) => dispatch(command as UserAction)}
       search={loaded ? { placeholder: 'Search branches', create: menu?.create ?? null } : null}
-      header={
-        loaded ? undefined : (
-          <View style={styles.reading} accessibilityRole="progressbar" accessibilityLabel="Reading branches">
-            <ActivityIndicator size="small" color={P.cardMuted} />
-            <Text style={styles.readingText}>Reading branches…</Text>
-          </View>
-        )
-      }
+      header={closed || loaded ? undefined : <BranchReadingHeader />}
     />
   );
 }
@@ -380,14 +386,7 @@ const COPIED_MS = 1400;
  * detail's place for a moment, and the Folder row ends in Copy path and Open folder. Desktop:
  * `where_pill.rs` `where_menu_body`.
  */
-export function WhereSheet({
-  pill,
-  open,
-  onClose,
-  dispatch,
-  onOpenFolder,
-  chat = null,
-}: {
+type WhereSheetProps = {
   pill: WherePillState | null | undefined;
   open: boolean;
   onClose: () => void;
@@ -396,7 +395,24 @@ export function WhereSheet({
   chat?: { machineId: string; projectId: string } | null;
   /** Opens the project's Files browser; without it Open folder is left out. */
   onOpenFolder?: () => void;
-}) {
+};
+
+export function WhereSheet(props: WhereSheetProps) {
+  const visible = props.open && props.pill != null;
+  const { mounted, done } = useSheetMount(visible);
+  return mounted ? <WhereSheetBody {...props} visible={visible} onAfterClose={done} /> : null;
+}
+
+function WhereSheetBody({
+  pill,
+  open,
+  visible,
+  onClose,
+  onAfterClose,
+  dispatch,
+  onOpenFolder,
+  chat = null,
+}: WhereSheetProps & { visible: boolean; onAfterClose: () => void }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
   const [copied, setCopied] = useState<string | null>(null);
@@ -497,8 +513,9 @@ export function WhereSheet({
   };
   return (
     <Sheet
-      visible={open && pill != null}
+      visible={visible}
       onClose={onClose}
+      onAfterClose={onAfterClose}
       title={movable ? 'Where this chat is' : (pill?.card.title ?? '')}
       // The computers' list below names it already.
       subtitle={movable || ghostexAi.length > 0 ? '' : (pill?.card.subtitle ?? '')}

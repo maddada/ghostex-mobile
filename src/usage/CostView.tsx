@@ -23,6 +23,7 @@ import Svg, { Line, Polygon, Polyline } from 'react-native-svg';
 import { AGENT_ICONS } from '../assets/agentIcons.generated';
 import { COMMAND_ICONS } from '../assets/tablerIcons.generated';
 import ActionSheet from '../components/common/ActionSheet';
+import { useSheetMount } from '../components/common/useSheetMount';
 import SegmentedStrip from '../components/common/SegmentedStrip';
 import { useScrollToBarEdges } from '../components/common/verticalBar/VerticalBarArea';
 import { NO_BAR_INSETS } from '../components/common/verticalBar/layout';
@@ -116,6 +117,8 @@ export default function CostView({
   const [slot, setSlot] = useState<number | null>(null);
   const [sheet, setSheet] = useState<{ model: string; agent: UsageAgent; editing: boolean } | null>(null);
   const [picker, setPicker] = useState<'computers' | 'agents' | null>(null);
+  const computersPickerSheet = useSheetMount(picker === 'computers');
+  const agentsPickerSheet = useSheetMount(picker === 'agents');
   // Each computer's last counted answer for this period, shown while it is read again (savedAnswers.ts).
   const [saved, setSaved] = useState<Record<string, SavedAnswer>>({});
   // The Computers card opened or folded by hand; null follows the reading (open until all are counted).
@@ -439,49 +442,55 @@ export default function CostView({
         onSave={savePrice}
         onClose={() => setSheet(null)}
       />
-      <ActionSheet
-        visible={picker === 'computers'}
-        title={UsageCopy.computersHead}
-        onClose={() => setPicker(null)}
-        items={[
-          {
-            key: 'all',
-            label: UsageCopy.allComputers,
-            selected: onlyComputer === null,
+      {computersPickerSheet.mounted ? (
+        <ActionSheet
+          visible={picker === 'computers'}
+          title={UsageCopy.computersHead}
+          onClose={() => setPicker(null)}
+          onClosed={computersPickerSheet.done}
+          items={[
+            {
+              key: 'all',
+              label: UsageCopy.allComputers,
+              selected: onlyComputer === null,
+              onPress: () => {
+                setOnlyComputer(null);
+                setPicker(null);
+              },
+            },
+            ...computers.map((computer) => ({
+              key: computer.id,
+              machineId: computer.id,
+              label: computer.name,
+              selected: onlyComputer === computer.id,
+              onPress: () => {
+                setOnlyComputer(computer.id);
+                setPicker(null);
+              },
+            })),
+          ]}
+        />
+      ) : null}
+      {agentsPickerSheet.mounted ? (
+        <ActionSheet
+          visible={picker === 'agents'}
+          title={UsageCopy.agentsHead}
+          onClose={() => setPicker(null)}
+          onClosed={agentsPickerSheet.done}
+          items={[
+            { key: 'all', agent: null, label: UsageCopy.allAgents },
+            ...view.catalog.map((agent) => ({ key: `agent:${agent.id}`, agent: agent.id, label: agent.name })),
+          ].map((choice) => ({
+            key: choice.key,
+            label: choice.label,
+            selected: choice.agent === onlyAgent,
             onPress: () => {
-              setOnlyComputer(null);
+              setOnlyAgent(choice.agent);
               setPicker(null);
             },
-          },
-          ...computers.map((computer) => ({
-            key: computer.id,
-            machineId: computer.id,
-            label: computer.name,
-            selected: onlyComputer === computer.id,
-            onPress: () => {
-              setOnlyComputer(computer.id);
-              setPicker(null);
-            },
-          })),
-        ]}
-      />
-      <ActionSheet
-        visible={picker === 'agents'}
-        title={UsageCopy.agentsHead}
-        onClose={() => setPicker(null)}
-        items={[
-          { key: 'all', agent: null, label: UsageCopy.allAgents },
-          ...view.catalog.map((agent) => ({ key: `agent:${agent.id}`, agent: agent.id, label: agent.name })),
-        ].map((choice) => ({
-          key: choice.key,
-          label: choice.label,
-          selected: choice.agent === onlyAgent,
-          onPress: () => {
-            setOnlyAgent(choice.agent);
-            setPicker(null);
-          },
-        }))}
-      />
+          }))}
+        />
+      ) : null}
     </>
   );
 }

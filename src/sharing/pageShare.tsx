@@ -19,15 +19,19 @@ export function openPageShare(shared: PageShare): void {
 
 export function PageShareHost() {
   const { shared, open } = usePageShare();
-  const machine = useMachinesStore((state) => state.machines.find((one) => one.id === shared?.machineId));
-  if (shared === null) return null;
+  if (!open || shared === null) return null;
+  return <PageShareBody shared={shared} />;
+}
+
+function PageShareBody({ shared }: { shared: PageShare }) {
+  const machine = useMachinesStore((state) => state.machines.find((one) => one.id === shared.machineId));
   const title = shared.title.trim().length > 0 ? shared.title : 'Live page';
   return (
     <ShareLinkSheet
-      visible={open}
+      visible
       machine={machine}
       target={{ kind: 'page', pageId: shared.pageId, title }}
-      onClose={() => usePageShare.setState({ open: false })}
+      onClose={() => usePageShare.setState({ shared: null, open: false })}
     />
   );
 }

@@ -6,7 +6,7 @@
  * per tab change, and a chat only when something of it changed.
  */
 
-import { memo, useMemo, type ComponentProps } from 'react';
+import { memo, useRef, type ComponentProps } from 'react';
 
 import type { WarmChatTarget } from '../../chat/native/WarmChats';
 import { showSuggestedSessionLinks } from '../../chat/native/sessionLinks';
@@ -29,14 +29,30 @@ export default memo(function TabChat({
 } & Pick<Surface, 'bottomRoom' | 'air' | 'style'> &
   Partial<Surface>) {
   const session = useInventoryStore((state) =>
-    state.inventoriesByMachineId[machine.id]?.summary?.sessions.find((entry) => entry.sessionId === sessionId),
+    parked
+      ? undefined
+      : state.inventoriesByMachineId[machine.id]?.summary?.sessions.find((entry) => entry.sessionId === sessionId),
   );
   const sessionLinks = session?.links;
   const showSuggested = showSuggestedSessionLinks(session);
-  const links = useMemo(
-    () => ({ links: sessionLinks, showSuggested, onOpen: onOpenLinks }),
-    [sessionLinks, showSuggested, onOpenLinks],
-  );
+  const linksKey = parked ? null : JSON.stringify(sessionLinks ?? null);
+  const stableLinksRef = useRef<{
+    key: string | null;
+    showSuggested: boolean;
+    onOpen: () => void;
+    value: { links: typeof sessionLinks; showSuggested: boolean; onOpen: () => void };
+  } | null>(null);
+  let links = stableLinksRef.current?.value;
+  if (
+    links === undefined ||
+    (!parked &&
+      (stableLinksRef.current?.key !== linksKey ||
+        stableLinksRef.current?.showSuggested !== showSuggested ||
+        stableLinksRef.current?.onOpen !== onOpenLinks))
+  ) {
+    links = { links: sessionLinks, showSuggested, onOpen: onOpenLinks };
+    stableLinksRef.current = { key: linksKey, showSuggested, onOpen: onOpenLinks, value: links };
+  }
   return (
     <SessionChatSurface
       machine={machine}

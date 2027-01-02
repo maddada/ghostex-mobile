@@ -39,7 +39,12 @@ export function linkComputer(link: PhoneLink, machines: MachineRecord[], selecte
   return machines.find((machine) => machine.id === link.machineId) ?? selected;
 }
 
-export default function LinksSheet({ visible, machine, onClose, onOpen }: LinksSheetProps) {
+export default function LinksSheet(props: LinksSheetProps) {
+  if (!props.visible) return null;
+  return <LinksSheetBody machine={props.machine} onClose={props.onClose} onOpen={props.onOpen} />;
+}
+
+function LinksSheetBody({ machine, onClose, onOpen }: Omit<LinksSheetProps, 'visible'>) {
   const appearance = useAppearance();
   const iconColor = appearance.foreground;
   const links = usePhoneLinksStore((state) => state.links);
@@ -49,13 +54,8 @@ export default function LinksSheet({ visible, machine, onClose, onOpen }: LinksS
   const [copying, setCopying] = useState(false);
 
   useEffect(() => {
-    if (!visible) return;
     void usePhoneLinksStore.getState().hydrate();
-    setStep({ kind: 'list' });
-    setStatus(null);
-  }, [visible]);
-
-  if (!visible) return null;
+  }, []);
 
   const computerName = machine !== null ? machineShortName(machine) : null;
   const canCopy = machine !== null && !isDemoMachine(machine) && !isCloudBoxMachineId(machine.id);

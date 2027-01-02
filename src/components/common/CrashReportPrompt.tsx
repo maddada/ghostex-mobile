@@ -19,13 +19,19 @@ import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import { useHour24 } from '../../time/clock';
 import { SetupButton } from '../onboarding/SetupPrimitives';
 
+type PendingCrashReport = NonNullable<ReturnType<typeof useCrashPromptStore.getState>['pending']>;
+
 export default function CrashReportPrompt() {
+  const pending = useCrashPromptStore((state) => state.pending);
+  if (pending === null) return null;
+  return <CrashReportPromptCard pending={pending} />;
+}
+
+function CrashReportPromptCard({ pending }: { pending: PendingCrashReport }) {
   useHour24();
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
-  const pending = useCrashPromptStore((state) => state.pending);
   const insets = useSafeAreaInsets();
-  if (pending === null) return null;
 
   const send = () => {
     const report = takePendingCrashReport();

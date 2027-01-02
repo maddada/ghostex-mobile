@@ -10,6 +10,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Glyph } from '../chat/native/cards/icons';
 import { AppSwitch } from '../components/common/AppSwitch';
 import BottomSheet from '../components/common/BottomSheet';
+import { useSheetMount } from '../components/common/useSheetMount';
 import { DialogTitle } from '../components/common/dialog/DialogParts';
 import { SwitchRow } from '../components/common/SwitchRow';
 import { MediaGenCopy } from '../copy/mediaGen';
@@ -35,13 +36,21 @@ export function nameAndSource(label: string): [string, string] {
   return at < 0 ? [label, ''] : [label.slice(0, at), label.slice(at + 2, -1).replace(/ worker$/, '')];
 }
 
-export default function ModelSheet({
+export default function ModelSheet(props: { visible: boolean; onClose: () => void; models: MediaModels }) {
+  const { mounted, done } = useSheetMount(props.visible);
+  if (!mounted) return null;
+  return <ModelSheetBody {...props} onClosed={done} />;
+}
+
+function ModelSheetBody({
   visible,
   onClose,
+  onClosed,
   models,
 }: {
   visible: boolean;
   onClose: () => void;
+  onClosed: () => void;
   models: MediaModels;
 }) {
   const appearance = useAppearance();
@@ -79,7 +88,7 @@ export default function ModelSheet({
   const isNew = /^[^:\s]+:\S/.test(typedSpec) && !models.choices.some((model) => model.spec === typedSpec);
 
   return (
-    <BottomSheet visible={visible} onClose={close}>
+    <BottomSheet visible={visible} onClose={close} onClosed={onClosed}>
       <DialogTitle>{picksSecond ? MediaGenCopy.chooseSecond : MediaGenCopy.chooseModel}</DialogTitle>
       <TextInput
         style={styles.search}

@@ -11,6 +11,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import ActionSheet from '../../components/common/ActionSheet';
+import { useSheetMount } from '../../components/common/useSheetMount';
 import { PlusGlyph, XGlyph } from '../../components/sessions/icons';
 import { useInventoryStore } from '../../inventory/store';
 import { type MachineRecord } from '../../machines/store';
@@ -198,6 +199,7 @@ function CallModeSection({
   // notice presents its lists as current only while they come from this read (see `unclearChangeDetail`).
   const [shownRead, setShownRead] = useState<VoiceAgentRead | null>(null);
   const [languageOpen, setLanguageOpen] = useState(false);
+  const languageSheet = useSheetMount(languageOpen);
   // `null`: a computer without read-out settings (the Read-out rows stay hidden).
   const [readOut, setReadOut] = useState<VoiceAgentReadOut | null>(null);
   // The read-out row whose sheet is open.
@@ -537,30 +539,33 @@ function CallModeSection({
                     onPress={() => setLanguageOpen(true)}
                     card={refusalCard('language')}
                   />
-                  <ActionSheet
-                    visible={languageOpen}
-                    title="Voice agent language"
-                    subtitle={`The language the voice agent on ${name} speaks in calls.`}
-                    items={[
-                      {
-                        key: VOICE_AGENT_DEVICE_LANGUAGE,
-                        label: 'Same as this phone',
-                        detail: languageName(
-                          voiceAgentCallLanguage({ ...agentLanguage, language: VOICE_AGENT_DEVICE_LANGUAGE }),
-                        ),
-                      },
-                      ...agentLanguage.languages.map((entry) => ({ key: entry.code, label: entry.label })),
-                    ].map((item) => {
-                      const selected = agentLanguage.language === item.key;
-                      return {
-                        ...item,
-                        label: item.label,
-                        selected,
-                        onPress: () => chooseLanguage(item.key),
-                      };
-                    })}
-                    onClose={() => setLanguageOpen(false)}
-                  />
+                  {languageSheet.mounted ? (
+                    <ActionSheet
+                      visible={languageOpen}
+                      title="Voice agent language"
+                      subtitle={`The language the voice agent on ${name} speaks in calls.`}
+                      items={[
+                        {
+                          key: VOICE_AGENT_DEVICE_LANGUAGE,
+                          label: 'Same as this phone',
+                          detail: languageName(
+                            voiceAgentCallLanguage({ ...agentLanguage, language: VOICE_AGENT_DEVICE_LANGUAGE }),
+                          ),
+                        },
+                        ...agentLanguage.languages.map((entry) => ({ key: entry.code, label: entry.label })),
+                      ].map((item) => {
+                        const selected = agentLanguage.language === item.key;
+                        return {
+                          ...item,
+                          label: item.label,
+                          selected,
+                          onPress: () => chooseLanguage(item.key),
+                        };
+                      })}
+                      onClose={() => setLanguageOpen(false)}
+                      onClosed={languageSheet.done}
+                    />
+                  ) : null}
                 </>
               ) : null}
               {/* CDXC:VoiceMode 2026-11-12 DECISION: User (Q2749): the phone gets the desktop's "Answer when I say "reply"" switch, saved on the computer like the call mode, and shown only for Regular calls (Q2748); server/src/voice_agent/keys.rs holds the decision. A computer too old to have it shows no row. */}
@@ -800,6 +805,7 @@ function ReadOutBlock({
     if (VOICE_READ_OUT_KINDS.some((entry) => entry.label === label)) setExpanded(true);
   }, [focus]);
   const opened = VOICE_READ_OUT_KINDS.find((entry) => entry.kind === open);
+  const readOutSheet = useSheetMount(opened !== undefined);
   const unconfirmed = VOICE_READ_OUT_KINDS.flatMap((entry) => {
     const asked = writes[entry.kind]?.unclear ?? [];
     return asked.length > 0 ? [{ ...entry, asked: asked.map(voiceReadOutLevelLabel).join(' or ') }] : [];
@@ -875,27 +881,30 @@ function ReadOutBlock({
           })}
         </SettingsGroup>
       </View>
-      <ActionSheet
-        visible={opened !== undefined}
-        title={opened?.label ?? ''}
-        subtitle={opened !== undefined ? `How the voice agent on ${name} reads out ${opened.noun}.` : undefined}
-        items={
-          opened === undefined
-            ? []
-            : readOut.options[opened.kind].map((level) => {
-                const selected = readOut.levels[opened.kind] === level;
-                const detail = voiceReadOutLevelDetail(opened.kind, level);
-                return {
-                  key: level,
-                  label: voiceReadOutLevelLabel(level),
-                  ...(detail !== undefined ? { detail } : {}),
-                  selected,
-                  onPress: () => onChoose(opened.kind, level),
-                };
-              })
-        }
-        onClose={() => onOpen(null)}
-      />
+      {readOutSheet.mounted ? (
+        <ActionSheet
+          visible={opened !== undefined}
+          title={opened?.label ?? ''}
+          subtitle={opened !== undefined ? `How the voice agent on ${name} reads out ${opened.noun}.` : undefined}
+          items={
+            opened === undefined
+              ? []
+              : readOut.options[opened.kind].map((level) => {
+                  const selected = readOut.levels[opened.kind] === level;
+                  const detail = voiceReadOutLevelDetail(opened.kind, level);
+                  return {
+                    key: level,
+                    label: voiceReadOutLevelLabel(level),
+                    ...(detail !== undefined ? { detail } : {}),
+                    selected,
+                    onPress: () => onChoose(opened.kind, level),
+                  };
+                })
+          }
+          onClose={() => onOpen(null)}
+          onClosed={readOutSheet.done}
+        />
+      ) : null}
     </>
   );
 }

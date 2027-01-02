@@ -21,6 +21,7 @@ import { ContextPanel } from './ContextPanel';
 import { Glyph, hasGlyph, type GlyphName } from './icons';
 import { arr, isTrue, num, obj, str } from './json';
 import { themedStyles, useTranscriptTheme, type TranscriptTheme } from '../transcript/theme';
+import { useSheetMount } from '../../../components/common/useSheetMount';
 import { Sheet } from './Sheet';
 import { sessionMenuIcon } from '../../../session-menu/glyphs';
 import { InfoHint } from '../transcript/InfoHint';
@@ -258,7 +259,22 @@ export type MenuSheetProps = {
   onOpenSubmenu?: (title: string) => void;
 };
 
-export function MenuSheet({ rows, title, onClose, onCommand, header, onDismissed, search, onOpenSubmenu }: MenuSheetProps) {
+export function MenuSheet(props: MenuSheetProps) {
+  const { mounted, done } = useSheetMount(props.rows !== null);
+  return mounted ? <MenuSheetBody {...props} onAfterClose={done} /> : null;
+}
+
+function MenuSheetBody({
+  rows,
+  title,
+  onClose,
+  onCommand,
+  header,
+  onDismissed,
+  search,
+  onOpenSubmenu,
+  onAfterClose,
+}: MenuSheetProps & { onAfterClose: () => void }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
   const [path, setPath] = useState<SubmenuStep[]>([]);
@@ -300,6 +316,7 @@ export function MenuSheet({ rows, title, onClose, onCommand, header, onDismissed
     <Sheet
       visible={page !== null}
       onClose={onClose}
+      onAfterClose={onAfterClose}
       {...(onDismissed !== undefined ? { onDismissed } : {})}
       {...(page?.title !== undefined ? { title: page.title } : {})}
       {...(opened.length > 0

@@ -316,7 +316,12 @@ export type InlinePage = {
   asks: boolean;
 };
 
-export function PageSheet({
+export function PageSheet(props: PageSheetProps) {
+  if (props.page === null) return null;
+  return <OpenPageSheet {...props} page={props.page} />;
+}
+
+function OpenPageSheet({
   chat,
   machine,
   page,

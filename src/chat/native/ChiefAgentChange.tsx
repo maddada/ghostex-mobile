@@ -6,11 +6,12 @@
  * screens/SessionsScreen.tsx (`runChief`, the row's Change Agent).
  */
 
-import { useState } from 'react';
+import { useRef } from 'react';
 
 import { reportMissingAgentError } from '../../agents/missingAgent';
 import { chiefSetAgentCommand, chiefStatusCommand } from '../../commands/ghostexCli';
 import ConfirmDialog from '../../components/common/ConfirmDialog';
+import { useSheetMount } from '../../components/common/useSheetMount';
 import { runGhostexCli } from '../../components/sessions/cli';
 import { CHIEF_CHANGE_AGENT_BODY, CHIEF_CHANGE_AGENT_TITLE, parseChiefAgents } from '../../contract/chief';
 import type { MachineConnectionTarget } from '../../machines/credentials';
@@ -21,14 +22,7 @@ export type ChiefAgentPick = { provider: string; model: string; effort: string }
 
 const FAILED_TITLE = "The agent didn't change";
 
-export function ChiefAgentChange({
-  pick,
-  machine,
-  projectId,
-  sessionId,
-  onClose,
-  onFailure,
-}: {
+type ChiefAgentChangeProps = {
   pick: ChiefAgentPick | null;
   machine: MachineConnectionTarget;
   /** The chat the pick was made in. */
@@ -36,11 +30,28 @@ export function ChiefAgentChange({
   sessionId: string;
   onClose: () => void;
   onFailure: (title: string, message: string) => void;
-}) {
-  const [starting, setStarting] = useState(false);
-  if (pick === null) return null;
+};
 
-  const change = async (): Promise<void> => {
+export function ChiefAgentChange(props: ChiefAgentChangeProps) {
+  const { mounted, done } = useSheetMount(props.pick !== null);
+  return mounted ? <ChiefAgentChangeBody {...props} onAfterClose={done} /> : null;
+}
+
+function ChiefAgentChangeBody({
+  pick,
+  machine,
+  projectId,
+  sessionId,
+  onClose,
+  onFailure,
+  onAfterClose,
+}: ChiefAgentChangeProps & { onAfterClose: () => void }) {
+  const starting = useRef(false);
+  const lastPick = useRef<ChiefAgentPick | null>(pick);
+  if (pick !== null) lastPick.current = pick;
+  const activePick = pick ?? lastPick.current;
+
+  const change = async (target: ChiefAgentPick): Promise<void> => {
     const status = await runGhostexCli(machine, chiefStatusCommand());
     // An open chat can still say it is Ghostex AI after another client replaced it.
     const current = (status.json as { chief?: { projectId?: unknown; sessionId?: unknown } } | null)?.chief;
@@ -51,12 +62,12 @@ export function ChiefAgentChange({
       );
       return;
     }
-    const agent = parseChiefAgents(status.json).find((candidate) => candidate.family === pick.provider);
+    const agent = parseChiefAgents(status.json).find((candidate) => candidate.family === target.provider);
     if (agent === undefined) {
       onFailure("Ghostex AI can't run on that agent", 'Pick one that Change Agent lists: hold Ghostex AI in the list.');
       return;
     }
-    const answer = await runGhostexCli(machine, chiefSetAgentCommand(agent.agentId, pick));
+    const answer = await runGhostexCli(machine, chiefSetAgentCommand(agent.agentId, target));
     const chief = (answer.json as { chief?: { projectId?: unknown; sessionId?: unknown } } | null)?.chief;
     if (typeof chief?.sessionId === 'string' && typeof chief.projectId === 'string') {
       await openSessionTab(machine, chief.sessionId, chief.projectId);
@@ -65,22 +76,26 @@ export function ChiefAgentChange({
 
   return (
     <ConfirmDialog
-      visible
+      visible={pick !== null}
       title={CHIEF_CHANGE_AGENT_TITLE}
       body={CHIEF_CHANGE_AGENT_BODY}
       confirmLabel="Change Agent"
       onConfirm={() => {
-        if (starting) return;
-        setStarting(true);
+        if (starting.current || activePick === null) return;
+        starting.current = true;
+        const target = activePick;
         onClose();
-        void change()
+        void change(target)
           .catch((error: unknown) => {
             if (reportMissingAgentError(machine.id, error)) return;
             onFailure(FAILED_TITLE, error instanceof Error ? error.message : String(error));
           })
-          .finally(() => setStarting(false));
+          .finally(() => {
+            starting.current = false;
+          });
       }}
       onCancel={onClose}
+      onClosed={onAfterClose}
     />
   );
 }

@@ -10,7 +10,7 @@
  * free 5 minutes, and nothing past `max` can be picked.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -26,6 +26,7 @@ import * as Haptics from 'expo-haptics';
 import { useAppearance, type Appearance } from '../../../theme/useAppearance';
 import { GhostexRadii } from '../../../theme/palette';
 import { clockTime, dayAndClock, hourOf, useHour24 } from '../../../time/clock';
+import { useSheetMount } from '../useSheetMount';
 import DialogSheet from './DialogSheet';
 import { DialogButton, DialogButtons, DialogMessage, DialogTitle } from './DialogParts';
 
@@ -108,7 +109,18 @@ function inLabel(target: Date, now: Date): string {
   return `in ${hours} h ${rest} min`;
 }
 
-export default function DateTimeWheelSheet({
+export default function DateTimeWheelSheet(props: DateTimeWheelSheetProps) {
+  const { mounted, done } = useSheetMount(props.visible);
+  const onClosedRef = useRef(props.onClosed);
+  onClosedRef.current = props.onClosed;
+  const handleClosed = useCallback(() => {
+    onClosedRef.current?.();
+    done();
+  }, [done]);
+  return mounted ? <DateTimeWheelSheetBody {...props} onClosed={handleClosed} /> : null;
+}
+
+function DateTimeWheelSheetBody({
   visible,
   title,
   value,
