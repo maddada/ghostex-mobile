@@ -73,9 +73,7 @@ import { currentSidebarOrganization, takesProjectSessionOrder } from '../../sett
 import type { Appearance } from '../../theme/useAppearance';
 import { useAwayCardStore } from '../../components/sessions/AwayMark';
 import { SessionMenuComputer } from './SessionMenuComputer';
-import CoordinatorDetailsSheet from './CoordinatorDetailsSheet';
-import CoordinatorPlaybookSheet from './CoordinatorPlaybookSheet';
-import { getCachedCoordinatorDetails, getCachedCoordinatorPlaybook } from '../../coordinators/coordinatorCache';
+import { MenuControlPanel } from '../../coordinators/control-panel/ControlPanelSheet';
 import MakeCoordinatorDialog from './MakeCoordinatorDialog';
 import { MoveToProjectSheet } from './MoveToProjectSheet';
 import { newSessionSheetChoicesNow } from './new-session-place';
@@ -410,9 +408,6 @@ export function SessionsScreenOverlays({
     closeAgentMenuThen,
     onAgentMenuDismissed,
     menuFeedback,
-    loadCoordinatorDetails,
-    loadCoordinatorPlaybook,
-    saveCoordinatorDetails,
     actionsMenuItems,
     recoveryItems,
     resolvePrimaryAgent,
@@ -936,23 +931,6 @@ export function SessionsScreenOverlays({
         />
       ) : null}
 
-      {overlay.kind === 'coordinatorDetails' ? (
-        <CoordinatorDetailsSheet
-          key={`${overlay.ctx.machine.id}:${overlay.ctx.item.session.projectId}:${overlay.ctx.item.session.sessionId}:${overlay.mode}`}
-          mode={overlay.mode}
-          knownTitle={sessionTitle(overlay.ctx.item.session)}
-          initialDetails={getCachedCoordinatorDetails(
-            overlay.ctx.machine.id,
-            overlay.ctx.item.session.projectId,
-            overlay.ctx.item.session.sessionId,
-          )}
-          computerName={machineName(overlay.ctx.machine)}
-          load={() => loadCoordinatorDetails(overlay.ctx, overlay.mode)}
-          onSave={(edit) => saveCoordinatorDetails(overlay.ctx, edit)}
-          onCancel={() => setOverlay(NONE)}
-        />
-      ) : null}
-
       {overlay.kind === 'makeCoordinator' ? (
         <MakeCoordinatorDialog
           key={`${overlay.ctx.machine.id}:${overlay.ctx.item.session.projectId}:${overlay.ctx.item.session.sessionId}`}
@@ -963,17 +941,7 @@ export function SessionsScreenOverlays({
         />
       ) : null}
 
-      {overlay.kind === 'coordinatorPlaybook' ? (
-        <CoordinatorPlaybookSheet
-          key={`${overlay.ctx.machine.id}:${overlay.ctx.item.session.projectId}`}
-          initialGuide={
-            getCachedCoordinatorPlaybook(overlay.ctx.machine.id, overlay.ctx.item.session.projectId)?.guide ?? null
-          }
-          load={() => loadCoordinatorPlaybook(overlay.ctx)}
-          computer={machineName(overlay.ctx.machine)}
-          onClose={() => setOverlay(NONE)}
-        />
-      ) : null}
+      <MenuControlPanel of={overlay.kind === 'controlPanel' ? overlay.of : null} onClose={() => setOverlay(NONE)} />
 
       {overlay.kind === 'actionsMenu' ? (
         <ContextMenu

@@ -237,7 +237,7 @@ export async function commitPendingDraftSend(input: {
   agentEffort?: string | null;
   startingCoordinator?: boolean;
   skillOnlyStart?: boolean;
-  control?: import('./CoordinatorControl').CoordinatorDraft;
+  control?: import('../../../coordinators/controlPanel').CoordinatorDraft;
 }): Promise<{ host: RustChatHost | null; projectId: string; sessionId: string }> {
   const { from, to, agentId } = input;
   const fromSessionKey = attachSessionKey(from.id, input.fromSessionId);

@@ -1,4 +1,4 @@
-import { kindsOf, ownRowChanges, panelRows, putKind, withOwnRows, type WorkKind } from './workKinds';
+import { kindsOf, panelRows, putKind, type WorkKind } from './workKinds';
 
 // The repo has no types for `bun:test`.
 declare const require: (name: string) => any;
@@ -39,18 +39,12 @@ describe("a coordinator's kinds of work", () => {
     ]);
   });
 
-  test('the review says each changed row in its own words', () => {
-    const before = withOwnRows({});
-    const after = withOwnRows({
-      work: [{ ...settings[1]!, unused: true }],
-      lowUsage: { carryOn: null, choice: 'ask', otherAgent: null },
-      computerRules: { S2: { name: 'Studio', rule: 'never' } },
-    });
-    expect(ownRowChanges(before, after, [], [])).toEqual([
-      ['Review', 'As in Settings', 'Not used here'],
-      ['When an agent runs low', 'As in Settings', 'Ask me'],
-      ['Studio', 'As in Settings', 'Never'],
-    ]);
-    expect(ownRowChanges(after, after, [], [])).toEqual([]);
+  test('a row with other models says what Settings has', () => {
+    const [opus, sol] = settings[0]!.models;
+    const own = putKind(settings, [], { ...settings[0]!, models: [sol!] });
+    expect(panelRows(settings, own).map((row) => row.settings)).toEqual(['opus, sol', undefined]);
+    // The same models with another rule have nothing to compare.
+    const rule = putKind(settings, [], { ...settings[0]!, models: [opus!, sol!], mostLeft: true });
+    expect(panelRows(settings, rule)[0]).toMatchObject({ changed: true, settings: undefined });
   });
 });

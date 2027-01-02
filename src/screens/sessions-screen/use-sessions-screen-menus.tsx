@@ -29,7 +29,6 @@ import { AGENT_ICONS } from '../../assets/agentIcons.generated';
 import { isSessionChatSupportedAgent } from '../../chat/session-chat-helpers';
 import { runGhostexCli } from '../../components/sessions/cli';
 import { computersShown } from '../../components/sessions/ComputersMenu';
-import { loadCoordinatorPlaybook as loadPlaybook } from './CoordinatorPlaybookSheet';
 import { type ContextMenuItem, type MenuAnchor } from '../../components/sessions/ContextMenu';
 import type { WorkChipActions } from '../../components/sessions/WorkChips';
 import { NewSessionProjectRow } from '../../components/sessions/NewSessionPlace';
@@ -194,23 +193,11 @@ import {
   type SessionContext,
 } from './session-actions';
 import type { CreationRefusal } from './use-sessions-screen-actions';
-import {
-  type CoordinatorDetails,
-  type CoordinatorDetailsEdit,
-  type CoordinatorDetailsMode,
-} from './CoordinatorDetailsSheet';
-import {
-  fetchCoordinatorDetails,
-  prefetchCoordinatorDetails,
-  prefetchCoordinatorPlaybook,
-  saveCoordinatorDetailsRpc,
-} from '../../coordinators/coordinatorCache';
 import { parseWorkLinkCandidates, type WorkLinkCandidates } from './work-link-picker';
 import { sidebarMenuView } from './sidebar-menu-view';
 import { pinnedMovesOf, planPinnedMove, writesPinnedOrder, type PinnedPeer } from './pinned-move';
 import { entryLabel, useSessionMenuLayout } from '../../session-menu/layout';
 import {
-  COORDINATOR_UPDATED_NOTICE,
   COPY_NOTICES,
   copyWithNotice,
   makeMainCoordinator as makeMainCoordinatorWith,
@@ -690,42 +677,6 @@ export function useSessionsScreenMenus({
   const unlinkLead = (machine: MachineRecord, session: GhostexSession) =>
     unlinkLeadWith(machine, session, menuFeedback);
 
-  /** What the Goal & Instructions and Memory editors refresh from (direct HTTP with CLI fallback). */
-  const loadCoordinatorDetails = (
-    ctx: SessionContext,
-    mode: CoordinatorDetailsMode,
-  ): Promise<CoordinatorDetails> =>
-    fetchCoordinatorDetails(
-      ctx.machine,
-      {
-        projectId: ctx.item.session.projectId,
-        sessionId: ctx.item.session.sessionId,
-        globalRef: ctx.item.session.globalRef,
-        title: sessionTitle(ctx.item.session),
-      },
-      { includeStandingRules: mode === 'memory' },
-    );
-
-  /** The playbook the coordinator reads (direct HTTP `/api/readCoordinatorGuide` with CLI fallback). */
-  const loadCoordinatorPlaybook = (ctx: SessionContext): Promise<string> =>
-    loadPlaybook(ctx.machine, ctx.item.session.projectId);
-
-  /** Saves an editor's copy via direct HTTP (with CLI fallback) and keeps caches synchronized. */
-  const saveCoordinatorDetails = async (ctx: SessionContext, edit: CoordinatorDetailsEdit): Promise<void> => {
-    await saveCoordinatorDetailsRpc(
-      ctx.machine,
-      {
-        projectId: ctx.item.session.projectId,
-        sessionId: ctx.item.session.sessionId,
-        globalRef: ctx.item.session.globalRef,
-        title: sessionTitle(ctx.item.session),
-      },
-      edit,
-    );
-    setOverlay(NONE);
-    setTransientStatus(COORDINATOR_UPDATED_NOTICE);
-  };
-
   /** The Link to picker's suggestions for `query` (`ghostex link-session --candidates`). */
   const loadWorkLinkCandidates = async (
     ctx: SessionContext,
@@ -1050,12 +1001,9 @@ export function useSessionsScreenMenus({
         case 'coordinatorSessionAction': {
           const ctx = scope.session;
           if (ctx === undefined) throw new Error('A coordinator action needs a session.');
-          if (menuCommand.action === 'goal' || menuCommand.action === 'memory') {
-            setOverlay({ kind: 'coordinatorDetails', ctx, mode: menuCommand.action });
-            return;
-          }
-          if (menuCommand.action === 'viewPlaybook') {
-            setOverlay({ kind: 'coordinatorPlaybook', ctx });
+          if (menuCommand.action === 'controlPanel') {
+            const { projectId, sessionId } = ctx.item.session;
+            closeSessionMenuThen(() => setOverlay({ kind: 'controlPanel', of: { machine, projectId, sessionId } }));
             return;
           }
           if (menuCommand.action === 'makeMain') {
@@ -1140,26 +1088,7 @@ export function useSessionsScreenMenus({
       menu,
       menuPath,
       {
-        openPath: (next) => {
-          if (
-            ctx.item.session.isCoordinator &&
-            next.length > 0 &&
-            next[next.length - 1] === entryLabel(layout, 'coordinator')
-          ) {
-            prefetchCoordinatorPlaybook(ctx.machine, ctx.item.session.projectId);
-            prefetchCoordinatorDetails(
-              ctx.machine,
-              {
-                projectId: ctx.item.session.projectId,
-                sessionId: ctx.item.session.sessionId,
-                globalRef: ctx.item.session.globalRef,
-                title: sessionTitle(ctx.item.session),
-              },
-              { includeStandingRules: true },
-            );
-          }
-          setOverlay({ kind: 'sessionMenu', ctx, menuPath: next });
-        },
+        openPath: (next) => setOverlay({ kind: 'sessionMenu', ctx, menuPath: next }),
         run: (menuCommand) => runMenuCommand(ctx.machine, menuCommand, { session: ctx }),
       },
       appearance.foreground,
@@ -2781,9 +2710,6 @@ export function useSessionsScreenMenus({
     forgetAgentMenuWork,
     startCoordinator,
     menuFeedback,
-    loadCoordinatorDetails,
-    loadCoordinatorPlaybook,
-    saveCoordinatorDetails,
     actionsMenuItems,
     recoveryItems,
   };

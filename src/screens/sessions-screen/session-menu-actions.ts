@@ -29,9 +29,6 @@ export type SessionMenuFeedback = {
 /** What a menu's Copy rows say once the text is on the clipboard. */
 export const COPY_NOTICES = { details: 'Details copied', text: 'Copied', path: 'Path copied' } as const;
 
-/** What Goal & Instructions and Memory say once saved. */
-export const COORDINATOR_UPDATED_NOTICE = 'Coordinator updated';
-
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

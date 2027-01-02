@@ -19,10 +19,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { GhostexSession } from '../../contract/mobileSummary';
-import {
-  prefetchCoordinatorDetails,
-  prefetchCoordinatorPlaybook,
-} from '../../coordinators/coordinatorCache';
+import { readPanelAhead } from '../../coordinators/controlPanelCache';
 import { useInventoryStore } from '../../inventory/store';
 import { machineRecordFor } from '../../screens/terminal-screen/session-lookups';
 import {
@@ -268,7 +265,6 @@ function TerminalMenuBody(props: TerminalMenuProps & { onAfterClose: () => void 
   const [menuPath, setMenuPath] = useState<readonly string[]>([]);
   const sessionProjectId = props.session?.projectId ?? null;
   const sessionSessionId = props.session?.sessionId ?? null;
-  const sessionGlobalRef = props.session?.globalRef ?? null;
   const sessionIsCoordinator = props.session?.isCoordinator === true;
   const sessionIsChief = props.session?.isChief === true;
   useEffect(() => {
@@ -280,24 +276,16 @@ function TerminalMenuBody(props: TerminalMenuProps & { onAfterClose: () => void 
       props.machineId !== null &&
       sessionProjectId !== null &&
       sessionSessionId !== null &&
-      sessionGlobalRef !== null &&
       (sessionIsCoordinator || sessionIsChief)
     ) {
       const target = machineRecordFor(props.machineId);
-      if (target !== null) {
-        prefetchCoordinatorDetails(target, {
-          projectId: sessionProjectId,
-          sessionId: sessionSessionId,
-          globalRef: sessionGlobalRef,
-        });
-      }
+      if (target !== null) readPanelAhead(target, sessionProjectId, sessionSessionId);
     }
   }, [
     visible,
     props.machineId,
     sessionProjectId,
     sessionSessionId,
-    sessionGlobalRef,
     sessionIsCoordinator,
     sessionIsChief,
   ]);
@@ -310,30 +298,7 @@ function TerminalMenuBody(props: TerminalMenuProps & { onAfterClose: () => void 
       terminalMenu(props, layout),
       menuPath,
       {
-        openPath: (next) => {
-          if (
-            props.session !== null &&
-            props.machineId !== null &&
-            props.session.isCoordinator &&
-            next.length > 0 &&
-            next[next.length - 1] === entryLabel(layout, 'coordinator')
-          ) {
-            const target = machineRecordFor(props.machineId);
-            if (target !== null) {
-              prefetchCoordinatorPlaybook(target, props.session.projectId);
-              prefetchCoordinatorDetails(
-                target,
-                {
-                  projectId: props.session.projectId,
-                  sessionId: props.session.sessionId,
-                  globalRef: props.session.globalRef,
-                },
-                { includeStandingRules: true },
-              );
-            }
-          }
-          setMenuPath(next);
-        },
+        openPath: setMenuPath,
         run: (command) => {
           // The session the row asked about, from the command itself.
           if (command.type === 'killSession') {

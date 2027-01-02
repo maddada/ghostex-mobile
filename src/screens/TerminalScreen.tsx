@@ -191,8 +191,6 @@ import { useTerminalRailButtons } from './terminal-screen/use-terminal-rail-butt
 import { boxMachineRecord, useCloudBoxesStore } from '../cloudBoxes/store';
 import { boxIdOfMachine } from '../cloudBoxes/types';
 import CloudBoxPill from '../components/terminal/CloudBoxPill';
-import CoordinatorPlaybookSheet, { loadCoordinatorPlaybook } from './sessions-screen/CoordinatorPlaybookSheet';
-import { getCachedCoordinatorPlaybook } from '../coordinators/coordinatorCache';
 import type { MachineConnectionTarget } from '../machines/credentials';
 import { showAlert } from '../components/common/dialog/alert';
 import { Masked } from '../broadcast/Masked';
@@ -229,8 +227,6 @@ const NATIVE_CHAT_HOST_ACTIONS: readonly string[] = [
   'openAccountsSettings',
 ];
 const NO_NATIVE_CHAT_HOST_ACTIONS: readonly string[] = [];
-/** A coordinator's chat also serves View playbook (the sheet its long-press menu opens). */
-const COORDINATOR_CHAT_HOST_ACTIONS: readonly string[] = [...NATIVE_CHAT_HOST_ACTIONS, 'viewPlaybook'];
 
 /**
  * The rows the chat's top bar menu held, now the chat's More actions rows (`moreActionsRows`, which records the
@@ -282,8 +278,6 @@ export default function TerminalScreen({ navigation, route }: Props) {
   const [chatSearchRequestId, setChatSearchRequestId] = useState(0);
   const [chatSessionNoteRequestId, setChatSessionNoteRequestId] = useState(0);
   const [agentOverlay, setAgentOverlay] = useState<AgentOverlay>(AGENT_OVERLAY_NONE);
-  // The coordinator playbook a chat's More sheet opened (`CoordinatorPlaybookSheet`), or null.
-  const [playbook, setPlaybook] = useState<{ machine: MachineConnectionTarget; projectId: string } | null>(null);
   const [agentProgress, setAgentProgress] = useState<string | null>(null);
   const [exportedTranscript, setExportedTranscript] = useState<ExportedTranscript | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -1171,7 +1165,6 @@ export default function TerminalScreen({ navigation, route }: Props) {
     editDelayedSend: () => setAgentOverlay({ kind: 'delayedSend' }),
     exportTranscript: () => handleMenuAction('exportTranscript'),
     toggleCloseAfterDone: () => void toggleCloseAfterDone(),
-    viewPlaybook: (machine, session) => setPlaybook({ machine, projectId: session.projectId }),
     noticeBottom: insets.bottom + 96,
   });
   // A shared row of the terminal's ⋯ waits on iOS for the card to finish closing: an alert or a sheet presented while
@@ -1509,11 +1502,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
   const docsEnabled = activeProject !== null && (activeProject.path ?? '').length > 0;
   const activeChatHostActions = useMemo(() => {
     const base =
-      !agentActionsCapable || activeSession === null
-        ? NO_NATIVE_CHAT_HOST_ACTIONS
-        : activeSession.isCoordinator
-          ? COORDINATOR_CHAT_HOST_ACTIONS
-          : NATIVE_CHAT_HOST_ACTIONS;
+      !agentActionsCapable || activeSession === null ? NO_NATIVE_CHAT_HOST_ACTIONS : NATIVE_CHAT_HOST_ACTIONS;
     // The top bar's ⋯ rows, only where that menu is gone (one place each).
     if (!chatTabsOnly) return base;
     return [
@@ -1592,9 +1581,8 @@ export default function TerminalScreen({ navigation, route }: Props) {
   // Read through a ref by the chats' host action callbacks below, which keep their identity across renders.
   const chatHostActionRef = useRef(chatHostAction);
   chatHostActionRef.current = chatHostAction;
-  // A chat's own View playbook: the coordinator's project on the chat's computer, not the selected session's.
   const chatHostActionFor = useCallback(
-    (machine: MachineConnectionTarget | null, projectId: string) =>
+    (machine: MachineConnectionTarget | null) =>
       (action: string, params: Record<string, unknown> = {}): void => {
         if (action === 'openAccountsSettings') {
           // The session's own computer keeps its logins, so its Accounts screen signs them in (src/accounts/).
@@ -1605,8 +1593,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
             machineId: machine.id,
             ...(accountId !== undefined ? { reconnectAccountId: accountId } : {}),
           });
-        } else if (action !== 'viewPlaybook') chatHostActionRef.current(action, params);
-        else if (machine !== null && projectId.length > 0) setPlaybook({ machine, projectId });
+        } else chatHostActionRef.current(action, params);
       },
     [navigation],
   );
@@ -1615,8 +1602,8 @@ export default function TerminalScreen({ navigation, route }: Props) {
    * screen's renders (a tab change, a session list read, the keyboard) then redraw only what it changed.
    */
   const activeChatHostAction = useMemo(
-    () => chatHostActionFor(chatMachineTarget, activeProjectId),
-    [chatHostActionFor, chatMachineTarget, activeProjectId],
+    () => chatHostActionFor(chatMachineTarget),
+    [chatHostActionFor, chatMachineTarget],
   );
   const activeChatSwitchToTerminal = useCallback((): void => {
     if (chatModeActive) toggleChatView();
@@ -1643,13 +1630,9 @@ export default function TerminalScreen({ navigation, route }: Props) {
               sessionId={chatTab.ghostexSessionId ?? ''}
               onSwitchToTerminal={() => setPaneChat(null)}
               hostActions={
-                chatSession === null
-                  ? NO_NATIVE_CHAT_HOST_ACTIONS
-                  : chatSession.isCoordinator
-                    ? COORDINATOR_CHAT_HOST_ACTIONS
-                    : NATIVE_CHAT_HOST_ACTIONS
+                chatSession === null ? NO_NATIVE_CHAT_HOST_ACTIONS : NATIVE_CHAT_HOST_ACTIONS
               }
-              onHostAction={chatHostActionFor(paneChatTarget, chatProjectId)}
+              onHostAction={chatHostActionFor(paneChatTarget)}
               visible
               screenFocused={isFocused}
               inPane
@@ -1808,7 +1791,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
                 sideKeys={side === 'left' ? sideBySide.left : sideBySide.right}
                 onSelect={handleSelectTab}
                 hostActions={activeChatHostActions}
-                onHostAction={chatHostActionFor(chatMachineTarget, activeProjectId)}
+                onHostAction={chatHostActionFor(chatMachineTarget)}
                 openSearchRequestId={chatSearchRequestId}
                 openSessionNoteRequestId={chatSessionNoteRequestId}
                 onQueueCountChange={handleChatQueueCount}
@@ -2158,15 +2141,6 @@ export default function TerminalScreen({ navigation, route }: Props) {
       />
       {sessionMenu.sheets}
 
-      {playbook !== null ? (
-        <CoordinatorPlaybookSheet
-          key={`${playbook.machine.id}:${playbook.projectId}`}
-          initialGuide={getCachedCoordinatorPlaybook(playbook.machine.id, playbook.projectId)?.guide ?? null}
-          load={() => loadCoordinatorPlaybook(playbook.machine, playbook.projectId)}
-          computer={machineNameById(playbook.machine.id)}
-          onClose={() => setPlaybook(null)}
-        />
-      ) : null}
       {activeSession !== null ? (
         <>
           {agentOverlay.kind === 'rename' ? (

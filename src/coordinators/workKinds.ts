@@ -41,8 +41,8 @@ export type WorkKind = {
   unused?: boolean;
 };
 
-/** One row, and how it stands to Settings in a Control panel. */
-export type KindRow = { kind: WorkKind; only: boolean; changed: boolean };
+/** One row, and how it stands to Settings in a Control panel; `settings` is what Settings' own models are in short. */
+export type KindRow = { kind: WorkKind; only: boolean; changed: boolean; settings?: string };
 
 /** A model that new threads skip now (server/src/coordinators/agent_room.rs `models_without_room`). */
 export type NoRoom = { agent: string; model: string; until?: string | null; signedOut?: boolean };
@@ -97,6 +97,10 @@ export function pickLabel(pick: WorkPick): string {
 export const sameModel = (one: WorkPick, two: WorkPick): boolean =>
   one.agent === two.agent && (one.model ?? '') === (two.model ?? '') && (one.effort ?? '') === (two.effort ?? '');
 
+/** Whether both start the same models in the same order. */
+const sameModels = (one: WorkKind, two: WorkKind): boolean =>
+  one.models.length === two.models.length && one.models.every((model, at) => sameModel(model, two.models[at]!));
+
 /** Whether two kinds say the same: what a Control panel's row differs in from Settings'. */
 export function sameKind(one: WorkKind, two: WorkKind): boolean {
   return (
@@ -105,9 +109,14 @@ export function sameKind(one: WorkKind, two: WorkKind): boolean {
     (one.computer ?? '') === (two.computer ?? '') &&
     (one.otherProvider === true) === (two.otherProvider === true) &&
     (one.mostLeft === true) === (two.mostLeft === true) &&
-    one.models.length === two.models.length &&
-    one.models.every((model, at) => sameModel(model, two.models[at]!))
+    sameModels(one, two)
   );
+}
+
+/** "Opus 5.6 · High, GPT 6.2 Sol · High +1". */
+export function modelsInShort(kind: WorkKind): string {
+  const short = kind.models.slice(0, 2).map(pickLabel).join(', ');
+  return kind.models.length > 2 ? `${short} +${kind.models.length - 2}` : short;
 }
 
 /** Settings' kinds as one coordinator uses them, then those that are only there. */
@@ -120,7 +129,8 @@ export function panelRows(settings: WorkKind[], own: WorkKind[]): KindRow[] {
       name: base.name,
       models: (instead.models ?? []).length === 0 ? base.models : instead.models,
     };
-    return { kind, only: false, changed: !sameKind(kind, base) };
+    const changed = !sameKind(kind, base);
+    return { kind, only: false, changed, ...(sameModels(kind, base) ? {} : { settings: modelsInShort(base) }) };
   });
   return [
     ...rows,
@@ -170,17 +180,6 @@ export type OwnRows = {
   closeFinished: boolean | null;
 };
 
-/** The keys of a panel's `config` that its rows say, and the two only an older Ghostex reads. */
-export const ROW_KEYS = [
-  'work',
-  'lowUsage',
-  'computerRules',
-  'continueWorkers',
-  'closeFinished',
-  'rules',
-  'fallback',
-] as const;
-
 /**
  * `config` with the rows it has nothing for written down as such. The computer leaves them out, and reads a missing
  * `work` as an app that doesn't know it.
@@ -201,6 +200,14 @@ export const LOW_USAGE = [
   { value: 'ask', label: 'Ask me' },
   { value: 'stay', label: 'Wait for reset' },
 ] as const;
+
+/** What a choice of `LOW_USAGE` does, as the computer's Settings say it. */
+export const lowUsageWords = (choice: string): string =>
+  choice === 'switch'
+    ? 'Once every account of an agent has little room left, new threads start on the agent you pick below.'
+    : choice === 'stay'
+      ? 'New threads stay on the same agent and wait for its usage to reset.'
+      : 'The coordinator asks you once before it starts new threads on another agent.';
 
 export const COMPUTER_RULES = [
   { value: 'always', label: 'Always' },
@@ -226,46 +233,4 @@ export function kindNotes(kind: WorkKind, computers: readonly { id: string; name
   if (kind.mostLeft === true && kind.models.length > 1) notes.push(t('Most left to use first'));
   if ((kind.computer ?? '') !== '') notes.push(computerWords(kind.computer ?? '', computers));
   return notes;
-}
-
-/** What changes in the rows Settings has too, each as its row says it: title, before, after. */
-export function ownRowChanges(
-  before: Partial<OwnRows>,
-  after: Partial<OwnRows>,
-  agents: readonly { agentId: string; name: string }[],
-  computers: readonly { id: string; name: string }[],
-): [string, string, string][] {
-  const [a, b] = [withOwnRows(before), withOwnRows(after)];
-  const settings = t('As in Settings');
-  const out: [string, string, string][] = [];
-  const add = (title: string, was: string, now: string) => {
-    if (was !== now) out.push([title, was, now]);
-  };
-  for (const id of new Set([...a.work, ...b.work].map((kind) => kind.id))) {
-    const was = a.work.find((kind) => kind.id === id);
-    const now = b.work.find((kind) => kind.id === id);
-    const known = now ?? was!;
-    const words = (kind: WorkKind | undefined): string => {
-      if (kind === undefined) return known.only === true ? t('None') : settings;
-      const notes = kindNotes(kind, computers);
-      if (kind.unused === true) return notes.join(' · ');
-      return [...(kind.only === true ? [kind.name] : []), ...kind.models.map(pickLabel), ...notes].join(', ');
-    };
-    add(kindTitle(known), words(was), words(now));
-  }
-  const choice = (list: readonly { value: string; label: string }[], value: string | null | undefined) =>
-    t(list.find((entry) => entry.value === value)?.label ?? 'As in Settings');
-  const onOff = (value: boolean | null) => (value === null ? settings : t(value ? 'On' : 'Off'));
-  const agent = (id: string | null) =>
-    id === null ? settings : agentName(agents.find((entry) => entry.agentId === id)?.name ?? id);
-  add(t('Go on with the next model'), onOff(a.lowUsage.carryOn), onOff(b.lowUsage.carryOn));
-  add(t('When an agent runs low'), choice(LOW_USAGE, a.lowUsage.choice), choice(LOW_USAGE, b.lowUsage.choice));
-  add(t('Switch to'), agent(a.lowUsage.otherAgent), agent(b.lowUsage.otherAgent));
-  for (const id of new Set([...Object.keys(a.computerRules), ...Object.keys(b.computerRules)])) {
-    const [was, now] = [a.computerRules[id], b.computerRules[id]];
-    add((now ?? was)!.name, choice(COMPUTER_RULES, was?.rule), choice(COMPUTER_RULES, now?.rule));
-  }
-  add(t('Continue worker threads after Ghostex closes'), onOff(a.continueWorkers), onOff(b.continueWorkers));
-  add(t('Close finished workers'), onOff(a.closeFinished), onOff(b.closeFinished));
-  return out;
 }

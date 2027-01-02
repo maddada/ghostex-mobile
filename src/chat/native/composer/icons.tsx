@@ -468,6 +468,15 @@ const GLYPHS = {
     ],
   },
   user: { paths: ['M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0', 'M6 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2'] },
+  /** A rule or note of all the project's coordinators (desktop `titlebar/users.svg`). */
+  users: {
+    paths: [
+      'M5 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0',
+      'M3 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2',
+      'M16 3.13a4 4 0 0 1 0 7.75',
+      'M21 21v-2a4 4 0 0 0 -3 -3.85',
+    ],
+  },
   'info-circle': { paths: ['M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0', 'M12 9h.01', 'M11 12h1v4h1'] },
   // Copy reference and Reference in chat on messages, questions, work items and Live pages (desktop titlebar/hash.svg and quote.svg).
   hash: { paths: ['M5 9l14 0', 'M5 15l14 0', 'M11 4l-4 16', 'M17 4l-4 16'] },

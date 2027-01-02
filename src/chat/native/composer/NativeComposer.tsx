@@ -58,10 +58,8 @@ import { savedNewChatsView, type ChatViewLevel } from '../../../settings/newChat
 import { useSettingsStore } from '../../../settings/store';
 import { useChatEnterSends } from '../../../settingsSync/chatEnterSends';
 import { entryLabel, sessionMenuLayoutNow } from '../../../session-menu/layout';
-import {
-  prefetchCoordinatorDetails,
-  prefetchCoordinatorPlaybook,
-} from '../../../coordinators/coordinatorCache';
+import type { CoordinatorDraft } from '../../../coordinators/controlPanel';
+import { readPanelAhead } from '../../../coordinators/controlPanelCache';
 import { useCoordinatorControlPanelOn } from '../../../coordinators/controlPanelSwitch';
 import { sessionMenuInputFromSummary, sessionMenuPlaces } from '../../../screens/sessions-screen/sidebar-menus';
 import { useOnlyChatView } from '../../../sessions/agentsInTerminalSwitch';
@@ -122,7 +120,7 @@ import {
 import { CoordinatorStartCopy } from '../../../copy/coordinatorStart';
 import { chatBoxFocused } from '../../../components/common/keyboard/letGoOfKeyboard';
 import { attachSessionKey } from '../../../terminal/sessions';
-import { CoordinatorControl, type CoordinatorDraft } from './CoordinatorControl';
+import { CoordinatorControl } from './CoordinatorControl';
 import { sessionChatRpc } from '../../rust/transport';
 import { markDraftTouched } from '../untouchedDrafts';
 import { reportMissingAgentError } from '../../../agents/missingAgent';
@@ -1266,11 +1264,7 @@ export function NativeComposer({
     const summary = machineId === null ? null : useInventoryStore.getState().inventoriesByMachineId[machineId]?.summary;
     const session = summary?.sessions.find((entry) => entry.sessionId === sessionId) ?? null;
     if (chat.machine !== null && session !== null && (session.isCoordinator || session.isChief)) {
-      prefetchCoordinatorDetails(chat.machine, {
-        projectId: session.projectId,
-        sessionId: session.sessionId,
-        globalRef: session.globalRef,
-      });
+      readPanelAhead(chat.machine, session.projectId, session.sessionId);
     }
     // Computers before 15.1 omit `sideChatParentSessionId` from `mobile-summary`, while the live chat frame already
     // carries `sideChatOf`; merge it here so a side chat's More sheet never offers Make Coordinator on 15.0.2 either.
@@ -1582,14 +1576,7 @@ export function NativeComposer({
         sessionId={draftCoordinatorMode ? '' : sessionId}
         initial={draftCoordinatorMode ? control : undefined}
         onDraft={setControl}
-        onAsk={(request) =>
-          input?.replace(
-            [
-              draftAt.current.text,
-              'Read ghostex coordinator panel show --json and make this change. Use ghostex coordinator panel set for a switch panel show marks as yours to change. If it refuses, do what it says. Propose thread rules, playbook text and prompts for my review with ghostex coordinator panel propose. ' + request,
-            ].filter(Boolean).join('\n\n'),
-          )
-        }
+        onChat={(text) => input?.replace([draftAt.current.text, text].filter(Boolean).join('\n\n'))}
       />
     ) : null;
   const toolbarPanel = compact || !renderStrip ? controlPanel : null;
@@ -2221,27 +2208,6 @@ export function NativeComposer({
               onClose={closeMenu}
               onCommand={runCommand}
               onDismissed={onMenuDismissed}
-              onOpenSubmenu={(submenuTitle) => {
-                if (
-                  chat.machine === null ||
-                  submenuTitle !== entryLabel(sessionMenuLayoutNow(), 'coordinator')
-                ) {
-                  return;
-                }
-                const summary = useInventoryStore.getState().inventoriesByMachineId[chat.machine.id]?.summary;
-                const currentSession = summary?.sessions.find((entry) => entry.sessionId === sessionId) ?? null;
-                if (currentSession === null || !currentSession.isCoordinator) return;
-                prefetchCoordinatorPlaybook(chat.machine, currentSession.projectId);
-                prefetchCoordinatorDetails(
-                  chat.machine,
-                  {
-                    projectId: currentSession.projectId,
-                    sessionId: currentSession.sessionId,
-                    globalRef: currentSession.globalRef,
-                  },
-                  { includeStandingRules: true },
-                );
-              }}
               search={menu?.kind === 'rows' ? (menu.search ?? null) : null}
               {...(menu?.kind === 'rows' && menu.pasteImage === true
                 ? { header: <PasteImageRow onImage={attachPastedImage} /> }

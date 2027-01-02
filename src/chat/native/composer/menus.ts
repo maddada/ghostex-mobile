@@ -348,8 +348,7 @@ function iconPathOf(icon: string): string {
 /**
  * Rows of the long-press menu's builders (screens/sessions-screen/sidebar-menus.ts) as this sheet's rows: each row's
  * command goes to the screen as the `sessionMenu` host action with the computer and session the rows were built for,
- * and the screen runs it on that session (screens/terminal-screen/use-session-menu-runner.tsx). Coordinator › View
- * Playbook is the chat's own `viewPlaybook` host action, which opens the playbook of the chat's computer and project.
+ * and the screen runs it on that session (screens/terminal-screen/use-session-menu-runner.tsx).
  */
 export function sessionMenuRows(
   items: readonly SidebarMenuItem[],
@@ -370,9 +369,6 @@ export function sessionMenuRows(
     if (item.children !== undefined) return { ...row, children: sessionMenuRows(item.children, target) };
     const command = item.command;
     if (command === undefined) return row;
-    if (command.type === 'coordinatorSessionAction' && command.action === 'viewPlaybook') {
-      return { ...row, command: { type: 'host', action: 'viewPlaybook' } };
-    }
     return {
       ...row,
       ...(commandConfirmsInPlace(command) ? { confirm: true } : {}),

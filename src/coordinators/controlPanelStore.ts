@@ -1,0 +1,597 @@
+/**
+ * One open Control panel (controlPanel.ts): reads it from the coordinator's computer, keeps what the user changes on top
+ * of what the computer has, and saves every change at once. Nothing here knows React; useControlPanel.ts opens one.
+ *
+ * A change goes to the computer with the whole draft and the revision it was made on. When the coordinator or another
+ * device changed something meanwhile, the computer refuses it: the panel is read again, the user's change put on top,
+ * and sent once more. Everything that asks the computer waits for what was asked before it.
+ *
+ * A coordinator that isn't started yet has nothing to save to: its panel keeps the draft and hands it over on leaving.
+ * SEE-ALSO: apps/desktop/src/app/window/coordinator_control.rs (main repo), which works the same way.
+ */
+
+import {
+  baseText,
+  hasSuggestion,
+  isHeard,
+  isOlder,
+  isRules,
+  lowUsage,
+  otherList,
+  placeOf,
+  playbookMode,
+  rebase,
+  rowsOf,
+  same,
+  withAllOwnRows,
+  withText,
+  wordsOf,
+  type Config,
+  type CoordinatorDraft,
+  type MemoryList,
+  type MemoryRow,
+  type Panel,
+  type RowSwitch,
+  type StandingRule,
+  type StandingRuleTrigger,
+  type Switch,
+  type TextPath,
+} from './controlPanel';
+import { dropKind, kindsOf, putKind, type OwnRows, type WorkKind } from './workKinds';
+
+const SAVE_TRIES = 3;
+
+export type PanelAnswer = { error: { message: string } | null; result: unknown };
+
+/** What the panel needs around it: its computer, and the cache the next opening starts from. */
+export type PanelHost = {
+  call: (op: string, more: Record<string, unknown>) => Promise<PanelAnswer>;
+  /** Keeps `panel` for the next opening; `null` forgets it. `read` is what `readStarts` said when the read began. */
+  keep: (panel: Panel | null, from: { save: true } | { save: false; read?: unknown }) => void;
+  readStarts: () => unknown;
+  /** Hands the draft of a coordinator that isn't started yet to the chat; null when it starts as it would anyway. */
+  onDraft: (draft: CoordinatorDraft | null) => void;
+};
+
+/** What the next save says beside the draft: the suggestion it takes, or that it is one change. */
+type With = { proposalId: string } | { together: 'profile' | 'settings' };
+
+type Ask =
+  | { type: 'save' | 'dismiss' | 'preview' | 'handOver' }
+  | { type: 'undo'; number: number }
+  | { type: 'saveProfile'; name: string };
+
+/** The rule or note that is being written: `was` as it stands in `list`, null for a new one. */
+export type RowEdit = { list: MemoryList; was: MemoryRow | null; text: string };
+
+export type PanelState = {
+  panel: Panel | null;
+  /** `panel.draft` with what the user changed since. */
+  draft: CoordinatorDraft | null;
+  /** Why something couldn't be read or saved. */
+  error: string;
+  /** Leaves once everything is saved. */
+  leaving: boolean;
+  edit: RowEdit | null;
+  /** When the rule that is being added counts. */
+  newWhen: StandingRuleTrigger;
+  /** The playbook as the coordinator reads it, and as its threads do. */
+  preview: { guide: string; worker: string } | null;
+};
+
+const NO_LOW_USAGE: OwnRows['lowUsage'] = { carryOn: null, choice: null, otherAgent: null };
+const filled = (text: unknown): text is string => typeof text === 'string' && text.length > 0;
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+export class ControlPanelStore {
+  private state: PanelState = {
+    panel: null,
+    draft: null,
+    error: '',
+    leaving: false,
+    edit: null,
+    newWhen: 'always',
+    preview: null,
+  };
+  private readonly listeners = new Set<() => void>();
+  private asks: { ask: Ask; done: ((worked: boolean) => void)[] }[] = [];
+  private with: With | null = null;
+  /** An answer to something the user asked is on its way. */
+  private busy = false;
+  private reading = false;
+  private refreshDue = false;
+  private left: (() => void) | null = null;
+  /** What a coordinator that isn't started yet starts with when nothing is changed. */
+  private plain: CoordinatorDraft | null = null;
+
+  constructor(
+    private readonly host: PanelHost,
+    /** For a coordinator that isn't started yet. */
+    private readonly fresh: boolean,
+    private readonly initial: CoordinatorDraft | null,
+    cached: Panel | null,
+  ) {
+    if (cached !== null) this.takeLatest(cached);
+  }
+
+  readonly getState = (): PanelState => this.state;
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+  private set(patch: Partial<PanelState>): void {
+    this.state = { ...this.state, ...patch };
+    for (const listener of this.listeners) listener();
+  }
+
+  // ---- Reading ----
+
+  /** Reads the panel again and keeps what the user has changed. */
+  async refresh(): Promise<void> {
+    if (this.reading) return;
+    this.reading = true;
+    if (this.state.panel === null && this.state.error !== '') this.set({ error: '' });
+    const seen = this.state.panel?.stamp;
+    const read = this.host.readStarts();
+    const answer = await this.call('read', { room: true });
+    this.reading = false;
+    if (answer.error !== null) {
+      // What is shown is still the last that was known; a change says so itself when it can't be saved.
+      if (this.state.panel === null) this.set({ error: answer.error.message });
+      return;
+    }
+    const latest = answer.result as Panel | null;
+    if (!latest?.draft) {
+      if (this.state.panel === null) this.set({ error: 'Update Ghostex on this computer to use the control panel.' });
+      return;
+    }
+    if (this.busy) {
+      this.refreshDue = true;
+      return;
+    }
+    if (this.state.panel?.stamp !== seen) return;
+    this.host.keep(latest, { save: false, read });
+    this.takeLatest(latest);
+  }
+
+  /** Reads the panel again when the coordinator or another device changed something. */
+  async watch(): Promise<void> {
+    const seen = this.state.panel?.stamp;
+    if (this.fresh || this.busy || this.reading || !filled(seen)) return;
+    const answer = await this.call('stamp', {});
+    const now = (answer.result as { stamp?: string } | null)?.stamp;
+    if (answer.error === null && filled(now) && now !== seen && !this.busy) await this.refresh();
+  }
+
+  private async call(op: string, more: Record<string, unknown>): Promise<PanelAnswer> {
+    try {
+      return await this.host.call(op, more);
+    } catch (error) {
+      return { error: { message: messageOf(error) }, result: null };
+    }
+  }
+
+  private takeLatest(answer: Panel): void {
+    let latest = withAllOwnRows(answer);
+    if (this.fresh) {
+      this.plain = latest.draft;
+      if (this.initial !== null) latest = withAllOwnRows({ ...latest, draft: this.initial });
+    }
+    const { panel, draft } = this.state;
+    this.set({
+      panel: latest,
+      draft: panel === null || draft === null ? latest.draft : rebase(panel.draft, draft, latest.draft),
+      error: panel === null ? '' : this.state.error,
+    });
+  }
+
+  // ---- Saving ----
+
+  isUnsaved(): boolean {
+    const { panel, draft } = this.state;
+    return panel !== null && !same(draft, panel.draft);
+  }
+
+  /** Saves what the user changed. A coordinator that isn't started yet keeps it until the panel closes. */
+  save(): void {
+    const { panel } = this.state;
+    if (panel === null) return;
+    if (this.fresh) {
+      if (this.state.error !== '') this.set({ error: '' });
+      return;
+    }
+    if (!this.isUnsaved() && this.with === null) return;
+    if (isOlder(panel) && hasSuggestion(panel) && !(this.with !== null && 'proposalId' in this.with)) {
+      this.putBack();
+      this.set({ error: "Use or dismiss your coordinator's suggestion first." });
+      return;
+    }
+    void this.ask({ type: 'save' });
+  }
+
+  /** Drops what isn't saved. */
+  putBack(): void {
+    this.with = null;
+    this.set({
+      draft: this.state.panel?.draft ?? null,
+      edit: null,
+      newWhen: 'always',
+      error: '',
+    });
+  }
+
+  /** Whether it worked. */
+  private ask(ask: Ask): Promise<boolean> {
+    return new Promise((done) => {
+      if (this.state.error !== '') this.set({ error: '' });
+      const waiting = this.asks.find((other) => same(other.ask, ask));
+      if (waiting === undefined) this.asks.push({ ask, done: [done] });
+      else waiting.done.push(done);
+      this.next();
+    });
+  }
+
+  private next(): void {
+    if (this.busy) return;
+    const next = this.asks.shift();
+    if (next !== undefined) {
+      this.busy = true;
+      const finish = (worked: boolean) => {
+        this.busy = false;
+        for (const done of next.done) done(worked);
+        this.next();
+      };
+      void (next.ask.type === 'save' ? this.sendSave() : this.send(next.ask)).then(finish, () => finish(false));
+    } else if (this.left !== null) {
+      const left = this.left;
+      this.left = null;
+      this.set({ leaving: false });
+      left();
+    } else if (this.refreshDue) {
+      this.refreshDue = false;
+      void this.refresh();
+    }
+  }
+
+  /** Sends the save, and again on top of what the coordinator or another device changed meanwhile. */
+  private async sendSave(): Promise<boolean> {
+    if (!this.isUnsaved()) {
+      this.with = null;
+      return true;
+    }
+    let refusal = '';
+    for (let tries = 0; tries < SAVE_TRIES; tries++) {
+      const { panel, draft } = this.state;
+      if (panel === null || draft === null) return false;
+      // Without a revision there is nothing to save against: the panel is read first.
+      const { revision } = panel;
+      if (filled(revision)) {
+        const answer = await this.call('save', { revision, draft, ...this.with });
+        if (answer.error === null) {
+          this.saved(draft, answer.result);
+          return true;
+        }
+        refusal = answer.error.message;
+      }
+      const answer = await this.call('read', { room: true });
+      const latest = answer.result as Panel | null;
+      if (answer.error !== null) {
+        if (refusal === '') refusal = answer.error.message;
+        break;
+      }
+      if (!latest?.draft || latest.revision === revision) break;
+      const isSameSuggestion =
+        this.with === null || !('proposalId' in this.with) || latest.pending?.id === this.with.proposalId;
+      this.takeLatest(latest);
+      if (!isSameSuggestion) break;
+    }
+    this.refused(refusal);
+    return false;
+  }
+
+  private saved(sent: CoordinatorDraft, result: unknown): void {
+    const { panel, draft } = this.state;
+    if (panel === null || draft === null) return;
+    const answer = (result ?? {}) as Partial<Panel>;
+    this.with = null;
+    if (typeof answer.draft !== 'object' || !filled(answer.revision)) {
+      // Without the rules' ids, which only its next answer brings.
+      this.host.keep(null, { save: true });
+      this.refreshDue = true;
+      this.set({ panel: { ...panel, draft: sent, revision: null }, error: '' });
+      return;
+    }
+    const latest = withAllOwnRows({
+      ...panel,
+      draft: answer.draft,
+      revision: answer.revision,
+      stamp: answer.stamp,
+      pending: answer.pending ?? {},
+      ...(Array.isArray(answer.history) ? { history: answer.history } : {}),
+    });
+    this.host.keep(latest, { save: true });
+    // It tells what changed only when asked.
+    if (isOlder(panel)) this.refreshDue = true;
+    this.set({ panel: latest, draft: rebase(sent, draft, latest.draft), error: '' });
+  }
+
+  private refused(why: string): void {
+    this.drop();
+    // What was typed stays to be changed; a suggestion or a profile is simply not taken.
+    if (this.with !== null) this.putBack();
+    this.set({ error: why === '' ? 'This changed meanwhile. Look at it again.' : why });
+  }
+  /** Forgets what was asked after something that didn't work, and that the panel was to close. */
+  private drop(): void {
+    const waiting = this.asks;
+    this.asks = [];
+    for (const { done } of waiting) for (const each of done) each(false);
+    this.left = null;
+    if (this.state.leaving) this.set({ leaving: false });
+  }
+
+  private async send(ask: Exclude<Ask, { type: 'save' }>): Promise<boolean> {
+    const { panel, draft } = this.state;
+    const answer = await this.call(ask.type === 'handOver' ? 'validate' : ask.type, {
+      revision: panel?.revision,
+      proposalId: panel?.pending?.id,
+      draft,
+      ...(ask.type === 'undo' ? { number: ask.number } : {}),
+      ...(ask.type === 'saveProfile' ? { name: ask.name } : {}),
+    });
+    if (answer.error !== null) {
+      this.drop();
+      this.set({ error: answer.error.message });
+      return false;
+    }
+    this.answered(ask, (answer.result ?? {}) as Record<string, unknown>);
+    return true;
+  }
+  private answered(ask: Exclude<Ask, { type: 'save' }>, answer: Record<string, unknown>): void {
+    const { panel } = this.state;
+    if (panel === null) return;
+    switch (ask.type) {
+      case 'dismiss': {
+        const { stamp } = answer;
+        if (!filled(stamp)) this.refreshDue = true;
+        const next: Panel = { ...panel, pending: {}, ...(filled(stamp) ? { stamp } : {}) };
+        this.host.keep(next, { save: false });
+        this.set({ panel: next });
+        return;
+      }
+      case 'undo':
+        this.refreshDue = true;
+        return;
+      case 'saveProfile': {
+        const next = withAllOwnRows({ ...panel, profiles: answer.profiles as Panel['profiles'] });
+        // What a coordinator that isn't started yet was given stays out of the cache: the next one starts plain.
+        this.host.keep(this.fresh && this.plain !== null ? { ...next, draft: this.plain } : next, { save: false });
+        this.set({ panel: next });
+        return;
+      }
+      case 'preview': {
+        const { guide, worker } = answer as { guide?: string; worker?: string };
+        this.set({ preview: { guide: guide ?? '', worker: worker ?? '' } });
+        return;
+      }
+      case 'handOver': {
+        const draft = answer.draft as CoordinatorDraft;
+        const isPlain = same(withAllOwnRows({ ...panel, draft }).draft, this.plain);
+        this.host.onDraft(isPlain ? null : draft);
+        // It is with the chat now.
+        this.set({ panel: { ...panel, draft: this.state.draft ?? panel.draft } });
+      }
+    }
+  }
+
+  // ---- What the user does ----
+
+  /** Leaves the panel with `action` once everything is saved. What can't be saved keeps it open and says why. */
+  leave(action: () => void): void {
+    this.finishRow(true);
+    if (this.state.panel === null) return action();
+    if (this.fresh && !this.isUnsaved()) return action();
+    this.left = action;
+    this.set({ leaving: true });
+    if (this.isUnsaved()) void this.ask({ type: this.fresh ? 'handOver' : 'save' });
+    else this.next();
+  }
+
+  /** Says why something the panel's own rows asked the computer for didn't work. */
+  say(error: string): void {
+    this.set({ error });
+  }
+
+  /** Another page or part of the panel opens: what was typed counts. */
+  turn(): void {
+    this.finishRow(true);
+    this.save();
+  }
+
+  /** Whether the suggestion was dismissed. */
+  dismiss(): Promise<boolean> {
+    return this.ask({ type: 'dismiss' });
+  }
+  undo(number: number): Promise<boolean> {
+    return this.ask({ type: 'undo', number });
+  }
+  /** Saves the models, the switches and the playbook under `name`. */
+  saveProfile(name: string): Promise<boolean> {
+    return this.ask({ type: 'saveProfile', name });
+  }
+  readPlaybook(): Promise<boolean> {
+    this.set({ preview: null });
+    return this.ask({ type: 'preview' });
+  }
+
+  /** Takes the coordinator's suggestion. */
+  useSuggestion(): void {
+    const { id, draft } = this.state.panel?.pending ?? {};
+    if (id === undefined || draft === undefined) return;
+    this.finishRow(true);
+    this.with = { proposalId: id };
+    this.set({ draft });
+    this.save();
+  }
+  loadProfile(name: string): void {
+    const profile = this.state.panel?.profiles[name];
+    if (profile !== undefined) this.putTogether(profile, 'profile');
+  }
+  /** Everything that Settings has too follows it again. */
+  useSettings(): void {
+    const { draft } = this.state;
+    if (draft === null) return;
+    const config: Record<string, unknown> = { ...draft.config };
+    for (const [key, own] of Object.entries(config)) {
+      // How an older Ghostex reads the kinds of work, and what only the chat turns on.
+      if (['rules', 'fallback', 'cloudSubworkers'].includes(key)) continue;
+      if (key === 'mode' || key === 'profile') config[key] = '';
+      else if (key === 'lowUsage') config[key] = NO_LOW_USAGE;
+      else if (Array.isArray(own)) config[key] = [];
+      else config[key] = typeof own === 'object' && own !== null ? {} : null;
+    }
+    this.putTogether(config as Config, 'settings');
+  }
+  private putTogether(config: Config, together: 'profile' | 'settings'): void {
+    this.finishRow(true);
+    const { draft } = this.state;
+    if (draft === null) return;
+    this.set({ draft: { ...draft, config } });
+    if (this.isUnsaved()) this.with = { together };
+    this.save();
+  }
+
+  private putConfig(patch: Partial<Config>): void {
+    const { draft } = this.state;
+    if (draft === null) return;
+    this.set({ draft: { ...draft, config: { ...draft.config, ...patch } } });
+    this.save();
+  }
+  /** `null` and what Settings has are Settings' own. */
+  putSwitch(key: Switch | RowSwitch, on: boolean | null): void {
+    const base = this.state.panel?.defaults[key] ?? false;
+    this.putConfig({ [key]: on === base ? null : on });
+  }
+  putMode(mode: string): void {
+    const { panel, draft } = this.state;
+    if (panel === null || draft === null) return;
+    this.putConfig({ mode: mode === playbookMode(panel, draft).base ? '' : mode });
+  }
+  putLowUsage(patch: Partial<OwnRows['lowUsage']>): void {
+    const { panel, draft } = this.state;
+    if (panel === null || draft === null) return;
+    const { base } = lowUsage(panel, draft);
+    const own = Object.fromEntries(
+      Object.entries(patch).map(([key, value]) => [key, value === base[key as keyof typeof base] ? null : value]),
+    );
+    this.putConfig({ lowUsage: { ...NO_LOW_USAGE, ...draft.config.lowUsage, ...own } });
+  }
+  putComputerRule(id: string, rule: string | null): void {
+    const { panel, draft } = this.state;
+    const computer = panel?.computerRules?.find(({ serverId }) => serverId === id);
+    if (draft === null) return;
+    const { [id]: _, ...others } = draft.config.computerRules ?? {};
+    const isSame = rule === null || computer === undefined || rule === computer.rule;
+    this.putConfig({ computerRules: isSame ? others : { ...others, [id]: { name: computer.name, rule } } });
+  }
+  putKind(kind: WorkKind): void {
+    const { panel, draft } = this.state;
+    if (panel === null || draft === null) return;
+    this.putConfig({ work: putKind(kindsOf(panel.shared ?? {}), draft.config.work ?? [], kind) });
+  }
+  dropKind(id: string): void {
+    const { draft } = this.state;
+    if (draft !== null) this.putConfig({ work: dropKind(draft.config.work ?? [], id) });
+  }
+
+  /** Takes a typed text into the draft; `save` follows when the user leaves its box. */
+  type(path: TextPath, text: string): void {
+    const { panel, draft } = this.state;
+    if (panel !== null && draft !== null) this.set({ draft: withText(panel, draft, path, text) });
+  }
+  useBaseText(path: TextPath): void {
+    const { panel } = this.state;
+    if (panel === null) return;
+    this.type(path, baseText(panel, path));
+    this.save();
+  }
+
+  // ---- Rules and notes ----
+
+  /** Opens the box of a rule or a note, or of a new one. */
+  writeRow(list: MemoryList, was: MemoryRow | null): void {
+    this.finishRow(true);
+    this.set({ edit: { list, was, text: was === null ? '' : wordsOf(was) } });
+  }
+  typeRow(text: string): void {
+    const { edit } = this.state;
+    if (edit !== null) this.set({ edit: { ...edit, text } });
+  }
+  setNewWhen(when: StandingRuleTrigger): void {
+    this.set({ newWhen: when });
+  }
+  /**
+   * Takes what was typed in a rule or a note. An emptied one is removed. A new one without a word stays open unless the
+   * user goes `away`: its time may be picked first.
+   */
+  finishRow(away: boolean): void {
+    const { edit, newWhen } = this.state;
+    if (edit === null) return;
+    const text = edit.text.trim();
+    if (edit.was === null) {
+      if (text === '' && !away) return;
+      this.set({ edit: null, newWhen: 'always' });
+      if (text === '') return;
+      this.addRow(edit.list, isRules(edit.list) ? { id: '', when: newWhen, text, confirmed: true } : text);
+      this.save();
+      return;
+    }
+    this.set({ edit: null });
+    if (wordsOf(edit.was).trim() === text) return;
+    if (text === '') this.removeRow(edit.list, edit.was);
+    else this.changeRow(edit.list, edit.was, (row) => (typeof row === 'string' ? text : { ...row, text }));
+  }
+  setWhen(list: MemoryList, was: MemoryRow, when: StandingRuleTrigger): void {
+    this.changeRow(list, was, (row) => (typeof row === 'string' ? row : { ...row, when }));
+  }
+  keepRow(list: MemoryList, was: MemoryRow): void {
+    if (isHeard(was)) this.changeRow(list, was, (row) => (typeof row === 'string' ? row : { ...row, confirmed: true }));
+  }
+  removeRow(list: MemoryList, was: MemoryRow): void {
+    this.takeOut(list, was);
+    this.save();
+  }
+  /** Moves a rule or a note between this coordinator and all of the project's. */
+  moveRow(list: MemoryList, was: MemoryRow): void {
+    this.addRow(
+      otherList(list),
+      typeof was === 'string' ? was : { id: '', when: was.when, text: was.text, confirmed: true },
+    );
+    this.removeRow(list, was);
+  }
+
+  private putRows(list: MemoryList, rows: MemoryRow[]): void {
+    const { draft } = this.state;
+    if (draft !== null) this.set({ draft: { ...draft, [list]: rows as StandingRule[] & string[] } });
+  }
+  private addRow(list: MemoryList, row: MemoryRow): void {
+    const { draft } = this.state;
+    if (draft !== null) this.putRows(list, [...rowsOf(draft, list), row]);
+  }
+  private takeOut(list: MemoryList, was: MemoryRow): void {
+    const { draft } = this.state;
+    if (draft === null) return;
+    const all = rowsOf(draft, list);
+    const at = placeOf(all, was);
+    if (at >= 0) this.putRows(list, all.filter((_, other) => other !== at));
+  }
+  private changeRow(list: MemoryList, was: MemoryRow, next: (row: MemoryRow) => MemoryRow): void {
+    const { draft } = this.state;
+    if (draft === null) return;
+    const all = rowsOf(draft, list);
+    const at = placeOf(all, was);
+    if (at < 0) return;
+    this.putRows(list, all.map((row, other) => (other === at ? next(row) : row)));
+    this.save();
+  }
+}

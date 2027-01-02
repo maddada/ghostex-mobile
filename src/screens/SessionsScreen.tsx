@@ -25,7 +25,7 @@ import {
 import { CountBadge } from '../components/common/CountBadge';
 import { setNewChatOpener } from './sessions-screen/newChatOpener';
 import { setAgentMenuOpener, setNewSessionOpener, type AgentMenuPlace } from './sessions-screen/newSessionOpener';
-import { prefetchCoordinatorDetails } from '../coordinators/coordinatorCache';
+import { readPanelAhead } from '../coordinators/controlPanelCache';
 import { SessionsScreenOverlays, tileCountsLine } from './sessions-screen/SessionsScreenOverlays';
 import {
   agentSpaceOfProject,
@@ -1303,11 +1303,7 @@ export default function SessionsScreen({ navigation }: Props) {
       runCreationFlow(target, command, message, undefined, beforeOpen === undefined ? undefined : { beforeOpen }),
     openSessionMenu: (target, item) => {
       if (item.session.isCoordinator || item.session.isChief) {
-        prefetchCoordinatorDetails(target, {
-          projectId: item.session.projectId,
-          sessionId: item.session.sessionId,
-          globalRef: item.session.globalRef,
-        });
+        readPanelAhead(target, item.session.projectId, item.session.sessionId);
       }
       setOverlay({ kind: 'sessionMenu', ctx: { machine: target, item }, menuPath: [] });
     },
@@ -1747,11 +1743,7 @@ export default function SessionsScreen({ navigation }: Props) {
         machineId,
         (target) => {
           if (item.session.isCoordinator || item.session.isChief) {
-            prefetchCoordinatorDetails(target, {
-              projectId: item.session.projectId,
-              sessionId: item.session.sessionId,
-              globalRef: item.session.globalRef,
-            });
+            readPanelAhead(target, item.session.projectId, item.session.sessionId);
           }
           const sessionOptions = () =>
             setOverlay({ kind: 'sessionMenu', ctx: { machine: target, item }, menuPath: [] });

@@ -27,6 +27,7 @@ import type {
 import { claudeCloudCloseSleeps } from '../../contract/claudeCloud';
 import type { MenuAnchor } from '../../components/sessions/ContextMenu';
 import type { GhostexSession } from '../../contract/mobileSummary';
+import type { PanelOf } from '../../coordinators/control-panel/ControlPanelSheet';
 import { SessionCopy } from '../../copy';
 import type { OptimisticInventoryChange } from '../../inventory/optimistic';
 import {
@@ -75,12 +76,10 @@ export type Overlay =
   | { kind: 'sessionLinks'; ctx: SessionContext }
   /** Move to Project's project sheet, for a chat in No project (./move-to-project.ts). */
   | { kind: 'moveToProject'; ctx: SessionContext }
-  /** An orchestrator's Goal & Instructions or Memory editor (./CoordinatorDetailsSheet.tsx). */
-  | { kind: 'coordinatorDetails'; ctx: SessionContext; mode: 'goal' | 'memory' }
+  /** A coordinator's Control panel (coordinators/control-panel/ControlPanelSheet.tsx). */
+  | { kind: 'controlPanel'; of: PanelOf }
   /** Make Coordinator's question and goal (./MakeCoordinatorDialog.tsx). */
   | { kind: 'makeCoordinator'; ctx: SessionContext }
-  /** An orchestrator's playbook, read-only (./CoordinatorPlaybookSheet.tsx). */
-  | { kind: 'coordinatorPlaybook'; ctx: SessionContext }
   /** Export's result: the exported path. */
   | { kind: 'exportedTranscript'; exported: ExportedTranscript }
   | { kind: 'projectMenu'; ctx: ProjectContext; menuPath: readonly string[] }

@@ -22,17 +22,10 @@ import NoticeToast, { type Notice } from '../../components/common/NoticeToast';
 import { runGhostexCli } from '../../components/sessions/cli';
 import { resolveGitHostProvider } from '../../contract/gitProvider';
 import type { GhostexSession } from '../../contract/mobileSummary';
-import {
-  fetchCoordinatorDetails,
-  getCachedCoordinatorDetails,
-  saveCoordinatorDetailsRpc,
-} from '../../coordinators/coordinatorCache';
+import { MenuControlPanel, type PanelOf } from '../../coordinators/control-panel/ControlPanelSheet';
 import { useInventoryStore } from '../../inventory/store';
 import { machineName, type MachineRecord } from '../../machines/store';
 import { runSessionCommand } from '../../sessions/sessionCommands';
-import CoordinatorDetailsSheet, {
-  type CoordinatorDetailsMode,
-} from '../sessions-screen/CoordinatorDetailsSheet';
 import {
   cancelDelayedSendSessionAction,
   closeSessionAction,
@@ -41,7 +34,6 @@ import {
   type BulkSessionAction,
 } from '../sessions-screen/session-actions';
 import {
-  COORDINATOR_UPDATED_NOTICE,
   COPY_NOTICES,
   copyWithNotice,
   makeMainCoordinator,
@@ -60,7 +52,7 @@ export type SessionMenuTarget = { machineId: string; sessionId: string };
 
 type Sheet =
   | { kind: 'none' }
-  | { kind: 'coordinatorDetails'; machine: MachineRecord; session: GhostexSession; mode: CoordinatorDetailsMode }
+  | { kind: 'controlPanel'; of: PanelOf }
   | { kind: 'makeCoordinator'; machine: MachineRecord; session: GhostexSession }
   | { kind: 'workLinkPicker'; machine: MachineRecord; session: GhostexSession; linkKind: WorkLinkKind };
 
@@ -77,8 +69,6 @@ export type SessionMenuRunnerDeps = {
   exportTranscript: () => void;
   /** Close After Done for the selected session. */
   toggleCloseAfterDone: () => void;
-  /** The coordinator's playbook sheet, on its own computer and project (Coordinator › View Playbook). */
-  viewPlaybook: (machine: MachineRecord, session: GhostexSession) => void;
   /** Where the notice stands above the screen's bottom edge. */
   noticeBottom: number;
 };
@@ -89,7 +79,6 @@ export function useSessionMenuRunner({
   editDelayedSend,
   exportTranscript,
   toggleCloseAfterDone,
-  viewPlaybook,
   noticeBottom,
 }: SessionMenuRunnerDeps): {
   run: (target: SessionMenuTarget, command: SidebarMenuCommand) => void;
@@ -186,12 +175,11 @@ export function useSessionMenuRunner({
           return;
         case 'coordinatorSessionAction':
           switch (command.action) {
-            case 'goal':
-            case 'memory':
-              setSheet({ kind: 'coordinatorDetails', machine, session, mode: command.action });
-              return;
-            case 'viewPlaybook':
-              viewPlaybook(machine, session);
+            case 'controlPanel':
+              setSheet({
+                kind: 'controlPanel',
+                of: { machine, projectId: session.projectId, sessionId: session.sessionId },
+              });
               return;
             case 'makeMain':
               void makeMainCoordinator(machine, session, feedback);
@@ -217,38 +205,13 @@ export function useSessionMenuRunner({
       notify,
       runAction,
       toggleCloseAfterDone,
-      viewPlaybook,
     ],
   );
 
   const close = useCallback(() => setSheet(NO_SHEET), []);
 
   let sheetView: ReactNode = null;
-  if (sheet.kind === 'coordinatorDetails') {
-    const { machine, session, mode } = sheet;
-    const target = {
-      projectId: session.projectId,
-      sessionId: session.sessionId,
-      globalRef: session.globalRef,
-      title: sessionTitle(session),
-    };
-    sheetView = (
-      <CoordinatorDetailsSheet
-        key={`${machine.id}:${session.projectId}:${session.sessionId}:${mode}`}
-        mode={mode}
-        knownTitle={target.title}
-        initialDetails={getCachedCoordinatorDetails(machine.id, session.projectId, session.sessionId)}
-        computerName={machineName(machine)}
-        load={() => fetchCoordinatorDetails(machine, target, { includeStandingRules: mode === 'memory' })}
-        onSave={async (edit) => {
-          await saveCoordinatorDetailsRpc(machine, target, edit);
-          close();
-          notify(COORDINATOR_UPDATED_NOTICE, false);
-        }}
-        onCancel={close}
-      />
-    );
-  } else if (sheet.kind === 'makeCoordinator') {
+  if (sheet.kind === 'makeCoordinator') {
     const { machine, session } = sheet;
     sheetView = (
       <MakeCoordinatorDialog
@@ -312,6 +275,7 @@ export function useSessionMenuRunner({
     sheets: (
       <>
         {sheetView}
+        <MenuControlPanel of={sheet.kind === 'controlPanel' ? sheet.of : null} onClose={close} />
         <NoticeToast notice={notice} bottom={noticeBottom} />
       </>
     ),

@@ -587,33 +587,6 @@ export function acknowledgeCoordinatorThreadsCommand(globalRef: string): string 
   return `ghostex coordinator acknowledge-threads ${shellQuote(requireId(globalRef, 'session reference'))} --json`;
 }
 
-/** An orchestrator's goal, instructions, memory and threads: `ghostex coordinator status --coordinator <ref> --json`. */
-/** The playbook a project's coordinators read, as text: `ghostex coordinator guide --project-id <id>`. */
-export function coordinatorGuideCommand(projectId: string): string {
-  return `ghostex coordinator guide --project-id ${shellQuote(requireId(projectId, 'project'))}`;
-}
-
-export function coordinatorStatusCommand(globalRef: string): string {
-  return `ghostex coordinator status --coordinator ${shellQuote(requireId(globalRef, 'orchestrator'))} --json`;
-}
-
-/**
- * Saves an orchestrator's Goal & Instructions or its whole Memory in one call:
- * `ghostex coordinator edit --coordinator <ref> [--goal=…] [--instructions=…] [--notes-json=…] --json`.
- */
-export function coordinatorEditCommand(
-  globalRef: string,
-  edit: { goal?: string; instructions?: string; notes?: readonly string[] },
-): string {
-  return (
-    `ghostex coordinator edit --coordinator ${shellQuote(requireId(globalRef, 'orchestrator'))}` +
-    (edit.goal === undefined ? '' : ` --goal=${shellQuote(edit.goal)}`) +
-    (edit.instructions === undefined ? '' : ` --instructions=${shellQuote(edit.instructions)}`) +
-    (edit.notes === undefined ? '' : ` --notes-json=${shellQuote(JSON.stringify(edit.notes))}`) +
-    ' --json'
-  );
-}
-
 /**
  * Mark Thread Done (closes its session) or Reopen Thread (resumes it):
  * `ghostex coordinator resolve|reopen <ref> --json`, the verbs the desktop's rows share through

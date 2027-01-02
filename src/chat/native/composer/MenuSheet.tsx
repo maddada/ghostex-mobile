@@ -255,8 +255,6 @@ export type MenuSheetProps = {
   onDismissed?: () => void;
   /** A search field over the rows (`MenuSearch`). */
   search?: MenuSearch | null;
-  /** Fires when the user navigates into a submenu page. */
-  onOpenSubmenu?: (title: string) => void;
 };
 
 export function MenuSheet(props: MenuSheetProps) {
@@ -272,7 +270,6 @@ function MenuSheetBody({
   header,
   onDismissed,
   search,
-  onOpenSubmenu,
   onAfterClose,
 }: MenuSheetProps & { onAfterClose: () => void }) {
   const styles = useStyles();
@@ -358,9 +355,7 @@ function MenuSheetBody({
               onRun={run}
               onOpen={(child) => {
                 confirm.disarm();
-                const submenuTitle = child.title ?? '';
-                onOpenSubmenu?.(submenuTitle);
-                setPath([...opened, { id: child.id ?? '', label: submenuTitle }]);
+                setPath([...opened, { id: child.id ?? '', label: child.title ?? '' }]);
               }}
               confirm={confirm}
             />

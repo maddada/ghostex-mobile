@@ -1,7 +1,7 @@
 /**
  * The Thread models rows: each kind of work with the models its threads start on, and the sheet with the rest of it
  * (its name and when it counts, another provider than the work, which model it starts with, the computer). Settings ›
- * Coordinators (CoordinatorsPage.tsx) and a coordinator's Control panel (chat/native/composer/CoordinatorControl.tsx)
+ * Coordinators (CoordinatorsPage.tsx) and a coordinator's Control panel (coordinators/control-panel/ModelsPage.tsx)
  * show the same ones: the owner says what to show and saves what `onChange` says.
  *
  * A model is picked in the chat's model sheet (`ModelMenuSheet.tsx`), which the computer projects over the agents that
@@ -57,6 +57,7 @@ import {
   type WorkPick,
 } from '../../coordinators/workKinds';
 import { t } from '../../i18n';
+import { fill } from '../../i18n/fill';
 import type { MachineConnectionTarget } from '../../machines/credentials';
 import { useHour24 } from '../../time/clock';
 import { favorites, toggleFavorite } from './AutopilotSupervisorRows';
@@ -324,6 +325,7 @@ export function CoordinatorWorkKinds({
       <HereLine />
     ) : row.changed ? (
       <HereLine
+        settings={row.settings}
         onUseSettings={() => {
           if (disabled) return;
           setEditing(null);
@@ -593,10 +595,10 @@ function Notes({ notes }: { notes: string[] }) {
 }
 
 /**
- * How a Control panel's row stands to Settings: "Changed here" with its way back, or "Only in this coordinator". A row
- * without it follows Settings.
+ * How a Control panel's row stands to Settings: "Changed here" with what Settings says (`settings`) and its way back, or
+ * "Only in this coordinator". A row without it follows Settings.
  */
-export function HereLine({ onUseSettings }: { onUseSettings?: () => void }) {
+export function HereLine({ settings, onUseSettings }: { settings?: string | undefined; onUseSettings?: () => void }) {
   const P = useTranscriptTheme();
   return (
     <View style={local.here}>
@@ -604,6 +606,9 @@ export function HereLine({ onUseSettings }: { onUseSettings?: () => void }) {
       <Text style={[local.hereText, { color: P.foreground }]}>
         {t(onUseSettings === undefined ? 'Only in this coordinator' : 'Changed here')}
       </Text>
+      {settings === undefined ? null : (
+        <Text style={[local.hereText, { color: P.muted }]}>{fill('Settings: {value}', { value: settings })}</Text>
+      )}
       {onUseSettings === undefined ? null : (
         <Pressable
           accessibilityRole="button"
@@ -751,7 +756,7 @@ export function TextAction({
   disabled = false,
   onPress,
 }: {
-  icon?: 'plus' | 'trash';
+  icon?: 'plus' | 'trash' | 'eye';
   label: string;
   disabled?: boolean;
   onPress: () => void;

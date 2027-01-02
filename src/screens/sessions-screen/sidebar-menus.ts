@@ -133,11 +133,11 @@ export type SidebarMenuCommand =
   | { type: 'projectOwn'; action: ProjectOwnAction }
   /** The phone's own row: a Claude cloud session's terminal, whose tap opens claude.ai (`contract/claudeCloud.ts`). */
   | { type: 'claudeCloudTerminal'; sessionId: string }
-  /** gx-core `MenuCommand::coordinator_session`: an orchestrator's Goal & Instructions / Memory / View playbook, a thread's Mark Thread Done / Reopen Thread. */
+  /** gx-core `MenuCommand::coordinator_session`: an orchestrator's Control Panel… and Make Main Coordinator, a thread's Mark Thread Done / Reopen Thread. */
   | {
       type: 'coordinatorSessionAction';
       sessionId: string;
-      action: 'goal' | 'memory' | 'viewPlaybook' | 'markDone' | 'reopen' | 'makeMain' | 'unlinkLead';
+      action: 'controlPanel' | 'markDone' | 'reopen' | 'makeMain' | 'unlinkLead';
     }
   | {
       type: 'projectMembership';
@@ -880,24 +880,28 @@ function coordinatorPlaceRows(
     /*
      * CDXC:Coordinators 2026-11-16 DECISION:
      * User (Android screenshot of a coordinator's long-press menu): "the context menu for coordinator is too long. Also
-     * view playbook didn't have icon. Pls put all these under 1 menu". Goal & Instructions, Memory, View Playbook and
-     * Sleep Inactive Threads are one Coordinator submenu (the crown icon) where the loose rows were, and since
-     * 2026-12-27 Make Main Coordinator is in it too ("please move "make main coordinator" to under coordinator sub
-     * menu"). The desktop got the same (gx-core `coordinator_rows`, which this must match; it also lists Playbook
-     * Overrides…, which the phone has no editor for).
+     * view playbook didn't have icon. Pls put all these under 1 menu". Every coordinator row is in one Coordinator
+     * submenu (the crown icon) where the loose rows were, and since 2026-12-27 Make Main Coordinator is in it too
+     * ("please move "make main coordinator" to under coordinator sub menu"). The desktop got the same (gx-core
+     * `coordinator_rows`, which this must match; it also lists Move Coordinator…, which the phone can't do).
+     *
+     * CDXC:CoordinatorControl 2027-01-02 DECISION:
+     * User: "we should merge the memory and other stuff that we have in the context menu for coordinators separated
+     * from the control panel so they are all under the control panel". Control Panel… stands for Goal &
+     * Instructions…, Memory… and View Playbook. Where Make Main and Sleep Inactive Threads go (Q4408): "in the menu",
+     * under a line.
      */
     const children: SidebarMenuItem[] = [
-      row('Goal & Instructions…', 'checklist', coordinatorAction(session, 'goal')),
-      row('Memory…', 'brain', coordinatorAction(session, 'memory')),
-      // CDXC:Coordinators 2026-11-09 (gx-core `coordinator_rows`): the playbook this coordinator reads.
-      row('View Playbook', 'book', coordinatorAction(session, 'viewPlaybook')),
+      row('Control Panel…', 'adjustments-horizontal', coordinatorAction(session, 'controlPanel')),
     ];
+    const others: SidebarMenuItem[] = [];
     // CDXC:Coordinators 2026-11-10 (gx-core `coordinator_rows`): gives this coordinator its project's
     // main-coordinator label; hidden on the main one and on Chief of Staff.
     if (!session.isMainCoordinator && !session.isChief) {
-      children.push(row('Make Main Coordinator', 'coordinator-crown-points', coordinatorAction(session, 'makeMain')));
+      others.push(row('Make Main Coordinator', 'coordinator-crown-points', coordinatorAction(session, 'makeMain')));
     }
-    if (sleepInactive !== null) children.push(sleepInactive);
+    if (sleepInactive !== null) others.push(sleepInactive);
+    if (others.length > 0) children.push(separator(), ...others);
     rows.push(submenu(entryLabel(layout, 'coordinator'), entryIcon(layout, 'coordinator'), children));
   } else if (session.isSubworker) {
     // CDXC:SubworkerSessions 2026-12-24 (gx-core `coordinator_rows`): the user keeps it as an ordinary session, which
@@ -928,7 +932,7 @@ function threadRows(session: GhostexSession, layout: SessionMenuLayout): Sidebar
 
 function coordinatorAction(
   session: GhostexSession,
-  action: 'goal' | 'memory' | 'viewPlaybook' | 'markDone' | 'reopen' | 'makeMain' | 'unlinkLead',
+  action: 'controlPanel' | 'markDone' | 'reopen' | 'makeMain' | 'unlinkLead',
 ): SidebarMenuCommand {
   return { type: 'coordinatorSessionAction', sessionId: session.sessionId, action };
 }

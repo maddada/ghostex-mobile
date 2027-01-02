@@ -1768,11 +1768,6 @@ export const ProjectAutopilotCopy = localized({
   failed: "Your computer didn't save it. Try again.",
 } as const);
 
-/** A coordinator's Details › Notes. */
-export const CoordinatorNotesCopy = localized({
-  passedOn: 'The coordinator passes on the notes a thread needs when it briefs it.',
-} as const);
-
 /** What became of a failed dictation's recording, at the end of its message (voice/dictation.ts `keptSentence`). */
 export const DictationKeptCopy = localized({
   onComputer: 'Your recording is in Settings > Voice > Past recordings.',
