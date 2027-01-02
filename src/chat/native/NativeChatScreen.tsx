@@ -1182,6 +1182,7 @@ export default function NativeChatScreen({
                     givesWay={dockGivesWay}
                     artFrame={column}
                     {...(dockCap !== undefined ? { maxHeight: dockCap } : {})}
+                    {...(columnFrame.height < 0 ? {} : { space: dockSpace })}
                     gapBelow={composerShown ? STACK_GAP - COMPOSER_TOP_PADDING : 0}
                   />
                 </PageHostContext.Provider>

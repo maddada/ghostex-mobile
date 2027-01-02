@@ -11,6 +11,7 @@ await import('./PillsStrip');
 const { cardsUnderErrorsShown, chatCardsShown, chatErrorCardsShown } = await import('./NativeChatCards');
 const { passingPlace, restingPlace } = await import('./PassingLines');
 const { questionRoom } = await import('./QuestionCard');
+const { dockFloor } = await import('./WorkCards');
 
 const withCard = (tone: string) => ({ composerCards: [{ id: 'branchChanged', tone, title: 'Branch changed' }] }) as never;
 
@@ -82,4 +83,12 @@ test('a question in the place of the chat box fits over the keyboard, with the l
   expect(at(412, 219, 89)).toBe(both(130));
   // Without an Inbox nothing gives way, however low it is.
   expect(at(360, 90, 0)).toBe(both(90));
+});
+
+test("the Inbox keeps its bar when room is short, but the chat box comes first", () => {
+  expect(dockFloor(46, undefined)).toBe(undefined);
+  expect(dockFloor(46, 300)).toBe(46);
+  // A phone on its side with the keyboard up: what is left over the chat box, or nothing.
+  expect(dockFloor(46, 20)).toBe(20);
+  expect(dockFloor(46, -30)).toBe(0);
 });
