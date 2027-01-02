@@ -428,7 +428,7 @@ function PageCardBody({
     <Pressable
       style={({ pressed }) => [
         styles.card,
-        delivered && styles.delivered,
+        styles.previewCard,
         { backgroundColor: cardSurface, borderColor: pressed ? theme.muted : theme.border },
       ]}
       onPress={open}
@@ -554,8 +554,8 @@ function PageCardBody({
 
 const styles = chatTextSheet({
   card: { borderWidth: 1, borderRadius: VISUAL.radius, overflow: 'hidden' },
-  // As wide as on the desktop (page_card.rs `DELIVERED_WIDTH`): a phone's chat is narrower than that.
-  delivered: { maxWidth: 460 },
+  // As wide as on the desktop (page_card.rs `PREVIEW_MAX_WIDTH`): a phone's chat is narrower than that.
+  previewCard: { maxWidth: 460 },
   bar: {
     flexDirection: 'row',
     alignItems: 'center',
