@@ -2,7 +2,7 @@
  * Settings › Coordinators: the computer's Settings › Coordinators for one computer (the setup is each computer's own:
  * its gxserver keeps it and every coordinator there starts threads from it). Read and saved through that computer's
  * `/api/readCoordinatorSettings` and `/api/setCoordinatorSettings` (server/src/coordinators/settings.rs), and its Thread models picker through `/api/coordinatorWorkMenu`
- * (CoordinatorWorkPickRows.tsx). A computer whose Ghostex predates the page
+ * (CoordinatorWorkKinds.tsx). A computer whose Ghostex predates the page
  * answers none of them, so the page shows one card asking to update it; a coordinator's View playbook sheet keeps
  * working there.
  *
@@ -19,10 +19,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { chatMachineLink, unreachableMessage } from '../../chat/rust/machine-link';
+import { fixedKind, kindsOf, LOW_USAGE, type NoRoom, type WorkKind, type WorkPick } from '../../coordinators/workKinds';
 import { machineName, type MachineRecord } from '../../machines/store';
 import { useSettingsComputer } from '../../settings/settingsComputer';
 import { CoordinatorCopyFromMain } from './CoordinatorCopyFromMain';
-import { CoordinatorWorkPickRows, type NoRoom, type WorkPickLabels } from './CoordinatorWorkPickRows';
+import { CoordinatorWorkKinds, type WorkKindsChange } from './CoordinatorWorkKinds';
 import { SettingsSection } from './SectionBoundary';
 import {
   Caption,
@@ -36,13 +37,8 @@ import {
 } from './SettingsControls';
 
 const CALL_TIMEOUT_MS = 15_000;
-/** The kinds of work: the setup's key, what the page sends, the row's title. */
-const KINDS = [
-  { key: 'large', kind: 'large', title: 'Large and complex work' },
-  { key: 'hard', kind: 'focused', title: 'Hard, focused work' },
-  { key: 'simple', kind: 'simple', title: 'Simple work' },
-] as const;
-
+/** With the models that have no room now. */
+const READ = { room: true };
 type Agent = {
   agentId: string;
   name: string;
@@ -51,18 +47,20 @@ type Agent = {
   models: { value: string; label: string; efforts?: { value: string; label: string }[] }[];
 };
 type View_ = {
-  /** Only a read on a computer that knows about usage includes this. */
-  noRoom?: NoRoom[];
   setup: {
-    work: Partial<Record<'large' | 'hard' | 'simple', WorkPickLabels>>;
+    work: Partial<Record<'large' | 'hard' | 'simple', WorkPick>>;
     /** The models after the first one; a computer from before 2027-01-01 answers none. */
-    then?: Partial<Record<'large' | 'hard' | 'simple', WorkPickLabels[]>>;
+    then?: Partial<Record<'large' | 'hard' | 'simple', WorkPick[]>>;
+    /** Every kind of work, the user's own too; a computer from before 2027-01-02 answers none. */
+    allKinds?: WorkKind[];
     /** Whether a thread whose model runs out goes on with the next one by itself. */
     carryOn?: boolean;
     lowUsage?: { choice?: string; otherAgent?: string };
   };
   agents: Agent[];
-  computers: { name: string; local?: boolean; allowed?: boolean }[];
+  computers: { name: string; serverId?: string; local?: boolean; offline?: boolean; allowed?: boolean }[];
+  /** The models that new threads skip now; only a read answers it. */
+  noRoom?: NoRoom[];
   /** "Continue worker threads after Ghostex closes"; a computer from before 2026-12-16 answers none. */
   continueWorkersAfterRestart?: boolean;
   /** "Close finished workers"; a computer from before 2026-12-24 answers none. */
@@ -77,8 +75,7 @@ function agentName(name: string): string {
 
 async function call<T>(machine: MachineRecord, method: string, params: Record<string, unknown>): Promise<Answer<T>> {
   try {
-    const request = method === 'readCoordinatorSettings' ? { ...params, room: true } : params;
-    const answer = await chatMachineLink(machine).rpc(method, request, CALL_TIMEOUT_MS);
+    const answer = await chatMachineLink(machine).rpc(method, params, CALL_TIMEOUT_MS);
     if (answer.error !== null) {
       const outdated = /unknown|not a gxserver|no gxserver endpoint/i.test(answer.error.message);
       return { result: null, error: answer.error.message, outdated };
@@ -124,11 +121,6 @@ export default function CoordinatorsPage() {
   /** The computer has no coordinator settings yet: the 15-second read stops asking it. */
   const outdatedRef = useRef(false);
 
-  // Saves and picker answers omit usage. Keep it for matching models until the next read.
-  const saved = useCallback((page: View_) => {
-    setView((previous) => ({ ...page, noRoom: page.noRoom ?? previous?.noRoom }));
-  }, []);
-
   const send = useCallback(
     async (method: string, params: Record<string, unknown>) => {
       if (machine === null) return;
@@ -145,9 +137,11 @@ export default function CoordinatorsPage() {
       if (current !== generation.current) return;
       if (isRead && (saving.current > 0 || startedAfter !== changes.current)) return;
       outdatedRef.current = answer.outdated;
+      // Another change is still on its way: this answer is from before it.
+      if (answer.result !== null && saving.current > 0) return;
       if (answer.result !== null) {
-        if (isRead) setView(answer.result);
-        else saved(answer.result);
+        const next = answer.result;
+        setView((shown) => (isRead ? next : { ...next, noRoom: next.noRoom ?? shown?.noRoom }));
         setError(null);
         setOutdated(false);
         return;
@@ -156,11 +150,11 @@ export default function CoordinatorsPage() {
       setError(answer.error);
       // A refused change: show what the computer has, keeping the error on screen.
       if (!isRead)
-        void call<View_>(machine, 'readCoordinatorSettings', {}).then((read) => {
+        void call<View_>(machine, 'readCoordinatorSettings', READ).then((read) => {
           if (current === generation.current && saving.current === 0 && read.result !== null) setView(read.result);
         });
     },
-    [machine, saved],
+    [machine],
   );
 
   useEffect(() => {
@@ -169,9 +163,9 @@ export default function CoordinatorsPage() {
     setView(null);
     setError(null);
     setOutdated(false);
-    void send('readCoordinatorSettings', {});
+    void send('readCoordinatorSettings', READ);
     const timer = setInterval(() => {
-      if (!outdatedRef.current) void send('readCoordinatorSettings', {});
+      if (!outdatedRef.current) void send('readCoordinatorSettings', READ);
     }, 15_000);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -191,7 +185,7 @@ export default function CoordinatorsPage() {
           key={machine.id}
           machine={machine}
           machines={machines}
-          onChanged={() => void send('readCoordinatorSettings', {})}
+          onChanged={() => void send('readCoordinatorSettings', READ)}
         />
       ) : null}
       {outdated ? (
@@ -205,7 +199,7 @@ export default function CoordinatorsPage() {
           title="Couldn't reach the coordinator setup"
           detail={error}
           actions={
-            view === null ? [{ label: 'Try again', onPress: () => void send('readCoordinatorSettings', {}) }] : []
+            view === null ? [{ label: 'Try again', onPress: () => void send('readCoordinatorSettings', READ) }] : []
           }
         />
       ) : null}
@@ -219,11 +213,10 @@ export default function CoordinatorsPage() {
           machine={machine}
           view={view}
           set={(change) => void send('setCoordinatorSettings', change)}
-          reread={() => void send('readCoordinatorSettings', {})}
-          onView={(page) => {
+          reread={() => void send('readCoordinatorSettings', READ)}
+          onView={(next) => {
             changes.current += 1;
-            saved(page as View_);
-            void send('readCoordinatorSettings', {});
+            setView((shown) => ({ ...next, noRoom: next.noRoom ?? shown?.noRoom }));
             setError(null);
           }}
           onError={setError}
@@ -246,18 +239,15 @@ function CoordinatorsBody({
   set: (change: Record<string, unknown>) => void;
   /** Reads the setup again after a switch that is kept beside it was saved. */
   reread: () => void;
-  /** A Thread models pick's answer: the page's new state. */
-  onView: (page: unknown) => void;
+  /** The page as a change leaves it, before the computer answers. */
+  onView: (next: View_) => void;
   onError: (message: string) => void;
 }) {
   const agents = view.agents ?? [];
   const low = view.setup.lowUsage ?? {};
-  const then = view.setup.then;
-  const models = KINDS.map(({ key }) => {
-    const first = view.setup.work[key];
-    return first === undefined ? [] : [first, ...(then?.[key] ?? [])];
-  });
-  const several = models.some((list) => list.length > 1);
+  const kinds = kindsOf(view.setup);
+  const ownKinds = Array.isArray(view.setup.allKinds);
+  const several = kinds.some((kind) => kind.models.length > 1);
   const choice = low.choice === 'switch' || low.choice === 'stay' ? low.choice : 'ask';
 
   /** "Continue worker threads after Ghostex closes" as last read or just switched; null when the computer does not answer it. */
@@ -275,6 +265,36 @@ function CoordinatorsBody({
     if (typeof view.closeFinishedWorkers === 'boolean') setCloseFinished(view.closeFinishedWorkers);
   }, [view.closeFinishedWorkers]);
 
+  const changeKinds = (change: WorkKindsChange): void => {
+    switch (change.type) {
+      case 'put': {
+        const { kind, work } = change;
+        if (!ownKinds) {
+          // From before own kinds of work.
+          if (work !== undefined) set({ work });
+          return;
+        }
+        if (kinds.some((entry) => entry.id === kind.id))
+          onView({
+            ...view,
+            setup: { ...view.setup, allKinds: kinds.map((entry) => (entry.id === kind.id ? kind : entry)) },
+          });
+        const { id, models, mostLeft, computer } = kind;
+        // What the fixed ones don't have is left out.
+        set({ kind: fixedKind(id) === undefined ? kind : { id, models, mostLeft, computer } });
+        return;
+      }
+      case 'remove':
+        set({ removeKind: change.id });
+        return;
+      case 'page':
+        onView(change.page as View_);
+        reread();
+        return;
+      case 'useSettings':
+    }
+  };
+
   return (
     <>
       <SettingsSection name="settings:coordinators:models">
@@ -286,19 +306,20 @@ function CoordinatorsBody({
               : 'The agent, model and effort a coordinator starts a thread on, for each kind of work. It uses another only when you ask it to.'
           }
         />
-        <SettingsGroup>
-          <CoordinatorWorkPickRows
-            machine={machine}
-            kinds={KINDS}
-            picks={models}
-            lists={then != null}
-            noRoom={view.noRoom}
-            set={set}
-            icons={Object.fromEntries(agents.map((agent) => [agent.agentId, agent.icon ?? '']))}
-            onView={onView}
-            onError={onError}
-          />
-        </SettingsGroup>
+        <CoordinatorWorkKinds
+          machine={machine}
+          rows={kinds.map((kind) => ({ kind, only: false, changed: false }))}
+          agents={agents}
+          noRoom={view.noRoom}
+          computers={view.computers.flatMap(({ serverId, name, offline = false, local = false }) =>
+            serverId === undefined || serverId === '' ? [] : [{ id: serverId, name, offline, local }],
+          )}
+          ownKinds={ownKinds}
+          lists={ownKinds || view.setup.then != null}
+          call={(method, params) => chatMachineLink(machine).rpc(method, params, CALL_TIMEOUT_MS)}
+          onChange={changeKinds}
+          onError={onError}
+        />
       </SettingsSection>
       <SettingsSection name="settings:coordinators:low-usage">
         <SectionHeader title="When usage runs low" />
@@ -317,11 +338,7 @@ function CoordinatorsBody({
               'Switch agent: once every account of an agent has little room left, new threads start on the agent you pick below.',
               'Ask me: the coordinator asks you once before it does that. Wait for reset: new threads wait for the same agent.',
             ]}
-            options={[
-              { value: 'switch', label: 'Switch agent' },
-              { value: 'ask', label: 'Ask me' },
-              { value: 'stay', label: 'Wait for reset' },
-            ]}
+            options={LOW_USAGE}
             value={choice}
             onChange={(next) => set({ lowUsage: next })}
           />
