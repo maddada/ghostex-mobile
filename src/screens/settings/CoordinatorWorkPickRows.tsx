@@ -1,5 +1,5 @@
 /**
- * Settings › Coordinators › Thread models on the phone: each kind of work is one row with its pick's agent logo,
+ * Settings › Coordinators › Thread models on the phone: each kind of work lists its models with their agent logo,
  * model and effort that opens the chat's model sheet (`ModelMenuSheet.tsx`), as the Autopilot supervisor rows do
  * (`AutopilotSupervisorRows.tsx`). The computer projects the sheet over the agents that can start threads and saves a
  * pick into its shared coordinator setup (`/api/coordinatorWorkMenu`, server/src/server/coordinator_work_menu.rs in
@@ -9,9 +9,10 @@
  * ability to pick a model ... no need for 2 dropdowns") is in server/src/server/coordinator_work_menu.rs (main repo);
  * the desktop's rows are apps/desktop/src/app/window/settings_modal/tabs/coordinators/work_picker.rs.
  *
- * CDXC:Coordinators 2027-01-01 DECISION: User (GitHub discussion #3600, picked "Below each other"): a kind of work can
- * name several models, below each other in the order they are used, reordered with a hold and a drag. With one model
- * the row looks as it did, and Add another model under its sheet's button is the only new thing.
+ * CDXC:Coordinators 2027-01-01 DECISION:
+ * User picked "Title on top, models across the full width" and "Grey, with No room" (Q4261, Q4262).
+ * This supersedes #3600's single model beside its title and Add another model in the sheet. Add model
+ * sits beside each heading. Keep the order of use and hold to drag.
  */
 
 import { useCallback, useRef, useState } from 'react';
@@ -28,16 +29,18 @@ import type { UserAction } from '../../chat/rust/actions';
 import { chatMachineLink } from '../../chat/rust/machine-link';
 import Chevron from '../../components/common/Chevron';
 import { ReorderHandle } from '../../components/common/ReorderHandle';
+import { currentLanguage, t } from '../../i18n';
+import { fill } from '../../i18n/fill';
+import { clockTime, dayAndClock, useHour24 } from '../../time/clock';
 import type { MachineRecord } from '../../machines/store';
 import { modelPickerOpened } from './modelPickerOpened';
-import { favorites, PickRow, toggleFavorite } from './AutopilotSupervisorRows';
+import { favorites, toggleFavorite } from './AutopilotSupervisorRows';
 import { SettingsSearchAnchor } from './search/SettingsSearchAnchor';
 import { useRowStyle, useSettingsStyles } from './SettingsControls';
 
 const CALL_TIMEOUT_MS = 15_000;
 /** How many models a kind of work can name (server/src/coordinators/setup_lineup.rs in the main repo). */
 const MODELS_MAX = 6;
-const MODEL_ROW_HEIGHT = 48;
 
 /** A kind of work as the page sends it, and its row's title. */
 export type WorkKind = { kind: 'large' | 'focused' | 'simple'; title: string };
@@ -50,6 +53,22 @@ export type WorkPickLabels = {
   effort: string;
   effortLabel?: string;
 };
+
+export type NoRoom = { agent: string; model: string; until: string | null; signedOut: boolean };
+
+/** Match the computer's reset label by local calendar day, including across a daylight saving change. */
+function roomLabel(row: NoRoom | undefined, now: Date): string | null {
+  if (!row) return null;
+  if (row.signedOut) return t('Signed out');
+  const until = new Date(row.until ?? '');
+  if (Number.isNaN(until.getTime())) return t('No room');
+  if (until <= now) return null;
+  const day = (date: Date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  const days = (day(until) - day(now)) / 86_400_000;
+  const format: Intl.DateTimeFormatOptions = days < 7 ? { weekday: 'short' } : { month: 'short', day: 'numeric' };
+  const time = days === 0 ? clockTime(until) : dayAndClock(until.toLocaleDateString(currentLanguage(), format), until);
+  return fill('No room until {time}', { time });
+}
 
 /** The place in a kind's list the open sheet is for; the one after the last adds a model. */
 type Place = { kind: WorkKind['kind']; at: number };
@@ -73,6 +92,7 @@ export function CoordinatorWorkPickRows({
   kinds,
   picks,
   lists,
+  noRoom,
   icons,
   set,
   onView,
@@ -84,6 +104,7 @@ export function CoordinatorWorkPickRows({
   picks: WorkPickLabels[][];
   /** The computer's Ghostex knows several models for a kind of work. */
   lists: boolean;
+  noRoom?: NoRoom[];
   /** Each agent id's logo name. */
   icons: Record<string, string>;
   /** Saves one change of the setup (`setCoordinatorSettings`). */
@@ -215,37 +236,30 @@ export function CoordinatorWorkPickRows({
     [place, read, pick, close, machine.id],
   );
 
-  const labels = (saved: WorkPickLabels) => ({
-    agent: saved.agent,
+  useHour24();
+  const now = new Date();
+  const labels = (saved: WorkPickLabels): ModelLabel => ({
     agentName: agentName(saved.agentLabel ?? saved.agent),
     icon: icons[saved.agent] || saved.agent,
-    model: saved.modelLabel ?? saved.model,
-    effort: saved.effortLabel ?? null,
     label: pickLabel(saved),
+    status: roomLabel(noRoom?.find((row) => row.agent === saved.agent && row.model === saved.model), now),
   });
   /** The models of the kind the open sheet is for. */
   const opened = place === null ? [] : (picks[kinds.findIndex((entry) => entry.kind === place.kind)] ?? []);
-  const adds = place !== null && place.at >= opened.length;
+  const adds = lists && place !== null && place.at >= opened.length;
 
   return (
     <>
       {kinds.map((entry, index) => {
         const models = picks[index] ?? [];
-        const first = models[0];
-        return models.length > 1 ? (
+        return (
           <WorkModels
             key={entry.kind}
             title={entry.title}
             models={models.map(labels)}
+            canAdd={lists && models.length < MODELS_MAX}
             onOpen={(at) => void open({ kind: entry.kind, at })}
             onMove={(at, moveTo) => set({ work: { kind: entry.kind, at, moveTo } })}
-          />
-        ) : (
-          <PickRow
-            key={entry.kind}
-            title={entry.title}
-            label={first === undefined ? null : labels(first)}
-            onPress={() => void open({ kind: entry.kind, at: 0 })}
           />
         );
       })}
@@ -257,26 +271,15 @@ export function CoordinatorWorkPickRows({
         dispatch={dispatch}
         applyLabel={adds ? 'Add this model' : 'Use this model'}
         footer={
-          place === null || !lists || adds ? undefined : (
-            <View style={local.actions}>
-              {opened.length < MODELS_MAX ? (
-                <SheetAction
-                  icon="plus"
-                  label="Add another model"
-                  onPress={() => void open({ kind: place.kind, at: opened.length })}
-                />
-              ) : null}
-              {opened.length > 1 ? (
-                <SheetAction
-                  icon="trash"
-                  label="Remove"
-                  onPress={() => {
-                    close();
-                    set({ work: { kind: place.kind, at: place.at, remove: true } });
-                  }}
-                />
-              ) : null}
-            </View>
+          place === null || adds || opened.length < 2 ? undefined : (
+            <SheetAction
+              icon="trash"
+              label="Remove"
+              onPress={() => {
+                close();
+                set({ work: { kind: place.kind, at: place.at, remove: true } });
+              }}
+            />
           )
         }
       />
@@ -284,17 +287,19 @@ export function CoordinatorWorkPickRows({
   );
 }
 
-type ModelLabel = { icon: string; agentName: string; label: string };
+type ModelLabel = { icon: string; agentName: string; label: string; status: string | null };
 
-/** A kind of work with several models: its title, then the models in the order they are used. */
+/** A kind of work: its title, then the models in the order they are used. */
 function WorkModels({
   title,
   models,
+  canAdd,
   onOpen,
   onMove,
 }: {
   title: string;
   models: ModelLabel[];
+  canAdd: boolean;
   /** The model at this place; the one after the last adds one. */
   onOpen: (at: number) => void;
   onMove: (from: number, to: number) => void;
@@ -303,60 +308,85 @@ function WorkModels({
   const row = useRowStyle();
   const P = useTranscriptTheme();
   const [drag, setDrag] = useState<{ at: number; dy: number } | null>(null);
+  const several = models.length > 1;
+  const centers = useRef<number[]>([]);
   const move = (from: number, to: number): void => {
     if (to !== from && to >= 0 && to < models.length) onMove(from, to);
   };
   return (
     <SettingsSearchAnchor label={title}>
-      <View style={row}>
-        <Text style={styles.labelText}>{title}</Text>
+      <View style={[row, local.heading]}>
+        <Text style={[styles.labelText, local.title]}>{title}</Text>
+        {canAdd ? <SheetAction icon="plus" label="Add model" onPress={() => onOpen(models.length)} /> : null}
       </View>
+      {models.length === 0 && !canAdd ? (
+        <View style={local.model}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${t(title)}, ${t('Automatic')}`}
+            onPress={() => onOpen(0)}
+            style={({ pressed }) => [local.pick, local.single, pressed && styles.rowPressed]}
+          >
+            <Text style={[styles.value, local.pickText]}>Automatic</Text>
+            <Chevron down />
+          </Pressable>
+        </View>
+      ) : null}
       {models.map((model, at) => {
         const Icon = AGENT_ICONS[model.icon];
         const held = drag?.at === at;
         return (
           <View
-            key={`${model.icon}:${model.label}`}
+            key={`${model.icon}:${model.label}:${at}`}
+            onLayout={({ nativeEvent: { layout } }) => {
+              centers.current[at] = layout.y + layout.height / 2;
+            }}
             style={[
               local.model,
+              at > 0 && styles.groupedLine,
               held ? { transform: [{ translateY: drag.dy }], zIndex: 2, backgroundColor: P.menu, borderRadius: 10 } : null,
             ]}
           >
-            <ReorderHandle
-              label={`Move ${model.label}, place ${at + 1} of ${models.length}`}
-              color={P.muted}
-              onAccessibilityAction={(event) =>
-                move(at, event.nativeEvent.actionName === 'moveUp' ? at - 1 : at + 1)
-              }
-              onLift={() => setDrag({ at, dy: 0 })}
-              onMove={(dy) => setDrag({ at, dy })}
-              onDrop={(dy) => {
-                setDrag(null);
-                const to = at + Math.round(dy / MODEL_ROW_HEIGHT);
-                move(at, Math.max(0, Math.min(models.length - 1, to)));
-              }}
-              onCancel={() => setDrag(null)}
-            />
+            {several ? (
+              <ReorderHandle
+                label={`Move ${model.label}, place ${at + 1} of ${models.length}`}
+                color={P.muted}
+                onAccessibilityAction={(event) =>
+                  move(at, event.nativeEvent.actionName === 'moveUp' ? at - 1 : at + 1)
+                }
+                onLift={() => setDrag({ at, dy: 0 })}
+                onMove={(dy) => setDrag({ at, dy })}
+                onDrop={(dy) => {
+                  setDrag(null);
+                  // Status text can wrap. Drop on the closest row, using its actual height.
+                  const y = centers.current[at] + dy;
+                  const distance = (i: number) => Math.abs(centers.current[i] - y);
+                  move(at, models.reduce((best, _, i) => distance(i) < distance(best) ? i : best, at));
+                }}
+                onCancel={() => setDrag(null)}
+              />
+            ) : null}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`${title}, ${at === 0 ? '' : 'then '}${model.agentName}, ${model.label}`}
+              accessibilityLabel={[t(title), model.agentName, model.label, model.status].filter(Boolean).join(', ')}
               accessibilityHint="Opens the choices"
               onPress={() => onOpen(at)}
-              style={({ pressed }) => [local.pick, pressed ? styles.rowPressed : null]}
+              style={({ pressed }) => [local.pick, !several && local.single, pressed ? styles.rowPressed : null]}
             >
-              {at === 0 ? null : <Text style={[local.then, { color: P.muted }]}>then</Text>}
-              {Icon === undefined ? null : <Icon size={16} color={agentAccent(model.icon, P.light)} />}
-              <Text style={[styles.value, local.pickText]} numberOfLines={1}>
-                {model.label}
-              </Text>
+              {Icon === undefined ? null : (
+                <Icon size={16} color={model.status ? P.muted : agentAccent(model.icon, P.light)} />
+              )}
+              <View style={local.pickText}>
+                <Text style={[styles.value, { color: model.status ? P.muted : P.foreground }]} numberOfLines={1}>
+                  {model.label}
+                </Text>
+                {model.status ? <Text style={[local.status, { color: P.muted }]}>{model.status}</Text> : null}
+              </View>
               <Chevron down />
             </Pressable>
           </View>
         );
       })}
-      {models.length < MODELS_MAX ? (
-        <SheetAction icon="plus" label="Add model" onPress={() => onOpen(models.length)} />
-      ) : null}
     </SettingsSearchAnchor>
   );
 }
@@ -377,21 +407,25 @@ function SheetAction({ icon, label, onPress }: { icon: 'plus' | 'trash'; label: 
 }
 
 const local = StyleSheet.create({
-  model: { flexDirection: 'row', alignItems: 'center', height: MODEL_ROW_HEIGHT },
+  heading: { paddingVertical: 0, paddingRight: 0 },
+  title: { fontWeight: '600' },
+  model: { flexDirection: 'row', alignItems: 'center' },
+  single: { paddingLeft: 12 },
   pick: {
     flex: 1,
     minWidth: 0,
-    height: 44,
+    minHeight: 48,
+    paddingVertical: 6,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     paddingRight: 12,
     borderRadius: 10,
   },
-  pickText: { flex: 1, minWidth: 0, textAlign: 'left' },
-  then: { fontSize: 13 },
-  actions: { paddingHorizontal: 8 },
+  pickText: { flex: 1, minWidth: 0, gap: 2 },
+  status: { fontSize: 12 },
   action: {
+    maxWidth: '55%',
     minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
@@ -399,5 +433,5 @@ const local = StyleSheet.create({
     paddingHorizontal: 14,
     borderRadius: 10,
   },
-  actionText: { fontSize: 14 },
+  actionText: { flexShrink: 1, fontSize: 14 },
 });
