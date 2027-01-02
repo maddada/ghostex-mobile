@@ -94,7 +94,7 @@ export function ApprovalCard({ chat, document }: { chat: RustChat; document: Cha
     );
   }
   const copy =
-    summary.length > 0 ? (
+    !stepFolds(step) && summary.length > 0 ? (
       <ToneButton
         key="copy"
         kind="secondary"

@@ -14,28 +14,29 @@ type Allows = NonNullable<InboxItem['allows']>;
 
 /** `masked`: the menu masks its own words in Broadcast mode, but not what is drawn here. */
 export function approvalMenuItems(
-  allows: Allows,
+  allows: Allows | null,
   masked: (words: string) => string,
   step: InboxItem['step'],
 ): ContextMenuItem[] {
-  return [
-    {
-      kind: 'custom',
-      key: 'allows',
-      render: () =>
-        step !== null ? (
-          <View style={styles.column}>
-            <PlainStep step={step} masked={masked} />
-          </View>
-        ) : (
+  const render = step !== null
+    ? () => (
+        <View style={styles.column}>
+          <PlainStep step={step} masked={masked} />
+        </View>
+      )
+    : allows !== null
+      ? () => (
           <WhatItAllows
             code={masked(allows.code)}
             path={masked(allows.path)}
             more={masked(allows.more)}
             why={masked(allows.why)}
           />
-        ),
-    },
+        )
+      : null;
+  if (render === null) return [];
+  return [
+    { kind: 'custom', key: 'allows', render },
     { kind: 'separator', key: 'allows-line' },
   ];
 }

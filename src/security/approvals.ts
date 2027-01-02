@@ -142,7 +142,7 @@ export async function setRequirePresence(machine: MachineConnectionTarget, on: b
 }
 
 export async function listApprovals(machine: MachineConnectionTarget): Promise<ApprovalRequest[]> {
-  const answer = await rpc(machine, 'listApprovalRequests', {});
+  const answer = await rpc(machine, 'listApprovalRequests', { includeStepDisplay: true });
   const error = failed(answer);
   if (error !== null) throw error;
   const requests = (answer.result as { requests?: ApprovalRequest[] } | null)?.requests;

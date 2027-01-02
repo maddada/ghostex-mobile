@@ -584,9 +584,7 @@ export default function InboxScreen({ navigation }: Props) {
       items.push({ kind: 'note', key: 'why', label: masked(item.detail) });
       items.push({ kind: 'separator', key: 'answer-line' });
     }
-    if (item.allows !== null) {
-      items.push(...approvalMenuItems(item.allows, masked, item.step));
-    }
+    items.push(...approvalMenuItems(item.allows, masked, item.step));
     if (!item.finished && !item.busy && item.answers !== null) {
       item.answers.forEach((answer, index) => {
         const said = answer.queues === true ? InboxCopy.queuedIn(masked(item.chat)) : answer.label;
