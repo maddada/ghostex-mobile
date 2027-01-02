@@ -473,7 +473,7 @@ export default function NativeChatScreen({
   }, [composerInput, composerReady, parked, machine.id, projectId, sessionId]);
 
   // Armed Delayed Send / Close After Done on the working row; a tap opens Delayed Actions.
-  const armed = useArmedActions(machine.id, sessionId);
+  const armed = useArmedActions(machine.id, sessionId, !parked);
   const openDelayedActions = useMemo(
     () =>
       hostActions.includes('delayedActions') && onHostAction !== undefined
@@ -993,11 +993,18 @@ export default function NativeChatScreen({
     [dispatch, openWorkSheet],
   );
   // Of two chats side by side the active one's panel is the one over the screen.
-  const selectedChat = useTerminalStore((store) => store.selectedSessionKey);
+  const panelShown = useTerminalStore((store) => !parked && visible && store.selectedSessionKey === chatKey);
   // Back to the panel this chat was opened from, or to its own put aside for something in the chat.
-  const openTabs = useTerminalStore((store) => store.tabs);
+  const panelBackFrom = useWorkPanels((store) => (parked ? undefined : store.openedFrom[chatKey]));
+  const returnTabOpen = useTerminalStore(
+    (store) => panelBackFrom !== undefined && store.tabs.some((tab) => tab.sessionKey === panelBackFrom),
+  );
   const panelBack = useWorkPanels(
-    useShallow((panels) => workPanelBack(panels, chatKey, openTabs.map((tab) => tab.sessionKey))),
+    useShallow((panels) =>
+      parked
+        ? null
+        : workPanelBack(panels, chatKey, returnTabOpen && panelBackFrom !== undefined ? [panelBackFrom] : NO_TABS),
+    ),
   );
   const focus = obj(obj(document?.coordinatorBoard)?.focus);
   const focusKey = str(focus, 'key');
@@ -1297,7 +1304,7 @@ export default function NativeChatScreen({
                     onOpenWork={openWork}
                     onOpenWorkGroup={openWorkGroup}
                     panelKey={chatKey}
-                    panelShown={visible && !parked && selectedChat === chatKey}
+                    panelShown={panelShown}
                     focus={boardFocus}
                     onAskSettled={showSettled}
                     onUndoToast={showUndo}
@@ -1481,7 +1488,7 @@ export default function NativeChatScreen({
                 <NativeChatOverlays
                   chat={chat}
                   renderTranscriptItem={renderSubagentRow}
-                  subagentMenu={<TranscriptMenuSheet chat={chat} host={menuHost} />}
+                  subagentMenu={subagentOpen ? <TranscriptMenuSheet chat={chat} host={menuHost} /> : null}
                 />
                 <PageSheet
                   chat={chat}
@@ -1539,6 +1546,7 @@ export default function NativeChatScreen({
 }
 
 const NO_HOST_ACTIONS: readonly string[] = [];
+const NO_TABS: readonly string[] = [];
 /** How long after a tap on a page's link the core's own word to open that page still means the same tap. */
 const CORE_ANSWER_MS = 10_000;
 

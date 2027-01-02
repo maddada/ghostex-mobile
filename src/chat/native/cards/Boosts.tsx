@@ -24,6 +24,7 @@ import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type ScrollVie
 
 import type { UserAction } from '../../rust/actions';
 import type { BoostRow, BoostsDocument } from '../../rust/document';
+import { useSheetMount } from '../../../components/common/useSheetMount';
 import { Glyph, type GlyphName } from '../composer/icons';
 import { Sheet } from '../composer/Sheet';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
@@ -122,15 +123,49 @@ export function BoostSheet({
   onClose: () => void;
   dispatch: (action: UserAction) => void;
 }) {
+  const [prompt, setPrompt] = useState<BoostRow | null>(null);
+  const visible = open && boosts !== null;
+  const { mounted, done } = useSheetMount(visible);
+  return (
+    <>
+      {mounted ? (
+        <BoostSheetBody
+          boosts={boosts}
+          visible={visible}
+          onClose={onClose}
+          onPrompt={setPrompt}
+          dispatch={dispatch}
+          onAfterClose={done}
+        />
+      ) : null}
+      <BoostPromptSheet row={prompt} onClose={() => setPrompt(null)} />
+    </>
+  );
+}
+
+function BoostSheetBody({
+  boosts,
+  visible,
+  onClose,
+  onPrompt,
+  dispatch,
+  onAfterClose,
+}: {
+  boosts: BoostsDocument | null;
+  visible: boolean;
+  onClose: () => void;
+  onPrompt: (row: BoostRow) => void;
+  dispatch: (action: UserAction) => void;
+  onAfterClose: () => void;
+}) {
   const styles = useStyles();
   const P = useTranscriptTheme();
   const tone = accent(P.light);
-  const [prompt, setPrompt] = useState<BoostRow | null>(null);
   const promptAfter = useRef<BoostRow | null>(null);
   const showPrompt = (row: BoostRow) => {
     onClose();
     if (Platform.OS === 'ios') promptAfter.current = row;
-    else setPrompt(row);
+    else onPrompt(row);
   };
   // CDXC:Boosts 2026-11-20 DECISION: User (Q4304 "B"): the menu is one list under section headers with
   // the section chips at the bottom left (desktop `boost_menu_body`); the sheet is the same list, its chips
@@ -174,79 +209,91 @@ export function BoostSheet({
     </Pressable>
   );
   return (
-    <>
-      <Sheet
-        visible={open && boosts !== null}
-        onClose={onClose}
-        onDismissed={() => {
-          const row = promptAfter.current;
-          promptAfter.current = null;
-          if (row !== null) setPrompt(row);
-        }}
-        title="Boosts"
-        // What Boosts are, from the core (the desktop's hover text); an older core sends none.
-        subtitle={boosts?.pill.hint || 'The agent answers with a page, a chart, a browser run and more'}
+    <Sheet
+      visible={visible}
+      onClose={onClose}
+      onDismissed={() => {
+        const row = promptAfter.current;
+        promptAfter.current = null;
+        if (row !== null) onPrompt(row);
+      }}
+      onAfterClose={onAfterClose}
+      title="Boosts"
+      // What Boosts are, from the core (the desktop's hover text); an older core sends none.
+      subtitle={boosts?.pill.hint || 'The agent answers with a page, a chart, a browser run and more'}
+    >
+      <ScrollView
+        ref={scroll}
+        style={styles.scroll}
+        contentContainerStyle={styles.rows}
+        scrollEventThrottle={32}
+        onScroll={(event) => onScroll(event.nativeEvent.contentOffset.y)}
       >
-        <ScrollView
-          ref={scroll}
-          style={styles.scroll}
-          contentContainerStyle={styles.rows}
-          scrollEventThrottle={32}
-          onScroll={(event) => onScroll(event.nativeEvent.contentOffset.y)}
-        >
-          {sections.map((section) => (
-            <View
+        {sections.map((section) => (
+          <View
+            key={section.id}
+            onLayout={(event) => {
+              sectionTops.current[section.id] = event.nativeEvent.layout.y;
+            }}
+          >
+            <Text style={styles.section} accessibilityRole="header">
+              {section.label}
+            </Text>
+            {section.rows.map(rowView)}
+          </View>
+        ))}
+        <Text style={styles.footnote}>
+          Press and hold a Boost to read what the agent is told. Settings › Boosts on your computer edits them and
+          makes your own.
+        </Text>
+      </ScrollView>
+      <View style={styles.chips} accessibilityRole="tablist">
+        {sections.map((section) => {
+          const on = section.id === current;
+          return (
+            <Pressable
               key={section.id}
-              onLayout={(event) => {
-                sectionTops.current[section.id] = event.nativeEvent.layout.y;
+              accessibilityRole="tab"
+              accessibilityState={{ selected: on }}
+              accessibilityLabel={`Go to ${section.label}`}
+              onPress={() => {
+                setCurrent(section.id);
+                scroll.current?.scrollTo({ y: sectionTops.current[section.id] ?? 0, animated: true });
               }}
+              style={[styles.chip, styles.sectionChip, on && styles.sectionChipOn]}
             >
-              <Text style={styles.section} accessibilityRole="header">
+              <Text style={[styles.tabLabel, on && styles.tabLabelOn]} numberOfLines={1}>
                 {section.label}
               </Text>
-              {section.rows.map(rowView)}
-            </View>
-          ))}
-          <Text style={styles.footnote}>
-            Press and hold a Boost to read what the agent is told. Settings › Boosts on your computer edits them and
-            makes your own.
-          </Text>
-        </ScrollView>
-        <View style={styles.chips} accessibilityRole="tablist">
-          {sections.map((section) => {
-            const on = section.id === current;
-            return (
-              <Pressable
-                key={section.id}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: on }}
-                accessibilityLabel={`Go to ${section.label}`}
-                onPress={() => {
-                  setCurrent(section.id);
-                  scroll.current?.scrollTo({ y: sectionTops.current[section.id] ?? 0, animated: true });
-                }}
-                style={[styles.chip, styles.sectionChip, on && styles.sectionChipOn]}
-              >
-                <Text style={[styles.tabLabel, on && styles.tabLabelOn]} numberOfLines={1}>
-                  {section.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      </Sheet>
-      <BoostPromptSheet row={prompt} onClose={() => setPrompt(null)} />
-    </>
+            </Pressable>
+          );
+        })}
+      </View>
+    </Sheet>
   );
 }
 
 /** A Boost's prompt, read only: the computer's Settings › Boosts edits it. */
 function BoostPromptSheet({ row, onClose }: { row: BoostRow | null; onClose: () => void }) {
+  const { mounted, done } = useSheetMount(row !== null);
+  return mounted ? <BoostPromptSheetBody row={row} onClose={onClose} onAfterClose={done} /> : null;
+}
+
+function BoostPromptSheetBody({
+  row,
+  onClose,
+  onAfterClose,
+}: {
+  row: BoostRow | null;
+  onClose: () => void;
+  onAfterClose: () => void;
+}) {
   const styles = useStyles();
   return (
     <Sheet
       visible={row !== null}
       onClose={onClose}
+      onAfterClose={onAfterClose}
       title={row !== null ? `${row.label}${row.custom ? ' (your Boost)' : ' Boost'}` : ''}
       subtitle="What the agent is told when this Boost is in a message"
     >

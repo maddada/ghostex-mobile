@@ -17,6 +17,7 @@ import {
 import { Platform, StyleSheet, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 
+import { useSheetMount } from '../../../components/common/useSheetMount';
 import { ChatArtTopContext } from '../../../theme/ScreenArtBackdrop';
 import { ChatShownContext } from '../chatShown';
 import { PageHostContext } from '../cards/PageSheet';
@@ -34,6 +35,7 @@ class PanelLayer {
     return () => void this.listeners.delete(listener);
   };
   set(key: string, panel: Panel | null) {
+    if (panel === null && !this.panels.has(key)) return;
     const next = new Map(this.panels);
     if (panel === null) next.delete(key);
     else next.set(key, panel);
@@ -46,6 +48,12 @@ class PanelLayer {
 const chatContexts = () => [...PANEL_CONTEXTS, PageHostContext as unknown as Context<unknown>];
 
 const LayerContext = createContext<PanelLayer | null>(null);
+const PanelAfterCloseContext = createContext<(() => void) | null>(null);
+
+/** Notifies the enclosing `InWorkPanelLayer` once `WorkPanelFrame`'s closing animation finishes. */
+export function useWorkPanelAfterClose(): (() => void) | null {
+  return useContext(PanelAfterCloseContext);
+}
 
 /** How wide the iPhone's own swipe back begins, from the screen's left edge, and how far it goes until it counts. */
 const EDGE = 24;
@@ -110,28 +118,49 @@ function Panels({ layer }: { layer: PanelLayer }) {
   ));
 }
 
-/** Draws `children` over the screen (`WorkPanelHost`) with what this chat gives the views in it. */
-export function InWorkPanelLayer({
-  id,
-  open,
-  shown,
-  children,
-}: {
+type InWorkPanelLayerProps = {
   id: string;
   open: boolean;
   /** Its chat is the one on screen. */
   shown: boolean;
   children: ReactElement;
-}) {
+};
+
+/**
+ * Draws `children` over the screen (`WorkPanelHost`) with what this chat gives the views in it.
+ * Stays out of `PanelLayer` while closed and idle so closed panels never broadcast `layer.set`
+ * updates across `WorkPanelHost` on every `WorkDock` render; stays registered through the closing
+ * slide until `WorkPanelFrame` invokes `useWorkPanelAfterClose()`.
+ */
+export function InWorkPanelLayer(props: InWorkPanelLayerProps) {
   const layer = useContext(LayerContext);
+  const { mounted, done } = useSheetMount(layer !== null && props.open);
+  return mounted && layer !== null ? (
+    <ActiveWorkPanelLayer {...props} layer={layer} onAfterClose={done} />
+  ) : null;
+}
+
+function ActiveWorkPanelLayer({
+  id,
+  open,
+  shown,
+  children,
+  layer,
+  onAfterClose,
+}: InWorkPanelLayerProps & {
+  layer: PanelLayer;
+  onAfterClose: () => void;
+}) {
   let view = (
-    <ChatShownContext.Provider value={shown}>
-      <ChatArtTopContext.Provider value={0}>{children}</ChatArtTopContext.Provider>
-    </ChatShownContext.Provider>
+    <PanelAfterCloseContext.Provider value={onAfterClose}>
+      <ChatShownContext.Provider value={shown}>
+        <ChatArtTopContext.Provider value={0}>{children}</ChatArtTopContext.Provider>
+      </ChatShownContext.Provider>
+    </PanelAfterCloseContext.Provider>
   );
   for (const One of chatContexts()) view = <One.Provider value={use(One)}>{view}</One.Provider>;
-  useLayoutEffect(() => layer?.set(id, { shown, open, view }));
-  useLayoutEffect(() => () => layer?.set(id, null), [layer, id]);
+  useLayoutEffect(() => layer.set(id, { shown, open, view }));
+  useLayoutEffect(() => () => layer.set(id, null), [layer, id]);
   return null;
 }
 

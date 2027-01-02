@@ -12,12 +12,24 @@ import { answerMainComputer, useMainComputerAsk } from '../../settingsSync/askMa
 import type { MainComputerQuestion } from '../../settingsSync/mainComputerQuestion';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import ConfirmDialog from '../common/ConfirmDialog';
+import { useSheetMount } from '../common/useSheetMount';
 import { ChevronRightGlyph } from '../sessions/icons';
 
 export default function MainComputerAsk() {
   const question = useMainComputerAsk((state) => state.question);
+  const { mounted, done } = useSheetMount(question !== null);
+  return mounted ? <MainComputerAskBody question={question} onClosed={done} /> : null;
+}
+
+function MainComputerAskBody({
+  question,
+  onClosed,
+}: {
+  question: MainComputerQuestion | null;
+  onClosed: () => void;
+}) {
   /** What the sheet shows while it slides away. */
-  const last = useRef<MainComputerQuestion | null>(null);
+  const last = useRef<MainComputerQuestion | null>(question);
   if (question !== null) last.current = question;
   const shown = question ?? last.current;
   if (shown === null) return null;
@@ -31,6 +43,7 @@ export default function MainComputerAsk() {
       asksAbout={`main-computer-${shown.serverId}`}
       onConfirm={() => answerMainComputer(true)}
       onCancel={() => answerMainComputer(false)}
+      onClosed={onClosed}
     >
       {shown.count > 0 ? <Changes key={shown.serverId} question={shown} /> : null}
     </ConfirmDialog>

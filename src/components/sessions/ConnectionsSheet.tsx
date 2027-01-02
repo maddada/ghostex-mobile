@@ -18,7 +18,7 @@ import { Masked } from '../../broadcast/Masked';
 import { ConnectionsCopy } from '../../copy';
 import Modal from '../common/AppModal';
 import { recentDropCount, latestRoundTrip } from '../../machines/connectionHealthModel';
-import { machineName } from '../../machines/store';
+import { machineName, type MachineRecord } from '../../machines/store';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import { GhostexPalette, GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import { useFoldSheetMaxHeight } from '../common/foldAvoidance';
@@ -28,13 +28,14 @@ import { ComputerIconGlyph } from './ComputerIconGlyph';
 import { groupConnectionEntries, type ProblemGroup } from './connectionProblems';
 import { CloudGlyph, RefreshGlyph, SettingsGlyph } from './icons';
 import { SpinningLoader } from './MachineTabs';
-import type { ConnectionEntry } from './useConnectionEntries';
+import { useConnectionEntries, type ConnectionEntry } from './useConnectionEntries';
 import type { LinkStatus } from '../../machines/linkStatus';
 import { EasyConnectFallbackSwitch } from '../../screens/machine-form/EasyConnectFallbackSwitch';
 import SheetBackdrop from '../common/SheetBackdrop';
 
 export type ConnectionsSheetProps = {
-  entries: readonly ConnectionEntry[];
+  machines: readonly MachineRecord[];
+  tailscaleConnected: boolean | null;
   onClose: () => void;
   onRetry: (machineId: string) => void;
   onOpenTailscale: () => void;
@@ -79,7 +80,8 @@ type GroupActions = {
 };
 
 export default function ConnectionsSheet({
-  entries,
+  machines,
+  tailscaleConnected,
   onClose,
   onRetry,
   onOpenTailscale,
@@ -87,6 +89,7 @@ export default function ConnectionsSheet({
   onLogs,
   onDevices,
 }: ConnectionsSheetProps) {
+  const entries = useConnectionEntries(machines, tailscaleConnected, true);
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const safe = useModalSafeArea();

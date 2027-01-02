@@ -71,6 +71,7 @@ import type { UserAction } from '../../rust/actions';
 import type { ChatDocument } from '../../rust/document';
 import type { RustChat } from '../../rust/useRustChat';
 import { FlowerGlyph, GitBranchGlyph } from '../../../components/sessions/icons';
+import { useSheetMount } from '../../../components/common/useSheetMount';
 import { Sheet } from '../composer/Sheet';
 import { FoldChevron } from '../transcript/foldChevron';
 import { PROSE_SIZE, themedStyles, useTranscriptTheme, type TranscriptTheme } from '../transcript/theme';
@@ -187,20 +188,7 @@ export function SessionDetailsPill({ ring, onPress }: { ring: SessionDetailsRing
   );
 }
 
-/**
- * The sheet. While `visible` the core is told the panel is on screen, and told again when it
- * leaves; a row that opens something elsewhere closes the sheet first (`onClose`), so what it
- * opens is not under it.
- */
-export function SessionDetailsSheet({
-  chat,
-  document,
-  visible,
-  focus = null,
-  onClose,
-  onChooseDetails,
-  onDismissed,
-}: {
+type SessionDetailsSheetProps = {
   chat: RustChat;
   document: ChatDocument | null;
   visible: boolean;
@@ -211,10 +199,33 @@ export function SessionDetailsSheet({
   onChooseDetails?: () => void;
   /** iOS: the sheet finished going away (`Sheet`). */
   onDismissed?: () => void;
-}) {
+};
+
+/**
+ * The sheet. While `visible` the core is told the panel is on screen, and told again when it
+ * leaves; a row that opens something elsewhere closes the sheet first (`onClose`), so what it
+ * opens is not under it.
+ */
+export function SessionDetailsSheet(props: SessionDetailsSheetProps) {
+  const details = sessionDetailsOf(props.document);
+  const shown = props.visible && details !== null;
+  const { mounted, done } = useSheetMount(shown);
+  return mounted ? (
+    <SessionDetailsSheetBody {...props} details={details} shown={shown} onAfterClose={done} />
+  ) : null;
+}
+
+function SessionDetailsSheetBody({
+  chat,
+  details,
+  shown,
+  focus = null,
+  onClose,
+  onChooseDetails,
+  onDismissed,
+  onAfterClose,
+}: SessionDetailsSheetProps & { details: JsonRecord | null; shown: boolean; onAfterClose: () => void }) {
   const styles = useStyles();
-  const details = sessionDetailsOf(document);
-  const shown = visible && details !== null;
   const scroll = useRef<ScrollViewInstance>(null);
   /**
    * Where the Context card sits, once laid out: the Overview area's top in the list, its cards' top under its header,
@@ -280,6 +291,7 @@ export function SessionDetailsSheet({
     <Sheet
       visible={shown}
       onClose={onClose}
+      onAfterClose={onAfterClose}
       title={SESSION_DETAILS_TITLE}
       maxHeight="85%"
       {...(onDismissed !== undefined ? { onDismissed } : {})}

@@ -40,7 +40,6 @@ import { ProjectMachineIcons } from '../../components/sessions/rows';
 import { projectFolderLabel } from '../../components/sessions/ProjectFolders';
 import DelayedSendDialog from '../../components/sessions/DelayedSendDialog';
 import { ChevronLeftGlyph, FilterGlyph } from '../../components/sessions/icons';
-import type { useConnectionEntries } from '../../components/sessions/useConnectionEntries';
 import ExportTranscriptSheet from '../../components/terminal/ExportTranscriptSheet';
 import { HOME_LABEL } from '../../contract/chief';
 import { stateWithCollectionTitle } from '../../contract/collectionsState';
@@ -83,7 +82,6 @@ import type { useSessionsScreenActions } from './use-sessions-screen-actions';
 import type { useSessionsScreenMenus } from './use-sessions-screen-menus';
 import { SHOW_ONLY_TAGGED_LABEL, showOnlyTaggedItems, showOnlyTaggedRow } from './sort-filter-tags';
 import WorkLinkPicker from './work-link-picker';
-import { useWasmMaskedText } from '../../broadcast/wasmMask';
 
 /** A Space or computer tile's counts for its long-press menu's subtitle (grouping.ts `tileStatusLines`). */
 export function tileCountsLine(counts: TileStatusCounts | undefined): string | undefined {
@@ -281,7 +279,7 @@ export type SessionsScreenOverlaysProps = {
   setPhoneBoxStart: (start: PhoneBoxStart | null) => void;
   /** What a pick in the project sheet opens once the sheet has gone. */
   afterProjectSheet: { current: (() => void) | null };
-  sortedConnectionEntries: ReturnType<typeof useConnectionEntries>;
+  tailscaleConnected: boolean | null;
 };
 
 export function SessionsScreenOverlays({
@@ -310,7 +308,7 @@ export function SessionsScreenOverlays({
   phoneBoxStart,
   setPhoneBoxStart,
   afterProjectSheet,
-  sortedConnectionEntries,
+  tailscaleConnected,
 }: SessionsScreenOverlaysProps) {
   const { attach, runSessionCommand, runCreationFlow, submitRename, submitSessionNote, restoreRecentProject } = actions;
   const {
@@ -356,13 +354,6 @@ export function SessionsScreenOverlays({
     overlay.kind === 'newSessionProject'
       ? newSessionSheetChoicesNow(overlay.currentMachineId)
       : { newChat: null, projects: [] };
-  // PromptDialog draws its body and error as given: a rename failure is the server's message, the box body a project.
-  const renameError = useWasmMaskedText(overlay.kind === 'rename' ? (overlay.error ?? '') : '');
-  const phoneBoxBody = useWasmMaskedText(
-    phoneBoxStart !== null
-      ? `Your computer is off. The phone starts a box for ${phoneBoxStart.projectTitle} from its Default snapshot and sends this first message.`
-      : '',
-  );
   return (
     <>
       {sessionMenu !== null ? (
@@ -399,7 +390,7 @@ export function SessionsScreenOverlays({
           body={RenameCopy.body}
           placeholder={RenameCopy.inputHint}
           initialValue={renameInitialTitle(overlay.ctx.item.session)}
-          error={overlay.error === null ? null : renameError}
+          error={overlay.error}
           confirmLabel="Rename"
           onSubmit={(value) => void submitRename(overlay.ctx, value)}
           onCancel={() => setOverlay(NONE)}
@@ -614,15 +605,17 @@ export function SessionsScreenOverlays({
         />
       ) : null}
 
-      <LinksSheet
-        visible={overlay.kind === 'links'}
-        machine={machine}
-        onClose={() => setOverlay(NONE)}
-        onOpen={(url, machineId) => {
-          setOverlay(NONE);
-          navigation.navigate('WebPreview', { machineId, url });
-        }}
-      />
+      {overlay.kind === 'links' ? (
+        <LinksSheet
+          visible
+          machine={machine}
+          onClose={() => setOverlay(NONE)}
+          onOpen={(url, machineId) => {
+            setOverlay(NONE);
+            navigation.navigate('WebPreview', { machineId, url });
+          }}
+        />
+      ) : null}
 
       {overlay.kind === 'sortFilter' ? (
         <ContextMenu
@@ -746,7 +739,7 @@ export function SessionsScreenOverlays({
           visible
           multiline
           title={`${phoneBoxStart.agent.name} on a Cloud Box`}
-          body={phoneBoxBody}
+          body={`Your computer is off. The phone starts a box for ${phoneBoxStart.projectTitle} from its Default snapshot and sends this first message.`}
           placeholder="What should the agent do?"
           confirmLabel="Start"
           onSubmit={(value) => {
@@ -1002,7 +995,8 @@ export function SessionsScreenOverlays({
       ) : null}
       {overlay.kind === 'connections' ? (
         <ConnectionsSheet
-          entries={sortedConnectionEntries}
+          machines={machines}
+          tailscaleConnected={tailscaleConnected}
           onClose={() => setOverlay(NONE)}
           onRetry={(machineId) => {
             const target = machineById(machineId);

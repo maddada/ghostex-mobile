@@ -2,7 +2,7 @@
  * The Work panel's own part: the whole screen but the phone's status bar, its bar with the Inbox's buttons and the ×,
  * how it comes and goes, and the swipe down at its top that closes it. The rows are `WorkDock`'s (`WorkCards.tsx`).
  */
-import { useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
 import {
   Animated,
   Keyboard,
@@ -27,6 +27,7 @@ import { Glyph, type GlyphName } from '../cards/icons';
 import { useChatShown } from '../chatShown';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { SeenRowsArea, type SeenRows } from './SeenRows';
+import { useWorkPanelAfterClose } from './host';
 import { noteWorkPanelPlace, workPanelPlace } from './store';
 
 /** How far a finger goes down before the panel follows it, and to a side before it is a row's. */
@@ -37,6 +38,7 @@ export function WorkPanelFrame({
   open,
   held,
   onClose: close,
+  onAfterClose,
   buttons,
   top,
   rows,
@@ -50,6 +52,8 @@ export function WorkPanelFrame({
   /** The chat's masks are held: no row is drawn, and the list's place waits for them. */
   held: boolean;
   onClose: () => void;
+  /** Fires once the panel's closing animation finishes and its content has unmounted. */
+  onAfterClose?: () => void;
   /** Between the name and the ×. */
   buttons: ReactNode;
   /** Under the bar, over the list: it does not scroll away. */
@@ -86,6 +90,20 @@ export function WorkPanelFrame({
   useLayoutEffect(() => {
     if (!mounted) rows.reset();
   }, [mounted, rows]);
+  const layerAfterClose = useWorkPanelAfterClose();
+  const afterCloseRef = useRef({ onAfterClose, layerAfterClose });
+  afterCloseRef.current = { onAfterClose, layerAfterClose };
+  const openRef = useRef(open);
+  openRef.current = open;
+  const wasMounted = useRef(mounted);
+  useEffect(() => {
+    const prev = wasMounted.current;
+    wasMounted.current = mounted;
+    if (prev && !mounted && !openRef.current) {
+      afterCloseRef.current.onAfterClose?.();
+      afterCloseRef.current.layerAfterClose?.();
+    }
+  }, [mounted]);
   // Opened again while it still slides away after a swipe: not from where the finger left it.
   useLayoutEffect(() => {
     if (open) drag.setValue(0);

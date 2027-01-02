@@ -208,7 +208,6 @@ import StoreUpdateCard from './sessions-screen/StoreUpdateCard';
 import { usePairingLanding } from './sessions-screen/use-pairing-landing';
 import { AwayCard } from './sessions-screen/AwayCard';
 import { MachineNoticeLine, useShownNotices } from './sessions-screen/MachineNotice';
-import { useConnectionEntries } from '../components/sessions/useConnectionEntries';
 import { useComputersOnce } from '../machines/computersInUse';
 import { useConnectionHealth } from '../machines/connectionHealth';
 import { useJustPairedStore } from '../machines/justPaired';
@@ -1141,7 +1140,6 @@ export default function SessionsScreen({ navigation }: Props) {
   const tabsShown =
     !gxAir && machineTabsVisible(unified.on, machines.length, selectedSummary?.separateByMachine === true);
   const noticeShown = shownNotices.length > 0 || phoneOffline;
-  const sortedConnectionEntries = useConnectionEntries(machines, tailscaleConnected, true);
   useWallPreviews(tilesShown && isFocused, unified.on ? unified.wallTargets : classicWallTargets);
 
   /*
@@ -3002,7 +3000,7 @@ export default function SessionsScreen({ navigation }: Props) {
         phoneBoxStart={phoneBoxStart}
         setPhoneBoxStart={setPhoneBoxStart}
         afterProjectSheet={afterProjectSheet}
-        sortedConnectionEntries={sortedConnectionEntries}
+        tailscaleConnected={tailscaleConnected}
       />
 
       <PairingLevelSheet

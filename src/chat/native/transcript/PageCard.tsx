@@ -252,9 +252,9 @@ function PageCardBody({
       />
     ) : null;
   const shareSheet =
-    canShare && pageId.length > 0 ? (
+    canShare && pageId.length > 0 && shareOpen ? (
       <ShareLinkSheet
-        visible={shareOpen}
+        visible
         machine={machine}
         target={{ kind: 'page', pageId, title }}
         onClose={() => setShareOpen(false)}

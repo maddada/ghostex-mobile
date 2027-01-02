@@ -7,6 +7,7 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { Masked } from '../broadcast/Masked';
 import BottomSheet from '../components/common/BottomSheet';
+import { useSheetMount } from '../components/common/useSheetMount';
 import { NoticeCard } from '../components/common/NoticeCard';
 import { SetupButton, StatusDot } from '../components/onboarding/SetupPrimitives';
 import { ActivityLogCopy } from '../copy/activityLog';
@@ -34,7 +35,21 @@ function entryDetail(entry: ActivityEntry): string {
     .join(' · ');
 }
 
-export default function ActivityLogSheet({ machineId, onClose }: { machineId: string | null; onClose: () => void }) {
+export default function ActivityLogSheet(props: { machineId: string | null; onClose: () => void }) {
+  const { mounted, done } = useSheetMount(props.machineId !== null);
+  if (!mounted) return null;
+  return <ActivityLogSheetBody {...props} onClosed={done} />;
+}
+
+function ActivityLogSheetBody({
+  machineId,
+  onClose,
+  onClosed,
+}: {
+  machineId: string | null;
+  onClose: () => void;
+  onClosed: () => void;
+}) {
   useHour24();
   const appearance = useAppearance();
   const machine = useMachinesStore((state) => state.machines.find((entry) => entry.id === machineId));
@@ -66,7 +81,7 @@ export default function ActivityLogSheet({ machineId, onClose }: { machineId: st
         : appearance.muted;
 
   return (
-    <BottomSheet visible={machineId !== null} onClose={onClose}>
+    <BottomSheet visible={machineId !== null} onClose={onClose} onClosed={onClosed}>
       <View style={styles.header}>
         <View style={styles.titles}>
           <Text accessibilityRole="header" style={[styles.title, { color: appearance.foreground }]}>

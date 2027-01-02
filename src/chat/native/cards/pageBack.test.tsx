@@ -100,7 +100,18 @@ function mount(Component: (props: any) => ReactNode, props: Record<string, unkno
       dirty = false;
       cursor = 0;
       drawn = [];
-      list(Component(props), drawn);
+      let tree = Component(props);
+      if (
+        tree !== null &&
+        typeof tree === 'object' &&
+        'type' in tree &&
+        typeof (tree as { type: unknown }).type === 'function' &&
+        ((tree as { type: { name?: string } }).type.name === 'OpenPageSheet')
+      ) {
+        const element = tree as unknown as { type: (p: any) => ReactNode; props: any };
+        tree = element.type(element.props);
+      }
+      list(tree, drawn);
       const due = effects;
       effects = [];
       due.forEach((run) => run());

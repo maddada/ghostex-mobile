@@ -7,10 +7,10 @@
  * keyboard up, above it: the keyboard-avoiding layer).
  */
 
-import { useMemo, useRef, type ReactNode, type Ref } from 'react';
+import { useCallback, useEffect, useMemo, useRef, type ReactNode, type Ref } from 'react';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
-import { Animated, Pressable, StyleSheet, View, type ScrollViewInstance } from 'react-native';
+import { Animated, Platform, Pressable, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GhostexStrokeWidth, SetupPalette } from '../../theme/palette';
@@ -21,12 +21,15 @@ import KeyboardAvoidingContainer from './keyboard/KeyboardAvoidingContainer';
 import KeyboardAwareScrollView from './keyboard/KeyboardAwareScrollView';
 import { AlertOutlet, closeOrCancelAlert } from './dialog/AlertHost';
 import { useGrabberDrag } from './useGrabberDrag';
+import { useSheetMount } from './useSheetMount';
 import { useSheetPresence } from './useSheetPresence';
 import { useHoldAutoReload } from '../../updates/reloadRestore';
 
 export type BottomSheetProps = {
   visible: boolean;
   onClose: () => void;
+  /** Fired once the sheet has finished closing (after slide-out on Android, and native Modal dismiss on iOS). */
+  onClosed?: () => void;
   children: ReactNode;
   /** The sheet's scroll view, for a sheet that opens scrolled to a row (the voice list). */
   scrollRef?: Ref<ScrollViewInstance>;
@@ -34,7 +37,18 @@ export type BottomSheetProps = {
   scrollEnabled?: boolean;
 };
 
-export default function BottomSheet({ visible, onClose, children, scrollRef, scrollEnabled = true }: BottomSheetProps) {
+export default function BottomSheet(props: BottomSheetProps) {
+  const { mounted, done } = useSheetMount(props.visible);
+  const onClosedRef = useRef(props.onClosed);
+  onClosedRef.current = props.onClosed;
+  const handleClosed = useCallback(() => {
+    onClosedRef.current?.();
+    done();
+  }, [done]);
+  return mounted ? <BottomSheetBody {...props} onClosed={handleClosed} /> : null;
+}
+
+function BottomSheetBody({ visible, onClose, onClosed, children, scrollRef, scrollEnabled = true }: BottomSheetProps) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const insets = useSafeAreaInsets();
@@ -45,14 +59,30 @@ export default function BottomSheet({ visible, onClose, children, scrollRef, scr
   // The Modal outlives `visible` until the panel has slid away, showing what it showed last.
   const { mounted, progress, translateY, fade, panelRef, onPanelLayout } = useSheetPresence(visible);
   useHoldAutoReload(mounted, 'bottom-sheet');
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  const mountedRef = useRef(mounted);
+  mountedRef.current = mounted;
+  const onClosedRef = useRef(onClosed);
+  onClosedRef.current = onClosed;
+  const wasMounted = useRef(mounted);
+  useEffect(() => {
+    const prev = wasMounted.current;
+    wasMounted.current = mounted;
+    if (prev && !mounted && Platform.OS !== 'ios') onClosedRef.current?.();
+  }, [mounted]);
   const lastChildren = useRef(children);
   if (visible) lastChildren.current = children;
+  const handleDismiss = useCallback(() => {
+    if (!visibleRef.current && !mountedRef.current) onClosedRef.current?.();
+  }, []);
   return (
     <Modal
       visible={mounted}
       transparent
       animationType="none"
       onRequestClose={closeOrCancelAlert(onClose)}
+      {...(Platform.OS === 'ios' ? { onDismiss: handleDismiss } : {})}
       statusBarTranslucent
     >
       <KeyboardAvoidingContainer safeAreaTop style={styles.fill} pointerEvents={visible ? 'auto' : 'none'}>

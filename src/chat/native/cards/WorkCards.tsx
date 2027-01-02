@@ -126,6 +126,7 @@ import {
 } from './workItemParts';
 import { runSnoozeChoice } from '../../../components/common/dialog/pickSnoozeEnd';
 import { useSettle } from '../../../components/common/useSettle';
+import { useSheetMount } from '../../../components/common/useSheetMount';
 import { HoldHint, workActions } from './workActions';
 import { STACK_GAP } from './NativeChatCards';
 import { closeReplyCard, registerInboxItems, useReplyCardStore } from '../transcript/replyCardStore';
@@ -192,6 +193,7 @@ import {
 } from '../transcript/singleLineCard';
 
 type Dispatch = RustChat['dispatch'];
+const IDENTITY_HOLD = (list: ReactNode) => list;
 
 /**
  * A title's colour: the chat's body text at the user's Text strength, as a reply's prose is drawn.
@@ -540,6 +542,8 @@ export const WorkDock = memo(function WorkDock({
   // The Work panel (`workPanel/`): the whole Inbox over the screen. While it is open the card here is its bar.
   const panel = useWorkPanels((store) => store.panels[panelKey]);
   const panelOpen = panel !== undefined;
+  const panelEverOpened = useRef(false);
+  if (panelOpen) panelEverOpened.current = true;
   const panelList = useRef<ScrollViewInstance>(null);
   const panelRows = useSeenRows();
   const [workItem, setWorkItem] = useState<OpenWorkItem | null>(null);
@@ -1211,8 +1215,7 @@ export const WorkDock = memo(function WorkDock({
     }
     return list;
   };
-  const foldLook = foldAllLook(foldSections);
-  const workPanel = (
+  const workPanel = panelEverOpened.current ? (
     <InWorkPanelLayer key="panel" id={panelKey} open={panelOpen} shown={panelShown && panel?.aside !== true}>
       <TranscriptFlagsProvider value={flags}>
         <TranscriptEnvProvider value={env}>
@@ -1224,33 +1227,50 @@ export const WorkDock = memo(function WorkDock({
             rows={panelRows}
             list={panelList}
             buttons={
-              <>
-                {catchUpButton !== null ? <CatchUpButton value={catchUpButton} dispatch={(command) => startCatchUp(command as unknown as JsonRecord)} /> : null}
-                {canFoldAll ? <PanelButton icon={foldLook.icon} label={foldLook.label} onPress={foldAllSections} /> : null}
-                {clearInbox !== null ? (
-                  <PanelButton icon="dots" label={InboxCopy.allActions} onPress={() => setHeadMenu(true)} />
-                ) : null}
-              </>
+              panelOpen ? (
+                <>
+                  {catchUpButton !== null ? (
+                    <CatchUpButton
+                      value={catchUpButton}
+                      dispatch={(command) => startCatchUp(command as unknown as JsonRecord)}
+                    />
+                  ) : null}
+                  {canFoldAll ? (
+                    <PanelButton
+                      icon={foldAllLook(foldSections).icon}
+                      label={foldAllLook(foldSections).label}
+                      onPress={foldAllSections}
+                    />
+                  ) : null}
+                  {clearInbox !== null ? (
+                    <PanelButton icon="dots" label={InboxCopy.allActions} onPress={() => setHeadMenu(true)} />
+                  ) : null}
+                </>
+              ) : null
             }
-            top={<WorkTopic board={board} dispatch={chat.dispatch} />}
-            hold={(list) => (
-              <InboxHoldArea
-                fills
-                waiting={heldPings.waiting + heldStatusRows.waiting}
-                onHold={holdInbox}
-                onRelease={() => setHold(null)}
-                onShowWaiting={() => setHold({ rows: heldKeys(rows), statuses: heldKeys(statusRows) })}
-              >
-                <QuestionFlashProvider value={outerFlash}>{list}</QuestionFlashProvider>
-              </InboxHoldArea>
-            )}
+            top={panelOpen ? <WorkTopic board={board} dispatch={chat.dispatch} /> : null}
+            hold={
+              panelOpen
+                ? (list) => (
+                    <InboxHoldArea
+                      fills
+                      waiting={heldPings.waiting + heldStatusRows.waiting}
+                      onHold={holdInbox}
+                      onRelease={() => setHold(null)}
+                      onShowWaiting={() => setHold({ rows: heldKeys(rows), statuses: heldKeys(statusRows) })}
+                    >
+                      <QuestionFlashProvider value={outerFlash}>{list}</QuestionFlashProvider>
+                    </InboxHoldArea>
+                  )
+                : IDENTITY_HOLD
+            }
           >
             {panelOpen ? panelSections() : null}
           </WorkPanelFrame>
         </TranscriptEnvProvider>
       </TranscriptFlagsProvider>
     </InWorkPanelLayer>
-  );
+  ) : null;
   const cardShown = document !== null && workDockShown(document);
   if (document === null || (!cardShown && !panelOpen)) {
     shownCollapsed.current = null;
@@ -1503,91 +1523,46 @@ export const WorkDock = memo(function WorkDock({
           scope={scope}
           onClose={() => setWorkItem(null)}
         />
-        <Sheet
-          visible={sheetRow !== null}
+        <DockAskSheet
+          sheetRow={sheetRow}
+          recent={recent}
+          chat={chat}
+          scope={scope}
           onClose={() => setSheetKey(null)}
           onDismissed={sheetDismissed}
-          maxHeight="85%"
-        >
-          {sheetRow !== null ? (
-            <ScrollView style={styles.askSheet} contentContainerStyle={styles.askSheetContent}>
-              <DockRow
-                row={sheetRow}
-                chat={chat}
-                scope={scope}
-                // The card takes its row's mark: a finished row under Recent is gray there.
-                grayIcon={
-                  str(sheetRow, 'kind') === 'finished' && recent.some((row) => str(row, 'key') === str(sheetRow, 'key'))
-                }
-                onClose={() => setSheetKey(null)}
-                afterSheet={replyAfterSheet}
-                onQueue={(command) => {
-                  setSheetKey(nextSuggestion(statusRows, str(sheetRow, 'key')));
-                  dispatch(command as never);
-                }}
-              />
-            </ScrollView>
-          ) : null}
-        </Sheet>
+          afterSheet={replyAfterSheet}
+          onQueue={(command) => {
+            if (sheetRow !== null) setSheetKey(nextSuggestion(statusRows, str(sheetRow, 'key')));
+            dispatch(command as never);
+          }}
+        />
         <CatchUpSheet value={catchUpStart.value} chat={chat} onEndStart={catchUpStart.end} />
         <RecentSheet view={recentView} recent={recent} chat={chat} show={setRecentView} />
-        <Sheet
-          visible={swipeSnoozeRow !== null && swipeSnoozeChoices.length > 0}
+        <DockSwipeSnoozeSheet
+          row={swipeSnoozeRow}
+          choices={swipeSnoozeChoices}
           onClose={() => setSwipeSnoozeRow(null)}
-          title={swipeSnoozeRow ? `Snooze "${str(swipeSnoozeRow, 'title')}"` : 'Snooze'}
-        >
-          <View style={styles.snoozeSheetList}>
-            {swipeSnoozeChoices.map((choice, index) =>
-              choice.separator === true ? (
-                <SnoozeLine key="line" />
-              ) : (
-                <Pressable
-                  key={`swipe-snooze:${index}`}
-                  accessibilityRole="button"
-                  accessibilityLabel={snoozeChoiceSpoken(choice)}
-                  onPress={() =>
-                    runSnoozeChoice<JsonRecord>(choice, (command) => {
-                      setSwipeSnoozeRow(null);
-                      dispatch(command as never);
-                    })
-                  }
-                  style={({ pressed }) => [styles.snoozeSheetRow, pressed && { backgroundColor: P.ink(0.06) }]}
-                >
-                  <Glyph name="moon" size={15} color={P.cardMuted} />
-                  <Text style={styles.snoozeSheetLabel}>{str(choice, 'label')}</Text>
-                </Pressable>
-              ),
-            )}
-          </View>
-        </Sheet>
+          onPick={(command) => {
+            setSwipeSnoozeRow(null);
+            dispatch(command as never);
+          }}
+        />
         {/* The Inbox header menu (desktop `work_dock_header_menu`): Clear Inbox with the line saying
             what it marks and that nothing is deleted (gx-chat-core `clear_inbox_hint`). Catch up is
             the bar's own ▶ (Q1146 A), so it is not repeated here. */}
-        {clearInbox !== null || canFoldAll ? (
-          <Sheet visible={headMenu} onClose={() => setHeadMenu(false)} title={INBOX_NAME}>
-            <WorkMenuList
-              rows={[
-                // The panel has a button of its own for it.
-                ...(canFoldAll && !panelOpen ? [{ ...foldAllLook(foldSections), command: FOLD_ALL }] : []),
-                ...(clearInbox !== null
-                  ? [
-                      {
-                        label: str(clearInbox, 'label') || 'Mark everything as read',
-                        hint: str(clearInbox, 'hint'),
-                        icon: 'checks' as const,
-                        ...(obj(clearInbox.command) !== null ? { command: obj(clearInbox.command) as JsonRecord } : {}),
-                      },
-                    ]
-                  : []),
-              ]}
-              onPick={(command) => {
-                setHeadMenu(false);
-                if (command === FOLD_ALL) foldAllSections();
-                else dispatch(command as never);
-              }}
-            />
-          </Sheet>
-        ) : null}
+        <DockHeadMenuSheet
+          visible={headMenu && (clearInbox !== null || canFoldAll)}
+          canFoldAll={canFoldAll}
+          panelOpen={panelOpen}
+          foldSections={foldSections}
+          clearInbox={clearInbox}
+          onClose={() => setHeadMenu(false)}
+          onPick={(command) => {
+            setHeadMenu(false);
+            if (command === FOLD_ALL) foldAllSections();
+            else dispatch(command as never);
+          }}
+        />
       </TranscriptEnvProvider>
     </TranscriptFlagsProvider>
   );
@@ -1598,6 +1573,198 @@ export const WorkDock = memo(function WorkDock({
     </>
   );
 }, sameInbox);
+
+function DockAskSheet({
+  sheetRow,
+  recent,
+  chat,
+  scope,
+  onClose,
+  onDismissed,
+  afterSheet,
+  onQueue,
+}: {
+  sheetRow: JsonRecord | null;
+  recent: JsonRecord[];
+  chat: RustChat;
+  scope: ReplyDraftScope | null;
+  onClose: () => void;
+  onDismissed: () => void;
+  afterSheet: (open: () => void) => void;
+  onQueue: (command: JsonRecord) => void;
+}) {
+  const { mounted, done } = useSheetMount(sheetRow !== null);
+  return mounted ? (
+    <DockAskSheetBody
+      sheetRow={sheetRow}
+      recent={recent}
+      chat={chat}
+      scope={scope}
+      onClose={onClose}
+      onDismissed={onDismissed}
+      onAfterClose={done}
+      afterSheet={afterSheet}
+      onQueue={onQueue}
+    />
+  ) : null;
+}
+
+function DockAskSheetBody({
+  sheetRow,
+  recent,
+  chat,
+  scope,
+  onClose,
+  onDismissed,
+  onAfterClose,
+  afterSheet,
+  onQueue,
+}: {
+  sheetRow: JsonRecord | null;
+  recent: JsonRecord[];
+  chat: RustChat;
+  scope: ReplyDraftScope | null;
+  onClose: () => void;
+  onDismissed: () => void;
+  onAfterClose: () => void;
+  afterSheet: (open: () => void) => void;
+  onQueue: (command: JsonRecord) => void;
+}) {
+  const styles = useStyles();
+  return (
+    <Sheet
+      visible={sheetRow !== null}
+      onClose={onClose}
+      onDismissed={onDismissed}
+      onAfterClose={onAfterClose}
+      maxHeight="85%"
+    >
+      {sheetRow !== null ? (
+        <ScrollView style={styles.askSheet} contentContainerStyle={styles.askSheetContent}>
+          <DockRow
+            row={sheetRow}
+            chat={chat}
+            scope={scope}
+            // The card takes its row's mark: a finished row under Recent is gray there.
+            grayIcon={
+              str(sheetRow, 'kind') === 'finished' && recent.some((row) => str(row, 'key') === str(sheetRow, 'key'))
+            }
+            onClose={onClose}
+            afterSheet={afterSheet}
+            onQueue={onQueue}
+          />
+        </ScrollView>
+      ) : null}
+    </Sheet>
+  );
+}
+
+function DockSwipeSnoozeSheet({
+  row,
+  choices,
+  onClose,
+  onPick,
+}: {
+  row: JsonRecord | null;
+  choices: JsonRecord[];
+  onClose: () => void;
+  onPick: (command: JsonRecord) => void;
+}) {
+  const visible = row !== null && choices.length > 0;
+  const { mounted, done } = useSheetMount(visible);
+  return mounted ? (
+    <DockSwipeSnoozeSheetBody visible={visible} row={row} choices={choices} onClose={onClose} onAfterClose={done} onPick={onPick} />
+  ) : null;
+}
+
+function DockSwipeSnoozeSheetBody({
+  visible,
+  row,
+  choices,
+  onClose,
+  onAfterClose,
+  onPick,
+}: {
+  visible: boolean;
+  row: JsonRecord | null;
+  choices: JsonRecord[];
+  onClose: () => void;
+  onAfterClose: () => void;
+  onPick: (command: JsonRecord) => void;
+}) {
+  const styles = useStyles();
+  const P = useTranscriptTheme();
+  return (
+    <Sheet
+      visible={visible}
+      onClose={onClose}
+      onAfterClose={onAfterClose}
+      title={row ? `Snooze "${str(row, 'title')}"` : 'Snooze'}
+    >
+      <View style={styles.snoozeSheetList}>
+        {choices.map((choice, index) =>
+          choice.separator === true ? (
+            <SnoozeLine key="line" />
+          ) : (
+            <Pressable
+              key={`swipe-snooze:${index}`}
+              accessibilityRole="button"
+              accessibilityLabel={snoozeChoiceSpoken(choice)}
+              onPress={() => runSnoozeChoice<JsonRecord>(choice, onPick)}
+              style={({ pressed }) => [styles.snoozeSheetRow, pressed && { backgroundColor: P.ink(0.06) }]}
+            >
+              <Glyph name="moon" size={15} color={P.cardMuted} />
+              <Text style={styles.snoozeSheetLabel}>{str(choice, 'label')}</Text>
+            </Pressable>
+          ),
+        )}
+      </View>
+    </Sheet>
+  );
+}
+
+function DockHeadMenuSheet({
+  visible,
+  canFoldAll,
+  panelOpen,
+  foldSections,
+  clearInbox,
+  onClose,
+  onPick,
+}: {
+  visible: boolean;
+  canFoldAll: boolean;
+  panelOpen: boolean;
+  foldSections: readonly FoldSection[];
+  clearInbox: JsonRecord | null;
+  onClose: () => void;
+  onPick: (command: JsonRecord) => void;
+}) {
+  const { mounted, done } = useSheetMount(visible);
+  return mounted ? (
+    <Sheet visible={visible} onClose={onClose} onAfterClose={done} title={INBOX_NAME}>
+      {visible ? (
+        <WorkMenuList
+          rows={[
+            // The panel has a button of its own for it.
+            ...(canFoldAll && !panelOpen ? [{ ...foldAllLook(foldSections), command: FOLD_ALL }] : []),
+            ...(clearInbox !== null
+              ? [
+                  {
+                    label: str(clearInbox, 'label') || 'Mark everything as read',
+                    hint: str(clearInbox, 'hint'),
+                    icon: 'checks' as const,
+                    ...(obj(clearInbox.command) !== null ? { command: obj(clearInbox.command) as JsonRecord } : {}),
+                  },
+                ]
+              : []),
+          ]}
+          onPick={onPick}
+        />
+      ) : null}
+    </Sheet>
+  ) : null;
+}
 
 /** About how tall a row of one line is, before it was drawn. */
 const lineHeightOf = (fontScale: number): number => PROSE_LINE * fontScale + 12;
@@ -2234,9 +2401,6 @@ function DockRow({
   });
   const [menu, setMenu] = useState(false);
   const [dupesOpen, setDupesOpen] = useState(false);
-  const replyOwner = useQuestionReplyOwner();
-  const afterMenuDismiss = useRef<(() => void) | null>(null);
-  useDropWaitingReply(afterMenuDismiss);
   const kind = str(row, 'kind');
   const unread = onClose === undefined && isTrue(row, 'unread');
   const duplicates =
@@ -2744,40 +2908,112 @@ function DockRow({
           })}
         </View>
       ) : null}
-      {menuRows.length > 0 ? (
-        <Sheet
-          visible={menu}
-          onClose={() => setMenu(false)}
-          onDismissed={() => {
-            const run = afterMenuDismiss.current;
-            afterMenuDismiss.current = null;
-            run?.();
-          }}
-          title={str(row, 'title')}
-        >
-          <WorkMenuList
-            rows={menuRows}
-            onCopied={() => setMenu(false)}
-            onReplyTarget={(target) => {
-              setMenu(false);
-              const openReply = () => openWorkReply(target, replyOwner, scope);
-              if (afterSheet !== undefined) {
-                onClose?.();
-                afterSheet(openReply);
-              } else if (Platform.OS === 'ios') {
-                afterMenuDismiss.current = openReply;
-              } else {
-                openReply();
-              }
-            }}
-            onPick={(command) => {
-              setMenu(false);
-              dispatch(command as never);
-            }}
-          />
-        </Sheet>
-      ) : null}
+      <DockRowMenuSheet
+        visible={menu && menuRows.length > 0}
+        title={str(row, 'title')}
+        rows={menuRows}
+        scope={scope}
+        afterSheet={afterSheet}
+        onCloseRow={onClose}
+        onClose={() => setMenu(false)}
+        onPick={(command) => {
+          setMenu(false);
+          dispatch(command as never);
+        }}
+      />
     </View>
+  );
+}
+
+function DockRowMenuSheet({
+  visible,
+  title,
+  rows,
+  scope,
+  afterSheet,
+  onCloseRow,
+  onClose,
+  onPick,
+}: {
+  visible: boolean;
+  title: string;
+  rows: ReturnType<typeof workMenuRows>;
+  scope: ReplyDraftScope | null;
+  afterSheet?: (open: () => void) => void;
+  onCloseRow?: () => void;
+  onClose: () => void;
+  onPick: (command: JsonRecord) => void;
+}) {
+  const { mounted, done } = useSheetMount(visible);
+  return mounted ? (
+    <DockRowMenuSheetBody
+      visible={visible}
+      title={title}
+      rows={rows}
+      scope={scope}
+      afterSheet={afterSheet}
+      onCloseRow={onCloseRow}
+      onClose={onClose}
+      onAfterClose={done}
+      onPick={onPick}
+    />
+  ) : null;
+}
+
+function DockRowMenuSheetBody({
+  visible,
+  title,
+  rows,
+  scope,
+  afterSheet,
+  onCloseRow,
+  onClose,
+  onAfterClose,
+  onPick,
+}: {
+  visible: boolean;
+  title: string;
+  rows: ReturnType<typeof workMenuRows>;
+  scope: ReplyDraftScope | null;
+  afterSheet?: (open: () => void) => void;
+  onCloseRow?: () => void;
+  onClose: () => void;
+  onAfterClose: () => void;
+  onPick: (command: JsonRecord) => void;
+}) {
+  const replyOwner = useQuestionReplyOwner();
+  const afterMenuDismiss = useRef<(() => void) | null>(null);
+  useDropWaitingReply(afterMenuDismiss);
+  return (
+    <Sheet
+      visible={visible}
+      onClose={onClose}
+      onDismissed={() => {
+        const run = afterMenuDismiss.current;
+        afterMenuDismiss.current = null;
+        run?.();
+      }}
+      onAfterClose={onAfterClose}
+      title={title}
+    >
+      <WorkMenuList
+        rows={rows}
+        onCopied={onClose}
+        onReplyTarget={(target) => {
+          onClose();
+          const openReply = () => openWorkReply(target, replyOwner, scope);
+          if (afterSheet !== undefined) {
+            onCloseRow?.();
+            afterSheet(openReply);
+          } else if (Platform.OS === 'ios') {
+            afterMenuDismiss.current = openReply;
+          } else {
+            openReply();
+          }
+        }}
+        onPick={onPick}
+      />
+    </Sheet>
   );
 }
 

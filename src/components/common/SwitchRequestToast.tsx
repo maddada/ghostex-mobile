@@ -37,15 +37,21 @@ import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import { nameWithBreaks } from './nameBreaks';
 import { ToastSurface } from './ToastSurface';
 
+type ActiveSwitchRequest = NonNullable<ReturnType<typeof useSwitchRequestStore.getState>['active']>;
+
 export default function SwitchRequestToast() {
   const active = useSwitchRequestStore((state) => state.active);
+  if (active === null) return null;
+  return <SwitchRequestToastCard active={active} />;
+}
+
+function SwitchRequestToastCard({ active }: { active: ActiveSwitchRequest }) {
   const machines = useMachinesStore((state) => state.machines);
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const progress = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
-    if (active === null) return undefined;
     // What is left of its time, when it is drawn anew. It stands still while a finger holds the card.
     const left = Math.max(0, active.receivedAt + SWITCH_REQUEST_DURATION_MS - (active.heldAt ?? Date.now()));
     progress.setValue(left / SWITCH_REQUEST_DURATION_MS);
@@ -60,13 +66,12 @@ export default function SwitchRequestToast() {
     return () => anim.stop();
   }, [active, progress]);
 
-  const shownTitle = useWasmMaskedText(active?.request.title ?? '');
-  const shownRequester = useWasmMaskedText(active?.request.requesterTitle ?? '');
-  const maskedRequestSubtitle = useWasmMaskedText(active?.request.subtitle ?? '');
+  const shownTitle = useWasmMaskedText(active.request.title);
+  const shownRequester = useWasmMaskedText(active.request.requesterTitle ?? '');
+  const maskedRequestSubtitle = useWasmMaskedText(active.request.subtitle ?? '');
   // Always answers for every later page too, so it waits; Open opens this one alone and goes at once. The toast is over
   // every screen while it shows.
-  const always = useAnswerGuard(active === null ? '' : `${active.machineId}:${active.request.id}`, ['Always'], true);
-  if (active === null) return null;
+  const always = useAnswerGuard(`${active.machineId}:${active.request.id}`, ['Always'], true);
 
   const { machineId, request } = active;
   const externalBrowser = request.externalBrowser === true;

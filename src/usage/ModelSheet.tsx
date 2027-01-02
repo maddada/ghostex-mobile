@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import BottomSheet from '../components/common/BottomSheet';
+import { useSheetMount } from '../components/common/useSheetMount';
 import { UsageCopy } from '../copy';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
 import { GhostexRadii } from '../theme/palette';
@@ -37,17 +38,7 @@ function fieldText(price: Price | null, key: keyof Price): string {
   return typeof value === 'number' && Number.isFinite(value) ? String(Math.round(value * 10_000) / 10_000) : '';
 }
 
-export default function ModelSheet({
-  model,
-  metric,
-  hourly,
-  totalCost,
-  ownPrice,
-  listPrice,
-  startEditing,
-  onSave,
-  onClose,
-}: {
+type ModelSheetProps = {
   model: ModelRow | null;
   metric: UsageMetric;
   /** Today: the bars are hours. */
@@ -60,7 +51,26 @@ export default function ModelSheet({
   /** Sets (or with null removes) the own price; rejects with the computer's sentence. */
   onSave: (model: string, price: PriceEntry | null) => Promise<void>;
   onClose: () => void;
-}) {
+};
+
+export default function ModelSheet(props: ModelSheetProps) {
+  const { mounted, done } = useSheetMount(props.model !== null);
+  if (!mounted) return null;
+  return <ModelSheetBody {...props} onClosed={done} />;
+}
+
+function ModelSheetBody({
+  model,
+  metric,
+  hourly,
+  totalCost,
+  ownPrice,
+  listPrice,
+  startEditing,
+  onSave,
+  onClose,
+  onClosed,
+}: ModelSheetProps & { onClosed: () => void }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [editing, setEditing] = useState(false);
@@ -152,7 +162,7 @@ export default function ModelSheet({
           : UsageCopy.pricedAgent;
 
   return (
-    <BottomSheet visible={model !== null} onClose={onClose}>
+    <BottomSheet visible={model !== null} onClose={onClose} onClosed={onClosed}>
       {model !== null && sum !== undefined ? (
         <View style={styles.body}>
           <Text style={styles.title} numberOfLines={1}>

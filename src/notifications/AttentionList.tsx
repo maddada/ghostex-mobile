@@ -58,6 +58,7 @@ import { AGENT_ICONS } from '../assets/agentIcons.generated';
 import { useWasmMaskedTexts } from '../broadcast/wasmMask';
 import { ANSWER_TOUCH, useAnswerGuard } from '../chat/native/cards/AnswerGuard';
 import BottomSheet from '../components/common/BottomSheet';
+import { useSheetMount } from '../components/common/useSheetMount';
 import { NoticeCard } from '../components/common/NoticeCard';
 import ContextMenu, { type ContextMenuItem, type MenuAnchor } from '../components/sessions/ContextMenu';
 import { FoldListFrame } from '../components/common/foldGap';
@@ -597,13 +598,25 @@ type EndedTarget = { machineId: string; sessionId: string; title: string; ended:
  * closing only hides the sheet and the result still applies. A failed restore offers Try Again. The card itself is
  * cleared with its check, as any other.
  */
-function EndedSheet({
+function EndedSheet(props: {
+  target: EndedTarget | null;
+  onClose: () => void;
+  appearance: Appearance;
+}) {
+  const { mounted, done } = useSheetMount(props.target !== null);
+  if (!mounted) return null;
+  return <EndedSheetBody {...props} onClosed={done} />;
+}
+
+function EndedSheetBody({
   target,
   onClose,
+  onClosed,
   appearance,
 }: {
   target: EndedTarget | null;
   onClose: () => void;
+  onClosed: () => void;
   appearance: Appearance;
 }) {
   const restore = useAttentionFeedStore((state) =>
@@ -686,7 +699,7 @@ function EndedSheet({
   }
 
   return (
-    <BottomSheet visible={target !== null} onClose={onClose}>
+    <BottomSheet visible={target !== null} onClose={onClose} onClosed={onClosed}>
       <View style={styles.sheet}>
         <Text accessibilityRole="header" style={[styles.sheetTitle, { color: appearance.foreground }]}>
           {title}

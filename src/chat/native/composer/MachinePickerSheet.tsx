@@ -8,31 +8,40 @@
 import { FlatList, Pressable, Text, View } from 'react-native';
 
 import { ComputerIcon, useComputerSearch } from '../../../components/common/computerSearch';
+import { useSheetMount } from '../../../components/common/useSheetMount';
 import type { UnifiedChoiceMachine } from '../../../contract/unified/choices';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { Sheet } from './Sheet';
 import { ComputerNameText } from '../../../broadcast/ComputerName';
 
-export function MachinePickerSheet({
-  visible,
-  machines,
-  currentMachineId,
-  title = 'Run on',
-  onClose,
-  onPick,
-}: {
+type MachinePickerSheetProps = {
   visible: boolean;
   machines: UnifiedChoiceMachine[];
   currentMachineId: string | null;
   title?: string;
   onClose: () => void;
   onPick: (machine: UnifiedChoiceMachine) => void;
-}) {
+};
+
+export function MachinePickerSheet(props: MachinePickerSheetProps) {
+  const { mounted, done } = useSheetMount(props.visible);
+  return mounted ? <MachinePickerSheetBody {...props} onAfterClose={done} /> : null;
+}
+
+function MachinePickerSheetBody({
+  visible,
+  machines,
+  currentMachineId,
+  title = 'Run on',
+  onClose,
+  onPick,
+  onAfterClose,
+}: MachinePickerSheetProps & { onAfterClose: () => void }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
   const search = useComputerSearch(machines.length, visible);
   return (
-    <Sheet visible={visible} onClose={onClose} title={title} maxHeight="50%">
+    <Sheet visible={visible} onClose={onClose} onAfterClose={onAfterClose} title={title} maxHeight="50%">
       {search.field === null ? null : <View style={styles.search}>{search.field}</View>}
       <FlatList
         keyboardShouldPersistTaps="handled"

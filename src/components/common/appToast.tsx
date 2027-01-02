@@ -13,6 +13,7 @@ import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore }
 import { Animated, StyleSheet, View, type ViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useSwitchRequestStore } from '../../notifications/switchRequestStore';
 import { SIDE_GAP } from '../../screens/sessions-screen/BottomBar';
 import { ROOT, useOutletTarget, WAIT } from './dialog/outlets';
 import { useKeyboardTop } from './keyboard/keyboardFrame';
@@ -20,7 +21,7 @@ import { isReduceMotionOn } from './reduceMotion';
 import SwitchRequestToast from './SwitchRequestToast';
 import { ToastCard } from './ToastCard';
 import { ToastColumnContext } from './ToastSurface';
-import { setToastStrip, subscribeToasts, toastStack, toastStrip } from './toastStore';
+import { setToastStrip, subscribeToasts, toastStack, toastStrip, type ShownNotice } from './toastStore';
 
 export { clearToast, replaceToastMessage, showToast } from './toastStore';
 
@@ -56,6 +57,8 @@ export function ToastPlace({ active, bottom = 0 }: { active: boolean; bottom?: n
   );
 }
 
+type ScreenRect = { x: number; y: number; width: number; height: number };
+
 /**
  * Draws the notices over the view it is in; `inSheet` over a Modal, whose own foot is not the screen's behind it. The
  * root's stays while a sheet draws them (`elsewhere`), for the switch request, which only it shows.
@@ -63,40 +66,10 @@ export function ToastPlace({ active, bottom = 0 }: { active: boolean; bottom?: n
 export function ToastStack({ inSheet = false, elsewhere = false }: { inSheet?: boolean; elsewhere?: boolean }) {
   const stack = useSyncExternalStore(subscribeToasts, toastStack);
   const shown = elsewhere ? NONE : stack;
-  const strip = useSyncExternalStore(subscribeToasts, toastStrip);
-  const insets = useSafeAreaInsets();
-  const keyboardTop = useKeyboardTop();
+  const hasSwitchRequest = useSwitchRequestStore((state) => !inSheet && state.active !== null);
   const area = useRef<ViewInstance>(null);
-  const [screen, setScreen] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
-  const [column, setColumn] = useState<{ x: number; y: number } | null>(null);
-  const place = inSheet ? null : strip;
-
-  let bottom = 0;
-  let left = 0;
-  let width = 0;
-  if (screen !== null) {
-    const end = screen.y + screen.height;
-    const asked = shown.at(-1)?.notice.bottom;
-    bottom = Math.max(
-      place !== null ? end - place.foot : (asked ?? insets.bottom + OVER_BARS),
-      keyboardTop !== null ? end - keyboardTop + GAP : 0,
-    );
-    const from = place !== null ? place.left - screen.x : insets.left;
-    const room = (place !== null ? place.width : screen.width - insets.left - insets.right) - 2 * SIDE_GAP;
-    width = Math.min(room, MAX_WIDTH);
-    left = from + SIDE_GAP + (room - width) / 2;
-  }
-
-  // The place changed under them (the Inbox card grew or left): they glide there. The keyboard has its own motion.
-  const glide = useRef(new Animated.Value(0)).current;
-  const stood = useRef({ bottom, keyboardTop });
-  useEffect(() => {
-    const was = stood.current;
-    stood.current = { bottom, keyboardTop };
-    if (was.bottom === 0 || was.bottom === bottom || was.keyboardTop !== keyboardTop || isReduceMotionOn()) return;
-    glide.setValue(bottom - was.bottom);
-    Animated.timing(glide, { toValue: 0, duration: FOLLOW_MS, useNativeDriver: true }).start();
-  }, [bottom, keyboardTop, glide]);
+  const [screen, setScreen] = useState<ScreenRect | null>(null);
+  const active = shown.length > 0 || hasSwitchRequest;
 
   return (
     <View
@@ -113,28 +86,68 @@ export function ToastStack({ inSheet = false, elsewhere = false }: { inSheet?: b
         )
       }
     >
-      {screen === null ? null : (
-        // The column moves with the keyboard and each card in it fades: when both were one view, the keyboard's layout
-        // animation (keyboardMotion.ts) put the opacity back to 0 as it moved, and the notice stayed invisible.
-        <Animated.View
-          pointerEvents="box-none"
-          style={[styles.column, { left, width, bottom, transform: [{ translateY: glide }] }]}
-          onLayout={(event) => {
-            const { x, y } = event.nativeEvent.layout;
-            setColumn((was) => (was?.x === x && was.y === y ? was : { x, y }));
-          }}
-        >
-          <ToastColumnContext.Provider
-            value={column === null ? null : { ...column, screenWidth: screen.width, screenHeight: screen.height }}
-          >
-            {shown.map((one) => (
-              <ToastCard key={one.notice.id} shown={one} width={width} />
-            ))}
-            {inSheet ? null : <SwitchRequestToast />}
-          </ToastColumnContext.Provider>
-        </Animated.View>
-      )}
+      {active && screen !== null ? <ToastStackBody shown={shown} inSheet={inSheet} screen={screen} /> : null}
     </View>
+  );
+}
+
+function ToastStackBody({
+  shown,
+  inSheet,
+  screen,
+}: {
+  shown: readonly ShownNotice[];
+  inSheet: boolean;
+  screen: ScreenRect;
+}) {
+  const strip = useSyncExternalStore(subscribeToasts, toastStrip);
+  const insets = useSafeAreaInsets();
+  const keyboardTop = useKeyboardTop();
+  const [column, setColumn] = useState<{ x: number; y: number } | null>(null);
+  const place = inSheet ? null : strip;
+
+  const end = screen.y + screen.height;
+  const asked = shown.at(-1)?.notice.bottom;
+  const bottom = Math.max(
+    place !== null ? end - place.foot : (asked ?? insets.bottom + OVER_BARS),
+    keyboardTop !== null ? end - keyboardTop + GAP : 0,
+  );
+  const from = place !== null ? place.left - screen.x : insets.left;
+  const room = (place !== null ? place.width : screen.width - insets.left - insets.right) - 2 * SIDE_GAP;
+  const width = Math.min(room, MAX_WIDTH);
+  const left = from + SIDE_GAP + (room - width) / 2;
+
+  // The place changed under them (the Inbox card grew or left): they glide there. The keyboard has its own motion.
+  const glide = useRef(new Animated.Value(0)).current;
+  const stood = useRef({ bottom, keyboardTop });
+  useEffect(() => {
+    const was = stood.current;
+    stood.current = { bottom, keyboardTop };
+    if (was.bottom === 0 || was.bottom === bottom || was.keyboardTop !== keyboardTop || isReduceMotionOn()) return;
+    glide.setValue(bottom - was.bottom);
+    Animated.timing(glide, { toValue: 0, duration: FOLLOW_MS, useNativeDriver: true }).start();
+  }, [bottom, keyboardTop, glide]);
+
+  return (
+    // The column moves with the keyboard and each card in it fades: when both were one view, the keyboard's layout
+    // animation (keyboardMotion.ts) put the opacity back to 0 as it moved, and the notice stayed invisible.
+    <Animated.View
+      pointerEvents="box-none"
+      style={[styles.column, { left, width, bottom, transform: [{ translateY: glide }] }]}
+      onLayout={(event) => {
+        const { x, y } = event.nativeEvent.layout;
+        setColumn((was) => (was?.x === x && was.y === y ? was : { x, y }));
+      }}
+    >
+      <ToastColumnContext.Provider
+        value={column === null ? null : { ...column, screenWidth: screen.width, screenHeight: screen.height }}
+      >
+        {shown.map((one) => (
+          <ToastCard key={one.notice.id} shown={one} width={width} />
+        ))}
+        {inSheet ? null : <SwitchRequestToast />}
+      </ToastColumnContext.Provider>
+    </Animated.View>
   );
 }
 

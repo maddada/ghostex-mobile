@@ -12,7 +12,7 @@ import { coreText } from '../i18n/coreText';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { useHeaderHeight } from '@react-navigation/elements';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as Clipboard from 'expo-clipboard';
 import { FlatList, Platform, Pressable, RefreshControl, StyleSheet, Text, View, type ViewInstance } from 'react-native';
@@ -409,6 +409,7 @@ export default function InboxScreen({ navigation }: Props) {
   const afterMenu = useRef<(() => void) | null>(null);
   /** The item whose menu shows More's rows. */
   const [more, setMore] = useState<string | null>(null);
+  const isFocused = useIsFocused();
   const [pulling, setPulling] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const projectsButton = useRef<ViewInstance | null>(null);
@@ -418,9 +419,11 @@ export default function InboxScreen({ navigation }: Props) {
     navigation.setOptions({ headerTitle: '' });
   }, [navigation]);
   useEffect(() => {
+    if (!isFocused) return undefined;
+    setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), CLOCK_TICK_MS);
     return () => clearInterval(timer);
-  }, []);
+  }, [isFocused]);
   // The list is read again whenever it comes into view, so it is current on arrival.
   useFocusEffect(
     useCallback(() => {
@@ -1143,7 +1146,7 @@ export default function InboxScreen({ navigation }: Props) {
         }}
       />
       <MenuSheet
-        title={InboxCopy.snoozeAllFor(snoozable(snoozingAll ?? []).length)}
+        title={snoozingAll === null ? '' : InboxCopy.snoozeAllFor(snoozable(snoozingAll).length)}
         rows={snoozingAll === null ? null : snoozeAllRows(snoozingAll)}
         onClose={() => setSnoozingAll(null)}
         onCommand={(command) => {

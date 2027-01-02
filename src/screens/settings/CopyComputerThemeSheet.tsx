@@ -11,6 +11,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { Glyph } from '../../chat/native/cards/icons';
 import { Masked } from '../../broadcast/Masked';
 import BottomSheet from '../../components/common/BottomSheet';
+import { useSheetMount } from '../../components/common/useSheetMount';
 import { isDemoMachine } from '../../demo/identity';
 import { useInventoryStore } from '../../inventory/store';
 import { machineDisplayLabel, useMachinesStore, type MachineRecord } from '../../machines/store';
@@ -32,7 +33,18 @@ export type CopyComputerThemeSheetProps = {
   onCopied?: (machineName: string, themeName: string) => void;
 };
 
-export function CopyComputerThemeSheet({ visible, onClose, onCopied }: CopyComputerThemeSheetProps) {
+export function CopyComputerThemeSheet(props: CopyComputerThemeSheetProps) {
+  const { mounted, done } = useSheetMount(props.visible);
+  if (!mounted) return null;
+  return <CopyComputerThemeSheetBody {...props} onClosed={done} />;
+}
+
+function CopyComputerThemeSheetBody({
+  visible,
+  onClose,
+  onCopied,
+  onClosed,
+}: CopyComputerThemeSheetProps & { onClosed: () => void }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const machines = useMachinesStore((state) => state.machines);
@@ -152,7 +164,7 @@ export function CopyComputerThemeSheet({ visible, onClose, onCopied }: CopyCompu
   };
 
   return (
-    <BottomSheet visible={visible} onClose={onClose}>
+    <BottomSheet visible={visible} onClose={onClose} onClosed={onClosed}>
       <View style={styles.root}>
         <View style={styles.header}>
           <Text style={styles.title}>Copy theme from a computer</Text>

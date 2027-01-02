@@ -16,6 +16,7 @@ import { useRef, useState } from 'react';
 import { Linking, Platform } from 'react-native';
 
 import ActionSheet from '../../../components/common/ActionSheet';
+import { useSheetMount } from '../../../components/common/useSheetMount';
 import { phoneRecognizerAvailable, phoneRecognizesOffline } from '../../../voice/phoneDictation';
 
 /** Wispr Flow's store page: the App Store on an iPhone, Google Play on Android. */
@@ -24,13 +25,7 @@ const DICTATION_APP_URL =
     ? 'https://apps.apple.com/app/id6497229487'
     : 'https://play.google.com/store/apps/details?id=com.wispr.flowapp';
 
-export function PhoneDictationSheet({
-  visible,
-  computer,
-  onClose,
-  onUsePhone,
-  onSetUpHex,
-}: {
+type PhoneDictationSheetProps = {
   visible: boolean;
   /** The chat's computer by name ("MacBook"). */
   computer: string;
@@ -39,11 +34,29 @@ export function PhoneDictationSheet({
   onUsePhone: () => void;
   /** Set up Hex: its own sheet, once this one has left. */
   onSetUpHex: () => void;
-}) {
+};
+
+export function PhoneDictationSheet(props: PhoneDictationSheetProps) {
+  const { mounted, done } = useSheetMount(props.visible);
+  return mounted ? <PhoneDictationSheetBody {...props} onAfterClose={done} /> : null;
+}
+
+function PhoneDictationSheetBody({
+  visible,
+  computer,
+  onClose,
+  onUsePhone,
+  onSetUpHex,
+  onAfterClose,
+}: PhoneDictationSheetProps & { onAfterClose: () => void }) {
   const setUpHex = useRef(false);
   // CDXC:Dictate 2027-01-01 WHY: asked as it opens, not with each drawing. The closed sheet is drawn again with every
   // change of the chat, some 20 times while one opens, and these questions to the phone took 60 to 76 ms of that.
-  const [phone, setPhone] = useState({ open: false, recognizer: false, offline: false });
+  const [phone, setPhone] = useState(() => ({
+    open: visible,
+    recognizer: visible ? phoneRecognizerAvailable() : false,
+    offline: visible ? phoneRecognizesOffline() : false,
+  }));
   if (visible !== phone.open) {
     setPhone(
       visible
@@ -59,9 +72,11 @@ export function PhoneDictationSheet({
       subtitle="It has no Hex or Superwhisper. Pick how to dictate."
       onClose={onClose}
       onClosed={() => {
-        if (!setUpHex.current) return;
-        setUpHex.current = false;
-        onSetUpHex();
+        if (setUpHex.current) {
+          setUpHex.current = false;
+          onSetUpHex();
+        }
+        onAfterClose();
       }}
       items={[
         {

@@ -12,6 +12,7 @@ import type { SavedDraftPill as SavedDraftPillState } from '../../rust/document'
 import type { UserAction } from '../../rust/actions';
 import { Glyph } from '../composer/icons';
 import { Sheet } from '../composer/Sheet';
+import { useSheetMount } from '../../../components/common/useSheetMount';
 import { RIGHT_TO_LEFT_TEXT, startsRightToLeft } from '../transcript/markdown/textDirection';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { savedDraftLabel } from './savedDraft';
@@ -62,25 +63,39 @@ export function SavedDraftPill({
   );
 }
 
-/** The sheet the pill opens: the draft (scrolling when long), the hint, Dismiss and Use draft. */
-export function SavedDraftSheet({
-  pill,
-  open,
-  onClose,
-  dispatch,
-}: {
+type SavedDraftSheetProps = {
   pill: SavedDraftPillState | null | undefined;
   open: boolean;
   onClose: () => void;
   dispatch: (action: UserAction) => void;
-}) {
+};
+
+/** The sheet the pill opens: the draft (scrolling when long), the hint, Dismiss and Use draft. */
+export function SavedDraftSheet(props: SavedDraftSheetProps) {
+  const visible = props.open && props.pill != null;
+  const { mounted, done } = useSheetMount(visible);
+  return mounted ? <SavedDraftSheetBody {...props} visible={visible} onAfterClose={done} /> : null;
+}
+
+function SavedDraftSheetBody({
+  pill,
+  visible,
+  onClose,
+  onAfterClose,
+  dispatch,
+}: SavedDraftSheetProps & { visible: boolean; onAfterClose: () => void }) {
   const styles = useStyles();
   const answer = (type: 'useIncomingDraft' | 'dismissIncomingDraft') => {
     onClose();
     dispatch({ type });
   };
   return (
-    <Sheet visible={open && pill != null} onClose={onClose} title={pill ? `Saved draft · ${pill.detail}` : ''}>
+    <Sheet
+      visible={visible}
+      onClose={onClose}
+      onAfterClose={onAfterClose}
+      title={pill ? `Saved draft · ${pill.detail}` : ''}
+    >
       {pill ? (
         <View style={styles.body}>
           <ScrollView style={styles.preview} contentContainerStyle={styles.previewContent}>

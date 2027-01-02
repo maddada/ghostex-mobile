@@ -14,6 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppSwitch } from '../components/common/AppSwitch';
 import Modal from '../components/common/AppModal';
+import { useModalFadeMount } from '../components/common/useSheetMount';
 import {
   EXTRA_KEYS_MAX_PER_ROW,
   EXTRA_KEY_LABEL_MAX_LENGTH,
@@ -88,10 +89,6 @@ export default function ExtraKeysEditorScreen() {
   const [selected, setSelected] = useState<{ row: number; index: number } | null>(null);
   const [addTargetRow, setAddTargetRow] = useState<number | null>(null);
   const [customDraft, setCustomDraft] = useState<CustomDraft | null>(null);
-  // Half folded like a laptop each card stands off the fold: above it with the keyboard up (the keyboard-avoiding
-  // layer), else below it when it fits.
-  const addPlacement = useFoldCardPlacement({ avoidsKeyboard: true, belowSafeAreaTop: true });
-  const customPlacement = useFoldCardPlacement({ avoidsKeyboard: true, belowSafeAreaTop: true });
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(savedLayout);
 
@@ -305,143 +302,225 @@ export default function ExtraKeysEditorScreen() {
         </SettingsPageScrollView>
 
         {/* Add-key picker */}
-        <Modal
+        <AddKeyModal
           visible={addTargetRow !== null && customDraft === null}
-          transparent
-          animationType="fade"
-          onRequestClose={closeOrCancelAlert(() => setAddTargetRow(null))}
-        >
-          <KeyboardAvoidingContainer safeAreaTop style={styles.modalKeyboardFill}>
-            <View style={[styles.modalBackdrop, addPlacement.style]}>
-              <SheetBackdrop onPress={() => setAddTargetRow(null)} hasCloseButton={false} />
-              <View style={styles.modalCard} onLayout={addPlacement.onCardLayout}>
-                <Text style={styles.modalTitle}>Add key</Text>
-                <ScrollView style={styles.modalScroll}>
-                  <Text style={styles.modalSection}>Custom actions</Text>
-                  {(
-                    [
-                      { kind: 'text', label: 'Insert text…' },
-                      { kind: 'textEnter', label: 'Insert text and press Enter…' },
-                      { kind: 'shortcut', label: 'Shortcut with modifiers…' },
-                    ] as { kind: CustomActionKind; label: string }[]
-                  ).map((option) => (
-                    <Pressable
-                      key={option.kind}
-                      style={styles.modalRow}
-                      onPress={() => setCustomDraft(emptyCustomDraft(option.kind))}
-                    >
-                      <Text style={styles.modalRowLabel}>{option.label}</Text>
-                    </Pressable>
-                  ))}
-                  <Text style={styles.modalSection}>Keys and modifiers</Text>
-                  {extraKeyCatalog().map((entry) => (
-                    <Pressable
-                      key={entry.id}
-                      style={styles.modalRow}
-                      onPress={() => {
-                        const row = addTargetRow;
-                        setAddTargetRow(null);
-                        if (row !== null) addItem(row, { type: 'builtin', id: entry.id });
-                      }}
-                    >
-                      <Text style={styles.modalRowLabel}>
-                        {entry.label}
-                        {entry.isModifier ? '  (modifier)' : ''}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </ScrollView>
-              </View>
-            </View>
-          </KeyboardAvoidingContainer>
-          <AlertOutlet active={addTargetRow !== null && customDraft === null} />
-        </Modal>
+          styles={styles}
+          onClose={() => setAddTargetRow(null)}
+          onPickCustom={(kind) => setCustomDraft(emptyCustomDraft(kind))}
+          onPickBuiltin={(id) => {
+            const row = addTargetRow;
+            setAddTargetRow(null);
+            if (row !== null) addItem(row, { type: 'builtin', id });
+          }}
+        />
 
         {/* Custom-action editor */}
-        <Modal
-          visible={customDraft !== null}
-          transparent
-          animationType="fade"
-          onRequestClose={closeOrCancelAlert(() => setCustomDraft(null))}
-        >
-          <KeyboardAvoidingContainer safeAreaTop style={styles.modalKeyboardFill}>
-            <View style={[styles.modalBackdrop, customPlacement.style]}>
-              <SheetBackdrop onPress={() => setCustomDraft(null)} hasCloseButton />
-              <View style={styles.modalCard} onLayout={customPlacement.onCardLayout}>
-                {customDraft !== null && (
-                  <KeyboardAwareScrollView style={styles.modalScroll} contentContainerStyle={styles.modalForm}>
-                    <Text style={styles.modalTitle}>
-                      {customDraft.kind === 'shortcut'
-                        ? 'Shortcut with modifiers'
-                        : customDraft.kind === 'textEnter'
-                          ? 'Insert text and press Enter'
-                          : 'Insert text'}
-                    </Text>
-                    <Text style={styles.fieldLabel}>Key label</Text>
+        <CustomActionModal
+          draft={customDraft}
+          appearance={appearance}
+          placeholder={placeholder}
+          styles={styles}
+          onChange={setCustomDraft}
+          onClose={() => setCustomDraft(null)}
+          onSubmit={submitCustomDraft}
+        />
+      </SafeAreaView>
+    </SettingsColumnsFrame>
+  );
+}
+
+function AddKeyModal(props: {
+  visible: boolean;
+  styles: ReturnType<typeof createStyles>;
+  onClose: () => void;
+  onPickCustom: (kind: CustomActionKind) => void;
+  onPickBuiltin: (id: string) => void;
+}) {
+  const { mounted, done } = useModalFadeMount(props.visible);
+  if (!mounted) return null;
+  return <AddKeyModalBody {...props} onDismiss={done} />;
+}
+
+function AddKeyModalBody({
+  visible,
+  styles,
+  onClose,
+  onDismiss,
+  onPickCustom,
+  onPickBuiltin,
+}: {
+  visible: boolean;
+  styles: ReturnType<typeof createStyles>;
+  onClose: () => void;
+  onDismiss: () => void;
+  onPickCustom: (kind: CustomActionKind) => void;
+  onPickBuiltin: (id: string) => void;
+}) {
+  // Half folded like a laptop each card stands off the fold: above it with the keyboard up (the keyboard-avoiding
+  // layer), else below it when it fits.
+  const addPlacement = useFoldCardPlacement({ avoidsKeyboard: true, belowSafeAreaTop: true });
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={closeOrCancelAlert(onClose)}
+      onDismiss={onDismiss}
+    >
+      <KeyboardAvoidingContainer safeAreaTop style={styles.modalKeyboardFill}>
+        <View style={[styles.modalBackdrop, addPlacement.style]}>
+          <SheetBackdrop onPress={onClose} hasCloseButton={false} />
+          <View style={styles.modalCard} onLayout={addPlacement.onCardLayout}>
+            <Text style={styles.modalTitle}>Add key</Text>
+            <ScrollView style={styles.modalScroll}>
+              <Text style={styles.modalSection}>Custom actions</Text>
+              {(
+                [
+                  { kind: 'text', label: 'Insert text…' },
+                  { kind: 'textEnter', label: 'Insert text and press Enter…' },
+                  { kind: 'shortcut', label: 'Shortcut with modifiers…' },
+                ] as { kind: CustomActionKind; label: string }[]
+              ).map((option) => (
+                <Pressable key={option.kind} style={styles.modalRow} onPress={() => onPickCustom(option.kind)}>
+                  <Text style={styles.modalRowLabel}>{option.label}</Text>
+                </Pressable>
+              ))}
+              <Text style={styles.modalSection}>Keys and modifiers</Text>
+              {extraKeyCatalog().map((entry) => (
+                <Pressable key={entry.id} style={styles.modalRow} onPress={() => onPickBuiltin(entry.id)}>
+                  <Text style={styles.modalRowLabel}>
+                    {entry.label}
+                    {entry.isModifier ? '  (modifier)' : ''}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </View>
+        </View>
+      </KeyboardAvoidingContainer>
+      <AlertOutlet active={visible} />
+    </Modal>
+  );
+}
+
+function CustomActionModal(props: {
+  draft: CustomDraft | null;
+  appearance: Appearance;
+  placeholder: string;
+  styles: ReturnType<typeof createStyles>;
+  onChange: (draft: CustomDraft) => void;
+  onClose: () => void;
+  onSubmit: () => void;
+}) {
+  const { mounted, done } = useModalFadeMount(props.draft !== null);
+  if (!mounted) return null;
+  return <CustomActionModalBody {...props} onDismiss={done} />;
+}
+
+function CustomActionModalBody({
+  draft,
+  appearance,
+  placeholder,
+  styles,
+  onChange,
+  onClose,
+  onDismiss,
+  onSubmit,
+}: {
+  draft: CustomDraft | null;
+  appearance: Appearance;
+  placeholder: string;
+  styles: ReturnType<typeof createStyles>;
+  onChange: (draft: CustomDraft) => void;
+  onClose: () => void;
+  onDismiss: () => void;
+  onSubmit: () => void;
+}) {
+  const customPlacement = useFoldCardPlacement({ avoidsKeyboard: true, belowSafeAreaTop: true });
+  return (
+    <Modal
+      visible={draft !== null}
+      transparent
+      animationType="fade"
+      onRequestClose={closeOrCancelAlert(onClose)}
+      onDismiss={onDismiss}
+    >
+      <KeyboardAvoidingContainer safeAreaTop style={styles.modalKeyboardFill}>
+        <View style={[styles.modalBackdrop, customPlacement.style]}>
+          <SheetBackdrop onPress={onClose} hasCloseButton />
+          <View style={styles.modalCard} onLayout={customPlacement.onCardLayout}>
+            {draft !== null && (
+              <KeyboardAwareScrollView style={styles.modalScroll} contentContainerStyle={styles.modalForm}>
+                <Text style={styles.modalTitle}>
+                  {draft.kind === 'shortcut'
+                    ? 'Shortcut with modifiers'
+                    : draft.kind === 'textEnter'
+                      ? 'Insert text and press Enter'
+                      : 'Insert text'}
+                </Text>
+                <Text style={styles.fieldLabel}>Key label</Text>
+                <TextInput
+                  keyboardAppearance={appearance.light ? 'light' : 'dark'}
+                  style={styles.input}
+                  autoCapitalize="characters"
+                  autoCorrect={false}
+                  maxLength={EXTRA_KEY_LABEL_MAX_LENGTH}
+                  placeholder="e.g. GITST"
+                  placeholderTextColor={placeholder}
+                  value={draft.label}
+                  onChangeText={(label) => onChange({ ...draft, label })}
+                />
+                {draft.kind === 'shortcut' ? (
+                  <>
+                    <Text style={styles.fieldLabel}>Key (single character or key name)</Text>
                     <TextInput
                       keyboardAppearance={appearance.light ? 'light' : 'dark'}
                       style={styles.input}
-                      autoCapitalize="characters"
+                      autoCapitalize="none"
                       autoCorrect={false}
-                      maxLength={EXTRA_KEY_LABEL_MAX_LENGTH}
-                      placeholder="e.g. GITST"
+                      placeholder="e.g. c, escape, f5"
                       placeholderTextColor={placeholder}
-                      value={customDraft.label}
-                      onChangeText={(label) => setCustomDraft({ ...customDraft, label })}
+                      value={draft.shortcutKey}
+                      onChangeText={(shortcutKey) => onChange({ ...draft, shortcutKey })}
                     />
-                    {customDraft.kind === 'shortcut' ? (
-                      <>
-                        <Text style={styles.fieldLabel}>Key (single character or key name)</Text>
-                        <TextInput
-                          keyboardAppearance={appearance.light ? 'light' : 'dark'}
-                          style={styles.input}
-                          autoCapitalize="none"
-                          autoCorrect={false}
-                          placeholder="e.g. c, escape, f5"
-                          placeholderTextColor={placeholder}
-                          value={customDraft.shortcutKey}
-                          onChangeText={(shortcutKey) => setCustomDraft({ ...customDraft, shortcutKey })}
+                    {(['ctrl', 'alt', 'shift'] as const).map((modifier) => (
+                      <View key={modifier} style={styles.modifierRow}>
+                        <Text style={styles.modalRowLabel}>{modifier.toUpperCase()}</Text>
+                        <AppSwitch
+                          value={draft[modifier]}
+                          onValueChange={(value) => onChange({ ...draft, [modifier]: value })}
                         />
-                        {(['ctrl', 'alt', 'shift'] as const).map((modifier) => (
-                          <View key={modifier} style={styles.modifierRow}>
-                            <Text style={styles.modalRowLabel}>{modifier.toUpperCase()}</Text>
-                            <AppSwitch
-                              value={customDraft[modifier]}
-                              onValueChange={(value) => setCustomDraft({ ...customDraft, [modifier]: value })}
-                            />
-                          </View>
-                        ))}
-                      </>
-                    ) : (
-                      <>
-                        <Text style={styles.fieldLabel}>Text to insert</Text>
-                        <TextInput
-                          keyboardAppearance={appearance.light ? 'light' : 'dark'}
-                          style={[styles.input, styles.inputMultiline]}
-                          autoCapitalize="none"
-                          autoCorrect={false}
-                          multiline
-                          maxLength={EXTRA_KEY_TEXT_MAX_LENGTH}
-                          placeholder="e.g. git status"
-                          placeholderTextColor={placeholder}
-                          value={customDraft.text}
-                          onChangeText={(text) => setCustomDraft({ ...customDraft, text })}
-                        />
-                      </>
-                    )}
-                    <DialogButtonPair>
-                      <DialogButton label="Cancel" kind="neutral" onPress={() => setCustomDraft(null)} />
-                      <DialogButton label="Add key" kind="primary" onPress={submitCustomDraft} />
-                    </DialogButtonPair>
-                  </KeyboardAwareScrollView>
+                      </View>
+                    ))}
+                  </>
+                ) : (
+                  <>
+                    <Text style={styles.fieldLabel}>Text to insert</Text>
+                    <TextInput
+                      keyboardAppearance={appearance.light ? 'light' : 'dark'}
+                      style={[styles.input, styles.inputMultiline]}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      multiline
+                      maxLength={EXTRA_KEY_TEXT_MAX_LENGTH}
+                      placeholder="e.g. git status"
+                      placeholderTextColor={placeholder}
+                      value={draft.text}
+                      onChangeText={(text) => onChange({ ...draft, text })}
+                    />
+                  </>
                 )}
-              </View>
-            </View>
-          </KeyboardAvoidingContainer>
-          <AlertOutlet active={customDraft !== null} />
-        </Modal>
-      </SafeAreaView>
-    </SettingsColumnsFrame>
+                <DialogButtonPair>
+                  <DialogButton label="Cancel" kind="neutral" onPress={onClose} />
+                  <DialogButton label="Add key" kind="primary" onPress={onSubmit} />
+                </DialogButtonPair>
+              </KeyboardAwareScrollView>
+            )}
+          </View>
+        </View>
+      </KeyboardAvoidingContainer>
+      <AlertOutlet active={draft !== null} />
+    </Modal>
   );
 }
 

@@ -18,7 +18,7 @@
  * a React Native Modal from the root view controller, which cannot present a second one while a sheet is up.
  */
 
-import { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { Animated, Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -32,6 +32,7 @@ import KeyboardAvoidingContainer from '../keyboard/KeyboardAvoidingContainer';
 import { useReduceMotion } from '../reduceMotion';
 import { useReduceTransparency } from '../reduceTransparency';
 import { useGrabberDrag } from '../useGrabberDrag';
+import { useSheetMount } from '../useSheetMount';
 import { useSheetPresence } from '../useSheetPresence';
 import { useHoldAutoReload } from '../../../updates/reloadRestore';
 
@@ -72,7 +73,18 @@ export function dialogSolidFill(appearance: Appearance): string {
   return appearance.light ? '#ffffff' : mixHexColors('#ffffff', appearance.background, 9);
 }
 
-export default function DialogSheet({
+export default function DialogSheet(props: DialogSheetProps) {
+  const { mounted, done } = useSheetMount(props.visible);
+  const onClosedRef = useRef(props.onClosed);
+  onClosedRef.current = props.onClosed;
+  const handleClosed = useCallback(() => {
+    onClosedRef.current?.();
+    done();
+  }, [done]);
+  return mounted ? <DialogSheetBody {...props} onClosed={handleClosed} /> : null;
+}
+
+function DialogSheetBody({
   visible,
   onDismiss,
   onClosed,
@@ -100,13 +112,23 @@ export default function DialogSheet({
   const lastChildren = useRef(children);
   if (visible) lastChildren.current = children;
 
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  const mountedRef = useRef(mounted);
+  mountedRef.current = mounted;
+  const onClosedRef = useRef(onClosed);
+  onClosedRef.current = onClosed;
+
   // Inline (no Modal of its own) and on Android, the sheet is gone once the presence unmounts it.
   const wasMounted = useRef(mounted);
   const usesModalDismiss = !inline && Platform.OS === 'ios';
   useEffect(() => {
-    if (wasMounted.current && !mounted && !usesModalDismiss) onClosed?.();
+    if (wasMounted.current && !mounted && !usesModalDismiss) onClosedRef.current?.();
     wasMounted.current = mounted;
-  }, [mounted, usesModalDismiss, onClosed]);
+  }, [mounted, usesModalDismiss]);
+  const handleModalDismiss = useCallback(() => {
+    if (!visibleRef.current && !mountedRef.current) onClosedRef.current?.();
+  }, []);
 
   if (!mounted && inline) return null;
 
@@ -173,7 +195,7 @@ export default function DialogSheet({
       navigationBarTranslucent
       onRequestClose={onRequestClose}
       {...(onShow !== undefined ? { onShow } : {})}
-      {...(usesModalDismiss && onClosed !== undefined ? { onDismiss: onClosed } : {})}
+      {...(usesModalDismiss ? { onDismiss: handleModalDismiss } : {})}
     >
       {content}
     </Modal>

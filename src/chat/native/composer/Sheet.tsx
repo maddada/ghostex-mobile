@@ -15,8 +15,8 @@
  * (with the keyboard up, above it: the keyboard-avoiding layer).
  */
 
-import { useRef, useState, type ReactNode } from 'react';
-import { Animated, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useCallback, useEffect, useRef, type ReactNode } from 'react';
+import { Animated, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import Modal from '../../../components/common/AppModal';
@@ -25,6 +25,7 @@ import { useKeyboardTop } from '../../../components/common/keyboard/keyboardFram
 import KeyboardAvoidingContainer from '../../../components/common/keyboard/KeyboardAvoidingContainer';
 import { AlertOutlet, closeOrCancelAlert } from '../../../components/common/dialog/AlertHost';
 import { useGrabberDrag } from '../../../components/common/useGrabberDrag';
+import { useSheetMount } from '../../../components/common/useSheetMount';
 import { useSheetPresence } from '../../../components/common/useSheetPresence';
 import { useHoldAutoReload } from '../../../updates/reloadRestore';
 import { Glyph } from './icons';
@@ -67,20 +68,27 @@ export type SheetProps = {
   backdrop?: ReactNode;
   /** iOS: the sheet finished going away, so another view controller (a picker) can present. */
   onDismissed?: () => void;
+  /** The sheet finished closing (after slide-out on Android, and after native Modal dismiss on iOS). */
+  onAfterClose?: () => void;
 };
 
 /**
- * A chat has about thirty sheets and most are never opened, so one costs nothing before its first opening: each used to
- * be worked out again at every change of the chat and every move of the keyboard.
+ * A chat has about thirty sheets and most are never opened, so one costs nothing before its first opening and releases
+ * its hooks and Modal again once its closing animation (and on iOS, native dismissal) finishes.
  */
 export function Sheet(props: SheetProps) {
-  const [opened, setOpened] = useState(props.visible);
-  if (props.visible && !opened) setOpened(true);
-  return opened || props.visible ? <OpenedSheet {...props} /> : null;
+  const { mounted, done } = useSheetMount(props.visible);
+  const onAfterCloseRef = useRef(props.onAfterClose);
+  onAfterCloseRef.current = props.onAfterClose;
+  const handleAfterClose = useCallback(() => {
+    done();
+    onAfterCloseRef.current?.();
+  }, [done]);
+  return mounted ? <OpenedSheet {...props} onAfterClose={handleAfterClose} /> : null;
 }
 
 function OpenedSheet(props: SheetProps) {
-  const { visible, onClose, onDismissed, nested: nestedSheets } = props;
+  const { visible, onClose, onDismissed, onAfterClose, nested: nestedSheets } = props;
   const styles = useStyles();
   const P = useTranscriptTheme();
   const insets = useSafeAreaInsets();
@@ -90,19 +98,37 @@ function OpenedSheet(props: SheetProps) {
   // The Modal outlives `visible` until the panel has slid away (`useSheetPresence`).
   const { mounted, progress, translateY, fade, panelRef, onPanelLayout } = useSheetPresence(visible);
   useHoldAutoReload(mounted, 'sheet');
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  const mountedRef = useRef(mounted);
+  mountedRef.current = mounted;
+  const onDismissedRef = useRef(onDismissed);
+  onDismissedRef.current = onDismissed;
+  const onAfterCloseRef = useRef(onAfterClose);
+  onAfterCloseRef.current = onAfterClose;
+  const wasMounted = useRef(mounted);
+  useEffect(() => {
+    const prev = wasMounted.current;
+    wasMounted.current = mounted;
+    if (prev && !mounted && Platform.OS !== 'ios') onAfterCloseRef.current?.();
+  }, [mounted]);
   // What the panel shows: the live props, then the last ones while it slides away.
   const lastProps = useRef(props);
   if (visible) lastProps.current = props;
   const { title, wholeTitle, onBack, accessory, subtitle, header, tall, children, backdrop, maxHeight = '80%' } = lastProps.current;
   const { fontScale } = useWindowDimensions();
   const drag = useGrabberDrag(visible, onClose);
+  const handleDismiss = useCallback(() => {
+    onDismissedRef.current?.();
+    if (!visibleRef.current && !mountedRef.current) onAfterCloseRef.current?.();
+  }, []);
   return (
     <Modal
       visible={mounted}
       transparent
       animationType="none"
       onRequestClose={closeOrCancelAlert(onBack ?? onClose)}
-      {...(onDismissed !== undefined ? { onDismiss: onDismissed } : {})}
+      {...(Platform.OS === 'ios' || onDismissed !== undefined ? { onDismiss: handleDismiss } : {})}
       statusBarTranslucent
     >
       <KeyboardAvoidingContainer safeAreaTop style={styles.fill} pointerEvents={visible ? 'auto' : 'none'}>

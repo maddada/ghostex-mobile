@@ -27,6 +27,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { FlatList, Keyboard, Pressable, Text, TextInput, View } from 'react-native';
 
 import { useWasmMaskedTexts } from '../../../broadcast/wasmMask';
+import { useSheetMount } from '../../../components/common/useSheetMount';
 import { type Computer, ProjectComputer, useProjectComputers } from './ProjectComputer';
 import { nameWithBreaks } from '../../../components/common/nameBreaks';
 import { MessageGlyph } from '../../../components/sessions/icons';
@@ -58,19 +59,7 @@ function onComputer(choice: UnifiedProjectChoice, machineId: string): UnifiedPro
   return index < 0 ? null : { ...choice, selected: index };
 }
 
-export function ProjectPickerSheet({
-  visible,
-  allComputers = false,
-  choices,
-  title = 'Move to Project',
-  newChat = null,
-  computer: startComputer = null,
-  accessory,
-  onClose,
-  onDismissed,
-  onPick,
-  onPickWorktree,
-}: {
+type ProjectPickerSheetProps = {
   visible: boolean;
   allComputers?: boolean;
   choices: UnifiedProjectChoice[];
@@ -91,7 +80,27 @@ export function ProjectPickerSheet({
   onPick: (choice: UnifiedProjectChoice, machineIndex: number) => void;
   /** A worktree row under `choice`'s row, on its picked computer; with it, the list shows each project's worktrees. */
   onPickWorktree?: (choice: UnifiedProjectChoice, worktree: UnifiedChoiceWorktree) => void;
-}) {
+};
+
+export function ProjectPickerSheet(props: ProjectPickerSheetProps) {
+  const { mounted, done } = useSheetMount(props.visible);
+  return mounted ? <ProjectPickerSheetBody {...props} onAfterClose={done} /> : null;
+}
+
+function ProjectPickerSheetBody({
+  visible,
+  allComputers = false,
+  choices,
+  title = 'Move to Project',
+  newChat = null,
+  computer: startComputer = null,
+  accessory,
+  onClose,
+  onDismissed,
+  onPick,
+  onPickWorktree,
+  onAfterClose,
+}: ProjectPickerSheetProps & { onAfterClose: () => void }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
   const [open, setOpen] = useState(false);
@@ -209,6 +218,7 @@ export function ProjectPickerSheet({
       visible={visible}
       onClose={onClose}
       onDismissed={onDismissed}
+      onAfterClose={onAfterClose}
       title={title}
       accessory={accessory}
       maxHeight="70%"

@@ -68,9 +68,22 @@ export function ShareLinkSheet({
   target: ShareSheetTarget | null;
   onClose: () => void;
 }) {
+  if (!visible || target === null) return null;
+  return <ShareLinkSheetBody machine={machine} target={target} onClose={onClose} />;
+}
+
+function ShareLinkSheetBody({
+  machine,
+  target,
+  onClose,
+}: {
+  machine: MachineConnectionTarget | undefined;
+  target: ShareSheetTarget;
+  onClose: () => void;
+}) {
   const appearance = useAppearance();
   const broadcastMode = useBroadcastMode();
-  useHoldAutoReload(visible && target !== null, 'share-link');
+  useHoldAutoReload(true, 'share-link');
   const safe = useModalSafeArea();
   const [state, setState] = useState<SharingState | null>(null);
   const [loading, setLoading] = useState(false);
@@ -85,7 +98,7 @@ export function ShareLinkSheet({
   /** Counts the reads of the sharing state, so one that a newer state overtook changes nothing. */
   const read = useRef(0);
   const linkKey =
-    machine === undefined || target === null
+    machine === undefined
       ? null
       : shareLinkKey(machine.id, target.kind === 'page' ? `page:${target.pageId}` : `port:${target.port}`);
 
@@ -111,13 +124,10 @@ export function ShareLinkSheet({
   }, [machine]);
 
   useEffect(() => {
-    if (visible && machine && linkKey !== null) {
+    if (machine && linkKey !== null) {
       void reload();
-    } else if (!visible) {
-      setError(null);
-      setCopied(null);
     }
-  }, [visible, machine, linkKey, reload]);
+  }, [machine, linkKey, reload]);
 
   const showCopied = useCallback((which: 'link' | 'code', ms: number) => {
     setCopied(which);
@@ -126,7 +136,7 @@ export function ShareLinkSheet({
 
   // While the sheet is open it says itself how its link goes, also one it finds being made.
   useEffect(() => {
-    if (!visible || linkKey === null) return undefined;
+    if (linkKey === null) return undefined;
     setBusy(isMakingShareLink(linkKey));
     return watchShareLink(linkKey, (outcome) => {
       setBusy(false);
@@ -141,10 +151,10 @@ export function ShareLinkSheet({
       }
       if (outcome.copied) showCopied('link', NEW_LINK_COPIED_MS);
     });
-  }, [visible, linkKey, reload, showCopied]);
+  }, [linkKey, reload, showCopied]);
 
   const activeShare: ShareItem | null = (() => {
-    if (!state || !target) return null;
+    if (!state) return null;
     if (target.kind === 'page') {
       return state.shares.find((s) => s.kind === 'page' && s.pageId === target.pageId) ?? null;
     }
@@ -152,9 +162,9 @@ export function ShareLinkSheet({
   })();
 
   const enabled = state?.config?.enabled ?? true;
-  const account = useOnlineAccount(visible && target?.kind === 'page' ? machine : undefined);
+  const account = useOnlineAccount(target.kind === 'page' ? machine : undefined);
   const keepsOnline = onlineOn && account?.available === true;
-  useCopyGoingOnline(visible ? machine : undefined, activeShare?.online?.state === 'goingOnline', setState);
+  useCopyGoingOnline(machine, activeShare?.online?.state === 'goingOnline', setState);
 
   const enableSharing = async () => {
     if (!machine || busy) return;
@@ -170,7 +180,7 @@ export function ShareLinkSheet({
   };
 
   const createShare = () => {
-    if (!machine || !target || linkKey === null || busy) return;
+    if (!machine || linkKey === null || busy) return;
     const payload =
       target.kind === 'page'
         ? { op: 'createPage', pageId: target.pageId, expiry, requirePasscode: passcodeOn, online: keepsOnline }
@@ -208,11 +218,9 @@ export function ShareLinkSheet({
     }
   };
 
-  const rawTitleLabel =
-    target !== null ? (target.kind === 'page' ? target.title : `${target.title} (:${target.port})`) : '';
+  const rawTitleLabel = target.kind === 'page' ? target.title : `${target.title} (:${target.port})`;
   const titleLabel = useWasmMaskedText(rawTitleLabel);
   const shownError = useWasmMaskedText(error ?? '');
-  if (!visible || !target) return null;
 
   const online = activeShare?.online;
   const goingOnline = online?.state === 'goingOnline';
@@ -237,7 +245,7 @@ export function ShareLinkSheet({
   const primaryFg = appearance.light ? '#ffffff' : '#171717';
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <View style={[styles.backdrop, safe.frame]}>
         <SheetBackdrop onPress={onClose} hasCloseButton />
         <ScrollView
