@@ -11,12 +11,14 @@
  * (apps/desktop/src/app/native_chat/inbox_statuses.rs).
  */
 import { useRef, useState } from 'react';
-import { Platform, Pressable, Text, View, type ViewInstance } from 'react-native';
+import { Platform, Pressable, Text, View, useWindowDimensions, type ViewInstance } from 'react-native';
 
 import { coreText } from '../../../i18n/coreText';
 import { CountBadge } from '../../../components/common/CountBadge';
 import { InboxCopy } from '../../../copy';
 import type { ChatDocument } from '../../rust/document';
+import { FoldBox } from '../../../components/common/fold/FoldBox';
+import { firstRows } from '../../../components/common/fold/foldTarget';
 import { animateNextFold } from '../transcript/foldMotion';
 import { PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { ANSWER_TOUCH, AT_ONCE, useAnswerGuard, type AnswerGuard } from './AnswerGuard';
@@ -180,7 +182,7 @@ export function StatusesSection({
   /** Queue it was tapped on a row: the list keeps its height (SuggestionQueue.tsx). */
   onQueued?: () => void;
   /** A row opened in place: the list brings all of it into view (`revealInDock`). */
-  onOpened?: (row: ViewInstance | null) => void;
+  onOpened?: (row: ViewInstance | null, rests: boolean) => void;
   /** The Catch up over what finished (`dockFinishedCatchUp`), for the Finished header's ▶. */
   catchUp?: JsonRecord | null;
   onCatchUp?: (command: JsonRecord) => void;
@@ -308,8 +310,9 @@ export function StatusesSection({
   const menuRows = workMenuRows(menuRow);
   const body = (
     <View>
-      {open
-        ? rows.map((row) => {
+      <FoldBox open={open}>
+        {({ whole }) => <>
+        {firstRows(rows, whole).map((row) => {
             const key = str(row, 'key');
             return (
               <StatusRow
@@ -341,9 +344,8 @@ export function StatusesSection({
                 }}
               />
             );
-          })
-        : null}
-      {open && more !== null && moreCommand !== null ? (
+          })}
+      {whole && more !== null && moreCommand !== null ? (
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ expanded: isTrue(more, 'expanded') }}
@@ -356,6 +358,8 @@ export function StatusesSection({
           <Text style={styles.more}>{str(more, 'label')}</Text>
         </Pressable>
       ) : null}
+      </>}
+      </FoldBox>
       {/*
         CDXC:Coordinators 2026-12-22 WHY: the Sheet stays mounted while no menu is open, as WorkCards.tsx keeps its
         own. Drawn only while `menuRow` was set, it left the tree in the update that closed it, and React Native's
@@ -442,7 +446,7 @@ function StatusRow({
   scope: ReplyDraftScope | null;
   dispatch: (action: never) => void;
   onToggle: () => void;
-  onOpened?: (row: ViewInstance | null) => void;
+  onOpened?: (row: ViewInstance | null, rests: boolean) => void;
   /** Opens the row's card in the dock's sheet. */
   onShow: () => void;
   onMenu?: () => void;
@@ -452,6 +456,8 @@ function StatusRow({
   const styles = useStyles();
   const view = useRef<ViewInstance | null>(null);
   const height = useRef(0);
+  const moving = useRef(false);
+  const { fontScale } = useWindowDimensions();
   const review = obj(row.review);
   const suggestion = obj(row.suggestion);
   const title = str(row, 'title');
@@ -460,17 +466,9 @@ function StatusRow({
   const thread = str(row, 'noteKind') === 'suggestion' ? '' : str(row, 'thread');
   const sent = noteAge(row);
   const text = plainLead(review !== null ? str(review, 'what') : str(row, 'body')) || str(row, 'foundBy');
-  return (
-    <View
-      ref={view}
-      style={open && styles.openRow}
-      onLayout={(event) => {
-        // Only when it grew, so rows that come or go around an open one don't move the list.
-        const { height: now } = event.nativeEvent.layout;
-        if (open && now > height.current) onOpened?.(view.current);
-        height.current = now;
-      }}
-    >
+  // Drawn open until it has closed.
+  const content = (open: boolean) => (
+    <View style={open && styles.openRow}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={[word, title, repeatWords(str(row, 'count')), ratingWords(row.priority), asks, thread, sent].filter((part) => part.length > 0).join(', ')}
@@ -522,6 +520,33 @@ function StatusRow({
       ) : (
         <StatusFoot row={row} thread={thread} list={list} dispatch={dispatch} onShow={onShow} />
       )}
+    </View>
+  );
+  return (
+    <View
+      ref={view}
+      onLayout={(event) => {
+        // Only when it grew, so rows that come or go around an open one don't move the list.
+        const { height: now } = event.nativeEvent.layout;
+        // While it opens every frame is higher: it is told once that it rests.
+        if (moving.current) return;
+        if (open && now > height.current) onOpened?.(view.current, height.current > 0 && Platform.OS !== 'ios');
+        height.current = now;
+      }}
+    >
+      <FoldBox
+        open={open}
+        least={Math.ceil(PROSE_LINE * fontScale) + 12}
+        onMoving={(moves) => {
+          moving.current = moves;
+        }}
+        onRest={(opened) => {
+          height.current = view.current?.getBoundingClientRect().height ?? 0;
+          if (opened) onOpened?.(view.current, true);
+        }}
+      >
+        {(drawn) => content(drawn.open)}
+      </FoldBox>
     </View>
   );
 }
@@ -957,7 +982,8 @@ const useStyles = themedStyles((P) => ({
     paddingHorizontal: 8,
     borderRadius: 8,
   },
-  openRow: { marginVertical: 2, borderRadius: 8, backgroundColor: P.ink(0.05) },
+  // No room over it: its line would jump as it opens.
+  openRow: { marginBottom: 2, borderRadius: 8, backgroundColor: P.ink(0.05) },
   openText: { paddingLeft: OPEN_TEXT_LEFT, paddingRight: 18, paddingBottom: 10 },
   openWords: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.cardMuted },
   openWord: { fontWeight: '500', color: P.muted },

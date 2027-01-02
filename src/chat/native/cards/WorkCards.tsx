@@ -161,6 +161,8 @@ import {
 } from './InboxStatuses';
 import { SuggestionReports } from './SuggestionReports';
 import { InboxFold } from './InboxFold';
+import { FoldBox } from '../../../components/common/fold/FoldBox';
+import { firstRows } from '../../../components/common/fold/foldTarget';
 import { inboxChat, sameInbox, samePlace, steadyHeight } from './inboxInputs';
 import { InboxHoldArea, heldKeys, holdRows, mergesDrawn, onlyDrawn, type InboxHold } from './InboxHold';
 import {
@@ -513,9 +515,9 @@ export const WorkDock = memo(function WorkDock({
   const [artPlace, setArtPlace] = useState<DockArtPlace | null>(null);
   const hasArt = useHasScreenArtBackdrop(P.light);
   /** The list opens or folds: the artwork behind the headers is placed once it rests, not in every frame. */
-  const foldMoves = useRef(false);
+  const foldMoves = useRef(0);
   const placeArt = () => {
-    if (foldMoves.current || !hasArt) return;
+    if (foldMoves.current > 0 || !hasArt) return;
     artFrame?.current?.measureInWindow((left, top, width, height) =>
       dockColumn.current?.measureInWindow((x, y) => {
         const next = { x: x - left + styles.dockColumn.paddingHorizontal, y: y - top, width, height };
@@ -526,8 +528,29 @@ export const WorkDock = memo(function WorkDock({
   useEffect(() => {
     if (hasArt) placeArt();
   }, [hasArt]); // eslint-disable-line react-hooks/exhaustive-deps
-  const rowTops = useRef(new Map<string, number>());
+  const pingViews = useRef(new Map<string, ViewInstance>());
   const scrollToRow = useRef<string | null>(null);
+  /** Brings the ping asked for to the top, once it is drawn and the list stands still. */
+  const scrollToPing = () => {
+    const row = scrollToRow.current === null ? undefined : pingViews.current.get(scrollToRow.current);
+    const content = dockScroll.current?.getInnerViewRef();
+    if (row === undefined || !content || foldMoves.current > 0) return;
+    scrollToRow.current = null;
+    const top = row.getBoundingClientRect().top - content.getBoundingClientRect().top;
+    dockScroll.current?.scrollTo({ y: Math.max(0, top), animated: true });
+  };
+  /** The Inbox, or a section or card in it, moves: the chat counts its room where all of it rests. */
+  const dockMoves = (moving: boolean) => {
+    const before = foldMoves.current;
+    foldMoves.current = Math.max(0, before + (moving ? 1 : -1));
+    if (foldMoves.current > 0) {
+      if (before === 0) onMoving?.(true);
+      return;
+    }
+    placeArt();
+    scrollToPing();
+    onMoving?.(false);
+  };
   useEffect(() => {
     if (blockedFlash === null) return;
     const timer = setTimeout(() => setBlockedFlash(null), 2000);
@@ -660,7 +683,13 @@ export const WorkDock = memo(function WorkDock({
         ['pings', pings !== null, corePingsOpen],
         ['statuses', statuses !== null, coreStatusesOpen],
         ['beingBuilt', beingBuilt !== null, coreBeingBuiltOpen],
+        ...arr(statuses?.sections).flatMap((value): Array<[DockSection, boolean, boolean]> => {
+          const section = obj(value);
+          return section === null ? [] : [[`statuses:${str(section, 'id')}`, true, !isTrue(section, 'folded')]];
+        }),
       ];
+      // One whose last row went is gone; opened again later it is as the core has it.
+      for (const key of Object.keys(prev) as DockSection[]) if (!entries.some(([known]) => known === key)) changed = true;
       for (const [key, present, coreVal] of entries) {
         const cur = prev[key];
         if (cur === undefined) continue;
@@ -775,6 +804,8 @@ export const WorkDock = memo(function WorkDock({
     .map((section) =>
       onlyDrawn({
         ...section,
+        // As tapped, before the core has answered.
+        folded: !(sectionOverrides[`statuses:${str(section, 'id')}`]?.target ?? !isTrue(section, 'folded')),
         rows: heldStatusRows.rows.filter((row) => str(row, 'section') === str(section, 'id')),
       }),
     );
@@ -812,6 +843,15 @@ export const WorkDock = memo(function WorkDock({
       type: 'inboxStatuses',
       op: nextOpen ? 'unfold' : 'fold',
     }));
+  /** Review, Suggestions or Finished. */
+  const toggleStatusSection = (id: string) => {
+    const core = arr(statuses?.sections).map(obj).find((section) => str(section, 'id') === id);
+    toggleSection(`statuses:${id}`, core !== undefined && !isTrue(core, 'folded'), (nextOpen) => ({
+      type: 'inboxStatuses',
+      op: nextOpen ? 'unfold' : 'fold',
+      section: id,
+    }));
+  };
   const toggleBeingBuilt = () =>
     toggleSection('beingBuilt', coreBeingBuiltOpen, (nextOpen) => ({
       type: 'beingBuilt',
@@ -894,8 +934,7 @@ export const WorkDock = memo(function WorkDock({
       : statusSections.map((section) => {
           const id = str(section, 'id');
           const open = !isTrue(section, 'folded');
-          const command = { type: 'inboxStatuses', op: open ? 'fold' : 'unfold', section: id };
-          return { key: `statuses:${id}`, open, press: () => dispatch(command as never) };
+          return { key: `statuses:${id}`, open, press: () => toggleStatusSection(id) };
         })),
     ...(beingBuilt !== null ? [{ key: 'beingBuilt', open: showBeingBuilt, press: toggleBeingBuilt }] : []),
     ...(snoozed.length > 0
@@ -931,7 +970,7 @@ export const WorkDock = memo(function WorkDock({
     unfoldInbox();
     const section = statusSections.find((entry) => str(entry, 'id') === 'review');
     if (section !== undefined && isTrue(section, 'folded')) {
-      dispatch({ type: 'inboxStatuses', op: 'unfold', section: 'review' } as never);
+      toggleStatusSection('review');
     }
   };
   /**
@@ -958,12 +997,8 @@ export const WorkDock = memo(function WorkDock({
     const first = str(blocked[0], 'key');
     if (rows.indexOf(blocked[0]) >= limit) setAll(true);
     setBlockedFlash({ target: first, question: null, key: Date.now() });
-    const top = rowTops.current.get(first);
-    if (top !== undefined && !collapsed) {
-      dockScroll.current?.scrollTo({ y: top, animated: true });
-    } else {
-      scrollToRow.current = first;
-    }
+    scrollToRow.current = first;
+    if (!collapsed) scrollToPing();
   };
   const sheetRow =
     sheetKey === null
@@ -1118,10 +1153,7 @@ export const WorkDock = memo(function WorkDock({
             onCatchUp={startCatchUp}
             {...(toggle === undefined
               ? {
-                  onToggle: () => {
-                    animateNextFold();
-                    dispatch({ type: 'inboxStatuses', op: open ? 'fold' : 'unfold', section: id } as never);
-                  },
+                  onToggle: () => toggleStatusSection(id),
                 }
               : {})}
           />,
@@ -1139,7 +1171,7 @@ export const WorkDock = memo(function WorkDock({
                 value={{ ...value, rows: [row], shown: 1, more: null }}
                 all={all}
                 part="body"
-                onOpened={(view) => revealInDock(panelList.current, view)}
+                onOpened={(view, rests) => revealInDock(panelList.current, view, rests)}
               />
             ),
             openRow === rowKey,
@@ -1310,11 +1342,7 @@ export const WorkDock = memo(function WorkDock({
               <InboxFold
                 open={!collapsed}
                 moves={eases}
-                onMoving={(moving) => {
-                  foldMoves.current = moving;
-                  if (!moving) placeArt();
-                  onMoving?.(moving);
-                }}
+                onMoving={dockMoves}
               >
                 <InboxHoldArea
                   waiting={heldPings.waiting + heldStatusRows.waiting}
@@ -1334,6 +1362,8 @@ export const WorkDock = memo(function WorkDock({
                     }
                     contentContainerStyle={styles.dockRows}
                     sticks={!low}
+                    folds
+                    onMoves={dockMoves}
                     nestedScrollEnabled
                   >
                     {pings !== null ? (
@@ -1346,20 +1376,19 @@ export const WorkDock = memo(function WorkDock({
                         />
                       </DockStick>
                     ) : null}
+                    <FoldBox key="pings" open={showPings}>
+                    {({ whole }) => <>
                     <QuestionFlashProvider value={blockedFlash ?? outerFlash}>
-                      {(showPings ? shown : []).map((row) => {
+                      {firstRows(shown, whole).map((row) => {
                         const rowKey = str(row, 'key');
                         return (
                           <View
                             key={rowKey}
-                            onLayout={(event) => {
-                              const top = event.nativeEvent.layout.y;
-                              rowTops.current.set(rowKey, top);
-                              if (scrollToRow.current === rowKey) {
-                                scrollToRow.current = null;
-                                dockScroll.current?.scrollTo({ y: top, animated: true });
-                              }
+                            ref={(view) => {
+                              if (view === null) pingViews.current.delete(rowKey);
+                              else pingViews.current.set(rowKey, view);
                             }}
+                            onLayout={scrollToPing}
                           >
                             {pingRow(row)}
                           </View>
@@ -1367,7 +1396,7 @@ export const WorkDock = memo(function WorkDock({
                       })}
                     </QuestionFlashProvider>
                     {/* Clear Inbox is in the header menu and its Undo is the chat's toast (Q4932, Q4931). */}
-                    {showPings && hidden > 0 ? (
+                    {whole && hidden > 0 ? (
                       <View style={styles.dockFoot}>
                         <Pressable
                           accessibilityRole="button"
@@ -1382,6 +1411,8 @@ export const WorkDock = memo(function WorkDock({
                         </Pressable>
                       </View>
                     ) : null}
+                    </>}
+                    </FoldBox>
                     {/* CDXC:Coordinators 2026-12-18 DECISION: Q1941 A, an All caught up line where the pings were once
                         nothing is left to answer or read (gx-chat-core `inbox_fold::caught_up`; desktop
                         `work_dock_caught_up` in inbox_statuses.rs). */}
@@ -1399,6 +1430,7 @@ export const WorkDock = memo(function WorkDock({
                           onShow={setSheetKey}
                           scope={scope}
                           part="header"
+                          onToggle={() => toggleStatusSection(str(section, 'id'))}
                           catchUp={finishedCatchUp}
                           onCatchUp={startCatchUp}
                         />
@@ -1410,7 +1442,7 @@ export const WorkDock = memo(function WorkDock({
                         onOpenRow={setOpenRow}
                         dispatch={dispatch}
                         onQueued={kept.keep}
-                        onOpened={(row) => revealInDock(dockScroll.current, row)}
+                        onOpened={(row, rests) => revealInDock(dockScroll.current, row, rests)}
                         onShow={setSheetKey}
                         scope={scope}
                         part="body"
@@ -1438,7 +1470,7 @@ export const WorkDock = memo(function WorkDock({
                         openRow={openRow}
                         onOpenRow={setOpenRow}
                         dispatch={dispatch}
-                        onOpened={(row) => revealInDock(dockScroll.current, row)}
+                        onOpened={(row, rests) => revealInDock(dockScroll.current, row, rests)}
                         onShow={setSheetKey}
                         scope={scope}
                         part="body"
@@ -1471,22 +1503,28 @@ export const WorkDock = memo(function WorkDock({
                         {snoozedHead}
                       </DockStick>
                     ) : null}
-                    {snoozedOpen ? snoozed.map(snoozedRow) : null}
+                    {snoozed.length > 0 ? (
+                      <FoldBox key="snoozed" open={snoozedOpen}>
+                        {({ whole }) => firstRows(snoozed, whole).map(snoozedRow)}
+                      </FoldBox>
+                    ) : null}
                     {recent.length > 0 ? (
                       <DockStick>
                         {recentHead}
                       </DockStick>
                     ) : null}
-                    {recentOpen ? (
-                      <>
-                        {recent.slice(0, recentShown).map(recentRow)}
-                        {recent.length > recentShown ? (
+                    {recent.length > 0 ? (
+                      <FoldBox key="recent" open={recentOpen}>
+                        {({ whole }) => <>
+                        {firstRows(recent.slice(0, recentShown), whole).map(recentRow)}
+                        {whole && recent.length > recentShown ? (
                           <RecentAllRow
                             more={recent.length - recentShown}
                             onPress={() => setRecentView({ mode: 'history' })}
                           />
                         ) : null}
-                      </>
+                        </>}
+                      </FoldBox>
                     ) : null}
                     {clearInbox !== null || pings !== null || recent.length > 0 ? (
                       <HoldHint>Hold Inbox or a title for actions</HoldHint>
@@ -1747,8 +1785,8 @@ export function workDockShown(document: ChatDocument): boolean {
   return dockCounts([], board).length > 0;
 }
 
-/** The Inbox sections whose fold answers a tap at once. */
-type DockSection = 'pings' | 'statuses' | 'beingBuilt';
+/** The Inbox sections whose fold answers a tap at once. `statuses:<id>`: Review, Suggestions or Finished. */
+type DockSection = 'pings' | 'statuses' | 'beingBuilt' | `statuses:${string}`;
 
 /** How far an Inbox row can be dragged to either side. */
 const SWIPE_MAX_DRAG = 104;
@@ -2126,7 +2164,7 @@ function DockHeader({
         {collapsible ? (
           <View style={styles.dockHeadButton}>
             {/* Down while open, up while shut, turning with the dock's fold. */}
-            <FoldChevron open={!open} half size={14} color={P.muted} />
+            <FoldChevron open={!open} half withBox size={14} color={P.muted} />
           </View>
         ) : null}
       </View>
