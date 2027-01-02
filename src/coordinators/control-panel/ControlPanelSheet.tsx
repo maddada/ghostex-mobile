@@ -30,6 +30,7 @@ import KeyboardAvoidingContainer from '../../components/common/keyboard/Keyboard
 import KeyboardAwareScrollView from '../../components/common/keyboard/KeyboardAwareScrollView';
 import { useKeyboardTop } from '../../components/common/keyboard/keyboardFrame';
 import { useModalSafeArea } from '../../components/common/modalSafeArea';
+import { showToast } from '../../components/common/toastStore';
 import { useModalFadeMount } from '../../components/common/useSheetMount';
 import { t } from '../../i18n';
 import { sentText } from '../../i18n/sentText';
@@ -112,8 +113,10 @@ export function MenuControlPanel({
       sessionId={sessionId}
       onChat={(text) => {
         stageComposerInsert(machine.id, projectId, sessionId, text);
-        void openSessionTab(machine, sessionId, projectId).then((sessionKey) =>
-          goToChat?.({ sessionKey, machineId: machine.id, title: sessionTitle(machine.id, sessionId) }),
+        void openSessionTab(machine, sessionId, projectId).then(
+          (sessionKey) => goToChat?.({ sessionKey, machineId: machine.id, title: sessionTitle(machine.id, sessionId) }),
+          // The words wait in that chat's box.
+          (error) => showToast(error instanceof Error ? error.message : String(error), { error: true }),
         );
       }}
       onClose={onClose}

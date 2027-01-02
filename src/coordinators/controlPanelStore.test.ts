@@ -34,7 +34,7 @@ const start: CoordinatorDraft = {
 };
 
 /** A computer that holds one coordinator's panel, and refuses what was made on an older revision. */
-function computer(more: Partial<Panel> = {}) {
+function computer(more: Partial<Panel> = {}, givesIds = false) {
   const calls: { op: string; more: Record<string, any> }[] = [];
   let number = 1;
   const panel: Panel = {
@@ -91,6 +91,10 @@ function computer(more: Partial<Panel> = {}) {
     if (asked.revision !== panel.revision) return refuse('The coordinator changed.');
     const { draft: suggested } = panel.pending ?? {};
     const draft = asked.draft as CoordinatorDraft;
+    if (givesIds)
+      for (const rules of [draft.standingRules ?? [], draft.sharedStandingRules ?? []])
+        for (const [at, rule] of rules.entries())
+          if (rule.id === '') rules[at] = { ...rule, id: `n${number}-${at}` };
     if ('proposalId' in asked) change({ draft, pending: {} });
     else if (suggested === undefined) change({ draft });
     else {
@@ -403,6 +407,82 @@ describe('rules and notes', () => {
     store.keepMine();
     await settle();
     expect([box.panel.draft.memory, store.undecided()]).toEqual([['Long words'], null]);
+  });
+
+  test('removing or moving one that was changed elsewhere just before leaves the newer one, and says so', async () => {
+    const said = 'This changed meanwhile. Look at it again.';
+    for (const act of ['removeRow', 'moveRow'] as const) {
+      const box = computer();
+      const store = await opened(box);
+      const [rule] = start.standingRules!;
+      const changed = { ...rule!, text: 'Never ask' };
+      store.type('goal', 'Typed');
+      box.change({ draft: { ...box.panel.draft, standingRules: [changed] } });
+      store[act]('standingRules', rule!);
+      let isLeft = false;
+      store.leave(() => {
+        isLeft = true;
+      });
+      await settle();
+      const { goal, standingRules, sharedStandingRules } = box.panel.draft;
+      expect([goal, standingRules, sharedStandingRules]).toEqual(['Typed', [changed], []]);
+      expect([store.getState().error, store.isUnsaved(), isLeft]).toEqual([said, false, false]);
+      // Once more, and it is done.
+      store[act]('standingRules', changed);
+      store.leave(() => {
+        isLeft = true;
+      });
+      await settle();
+      expect([box.panel.draft.standingRules, store.getState().error, isLeft]).toEqual([[], '', true]);
+      const texts = box.panel.draft.sharedStandingRules?.map(({ text }) => text);
+      expect(texts).toEqual(act === 'moveRow' ? ['Never ask'] : []);
+    }
+  });
+
+  test('one that was typed and then moved is asked about when it was changed elsewhere just before', async () => {
+    const box = computer();
+    const store = await opened(box);
+    const [rule] = start.standingRules!;
+    store.writeRow('standingRules', rule!);
+    store.typeRow('Ask twice');
+    const changed = { ...rule!, text: 'Never ask' };
+    box.change({ draft: { ...box.panel.draft, standingRules: [changed] } });
+    store.finishRow(true);
+    store.moveRow('standingRules', { ...rule!, text: 'Ask twice' });
+    await settle();
+    expect([box.panel.draft.standingRules, box.panel.draft.sharedStandingRules]).toEqual([[changed], []]);
+    expect(store.getState().edit).toEqual({ list: 'standingRules', was: changed, text: 'Ask twice', isChanged: true });
+    store.keepMine();
+    store.moveRow('standingRules', store.getState().draft!.standingRules![0]!);
+    await settle();
+    expect(box.panel.draft.standingRules).toEqual([]);
+    expect(box.panel.draft.sharedStandingRules?.map(({ text }) => text)).toEqual(['Ask twice']);
+  });
+
+  test('a new rule stays one rule when it is changed while the save that adds it is on its way', async () => {
+    for (const act of ['time', 'words', 'move', 'remove']) {
+      const box = computer({}, true);
+      const store = await opened(box);
+      store.writeRow('standingRules', null);
+      store.typeRow('Run the tests');
+      store.turn();
+      const added = store.getState().draft!.standingRules![1]!;
+      if (act === 'time') store.setWhen('standingRules', added, 'before-done');
+      if (act === 'move') store.moveRow('standingRules', added);
+      if (act === 'remove') store.removeRow('standingRules', added);
+      if (act === 'words') {
+        store.writeRow('standingRules', added);
+        store.typeRow('Run them all');
+        store.turn();
+      }
+      await settle();
+      const rows = [...box.panel.draft.standingRules!.slice(1), ...box.panel.draft.sharedStandingRules!];
+      const wanted = { time: 'before-done Run the tests', words: 'always Run them all', move: 'always Run the tests' };
+      expect(rows.map(({ when, text }) => `${when} ${text}`)).toEqual(
+        act === 'remove' ? [] : [wanted[act as keyof typeof wanted]],
+      );
+      expect([store.isUnsaved(), store.getState().error, store.undecided()]).toEqual([false, '', null]);
+    }
   });
 
   test('a time set here goes with a rule whose words changed there, a yes does not', async () => {

@@ -66,9 +66,13 @@ export function useControlPanel(options: {
       // The chat around it went away: what was typed still counts.
       store.leave(() => undefined);
       // Its last save may still find one that was changed meanwhile.
+      let kept: Undecided | null = null;
       const keep = () => {
         const left = store.undecided();
-        if (left !== null) undecided.set(key, left);
+        // The next panel may have asked for these words already.
+        if (left === null || (kept !== null && !undecided.has(key) && left.edit.text === kept.edit.text)) return;
+        undecided.set(key, left);
+        kept = left;
       };
       keep();
       store.subscribe(keep);

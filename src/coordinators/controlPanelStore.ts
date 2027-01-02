@@ -38,6 +38,7 @@ import {
   type Switch,
   type TextPath,
 } from './controlPanel';
+import { afterSave, withChange, withoutOvertaken, type Place, type RowChange } from './rowChanges';
 import { dropKind, kindsOf, putKind, type OwnRows, type WorkKind } from './workKinds';
 
 const SAVE_TRIES = 3;
@@ -83,12 +84,6 @@ export type RowEdit = { list: MemoryList; was: MemoryRow | null; text: string; i
 /** What a panel that goes away has left for the user to decide. */
 export type Undecided = { edit: RowEdit; newWhen: StandingRuleTrigger; more: RowEdit[] };
 
-/**
- * A rule or note whose new words aren't saved yet: `was` as the computer has it, `now` as the draft has it, and `sent`
- * as the save on its way has it. When another device has changed or removed it by then, the words go back to the user.
- */
-type Typed = { list: MemoryList; was: MemoryRow; now: MemoryRow; sent?: MemoryRow };
-
 export type PanelState = {
   panel: Panel | null;
   /** `panel.draft` with what the user changed since. */
@@ -106,6 +101,7 @@ export type PanelState = {
 
 const NO_LOW_USAGE: OwnRows['lowUsage'] = { carryOn: null, choice: null, otherAgent: null };
 const filled = (text: unknown): text is string => typeof text === 'string' && text.length > 0;
+const CHANGED = 'This changed meanwhile. Look at it again.';
 const DECIDE_FIRST = 'Keep or discard what you typed in Memory first.';
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -126,7 +122,8 @@ export class ControlPanelStore {
   private reading = false;
   private refreshDue = false;
   private left: (() => void) | null = null;
-  private typed: Typed[] = [];
+  /** What the user did to rules and notes and isn't saved yet. */
+  private changes: RowChange[] = [];
   /** Rows that were changed meanwhile, `was` as it was before; each is shown once no other is being written. */
   private changedRows: RowEdit[] = [];
   /** What a coordinator that isn't started yet starts with when nothing is changed. */
@@ -206,55 +203,25 @@ export class ControlPanelStore {
       if (this.initial !== null) latest = withAllOwnRows({ ...latest, draft: this.initial });
     }
     const { panel, draft } = this.state;
-    const next =
+    const { draft: next, isWithheld } =
       panel === null || draft === null
-        ? latest.draft
-        : rebase(panel.draft, this.withoutChangedRows(panel.draft, draft, latest.draft), latest.draft);
+        ? { draft: latest.draft, isWithheld: false }
+        : this.onTop(panel.draft, draft, latest.draft);
     this.set({
       panel: latest,
       draft: next,
-      error: panel === null ? '' : this.state.error,
+      error: isWithheld ? CHANGED : panel === null ? '' : this.state.error,
       ...this.keepTyped(next),
     });
     this.showChangedRow();
   }
 
-  /**
-   * CDXC:CoordinatorControl 2027-01-02 WHY:
-   * `draft` without the words typed in a rule or note that `latest` has changed or removed since `base`. Put on top of `latest`, as everything else is, they took the place of what another device had written there a moment before, without a trace.
-   * SEE-ALSO: apps/desktop/src/app/window/coordinator_control.rs (main repo; the same).
-   */
-  private withoutChangedRows(base: CoordinatorDraft, draft: CoordinatorDraft, latest: CoordinatorDraft): CoordinatorDraft {
-    let mine = draft;
-    this.typed = this.typed.flatMap((row) => {
-      const { list, was, now } = row;
-      const all = rowsOf(mine, list);
-      const at = placeOf(all, now);
-      if (at < 0) return [];
-      const put = (next: MemoryRow) => {
-        mine = { ...mine, [list]: all.map((other, place) => (place === at ? next : other)) };
-      };
-      const old = foundIn(rowsOf(base, list), was);
-      // One that was added a moment ago and isn't there yet.
-      if (old === null) return [row];
-      const there = foundIn(rowsOf(latest, list), was);
-      if (there !== null && wordsOf(there) === wordsOf(was)) {
-        if (typeof now === 'string' || typeof there === 'string' || now.id === there.id)
-          return [{ ...row, was: there }];
-        const withId = { ...now, id: there.id };
-        put(withId);
-        return [{ list, was: there, now: withId }];
-      }
-      // Saved after all, though no answer came.
-      const same = rowsOf(latest, list)[placeOf(rowsOf(latest, list), now)];
-      if (same !== undefined && wordsOf(same) === wordsOf(now)) return [];
-      // A time set here still counts, for the rule as it is there or for the words once they are added again.
-      const before = typeof now === 'string' || typeof old === 'string' ? old : { ...old, when: now.when };
-      put(there === null ? old : before);
-      this.changedRows.push({ list, was: before, text: wordsOf(now) });
-      return [];
-    });
-    return mine;
+  /** `draft` on top of `latest`, and whether a removal or a move of a row that was changed meanwhile wasn't done. */
+  private onTop(base: CoordinatorDraft, draft: CoordinatorDraft, latest: CoordinatorDraft) {
+    const mine = withoutOvertaken(this.changes, base, draft, latest);
+    this.changes = mine.changes;
+    this.changedRows.push(...mine.overtaken);
+    return { draft: rebase(mine.base, mine.draft, latest), isWithheld: mine.isWithheld };
   }
   /** Gives the user the next row that was changed meanwhile to decide about. */
   private showChangedRow(): void {
@@ -315,7 +282,7 @@ export class ControlPanelStore {
   putBack(): void {
     const draft = this.state.panel?.draft ?? null;
     const isUndecided = this.undecided() !== null;
-    this.typed = [];
+    this.changes = [];
     this.set({ draft, error: '', ...(isUndecided ? {} : { edit: null, newWhen: 'always' }) });
     if (isUndecided && draft !== null) this.set(this.keepTyped(draft));
     this.showChangedRow();
@@ -371,9 +338,9 @@ export class ControlPanelStore {
       const left = this.left;
       this.left = null;
       this.set({ leaving: false });
-      // The save before it found a row that was changed meanwhile.
-      if (this.undecided() === null) left();
-      else this.decideFirst();
+      // The save before it may have found a row that was changed meanwhile.
+      if (this.undecided() !== null) this.decideFirst();
+      else if (this.state.error !== CHANGED) left();
     } else if (this.refreshDue) {
       this.refreshDue = false;
       void this.refresh();
@@ -424,7 +391,7 @@ export class ControlPanelStore {
       // Without a revision there is nothing to save against: the panel is read first.
       const { revision } = panel;
       if (filled(revision)) {
-        if (what === null) this.typed = this.typed.map((row) => ({ ...row, sent: row.now }));
+        if (what === null) this.changes = this.changes.map((change) => ({ ...change, sent: change.to }));
         const answer = await this.call('save', { revision, draft, ...beside });
         if (answer.error === null) {
           this.saved(draft, what, answer.result);
@@ -454,17 +421,20 @@ export class ControlPanelStore {
     // What the user changed since goes on top of what was saved. What is taken was never in their own draft, so there
     // that is everything that isn't saved.
     const base = what === null ? sent : panel.draft;
-    if (what === null)
-      this.typed = this.typed.flatMap(({ list, was, now, sent: saved }) =>
-        saved !== undefined && same(saved, now) ? [] : [{ list, was: saved ?? was, now }],
-      );
-    const error = this.undecided() === null ? '' : DECIDE_FIRST;
+    if (what === null) this.changes = afterSave(this.changes);
+    const errorOf = (isWithheld: boolean) =>
+      this.undecided() !== null ? DECIDE_FIRST : isWithheld || this.state.error === CHANGED ? CHANGED : '';
     if (typeof answer.draft !== 'object' || !filled(answer.revision)) {
       // Without the rules' ids, which only its next answer brings.
       this.host.keep(null, { save: true });
       this.refreshDue = true;
-      const next = rebase(base, this.withoutChangedRows(base, draft, sent), sent);
-      this.set({ panel: { ...panel, draft: sent, revision: null }, draft: next, error, ...this.keepTyped(next) });
+      const { draft: next, isWithheld } = this.onTop(base, draft, sent);
+      this.set({
+        panel: { ...panel, draft: sent, revision: null },
+        draft: next,
+        error: errorOf(isWithheld),
+        ...this.keepTyped(next),
+      });
       return this.showChangedRow();
     }
     const latest = withAllOwnRows({
@@ -478,15 +448,15 @@ export class ControlPanelStore {
     this.host.keep(latest, { save: true });
     // It tells what changed only when asked.
     if (isOlder(panel)) this.refreshDue = true;
-    const next = rebase(base, this.withoutChangedRows(base, draft, latest.draft), latest.draft);
-    this.set({ panel: latest, draft: next, error, ...this.keepTyped(next) });
+    const { draft: next, isWithheld } = this.onTop(base, draft, latest.draft);
+    this.set({ panel: latest, draft: next, error: errorOf(isWithheld), ...this.keepTyped(next) });
     this.showChangedRow();
   }
 
   private refused(why: string): void {
     // What was typed stays to be changed; a suggestion or a profile is simply not taken.
     this.drop();
-    this.set({ error: why === '' ? 'This changed meanwhile. Look at it again.' : why });
+    this.set({ error: why === '' ? CHANGED : why });
   }
   /** Forgets what was asked after something that didn't work, and that the panel was to close. */
   private drop(): void {
@@ -555,6 +525,8 @@ export class ControlPanelStore {
 
   /** Leaves the panel with `action` once everything is saved. What can't be saved keeps it open and says why. */
   leave(action: () => void): void {
+    // What wasn't done because of it was said, and the user leaves now.
+    if (this.state.error === CHANGED) this.set({ error: '' });
     this.finishRow(true);
     if (this.state.panel === null) return action();
     if (this.fresh && !this.isUnsaved()) return action();
@@ -749,16 +721,14 @@ export class ControlPanelStore {
     if (isHeard(was)) this.changeRow(list, was, (row) => (typeof row === 'string' ? row : { ...row, confirmed: true }));
   }
   removeRow(list: MemoryList, was: MemoryRow): void {
-    this.takeOut(list, was);
-    this.save();
+    this.putRow({ list, row: was }, () => null);
   }
   /** Moves a rule or a note between this coordinator and all of the project's. */
   moveRow(list: MemoryList, was: MemoryRow): void {
-    this.addRow(
-      otherList(list),
-      typeof was === 'string' ? was : { id: '', when: was.when, text: was.text, confirmed: true },
-    );
-    this.removeRow(list, was);
+    this.putRow({ list, row: was }, (row) => ({
+      list: otherList(list),
+      row: typeof row === 'string' ? row : { id: '', when: row.when, text: row.text, confirmed: true },
+    }));
   }
 
   private putRows(list: MemoryList, rows: MemoryRow[]): void {
@@ -769,31 +739,28 @@ export class ControlPanelStore {
     const { draft } = this.state;
     if (draft !== null) this.putRows(list, [...rowsOf(draft, list), row]);
   }
-  private takeOut(list: MemoryList, was: MemoryRow): void {
-    const { draft } = this.state;
-    if (draft === null) return;
-    const all = rowsOf(draft, list);
-    const at = placeOf(all, was);
-    if (at < 0) return;
-    this.typed = this.typed.filter((row) => row.list !== list || !same(row.now, all[at]));
-    this.putRows(list, all.filter((_, other) => other !== at));
-  }
   private changeRow(list: MemoryList, was: MemoryRow, next: (row: MemoryRow) => MemoryRow): void {
+    this.putRow({ list, row: was }, (row) => ({ list, row: next(row) }));
+  }
+  /** Puts a row where `next` says, as it says; null takes it out. */
+  private putRow({ list, row: was }: Place, next: (row: MemoryRow) => Place | null): void {
     const { draft } = this.state;
     if (draft === null) return;
     const all = rowsOf(draft, list);
     const at = placeOf(all, was);
     if (at < 0) return;
     const row = all[at]!;
-    const changed = next(row);
-    const isTyped = (other: Typed) => other.list === list && same(other.now, row);
-    if (this.typed.some(isTyped))
-      this.typed = this.typed.map((other) => (isTyped(other) ? { ...other, now: changed } : other));
-    else if (wordsOf(changed) !== wordsOf(row)) this.typed = [...this.typed, { list, was: row, now: changed }];
-    this.putRows(list, all.map((row, other) => (other === at ? changed : row)));
+    const to = next(row);
+    this.changes = withChange(this.changes, { list, row }, to);
+    if (to?.list === list) this.putRows(list, all.map((other, place) => (place === at ? to.row : other)));
+    else {
+      this.putRows(list, all.filter((_, place) => place !== at));
+      if (to !== null) this.addRow(to.list, to.row);
+    }
     // Its time was changed while it is being written.
     const { edit } = this.state;
-    if (edit !== null && edit.list === list && same(edit.was, was)) this.set({ edit: { ...edit, was: changed } });
+    if (to?.list === list && edit !== null && edit.list === list && same(edit.was, was))
+      this.set({ edit: { ...edit, was: to.row } });
     this.save();
   }
 }
