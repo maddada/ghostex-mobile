@@ -5,12 +5,12 @@ import type { MachineConnectionTarget } from '../machines/credentials';
 import { pairingEpoch, samePairing } from '../machines/pairingEpoch';
 import type { CoordinatorDraft } from './controlPanel';
 import { cachedPanel, keepPanel, readStart, type ReadStart } from './controlPanelCache';
-import { ControlPanelStore, whilePaired, type PanelState } from './controlPanelStore';
+import { ControlPanelStore, whilePaired, type PanelState, type Undecided } from './controlPanelStore';
 
 /** How often an open panel asks whether something changed. */
 const WATCH_EVERY_MS = 3000;
 /** What a panel that went away had left for the user to decide, by its coordinator: its next opening asks again. */
-const undecided = new Map<string, NonNullable<ReturnType<ControlPanelStore['undecided']>>>();
+const undecided = new Map<string, Undecided>();
 
 /**
  * A coordinator's Control panel while it is open: read on opening, watched for what the coordinator or another device
@@ -53,6 +53,7 @@ export function useControlPanel(options: {
     );
     const key = [machine.id, pairing, projectId, sessionId].join(' ');
     const left = undecided.get(key);
+    undecided.delete(key);
     if (left !== undefined) store.resume(left);
     return { store, key };
   });
@@ -64,9 +65,13 @@ export function useControlPanel(options: {
       clearInterval(timer);
       // The chat around it went away: what was typed still counts.
       store.leave(() => undefined);
-      const left = store.undecided();
-      if (left === null) undecided.delete(key);
-      else undecided.set(key, left);
+      // Its last save may still find one that was changed meanwhile.
+      const keep = () => {
+        const left = store.undecided();
+        if (left !== null) undecided.set(key, left);
+      };
+      keep();
+      store.subscribe(keep);
     };
   }, [store, key]);
   return { store, state };

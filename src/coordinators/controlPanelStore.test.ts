@@ -365,6 +365,99 @@ describe('rules and notes', () => {
     expect(box.panel.draft.standingRules).toEqual([{ id: '', when: 'before-done', text: 'Ask twice', confirmed: true }]);
   });
 
+  test('one that was changed elsewhere just before it is saved waits too, and the rest is saved', async () => {
+    const box = computer({ draft: { ...start, memory: ['Uses pnpm', 'Short words'] } });
+    const store = await opened(box);
+    const [rule] = start.standingRules!;
+    store.type('goal', 'Typed');
+    store.writeRow('standingRules', rule!);
+    store.typeRow('Ask twice');
+    const changed = { ...rule!, text: 'Never ask' };
+    box.change({ draft: { ...box.panel.draft, standingRules: [changed] } });
+    store.turn();
+    await settle();
+    expect([box.panel.draft.goal, box.panel.draft.standingRules]).toEqual(['Typed', [changed]]);
+    expect(store.getState().draft?.standingRules).toEqual([changed]);
+    expect(store.getState().edit).toEqual({ list: 'standingRules', was: changed, text: 'Ask twice', isChanged: true });
+    expect(store.getState().error).toBe('Keep or discard what you typed in Memory first.');
+    store.keepMine();
+    await settle();
+    expect(box.panel.draft.standingRules).toEqual([{ ...rule!, text: 'Ask twice' }]);
+
+    // Two at once are asked about one after the other, and the panel stays open for them.
+    store.writeRow('memory', 'Uses pnpm');
+    store.typeRow('Uses npm');
+    box.change({ draft: { ...box.panel.draft, memory: [] } });
+    store.writeRow('memory', 'Short words');
+    store.typeRow('Long words');
+    let isLeft = false;
+    store.leave(() => {
+      isLeft = true;
+    });
+    await settle();
+    expect([isLeft, store.getState().leaving, box.panel.draft.memory]).toEqual([false, false, []]);
+    expect(store.getState().edit).toMatchObject({ was: null, text: 'Uses npm', isChanged: true });
+    expect(store.undecided()?.more.length).toBe(1);
+    store.dropTyped();
+    expect(store.getState().edit).toMatchObject({ was: null, text: 'Long words', isChanged: true });
+    store.keepMine();
+    await settle();
+    expect([box.panel.draft.memory, store.undecided()]).toEqual([['Long words'], null]);
+  });
+
+  test('a time set here goes with a rule whose words changed there, a yes does not', async () => {
+    const box = computer();
+    const store = await opened(box);
+    const [rule] = start.standingRules!;
+    box.change({ draft: { ...box.panel.draft, standingRules: [{ ...rule!, text: 'Never ask' }] } });
+    store.setWhen('standingRules', rule!, 'before-done');
+    await settle();
+    expect(box.panel.draft.standingRules).toEqual([{ ...rule!, text: 'Never ask', when: 'before-done' }]);
+    const [now] = box.panel.draft.standingRules!;
+    box.change({ draft: { ...box.panel.draft, standingRules: [{ ...now!, text: 'Always push' }] } });
+    store.keepRow('standingRules', now!);
+    await settle();
+    expect(store.getState().draft?.standingRules).toEqual([{ ...now!, text: 'Always push' }]);
+    expect(box.panel.draft.standingRules?.[0]?.confirmed).toBe(false);
+  });
+
+  test('a rule that was removed elsewhere comes back with the words and the time from here, or not at all', async () => {
+    const box = computer();
+    const store = await opened(box);
+    const [rule] = start.standingRules!;
+    box.change({ draft: { ...box.panel.draft, standingRules: [] } });
+    store.setWhen('standingRules', rule!, 'before-done');
+    store.writeRow('standingRules', store.getState().draft!.standingRules![0]!);
+    store.typeRow('Ask twice');
+    store.turn();
+    await settle();
+    expect([store.getState().draft?.standingRules, box.panel.draft.standingRules]).toEqual([[], []]);
+    expect(store.getState()).toMatchObject({ newWhen: 'before-done', edit: { was: null, text: 'Ask twice' } });
+    store.keepMine();
+    await settle();
+    expect(box.panel.draft.standingRules).toEqual([{ id: '', when: 'before-done', text: 'Ask twice', confirmed: true }]);
+  });
+
+  test('what was typed twice while it was being saved is one change', async () => {
+    const box = computer();
+    const store = await opened(box);
+    store.writeRow('memory', 'Uses pnpm');
+    store.typeRow('Uses npm');
+    store.turn();
+    store.writeRow('memory', 'Uses npm');
+    store.typeRow('Uses bun');
+    store.turn();
+    await settle();
+    expect([box.panel.draft.memory, store.undecided(), store.isUnsaved()]).toEqual([['Uses bun'], null, false]);
+    // The answer of a save that worked was lost.
+    store.writeRow('memory', 'Uses bun');
+    store.typeRow('Uses deno');
+    box.change({ draft: { ...box.panel.draft, memory: ['Uses deno'] } });
+    store.turn();
+    await settle();
+    expect([store.getState().draft?.memory, store.undecided(), store.isUnsaved()]).toEqual([['Uses deno'], null, false]);
+  });
+
   test('another rule with the same words is another rule', async () => {
     const box = computer();
     const store = await opened(box);

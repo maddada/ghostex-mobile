@@ -129,7 +129,7 @@ describe('an older Ghostex', () => {
       ['Extra rules changed', 'Be kind'],
       ['Rule changed: Ours', 'Always: Mine → Before marking done: Ours'],
       ['Note added: c', 'All coordinators in this project'],
-      ['Kind of work changed: Large and complex work', 'As in Settings → sol, opus'],
+      ['Kind of work changed: Large and complex work', 'As in Settings → claude · sol · high, claude · opus · high'],
       ['When usage runs low changed', 'When an agent runs low: As in Settings → Ask me'],
       ['Threads on Studio changed', 'As in Settings → Never'],
       ['Work items turned off', ''],
@@ -140,7 +140,15 @@ describe('an older Ghostex', () => {
     const [first, second] = draft.standingRules!;
     const turned = { ...older, pending: { id: 'p', draft: { ...draft, standingRules: [second!, first!] } } };
     expect(suggested(turned).map(({ text, words }) => [text, words.split('\n')[0]])).toEqual([
-      ['Control panel changed', 'standingRules 0 id: 1 → 2'],
+      ['Control panel changed', 'Mine · Heard → Heard · Mine'],
+    ]);
+    // What an agent wrote down has ids and no names.
+    const bare = { agent: 'codex', agentLabel: '', model: 'gpt-5.6-sol', modelLabel: '', effort: 'xhigh', effortLabel: '' };
+    const fixed = { ...config, profile: 'Shop', work: [{ id: 'hard', name: '', models: [bare] }] } as Config;
+    const unnamed = { ...waiting, pending: { id: 'p', draft: { ...draft, config: fixed } } };
+    expect(suggested(unnamed).map(({ text, words }) => [text, words])).toEqual([
+      ['Kind of work changed: Hard, focused work', 'As in Settings → codex · gpt-5.6-sol · xhigh'],
+      ['Control panel changed', 'profile: – → Shop'],
     ]);
     // From before Settings' rows were here: all there is, in its own names.
     const old = { ...waiting, shared: undefined, pending: { id: 'p', draft: { ...draft, config: { ...config, rules: [{ agent: 'codex' }] } } } };

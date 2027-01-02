@@ -12,6 +12,7 @@
 
 import {
   baseText,
+  foundIn,
   hasSuggestion,
   isHeard,
   isOlder,
@@ -79,6 +80,15 @@ type Ask =
  */
 export type RowEdit = { list: MemoryList; was: MemoryRow | null; text: string; isChanged?: boolean };
 
+/** What a panel that goes away has left for the user to decide. */
+export type Undecided = { edit: RowEdit; newWhen: StandingRuleTrigger; more: RowEdit[] };
+
+/**
+ * A rule or note whose new words aren't saved yet: `was` as the computer has it, `now` as the draft has it, and `sent`
+ * as the save on its way has it. When another device has changed or removed it by then, the words go back to the user.
+ */
+type Typed = { list: MemoryList; was: MemoryRow; now: MemoryRow; sent?: MemoryRow };
+
 export type PanelState = {
   panel: Panel | null;
   /** `panel.draft` with what the user changed since. */
@@ -96,6 +106,7 @@ export type PanelState = {
 
 const NO_LOW_USAGE: OwnRows['lowUsage'] = { carryOn: null, choice: null, otherAgent: null };
 const filled = (text: unknown): text is string => typeof text === 'string' && text.length > 0;
+const DECIDE_FIRST = 'Keep or discard what you typed in Memory first.';
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 export class ControlPanelStore {
@@ -115,6 +126,9 @@ export class ControlPanelStore {
   private reading = false;
   private refreshDue = false;
   private left: (() => void) | null = null;
+  private typed: Typed[] = [];
+  /** Rows that were changed meanwhile, `was` as it was before; each is shown once no other is being written. */
+  private changedRows: RowEdit[] = [];
   /** What a coordinator that isn't started yet starts with when nothing is changed. */
   private plain: CoordinatorDraft | null = null;
 
@@ -192,13 +206,66 @@ export class ControlPanelStore {
       if (this.initial !== null) latest = withAllOwnRows({ ...latest, draft: this.initial });
     }
     const { panel, draft } = this.state;
-    const next = panel === null || draft === null ? latest.draft : rebase(panel.draft, draft, latest.draft);
+    const next =
+      panel === null || draft === null
+        ? latest.draft
+        : rebase(panel.draft, this.withoutChangedRows(panel.draft, draft, latest.draft), latest.draft);
     this.set({
       panel: latest,
       draft: next,
       error: panel === null ? '' : this.state.error,
       ...this.keepTyped(next),
     });
+    this.showChangedRow();
+  }
+
+  /**
+   * CDXC:CoordinatorControl 2027-01-02 WHY:
+   * `draft` without the words typed in a rule or note that `latest` has changed or removed since `base`. Put on top of `latest`, as everything else is, they took the place of what another device had written there a moment before, without a trace.
+   * SEE-ALSO: apps/desktop/src/app/window/coordinator_control.rs (main repo; the same).
+   */
+  private withoutChangedRows(base: CoordinatorDraft, draft: CoordinatorDraft, latest: CoordinatorDraft): CoordinatorDraft {
+    let mine = draft;
+    this.typed = this.typed.flatMap((row) => {
+      const { list, was, now } = row;
+      const all = rowsOf(mine, list);
+      const at = placeOf(all, now);
+      if (at < 0) return [];
+      const put = (next: MemoryRow) => {
+        mine = { ...mine, [list]: all.map((other, place) => (place === at ? next : other)) };
+      };
+      const old = foundIn(rowsOf(base, list), was);
+      // One that was added a moment ago and isn't there yet.
+      if (old === null) return [row];
+      const there = foundIn(rowsOf(latest, list), was);
+      if (there !== null && wordsOf(there) === wordsOf(was)) {
+        if (typeof now === 'string' || typeof there === 'string' || now.id === there.id)
+          return [{ ...row, was: there }];
+        const withId = { ...now, id: there.id };
+        put(withId);
+        return [{ list, was: there, now: withId }];
+      }
+      // Saved after all, though no answer came.
+      const same = rowsOf(latest, list)[placeOf(rowsOf(latest, list), now)];
+      if (same !== undefined && wordsOf(same) === wordsOf(now)) return [];
+      // A time set here still counts, for the rule as it is there or for the words once they are added again.
+      const before = typeof now === 'string' || typeof old === 'string' ? old : { ...old, when: now.when };
+      put(there === null ? old : before);
+      this.changedRows.push({ list, was: before, text: wordsOf(now) });
+      return [];
+    });
+    return mine;
+  }
+  /** Gives the user the next row that was changed meanwhile to decide about. */
+  private showChangedRow(): void {
+    const { edit, draft } = this.state;
+    if (edit !== null || draft === null) return;
+    const next = this.changedRows.shift();
+    if (next === undefined) return;
+    this.set({ edit: next });
+    this.set(this.keepTyped(draft));
+    if (this.undecided() !== null) this.set({ error: DECIDE_FIRST });
+    this.showChangedRow();
   }
 
   /** The row being written once `draft` comes in under it: what was typed stays, also when that row isn't there any more. */
@@ -206,11 +273,7 @@ export class ControlPanelStore {
     const { edit } = this.state;
     if (edit === null || edit.was === null) return {};
     const { list, was, text } = edit;
-    const all = rowsOf(draft, list);
-    // A rule that was just added has no id yet, and has one in the answer.
-    const isNew = typeof was !== 'string' && was.id.trim() === '';
-    const added = isNew ? all.find((row) => wordsOf(row) === wordsOf(was)) : undefined;
-    const now = all[placeOf(all, was)] ?? added ?? null;
+    const now = foundIn(rowsOf(draft, list), was);
     if (now !== null && wordsOf(now) === wordsOf(was)) return { edit: { ...edit, was: now } };
     if (text.trim() === wordsOf(was).trim()) return { edit: null };
     return {
@@ -252,22 +315,25 @@ export class ControlPanelStore {
   putBack(): void {
     const draft = this.state.panel?.draft ?? null;
     const isUndecided = this.undecided() !== null;
+    this.typed = [];
     this.set({ draft, error: '', ...(isUndecided ? {} : { edit: null, newWhen: 'always' }) });
     if (isUndecided && draft !== null) this.set(this.keepTyped(draft));
+    this.showChangedRow();
   }
 
   /** What was typed in a row that was changed meanwhile, until the user says which words count. */
-  undecided(): Pick<PanelState, 'newWhen'> & { edit: RowEdit } | null {
+  undecided(): Undecided | null {
     const { edit, newWhen } = this.state;
-    return edit?.isChanged === true ? { edit, newWhen } : null;
+    return edit?.isChanged === true ? { edit, newWhen, more: this.changedRows } : null;
   }
   /** Goes on with what the last panel of this coordinator had undecided when it went away. */
-  resume(undecided: Pick<PanelState, 'newWhen'> & { edit: RowEdit }): void {
-    this.set(undecided);
+  resume({ edit, newWhen, more }: Undecided): void {
+    this.changedRows = [...more];
+    this.set({ edit, newWhen });
     if (this.state.draft !== null) this.set(this.keepTyped(this.state.draft));
   }
   private decideFirst(): void {
-    this.set({ error: 'Keep or discard what you typed in Memory first.' });
+    this.set({ error: DECIDE_FIRST });
   }
 
   /** Whether it worked. */
@@ -305,7 +371,9 @@ export class ControlPanelStore {
       const left = this.left;
       this.left = null;
       this.set({ leaving: false });
-      left();
+      // The save before it found a row that was changed meanwhile.
+      if (this.undecided() === null) left();
+      else this.decideFirst();
     } else if (this.refreshDue) {
       this.refreshDue = false;
       void this.refresh();
@@ -356,6 +424,7 @@ export class ControlPanelStore {
       // Without a revision there is nothing to save against: the panel is read first.
       const { revision } = panel;
       if (filled(revision)) {
+        if (what === null) this.typed = this.typed.map((row) => ({ ...row, sent: row.now }));
         const answer = await this.call('save', { revision, draft, ...beside });
         if (answer.error === null) {
           this.saved(draft, what, answer.result);
@@ -371,6 +440,8 @@ export class ControlPanelStore {
       }
       if (!latest?.draft || latest.revision === revision) break;
       this.takeLatest(latest);
+      // What is left is the user's to decide, or was saved after all.
+      if (what === null && !this.isUnsaved()) return true;
     }
     this.refused(refusal);
     return false;
@@ -383,13 +454,18 @@ export class ControlPanelStore {
     // What the user changed since goes on top of what was saved. What is taken was never in their own draft, so there
     // that is everything that isn't saved.
     const base = what === null ? sent : panel.draft;
+    if (what === null)
+      this.typed = this.typed.flatMap(({ list, was, now, sent: saved }) =>
+        saved !== undefined && same(saved, now) ? [] : [{ list, was: saved ?? was, now }],
+      );
+    const error = this.undecided() === null ? '' : DECIDE_FIRST;
     if (typeof answer.draft !== 'object' || !filled(answer.revision)) {
       // Without the rules' ids, which only its next answer brings.
       this.host.keep(null, { save: true });
       this.refreshDue = true;
-      const next = rebase(base, draft, sent);
-      this.set({ panel: { ...panel, draft: sent, revision: null }, draft: next, error: '', ...this.keepTyped(next) });
-      return;
+      const next = rebase(base, this.withoutChangedRows(base, draft, sent), sent);
+      this.set({ panel: { ...panel, draft: sent, revision: null }, draft: next, error, ...this.keepTyped(next) });
+      return this.showChangedRow();
     }
     const latest = withAllOwnRows({
       ...panel,
@@ -402,8 +478,9 @@ export class ControlPanelStore {
     this.host.keep(latest, { save: true });
     // It tells what changed only when asked.
     if (isOlder(panel)) this.refreshDue = true;
-    const next = rebase(base, draft, latest.draft);
-    this.set({ panel: latest, draft: next, error: '', ...this.keepTyped(next) });
+    const next = rebase(base, this.withoutChangedRows(base, draft, latest.draft), latest.draft);
+    this.set({ panel: latest, draft: next, error, ...this.keepTyped(next) });
+    this.showChangedRow();
   }
 
   private refused(why: string): void {
@@ -483,12 +560,8 @@ export class ControlPanelStore {
     if (this.fresh && !this.isUnsaved()) return action();
     if (this.suggestionWaits() && this.isUnsaved()) return this.suggestionFirst();
     if (this.undecided() !== null) {
-      this.decideFirst();
-      if (this.isUnsaved() && !this.fresh)
-        void this.ask({ type: 'save' }).then((isSaved) => {
-          if (isSaved && this.undecided() !== null) this.decideFirst();
-        });
-      return;
+      if (this.isUnsaved() && !this.fresh) void this.ask({ type: 'save' });
+      return this.decideFirst();
     }
     this.left = action;
     this.set({ leaving: true });
@@ -637,6 +710,10 @@ export class ControlPanelStore {
    * user goes `away`: its time may be picked first. One that was changed meanwhile isn't decided here.
    */
   finishRow(away: boolean): void {
+    this.takeRow(away);
+    this.showChangedRow();
+  }
+  private takeRow(away: boolean): void {
     const { edit, newWhen } = this.state;
     if (edit === null || edit.isChanged === true) return;
     const text = edit.text.trim();
@@ -663,6 +740,7 @@ export class ControlPanelStore {
   /** Drops what was typed in a row that was changed meanwhile. */
   dropTyped(): void {
     this.set({ edit: null, newWhen: 'always', error: '' });
+    this.showChangedRow();
   }
   setWhen(list: MemoryList, was: MemoryRow, when: StandingRuleTrigger): void {
     this.changeRow(list, was, (row) => (typeof row === 'string' ? row : { ...row, when }));
@@ -696,7 +774,9 @@ export class ControlPanelStore {
     if (draft === null) return;
     const all = rowsOf(draft, list);
     const at = placeOf(all, was);
-    if (at >= 0) this.putRows(list, all.filter((_, other) => other !== at));
+    if (at < 0) return;
+    this.typed = this.typed.filter((row) => row.list !== list || !same(row.now, all[at]));
+    this.putRows(list, all.filter((_, other) => other !== at));
   }
   private changeRow(list: MemoryList, was: MemoryRow, next: (row: MemoryRow) => MemoryRow): void {
     const { draft } = this.state;
@@ -704,7 +784,12 @@ export class ControlPanelStore {
     const all = rowsOf(draft, list);
     const at = placeOf(all, was);
     if (at < 0) return;
-    const changed = next(all[at]!);
+    const row = all[at]!;
+    const changed = next(row);
+    const isTyped = (other: Typed) => other.list === list && same(other.now, row);
+    if (this.typed.some(isTyped))
+      this.typed = this.typed.map((other) => (isTyped(other) ? { ...other, now: changed } : other));
+    else if (wordsOf(changed) !== wordsOf(row)) this.typed = [...this.typed, { list, was: row, now: changed }];
     this.putRows(list, all.map((row, other) => (other === at ? changed : row)));
     // Its time was changed while it is being written.
     const { edit } = this.state;

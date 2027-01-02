@@ -197,6 +197,12 @@ const sameRule = (list: unknown[], item: unknown) => {
   return wanted === null ? undefined : list.find((other) => ruleKey(other) === wanted);
 };
 
+/** The user's yes to a rule it heard is for the words they saw: `merged` has others when they changed meanwhile. */
+function withItsYes(merged: unknown, mine: unknown, latest: unknown): unknown {
+  if (!plainObject(merged) || !plainObject(mine) || !plainObject(latest)) return merged;
+  return 'confirmed' in latest && merged.text !== mine.text ? { ...merged, confirmed: latest.confirmed } : merged;
+}
+
 /** `draft` with what changed from `old` to `latest` taken over wherever the user had not edited it. */
 export function rebase<T>(old: unknown, draft: T, latest: T): T;
 export function rebase(old: unknown, draft: unknown, latest: unknown): unknown {
@@ -220,7 +226,7 @@ export function rebase(old: unknown, draft: unknown, latest: unknown): unknown {
         .map((item) => {
           const was = sameRule(old, item);
           const now = sameRule(latest, item);
-          return was !== undefined && now !== undefined ? rebase(was, item, now) : item;
+          return was !== undefined && now !== undefined ? withItsYes(rebase(was, item, now), item, now) : item;
         }),
       // A rule the user removed or renamed stays that way.
       ...latest.filter(
@@ -275,6 +281,12 @@ export const rowsOf = (draft: CoordinatorDraft, list: MemoryList): MemoryRow[] =
 export function placeOf(all: readonly MemoryRow[], row: MemoryRow): number {
   const key = ruleKey(row);
   return all.findIndex((other) => (key === null ? same(other, row) : ruleKey(other) === key));
+}
+
+/** The same one in another answer, where one that was just added has an id. */
+export function foundIn(all: readonly MemoryRow[], row: MemoryRow): MemoryRow | null {
+  const isNew = typeof row !== 'string' && ruleKey(row) === null;
+  return all[placeOf(all, row)] ?? (isNew ? all.find((other) => wordsOf(other) === row.text) : undefined) ?? null;
 }
 
 /** The rows of one half of the Memory page: what it heard and isn't kept yet on top, then all coordinators', then its own. */

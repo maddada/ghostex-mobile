@@ -26,9 +26,9 @@ import {
   kindNotes,
   kindTitle,
   LOW_USAGE,
-  pickLabel,
   withOwnRows,
   type WorkKind,
+  type WorkPick,
 } from './workKinds';
 
 export type Suggested = { text: string; page: string; words: string };
@@ -101,6 +101,10 @@ function changesTo(panel: Panel, next: CoordinatorDraft): Suggested[] {
       const name = typeof row === 'string' ? 'Note' : 'Rule';
       if (placeOf(after, row) < 0) add('memory', sentText(`${name} removed: ${wordsOf(row)}`), about(time(row)));
     }
+    const places = after.map((row) => placeOf(before, row)).filter((at) => at >= 0);
+    const inOrder = (all: number[]) => all.map((at) => wordsOf(before[at]!)).join(' · ');
+    const sorted = [...places].sort((one, two) => one - two);
+    if (!same(places, sorted)) add('memory', t('Control panel changed'), about(`${inOrder(sorted)} → ${inOrder(places)}`));
   }
 
   const known = new Set<string>(['profile', 'mode', 'sections', 'extraRules', 'workerRules', 'customPrompt']);
@@ -126,16 +130,24 @@ function changesTo(panel: Panel, next: CoordinatorDraft): Suggested[] {
             : 'Playbook as in Settings again',
       ),
     );
+  const [profile, nextProfile] = [was.profile ?? '', now.profile ?? ''];
+  if (profile !== nextProfile) add('playbook', t('Control panel changed'), raw(profile || null, nextProfile || null, 'profile').join('\n'));
   const [restWas, restNow] = [was, now] as unknown as [Record<string, unknown>, Record<string, unknown>];
   for (const key of new Set([...Object.keys(restWas), ...Object.keys(restNow)])) {
     const words = known.has(key) ? [] : raw(restWas[key], restNow[key], key);
     if (words.length > 0) add('playbook', t('Control panel changed'), words.join('\n'));
   }
-  // What no row says: another order, for one.
+  // What none of them says.
   const rest = out.length > 0 ? [] : raw(draft, next, '');
   if (rest.length > 0) add('overview', t('Control panel changed'), rest.join('\n'));
   return out;
 }
+
+/** With its agent, and by its ids where the agent that suggests it gave no names. */
+const pickInFull = (pick: WorkPick): string =>
+  [agentName(pick.agentLabel || pick.agent), pick.modelLabel || pick.model, pick.effortLabel || pick.effort]
+    .filter(Boolean)
+    .join(' · ');
 
 /** What changes in the rows of the Models page: which one, and what was there and what comes. */
 function rowChanges(panel: Panel, next: CoordinatorDraft): [string, string][] {
@@ -146,7 +158,7 @@ function rowChanges(panel: Panel, next: CoordinatorDraft): [string, string][] {
     if (same(from, to)) return;
     const [before, after] = [words(from as never), words(to as never)];
     // What differs may have no words on the row.
-    const said = before === after ? raw(from, to, '').join('\n') : `${before} → ${after}`;
+    const said = before === after || before === '' || after === '' ? raw(from, to, '').join('\n') : `${before} → ${after}`;
     out.push([text, title === '' ? said : `${title}: ${said}`]);
   };
   const computers = (panel.computerRules ?? []).map(({ serverId, name }) => ({ id: serverId ?? '', name }));
@@ -158,7 +170,7 @@ function rowChanges(panel: Panel, next: CoordinatorDraft): [string, string][] {
       if (kind === undefined) return known.only === true ? t('None') : settings;
       const notes = kindNotes(kind, computers);
       if (kind.unused === true) return notes.join(' · ');
-      return [...(kind.only === true ? [kind.name] : []), ...kind.models.map(pickLabel), ...notes].join(', ');
+      return [...(kind.only === true ? [kind.name] : []), ...kind.models.map(pickInFull), ...notes].join(', ');
     });
   }
   const choice = (list: readonly { value: string; label: string }[]) => (value: string | null | undefined) =>

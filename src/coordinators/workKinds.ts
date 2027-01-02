@@ -88,9 +88,10 @@ export const agentName = (name: string): string => (name.endsWith(' CLI') ? name
 
 /** "Opus 5.5 · High", or the agent's name when it starts on its own model. */
 export function pickLabel(pick: WorkPick): string {
-  const model = pick.modelLabel ?? '';
-  const effort = pick.effortLabel ?? '';
-  if (model === '') return agentName(pick.agentLabel ?? pick.agent);
+  // What an agent wrote down may have no names.
+  const model = pick.modelLabel || pick.model || '';
+  const effort = pick.effortLabel || (pick.modelLabel ? '' : pick.effort) || '';
+  if (model === '') return agentName(pick.agentLabel || pick.agent);
   return effort === '' ? model : `${model} · ${effort}`;
 }
 
