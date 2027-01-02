@@ -15,8 +15,12 @@
  * the Live page, the countdown beside the message.
  *
  * CDXC:SessionChat 2026-12-31 DECISION: User: "I want a button I can click to queue it instead of sending it now".
- * Picked on the Live page (Q4063): "Only an icon", a clock between Unsend and the countdown, only while the agent works
- * (`canQueue`; a core from before it sends none, and there is no clock).
+ * Only while the agent works (`canQueue`).
+ *
+ * CDXC:SessionChat 2027-01-02 DECISION: User: "move the queue button to be inside the 3 dots instead of outside of it so
+ * less icons shown (queue button top of the menu with separator below it / also i want queue & pause there under queue",
+ * and the countdown stands still while "i'm in the 3 dots menu", here any menu of the message. Supersedes the clock icon
+ * between Unsend and the countdown (Q4063).
  */
 
 import { useEffect, useState } from 'react';
@@ -26,21 +30,57 @@ import Svg, { Circle } from 'react-native-svg';
 import { t } from '../../../i18n';
 import { setUnsendOn } from '../../../settingsSync/unsend';
 import { GhostexUiScale } from '../../../theme/palette';
-import { useTranscriptEnv, useTranscriptFlags, type UnsendingMessage } from './context';
+import { useTranscriptEnv, useTranscriptFlags, type TranscriptEnv, type UnsendingMessage } from './context';
 import { Glyph } from './icons';
-import { openMessageActionsMenu, type MessageMenuAction } from './transcriptMenuStore';
+import { openMessageActionsMenu, useTranscriptMenuStore, type MessageMenuAction } from './transcriptMenuStore';
 
 const RING = 20;
 const STROKE = 1.5;
 const RADIUS = (RING - STROKE) / 2;
 const AROUND = 2 * Math.PI * RADIUS;
 const FRAME_MS = 50;
+/** The core lets a held message go after three seconds without this. */
+const HOLD_AGAIN_MS = 1000;
 
 export const turnOffUnsend = (): MessageMenuAction => ({
   label: t('Turn off Unsend'),
   icon: 'circle-off',
   run: () => setUnsendOn(false),
 });
+
+/** Queue and Queue & Pause, each where the message can go there. */
+export function queueActions(
+  waiting: UnsendingMessage | undefined,
+  dispatch: TranscriptEnv['dispatch'],
+): MessageMenuAction[] {
+  if (waiting === undefined) return [];
+  const messageId = waiting.id;
+  const rows: MessageMenuAction[] = [];
+  if (waiting.canQueue === true) {
+    rows.push({ label: t('Queue'), icon: 'clock', run: () => dispatch({ type: 'queueWaiting', messageId }) });
+  }
+  if (waiting.canQueuePaused === true) {
+    const run = () => dispatch({ type: 'queueWaiting', messageId, paused: true });
+    rows.push({ label: t('Queue & Pause'), icon: 'player-pause', run });
+  }
+  return rows;
+}
+
+/** The countdown of `messageId` stands still while a menu of that message is up (core `composer/unsend.rs` `hold`). */
+function useHeldByMenu(messageId: string): void {
+  const { dispatch } = useTranscriptEnv();
+  const open = useTranscriptMenuStore((state) => state.request?.messageId === messageId);
+  useEffect(() => {
+    if (!open) return;
+    const hold = () => dispatch({ type: 'holdWaiting', messageId, held: true });
+    hold();
+    const timer = setInterval(hold, HOLD_AGAIN_MS);
+    return () => {
+      clearInterval(timer);
+      dispatch({ type: 'holdWaiting', held: false });
+    };
+  }, [dispatch, messageId, open]);
+}
 
 function Countdown({ waiting }: { waiting: UnsendingMessage }) {
   const { theme } = useTranscriptEnv();
@@ -49,7 +89,7 @@ function Countdown({ waiting }: { waiting: UnsendingMessage }) {
     const timer = setInterval(() => setNow(Date.now()), FRAME_MS);
     return () => clearInterval(timer);
   }, []);
-  const left = Math.max(0, waiting.dueMs - now);
+  const left = waiting.heldMs ?? Math.max(0, waiting.dueMs - now);
   const share = Math.min(1, left / Math.max(1, waiting.waitMs));
   return (
     <View style={styles.ring}>
@@ -102,6 +142,7 @@ export function UnsendControls({
   style: StyleProp<ViewStyle>;
 }) {
   const { dispatch, theme } = useTranscriptEnv();
+  useHeldByMenu(waiting.id);
   const arrow = (
     <Pressable
       key="unsend"
@@ -114,19 +155,6 @@ export function UnsendControls({
       <Glyph name="arrow-back-up" size={16} color={theme.foreground} />
     </Pressable>
   );
-  const clock =
-    waiting.canQueue === true ? (
-      <Pressable
-        key="queue"
-        style={[styles.button, start ? styles.queueStart : styles.queueEnd]}
-        hitSlop={{ top: 10, bottom: 10, left: 2, right: 2 }}
-        accessibilityRole="button"
-        accessibilityLabel={t('Queue')}
-        onPress={() => dispatch({ type: 'queueWaiting', messageId: waiting.id })}
-      >
-        <Glyph name="clock" size={16} color={theme.foreground} />
-      </Pressable>
-    ) : null;
   const last =
     waiting.attaching === true ? (
       <View
@@ -161,14 +189,18 @@ export function UnsendControls({
       hitSlop={{ top: 10, bottom: 10, left: 8, right: 1 }}
       accessibilityRole="button"
       accessibilityLabel={t('More actions')}
-      onPress={() => openMessageActionsMenu([turnOffUnsend()])}
+      onPress={() => {
+        const queue = queueActions(waiting, dispatch);
+        const rows = queue.map((row, at) => (at === queue.length - 1 ? { ...row, ends: true } : row));
+        openMessageActionsMenu(waiting.id, [...rows, turnOffUnsend()]);
+      }}
     >
       <Glyph name="dots" size={14} color={theme.muted} />
     </Pressable>
   );
   return (
     <View style={[styles.row, style]}>
-      {start ? [last, clock, arrow, more] : [more, arrow, clock, last]}
+      {start ? [last, arrow, more] : [more, arrow, last]}
     </View>
   );
 }
@@ -177,9 +209,6 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 1 },
   underAnswers: { alignSelf: 'flex-end', marginTop: 4 },
   button: { width: 24, height: 26, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
-  // Apart from Unsend, whose tap does the opposite.
-  queueEnd: { marginLeft: 4 },
-  queueStart: { marginRight: 4 },
   sendNow: {
     flexDirection: 'row',
     alignItems: 'center',

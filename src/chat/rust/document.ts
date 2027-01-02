@@ -763,9 +763,18 @@ export type ChatDocument = {
   attachingMessages?: { id: string; pictures: number; status: boolean }[];
   /**
    * Your messages still waiting out their Unsend, oldest first (core `composer/unsend.rs`): when each leaves, how
-   * long it waits in all, and whether its picture still uploads. Absent when there are none.
+   * long it waits in all, and whether its picture still uploads; `heldMs` is what is left while its countdown stands
+   * still, `canQueue` and `canQueuePaused` what its menu offers. Absent when there are none.
    */
-  unsending?: { id: string; dueMs: number; waitMs: number; attaching?: boolean; canQueue?: boolean }[];
+  unsending?: {
+    id: string;
+    dueMs: number;
+    waitMs: number;
+    attaching?: boolean;
+    canQueue?: boolean;
+    canQueuePaused?: boolean;
+    heldMs?: number;
+  }[];
   /** The desktop composer's key for that Unsend, which its tooltip names. */
   queueTakeBackHotkey: string;
   /** The cross-client composer draft. Desktop: `composer.rs` (incoming draft bar). */

@@ -22,7 +22,7 @@ import { WorkButton, type HiddenWork } from './hiddenWorkButton';
 import { compactSpacing, FOOTER_DIM, FOOTER_HEIGHT } from './messageSpacing';
 import type { MessageMenuAction } from './transcriptMenuStore';
 import { t } from '../../../i18n';
-import { turnOffUnsend, UnsendControls } from './UnsendControls';
+import { queueActions, turnOffUnsend, UnsendControls } from './UnsendControls';
 import { chatTextSheet } from './chatText';
 import { GhostexUiScale } from '../../../theme/palette';
 
@@ -344,10 +344,8 @@ function useUserActionItems(message: ProjectedMessage): ActionItem[] {
   if (main && flags.unsending.has(message.id)) {
     const messageId = message.id;
     items.push({ label: t('Unsend'), icon: 'arrow-back-up', run: () => dispatch({ type: 'unsend', messageId }) });
-    if (flags.unsending.get(message.id)?.canQueue === true) {
-      items.push({ label: t('Queue'), icon: 'clock', run: () => dispatch({ type: 'queueWaiting', messageId }) });
-    }
     items.push(
+      ...queueActions(flags.unsending.get(message.id), dispatch),
       { label: t('Send now'), icon: 'arrow-up', run: () => dispatch({ type: 'sendWaitingNow', messageId }) },
       turnOffUnsend(),
     );
