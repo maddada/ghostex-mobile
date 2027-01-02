@@ -140,6 +140,8 @@ export type LimitReset = {
 export type LimitsAccount = UsageAccount & {
   readonly readingFrom?: string;
   readonly readingOffline?: boolean;
+  /** Another computer's account in the joined list: the computer its buttons act on. */
+  readonly machineId?: string;
   /** In the order the computer lists them; empty when none could be read. */
   readonly limits: readonly LimitBar[];
   /** Soonest expiring first; empty when the computer sent no details. */
@@ -447,11 +449,11 @@ export function orderByLimitsCards(accounts: readonly UsageAccount[], cards: unk
   return ordered;
 }
 
-export function lastReset(row: unknown, computer = ''): LastReset | null {
+function lastReset(row: unknown): LastReset | null {
   const value = obj(row)?.lastReset;
   const at = str(value, 'at');
   if (Number.isNaN(Date.parse(at))) return null;
-  return { at, by: str(value, 'by'), name: str(value, 'name').trim(), chat: str(value, 'chat').trim(), computer };
+  return { at, by: str(value, 'by'), name: str(value, 'name').trim(), chat: str(value, 'chat').trim(), computer: '' };
 }
 
 function limitReset(value: unknown): LimitReset | null {
