@@ -48,6 +48,8 @@ import type { PageProps, Part } from './parts';
 
 /** A panel that is quickly there never flashes a wait. */
 const LOADING_DELAY_MS = 250;
+/** A rule's or a note's buttons, under the box it is changed in. */
+const ROW_BUTTONS = 56;
 
 const PAGE_VIEWS = { overview: OverviewPage, models: ModelsPage, memory: MemoryPage, playbook: PlaybookPage };
 
@@ -305,7 +307,12 @@ function Page({ page, ...props }: PageProps & { page: PageId }) {
   const scroll = useRef<ScrollViewInstance>(null);
   const View_ = PAGE_VIEWS[page];
   return (
-    <KeyboardAwareScrollView ref={scroll} style={READABLE_COLUMN} contentContainerStyle={[styles.list, local.page]}>
+    <KeyboardAwareScrollView
+      ref={scroll}
+      roomBelow={ROW_BUTTONS}
+      style={READABLE_COLUMN}
+      contentContainerStyle={[styles.list, local.page]}
+    >
       <View_ {...props} />
     </KeyboardAwareScrollView>
   );

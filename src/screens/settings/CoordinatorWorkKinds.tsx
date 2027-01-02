@@ -613,7 +613,8 @@ export function HereLine({ settings, onUseSettings }: { settings?: string | unde
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('Use Settings')}
-          hitSlop={12}
+          // Little upwards: the row it belongs to is right above it, and a tap there must not undo the change.
+          hitSlop={{ top: 2, bottom: 12, left: 8, right: 12 }}
           onPress={onUseSettings}
           style={({ pressed }) => [local.back, pressed ? { opacity: 0.6 } : null]}
         >
@@ -811,7 +812,8 @@ const local = StyleSheet.create({
   words: { flex: 1, minWidth: 0 },
   pickText: { fontSize: 14, lineHeight: 19 },
   footer: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 },
-  end: { marginLeft: 'auto' },
+  // As wide as what is left: the button's widest is a share of this.
+  end: { flexGrow: 1, alignItems: 'flex-end' },
   action: {
     maxWidth: '55%',
     minHeight: 32,

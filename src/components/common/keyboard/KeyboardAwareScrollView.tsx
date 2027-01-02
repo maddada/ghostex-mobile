@@ -23,8 +23,22 @@ import { useKeyboardOverlap } from './KeyboardAvoidingContainer';
 /** Space kept between the focused field and the keyboard (or the scroll view's edge). */
 const REVEAL_MARGIN = 16;
 
-const KeyboardAwareScrollView = forwardRef<ScrollViewInstance, ScrollViewProps>(function KeyboardAwareScrollView(
-  { children, onScroll, onLayout, scrollEventThrottle, keyboardShouldPersistTaps = 'handled', ...props },
+type Props = ScrollViewProps & {
+  /** More room under the focused field, for the buttons that belong to it. They stay in view as the content grows. */
+  roomBelow?: number;
+};
+
+const KeyboardAwareScrollView = forwardRef<ScrollViewInstance, Props>(function KeyboardAwareScrollView(
+  {
+    children,
+    onScroll,
+    onLayout,
+    onContentSizeChange,
+    scrollEventThrottle,
+    keyboardShouldPersistTaps = 'handled',
+    roomBelow = 0,
+    ...props
+  },
   forwardedRef,
 ) {
   const scrollRef = useRef<ScrollViewInstance | null>(null);
@@ -46,9 +60,10 @@ const KeyboardAwareScrollView = forwardRef<ScrollViewInstance, ScrollViewProps>(
           const visibleTop = frame.top;
           const visibleBottom = Math.min(frame.bottom, keyboardTop);
           let delta = 0;
-          if (y + height + REVEAL_MARGIN > visibleBottom) {
+          const bottom = y + height + REVEAL_MARGIN + roomBelow;
+          if (bottom > visibleBottom) {
             // A field taller than the visible space keeps its top edge in view.
-            delta = Math.min(y + height + REVEAL_MARGIN - visibleBottom, y - REVEAL_MARGIN - visibleTop);
+            delta = Math.min(bottom - visibleBottom, y - REVEAL_MARGIN - visibleTop);
           } else if (y - REVEAL_MARGIN < visibleTop) {
             delta = y - REVEAL_MARGIN - visibleTop;
           }
@@ -57,7 +72,7 @@ const KeyboardAwareScrollView = forwardRef<ScrollViewInstance, ScrollViewProps>(
       },
       () => undefined,
     );
-  }, [keyboardTop, frame]);
+  }, [keyboardTop, frame, roomBelow]);
 
   useEffect(() => {
     if (keyboardTop === null) return undefined;
@@ -78,6 +93,10 @@ const KeyboardAwareScrollView = forwardRef<ScrollViewInstance, ScrollViewProps>(
       onLayout={(event) => {
         keyboard.onLayout();
         onLayout?.(event);
+      }}
+      onContentSizeChange={(width, height) => {
+        onContentSizeChange?.(width, height);
+        if (roomBelow > 0) reveal();
       }}
       onScroll={(event: NativeSyntheticEvent<NativeScrollEvent>) => {
         offset.current = event.nativeEvent.contentOffset.y;

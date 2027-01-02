@@ -523,10 +523,11 @@ export class ControlPanelStore {
     this.finishRow(true);
     this.set({ edit: { list, was, text: was === null ? '' : wordsOf(was) } });
   }
-  typeRow(text: string): void {
+  /** Handed to the box as it is, so it keeps its store. */
+  readonly typeRow = (text: string): void => {
     const { edit } = this.state;
     if (edit !== null) this.set({ edit: { ...edit, text } });
-  }
+  };
   setNewWhen(when: StandingRuleTrigger): void {
     this.set({ newWhen: when });
   }

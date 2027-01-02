@@ -199,7 +199,9 @@ describe('rules and notes', () => {
     const box = computer();
     const store = await opened(box);
     store.writeRow('standingRules', null);
-    store.typeRow(' Run the tests ');
+    // As the text box calls it: without its store.
+    const { typeRow } = store;
+    typeRow(' Run the tests ');
     store.setNewWhen('before-done');
     store.finishRow(false);
     await settle();
