@@ -60,6 +60,7 @@ import {
 } from '../rows';
 import { lastInteractionLabel, quotaBadgeAccessibilityLabel, quotaCountdownBadge } from '../sessionStatus';
 import { QuotaCountdownBadge } from '../QuotaCountdownBadge';
+import { useTapOrHold } from '../tapOrHold';
 import type { UnifiedSwipeAction } from '../../../contract/unified/strip';
 import {
   AlarmGlyph,
@@ -436,6 +437,7 @@ export const UnifiedCard = memo(function UnifiedCard({
   const openMenu = (): void => {
     cardRef.current?.measureInWindow((x, y, width, height) => onMenu({ x, y, width, height }));
   };
+  const press = useTapOrHold(onPress, openMenu);
   return (
     <View style={styles.cardGap}>
       <SwipeRevealRow
@@ -457,8 +459,7 @@ export const UnifiedCard = memo(function UnifiedCard({
           accessibilityRole="button"
           accessibilityLabel={id ? `${shownTitle}, ${id.spoken}` : shownTitle}
           accessibilityState={{ selected: active }}
-          onPress={onPress}
-          onLongPress={openMenu}
+          {...press}
           style={({ pressed }) => [
             styles.card,
             {
@@ -581,6 +582,9 @@ export const UnifiedSlimRow = memo(function UnifiedSlimRow({
   const title = session.displayTitle.length > 0 ? session.displayTitle : SessionCopy.fallbackTitle;
   const shownTitle = useWasmMaskedText(title);
   const shownRepoLabel = useWasmMaskedText(row.repo.label);
+  const press = useTapOrHold(onPress, () =>
+    rowRef.current?.measureInWindow((x, y, width, height) => onMenu({ x, y, width, height })),
+  );
   const restore = (
     <View style={styles.actions}>
       <Pressable
@@ -602,8 +606,7 @@ export const UnifiedSlimRow = memo(function UnifiedSlimRow({
           accessibilityRole="button"
           accessibilityLabel={id ? `${shownTitle}, ${id.spoken}` : shownTitle}
           accessibilityState={{ selected: active }}
-          onPress={onPress}
-          onLongPress={() => rowRef.current?.measureInWindow((x, y, width, height) => onMenu({ x, y, width, height }))}
+          {...press}
           style={({ pressed }) => [
             styles.slim,
             {
