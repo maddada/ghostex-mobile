@@ -3,7 +3,7 @@
  * what opens over it gets the room that is left (`boxRoom.ts`).
  */
 
-import { boxPlan, KEPT_OVER_BOX, roomOverKeyboard, type BoxParts } from './boxRoom';
+import { boxPlan, KEPT_OVER_BOX, listHeight, roomOverKeyboard, type BoxParts } from './boxRoom';
 import { fieldMaxHeight } from './composerRows';
 
 declare const test: (name: string, body: () => void) => void;
@@ -71,4 +71,12 @@ test('what it gives does not change with what it gave before', () => {
   const first = at(230, 280, 47, parts);
   const second = at(230, 280, 47, parts);
   expect(JSON.stringify(second)).toBe(JSON.stringify(first));
+});
+
+test('the list scrolls inside the room it has, and always shows a row', () => {
+  expect(listHeight(264, null)).toBe(264);
+  expect(listHeight(264, 600)).toBe(264);
+  // The user's phone with the keyboard up and the Inbox.
+  expect(listHeight(264, 170)).toBe(160);
+  expect(listHeight(264, 20)).toBe(KEPT_OVER_BOX - 10);
 });

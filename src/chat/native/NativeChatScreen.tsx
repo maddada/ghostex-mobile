@@ -1158,6 +1158,7 @@ export default function NativeChatScreen({
       switching={switchingToTerminal ? <SpinnerNotice title="Switching to Terminal-based" gapBelow={0} /> : null}
       onHostAction={hostAction}
       gapBelow={dockShown || !composerShown ? 0 : STACK_GAP - COMPOSER_TOP_PADDING}
+      room={columnFrame.composerHeight < 0 ? null : dockSpace - (dockShown ? DOCK_BAR_HEIGHT : 0)}
       onHeight={setPassingHeight}
     />
   );

@@ -18,6 +18,8 @@ import { FIELD_PADDING, LINE_HEIGHT } from './composerRows';
 export const KEPT_OVER_BOX = 104;
 /** Less than this of a scrolling part shows nothing to read: it goes. */
 const LEAST_PART = 32;
+/** The gap over the list and its border. */
+const LIST_EDGES = 10;
 /** The box with its pills, two lines and its buttons: with less than this left for it the Inbox's bar over it goes. */
 const WHOLE_BOX = 150;
 
@@ -41,6 +43,11 @@ export function roomOverKeyboard({
   const dockFits = dockBar === 0 || space - dockBar - kept >= WHOLE_BOX;
   const most = Math.max(0, space - (dockFits ? dockBar : 0));
   return { room: Math.max(0, most - kept), most, dockFits };
+}
+
+/** What the suggestions list may take as tall as it is drawn (`wanted`) in the room over the box: it scrolls inside itself, so its edge and its last row stay whole. */
+export function listHeight(wanted: number, room: number | null): number {
+  return room === null ? wanted : Math.min(wanted, Math.max(KEPT_OVER_BOX - LIST_EDGES, room - LIST_EDGES));
 }
 
 export type BoxParts = {
