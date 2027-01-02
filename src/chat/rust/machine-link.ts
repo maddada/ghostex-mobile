@@ -151,7 +151,7 @@ const HEAVY_READ_METHODS = new Set([
 ]);
 /** The heavy reads that bring a picture or a page, which can be many times larger than a chat. */
 const FILE_READ_METHODS = new Set(['readSessionChatImage', 'readVisualPageThumbnail', 'readVisualPageSource']);
-/** How large the answer was that a chat's read came with, for the timings. */
+/** How many characters the answer had that a chat's read came with, for the timings: hardly fewer than its bytes. */
 const readBytes = new WeakMap<object, number>();
 export function readAnswerBytes({ result }: RpcAnswer): number | undefined {
   return typeof result === 'object' && result !== null ? readBytes.get(result) : undefined;
