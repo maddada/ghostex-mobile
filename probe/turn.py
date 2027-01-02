@@ -12,7 +12,7 @@ import hashlib, json, os, plistlib, shutil, signal, subprocess, sys, time
 D = '/Users/madda/.local/share/agent-work/ghostex/mac16-14.3.0-tests/g4fyy-phone'
 APP = D + '/app/Ghostex.app'
 ID = 'com.maddada.ghostex.ios'
-PAGE = '248cbe8a75ad587fc021b81252303be84f71cf6e6ab108f550e89498fdc9fb13'
+PAGE = '724af558c10a5afae7d50e25da17ce50f39f8cdc7adffbc14d788286dad927a1'
 LIMIT = 14 * 60
 ANSWER = 'Lemon cake by the door and the plum tart behind it, then the carrot cake on the high stand, and please keep the wedding sampler in the cool room'
 
@@ -83,7 +83,7 @@ def look():
         words = label.split(' ')
         if words[0] == 'state' and len(words) == 9:
             found['state'] = dict(zip(words[1::2], words[2::2]))
-        elif label in ('Your answer', 'down') or label.startswith('Send answer'):
+        elif label in ('down', 'Cancel') or label.startswith(('Your answer', 'Send answer')):
             found[label[:11]] = (f['x'], f['y'], f['width'], f['height'], str(item.get('AXValue') or ''))
     return found
 
@@ -117,16 +117,19 @@ def tap(frame):
 def over_keyboard(found):
     """Whether the answer field and Send both stand wholly over the keyboard."""
     top = int(found['state']['keyboard'])
-    both = [found.get('Your answer'), found.get('Send answer')]
-    return top > 0 and all(f is not None and f[3] > 0 and f[1] + f[3] <= top + 1 for f in both)
+    field = found.get('Your answer')
+    buttons = [found.get('Cancel'), found.get('Send answer')]
+    return (top > 0 and field is not None and field[3] > 0
+            and all(f is not None and f[3] > 0 and field[1] + field[3] <= f[1] + 1
+                    and f[1] + f[3] <= top + 1 for f in buttons))
 
 
 def note(name, good, found):
     def part(key):
         f = found.get(key)
         return 'not seen' if f is None else '%d to %d' % (f[1], f[1] + f[3])
-    results.append('%s %s: %s; field %s, Send %s' % ('GOOD' if good else 'BAD', name,
-                   ' '.join('%s %s' % pair for pair in found['state'].items()), part('Your answer'), part('Send answer')))
+    results.append('%s %s: %s; field %s, Cancel %s, Send %s' % ('GOOD' if good else 'BAD', name,
+                   ' '.join('%s %s' % pair for pair in found['state'].items()), part('Your answer'), part('Cancel'), part('Send answer')))
     say(results[-1])
 
 
@@ -158,7 +161,9 @@ def mode_run(mode, name):
     found = now()
     shot(name + '-2-keyboard')
     if mode == 2:
-        note('counter-check: without the lift the field is covered', not over_keyboard(found), found)
+        top = int(found['state']['keyboard'])
+        field = found['Your answer']
+        note('counter-check: without the lift the field is covered', top > 0 and field[1] + field[3] > top, found)
         return
     note(name + ', keyboard up', over_keyboard(found) and found['state']['inbox'] == ('gone' if mode == 1 else 'shown'), found)
     ui('text', ANSWER)
