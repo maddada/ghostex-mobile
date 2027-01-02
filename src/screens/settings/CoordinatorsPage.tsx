@@ -22,7 +22,7 @@ import { chatMachineLink, unreachableMessage } from '../../chat/rust/machine-lin
 import { machineName, type MachineRecord } from '../../machines/store';
 import { useSettingsComputer } from '../../settings/settingsComputer';
 import { CoordinatorCopyFromMain } from './CoordinatorCopyFromMain';
-import { CoordinatorWorkPickRows, type WorkPickLabels } from './CoordinatorWorkPickRows';
+import { CoordinatorWorkPickRows, type NoRoom, type WorkPickLabels } from './CoordinatorWorkPickRows';
 import { SettingsSection } from './SectionBoundary';
 import {
   Caption,
@@ -51,6 +51,8 @@ type Agent = {
   models: { value: string; label: string; efforts?: { value: string; label: string }[] }[];
 };
 type View_ = {
+  /** Only a read on a computer that knows about usage includes this. */
+  noRoom?: NoRoom[];
   setup: {
     work: Partial<Record<'large' | 'hard' | 'simple', WorkPickLabels>>;
     /** The models after the first one; a computer from before 2027-01-01 answers none. */
@@ -75,7 +77,8 @@ function agentName(name: string): string {
 
 async function call<T>(machine: MachineRecord, method: string, params: Record<string, unknown>): Promise<Answer<T>> {
   try {
-    const answer = await chatMachineLink(machine).rpc(method, params, CALL_TIMEOUT_MS);
+    const request = method === 'readCoordinatorSettings' ? { ...params, room: true } : params;
+    const answer = await chatMachineLink(machine).rpc(method, request, CALL_TIMEOUT_MS);
     if (answer.error !== null) {
       const outdated = /unknown|not a gxserver|no gxserver endpoint/i.test(answer.error.message);
       return { result: null, error: answer.error.message, outdated };
@@ -121,6 +124,11 @@ export default function CoordinatorsPage() {
   /** The computer has no coordinator settings yet: the 15-second read stops asking it. */
   const outdatedRef = useRef(false);
 
+  // Saves and picker answers omit usage. Keep it for matching models until the next read.
+  const saved = useCallback((page: View_) => {
+    setView((previous) => ({ ...page, noRoom: page.noRoom ?? previous?.noRoom }));
+  }, []);
+
   const send = useCallback(
     async (method: string, params: Record<string, unknown>) => {
       if (machine === null) return;
@@ -138,7 +146,8 @@ export default function CoordinatorsPage() {
       if (isRead && (saving.current > 0 || startedAfter !== changes.current)) return;
       outdatedRef.current = answer.outdated;
       if (answer.result !== null) {
-        setView(answer.result);
+        if (isRead) setView(answer.result);
+        else saved(answer.result);
         setError(null);
         setOutdated(false);
         return;
@@ -151,7 +160,7 @@ export default function CoordinatorsPage() {
           if (current === generation.current && saving.current === 0 && read.result !== null) setView(read.result);
         });
     },
-    [machine],
+    [machine, saved],
   );
 
   useEffect(() => {
@@ -212,7 +221,9 @@ export default function CoordinatorsPage() {
           set={(change) => void send('setCoordinatorSettings', change)}
           reread={() => void send('readCoordinatorSettings', {})}
           onView={(page) => {
-            setView(page as View_);
+            changes.current += 1;
+            saved(page as View_);
+            void send('readCoordinatorSettings', {});
             setError(null);
           }}
           onError={setError}
@@ -280,7 +291,8 @@ function CoordinatorsBody({
             machine={machine}
             kinds={KINDS}
             picks={models}
-            lists={then !== undefined}
+            lists={then != null}
+            noRoom={view.noRoom}
             set={set}
             icons={Object.fromEntries(agents.map((agent) => [agent.agentId, agent.icon ?? '']))}
             onView={onView}
