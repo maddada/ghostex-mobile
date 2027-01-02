@@ -44,9 +44,11 @@ export function projectFolderLabel(header: ProjectHeaderItem, folder: string | n
 export function ProjectFoldersChip({
   machineId,
   header,
+  onToggle,
 }: {
   machineId: string;
   header: ProjectHeaderItem;
+  onToggle: () => void;
 }): ReactElement | null {
   const ink = useSidebarInk();
   const styles = chipInkStyles(ink);
@@ -60,11 +62,7 @@ export function ProjectFoldersChip({
       accessibilityLabel={shown ? 'Hide folders' : 'Show folders'}
       accessibilityState={{ expanded: shown }}
       hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
-      onPress={() => {
-        const collapse = useCollapseStore.getState();
-        if (header.collapsed) collapse.openProjectFolders(machineId, header.projectKey);
-        else collapse.toggleProjectFolders(machineId, header.projectKey);
-      }}
+      onPress={onToggle}
       style={({ pressed }) => [styles.chip, shown ? styles.chipOpen : null, pressed ? styles.chipPressed : null]}
     >
       <FoldersGlyph size={14} color={ink.muted} />

@@ -33,7 +33,7 @@ const IN_VIEW: SessionListProps<unknown>['viewabilityConfig'] = { itemVisiblePer
  * reaches, so the room is left empty below the last row, and scrolling up takes that room away again. Every other
  * change (`roomAfter`) takes it away at once, or a search in a list scrolled far down would show an empty screen.
  */
-function useSteadyEnd<T>({ data, keyExtractor }: SessionListProps<T>, shows: string) {
+function useSteadyEnd<T>({ data, keyExtractor }: SessionListProps<T>, shows: string, closing: boolean) {
   const at = useRef({ offset: 0, height: 0, content: 0 });
   const inView = useRef<ReadonlySet<string>>(new Set());
   const end = useRef(0);
@@ -50,7 +50,8 @@ function useSteadyEnd<T>({ data, keyExtractor }: SessionListProps<T>, shows: str
       const room = roomAfter(last.current.keys, keys, inView.current);
       const { offset, height, content } = at.current;
       if (room === 'release') end.current = 0;
-      if (room === 'hold') end.current = Math.max(0, Math.min(offset, content - height)) + height;
+      // Rows that move as they close give up their room before the list lets go of them (listFold/FoldCell.tsx).
+      if (room === 'hold' || closing) end.current = Math.max(0, Math.min(offset, content - height)) + height;
     }
     last.current = { data, shows, keys };
   }
@@ -92,12 +93,15 @@ export function SessionList<U, C>({
   unified,
   classic,
   classicShows,
+  closing = false,
 }: {
   /** The Unified list's props while it is on, else null. */
   unified: SessionListProps<U> | null;
   classic: SessionListProps<C>;
   /** What the classic list is of (the open Space); another one starts at its top. */
   classicShows: string;
+  /** Something in the classic list is closing and its rows still move. */
+  closing?: boolean;
 }): ReactElement {
   const swipePan = useHorizontalSwipeGesture();
   const classicList = useRef<ComponentRef<typeof GestureFlatList<C>>>(null);
@@ -110,6 +114,7 @@ export function SessionList<U, C>({
   const { room, ...steady } = useSteadyEnd<U | C>(
     (unified ?? classic) as SessionListProps<U | C>,
     unified === null ? classicShows : 'unified',
+    unified === null && closing,
   );
   return (
     <FoldListFrame fold={useLaptopFold()} endAboveFold={unified !== null}>
