@@ -25,7 +25,8 @@ type Place = { key: string; machineId: string; rail?: string; inGroup?: boolean 
 export type ProjectListRow = Place &
   (
     | { kind: 'collection'; header: CollectionHeaderItem }
-    | { kind: 'project'; header: ProjectHeaderItem }
+    /** `first`: the list starts with it. */
+    | { kind: 'project'; header: ProjectHeaderItem; first: boolean }
     /** Ghostex AI's one row, on the computer it stands for; without a chat before its first open. */
     | { kind: 'chief'; item: SessionItem | null; elsewhere: GhostexAiStatus | null }
     /** A project's unfolded folders: what stands right under a header. */
@@ -39,6 +40,9 @@ export type ProjectListRow = Place &
     | { kind: 'state'; item: StateCardItem }
   );
 
+/** Whether a project's folder rows are unfolded (collapseStore.ts `expandedProjectFoldersByMachine`). */
+export type FoldersOpen = (machineId: string, projectKey: string) => boolean;
+
 const sessionsOf = (card: ProjectCardBlock): SessionItem[] =>
   card.children.filter((child): child is SessionItem => child.type === 'SESSION');
 
@@ -47,6 +51,8 @@ function projectRows(
   card: ProjectCardBlock,
   tileColumns: number | null,
   rail: string | undefined,
+  first: boolean,
+  foldersOpen: FoldersOpen,
 ): ProjectListRow[] {
   const { header } = card;
   const place = (key: string, inGroup = false): Place => ({ key, machineId, rail, ...(inGroup ? { inGroup } : {}) });
@@ -63,9 +69,9 @@ function projectRows(
             elsewhere: chief.elsewhere ?? null,
           },
         ]
-      : [{ ...place(`p:${header.key}`), kind: 'project', header }];
+      : [{ ...place(`p:${header.key}`), kind: 'project', header, first }];
   if (header.collapsed) return out;
-  if (chief === null && (header.extraFolders ?? []).length > 0) {
+  if (chief === null && (header.extraFolders ?? []).length > 0 && foldersOpen(machineId, header.projectKey)) {
     out.push({ ...place(`u:${header.key}`), kind: 'underHeader', header });
   }
   const add = (items: readonly DrawerItem[], inGroup: boolean): void => {
@@ -93,17 +99,22 @@ function projectRows(
 }
 
 /** `tileColumns`: the session wall, its sessions as tiles, this many side by side; null for rows. */
-export function projectListRows(blocks: readonly DrawerBlock[], tileColumns: number | null): ProjectListRow[] {
-  return blocks.flatMap((block): ProjectListRow[] => {
+export function projectListRows(
+  blocks: readonly DrawerBlock[],
+  tileColumns: number | null,
+  foldersOpen: FoldersOpen = () => true,
+): ProjectListRow[] {
+  return blocks.flatMap((block, index): ProjectListRow[] => {
     const { machineId, listKey: key } = block;
-    if (block.kind === 'project') return projectRows(machineId, block.card, tileColumns, undefined);
+    if (block.kind === 'project')
+      return projectRows(machineId, block.card, tileColumns, undefined, index === 0, foldersOpen);
     if (block.kind === 'collection') {
       const rail = block.header.color;
       return [
         { key, machineId, rail, kind: 'collection', header: block.header },
         ...(block.header.collapsed
           ? []
-          : block.projects.flatMap((card) => projectRows(machineId, card, tileColumns, rail))),
+          : block.projects.flatMap((card) => projectRows(machineId, card, tileColumns, rail, false, foldersOpen))),
       ];
     }
     const { item } = block;
@@ -122,4 +133,44 @@ export function projectListRows(blocks: readonly DrawerBlock[], tileColumns: num
         return [];
     }
   });
+}
+
+/** Whether two values say the same, a few levels deep. */
+export function sameFields(left: unknown, right: unknown, depth = 0): boolean {
+  if (Object.is(left, right)) return true;
+  if (depth > 2 || left === null || right === null || typeof left !== 'object' || typeof right !== 'object')
+    return false;
+  const keys = Object.keys(right);
+  return (
+    keys.length === Object.keys(left).length &&
+    keys.every((key) => sameFields(left[key as never], right[key as never], depth + 1))
+  );
+}
+
+/** Whether two items of one chat draw the same row. Its session is compared by identity: it has many fields. */
+export function sameSessionItem(left: SessionItem, right: SessionItem): boolean {
+  return left.session === right.session && sameFields({ ...left, session: 0 }, { ...right, session: 0 });
+}
+
+function sameRow(left: ProjectListRow, right: ProjectListRow): boolean {
+  if (left.kind !== right.kind || left.rail !== right.rail || left.inGroup !== right.inGroup) return false;
+  if (left.kind === 'tiles' || right.kind === 'tiles') return false;
+  if ((left.kind === 'chat' || left.kind === 'chief') && (right.kind === 'chat' || right.kind === 'chief')) {
+    if (left.item === null || right.item === null) return left.item === right.item && sameFields(left, right);
+    return sameSessionItem(left.item, right.item) && sameFields({ ...left, item: 0 }, { ...right, item: 0 });
+  }
+  return sameFields(left, right);
+}
+
+/** The list is built anew with every tap. Rows that say what they said before stay the same objects, so only the others are drawn again. */
+export function reuseRows(
+  before: readonly ProjectListRow[],
+  after: readonly ProjectListRow[],
+): readonly ProjectListRow[] {
+  const known = new Map(before.map((row) => [`${row.machineId}:${row.key}`, row]));
+  const rows = after.map((row) => {
+    const old = known.get(`${row.machineId}:${row.key}`);
+    return old !== undefined && sameRow(old, row) ? old : row;
+  });
+  return rows.length === before.length && rows.every((row, index) => row === before[index]) ? before : rows;
 }
