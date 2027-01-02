@@ -706,9 +706,9 @@ function StateCard({ row, actions }: { row: Extract<ProjectListRow, { kind: 'sta
             ? { label: item.actionHint, onPress: () => actions.stateCard(machineId, item) }
             : null
         }
-        // An empty list (not the tag filter's, whose button clears it) can also be read again.
+        // An empty list can also be read again, except one a filter emptied (tags, computers): its button clears that.
         secondaryAction={
-          item.variant === 'empty' && item.tagFilter !== true
+          item.variant === 'empty' && item.tagFilter !== true && item.hiddenComputers !== true
             ? { label: 'Try again', onPress: () => actions.stateCardRetry(machineId) }
             : null
         }
