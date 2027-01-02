@@ -13,6 +13,7 @@ import { useCallback, useEffect, useReducer, useRef } from 'react';
 import { BackHandler, Keyboard, useWindowDimensions } from 'react-native';
 
 import { useKeyboardTop } from '../../../components/common/keyboard/keyboardFrame';
+import { useFollowsKeyboard } from '../../../components/common/keyboard/keyboardFollow';
 import { useChatViewSize } from '../chatPlacement';
 import { nextPhase, queuePanelHeight } from './queuePanelPhase';
 
@@ -89,7 +90,9 @@ export function useQueuePanel({
   }, [phase, up, focusField]);
   const focused = useCallback(() => tell({ type: 'focused' }), []);
 
-  const shows = wanted && phase !== 'closed' && !up;
+  // Where the chat box follows the keyboard the list stands behind it as it goes and comes, so the box holds still.
+  const follows = useFollowsKeyboard();
+  const shows = wanted && phase !== 'closed' && (follows || !up);
   return {
     open: wanted && phase === 'open',
     height: shows ? queuePanelHeight(seenHeights.get(size), window.height, chatHeight) : 0,

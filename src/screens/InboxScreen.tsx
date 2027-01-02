@@ -44,8 +44,6 @@ import { foldAll, foldAllLook, type FoldSection } from '../inbox/foldAll';
 import { inboxMark } from '../inbox/mark';
 import { inboxMenu, menuAnswer, onThisPhone } from '../inbox/menu';
 import { runPageAction } from '../inbox/pageActions';
-import { supportsShareLinks } from '../sharing/api';
-import { canSendToClaude } from '../sharing/sendToClaude';
 import { openInboxChat, openInboxItem, openInboxSender } from '../inbox/open';
 import { ratingWords, repeatWords } from '../inbox/rating';
 import { ageWidth, RatingMark, RepeatMark } from '../inbox/RatingMark';
@@ -124,11 +122,8 @@ type Entry =
 const PAGE_ICONS: Partial<Record<string, GlyphName>> = {
   takeBack: 'arrow-back-up',
   putBack: 'circle-check',
-  shareLink: 'link',
+  shareLink: 'share',
   star: 'star-outline',
-  exportPage: 'file-down',
-  sendToClaude: 'send',
-  importAnswers: 'file-up',
 };
 
 /** What `more` holds while an item's menu shows its ratings. */
@@ -640,8 +635,6 @@ export default function InboxScreen({ navigation }: Props) {
     };
     const { pageMenu } = item;
     const machine = machines.find((one) => one.id === project.machineId);
-    const shares = supportsShareLinks(machine);
-    const claude = canSendToClaude(machine);
     /** A row of the page's own menu; its sheet or picker waits for this one to be gone. */
     const pageRow = (action: string, label: string): ContextMenuItem | null => {
       const icon = PAGE_ICONS[action];
@@ -699,10 +692,10 @@ export default function InboxScreen({ navigation }: Props) {
     const under = more === null ? null : inboxMenu(item, { onScreen: false }).find(({ rows }) => rows !== undefined);
     if (under !== null && under !== undefined) {
       const back = turn('back', under.label, null, 'chevron-left');
-      const own = onThisPhone(under.rows ?? [], shares, claude).map(({ action, label }) => pageRow(action ?? '', label));
+      const own = onThisPhone(under.rows ?? []).map(({ action, label }) => pageRow(action ?? '', label));
       return [back, ...own.filter((one) => one !== null)];
     }
-    for (const { action, label, rows } of onThisPhone(inboxMenu(item, { onScreen: false }), shares, claude)) {
+    for (const { action, label, rows } of onThisPhone(inboxMenu(item, { onScreen: false }))) {
       if (action === null && label.length === 0) items.push({ kind: 'separator', key: 'page-line' });
       else if (action === null) items.push({ kind: 'heading', key: `heading-${label}`, label });
       else if (rows !== undefined) {

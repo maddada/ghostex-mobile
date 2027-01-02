@@ -50,6 +50,7 @@ import { gitHostTerms, resolveGitHostProvider } from '../../contract/gitProvider
 import { resolveSessionTag } from '../../contract/sessionTags';
 import { useWasmMaskedText, useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import { SessionCopy } from '../../copy';
+import { useRowOpen } from '../../inventory/openPanes';
 import { useSettingsStore } from '../../settings/store';
 import { useComputerTabIcon, useSessionComputerIcon } from '../../machines/computerIcons';
 import { mixHexColors, SidebarPalette } from '../../theme/palette';
@@ -94,6 +95,7 @@ import WorkChips, {
 } from './WorkChips';
 import type { WorkChip } from './workChipModel';
 import MergedPrSheet from './MergedPrSheet';
+import { OpenDot } from './OpenDot';
 import {
   linkBadgeColor,
   sessionLinkChecksMark,
@@ -552,6 +554,7 @@ export default function SessionRow({
 }: SessionRowProps) {
   const rowRef = useRef<ViewInstance | null>(null);
   const ink = useSidebarInk();
+  const openOnComputer = useRowOpen(machineId, session.sessionId, nesting?.collapsed === true);
   const computerIcon = useSessionComputerIcon(machineId);
   const away = useAway(machineId);
   const awayOpacity = useAwayOpacity(away);
@@ -752,6 +755,7 @@ export default function SessionRow({
         onLongPress={openMenuFromRow}
       >
         {active ? <SelectedCardOutline /> : null}
+        {openOnComputer && !active ? <OpenDot left={ds(1)} middle={TOUCH_ROW_HEIGHT / 2} /> : null}
         {depth > 0 ? (
           <ThreadConnector
             iconLeft={iconLeft}

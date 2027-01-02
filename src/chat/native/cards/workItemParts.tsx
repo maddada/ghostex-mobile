@@ -39,6 +39,7 @@ import { SidebarPalette } from '../../../theme/palette';
 import { runSnoozeChoice } from '../../../components/common/dialog/pickSnoozeEnd';
 import { ANSWER_TOUCH, useAnswerGuard, type AnswerGuard } from './AnswerGuard';
 import { coreText } from '../../../i18n/coreText';
+import { ActionRow, MoreActions, type RowAction } from './ActionRow';
 import { AgentMark } from './agentMark';
 import { Glyph, type GlyphName } from './icons';
 import { arr, isTrue, obj, realStr, str, type JsonRecord } from './json';
@@ -187,7 +188,7 @@ function ItemPills({ pills, fit, dispatch }: { pills: JsonRecord[]; fit: PillFit
 }
 
 /** A square icon button's side (`WorkButton` `iconOnly`): a one-line button's height. */
-const ICON_BUTTON = 30;
+export const ICON_BUTTON = 30;
 /** The glyph of a Needs you row's Details button for a question or form popup (desktop `DETAILS_ICON`). */
 const DETAILS_GLYPH: GlyphName = 'message-question';
 /** The glyph of a Needs you row's Open button for a Live page (desktop `PAGE_OPEN_ICON`). */
@@ -733,6 +734,7 @@ export function WorkAnswerLine({
   logos,
   logosWidth = 0,
   leading,
+  leadingAction,
   leadingBeside = false,
   openLabel = 'Open',
   isPage = false,
@@ -774,6 +776,8 @@ export function WorkAnswerLine({
   /** Quiet content anchored at the left end of the action row (such as the card's age in the Work sheet), or a
    * button before the answers that the fold counts (Autopilot's "Leave it", `AutopilotLine`). */
   leading?: ReactNode;
+  /** What `leading` does when it is a button: it goes behind the three dots on a line too narrow for it. */
+  leadingAction?: Pick<RowAction, 'label' | 'icon' | 'onPress' | 'opens'>;
   /** The leading content stands just before the buttons at the line's right instead (a snoozed row's "back in 2d"). */
   leadingBeside?: boolean;
   /** What a form's or page's button says: Answer while it asks something (gx-chat-core `openLabel`). */
@@ -925,6 +929,10 @@ export function WorkAnswerLine({
   const leadingStart = fit || leadingBeside ? null : leadingNode;
   const leadingEnd = fit || leadingBeside ? leadingNode : null;
   const pillRoom = pillWidths(pills, fontScale);
+  const leadButton: RowAction | null =
+    leading != null && leadingAction !== undefined
+      ? { key: 'leading', ...leadingAction, start: !fit && !leadingBeside, button: () => leading }
+      : null;
   if (answers.length === 0) {
     // A form or page offers Reply after its Open (gx-chat-core `questionsReply`).
     const alone =
@@ -934,51 +942,73 @@ export function WorkAnswerLine({
         : replyIcon
           ? ICON_BUTTON
           : replyWidthOf(replied, fontScale)) + detailsWidth;
-    const lead = (
-      <>
-        {leadingStart}
-        {hasLead ? (
-          <View style={[styles.lead, styles.pushEnd]}>
-            <ItemPills
-              pills={pills}
-              fit={pillFit(pillRoom, lineRoom - alone - logosWidth - leadingWidth)}
-              dispatch={dispatch}
-            />
-            {logos}
-          </View>
-        ) : null}
-        {leadingEnd}
-      </>
-    );
+    const openGlyph = isPage === true ? PAGE_OPEN_GLYPH : DETAILS_GLYPH;
+    const openWords = iconOnly ? (isPage === true ? 'Open page' : 'Details') : openLabel;
+    const actions: RowAction[] = [];
+    if (leadButton !== null) actions.push(leadButton);
     if (open != null) {
-      const openGlyph = isPage === true ? PAGE_OPEN_GLYPH : DETAILS_GLYPH;
-      return (
-        <View style={styles.line}>
-          {lead}
-          {iconOnly ? (
-            <WorkButton
-              keep
-              iconOnly
-              label={isPage === true ? 'Open page' : 'Details'}
-              icon={openGlyph}
-              onPress={() => dispatch(open as never)}
-            />
-          ) : (
-            <WorkButton keep label={openLabel} icon={openGlyph} onPress={() => dispatch(open as never)} />
-          )}
-          {replyButton}
-        </View>
-      );
+      const openIt = () => dispatch(open as never);
+      actions.push({
+        key: 'open',
+        label: openWords,
+        icon: openGlyph,
+        opens: true,
+        onPress: openIt,
+        button: (whole) => (
+          <WorkButton keep={whole} iconOnly={iconOnly} label={openWords} icon={openGlyph} onPress={openIt} />
+        ),
+      });
+    } else if (details != null) {
+      actions.push({
+        key: 'details',
+        label: 'Details',
+        icon: DETAILS_GLYPH,
+        opens: true,
+        onPress: details,
+        button: () => detailsButton,
+      });
     }
-    return detailsButton !== null ||
-      replyButton !== null ||
-      hasLead ||
-      leadingNode !== null ? (
-      <View style={styles.line}>
-        {lead}
-        {detailsButton}
-        {replyButton}
-      </View>
+    if (reply !== null) {
+      actions.push({
+        key: 'reply',
+        label: replyLabel(replied),
+        icon: replied.length > 0 ? 'check' : 'arrow-back-up',
+        disabled: (busy || locked) && replied.length === 0,
+        opens: true,
+        onPress: () => {
+          if (replied.length === 0) openReply(reply);
+        },
+        button: () => replyButton,
+      });
+    }
+    const quiet = leadButton === null ? leadingNode : null;
+    const lead =
+      hasLead || quiet !== null ? (
+        <>
+          {leadingBeside ? null : quiet}
+          {hasLead ? (
+            <View style={[styles.lead, styles.pushEnd]}>
+              <ItemPills
+                pills={pills}
+                fit={pillFit(pillRoom, lineRoom - alone - logosWidth - leadingWidth)}
+                dispatch={dispatch}
+              />
+              {logos}
+            </View>
+          ) : null}
+          {leadingBeside ? quiet : null}
+        </>
+      ) : undefined;
+    return actions.length > 0 || lead !== undefined ? (
+      <ActionRow
+        card={card}
+        title={question}
+        actions={actions}
+        order={['open', 'details', 'reply', 'leading']}
+        lead={lead}
+        inSheet={afterSheet !== undefined}
+        room={fit ? lineRoom : undefined}
+      />
     ) : null;
   }
   const answer = (command: JsonRecord, by = guard) => {
@@ -1135,6 +1165,8 @@ export function WorkAnswerLine({
   const used = fold
     ? chooseWidth + (replyInList ? 0 : replyWidth)
     : (fits ? answersWidth : shown.reduce((sum, choice) => sum + widths[answers.indexOf(choice)]!, 0)) + replyWidth;
+  // The answers stay: a link or "Leave it" before them goes behind the three dots when even the folded ones leave it no room.
+  const leadHides = leadButton !== null && (fold || given) && used + leadingWidth > lineRoom;
   return (
     <View style={fit ? styles.columnFit : styles.column} onLayout={onLine}>
       {/* Every button at its whole width, unseen, to measure the line by (`measured`). */}
@@ -1159,24 +1191,29 @@ export function WorkAnswerLine({
             {detailsButton}
           </View>
         ) : null}
+        {leadButton !== null ? (
+          <View style={styles.measureItem} onLayout={measure('leading')}>
+            {leading}
+          </View>
+        ) : null}
         <View style={styles.measureItem} onLayout={measure('choose')}>
           <WorkButton keep label={chooseLabel} icon="chevron-down" onPress={() => undefined} />
         </View>
       </View>
       <View style={styles.line}>
-        {leadingStart}
+        {leadHides ? null : leadingStart}
         {/* The pills and logos give way (clipped, then left out) before a button ever shrinks. */}
         {hasLead ? (
           <View style={[styles.lead, styles.pushEnd]}>
             <ItemPills
               pills={pills}
-              fit={pillFit(pillRoom, lineRoom - used - logosWidth - leadingWidth)}
+              fit={pillFit(pillRoom, lineRoom - used - logosWidth - (leadHides ? ICON_BUTTON + 6 : leadingWidth))}
               dispatch={dispatch}
             />
             {logos}
           </View>
         ) : null}
-        {leadingEnd}
+        {leadHides ? null : leadingEnd}
         {fold ? (
           <WorkButton
             keep
@@ -1192,6 +1229,9 @@ export function WorkAnswerLine({
         {detailsButton}
         {replyButton !== null && divider && !replyInList ? <View style={styles.divider} /> : null}
         {replyInList ? null : replyButton}
+        {leadHides && leadButton !== null ? (
+          <MoreActions card={card} title={question} actions={[leadButton]} inSheet={afterSheet !== undefined} />
+        ) : null}
       </View>
       {!fold && info !== null
         ? shown
@@ -1234,12 +1274,13 @@ export type WorkMenuRow = {
   separator?: true;
   /** The rows this one opens in place (More of a page's menu). */
   rows?: WorkMenuRow[];
-  /** What the app itself runs (Share link, Import answers). */
+  /** What the app itself runs (Share). */
   local?: PageRowLocal;
   /** Words a pick copies to the clipboard (Copy reference). */
   copy?: string;
   destructive?: boolean;
-  /** Changes only what the open card shows (For agents). */
+  disabled?: boolean;
+  /** Changes only what the open card shows (For agents), or presses a card's button (`ActionRow`). */
   run?: () => void;
   checked?: boolean;
   /** A quiet line under the label saying what the pick does (the Inbox header's Clear Inbox). */
@@ -1424,10 +1465,7 @@ export function WorkMenuList({
   const pageRows = usePageRows();
   /** The row whose own rows show in place of the menu's (More). */
   const [inside, setInside] = useState<WorkMenuRow | null>(null);
-  const shown = (inside?.rows ?? rows).filter(
-    ({ local }) =>
-      (local?.run !== 'shareLink' || pageRows.shares) && (local?.run !== 'sendToClaude' || pageRows.claude),
-  );
+  const shown = inside?.rows ?? rows;
   // Review's Merge waits from when the rows show, the menu open meanwhile; the other rows answer nothing.
   const guard = useAnswerGuard(JSON.stringify([snoozing !== null, inside?.label ?? '']), []);
   if (snoozing !== null) {
@@ -1483,6 +1521,8 @@ export function WorkMenuList({
           {...ANSWER_TOUCH}
           key={row.label}
           accessibilityRole="button"
+          accessibilityState={{ disabled: row.disabled === true }}
+          disabled={row.disabled === true}
           onPress={() => {
             if (row.snooze !== undefined) {
               setSnoozeTitle(row.label === 'Snooze' ? 'Snooze for' : row.label);
@@ -1502,7 +1542,11 @@ export function WorkMenuList({
               onCopied?.();
             } else if (row.command && (!isTrue(row.command, 'approve') || guard.armed())) onPick(row.command);
           }}
-          style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}
+          style={({ pressed }) => [
+            styles.menuRow,
+            pressed && styles.menuRowPressed,
+            row.disabled === true && styles.disabled,
+          ]}
         >
           {row.agent !== undefined && row.agent.length > 0 ? (
             <AgentMark icon={row.agent} size={15} />

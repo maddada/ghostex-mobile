@@ -36,7 +36,9 @@ import {
 } from '../../components/common/verticalBar/VerticalBarArea';
 import ConnectionsSheet from '../../components/sessions/ConnectionsSheet';
 import ContextMenu, { type ContextMenuItem } from '../../components/sessions/ContextMenu';
+import { ComputersMenu, computersShown, type ComputerRow } from '../../components/sessions/ComputersMenu';
 import { ProjectMachineIcons } from '../../components/sessions/rows';
+import { copyKey, useShownComputersStore } from '../../components/sessions/shownComputers';
 import { projectFolderLabel } from '../../components/sessions/ProjectFolders';
 import DelayedSendDialog from '../../components/sessions/DelayedSendDialog';
 import { ChevronLeftGlyph, FilterGlyph } from '../../components/sessions/icons';
@@ -98,6 +100,8 @@ export type SortFilterInputs = {
   offeredTagFilters: readonly string[];
   tagFilters: readonly string[];
   tagLabel: (tag: string) => string;
+  /** The computers the list can be narrowed to; empty where there is no choice. */
+  computers: readonly ComputerRow[];
 };
 
 /** The Session order the menu shows, read from the same computer that decides whether it shows; null hides it. */
@@ -123,7 +127,7 @@ const PINNED_ORDERS = [
  * filter (this phone's own, as each desktop window keeps its own). The menu stays open so a pick shows at once.
  */
 function sortFilterItems(
-  { summary, hideProjects, offeredTagFilters, tagFilters }: SortFilterInputs,
+  { summary, hideProjects, offeredTagFilters, tagFilters, computers }: SortFilterInputs,
   unifiedOn: boolean,
   setOverlay: (overlay: Overlay) => void,
   /**
@@ -161,6 +165,19 @@ function sortFilterItems(
     ];
   }
   const items: ContextMenuItem[] = [
+    ...(unifiedOn || computers.length === 0
+      ? []
+      : [
+          {
+            kind: 'item' as const,
+            key: 'computers',
+            label: 'Computers',
+            currentValue: computersShown(computers),
+            submenu: true,
+            onPress: () => setOverlay({ kind: 'sortFilterComputers' }),
+          },
+          { kind: 'separator' as const, key: 'sep-computers' },
+        ]),
     {
       kind: 'item',
       key: 'view',
@@ -246,6 +263,67 @@ function sortFilterItems(
     );
   }
   return items;
+}
+
+/** The rows of a list of computers: Back, and the list. */
+function computersItems(
+  rows: readonly ComputerRow[],
+  foreground: string,
+  back: () => void,
+  onChange: (hide: readonly string[], show: readonly string[]) => void,
+): ContextMenuItem[] {
+  return [
+    {
+      kind: 'item',
+      key: 'back',
+      label: 'Back',
+      icon: <ChevronLeftGlyph size={14} color={foreground} />,
+      onPress: back,
+    },
+    { kind: 'separator', key: 'sep-back' },
+    { kind: 'custom', key: 'computers', render: () => <ComputersMenu rows={rows} onChange={onChange} /> },
+  ];
+}
+
+/** A project's Computers. Its header is the one the menu opened on, so what is hidden is read as it is now. */
+function ProjectComputersMenu({
+  ctx,
+  computers,
+  foreground,
+  onBack,
+  onClose,
+}: {
+  ctx: Extract<Overlay, { kind: 'projectComputers' }>['ctx'];
+  computers: readonly ComputerRow[];
+  foreground: string;
+  onBack: () => void;
+  onClose: () => void;
+}) {
+  const hidden = useShownComputersStore((state) => state.hidden.copies);
+  const copies = ctx.header.computers ?? [];
+  const keysOf = (ids: readonly string[]): string[] =>
+    copies.filter((copy) => ids.includes(copy.machineId)).map((copy) => copyKey(copy.machineId, copy.projectId));
+  const rows = copies.map((copy): ComputerRow => {
+    const listed = computers.find((row) => row.machineId === copy.machineId);
+    return {
+      machineId: copy.machineId,
+      label: listed?.label ?? copy.machineId,
+      connected: listed?.connected ?? true,
+      hidden: hidden.includes(copyKey(copy.machineId, copy.projectId)),
+      wait: copy.wait,
+    };
+  });
+  return (
+    <ContextMenu
+      visible
+      title={ctx.header.title}
+      subtitle="Computers"
+      items={computersItems(rows, foreground, onBack, (hide, show) =>
+        useShownComputersStore.getState().change('copies', keysOf(hide), keysOf(show)),
+      )}
+      onClose={onClose}
+    />
+  );
 }
 
 export type SessionsScreenOverlaysProps = {
@@ -503,7 +581,10 @@ export function SessionsScreenOverlays({
           title={overlay.ctx.header.title}
           headerAccessory={
             overlay.menuPath.length === 0 ? (
-              <ProjectMachineIcons machineIds={overlay.ctx.header.machineIds ?? [overlay.ctx.machine.id]} />
+              // More than a few say nothing; its Computers row names them.
+              (overlay.ctx.header.machineIds?.length ?? 1) > 4 ? undefined : (
+                <ProjectMachineIcons machineIds={overlay.ctx.header.machineIds ?? [overlay.ctx.machine.id]} />
+              )
             ) : undefined
           }
           {...projectMenuView(overlay.ctx, overlay.menuPath)}
@@ -574,13 +655,13 @@ export function SessionsScreenOverlays({
           title={gxAir ? GxAirCopy.name : 'Ghostex'}
           items={[
             ...railMenuItems(appMenuOverflow, () => setOverlay(NONE)),
-            ...(unified.on && !gxAir
+            ...(!gxAir
               ? [
                   {
                     kind: 'item' as const,
                     key: 'computers',
                     label: 'Computers',
-                    onPress: () => setOverlay({ kind: 'machinePicker', purpose: 'select' }),
+                    onPress: () => setOverlay({ kind: 'machinePicker', purpose: 'menus' }),
                   },
                 ]
               : []),
@@ -663,6 +744,30 @@ export function SessionsScreenOverlays({
         />
       ) : null}
 
+      {overlay.kind === 'sortFilterComputers' ? (
+        <ContextMenu
+          visible
+          title="Computers"
+          items={computersItems(
+            sortFilter.computers,
+            sidebarAppearance.foreground,
+            () => setOverlay({ kind: 'sortFilter' }),
+            (hide, show) => useShownComputersStore.getState().change('machines', hide, show),
+          )}
+          onClose={() => setOverlay(NONE)}
+        />
+      ) : null}
+
+      {overlay.kind === 'projectComputers' ? (
+        <ProjectComputersMenu
+          ctx={overlay.ctx}
+          computers={sortFilter.computers}
+          foreground={sidebarAppearance.foreground}
+          onBack={() => setOverlay({ kind: 'projectMenu', ctx: overlay.ctx, menuPath: [] })}
+          onClose={() => setOverlay(NONE)}
+        />
+      ) : null}
+
       {overlay.kind === 'machinePicker' ? (
         <ContextMenu
           visible
@@ -674,15 +779,14 @@ export function SessionsScreenOverlays({
               label: machineDisplayLabel(entry),
               machineId: entry.id,
               suffix: machineConnectionLine(entry.id),
-              selected: overlay.purpose === 'select' && machine?.id === entry.id,
               disabled: overlay.purpose === 'addProject' && inventoriesByMachineId[entry.id]?.summary == null,
               onPress: () => {
                 setOverlay(NONE);
                 if (overlay.purpose === 'addProject') navigation.navigate('AddProjectSource', { machineId: entry.id });
-                else selectMachine(entry.id);
+                else setOverlay({ kind: 'machineMenu', ctx: { machine: entry } });
               },
             })),
-            ...(overlay.purpose === 'select'
+            ...(overlay.purpose === 'menus'
               ? [
                   { kind: 'separator' as const, key: 'computer-actions' },
                   {

@@ -18,6 +18,7 @@ export function MachinePickerSheet({
   machines,
   currentMachineId,
   title = 'Run on',
+  noteOf,
   onClose,
   onPick,
 }: {
@@ -25,6 +26,8 @@ export function MachinePickerSheet({
   machines: UnifiedChoiceMachine[];
   currentMachineId: string | null;
   title?: string;
+  /** What a computer that can be picked says of itself. */
+  noteOf?: (machine: UnifiedChoiceMachine) => string | null;
   onClose: () => void;
   onPick: (machine: UnifiedChoiceMachine) => void;
 }) {
@@ -42,6 +45,7 @@ export function MachinePickerSheet({
           const on = item.machineId === currentMachineId;
           const missing = item.projectId.length === 0;
           const away = missing || !item.connected;
+          const note = away ? (missing ? "Project isn't there" : 'Not connected') : noteOf?.(item);
           return (
             <Pressable
               accessibilityRole="button"
@@ -55,7 +59,7 @@ export function MachinePickerSheet({
               <ComputerNameText machineId={item.machineId} numberOfLines={1} style={[styles.label, on ? styles.labelOn : null]}>
                 {item.label}
               </ComputerNameText>
-              {away ? <Text style={styles.note}>{missing ? "Project isn't there" : 'Not connected'}</Text> : null}
+              {note ? <Text style={styles.note}>{note}</Text> : null}
             </Pressable>
           );
         }}

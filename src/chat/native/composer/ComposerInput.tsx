@@ -38,6 +38,7 @@ import GhostexImageIntakeView from '../../../../modules/ghostex-native/src/Ghost
 import { fixedMask, fixedMaskLabel, screenSpans, useScreenKnownValues, type ScreenKnownValue } from '../../../broadcast/screenSpans';
 // The field draws the draft it edits and masks it itself (its own Broadcast projection), so it and its runs draw as given.
 import { RawText, RawTextInput as TextInput } from '../../../broadcast/rawText';
+import { usePrepareKeyboard } from '../../../components/common/keyboard/keyboardFollow';
 import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
 import type { ComposerModelState } from '../../rust/composer';
 import { autoListNewline } from '../../rust/autoList';
@@ -223,6 +224,7 @@ export const ComposerInput = forwardRef<
   ref,
 ) {
   const styles = useStyles();
+  const prepareKeyboard = usePrepareKeyboard();
   const P = useTranscriptTheme();
   const field = useRef<TextInputInstance>(null);
   /** The draft (markdown); the field shows it with chips. */
@@ -659,6 +661,8 @@ export const ComposerInput = forwardRef<
         <TextInput
           ref={field}
           accessibilityLabel="Message composer"
+          disableFullscreenUI={Platform.OS === 'android'}
+          onTouchEnd={prepareKeyboard}
           multiline
           scrollEnabled
           {...(children === null ? { value: text.shown } : {})}

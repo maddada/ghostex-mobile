@@ -29,6 +29,14 @@
   </queries>
 
   <application>
+    <!-- The status bar icon of the notifications this module does not build itself: the ones expo-notifications shows, and
+         the ones Firebase shows while the app is not running. See ic_ghostex_notification.xml. -->
+    <meta-data
+        android:name="expo.modules.notifications.default_notification_icon"
+        android:resource="@drawable/ic_ghostex_notification" />
+    <meta-data
+        android:name="com.google.firebase.messaging.default_notification_icon"
+        android:resource="@drawable/ic_ghostex_notification" />
     <service
         android:name="expo.modules.ghostexnative.GhostexForegroundService"
         android:exported="false"

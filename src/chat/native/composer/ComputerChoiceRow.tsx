@@ -1,5 +1,5 @@
 /**
- * Where a coordinator's thread rule starts its work: a row with the choice, and a sheet with two groups to pick from.
+ * Where the threads of a coordinator's kind of work start: a row with the choice, and a sheet with two groups to pick from.
  * In the first Ghostex chooses the computer (any free one, or whichever is the default or the main one), in the second
  * the person names one.
  *
@@ -19,72 +19,57 @@ import { ComputerIcon, useComputerSearch } from '../../../components/common/comp
 import { HostedDialogSheet } from '../../../components/common/dialog/AlertHost';
 import { DialogTitle } from '../../../components/common/dialog/DialogParts';
 import { CoordinatorComputerCopy } from '../../../copy/coordinatorComputer';
-import { useSettingsStyles } from '../../../screens/settings/SettingsControls';
+import { useRowStyle, useSettingsStyles } from '../../../screens/settings/SettingsControls';
 import { useAppearance, type Appearance } from '../../../theme/useAppearance';
 import { Glyph } from '../cards/icons';
 
-export type ComputerChoices = {
-  host: string;
-  main: string | null;
-  rows: readonly { id: string; name: string; available: boolean }[];
-  /** Whether that computer can start work on whichever computer is free. */
-  anyFree: boolean;
-};
-
-function computerName(choices: ComputerChoices, id: string | null): string {
-  const row = choices.rows.find((entry) => entry.id === id);
-  if (row === undefined) return CoordinatorComputerCopy.unavailable;
-  return row.available ? row.name : CoordinatorComputerCopy.unavailableNow(row.name);
-}
+export type ComputerChoices = readonly { id: string; name: string; offline?: boolean; local?: boolean }[];
 
 /** A choice in one line: "Any free computer", "Default computer · Studio", "Always Studio". */
-export function computerChoiceLabel(choices: ComputerChoices, value: string): string {
+function computerChoiceLabel(choices: ComputerChoices, value: string): string {
   const copy = CoordinatorComputerCopy;
+  const own = choices.find((row) => row.local === true);
   switch (value) {
     case '':
-      return copy.sameAsElse;
+      return own === undefined ? copy.default : copy.withName(copy.default, own.name);
     case 'auto':
       return copy.anyFree;
-    case 'default':
-      return copy.withName(copy.default, computerName(choices, choices.host));
     case 'main':
-      return copy.withName(copy.main, computerName(choices, choices.main));
-    default:
-      return choices.rows.some((row) => row.id === value)
-        ? copy.always(computerName(choices, value))
-        : copy.unavailable;
+      return copy.main;
+    default: {
+      const row = choices.find((entry) => entry.id === value);
+      return row === undefined ? copy.unavailable : copy.always(row.offline ? copy.unavailableNow(row.name) : row.name);
+    }
   }
 }
 
 export function ComputerChoiceRow({
   choices,
   value,
-  offersElse,
   onChange,
 }: {
   choices: ComputerChoices;
-  /** `auto`, `default`, `main`, a computer's id, or empty for the Everything else rule's. */
+  /** Empty for the coordinator's own computer, `auto`, `main` or a computer's id. */
   value: string;
-  /** The rule is not Everything else itself, so it may follow that one. */
-  offersElse: boolean;
   onChange: (value: string) => void;
 }) {
   const appearance = useAppearance();
   const row = useSettingsStyles();
+  const rowStyle = useRowStyle();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const copy = CoordinatorComputerCopy;
   const [open, setOpen] = useState(false);
-  const search = useComputerSearch(choices.rows.length, open);
+  const search = useComputerSearch(choices.length, open);
   const label = computerChoiceLabel(choices, value);
   const pick = (next: string) => {
     setOpen(false);
     if (next !== value) onChange(next);
   };
   const chosen = [
-    ...(choices.anyFree || value === 'auto' ? [{ value: 'auto', label: copy.anyFree, detail: '' }] : []),
-    { value: 'default', label: copy.default, detail: computerName(choices, choices.host) },
-    { value: 'main', label: copy.main, detail: computerName(choices, choices.main) },
-    ...(offersElse ? [{ value: '', label: copy.sameAsElse, detail: '' }] : []),
+    { value: 'auto', label: copy.anyFree, detail: '' },
+    { value: '', label: copy.default, detail: choices.find((row) => row.local === true)?.name ?? '' },
+    // Only still offered where it is what a rule from before kinds of work says.
+    ...(value === 'main' ? [{ value: 'main', label: copy.main, detail: '' }] : []),
   ];
   const choice = (key: string, first: boolean, body: ReactNode) => (
     <Pressable
@@ -106,7 +91,7 @@ export function ComputerChoiceRow({
         accessibilityRole="button"
         accessibilityLabel={`${copy.title}: ${label}`}
         onPress={() => setOpen(true)}
-        style={({ pressed }) => [row.row, pressed && row.rowPressed]}
+        style={({ pressed }) => [rowStyle, pressed && row.rowPressed]}
       >
         <Text style={row.rowLabel}>{copy.title}</Text>
         <Text style={[row.value, styles.value]} numberOfLines={1}>
@@ -134,20 +119,20 @@ export function ComputerChoiceRow({
               ),
             )}
           </View>
-          {choices.rows.length > 0 ? (
+          {choices.length > 0 ? (
             <>
               <Text style={styles.heading} accessibilityRole="header">
                 {copy.alwaysHeading}
               </Text>
               <View style={styles.group} accessibilityRole="radiogroup">
-                {choices.rows.filter((entry) => search.matches(computerName(choices, entry.id))).map((entry, index) =>
+                {choices.filter((entry) => search.matches(entry.name)).map((entry, index) =>
                   choice(
                     entry.id,
                     index === 0,
                     <>
                       <ComputerIcon machineId={entry.id} size={19} color={appearance.muted} />
                       <ComputerNameText machineId={entry.id} style={[styles.name, styles.words]}>
-                        {computerName(choices, entry.id)}
+                        {entry.offline === true ? copy.unavailableNow(entry.name) : entry.name}
                       </ComputerNameText>
                     </>,
                   ),

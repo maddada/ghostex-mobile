@@ -36,6 +36,7 @@ import {
 import { resolveSessionTag } from '../../contract/sessionTags';
 import { SessionCopy } from '../../copy';
 import { SessionsPageCopy } from '../../copy/sessionsPage';
+import { useRowOpen } from '../../inventory/openPanes';
 import { useComputerTabIcon } from '../../machines/computerIcons';
 import { PLAIN_COMPUTER } from '../../machines/computerLook';
 import { useSettingsStore } from '../../settings/store';
@@ -56,6 +57,7 @@ import {
   PencilGlyph,
 } from './icons';
 import MergedPrSheet from './MergedPrSheet';
+import { OPEN_DOT_SIZE, OpenDot } from './OpenDot';
 import { ds, inkStyleSheets, inkWash, STATUS_DOT_SIZE, useSidebarInk } from './rows';
 import { looksAsleep, useCompletionFlash, useRenameShake, useRowLabelClock } from './SessionRow';
 import {
@@ -150,6 +152,7 @@ function ChatRow(props: ChatRowProps) {
   const { item, active, listMachineId, edge, surface, dimSleeping, voiceCall, answersOffers, actions } = props;
   const { session, capabilities, nesting, machineId } = item;
   const rowRef = useRef<ViewInstance | null>(null);
+  const openOnComputer = useRowOpen(machineId, session.sessionId, nesting?.collapsed === true);
   const ink = useSidebarInk();
   const inkStyle = inkStyles(ink);
   const nowMs = useRowLabelClock(session);
@@ -377,6 +380,10 @@ function ChatRow(props: ChatRowProps) {
           active ? inkStyle.active : pressed ? inkStyle.pressed : null,
         ]}
       >
+        {/* Beside the icons of the outermost rows, so a thread's dot stands under its coordinator's. */}
+        {openOnComputer && !active ? (
+          <OpenDot left={Math.max(LIST_GAP, edge - LIST_GAP) - OPEN_DOT_SIZE} middle={CHAT_ROW_HEIGHT / 2} />
+        ) : null}
         {Array.from({ length: depth }, (_, level) => (
           <View
             key={level}

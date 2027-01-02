@@ -42,6 +42,7 @@ import {
   readAllCachedInventories,
   schedulePersistCachedInventory,
 } from './cacheStorage';
+import { onReadMarksChanged, seen, withReadMarks } from './readMarks';
 import { refreshCloudBoxes } from '../cloudBoxes/sync';
 import { holdFinishedTurns } from '../contract/grouping';
 import { organizeSummary } from '../settingsSync/sidebarOrganization';
@@ -200,17 +201,19 @@ type InventoryState = {
 /**
  * The rendered summary: the computer's, with pending changes applied and the synced Sidebar organization laid over
  * its own sidebar settings (settingsSync/sidebarOrganization.ts), so every list rule reads the synced value, and a
- * coordinator's finished turn held back while its workers work (contract/grouping.ts).
+ * coordinator's finished turn held back while its workers work (contract/grouping.ts). A turn read on this phone is
+ * drawn as seen before its computer knows (readMarks.ts).
  */
-function drawnSummary(summary: GhostexMobileSummary): GhostexMobileSummary {
-  return holdFinishedTurns(organizeSummary(summary));
+function drawnSummary(machineId: string, summary: GhostexMobileSummary): GhostexMobileSummary {
+  return holdFinishedTurns(organizeSummary(withReadMarks(machineId, summary)));
 }
 
 function applyOptimisticMutations(
+  machineId: string,
   serverSummary: GhostexMobileSummary,
   pending: readonly PendingInventoryMutation[],
 ): GhostexMobileSummary {
-  return drawnSummary(applyMutations(serverSummary, pending));
+  return drawnSummary(machineId, applyMutations(serverSummary, pending));
 }
 
 let nextMutationNumber = 1;
@@ -304,7 +307,7 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
         next ??= { ...current };
         next[entry.machineId] = {
           ...(existing ?? emptyMachineInventory()),
-          summary: drawnSummary(entry.summary),
+          summary: drawnSummary(entry.machineId, entry.summary),
           serverSummary: entry.summary,
           hasLoaded: false,
           fromCache: true,
@@ -476,7 +479,7 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
               ...get().inventoriesByMachineId,
               [machine.id]: {
                 ...(previous ?? emptyMachineInventory()),
-                summary: keepUnchanged(previous?.summary, drawnSummary(reconciled.summary)),
+                summary: keepUnchanged(previous?.summary, drawnSummary(machine.id, reconciled.summary)),
                 serverSummary,
                 fingerprint,
                 refreshing: false,
@@ -727,7 +730,7 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
             ...inventory,
             summary: keepUnchanged(
               get().inventoriesByMachineId[machineId]?.summary,
-              applyOptimisticMutations(serverSummary, pending),
+              applyOptimisticMutations(machineId, serverSummary, pending),
             ),
             serverSummary,
           },
@@ -776,7 +779,7 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
             ...inventory,
             summary: keepUnchanged(
               get().inventoriesByMachineId[machineId]?.summary,
-              applyOptimisticMutations(serverSummary, pending),
+              applyOptimisticMutations(machineId, serverSummary, pending),
             ),
             serverSummary,
           },
@@ -793,12 +796,7 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
       }
       const sessions = serverSummary.sessions.map((session) =>
         session.sessionId === sessionId
-          ? {
-              ...session,
-              activity: 'idle',
-              status: session.status === 'attention' ? 'idle' : session.status,
-              attentionAcknowledged: true,
-            }
+          ? seen(session)
           : session,
       );
       const nextServerSummary = { ...serverSummary, sessions };
@@ -811,7 +809,7 @@ export const useInventoryStore = create<InventoryState>()((write, get) => {
             serverSummary: nextServerSummary,
             summary: keepUnchanged(
               get().inventoriesByMachineId[machineId]?.summary,
-              applyOptimisticMutations(nextServerSummary, pending),
+              applyOptimisticMutations(machineId, nextServerSummary, pending),
             ),
             fingerprint: null,
           },
@@ -833,7 +831,7 @@ function reorganizeAll(): void {
     }
     const summary = keepUnchanged(
       inventory.summary,
-      applyOptimisticMutations(inventory.serverSummary, pendingMutationsByMachineId[machineId] ?? []),
+      applyOptimisticMutations(machineId, inventory.serverSummary, pendingMutationsByMachineId[machineId] ?? []),
     );
     if (summary === inventory.summary) {
       next[machineId] = inventory;
@@ -845,6 +843,7 @@ function reorganizeAll(): void {
   if (changed) useInventoryStore.setState((before) => settled({ inventoriesByMachineId: next }, before));
 }
 
+onReadMarksChanged(reorganizeAll);
 useSyncedEntriesStore.subscribe((state, previous) => {
   if (state.values !== previous.values) reorganizeAll();
 });

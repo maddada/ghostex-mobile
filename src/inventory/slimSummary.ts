@@ -176,6 +176,7 @@ export function slimSummaryForCache(
     sidebarSpaces: slimSpaces(summary.sidebarSpaces),
     extensionPanels: null,
     chatExtensions: null,
+    openPanes: undefined,
   };
 }
 

@@ -142,23 +142,11 @@ export default function SessionsListPage() {
             value={organization.sidebarView}
             onChange={(next) => setSidebarSetting('sidebarView', next)}
           />
-          <BoolChoiceRow
-            label="Computers"
-            help="One list shows every connected computer together. A tab each shows one computer at a time, with its own projects and Spaces."
-            choices={[
-              ['One list', false],
-              ['A tab each', true],
-            ]}
-            value={organization.sidebarSeparateByMachine === true}
-            onChange={(next) => setSidebarSetting('sidebarSeparateByMachine', next as never)}
-          />
-          {organization.sidebarSeparateByMachine
-            ? null
-            : toggle(
-                'sidebarMergeRepositoryCopies',
-                'Merge copies of the same repository',
-                'Two folders of one computer that are copies of one repository show as one project.',
-              )}
+          {toggle(
+            'sidebarMergeRepositoryCopies',
+            'Merge copies of the same repository',
+            'Two folders of one computer that are copies of one repository show as one project.',
+          )}
           {unified ? (
             <>
               <ToggleRow
@@ -225,14 +213,11 @@ export default function SessionsListPage() {
                 onChange={(next) => setSidebarSetting('worktreeSessionsInProject', next as never)}
               />
               {/* CDXC:RemoteMachines 2026-11-15 DECISION (packages/gx-core/src/sidebar_view/merged.rs): off by default;
-                  the Unified list always leaves a computer that isn't connected out, and Separate by machine gives each its
-                  own tab. */}
-              {organization.sidebarSeparateByMachine
-                ? null
-                : toggle(
-                    'sidebarHideDisconnectedMachines',
-                    "Hide sessions and projects from computers that aren't connected",
-                  )}
+                  the Unified list always leaves a computer that isn't connected out. */}
+              {toggle(
+                'sidebarHideDisconnectedMachines',
+                "Hide sessions and projects from computers that aren't connected",
+              )}
               {toggle(
                 'groupWorkingSessions',
                 'Group working sessions',

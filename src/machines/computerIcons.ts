@@ -3,11 +3,11 @@
  *
  * CDXC:RemoteMachines 2026-11-12 DECISION:
  * User: "i want each machine to please have a different icon ... that i can pick per machine in settings", then
- * "Yes, both" to the phone following the desktop. The phone draws each computer's picked icon on its computer tab and,
+ * "Yes, both" to the phone following the desktop. The phone draws each computer's picked icon,
  * while more than one computer is connected, at the end of every session row, as the desktop's sidebar does
  * (native_sidebar/computer_mark.rs). The icon is read from the computer itself, so the phone shows what was picked on
- * any device. A computer whose Ghostex predates the icon (or that has no socket route) keeps today's look: the cloud
- * on its tab and nothing on its rows.
+ * any device. A computer whose Ghostex predates the icon (or that has no socket route) keeps today's look:
+ * nothing on its rows.
  *
  * CDXC:RemoteMachines 2026-11-14 DECISION:
  * User: "we need to show all the logos in the picker for machine icons pls. And we need to be smarter about the icon
