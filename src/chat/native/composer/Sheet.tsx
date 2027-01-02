@@ -28,7 +28,8 @@ import { useGrabberDrag } from '../../../components/common/useGrabberDrag';
 import { useSheetPresence } from '../../../components/common/useSheetPresence';
 import { useHoldAutoReload } from '../../../updates/reloadRestore';
 import { Glyph } from './icons';
-import { PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
+import { SheetSubtitle } from './SheetSubtitle';
+import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 
 const TITLE_LINE = 20;
 
@@ -45,7 +46,7 @@ export type SheetProps = {
   /**
    * A muted line under the title, as a pill menu's header has its detail beside its title on the
    * desktop (`pill_menu_header` in chat_pills.rs): "2 threads waiting for you", "3 hidden". Only a
-   * sheet that passes one draws it.
+   * sheet that passes one draws it. A longer one unfolds (`SheetSubtitle.tsx`).
    */
   subtitle?: string;
   /** Drawn in place of the title and its line, right under a slimmer grabber. */
@@ -168,9 +169,7 @@ function OpenedSheet(props: SheetProps) {
             </View>
           ) : null}
           {header === undefined && subtitle !== undefined && subtitle.length > 0 ? (
-            <Text style={styles.subtitle} numberOfLines={1}>
-              {subtitle}
-            </Text>
+            <SheetSubtitle text={subtitle} />
           ) : null}
           {children}
           {nestedSheets}
@@ -213,6 +212,4 @@ const useStyles = themedStyles((P) => ({
   titleText: { color: P.foreground, fontSize: 15, lineHeight: TITLE_LINE, fontWeight: '600' },
   title: { flex: 1 },
   wholeTitle: { flex: 1 },
-  /** The pill sheets' muted detail line (`AgentPanels.tsx` `MenuMeta`'s look), tucked under the title. */
-  subtitle: { color: P.cardMuted, fontSize: PROSE_SIZE, paddingHorizontal: 16, marginTop: -4, paddingBottom: 8 },
 }));
