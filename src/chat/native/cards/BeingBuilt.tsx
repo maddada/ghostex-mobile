@@ -36,6 +36,8 @@ import { useSheetMount } from '../../../components/common/useSheetMount';
 import { TranscriptEnvProvider, useForkFromMessage, type TranscriptEnv } from '../transcript/context';
 import { DOCK_HEADER_PAD_R, DockHeaderEnd } from './InboxPings';
 import { InboxRowIcon, inboxRow } from './InboxRow';
+import { FoldBox } from '../../../components/common/fold/FoldBox';
+import { firstRows } from '../../../components/common/fold/foldTarget';
 import { animateNextFold } from '../transcript/foldMotion';
 import { Markdown } from '../transcript/markdown/Markdown';
 import { ReplyChip } from '../transcript/ReplyChip';
@@ -140,7 +142,11 @@ export function BeingBuiltGroup({
   const body = (
     <>
       <ReadingSheet reading={reading} chat={chat} scope={scope} />
-      {open ? entries.map((entry) => <BeingBuiltEntry key={str(entry, 'id')} entry={entry} send={send} />) : null}
+      <FoldBox open={open}>
+        {({ whole }) =>
+          firstRows(entries, whole).map((entry) => <BeingBuiltEntry key={str(entry, 'id')} entry={entry} send={send} />)
+        }
+      </FoldBox>
     </>
   );
   if (part === 'header') return header;
