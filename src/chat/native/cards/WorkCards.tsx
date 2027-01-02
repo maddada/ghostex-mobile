@@ -66,6 +66,7 @@ import { SenderLine } from './SenderLine';
 import { nextOptimisticToggle, reconcileOptimisticToggle, type OptimisticToggle } from './optimisticToggle';
 import { usePageCountRefresh } from './pageCounts';
 import { ToneButton } from './ToneCard';
+import { ActionRow, useRowRoom, type RowAction } from './ActionRow';
 import { RecommendedStar, spokenAnswer } from './askCard';
 import { coreText } from '../../../i18n/coreText';
 import { AgentMark } from './agentMark';
@@ -2400,6 +2401,18 @@ function DockRow({
             <Text style={styles.dockAge}>{snoozedAge}</Text>
           ) : undefined
         }
+        leadingAction={
+          autopilot != null
+            ? { label: autopilot.label, icon: 'plane', onPress: autopilot.onPress }
+            : str(statusAction, 'label').length > 0 && obj(statusAction?.command) !== null
+              ? {
+                  label: str(statusAction, 'label'),
+                  icon: 'external-link',
+                  opens: true,
+                  onPress: () => dispatch(statusAction?.command as never),
+                }
+              : undefined
+        }
         answers={answers}
         reply={reply}
         replied={str(row, 'replied')}
@@ -2432,6 +2445,7 @@ function DockRow({
     suggestion !== null ? (
       <SuggestionFoot
         card={str(row, 'key')}
+        title={str(row, 'title')}
         actions={suggestion}
         busy={busy}
         dispatch={dispatch}
@@ -2819,6 +2833,9 @@ function CommandStrip({
     return () => clearTimeout(timer);
   }, [copied]);
 
+  // Between the strip's sides (`cmdStrip`, `cmdLiveBox`).
+  const [roomProbe, actionRoom] = useRowRoom(compact ? 8 : 10);
+
   const connect = obj(row.connect);
   if (connect !== null) {
     const card = <ConnectCard card={connect} body={body} dispatch={dispatch} computerName={computerName} />;
@@ -2853,13 +2870,43 @@ function CommandStrip({
     setCopied(true);
   };
 
+  const copyLabel = copied ? 'Copied' : 'Copy';
+  const copyAction: RowAction = {
+    key: 'copy',
+    label: copyLabel,
+    icon: copied ? 'check' : 'copy',
+    onPress: copyNow,
+    button: () => (
+      <Pressable
+        accessibilityRole="button"
+        {...commandLabel('Copy command ', cleanCmd)}
+        hitSlop={WORK_BUTTON_SLOP}
+        onPress={copyNow}
+        style={({ pressed }) => [styles.cmdQuietBtn, pressed && { backgroundColor: P.ink(0.08) }]}
+      >
+        <Glyph name={copied ? 'check' : 'copy'} size={12} color={P.cardMuted} />
+        <Text style={styles.cmdQuietBtnText}>{copyLabel}</Text>
+      </Pressable>
+    ),
+  };
+  const stripActions = (actions: RowAction[]) => (
+    <ActionRow
+      card={str(row, 'key')}
+      title={str(row, 'title')}
+      actions={actions}
+      order={['run', 'stop', 'output', 'copy']}
+      room={actionRoom}
+    />
+  );
+
   if (runState.length === 0) {
+    const runNow = () => dispatch(runAction as never);
     const runButton = (
       <Pressable
         accessibilityRole="button"
         {...(ownLabel.length > 0 ? { accessibilityLabel: runLabel } : commandLabel(`${runLabel}: `, cleanCmd))}
         hitSlop={WORK_BUTTON_SLOP}
-        onPress={() => dispatch(runAction as never)}
+        onPress={runNow}
         style={({ pressed }) => [styles.cmdRunBtn, pressed && { backgroundColor: P.ink(0.14) }]}
       >
         <Glyph name={ownLabel.length > 0 ? 'external-link' : 'player-play'} size={11} color={body} />
@@ -2872,22 +2919,14 @@ function CommandStrip({
     }
     const strip = (
       <View style={[styles.cmdStrip, compact && styles.cmdStripCompact]}>
+        {roomProbe}
         <Text numberOfLines={compact ? 1 : undefined} style={[styles.cmdStripCode, { color: body }]}>
           {cleanCmd}
         </Text>
-        <View style={styles.cmdStripActions}>
-          <Pressable
-            accessibilityRole="button"
-            {...commandLabel('Copy command ', cleanCmd)}
-            hitSlop={WORK_BUTTON_SLOP}
-            onPress={copyNow}
-            style={({ pressed }) => [styles.cmdQuietBtn, pressed && { backgroundColor: P.ink(0.08) }]}
-          >
-            <Glyph name={copied ? 'check' : 'copy'} size={12} color={P.cardMuted} />
-            <Text style={styles.cmdQuietBtnText}>{copied ? 'Copied' : 'Copy'}</Text>
-          </Pressable>
-          {runButton}
-        </View>
+        {stripActions([
+          copyAction,
+          { key: 'run', label: runLabel, icon: 'player-play', onPress: runNow, button: () => runButton },
+        ])}
       </View>
     );
     return compact ? <View style={styles.commandStripLine}>{strip}</View> : strip;
@@ -2936,8 +2975,59 @@ function CommandStrip({
   const showHint = hint.length > 0 && (!compact || runState === 'waiting');
   const outputLines = hasOutput ? output.trimEnd().split('\n').slice(-12).join('\n') : '';
 
+  const quietAction = (key: string, label: string, icon: GlyphName, press: () => void): RowAction => ({
+    key,
+    label,
+    icon,
+    onPress: press,
+    button: () => (
+      <Pressable
+        accessibilityRole="button"
+        hitSlop={WORK_BUTTON_SLOP}
+        onPress={press}
+        style={({ pressed }) => [styles.cmdQuietBtn, pressed && { backgroundColor: P.ink(0.08) }]}
+      >
+        <Text style={styles.cmdQuietBtnText}>{label}</Text>
+      </Pressable>
+    ),
+  });
+  const liveActions: RowAction[] = [];
+  if (hasOutput) {
+    const label = outputOpen ? 'Hide output' : runState === 'succeeded' ? 'View output' : 'Show output';
+    liveActions.push(
+      quietAction('output', label, 'terminal-2', () => {
+        animateNextFold();
+        setOutputOpen((was) => !was);
+      }),
+    );
+  }
+  if (showStop && stopAction !== null) {
+    liveActions.push(quietAction('stop', 'Stop', 'player-stop', () => dispatch(stopAction as never)));
+  }
+  if (showRetry) {
+    const retry = () => dispatch(runAction as never);
+    liveActions.push(copyAction, {
+      key: 'run',
+      label: 'Retry',
+      icon: 'refresh',
+      onPress: retry,
+      button: () => (
+        <Pressable
+          accessibilityRole="button"
+          hitSlop={WORK_BUTTON_SLOP}
+          onPress={retry}
+          style={({ pressed }) => [styles.cmdRunBtn, pressed && { backgroundColor: P.ink(0.14) }]}
+        >
+          <Glyph name="refresh" size={11} color={body} />
+          <Text style={[styles.cmdRunBtnText, { color: body }]}>Retry</Text>
+        </Pressable>
+      ),
+    });
+  }
+
   const liveStrip = (
     <View style={[styles.cmdLiveBox, compact && styles.cmdStripCompact]}>
+      {roomProbe}
       <View style={styles.cmdLiveRow}>
         <View style={styles.cmdLiveStatus}>
           {runState === 'succeeded' ? (
@@ -2949,55 +3039,7 @@ function CommandStrip({
             {statusLabel}
           </Text>
         </View>
-        <View style={styles.cmdStripActions}>
-          {hasOutput ? (
-            <Pressable
-              accessibilityRole="button"
-              hitSlop={WORK_BUTTON_SLOP}
-              onPress={() => {
-                animateNextFold();
-                setOutputOpen((was) => !was);
-              }}
-              style={({ pressed }) => [styles.cmdQuietBtn, pressed && { backgroundColor: P.ink(0.08) }]}
-            >
-              <Text style={styles.cmdQuietBtnText}>
-                {outputOpen ? 'Hide output' : runState === 'succeeded' ? 'View output' : 'Show output'}
-              </Text>
-            </Pressable>
-          ) : null}
-          {showStop && stopAction !== null ? (
-            <Pressable
-              accessibilityRole="button"
-              hitSlop={WORK_BUTTON_SLOP}
-              onPress={() => dispatch(stopAction as never)}
-              style={({ pressed }) => [styles.cmdQuietBtn, pressed && { backgroundColor: P.ink(0.08) }]}
-            >
-              <Text style={styles.cmdQuietBtnText}>Stop</Text>
-            </Pressable>
-          ) : null}
-          {showRetry ? (
-            <>
-              <Pressable
-                accessibilityRole="button"
-                hitSlop={WORK_BUTTON_SLOP}
-                onPress={copyNow}
-                style={({ pressed }) => [styles.cmdQuietBtn, pressed && { backgroundColor: P.ink(0.08) }]}
-              >
-                <Glyph name={copied ? 'check' : 'copy'} size={12} color={P.cardMuted} />
-                <Text style={styles.cmdQuietBtnText}>{copied ? 'Copied' : 'Copy'}</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                hitSlop={WORK_BUTTON_SLOP}
-                onPress={() => dispatch(runAction as never)}
-                style={({ pressed }) => [styles.cmdRunBtn, pressed && { backgroundColor: P.ink(0.14) }]}
-              >
-                <Glyph name="refresh" size={11} color={body} />
-                <Text style={[styles.cmdRunBtnText, { color: body }]}>Retry</Text>
-              </Pressable>
-            </>
-          ) : null}
-        </View>
+        {liveActions.length > 0 ? stripActions(liveActions) : null}
       </View>
       {showHint ? <Text style={styles.cmdLiveHint}>{hint}</Text> : null}
       {outputOpen && hasOutput ? (
@@ -3903,6 +3945,7 @@ const useStyles = themedStyles((P) => ({
     color: P.cardMuted,
   },
   cmdRunBtn: {
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
@@ -3914,6 +3957,7 @@ const useStyles = themedStyles((P) => ({
     borderColor: P.ink(0.14),
   },
   cmdRunBtnText: {
+    flexShrink: 1,
     fontSize: CODE_SIZE,
     fontWeight: '500',
   },

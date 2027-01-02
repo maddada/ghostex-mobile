@@ -29,6 +29,7 @@ import { InboxRowIcon, InboxRowMarks, inboxRow } from './InboxRow';
 import { useReplyDraft, type ReplyDraftScope } from './replyDrafts';
 import type { MenuRow } from '../composer/MenuSheet';
 import { Sheet } from '../composer/Sheet';
+import { ActionRow, type RowAction } from './ActionRow';
 import { CardMoreMenu } from './CardMoreMenu';
 import {
   WorkButton,
@@ -510,6 +511,7 @@ function StatusRow({
       {!open ? null : suggestion !== null ? (
         <SuggestionFoot
           card={str(row, 'key')}
+          title={title}
           actions={suggestion}
           busy={isTrue(row, 'busy')}
           dispatch={dispatch}
@@ -555,32 +557,53 @@ function StatusFoot({
     dispatch(target as never);
     if (onOpen !== null) dispatch(onOpen as never);
   };
+  const open = coreText('Open');
+  const answerLabel = coreText(str(answer, 'label'));
+  const actions: RowAction[] = [
+    { key: 'open', label: open, icon: 'external-link', opens: true, onPress: openIt, button: (whole) => (
+      <WorkButton keep={whole} label={open} accessibilityLabel={`${open}: ${title}`} onPress={openIt} />
+    ) },
+  ];
+  if (answer !== null && answerCommand !== null) {
+    const press = list.press(waits.press(() => dispatch(answerCommand as never)));
+    // Left of Open, which stays where it is for a second tap while its page loads.
+    actions.unshift({
+      key: 'answer',
+      label: answerLabel,
+      icon: str(review, 'icon') === 'git-pull-request' ? 'git-merge' : 'check',
+      onPress: press,
+      button: (whole) => (
+        <WorkButton keep={whole} label={answerLabel} accessibilityLabel={`${answerLabel}: ${title}`} onPress={press} />
+      ),
+    });
+  }
+  if (seen !== null) {
+    const press = () => dispatch(seen as never);
+    actions.push({
+      key: 'seen',
+      label: seenLabel,
+      icon: 'check',
+      onPress: press,
+      button: () => (
+        <WorkButton iconOnly icon="check" label={seenLabel} accessibilityLabel={`${seenLabel}: ${title}`} onPress={press} />
+      ),
+    });
+  }
   return (
-    <View style={styles.suggestionFoot}>
-      <Text style={styles.rowThread} numberOfLines={1}>
-        {thread}
-      </Text>
-      <View style={styles.suggestionRight}>
-        {/* Left of Open, which stays where it is for a second tap while its page loads. */}
-        {answer !== null && answerCommand !== null ? (
-          <WorkButton
-            keep
-            label={coreText(str(answer, 'label'))}
-            accessibilityLabel={`${coreText(str(answer, 'label'))}: ${title}`}
-            onPress={list.press(waits.press(() => dispatch(answerCommand as never)))}
-          />
-        ) : null}
-        <WorkButton keep label={coreText('Open')} accessibilityLabel={`${coreText('Open')}: ${title}`} onPress={openIt} />
-        {seen !== null ? (
-          <WorkButton
-            iconOnly
-            icon="check"
-            label={seenLabel}
-            accessibilityLabel={`${seenLabel}: ${title}`}
-            onPress={() => dispatch(seen as never)}
-          />
-        ) : null}
-      </View>
+    <View style={styles.openFoot}>
+      <ActionRow
+        card={str(row, 'key')}
+        title={title}
+        actions={actions}
+        order={['answer', 'open', 'seen']}
+        lead={
+          thread.length > 0 ? (
+            <Text style={styles.rowThread} numberOfLines={1}>
+              {thread}
+            </Text>
+          ) : undefined
+        }
+      />
     </View>
   );
 }
@@ -631,6 +654,7 @@ export function SuggestionFoundBy({ row }: { row: JsonRecord }) {
  */
 export function SuggestionFoot({
   card,
+  title,
   actions,
   busy,
   dispatch,
@@ -642,6 +666,7 @@ export function SuggestionFoot({
 }: {
   /** The suggestion's row key (`useAnswerGuard`). */
   card: string;
+  title: string;
   actions: JsonRecord;
   busy: boolean;
   dispatch: (action: never) => void;
@@ -677,70 +702,117 @@ export function SuggestionFoot({
     if (afterSheet !== undefined) afterSheet(open);
     else open();
   };
+  const buttons: RowAction[] = [
+    { key: 'discard', action: obj(actions.notNow), icon: 'x' as const },
+    { key: 'later', action: obj(actions.later), icon: 'clock' as const },
+  ].flatMap(({ key, action, icon }): RowAction[] => {
+    if (action === null) return [];
+    const label = coreText(str(action, 'label'));
+    const press = guard.press(() => dispatch(action.command as never));
+    return [
+      {
+        key,
+        label,
+        icon,
+        disabled: busy,
+        onPress: press,
+        start: true,
+        button: (whole) => (
+          <Pressable
+            {...ANSWER_TOUCH}
+            accessibilityRole="button"
+            disabled={busy}
+            hitSlop={{ top: 12, bottom: 12, left: 4, right: 4 }}
+            onPress={press}
+            style={whole ? undefined : styles.shrinks}
+          >
+            <Text style={styles.notNow}>{label}</Text>
+          </Pressable>
+        ),
+      },
+    ];
+  });
+  if (reply !== null) {
+    const press = () => openReply(reply);
+    buttons.push({
+      key: 'reply',
+      label: InboxCopy.addToChat,
+      icon: 'arrow-back-up',
+      disabled: busy,
+      opens: true,
+      onPress: press,
+      button: (whole) => (
+        <WorkButton keep={whole} label={InboxCopy.addToChat} icon="arrow-back-up" disabled={busy} onPress={press} />
+      ),
+    });
+  }
+  /** One of the icons at the right. */
+  const iconButton = (key: string, label: string, icon: GlyphName, press: () => void, hasDot = false): RowAction => ({
+    key,
+    label,
+    icon,
+    disabled: busy,
+    hasDot,
+    onPress: press,
+    button: () => <WorkButton iconOnly icon={icon} label={label} hasDot={hasDot} disabled={busy} onPress={press} />,
+  });
+  if (comment !== null) {
+    buttons.push({
+      ...iconButton(
+        'comment',
+        coreText(str(comment, 'label')),
+        'message-plus',
+        () => openReply(comment),
+        commented.trim().length > 0,
+      ),
+      opens: true,
+    });
+  }
+  const queuePress = queueWaits ? guard.press : guard.tapThrough;
+  if (pause !== null && pauseCommand !== null) {
+    buttons.push(
+      iconButton(
+        'pause',
+        coreText(str(pause, 'label')),
+        'player-pause',
+        queuePress(() => {
+          if (onQueue !== undefined) onQueue(pauseCommand);
+          else if (guard.armed()) dispatch(pauseCommand as never);
+        }),
+      ),
+    );
+  }
+  if (doIt !== null) {
+    const queues = isTrue(doIt, 'queues');
+    const label = coreText(str(doIt, 'label'));
+    const press = queuePress(() => {
+      const command = obj(doIt.command);
+      if (command !== null && onQueue !== undefined && queues) onQueue(command);
+      else if (guard.armed()) dispatch(doIt.command as never);
+    });
+    buttons.push(
+      // Queue it is always an icon; Do it, of a gxserver from before the queue, has none.
+      queues
+        ? iconButton('doIt', label, 'playlist-add', press)
+        : {
+            key: 'doIt',
+            label,
+            icon: 'check',
+            disabled: busy,
+            onPress: press,
+            button: (whole) => <WorkButton keep={whole} label={label} disabled={busy} onPress={press} />,
+          },
+    );
+  }
   return (
-    <View style={styles.suggestionFoot}>
-      {quiet.map((action) => (
-        <Pressable
-          {...ANSWER_TOUCH}
-          key={str(action, 'label')}
-          accessibilityRole="button"
-          disabled={busy}
-          hitSlop={{ top: 12, bottom: 12, left: 4, right: 4 }}
-          onPress={guard.press(() => dispatch(action.command as never))}
-        >
-          <Text style={styles.notNow}>{coreText(str(action, 'label'))}</Text>
-        </Pressable>
-      ))}
-      <View style={styles.suggestionRight}>
-        {reply !== null ? (
-          <WorkButton
-            keep
-            label={InboxCopy.addToChat}
-            icon="arrow-back-up"
-            disabled={busy}
-            onPress={() => openReply(reply)}
-          />
-        ) : null}
-        {comment !== null ? (
-          <WorkButton
-            iconOnly
-            icon="message-plus"
-            label={coreText(str(comment, 'label'))}
-            hasDot={commented.trim().length > 0}
-            disabled={busy}
-            onPress={() => openReply(comment)}
-          />
-        ) : null}
-        {pause !== null && pauseCommand !== null ? (
-          <WorkButton
-            iconOnly
-            icon="player-pause"
-            label={coreText(str(pause, 'label'))}
-            disabled={busy}
-            onPress={(queueWaits ? guard.press : guard.tapThrough)(() => {
-              if (onQueue !== undefined) onQueue(pauseCommand);
-              else if (guard.armed()) dispatch(pauseCommand as never);
-            })}
-          />
-        ) : null}
-        {doIt !== null ? (
-          <WorkButton
-            // Queue it is always an icon; Do it, of a gxserver from before the queue, has none.
-            iconOnly={isTrue(doIt, 'queues')}
-            icon={isTrue(doIt, 'queues') ? 'playlist-add' : undefined}
-            label={coreText(str(doIt, 'label'))}
-            disabled={busy}
-            onPress={(queueWaits ? guard.press : guard.tapThrough)(() => {
-              const command = obj(doIt.command);
-              if (command !== null && onQueue !== undefined && isTrue(doIt, 'queues')) onQueue(command);
-              else if (guard.armed()) dispatch(doIt.command as never);
-            })}
-          />
-        ) : null}
-      </View>
+    <View style={styles.openFoot}>
+      <ActionRow card={card} title={title} actions={buttons} order={SUGGESTION_ORDER} inSheet={afterSheet !== undefined} />
     </View>
   );
 }
+
+/** A suggestion's buttons by their use: the last ones go behind the three dots first. */
+const SUGGESTION_ORDER = ['reply', 'doIt', 'discard', 'later', 'comment', 'pause'];
 
 /**
  * Quiet neutral availability badge on a Done status card (Q1088 `plain-pill`), matching desktop
@@ -906,15 +978,12 @@ const useStyles = themedStyles((P) => ({
   more: { paddingLeft: 31, paddingRight: 8, paddingTop: 2, paddingBottom: 6, fontSize: PROSE_SIZE, color: P.muted },
   count: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0, paddingHorizontal: 4 },
   countNumber: { fontSize: WORKING_VISUAL.fontSize, color: P.muted, fontVariant: ['tabular-nums'] },
-  suggestionFoot: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  openFoot: {
     paddingLeft: OPEN_TEXT_LEFT,
     paddingRight: 8,
     paddingBottom: 8,
   },
-  suggestionRight: { flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 'auto' },
+  shrinks: { flexShrink: 1 },
   notNow: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted, paddingHorizontal: 4 },
   availabilityWrap: { flexDirection: 'row', marginTop: 8 },
   availabilityInline: { flexDirection: 'row', flexShrink: 1, maxWidth: '100%' },
