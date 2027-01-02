@@ -45,7 +45,7 @@ function questionCardMaxHeight(viewHeight: number): number {
 }
 
 /** The least the card takes: its head and its foot with the answer field and Send. It is never capped below this. */
-export const QUESTION_LEAST_HEIGHT = 120;
+export const QUESTION_LEAST_HEIGHT = 170;
 /** With the gaps over and under it. */
 const QUESTION_LEAST_ROOM = QUESTION_LEAST_HEIGHT + 10;
 
@@ -187,11 +187,14 @@ function QuestionPromptCard({ chat, document, room }: { chat: RustChat; document
     />
   );
 
+  // In a very short column the outer band scrolls to Send. Keep the full footer inside the card
+  // even after the field grows or pictures add a row.
+  const [answerHeight, setAnswerHeight] = useState(0);
+  const cardHeight = allowCustom ? Math.max(maxHeight, QUESTION_LEAST_HEIGHT + answerHeight) : maxHeight;
   const footer = (
     <>
-      {index > 0 ? <CardButton label="←" disabled={busy} onPress={() => dispatch({ type: 'questionBack' })} /> : null}
       {allowCustom ? (
-        <View style={styles.answerField}>
+        <View style={styles.answerField} onLayout={(event) => setAnswerHeight(event.nativeEvent.layout.height)}>
           <View style={styles.answerLine}>
             <Glyph name="pencil" size={13} color={P.muted} />
             <TextInput
@@ -219,9 +222,9 @@ function QuestionPromptCard({ chat, document, room }: { chat: RustChat; document
             style={styles.answerTiles}
           />
         </View>
-      ) : (
-        <View style={styles.spacer} />
-      )}
+      ) : null}
+      {index > 0 ? <CardButton label="←" disabled={busy} onPress={() => dispatch({ type: 'questionBack' })} /> : null}
+      <View style={styles.spacer} />
       <CardButton
         label="Cancel"
         disabled={busy}
@@ -236,7 +239,12 @@ function QuestionPromptCard({ chat, document, room }: { chat: RustChat; document
   );
 
   return (
-    <AskCard head={head} footer={footer} style={{ maxHeight }} bodyStyle={styles.shrinks}>
+    <AskCard
+      head={head}
+      footer={footer}
+      style={{ maxHeight: cardHeight }}
+      bodyStyle={styles.shrinks}
+    >
       {collapsed ? null : (
         <View style={[styles.body, styles.shrinks]}>
           <ScrollView style={styles.questionScroll} nestedScrollEnabled>
@@ -341,9 +349,12 @@ const useStyles = themedStyles((P) => ({
   options: {
     gap: 8,
   },
+  /**
+   * CDXC:SessionChat 2027-01-02 DECISION:
+   * User: keep the buttons out of the reply box's row. Even a short answer wrapped to four lines beside Cancel and Send.
+   */
   answerField: {
-    flexGrow: 1,
-    flexBasis: 160,
+    width: '100%',
     minWidth: 0,
     paddingLeft: 10,
     borderRadius: 6,
