@@ -561,6 +561,8 @@ export type GhostexMobileSummary = {
    * sends none).
    */
   projectSessionOrder?: ProjectSessionOrder;
+  /** The chats with a pane in Ghostex Flow on this computer, as `globalRef`s (inventory/openPanes.ts). */
+  openPanes?: string[];
   /**
    * Group working sessions (`groupWorkingSessions`): the Project list puts each project's working sessions in a
    * Working section. Off when absent from both the summary and Sidebar organization sync.

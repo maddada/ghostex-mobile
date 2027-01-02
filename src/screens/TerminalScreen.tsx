@@ -137,7 +137,7 @@ import { canForkAgentSession, renameInitialTitle } from '../sessions/sessionComm
 import { AirChatHeader, useAirOwner } from '../gxAir/owner';
 import { useGxAirShown } from '../gxAir/store';
 import { useSettingsStore } from '../settings/store';
-import { acknowledgeSessionAttention } from '../terminal/attention';
+import { acknowledgeSessionAttention, setSessionOnScreen } from '../terminal/attention';
 import { useTerminalStore, type TerminalTab } from '../terminal/sessions';
 import { useOnlyChatView } from '../sessions/agentsInTerminalSwitch';
 import { toggleSessionView, useSavedChatView } from '../terminal/terminalHold';
@@ -541,8 +541,17 @@ export default function TerminalScreen({ navigation, route }: Props) {
     );
     // The tab object changes on every store update; the key and the title are what matter.
   }, [readAloudKey, readAloudTitle]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The session in front is read however it came there; the chats mounted beside it are not (`WarmChats`).
+  const readMachineId = isFocused ? (activeTab?.machineId ?? null) : null;
+  const readSessionId = isFocused ? (activeTab?.ghostexSessionId ?? null) : null;
+  useEffect(() => {
+    setSessionOnScreen(
+      readMachineId === null || readSessionId === null ? null : { machineId: readMachineId, sessionId: readSessionId },
+    );
+  }, [readMachineId, readSessionId]);
   useEffect(
     () => () => {
+      setSessionOnScreen(null);
       coverTerminalUntilCaughtUp(null);
       setMountedSessionKeys(null, null);
       setChatGridSessionKey(null);
