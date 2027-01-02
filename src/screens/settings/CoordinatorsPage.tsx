@@ -215,7 +215,8 @@ export default function CoordinatorsPage() {
           set={(change) => void send('setCoordinatorSettings', change)}
           reread={() => void send('readCoordinatorSettings', READ)}
           onView={(next) => {
-            setView(next);
+            changes.current += 1;
+            setView((shown) => ({ ...next, noRoom: next.noRoom ?? shown?.noRoom }));
             setError(null);
           }}
           onError={setError}
@@ -314,7 +315,7 @@ function CoordinatorsBody({
             serverId === undefined || serverId === '' ? [] : [{ id: serverId, name, offline, local }],
           )}
           ownKinds={ownKinds}
-          lists={ownKinds || view.setup.then !== undefined}
+          lists={ownKinds || view.setup.then != null}
           call={(method, params) => chatMachineLink(machine).rpc(method, params, CALL_TIMEOUT_MS)}
           onChange={changeKinds}
           onError={onError}

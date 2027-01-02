@@ -8,8 +8,9 @@
  * apps/desktop/src/app/window/work_kinds.rs and coordinator_control.rs, which do the same.
  */
 
-import { t } from '../i18n';
-import { clockTime, dayAndClock, shortDayAndClock } from '../time/clock';
+import { currentLanguage, t } from '../i18n';
+import { fill } from '../i18n/fill';
+import { clockTime, dayAndClock } from '../time/clock';
 
 /** How many models a kind of work can name (server/src/coordinators/setup_lineup.rs). */
 export const MODELS_MAX = 6;
@@ -153,15 +154,11 @@ export function noRoomWords(rows: readonly NoRoom[] | undefined, pick: WorkPick,
   if (Number.isNaN(until.getTime())) return t('No room');
   // An answer from before its usage was reset.
   if (until <= now) return null;
-  const midnight = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-  const days = Math.round((midnight(until) - midnight(now)) / 86_400_000);
-  const time =
-    days === 0
-      ? clockTime(until)
-      : days < 7
-        ? dayAndClock(until.toLocaleDateString(undefined, { weekday: 'short' }), until)
-        : shortDayAndClock(until);
-  return t('No room until {time}').replace('{time}', () => time);
+  const day = (date: Date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  const days = (day(until) - day(now)) / 86_400_000;
+  const format: Intl.DateTimeFormatOptions = days < 7 ? { weekday: 'short' } : { month: 'short', day: 'numeric' };
+  const time = days === 0 ? clockTime(until) : dayAndClock(until.toLocaleDateString(currentLanguage(), format), until);
+  return fill('No room until {time}', { time });
 }
 
 /** The rows a Control panel has of Settings, beside its `config.work`. */

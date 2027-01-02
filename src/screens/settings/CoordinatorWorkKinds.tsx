@@ -64,8 +64,6 @@ import { modelPickerOpened } from './modelPickerOpened';
 import { SettingsSearchAnchor } from './search/SettingsSearchAnchor';
 import { SegmentedRow, SettingsGroup, ToggleRow, useSettingsStyles } from './SettingsControls';
 
-const MODEL_ROW_HEIGHT = 48;
-
 export type WorkKindsChange =
   /** A kind as it should be now, whole; without an `id` a new one in Settings. `work` is the same for an older computer. */
   | { type: 'put'; kind: WorkKind; work?: Record<string, unknown> }
@@ -345,6 +343,7 @@ export function CoordinatorWorkKinds({
   const models = (row: KindRow, inSheet: boolean): ReactNode => (
     <ModelLines
       title={kindTitle(row.kind)}
+      lists={lists}
       kind={row.kind}
       agents={agents}
       noRoom={noRoom}
@@ -362,7 +361,7 @@ export function CoordinatorWorkKinds({
 
   /** The models of the kind the open model sheet is for. */
   const opened = place === null ? [] : modelsOf(place.id);
-  const adds = place !== null && place.at >= opened.length;
+  const adds = lists && place !== null && place.at >= opened.length;
   const modelSheet = (inSheet: boolean) => (
     <ModelMenuSheet
       menu={menu}
@@ -624,6 +623,7 @@ export function HereLine({ onUseSettings }: { onUseSettings?: () => void }) {
 /** A kind's models as the lines of one list, in the order they are used in. */
 function ModelLines({
   title,
+  lists,
   kind,
   agents,
   noRoom,
@@ -632,6 +632,7 @@ function ModelLines({
   onMove,
 }: {
   title: string;
+  lists: boolean;
   kind: WorkKind;
   agents: readonly Agent[];
   noRoom: readonly NoRoom[] | undefined;
@@ -642,6 +643,7 @@ function ModelLines({
   const styles = useSettingsStyles();
   const P = useTranscriptTheme();
   const [drag, setDrag] = useState<{ at: number; dy: number } | null>(null);
+  const centers = useRef<number[]>([]);
   const { models } = kind;
   // Where the one with the most left goes first, the order says nothing.
   const grips = models.length > 1 && kind.mostLeft !== true && !disabled;
@@ -649,7 +651,21 @@ function ModelLines({
     if (to !== from && to >= 0 && to < models.length) onMove(from, to);
   };
   const line = { borderColor: P.ink(0.12) };
-  if (models.length === 0) return null;
+  if (models.length === 0) {
+    if (lists) return null;
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${title}, ${t('Automatic')}`}
+        disabled={disabled}
+        onPress={() => onOpen(0)}
+        style={({ pressed }) => [local.pick, local.pickAlone, pressed && styles.rowPressed]}
+      >
+        <Text style={[styles.value, local.words]}>{t('Automatic')}</Text>
+        <Chevron down />
+      </Pressable>
+    );
+  }
   return (
     <View style={[local.list, line]}>
       {models.map((model, at) => {
@@ -661,6 +677,9 @@ function ModelLines({
         return (
           <View
             key={`${model.agent}:${model.model}:${model.effort}`}
+            onLayout={({ nativeEvent: { layout } }) => {
+              centers.current[at] = layout.y + layout.height / 2;
+            }}
             style={[
               local.model,
               at === 0 ? null : [local.nextModel, line],
@@ -681,8 +700,10 @@ function ModelLines({
                 onMove={(dy) => setDrag({ at, dy })}
                 onDrop={(dy) => {
                   setDrag(null);
-                  const to = at + Math.round(dy / MODEL_ROW_HEIGHT);
-                  move(at, Math.max(0, Math.min(models.length - 1, to)));
+                  // The status can wrap, so use the actual centers of the rows.
+                  const y = centers.current[at] + dy;
+                  const distance = (i: number) => Math.abs(centers.current[i] - y);
+                  move(at, models.reduce((best, _, i) => distance(i) < distance(best) ? i : best, at));
                 }}
                 onCancel={() => setDrag(null)}
               />
@@ -710,7 +731,7 @@ function ModelLines({
                   {label}
                 </Text>
                 {full === null ? null : (
-                  <Text style={styles.linkDescription} numberOfLines={1}>
+                  <Text style={styles.linkDescription}>
                     {full}
                   </Text>
                 )}
@@ -767,12 +788,13 @@ const local = StyleSheet.create({
   dot: { width: 6, height: 6, borderRadius: 3 },
   back: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   list: { marginTop: 4, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8 },
-  model: { flexDirection: 'row', alignItems: 'center', height: MODEL_ROW_HEIGHT },
+  model: { flexDirection: 'row', alignItems: 'center' },
   nextModel: { borderTopWidth: StyleSheet.hairlineWidth },
   pick: {
     flex: 1,
     minWidth: 0,
-    height: MODEL_ROW_HEIGHT - 2,
+    minHeight: 48,
+    paddingVertical: 6,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -786,6 +808,7 @@ const local = StyleSheet.create({
   footer: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 },
   end: { marginLeft: 'auto' },
   action: {
+    maxWidth: '55%',
     minHeight: 32,
     flexDirection: 'row',
     alignItems: 'center',
@@ -793,7 +816,7 @@ const local = StyleSheet.create({
     paddingHorizontal: 12,
     borderRadius: 16,
   },
-  actionText: { fontSize: 14 },
+  actionText: { flexShrink: 1, fontSize: 14 },
   sheet: { flexShrink: 1 },
   sheetBody: { paddingHorizontal: 12, paddingBottom: 12, gap: 12 },
   sheetAction: { alignItems: 'flex-start', paddingHorizontal: 16, paddingTop: 8 },
