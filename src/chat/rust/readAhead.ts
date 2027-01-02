@@ -25,6 +25,7 @@ import { isCloudBoxMachineId } from '../../cloudBoxes/types';
 import { displayStatus } from '../../contract/mobileSummary';
 import { isDemoMachineId } from '../../demo/identity';
 import { useInventoryStore } from '../../inventory/store';
+import { pairingEpoch } from '../../machines/pairingEpoch';
 import { enabledMachines, useMachinesStore } from '../../machines/store';
 import { linkOwes } from '../../remote/linkActivity';
 import { sessionOpensInChatView } from '../../screens/terminal-screen/session-lookups';
@@ -43,6 +44,7 @@ import { chatMachineLink, chatWritesEnd } from './machine-link';
 import { MAX_AGE_MS, onPaintedChatKept, onPaintedChatsForgotten } from './paintedChat';
 import { lastScreenful } from './lastScreenful';
 import { keepChatText } from './textAhead';
+import { sessionChatRpc, type RpcAnswer } from './transport';
 import { wasmCoreBridge } from './wasm-core/bridge';
 
 /** How many chats run. */
@@ -338,6 +340,23 @@ export function somebodyWaits(quietMs: number): boolean {
 /** How often it is looked whether the person did something meanwhile. */
 const WATCH_MS = 100;
 
+/** Whether somebody did something since `began`: a touch, a chat or a page that opens, a message on its way. */
+function personActs(machineId: string, began: number): boolean {
+  const now = Date.now();
+  return personQuietIn(now - began, now) > 0 || anyRustChatOpening() || chatWritesEnd(machineId) !== null;
+}
+
+/**
+ * What a computer answered about a chat whose rows were not made yet, as somebody did something meanwhile.
+ *
+ * CDXC:SessionChat 2027-01-02 WHY: making the rows of a long chat keeps the phone busy. A message sent meanwhile took
+ * 1.4 s until it stood in its chat, and 0.7 s without that. So it stops for the person, and goes on from this answer
+ * once they are quiet: asking again loaded up to 770 KB a second time.
+ */
+let unread: Unread | null = null;
+/** `cut`: as `firstRead` asked for it. */
+type Unread = { key: string; activity: string; at: number; epoch: number; cut: unknown; answer: RpcAnswer | null };
+
 /** Has `work` done if nothing else comes ahead now, and lets nothing else start until it is; null otherwise. */
 export function inTurn<T>(work: () => Promise<T>): Promise<T> | null {
   if (busy) return null;
@@ -363,9 +382,7 @@ export function keepLastRows(target: RustChatTarget): Promise<void> | null {
     reading = { key, activity: chat[0]!.activity };
     const off = new AbortController();
     const stopped = (): boolean => {
-      // A touch since it began, a chat or a page that opens, a message on its way.
-      const acts = personQuietIn(Date.now() - began) > 0 || anyRustChatOpening() || chatWritesEnd(machine.id) !== null;
-      if (acts && !off.signal.aborted) off.abort();
+      if (!off.signal.aborted && personActs(machine.id, began)) off.abort();
       return off.signal.aborted;
     };
     const watch = setInterval(stopped, WATCH_MS);
@@ -387,6 +404,7 @@ async function step(): Promise<void> {
   if (busy || AppState.currentState !== 'active') return;
   if (wasmCoreBridge.currentPage() === null) return later();
   const now = Date.now();
+  if (unread !== null && now - unread.at >= TEXT_AGAIN_MS) unread = null;
   const listed = chatsNow();
   const restOf = (chat: (typeof listed)[number]): number => lineRestsFor(chat.target.machine.id, now);
   // Over a slow line nothing comes ahead, as from a computer out of reach. One that a screen has open costs nothing.
@@ -440,19 +458,32 @@ async function step(): Promise<void> {
   const question = { at: now, kept: false };
   asked.set(next.text, question);
   // What the agent writes from here on may be missing from the answer.
-  reading = { key: next.text, activity: chats.find((chat) => chat.key === next.text)!.activity };
-  let gaveWay = false;
-  const stopped = (): boolean => (gaveWay ||= anyRustChatOpening());
+  const { activity } = chats.find((chat) => chat.key === next.text)!;
+  reading = { key: next.text, activity };
   const target = targetOf(next.text);
+  const { machine } = target;
+  const epoch = pairingEpoch(machine.id);
+  const goesOn = unread?.key === next.text && unread.activity === activity && unread.epoch === epoch;
+  const read: Unread = goesOn ? unread! : { key: next.text, activity, at: now, epoch, cut: null, answer: null };
+  // Before the work: if its chat is opened or forgotten meanwhile, what comes late is not kept.
+  unread = read;
+  const ask = async (params: Record<string, unknown>): Promise<RpcAnswer> => {
+    if (read.answer !== null && read.cut === params.cutToolOutputs) return read.answer;
+    read.cut = params.cutToolOutputs;
+    return (read.answer = await sessionChatRpc(machine, 'readSessionChat', params));
+  };
+  let gaveWay = false;
+  const stopped = (): boolean => (gaveWay ||= personActs(machine.id, now));
   await alone(async () => {
     const askedAt = Date.now();
     const answered = (): void => {
-      if (Date.now() - askedAt > SLOWER_MS) doubtLine(target.machine.id);
+      if (Date.now() - askedAt > SLOWER_MS) doubtLine(machine.id);
     };
-    question.kept = await keepChatText(target, { answered, stopped });
+    question.kept = await keepChatText(target, { answered, stopped, ask });
   });
   // It was not the computer's fault, so it doesn't wait as after one that is too slow.
   if (gaveWay) asked.delete(next.text);
+  if (unread === read && (!gaveWay || read.answer?.error !== null)) unread = null;
   reading = null;
   rested(now);
   later(TEXT_QUIET_MS);
@@ -479,6 +510,7 @@ function end(key: string): void {
 }
 
 function endAll(): void {
+  unread = null;
   for (const key of [...kept.keys()]) end(key);
 }
 
@@ -516,6 +548,8 @@ export function initChatReadAhead(): void {
   onRustChatSeen((key) => {
     notePersonActive();
     giveWay?.(key);
+    // It keeps its own rows from now on.
+    if (unread?.key === key) unread = null;
     later(SEEN_MS);
     if (noted.opened[0] === key) return;
     noted.opened = [key, ...noted.opened.filter((other) => other !== key)].slice(0, MAX_OPENED);
@@ -532,6 +566,7 @@ export function initChatReadAhead(): void {
   // Removed, or paired again and maybe another computer.
   onPaintedChatsForgotten((machineId) => {
     for (const key of [...noted.textOf.keys()]) if ((JSON.parse(key) as string[])[0] === machineId) noted.textOf.delete(key);
+    unread = null;
     saveNoted();
   });
   AppState.addEventListener('change', (state) => {
