@@ -1214,7 +1214,16 @@ export function WorkDock({
     <TranscriptFlagsProvider key="card" value={flags}>
       <TranscriptEnvProvider value={env}>
         {!cardShown ? null : (
-          <View ref={dockColumn} style={[styles.dockColumn, { paddingBottom: gapBelow }, givesWay ? styles.dockGone : null]} onLayout={placeArt}>
+          <View
+            ref={dockColumn}
+            style={[
+              styles.dockColumn,
+              // Where room is short the cards above it scroll (`PassingLines.tsx`); its bar is never cut.
+              { paddingBottom: gapBelow, minHeight: STACK_GAP + lineHeight + headHeight + gapBelow },
+              givesWay ? styles.dockGone : null,
+            ]}
+            onLayout={placeArt}
+          >
             {computerAbove !== null ? (
               <ComputerAbove computer={computerAbove} dispatch={dispatch} onHeight={setLineHeight} />
             ) : null}
