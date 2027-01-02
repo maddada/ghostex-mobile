@@ -12,10 +12,14 @@
  * open.
  */
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
 import { AGENT_ICONS } from '../../../assets/agentIcons.generated';
+import { ChatMenuCopy } from '../../../copy';
+import { t } from '../../../i18n';
+import { GhostexRadii } from '../../../theme/palette';
+import { ANSWER_TOUCH } from '../cards/AnswerGuard';
 import { AccountsPanel } from './AccountsPanel';
 import { ContextPanel } from './ContextPanel';
 import { Glyph, hasGlyph, type GlyphName } from './icons';
@@ -161,7 +165,9 @@ function findSubmenu(rows: readonly MenuRow[], step: SubmenuStep): Page | null {
     (step.id.length > 0 ? candidates.find((row) => str(row, 'id') === step.id) : undefined) ??
     candidates.find((row) => str(row, 'label') === step.label);
   if (found === undefined) return null;
-  return { id: str(found, 'id'), title: str(found, 'label') || step.label, rows: found.children as MenuRow[] };
+  const label = str(found, 'label') || step.label;
+  const title = num(found, 'slot') === null ? label : t(label);
+  return { id: str(found, 'id'), title, rows: rowsOf(found.children) };
 }
 
 /**
@@ -245,6 +251,7 @@ export function menuRows(rows: { [key: string]: unknown }[] | null | undefined):
 export type MenuSheetProps = {
   /** Null closes the sheet. */
   rows: MenuRow[] | null;
+  liveChat?: boolean;
   title?: string;
   onClose: () => void;
   /** Runs a row's command. Return true to keep the sheet open. */
@@ -256,7 +263,7 @@ export type MenuSheetProps = {
   /** A search field over the rows (`MenuSearch`). */
   search?: MenuSearch | null;
   /** Fires when the user navigates into a submenu page. */
-  onOpenSubmenu?: (title: string) => void;
+  onOpenSubmenu?: (id: string) => void;
 };
 
 export function MenuSheet(props: MenuSheetProps) {
@@ -266,6 +273,7 @@ export function MenuSheet(props: MenuSheetProps) {
 
 function MenuSheetBody({
   rows,
+  liveChat,
   title,
   onClose,
   onCommand,
@@ -306,6 +314,13 @@ function MenuSheetBody({
 
   // The `confirm` row or tile waiting for its second tap; any other tap in the sheet, or the sheet closing, ends it.
   const confirm = useConfirmInPlace(page !== null);
+  // A withdrawn offer must not come back armed.
+  useLayoutEffect(() => {
+    if (!liveChat) return;
+    const armed = (row: MenuRow) =>
+      isTrue(row, 'confirm') && !isTrue(row, 'disabled') && confirm.isArmed(confirmKey(row));
+    if (!page?.rows.some((row) => armed(row) || rowsOf(row.tiles ?? row.grid).some(armed))) confirm.disarm();
+  }, [liveChat, page, confirm]);
   const run = (command: MenuRow, keepOpen: boolean): void => {
     confirm.disarm();
     const keep = onCommand(command) === true || keepOpen;
@@ -359,7 +374,7 @@ function MenuSheetBody({
               onOpen={(child) => {
                 confirm.disarm();
                 const submenuTitle = child.title ?? '';
-                onOpenSubmenu?.(submenuTitle);
+                onOpenSubmenu?.(child.id ?? '');
                 setPath([...opened, { id: child.id ?? '', label: submenuTitle }]);
               }}
               confirm={confirm}
@@ -376,6 +391,11 @@ function MenuSheetBody({
  * question must not pass to the one in its place (sessions-screen/sidebar-menu-view.tsx `confirmKey`, the same rule).
  */
 const confirmKey = (row: MenuRow): string => JSON.stringify(row.command);
+
+function spokenName(row: MenuRow, label: string): string {
+  const slot = num(row, 'slot');
+  return slot === null ? label : ChatMenuCopy.position(slot, label);
+}
 
 export function MenuRowView({
   row,
@@ -410,7 +430,8 @@ export function MenuRowView({
   if (accounts !== null) return <AccountsPanel panel={accounts} onCommand={(command, keep) => onRun(command, keep)} />;
   const context = obj(row.context);
   if (context !== null) return <ContextPanel context={context} onCommand={(command) => onRun(command, false)} />;
-  const ownLabel = str(row, 'label');
+  const shortcut = num(row, 'slot') !== null;
+  const ownLabel = shortcut ? t(str(row, 'label')) : str(row, 'label');
   const asks = confirm !== undefined && isTrue(row, 'confirm');
   const armed = asks && confirm.isArmed(confirmKey(row));
   const label = armed ? CONFIRM_ARMED_LABEL : ownLabel;
@@ -422,7 +443,7 @@ export function MenuRowView({
       <View style={styles.heading}>
         <View style={styles.headingLine}>
           <Text style={[styles.headingText, styles.labelText]}>{label}</Text>
-          {headingInfo.length > 0 ? <InfoHint hint={headingInfo} style={styles.info} /> : null}
+          {headingInfo.length > 0 ? <InfoHint hint={headingInfo} style={styles.info} onOpen={confirm?.disarm} /> : null}
         </View>
         {description.length > 0 ? <Text style={styles.headingDescription}>{description}</Text> : null}
       </View>
@@ -437,7 +458,7 @@ export function MenuRowView({
   const description = str(row, 'description');
   const detail = typeof row.detail === 'string' ? row.detail : '';
   const badge = str(row, 'badge');
-  const info = str(row, 'info');
+  const info = shortcut ? t(str(row, 'info')) : str(row, 'info');
   const glyph = glyphForIconPath(row.iconPath);
   const sharedIcon = menuRowSharedIcon(row, glyph, destructive ? P.error : P.primary, 17);
   // A trigger character (`/`, `@`, `+`) in the icon's place: the key that opens the picker.
@@ -449,7 +470,8 @@ export function MenuRowView({
     <Pressable
       accessibilityRole={turnedOn === null ? 'menuitem' : 'switch'}
       accessibilityState={{ disabled, checked: turnedOn ?? checked }}
-      accessibilityLabel={label}
+      accessibilityLabel={spokenName(row, label)}
+      {...(asks ? ANSWER_TOUCH : {})}
       // VoiceOver reads the row as one element, so its (i) text is the row's hint.
       {...(info.length > 0 ? { accessibilityHint: info.replace(/\n/gu, ' ') } : {})}
       disabled={disabled}
@@ -484,7 +506,7 @@ export function MenuRowView({
         <View style={styles.labelLine}>
           <Text
             style={[styles.label, styles.labelText, destructive ? { color: P.error } : null, armed ? styles.armedLabel : null]}
-            numberOfLines={2}
+            numberOfLines={shortcut || command?.action === 'runChatAction' ? undefined : 2}
           >
             {label}
           </Text>
@@ -495,13 +517,14 @@ export function MenuRowView({
           ) : null}
         </View>
         {description.length > 0 ? (
-          <Text style={styles.description} numberOfLines={3}>
+          <Text style={styles.description} numberOfLines={shortcut ? undefined : 3}>
             {description}
           </Text>
         ) : null}
+        {shortcut && detail.length > 0 ? <Text style={styles.description}>{t(detail)}</Text> : null}
       </View>
-      {info.length > 0 ? <InfoHint hint={info} style={styles.info} /> : null}
-      {detail.length > 0 ? (
+      {info.length > 0 ? <InfoHint hint={info} style={styles.info} onOpen={confirm?.disarm} /> : null}
+      {!shortcut && detail.length > 0 ? (
         <Text style={styles.detail} numberOfLines={1}>
           {detail}
         </Text>
@@ -534,7 +557,7 @@ function menuRowSharedIcon(row: MenuRow, glyph: GlyphName | null, color: string,
  * (components/sessions/ContextMenu.tsx `QUICK_ICONS_ONLY_FONT_SCALE`); VoiceOver and TalkBack still read each label. A
  * tile that asks "Are you sure?" shows it all the same, or its second tap would run with no question seen.
  */
-const TILES_ICONS_ONLY_FONT_SCALE = 1.3;
+export const TILES_ICONS_ONLY_FONT_SCALE = 1.3;
 
 /**
  * Tiles to a row in a group's grid (a `grid` row: the phone chat's More, CDXC:ContextMenus 2026-12-06 in gx-core
@@ -561,7 +584,31 @@ function MenuTilesView({
   pad?: number;
 }) {
   const styles = useStyles();
-  if (columns === undefined) return <MenuTilesRow tiles={tiles} {...tileProps} pad={pad} />;
+  if (columns === undefined) {
+    return (
+      <>
+        <MenuTilesRow tiles={tiles} {...tileProps} pad={pad} />
+        {tiles.map((tile) => {
+          const slot = num(tile, 'slot');
+          if (slot === null) return null;
+          const info = str(tile, 'info');
+          const detail = str(tile, 'detail');
+          const description = str(tile, 'description');
+          if (!info && !detail && !description) return null;
+          return (
+            <View key={slot} style={styles.tileNote}>
+              <View style={styles.headingLine}>
+                <Text style={[styles.label, styles.labelText]}>{`${slot} · ${t(str(tile, 'label'))}`}</Text>
+                {info ? <InfoHint hint={t(info)} style={styles.tileInfo} onOpen={tileProps.confirm?.disarm} /> : null}
+              </View>
+              {detail ? <Text style={styles.description}>{t(detail)}</Text> : null}
+              {description ? <Text style={styles.description}>{description}</Text> : null}
+            </View>
+          );
+        })}
+      </>
+    );
+  }
   const lines: MenuRow[][] = [];
   for (let start = 0; start < tiles.length; start += columns) lines.push(tiles.slice(start, start + columns));
   return (
@@ -594,10 +641,13 @@ function MenuTilesRow({
   return (
     <View style={styles.tiles}>
       {tiles.map((tile, index) => {
-        const ownLabel = str(tile, 'label');
+        if (isTrue(tile, 'gap')) return <View key={`gap:${index}`} style={styles.tileSpacer} />;
+        const shortcut = num(tile, 'slot') !== null;
+        const ownLabel = shortcut ? t(str(tile, 'label')) : str(tile, 'label');
         const asks = confirm !== undefined && isTrue(tile, 'confirm');
         const armed = asks && confirm.isArmed(confirmKey(tile));
         const label = armed ? CONFIRM_ARMED_LABEL : ownLabel;
+        const lines = shortcut ? undefined : 2;
         const children = Array.isArray(tile.children) ? (tile.children as MenuRow[]) : null;
         const command = obj(tile.command);
         const disabled = isTrue(tile, 'disabled') || (children === null && command === null);
@@ -609,10 +659,11 @@ function MenuTilesRow({
           (glyph !== null ? <Glyph name={glyph} size={18} color={P.primary} /> : null);
         return (
           <Pressable
-            key={`${index}:${ownLabel}`}
+            key={str(tile, 'id') || str(tile, 'tileKey')}
             accessibilityRole="menuitem"
             accessibilityState={{ disabled, checked }}
-            accessibilityLabel={label}
+            accessibilityLabel={spokenName(tile, label)}
+            {...(asks ? ANSWER_TOUCH : {})}
             disabled={disabled}
             onPress={() => {
               if (children !== null) onOpen({ id: str(tile, 'id'), title: label, rows: children });
@@ -631,8 +682,8 @@ function MenuTilesRow({
           >
             {icon}
             {iconsOnly && !armed ? null : (
-              <Text style={[styles.tileLabel, armed ? styles.armedLabel : null]} numberOfLines={2}>
-                {armed ? label : str(tile, 'tileLabel') || label}
+              <Text style={[styles.tileLabel, armed ? styles.armedLabel : null]} numberOfLines={lines}>
+                {shortcut ? t(str(tile, 'tileLabel')) || label : armed ? label : str(tile, 'tileLabel') || label}
               </Text>
             )}
             {badge.length > 0 ? (
@@ -718,6 +769,14 @@ const useStyles = themedStyles((P) => ({
   grid: { paddingBottom: 2 },
   // The tile's side padding too: Yoga adds padding on top of `flex: 1`, so without it a short row's tiles grew wider.
   tileSpacer: { flex: 1, minWidth: 0, paddingHorizontal: 4 },
+  tileNote: {
+    marginHorizontal: 4,
+    marginBottom: 6,
+    padding: 8,
+    borderRadius: GhostexRadii.card,
+    backgroundColor: P.controlPressed,
+  },
+  tileInfo: { alignSelf: 'center', width: 44, height: 44 },
   tileBadge: { position: 'absolute', top: 6, right: 6 },
   tileChecked: { borderWidth: StyleSheet.hairlineWidth, borderColor: P.menuBorder },
   tilePressed: { opacity: 0.7 },

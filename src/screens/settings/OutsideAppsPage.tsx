@@ -309,6 +309,7 @@ function Home({
               <LinkRow
                 key={app.id}
                 title={app.name}
+                verbatim
                 icon={<AppLogo kind={app.kind} />}
                 description={appLine(app, now)}
                 onPress={() => onView({ kind: 'app', id: app.id })}
@@ -318,6 +319,7 @@ function Home({
               <LinkRow
                 key={app.id}
                 title={app.name}
+                verbatim
                 icon={<AppLogo kind={null} />}
                 description={OutsideAppsCopy.newer}
                 value={confirm.label(app.id, OutsideAppsCopy.remove)}
@@ -343,6 +345,7 @@ function Home({
               <ToggleRow
                 key={`${visitor.computerId}/${visitor.appId}`}
                 label={visitor.name}
+                verbatim
                 help={visitorLine(visitor, now)}
                 value={!visitor.stopped}
                 onValueChange={(on) => {
@@ -396,7 +399,7 @@ function AppView({
     <>
       <BackRow label={OutsideAppsCopy.back} onPress={onBack} />
       <SettingsSection name="settings:outsideApps:app">
-        <SectionHeader title={app.name} />
+        <SectionHeader title={app.name} verbatim />
         <Caption>{appLine(app, Date.now())}</Caption>
         <SettingsGroup>
           <ToggleRow

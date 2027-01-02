@@ -66,6 +66,29 @@ const { searchSettings } = await import('./settingsSearchIndex');
 const { focusedAnchor } = await import('./settingsSearchFocus');
 const { SessionGroupsCopy } = await import('../../../copy');
 
+test('Customize Menu lands on its Chat box row even without a terminal button', () => {
+  const section = 'settings:chat:chat-box';
+  const target = { section, kind: 'row' as const, label: 'Customize Menu' };
+  const anchors = [
+    { section, kind: 'header' as const, label: 'Chat box' },
+    target,
+    { ...target, label: 'Context ring in the chat box' },
+  ];
+  for (const sidebar of ['project', 'unified'] as const) {
+    const matches = searchSettings('Customize Menu', ['chat', 'terminal'], sidebar, {
+      terminalButton: false,
+      sessionMode: false,
+      defaultAgentView: false,
+      agentsInTerminal: false,
+    });
+    expect(matches.map((result) => result.page)).toEqual(['chat']);
+    const hit = matches[0];
+    if (hit?.focus === undefined) throw new Error('Missing focus for Customize Menu');
+    expect(hit.breadcrumb).toBe('Chat › Chat box');
+    expect(focusedAnchor(anchors, hit.focus)).toEqual({ anchor: target, exact: true });
+  }
+});
+
 test('short session IDs open the phone switch in either sidebar', () => {
   const title = 'Show short session IDs';
   for (const sidebar of ['project', 'unified'] as const) {

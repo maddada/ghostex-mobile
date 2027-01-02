@@ -195,6 +195,9 @@ export function SessionTagsSection({
               <View style={styles.toggle}>
                 <ToggleRow
                   label={name}
+                  verbatim={
+                    !isStatusTagId(item.id) && item.kind !== 'untagged' && BUILTIN_LABELS[item.id] === undefined
+                  }
                   icon={Glyph === null || color === null ? undefined : <Glyph size={18} color={color} />}
                   value={item.enabled && item.visible}
                   onValueChange={(next) => setShown(item.id, next)}

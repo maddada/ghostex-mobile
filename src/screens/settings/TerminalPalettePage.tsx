@@ -53,6 +53,7 @@ export default function TerminalPalettePage({ dark }: { dark: boolean }) {
     ({ item }: { item: string }) => (
       <ChoiceRow
         label={terminalPaletteLabel(item)}
+        verbatim
         selected={item === current}
         onPress={() => patchThemeSettings({ [key]: item })}
       />

@@ -340,6 +340,7 @@ function CollabBody({
                 <LinkRow
                   key={share.shareId}
                   title={maskShareTitle(share.title)}
+                  verbatim
                   description={`${share.viewers.length} watching · link ${ends(share.expiresAtMs)} · Tap to stop sharing`}
                   onPress={() => void send({ op: 'stop', shareId: share.shareId })}
                 />

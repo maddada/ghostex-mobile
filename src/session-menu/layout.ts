@@ -104,7 +104,7 @@ function parseLayout(value: unknown): SessionMenuLayout {
 }
 
 /** The copy bundled with this code, for whenever the core has not answered. */
-const BUNDLED_LAYOUT: SessionMenuLayout = parseLayout(BUNDLED_LAYOUT_JSON);
+export const BUNDLED_LAYOUT: SessionMenuLayout = parseLayout(BUNDLED_LAYOUT_JSON);
 
 type LayoutState = {
   /** The core's answer, once it came. */

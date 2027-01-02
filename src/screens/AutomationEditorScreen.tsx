@@ -326,7 +326,7 @@ export default function AutomationEditorScreen({ navigation, route }: Props) {
             sheetTitle={AutomationEditorCopy.chooseProject}
             unset={AutomationEditorCopy.chooseProject}
             value={draft.projectId}
-            options={projects.map((entry) => ({ value: entry.projectId, label: masked(entry.label) }))}
+            options={projects.map((entry) => ({ value: entry.projectId, label: masked(entry.label), verbatim: true }))}
             onChange={(next) => {
               const picked = projects.find((entry) => entry.projectId === next);
               // A new one starts in a worktree wherever the project can have them, as on the desktop.
@@ -342,7 +342,7 @@ export default function AutomationEditorScreen({ navigation, route }: Props) {
             sheetTitle={AutomationEditorCopy.chooseAgent}
             unset={AutomationEditorCopy.chooseAgent}
             value={draft.agentId}
-            options={agents.map((entry) => ({ value: entry.agentId, label: entry.label }))}
+            options={agents.map((entry) => ({ value: entry.agentId, label: entry.label, verbatim: true }))}
             onChange={(agentId) => change({ agentId })}
           />
         </SettingsGroup>

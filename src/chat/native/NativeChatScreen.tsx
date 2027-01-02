@@ -91,6 +91,7 @@ import { DOCK_BAR_HEIGHT, DOCK_LEAST_HEIGHT, InboxPlaceholder, WorkDock, dockHei
 import { SuggestedPromptPill, suggestedPromptGapBelow } from './cards/SuggestedPromptPill';
 import { SUGGESTED_PROMPTS_ON_PHONE } from './cards/suggestedPromptsOnPhone';
 import { useChatColumn } from './chatColumn';
+import { runChatAction } from './composer/chatProjectActions';
 import { useKeptDockCap } from './keptDockCap';
 import { ChatPlacementProvider, type ChatPlacement } from './chatPlacement';
 import ChatTitlePlace from './ChatTitlePlace';
@@ -718,7 +719,17 @@ export default function NativeChatScreen({
   const exportCount = useRef(0);
   const hostAction = useCallback(
     (action: string, params: Record<string, unknown> = {}) => {
-      if (action === 'terminalView') onSwitchToTerminal();
+      if (action === 'customizeMenu' || action === 'runChatAction') {
+        if (!inView || !voiceNavigation.isFocused()) return;
+        if (action === 'customizeMenu') voiceNavigation.navigate('SettingsPage', { page: 'customizeMenu' });
+        else
+          void runChatAction(
+            { machineId: machine.id, projectId, sessionId },
+            params,
+            (target) => voiceNavigation.navigate('WebPreview', { machineId: machine.id, ...target }),
+            (url) => Linking.openURL(url),
+          ).catch((error: unknown) => show(error instanceof Error ? error.message : String(error), true));
+      } else if (action === 'terminalView') onSwitchToTerminal();
       else if (action === 'switchToTerminal') askOrShowTerminal();
       else if (action === 'pickModel') setModelRequestId((current) => current + 1);
       else if (action === 'openAgentSettings') {
@@ -808,6 +819,7 @@ export default function NativeChatScreen({
     [
       chatGbot,
       hostActions,
+      inView,
       machine,
       machineName,
       onHostAction,
