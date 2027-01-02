@@ -131,11 +131,14 @@ export function TranscriptMenuSheet({
     if (selectedOnly) return served.length > 0 ? served : null;
     // The message's own actions: the phone shows none of them until the message is held (desktop
     // shows them on hover).
-    const own = request.actions.map((action, index) => ({
-      label: action.label,
-      iconPath: `titlebar/${action.icon}.svg`,
-      command: { type: 'messageAction', index },
-    }));
+    const own = request.actions.flatMap((action, index): MenuRow[] => [
+      {
+        label: action.label,
+        iconPath: `titlebar/${action.icon}.svg`,
+        command: { type: 'messageAction', index },
+      },
+      ...(action.ends === true ? [{ separator: true }] : []),
+    ]);
     // A prompt or reply held beside its words: its own rows alone, Copy for its whole text first,
     // as desktop's right press with nothing selected (Copy message, then the message's rows).
     if (request.message) {
