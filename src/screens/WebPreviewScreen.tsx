@@ -21,6 +21,9 @@
  * page instead (see `buildLinkRewriteScript`), because a cancelled-and-reissued
  * navigation would lose the request body.
  *
+ * CDXC:Browser 2027-01-01 DECISION:
+ * User, of the header's two rows: "this top part is very very huge, it's taking up way too much space. Maybe the address bar can be small, like just the button I click to change the address, shouldn't be these two lines." One row: Close, the short address as a button that opens the whole one for editing, Reload, and a menu with the rest.
+ *
  * The same preview (`WebPreviewView`) fills a browser pane on the iPhone Duo (`src/panes/BrowserPane.tsx`) with a
  * compact toolbar of its own; its forwards are its own and go when the pane does.
  */
@@ -36,9 +39,7 @@ import {
   Linking,
   Pressable,
   Text,
-  TextInput,
   View,
-  type TextInputInstance,
   type ViewInstance,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -64,9 +65,9 @@ import {
 } from '../components/common/verticalBar/VerticalBarArea';
 import { useBroadcastAllowStore } from '../broadcast/allowList';
 import { maskUrlForDisplay, maskUrlSecrets } from '../broadcast/mask';
-import { useWasmMaskedText } from '../broadcast/wasmMask';
 import BroadcastCover from '../components/common/BroadcastCover';
-import ContextMenu, { type MenuAnchor } from '../components/sessions/ContextMenu';
+import SheetBackdrop from '../components/common/SheetBackdrop';
+import ContextMenu, { type ContextMenuItem, type MenuAnchor } from '../components/sessions/ContextMenu';
 import {
   ArrowIcon,
   CloseIcon,
@@ -95,9 +96,10 @@ import {
   isLoopbackHost,
   localPreviewUrl,
   parseHttpUrl,
-  parseAddressInput,
   remoteDisplayAddress,
+  shortAddress,
 } from '../webPreview/urls';
+import { AddressButton, AddressField } from './web-preview/AddressRow';
 import { BAND_ROW_HEIGHT, BAND_ROW_PADDING, TOOLBAR_BUTTON_SIZE, TOOLBAR_PADDING, useWebPreviewStyles } from './web-preview/styles';
 import { showAlert } from '../components/common/dialog/alert';
 import { useHeldLinkMenu } from '../webPreview/HeldLinkMenu';
@@ -342,16 +344,17 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
   // site alone, a site allowed in one preview opened uncovered in the next (CodeRabbit review).
   const [previewGrantId] = useState(() => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
   const [editingAddress, setEditingAddress] = useState(false);
-  const [broadcastAddressInput, setBroadcastAddressInput] = useState('');
+  const [addressInvalid, setAddressInvalid] = useState(false);
+  const endAddressEdit = useCallback((): void => {
+    setEditingAddress(false);
+    setAddressInvalid(false);
+  }, []);
   // Keeps an already-allowed tab uncovered across redirects (e.g. www.x.com -> x.com -> app.x.com)
   // until Broadcast mode turns off or the user navigates to a new address manually.
   const [tabAllowedInBroadcast, setTabAllowedInBroadcast] = useState(false);
   useEffect(() => {
     if (!broadcastMode) setTabAllowedInBroadcast(false);
   }, [broadcastMode]);
-  const [addressDraft, setAddressDraft] = useState(() => addressText(address));
-  const editingAddressRef = useRef(false);
-  const addressInputRef = useRef<TextInputInstance>(null);
   // A pane remembers the page on screen (its title, and the full-screen preview it opens folded).
   const addressPage = JSON.stringify(
     address.kind === 'external'
@@ -361,10 +364,6 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
   useEffect(() => {
     onPage?.(JSON.parse(addressPage) as RootStackParamList['WebPreview']);
   }, [addressPage, onPage]);
-  const [addressError, setAddressError] = useState<string | null>(null);
-  useEffect(() => {
-    if (!editingAddressRef.current) setAddressDraft(addressText(address));
-  }, [address]);
   const [source, setSource] = useState<PreviewSource | null>(null);
   const [currentUrl, setCurrentUrl] = useState<string | null>(null);
   const currentUrlRef = useRef<string | null>(null);
@@ -552,28 +551,15 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
     [loadUri, machineId, openRemotePort, showDemoPage],
   );
 
-  const submitAddress = useCallback((): void => {
-    const rawInput = broadcastMode && !isLocalPreviewRef.current ? broadcastAddressInput : addressDraft;
-    if (broadcastMode && !isLocalPreviewRef.current && rawInput.trim().length === 0) {
-      editingAddressRef.current = false;
-      setEditingAddress(false);
-      addressInputRef.current?.blur();
-      return;
-    }
-    const url = parseAddressInput(rawInput);
-    if (url === null) {
-      setAddressError(WebPreviewCopy.invalidAddress);
-      return;
-    }
-    editingAddressRef.current = false;
-    setEditingAddress(false);
-    setBroadcastAddressInput('');
-    addressInputRef.current?.blur();
-    setAddressError(null);
-    setTabAllowedInBroadcast(false);
-    setAddressDraft(url);
-    openAddress(url);
-  }, [addressDraft, broadcastAddressInput, broadcastMode, openAddress]);
+  /** An address entered in the header. */
+  const openEnteredAddress = useCallback(
+    (url: string): void => {
+      endAddressEdit();
+      setTabAllowedInBroadcast(false);
+      openAddress(url);
+    },
+    [endAddressEdit, openAddress],
+  );
 
   /*
    * Retry re-establishes only the port that failed. The forward it is replacing
@@ -762,7 +748,7 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
   const livePage =
     (page.url !== undefined ? visualPageAddress(page.url) !== null : pageIdOfPath(page.path ?? '') !== null) &&
     (currentUrl === null || visualPageAddress(currentUrl) !== null);
-  /** The Back arrow: on a Live page it closes at once (CDXC:LivePages 2026-12-31 in chat/native/cards/PageSheet.tsx). */
+  /** The Back button: on a Live page it closes at once (CDXC:LivePages 2026-12-31 in chat/native/cards/PageSheet.tsx). */
   const back = livePage ? onClose : goBack;
   const backOff = !canGoBack && !livePage;
 
@@ -807,10 +793,15 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
     });
   }, [address.kind, currentUrl]);
 
-  // Android's back gesture walks the page's history before leaving the preview; a Live page closes at once.
+  // Android's back gesture ends editing the address, then walks the page's history before leaving the preview; a Live
+  // page closes at once.
   useFocusEffect(
     useCallback(() => {
       const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (editingAddress) {
+          endAddressEdit();
+          return true;
+        }
         if (livePage) {
           onClose();
           return true;
@@ -820,7 +811,7 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
         return true;
       });
       return () => subscription.remove();
-    }, [canGoBack, livePage, onClose]),
+    }, [canGoBack, editingAddress, endAddressEdit, livePage, onClose]),
   );
 
   const linkRewriteScript = useMemo(
@@ -835,14 +826,14 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
   );
 
   // On the iPhone Duo's side bar: Close, Back,
-  // Reload and "More options", whose menu holds Forward, Desktop Site and Open in Browser, and Reload
-  // too while the side bar has no room for it. Same labels, actions and states as the toolbar. The
-  // address field takes the keyboard.
+  // Reload and "More options", whose menu holds Forward, the computer's view and Open in Browser, and Reload
+  // too while the side bar has no room for it. Same labels, actions and states as the toolbar, whose menu holds
+  // Back as well. The address field takes the keyboard.
   const isFocused = useIsFocused();
   // A pane's buttons stand in its own row, never in the side bar or the status band.
   const inRail = !inPane && headerPlacement.kind === 'rail' && isFocused;
-  // The "…" menu while open, at its button. It stays open when the pose changes,
-  // following its button, or centred while the toolbar holds its items instead (status band, top).
+  // The "…" menu while open, at its button, or centred where a header's menus are (`ContextMenu`). It stays open when
+  // the pose changes, following its button.
   const [railMenu, setRailMenu] = useState<{ anchor?: MenuAnchor } | null>(null);
   const moreButtonRef = useRef<ViewInstance | null>(null);
   const railMenuAnchor = useLiveMenuAnchor(
@@ -912,9 +903,13 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
   );
   const overflowEntries = inBand ? bandOverflow.menu : railOverflow;
   const reloadEntry = railButtons.entries.find((entry) => entry.key === 'reload');
+  const backEntry = railButtons.entries.find((entry) => entry.key === 'back');
+  // The one-row header has no Back of its own. A Live page's would only close it, as the X beside it does.
+  const backInMenu = !inPane && headerPlacement.kind === 'top' && !livePage;
   const railMenuEntries = useMemo<RailEntry[]>(
     () => [
       ...overflowEntries,
+      ...(backInMenu && backEntry !== undefined ? [backEntry] : []),
       ...(inPane && !paneShowsReload && reloadEntry !== undefined ? [reloadEntry] : []),
       ...(inPane && paneShowsForward
         ? []
@@ -929,13 +924,10 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
           ]),
       {
         key: 'desktop-site',
-        label: WebPreviewCopy.desktopSiteLabel,
-        icon: (size) => (
-          <DesktopIcon size={size} color={desktopMode ? appearance.accent : appearance.foreground} />
-        ),
+        label: desktopMode ? WebPreviewCopy.showAsOnPhone : WebPreviewCopy.showAsOnComputer,
+        icon: (size) => <DesktopIcon size={size} color={appearance.foreground} />,
         onPress: toggleDesktopSite,
         disabled: siteKey === null || failure !== null,
-        selected: desktopMode,
       },
       {
         key: 'open-in-browser',
@@ -947,6 +939,8 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
     ],
     [
       address.kind,
+      backEntry,
+      backInMenu,
       canGoForward,
       currentUrl,
       desktopMode,
@@ -963,6 +957,12 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
       appearance,
     ],
   );
+
+  // What these two entries do, or why one is off, stands behind their (i).
+  const menuInfo: Record<string, string | undefined> = {
+    'rail-desktop-site': WebPreviewCopy.showAsOnComputerInfo,
+    'rail-open-in-browser': address.kind === 'remote' ? WebPreviewCopy.openInBrowserOnComputer : undefined,
+  };
 
   /*
    * RNCWebView keeps the WebView mounted and draws this over it, so the page's
@@ -988,72 +988,49 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
     address.kind === 'external' ? parseHttpUrl(address.url) : currentUrl !== null ? parseHttpUrl(currentUrl) : null;
   const isLocalPreview =
     address.kind === 'remote' || (parsedAddressUrl !== null && isLoopbackHost(parsedAddressUrl.host));
-  const isLocalPreviewRef = useRef(isLocalPreview);
-  isLocalPreviewRef.current = isLocalPreview;
   const normalizedHost = parsedAddressUrl !== null ? parsedAddressUrl.host.replace(/^www\./, '') : null;
   const webAllowKey = `${previewGrantId}:${siteKey ?? normalizedHost ?? (address.kind === 'external' ? address.url : 'web')}`;
   const webCovered = broadcastMode && !isLocalPreview && !tabAllowedInBroadcast && !allowedWebKeys[webAllowKey];
   const maskAddressField = broadcastMode && !isLocalPreview;
-  // A local preview's bar is the real address while it is edited; otherwise Broadcast mode shows its values as dots.
-  const shownAddressValue = maskAddressField
-    ? editingAddress
-      ? broadcastAddressInput
-      : maskUrlForDisplay(addressDraft, { siteOnly: true })
-    : broadcastMode && !editingAddress
-      ? maskUrlSecrets(addressDraft)
-      : addressDraft;
+  const fullAddress = addressText(address);
+  // A local preview's address is the real one while it is edited; otherwise Broadcast mode shows its values as dots.
+  const shownAddress = maskAddressField
+    ? maskUrlForDisplay(fullAddress, { siteOnly: true })
+    : broadcastMode
+      ? maskUrlSecrets(fullAddress)
+      : fullAddress;
 
-  const addressBar = (
-    <View style={[styles.addressBar, inPane && styles.paneAddressBar]}>
-      <TextInput
-        keyboardAppearance={appearance.light ? 'light' : 'dark'}
-        ref={addressInputRef}
-        style={styles.addressText}
-        value={shownAddressValue}
-        onFocus={() => {
-          editingAddressRef.current = true;
-          setEditingAddress(true);
-          if (maskAddressField) setBroadcastAddressInput('');
-        }}
-        onBlur={() => {
-          editingAddressRef.current = false;
-          setEditingAddress(false);
-          setBroadcastAddressInput('');
-        }}
-        onChangeText={(value) => {
-          if (maskAddressField) {
-            setBroadcastAddressInput(value);
-          } else {
-            setAddressDraft(value);
-          }
-          setAddressError(null);
-        }}
-        onSubmitEditing={submitAddress}
-        accessibilityLabel={WebPreviewCopy.manualSection}
-        placeholder={maskAddressField ? 'Enter a new URL or port' : WebPreviewCopy.manualPlaceholder}
-        placeholderTextColor={appearance.muted}
-        keyboardType="url"
-        returnKeyType="go"
-        submitBehavior="submit"
-        autoCapitalize="none"
-        autoCorrect={false}
-        spellCheck={false}
-        selectTextOnFocus={!maskAddressField}
-      />
-      <ToolbarButton
-        label={WebPreviewCopy.openButton}
-        onPress={submitAddress}
-        icon={<ArrowIcon direction="right" size={18} color={appearance.foreground} />}
-      />
-    </View>
+  const addressRow = editingAddress ? (
+    <AddressField
+      key={maskAddressField ? 'masked' : 'whole'}
+      address={fullAddress}
+      masked={maskAddressField}
+      onOpen={openEnteredAddress}
+      onCancel={endAddressEdit}
+      onInvalid={setAddressInvalid}
+    />
+  ) : (
+    <AddressButton
+      shown={maskAddressField ? shownAddress : shortAddress(shownAddress)}
+      onPress={() => setEditingAddress(true)}
+    />
   );
-  const shownAddressError = useWasmMaskedText(addressError ?? '');
-  const addressAlert =
-    addressError !== null ? (
-      <Text accessibilityRole="alert" style={styles.errorBannerBody}>
-        {shownAddressError}
-      </Text>
-    ) : null;
+  const moreButton = (
+    <ToolbarButton
+      buttonRef={moreButtonRef}
+      label={DuoChromeCopy.more}
+      onPress={() => measureInWindow(moreButtonRef, (anchor) => setRailMenu({ anchor }))}
+      icon={<EllipsisIcon size={18} color={appearance.foreground} />}
+    />
+  );
+  const reloadButton = (
+    <ToolbarButton
+      label={WebPreviewCopy.reloadLabel}
+      disabled={reloadDisabled}
+      onPress={reload}
+      icon={<RefreshIcon size={18} color={appearance.foreground} />}
+    />
+  );
 
   return (
     <View style={[styles.screen, { paddingBottom: inPane ? 0 : insets.bottom }]}>
@@ -1069,37 +1046,30 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
             },
           ]}
         >
-          <View style={styles.paneToolbarRow} onLayout={(event) => setPaneWidth(event.nativeEvent.layout.width)}>
-            <ToolbarButton
-              label={WebPreviewCopy.backLabel}
-              onPress={canGoBack ? back : onClose}
-              icon={<ArrowIcon direction="left" size={18} color={appearance.foreground} />}
-            />
-            {paneShowsForward ? (
-              <ToolbarButton
-                label={WebPreviewCopy.forwardLabel}
-                disabled={!canGoForward}
-                onPress={goForward}
-                icon={<ArrowIcon direction="right" size={18} color={appearance.foreground} />}
-              />
-            ) : null}
-            {addressBar}
-            {paneShowsReload ? (
-              <ToolbarButton
-                label={WebPreviewCopy.reloadLabel}
-                disabled={reloadDisabled}
-                onPress={reload}
-                icon={<RefreshIcon size={18} color={appearance.foreground} />}
-              />
-            ) : null}
-            <ToolbarButton
-              buttonRef={moreButtonRef}
-              label={DuoChromeCopy.more}
-              onPress={() => measureInWindow(moreButtonRef, (anchor) => setRailMenu({ anchor }))}
-              icon={<EllipsisIcon size={18} color={appearance.foreground} />}
-            />
+          <View style={styles.toolbarRow} onLayout={(event) => setPaneWidth(event.nativeEvent.layout.width)}>
+            {editingAddress ? (
+              addressRow
+            ) : (
+              <>
+                <ToolbarButton
+                  label={WebPreviewCopy.backLabel}
+                  onPress={canGoBack ? back : onClose}
+                  icon={<ArrowIcon direction="left" size={18} color={appearance.foreground} />}
+                />
+                {paneShowsForward ? (
+                  <ToolbarButton
+                    label={WebPreviewCopy.forwardLabel}
+                    disabled={!canGoForward}
+                    onPress={goForward}
+                    icon={<ArrowIcon direction="right" size={18} color={appearance.foreground} />}
+                  />
+                ) : null}
+                {addressRow}
+                {paneShowsReload ? reloadButton : null}
+                {moreButton}
+              </>
+            )}
           </View>
-          {addressAlert}
         </View>
       ) : (
         <View
@@ -1109,7 +1079,7 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
             // its background running on under the side bar.
             headerPlacement.kind === 'rail'
               ? [{ paddingTop: contentTop }, barBackgroundToEdges(bar, TOOLBAR_PADDING)]
-              : { paddingTop: insets.top + 6 },
+              : { paddingTop: insets.top + 2 },
           ]}
         >
           {/* On the iPhone Duo unfolded in portrait the buttons stand in the status band; the address row stays below it.
@@ -1137,50 +1107,23 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
                   />
                 ))}
             </View>
-          ) : headerPlacement.kind === 'rail' ? null : (
-            <View style={[styles.toolbarButtons]}>
-              <ToolbarButton
-                label={WebPreviewCopy.closeLabel}
-                onPress={onClose}
-                icon={<CloseIcon size={18} color={appearance.foreground} />}
-              />
-              <View style={styles.toolbarNavGroup}>
+          ) : null}
+          <View style={styles.toolbarRow}>
+            {headerPlacement.kind !== 'top' || editingAddress ? (
+              addressRow
+            ) : (
+              <>
                 <ToolbarButton
-                  label={WebPreviewCopy.backLabel}
-                  disabled={backOff}
-                  onPress={back}
-                  icon={<ArrowIcon direction="left" size={18} color={appearance.foreground} />}
+                  label={WebPreviewCopy.closeLabel}
+                  onPress={onClose}
+                  icon={<CloseIcon size={18} color={appearance.foreground} />}
                 />
-                <ToolbarButton
-                  label={WebPreviewCopy.forwardLabel}
-                  disabled={!canGoForward}
-                  onPress={goForward}
-                  icon={<ArrowIcon direction="right" size={18} color={appearance.foreground} />}
-                />
-                <ToolbarButton
-                  label={WebPreviewCopy.reloadLabel}
-                  disabled={source === null || failure !== null}
-                  onPress={reload}
-                  icon={<RefreshIcon size={18} color={appearance.foreground} />}
-                />
-              </View>
-              <ToolbarButton
-                label={WebPreviewCopy.desktopSiteLabel}
-                disabled={siteKey === null || failure !== null}
-                active={desktopMode}
-                onPress={toggleDesktopSite}
-                icon={<DesktopIcon size={18} color={desktopMode ? appearance.accent : appearance.foreground} />}
-              />
-              <ToolbarButton
-                label={WebPreviewCopy.openInBrowserLabel}
-                disabled={currentUrl === null || address.kind === 'remote'}
-                onPress={openInBrowser}
-                icon={<ExternalLinkIcon size={18} color={appearance.foreground} />}
-              />
-            </View>
-          )}
-          {addressBar}
-          {addressAlert}
+                {addressRow}
+                {reloadButton}
+                {moreButton}
+              </>
+            )}
+          </View>
         </View>
       )}
 
@@ -1265,14 +1208,27 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
           {(connecting || pageLoading) && source !== null && failure === null ? (
             <LoadProgressBar progress={pageLoading ? loadProgress : 0} />
           ) : null}
+          {editingAddress ? (
+            <View style={styles.addressScrim}>
+              <SheetBackdrop onPress={endAddressEdit} hasCloseButton />
+              {addressInvalid ? (
+                <View accessibilityRole="alert" style={styles.addressAlert}>
+                  <Text style={styles.errorBannerBody}>{WebPreviewCopy.invalidAddress}</Text>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
         </View>
       </View>
       {heldLinkMenu.menu}
       {railMenu !== null ? (
         <ContextMenu
           visible
-          title={WebPreviewCopy.previewTitle}
-          items={railMenuItems(railMenuEntries, () => setRailMenu(null))}
+          title={shownAddress}
+          items={railMenuItems(railMenuEntries, () => setRailMenu(null)).map((item) => {
+            const info = item.kind === 'item' ? menuInfo[item.key] : undefined;
+            return info === undefined ? item : ({ ...item, info } as ContextMenuItem);
+          })}
           onClose={() => setRailMenu(null)}
           anchor={railMenuAnchor}
         />
@@ -1369,7 +1325,6 @@ function PreviewFailure({
 }
 
 function ToolbarButton({
-  active,
   buttonRef,
   disabled,
   icon,
@@ -1378,8 +1333,6 @@ function ToolbarButton({
 }: {
   /** The button's own view, for a menu that stands at it (the band's "…"). */
   buttonRef?: RefObject<ViewInstance | null>;
-  /** A switch that is on: the button reads as pressed in and is announced as a checked switch. */
-  active?: boolean;
   disabled?: boolean;
   icon: ReactNode;
   label: string;
@@ -1390,14 +1343,14 @@ function ToolbarButton({
   return (
     <Pressable
       ref={buttonRef}
-      accessibilityRole={active === undefined ? 'button' : 'switch'}
+      accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={active === undefined ? { disabled: isDisabled } : { disabled: isDisabled, checked: active }}
+      accessibilityState={{ disabled: isDisabled }}
       disabled={isDisabled}
       onPress={onPress}
       style={({ pressed }) => [
         styles.toolbarButton,
-        (pressed || active === true) && !isDisabled && styles.toolbarButtonPressed,
+        pressed && !isDisabled && styles.toolbarButtonPressed,
         isDisabled && styles.toolbarButtonDisabled,
       ]}
     >

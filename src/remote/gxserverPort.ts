@@ -25,7 +25,8 @@ import { GXSERVER_FORWARD_HOST } from '../chat/rust/serverEndpoint';
 import type { MachineConnectionTarget } from '../machines/credentials';
 import { pairingEpoch, samePairing } from '../machines/pairingEpoch';
 import { ensureConnected } from '../inventory/client';
-import { earlyOutcomes } from './earlyConnect';
+import { earlyOutcomes, keepEarlyForward } from './earlyConnect';
+import { timed } from '../netlog/netlog';
 import { onAttemptFailed, onSignInRefused } from './signInRefusal';
 
 /** How often a port on the tunnel is asked for while the connection attempt has not begun the tunnel yet. */
@@ -107,7 +108,12 @@ async function openDirect(machine: MachineConnectionTarget, remotePort: number):
   if (underWay?.remotePort === remotePort) return underWay.port;
   const epoch = pairingEpoch(machine.id);
   const port = (async () => {
-    const opened = await GhostexNative.openTailcatPort?.(machine.id, remotePort).catch(() => null);
+    const opened = await timed(
+      machine.id,
+      'forward.open',
+      () => GhostexNative.openTailcatPort?.(machine.id, remotePort) ?? Promise.resolve(null),
+      { direct: true },
+    ).catch(() => null);
     if (!opened || overSsh.has(machine.id) || !samePairing(machine.id, epoch)) return null;
     if (!checked.has(machine.id)) ahead.add(machine.id);
     direct.set(machine.id, { remotePort, localPort: opened.localPort, epoch });
@@ -154,7 +160,14 @@ export async function gxserverPort(
     }
   }
   await connecting;
-  return (await GhostexNative.startPortForward(machine.id, remotePort, GXSERVER_FORWARD_HOST)).localPort;
+  const { localPort } = await timed(
+    machine.id,
+    'forward.open',
+    () => GhostexNative.startPortForward(machine.id, remotePort, GXSERVER_FORWARD_HOST),
+    { direct: false },
+  );
+  keepEarlyForward(machine.id, { port: remotePort, host: GXSERVER_FORWARD_HOST });
+  return localPort;
 }
 
 /** Whether `localPort` goes straight through the computer's tunnel. */

@@ -13,6 +13,8 @@
 import { commandLabel, commandText } from '../../../broadcast/drawnRegistry';
 import { useWasmMaskedText } from '../../../broadcast/wasmMask';
 import {
+  memo,
+  useCallback,
   Children,
   forwardRef,
   isValidElement,
@@ -58,6 +60,7 @@ import { Glyph, type GlyphName } from './icons';
 import { useAnswerGuard } from './AnswerGuard';
 import { ApprovalSpansText, hasApprovalSpans, omittedApprovalChars } from './ApprovalText';
 import { ASKS_GROUP_NAME, ASKS_GROUP_PLURAL, ASKS_GROUP_SINGULAR, INBOX_NAME, asksCountWords } from './inboxLabels';
+import type { InboxPlace } from '../../rust/paintedChat';
 import { arr, isTrue, obj, realStr, str, type JsonRecord } from './json';
 import { SenderLine } from './SenderLine';
 import { nextOptimisticToggle, reconcileOptimisticToggle, type OptimisticToggle } from './optimisticToggle';
@@ -122,6 +125,7 @@ import {
   workMenuRows,
 } from './workItemParts';
 import { runSnoozeChoice } from '../../../components/common/dialog/pickSnoozeEnd';
+import { useSettle } from '../../../components/common/useSettle';
 import { HoldHint, workActions } from './workActions';
 import { STACK_GAP } from './NativeChatCards';
 import { closeReplyCard, registerInboxItems, useReplyCardStore } from '../transcript/replyCardStore';
@@ -135,6 +139,7 @@ import { DockStick, StickyDockScroll, revealInDock, type DockArtPlace } from './
 import { foldAll, foldAllLook, type FoldSection } from '../../../inbox/foldAll';
 import { RatingMark } from '../../../inbox/RatingMark';
 import { restMark } from '../../../inbox/restMark';
+import { useHasScreenArtBackdrop } from '../../../theme/ScreenArtBackdrop';
 import { PingsHeader, dockPings, pingsOpen } from './InboxPings';
 import { InboxRowIcon, inboxRow } from './InboxRow';
 import {
@@ -154,6 +159,8 @@ import {
   RestMark,
 } from './InboxStatuses';
 import { SuggestionReports } from './SuggestionReports';
+import { InboxFold } from './InboxFold';
+import { inboxChat, sameInbox, samePlace, steadyHeight } from './inboxInputs';
 import { InboxHoldArea, heldKeys, holdRows, mergesDrawn, onlyDrawn, type InboxHold } from './InboxHold';
 import {
   CatchUpButton,
@@ -163,6 +170,7 @@ import {
   dockCatchUpButton,
   dockFinishedCatchUp,
   useCatchUpRun,
+  useCatchUpStart,
 } from './InboxCatchUp';
 import { animateNextFold } from '../transcript/foldMotion';
 import { useChatViewSize } from '../chatPlacement';
@@ -311,6 +319,18 @@ export function dockHeightCap(space: number, keyboardUp: boolean): number {
 }
 
 /**
+ * Whether the dock's rows would have less room than a title and one row under it: a phone on its side, a low window.
+ * It comes folded to its header row then and opens with a tap, as it does while somebody types.
+ *
+ * CDXC:Coordinators 2027-01-01 WHY: on a phone lying on its side the open Inbox was as high as one title. It took the
+ * room of the chat's text and showed nothing but that title, which as a sticky header covered each row under it.
+ */
+export function dockTooLow(space: number): boolean {
+  const rows = dockHeightCap(space, false) - DOCK_HEAD_HEIGHT - DOCK_BORDERS;
+  return rows < 2 * DOCK_MIN_ROWS;
+}
+
+/**
  * The dock's overflow line, by what is hidden: "3 more done", "2 more need you · 1 more done". Never
  * says "need you" of a row that does not (a finished row has `needs` false). Same words as
  * gx-chat-core `work_cards::dock_more_label`.
@@ -351,16 +371,18 @@ function dockMoreLabel(hiddenRows: JsonRecord[]): string {
  * button at the right): make the phone's chat match, one bar above the chat box, opening to the
  * docked rows as before; with no work items it is just the working status. The phone's limits stay (45% of the space, folded while typing).
  */
-export function WorkDock({
+export const WorkDock = memo(function WorkDock({
   document,
   chat: coreChat,
   onHostAction,
   projectId,
   sessionId,
   onOpenWork,
+  onOpenWorkGroup,
   onAskSettled,
   onUndoToast,
   typing = false,
+  low = false,
   errorShown = false,
   maxHeight,
   artFrame,
@@ -368,6 +390,9 @@ export function WorkDock({
   panelKey = '',
   panelShown = false,
   focus = null,
+  moves = true,
+  onMoving,
+  surface,
 }: {
   /** The chat's session key, which its Work panel goes by (`workPanel/store.ts`). */
   panelKey?: string;
@@ -379,6 +404,8 @@ export function WorkDock({
   chat: RustChat;
   /** Opens the Work sheet, as the Work pill does (the chat screen's pill sheet). */
   onOpenWork?: () => void;
+  /** A count beside the Inbox: the Work sheet at that group. */
+  onOpenWorkGroup?: (group: string) => void;
   /** A row's button that opens something of the app's (`{ type: 'hostAction', action }`, gx-chat-core `extras/dock_stack.rs`): Pick model. */
   onHostAction?: (action: string) => void;
   /** Shows the chat's toast for an ask settled elsewhere while its sheet was open: "Answered" or "Withdrawn". */
@@ -390,6 +417,8 @@ export function WorkDock({
   sessionId?: string;
   /** The chat box has the caret with the keyboard up, or a text past three lines: the dock folds to its bar until a tap opens it. */
   typing?: boolean;
+  /** There is hardly any room for the rows (`dockTooLow`): folded as while typing, and its titles don't stick. */
+  low?: boolean;
   /** An error banner sits above the dock: fold to the header row until the error clears or the user expands it. */
   errorShown?: boolean;
   /** The most height the whole dock may take (`dockHeightCap`); its rows scroll inside past it. */
@@ -398,12 +427,19 @@ export function WorkDock({
   artFrame?: RefObject<ViewInstance | null>;
   /** The space under it: the stack's gap to the working card, or its share of the gap to the box. */
   gapBelow?: number;
+  /** Whether its list eases open and shut: not in a chat nobody sees. */
+  moves?: boolean;
+  /** Told as the list starts to move and once it rests. */
+  onMoving?: (moving: boolean) => void;
+  /** Its card, for the room that is kept free for it the next time the chat opens. */
+  surface?: RefObject<ViewInstance | null>;
+  /** The minute it is: with an older chat core a row's age is worked out as it is drawn (`questionAge.ts` `noteAge`). */
+  minute?: number;
 }) {
   // A row's `hostAction` button opens the app's own sheet instead of going to the chat core.
   const chat = useMemo<RustChat>(
-    () => ({
-      ...coreChat,
-      dispatch: ((action: { type?: unknown; action?: unknown }) => {
+    () =>
+      inboxChat(coreChat, ((action: { type?: unknown; action?: unknown }) => {
         if (action?.type === 'hostAction') {
           if (typeof action.action === 'string') onHostAction?.(action.action);
           return;
@@ -411,17 +447,17 @@ export function WorkDock({
         // What it answers with is in the chat under an open panel.
         if (leadsIntoChat(action)) putWorkPanelAside(panelKey);
         coreChat.dispatch(action as never);
-      }) as RustChat['dispatch'],
-    }),
+      }) as RustChat['dispatch']),
     [coreChat, onHostAction, panelKey],
   );
   const flags = useMemo(() => transcriptFlags(document), [document]);
   // While he types or while an error banner sits above the dock, fold locally (not in the core):
   // when typing ends or the error goes away, the dock returns to its previous state.
   const [peek, setPeek] = useState(false);
+  const foldedHere = typing || low;
   useEffect(() => {
-    if (!typing) setPeek(false);
-  }, [typing]);
+    if (!foldedHere) setPeek(false);
+  }, [foldedHere]);
   const [errorPeek, setErrorPeek] = useState(false);
   useEffect(() => {
     if (!errorShown) setErrorPeek(false);
@@ -474,14 +510,21 @@ export function WorkDock({
   // Where the dock stands over the chat's artwork, for the sticky headers, which draw it again (`DockStick.tsx`).
   const dockColumn = useRef<ViewInstance>(null);
   const [artPlace, setArtPlace] = useState<DockArtPlace | null>(null);
+  const hasArt = useHasScreenArtBackdrop(P.light);
+  /** The list opens or folds: the artwork behind the headers is placed once it rests, not in every frame. */
+  const foldMoves = useRef(false);
   const placeArt = () => {
+    if (foldMoves.current || !hasArt) return;
     artFrame?.current?.measureInWindow((left, top, width, height) =>
       dockColumn.current?.measureInWindow((x, y) => {
         const next = { x: x - left + styles.dockColumn.paddingHorizontal, y: y - top, width, height };
-        setArtPlace((now) => (now !== null && JSON.stringify(now) === JSON.stringify(next) ? now : next));
+        setArtPlace((now) => (now !== null && samePlace(now, next) ? now : next));
       }),
     );
   };
+  useEffect(() => {
+    if (hasArt) placeArt();
+  }, [hasArt]); // eslint-disable-line react-hooks/exhaustive-deps
   const rowTops = useRef(new Map<string, number>());
   const scrollToRow = useRef<string | null>(null);
   useEffect(() => {
@@ -640,6 +683,11 @@ export function WorkDock({
   // Catch up: its ▶ in the Inbox bar and the run it starts (InboxCatchUp.tsx); every ask shows in its sheet.
   const catchUp = dockCatchUp(document);
   useCatchUpRun(catchUp, chat.dispatch);
+  const catchUpStart = useCatchUpStart(catchUp);
+  const startCatchUp = (command: JsonRecord) => {
+    catchUpStart.started();
+    dispatch(command as never);
+  };
   // The rows the drawer shows before "See all answers" (gx-chat-core extras/recent_answers.rs).
   const recentShownValue = obj(document?.workDock)?.recentShown;
   const recentShown = typeof recentShownValue === 'number' ? recentShownValue : recent.length;
@@ -654,6 +702,8 @@ export function WorkDock({
   const [headHeight, setHeadHeight] = useState(DOCK_HEAD_HEIGHT);
   // And what the line above the card takes while there is one (`ComputerAbove`).
   const [lineHeight, setLineHeight] = useState(0);
+  const headMeasured = useCallback((height: number) => setHeadHeight((was) => steadyHeight(was, height)), []);
+  const lineMeasured = useCallback((height: number) => setLineHeight((was) => steadyHeight(was, height)), []);
   const kept = useKeptListHeight(queuesAny(arr(obj(dock?.statuses)?.rows)), queueLineHeight(document));
   const listCap =
     maxHeight === undefined
@@ -766,7 +816,7 @@ export function WorkDock({
       type: 'beingBuilt',
       op: nextOpen ? 'open' : 'close',
     }));
-  const work = useWorkGroups(document, dispatch, focus?.seq ?? null);
+  const work = useWorkGroups(document, dispatch, focus);
   const focusSeq = focus?.seq ?? null;
   useEffect(() => {
     if (focus === null) return undefined;
@@ -858,9 +908,10 @@ export function WorkDock({
     animateNextFold();
     for (const section of foldSections) if (flip.includes(section.key)) section.press();
   };
-  const collapsed = panelOpen || !collapsible || hiddenInCore || (errorShown && !errorPeek) || (typing && !peek && !stays);
-  // Behind the panel it changes unseen.
-  if (!panelOpen && shownCollapsed.current !== null && shownCollapsed.current !== collapsed) animateNextFold();
+  const collapsed = panelOpen || !collapsible || hiddenInCore || (errorShown && !errorPeek) || (foldedHere && !peek && !stays);
+  // Behind the panel it changes unseen, and as the panel goes it is there already.
+  const eases = moves && !panelOpen && shownCollapsed.current !== null;
+  if (eases && shownCollapsed.current !== collapsed) animateNextFold();
   shownCollapsed.current = panelOpen ? null : collapsed;
   const canFoldAll = (panelOpen || !collapsed) && foldSections.length > 1;
   const computerAbove = collapsed ? computerRowOf(rows) : null;
@@ -871,7 +922,7 @@ export function WorkDock({
   const unfoldInbox = () => {
     if (!collapsed) return;
     if (errorShown) setErrorPeek(true);
-    if (typing) setPeek(true);
+    if (foldedHere) setPeek(true);
     if (hiddenInCore) setOptimisticDockHidden(false);
   };
   /** The header's "to review" count: opens the Inbox with Review unfolded. */
@@ -1063,6 +1114,7 @@ export function WorkDock({
             value={value}
             part="header"
             catchUp={finishedCatchUp}
+            onCatchUp={startCatchUp}
             {...(toggle === undefined
               ? {
                   onToggle: () => {
@@ -1173,7 +1225,7 @@ export function WorkDock({
             list={panelList}
             buttons={
               <>
-                {catchUpButton !== null ? <CatchUpButton value={catchUpButton} dispatch={dispatch as never} /> : null}
+                {catchUpButton !== null ? <CatchUpButton value={catchUpButton} dispatch={(command) => startCatchUp(command as unknown as JsonRecord)} /> : null}
                 {canFoldAll ? <PanelButton icon={foldLook.icon} label={foldLook.label} onPress={foldAllSections} /> : null}
                 {clearInbox !== null ? (
                   <PanelButton icon="dots" label={InboxCopy.allActions} onPress={() => setHeadMenu(true)} />
@@ -1210,9 +1262,9 @@ export function WorkDock({
         {!cardShown ? null : (
           <View ref={dockColumn} style={[styles.dockColumn, { paddingBottom: gapBelow }]} onLayout={placeArt}>
             {computerAbove !== null ? (
-              <ComputerAbove computer={computerAbove} dispatch={dispatch} onHeight={setLineHeight} />
+              <ComputerAbove computer={computerAbove} dispatch={dispatch} onHeight={lineMeasured} />
             ) : null}
-            <View style={[styles.dockSurface, { backgroundColor: fills.userBubble }]}>
+            <View ref={surface} style={[styles.dockSurface, { backgroundColor: fills.userBubble }]}>
               <DockHeader
                 rows={rows}
                 board={board}
@@ -1227,12 +1279,14 @@ export function WorkDock({
                       ? openBlocked()
                       : group === 'review'
                         ? openReview()
-                        : dispatch({ type: 'showCoordinatorBoardGroup', group } as never)
+                        : onOpenWorkGroup !== undefined
+                          ? onOpenWorkGroup(group)
+                          : dispatch({ type: 'showCoordinatorBoardGroup', group } as never)
                 }
                 catchUp={catchUpButton}
-                onCatchUp={(command) => dispatch(command as never)}
+                onCatchUp={startCatchUp}
                 onMore={clearInbox !== null || canFoldAll ? () => setHeadMenu(true) : undefined}
-                onHeight={setHeadHeight}
+                onHeight={headMeasured}
                 onOpenWork={
                   onOpenWork ?? (() => dispatch({ type: 'showCoordinatorBoardGroup', group: 'needs' } as never))
                 }
@@ -1241,16 +1295,26 @@ export function WorkDock({
                   if (panelOpen) return openWorkPanel(panelKey);
                   if (!collapsed) {
                     if (errorShown) setErrorPeek(false);
-                    setOptimisticDockHidden(true);
+                    // Folded for want of room: with room again it is as it was.
+                    if (low && !stays) setPeek(false);
+                    else setOptimisticDockHidden(true);
                     return;
                   }
-                  // Folded for an error or typing: open it while that lasts; folded by him: open it for good.
+                  // Folded for an error, typing or want of room: open it while that lasts. Folded by him: for good.
                   if (errorShown) setErrorPeek(true);
-                  if (typing) setPeek(true);
+                  if (foldedHere) setPeek(true);
                   if (hiddenInCore) setOptimisticDockHidden(false);
                 }}
               />
-              {collapsed ? null : (
+              <InboxFold
+                open={!collapsed}
+                moves={eases}
+                onMoving={(moving) => {
+                  foldMoves.current = moving;
+                  if (!moving) placeArt();
+                  onMoving?.(moving);
+                }}
+              >
                 <InboxHoldArea
                   waiting={heldPings.waiting + heldStatusRows.waiting}
                   onHold={holdInbox}
@@ -1268,6 +1332,7 @@ export function WorkDock({
                       artPlace === null ? null : { ...artPlace, y: artPlace.y + STACK_GAP + lineHeight + headHeight }
                     }
                     contentContainerStyle={styles.dockRows}
+                    sticks={!low}
                     nestedScrollEnabled
                   >
                     {pings !== null ? (
@@ -1334,6 +1399,7 @@ export function WorkDock({
                           scope={scope}
                           part="header"
                           catchUp={finishedCatchUp}
+                          onCatchUp={startCatchUp}
                         />
                       </DockStick>,
                       <StatusesSection
@@ -1426,7 +1492,7 @@ export function WorkDock({
                     ) : null}
                   </StickyDockScroll>
                 </InboxHoldArea>
-              )}
+              </InboxFold>
             </View>
           </View>
         )}
@@ -1463,7 +1529,7 @@ export function WorkDock({
             </ScrollView>
           ) : null}
         </Sheet>
-        <CatchUpSheet value={catchUp} chat={chat} />
+        <CatchUpSheet value={catchUpStart.value} chat={chat} onEndStart={catchUpStart.end} />
         <RecentSheet view={recentView} recent={recent} chat={chat} show={setRecentView} />
         <Sheet
           visible={swipeSnoozeRow !== null && swipeSnoozeChoices.length > 0}
@@ -1531,7 +1597,7 @@ export function WorkDock({
       {card}
     </>
   );
-}
+}, sameInbox);
 
 /** About how tall a row of one line is, before it was drawn. */
 const lineHeightOf = (fontScale: number): number => PROSE_LINE * fontScale + 12;
@@ -1714,6 +1780,12 @@ function SwipeableInboxRow({
   const callbacksRef = useRef({ canDismiss, canSnooze, onDismiss, onSnooze });
   callbacksRef.current = { canDismiss, canSnooze, onDismiss, onSnooze };
 
+  const settle = useSettle();
+  const settleBack = useCallback(
+    (bounciness: number): void =>
+      settle(tx, 0, () => Animated.spring(tx, { toValue: 0, useNativeDriver: true, bounciness })),
+    [settle, tx],
+  );
   const panResponder = useMemo(
     () =>
       PanResponder.create({
@@ -1735,22 +1807,22 @@ function SwipeableInboxRow({
         onPanResponderRelease: (_evt, gesture) => {
           const { canDismiss: d, canSnooze: s, onDismiss: dismiss, onSnooze: snooze } = callbacksRef.current;
           if (gesture.dx <= -threshold && d) {
-            Animated.spring(tx, { toValue: 0, useNativeDriver: true, bounciness: 0 }).start();
+            settleBack(0);
             dismiss();
             return;
           }
           if (gesture.dx >= threshold && s) {
-            Animated.spring(tx, { toValue: 0, useNativeDriver: true, bounciness: 0 }).start();
+            settleBack(0);
             snooze();
             return;
           }
-          Animated.spring(tx, { toValue: 0, useNativeDriver: true, bounciness: 4 }).start();
+          settleBack(4);
         },
         onPanResponderTerminate: () => {
-          Animated.spring(tx, { toValue: 0, useNativeDriver: true, bounciness: 4 }).start();
+          settleBack(4);
         },
       }),
-    [tx],
+    [settleBack, tx],
   );
 
   if (!canDismiss && !canSnooze) return <>{children}</>;
@@ -1815,6 +1887,32 @@ function ComputerAbove({
  * The Inbox header (Q4680 B + E, Q4688 A): `[inbox icon] Inbox [tappable ghost count chips]`
  * plus Work button and chevron.
  */
+/** The Inbox without its rows, as high as it was last, until the chat core is there. Nothing in it can be pressed. */
+export function InboxPlaceholder({ height, above }: InboxPlace) {
+  const styles = useStyles();
+  const P = useTranscriptTheme();
+  const fills = useChatGlassFills(P);
+  return (
+    <View
+      style={[styles.dockColumn, styles.dockPlaced, { marginTop: above }]}
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      <View style={[styles.dockSurface, { height, backgroundColor: fills.userBubble }]}>
+        <View style={[styles.dockHead, height > DOCK_HEAD_HEIGHT + 2 ? styles.dockHeadOpen : null]}>
+          <View style={styles.dockName}>
+            <View style={styles.inboxTitleSlot}>
+              <Glyph name="inbox" size={14} color={P.foreground} />
+              <Text style={styles.inboxTitleText}>{INBOX_NAME}</Text>
+            </View>
+          </View>
+        </View>
+      </View>
+    </View>
+  );
+}
+
 function DockHeader({
   rows,
   board,
@@ -3586,6 +3684,8 @@ const useStyles = themedStyles((P) => ({
     paddingHorizontal: 12,
     paddingTop: STACK_GAP,
   },
+  // In the room kept free under the text, whose lower edge it hangs from.
+  dockPlaced: { position: 'absolute', top: '100%', paddingTop: 0 },
   // The corners of your sent messages and, as they, no border; its fill is theirs too (`glassFills.ts`).
   dockSurface: { flexShrink: 1, borderRadius: GhostexUiScale.chat, overflow: 'hidden' },
   dockRows: { padding: 4 },

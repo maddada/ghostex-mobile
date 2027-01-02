@@ -41,17 +41,15 @@ type Props = {
   visible: boolean;
   /** A sideways swipe on the transcript goes to the previous or next tab, as in the real chat; null: no swipe. */
   tabSwipe: TabSwipe | null;
-  /** Kept warm for a recent tab while another is shown (`WarmChats.tsx`). */
+  /** Kept mounted for a tab that is not the selected one (`WarmChats.tsx`), out of sight or beside it in a swipe. */
   parked: boolean;
-  /** Told the chat box shows, so the terminal screen keeps no spacer below it (the box keeps the inset). */
-  onComposerShownChange?: (shown: boolean) => void;
   style?: StyleProp<ViewStyle>;
 };
 
 /** The chat box's own space below its field without a keyboard. */
 const COMPOSER_PADDING = 10;
 
-export default function DemoChatView({ sessionId, visible, tabSwipe, parked, onComposerShownChange, style }: Props) {
+export default function DemoChatView({ sessionId, visible, tabSwipe, parked, style }: Props) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [turns, setTurns] = useState<readonly DemoTurn[]>(() => demoTranscript(sessionId));
@@ -76,10 +74,6 @@ export default function DemoChatView({ sessionId, visible, tabSwipe, parked, onC
       : androidKeyboardUp
         ? COMPOSER_PADDING
         : Math.max(insets.bottom, COMPOSER_PADDING);
-
-  useEffect(() => {
-    onComposerShownChange?.(true);
-  }, [onComposerShownChange]);
 
   useEffect(() => {
     setTurns(demoTranscript(sessionId));
@@ -119,7 +113,10 @@ export default function DemoChatView({ sessionId, visible, tabSwipe, parked, onC
   };
 
   return (
-    <View style={[styles.root, !visible ? styles.hidden : null, style]} pointerEvents={visible ? 'auto' : 'none'}>
+    <View
+      style={[styles.root, !visible && !parked ? styles.hidden : null, style]}
+      pointerEvents={visible ? 'auto' : 'none'}
+    >
       <Text style={styles.note}>{DemoCopy.chatNote}</Text>
       <TabSwipeView swipe={tabSwipe} shown={!parked}>
         <DemoTranscript scrollRef={scrollRef} contentStyle={styles.transcript}>

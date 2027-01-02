@@ -15,6 +15,8 @@ enum GhostexErrorCode: String {
     case unreachable = "E_UNREACHABLE"
     case refused = "E_REFUSED"
     case timeout = "E_TIMEOUT"
+    /// connect: `disconnect` or another connect under the same id called it off.
+    case cancelled = "E_CANCELLED"
     case notConnected = "E_NOT_CONNECTED"
     case channelFailed = "E_CHANNEL_FAILED"
     case sftpFailed = "E_SFTP_FAILED"
@@ -71,6 +73,8 @@ extension GhostexErrorCode {
             return .refused
         case .timeout, .openTimedOut:
             return .timeout
+        case .cancelled:
+            return .cancelled
         case .busy:
             return .busy
         case .notConnected:

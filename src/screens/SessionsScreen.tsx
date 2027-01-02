@@ -1938,7 +1938,7 @@ export default function SessionsScreen({ navigation }: Props) {
   // Dark draws the hint in its light grey at 72%; light takes the text ink, since the muted ink at 72% fades into the page.
   // A computer short of disk or memory gets its notice at the bottom of the list, above the hint
   // (CDXC:Resources 2026-12-16 in src/machines/computerLoad.ts).
-  const longPressHint = useLongPressHint();
+  const longPressHint = useLongPressHint(isFocused);
   const listFooter = (
     <>
       <ComputerLoadNotices active={isFocused} />
@@ -2034,10 +2034,15 @@ export default function SessionsScreen({ navigation }: Props) {
   // same row. In the side bar (a system that stands one) the bell and the menu stand there as its entries. On the
   // iPhone Duo's inner display the list/tiles switch stands before the bell, in the side bar as two switch entries.
   // The bell opens the attention list with the number of sessions that need the user.
+  // The next screen or menu takes a moment to come: the button itself shows the touch at once.
+  const headerButtonStyle = ({ pressed }: { pressed: boolean }) => [
+    styles.headerButton,
+    pressed ? { backgroundColor: sidebarAppearance.neutralFillPressed } : null,
+  ];
   const newSessionButton = (
     <NewSessionButton
       color={sidebarAppearance.foreground}
-      style={styles.headerButton}
+      style={headerButtonStyle}
       onPress={() => openNewSessionSheet()}
       onMenu={() => openNewSessionSheet(true)}
     />
@@ -2048,7 +2053,7 @@ export default function SessionsScreen({ navigation }: Props) {
       accessibilityRole="button"
       accessibilityLabel="New GBot"
       accessibilityHint="Touch and hold for Import Team and Export Team"
-      style={styles.headerButton}
+      style={headerButtonStyle}
       onPress={() => machine !== null && gbots.newGbot(machine.id)}
       onLongPress={() => machine !== null && gbots.openHeadingMenu(machine.id)}
     >
@@ -2063,7 +2068,7 @@ export default function SessionsScreen({ navigation }: Props) {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={GxAirCopy.newProject}
-      style={styles.headerButton}
+      style={headerButtonStyle}
       onPress={addAirProject}
     >
       <PlusGlyph size={22} color={sidebarAppearance.foreground} />
@@ -2098,7 +2103,7 @@ export default function SessionsScreen({ navigation }: Props) {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={bellLabel(needsYou)}
-      style={styles.headerButton}
+      style={headerButtonStyle}
       onPress={() => navigation.navigate('AttentionList')}
     >
       <BellWithCount size={22} color={sidebarAppearance.foreground} count={needsYou} />
@@ -2109,7 +2114,7 @@ export default function SessionsScreen({ navigation }: Props) {
       ref={moreButtonRef}
       accessibilityRole="button"
       accessibilityLabel={gxAir ? GxAirCopy.menu : DuoChromeCopy.more}
-      style={styles.headerButton}
+      style={headerButtonStyle}
       // In the iPhone Duo's status band the menu opens below this button.
       onPress={() => {
         setAppMenuKeys(overflowKeysRef.current);
@@ -2244,7 +2249,7 @@ export default function SessionsScreen({ navigation }: Props) {
   // menu room beside the items that keep their place. The buttons may reach the band's end, past the row's padding.
   const inBand = headerPlacement.kind === 'band';
   const wallSwitchShown = wallOffered && !inRail && !gbotsShown;
-  const modeButtons = gxAir ? null : extensionPanels.modeButtons(styles.headerButton, sidebarAppearance.foreground);
+  const modeButtons = gxAir ? null : extensionPanels.modeButtons(headerButtonStyle, sidebarAppearance.foreground);
   const [updateWidth, setUpdateWidth] = useState(0);
   const [mainPillWidth, setMainPillWidth] = useState(0);
   const withGap = (width: number): number => (width > 0 ? width + HEADER_GAP : 0);

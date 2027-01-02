@@ -58,6 +58,7 @@ import {
   type PictureFrame,
 } from '../remoteScreen/ui';
 import { readRemoteScreenEntry, useRemoteScreenEntry } from '../remoteScreen/useRemoteScreenHealthAndEntry';
+import { iosScreenStatusBar } from '../theme/statusBar';
 import type { ViewerBarTab } from '../remoteScreen/ViewerChrome';
 import { OPENING_TIMEOUT_MS, STATUS_POLL_MS, stateCard, type ViewerRenderContext } from '../remoteScreen/viewer/types';
 import { useSourceSwitch } from '../remoteScreen/viewer/useSourceSwitch';
@@ -315,7 +316,7 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
   ]);
 
   useLayoutEffect(() => {
-    navigation.setOptions({ autoHideHomeIndicator: layout.isLandscape });
+    navigation.setOptions({ autoHideHomeIndicator: layout.isLandscape, ...iosScreenStatusBar(false, layout.isLandscape) });
   }, [navigation, layout.isLandscape]);
 
   const keyTransport = useMemo(

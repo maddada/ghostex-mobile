@@ -1,0 +1,12 @@
+The fx logo in the Ghostex main repo: packages/core-ui/assets/fx.svg
+Looked up on 1 January 2027.
+
+Origin:
+fx's website, the mark drawn in the page https://fx.sh/.
+
+Compared with the source:
+The silhouettes are the same (0.01% of the pixels differ) and both use the same drawing area.
+
+Terms:
+https://fx.sh/terms
+"The license does not grant trademark rights in the fx or Vercel names and logos."
