@@ -173,7 +173,7 @@ mockModule('react-native', () => ({
   ...reactNative,
   Platform,
   Modal,
-  useWindowDimensions: () => ({ width: 402, height: 874 }),
+  useWindowDimensions: () => ({ width: 402, height: 874, fontScale: 1 }),
   Easing: { bezier: () => noop, in: noop, out: noop },
   Animated: {
     View: host('Animated.View'),
