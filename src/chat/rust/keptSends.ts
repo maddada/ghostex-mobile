@@ -12,7 +12,7 @@
  * One chat's record of messages that are not delivered yet, as gx-chat-core `composer/unsend.rs` writes it. `unsent` is
  * a row of the chat, `goes` a message that was on its way when the chat was closed: both go by themselves.
  */
-type KeptMessage = { id?: unknown; unsent?: { waits?: unknown } | null; goes?: unknown };
+type KeptMessage = { id?: unknown; unsent?: { waits?: unknown; picturesAtMs?: unknown } | null; goes?: unknown };
 
 export type KeptChat = { projectId: string; sessionId: string; pageBox?: string };
 
@@ -44,7 +44,8 @@ function messages(record: string | null): KeptMessage[] {
   }
 }
 
-const waits = (message: KeptMessage): boolean => message.unsent?.waits === true || message.goes != null;
+const waits = (message: KeptMessage): boolean =>
+  message.unsent?.waits === true || typeof message.unsent?.picturesAtMs === 'number' || message.goes != null;
 
 /** The chat a record belongs to, from its key (`storageKeyOf` in host.ts). */
 export function chatOfKey(prefix: string, key: string): KeptChat | null {
@@ -89,7 +90,11 @@ export function createKeptSends(host: KeptSendsHost) {
         const prefix = `remote-${machineId}:`;
         for (const [key, record] of await host.scan(prefix)) {
           if (!host.isThere(machineId)) return;
-          const ids = new Set(messages(record).filter(waits).map((message) => message.id));
+          const ids = new Set(
+            messages(record)
+              .filter(waits)
+              .map((message) => message.id),
+          );
           const chat = ids.size > 0 ? chatOfKey(prefix, key) : null;
           if (chat !== null && !host.isOpen(machineId, chat)) await sendOne(machineId, key, chat, ids);
         }

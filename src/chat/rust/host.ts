@@ -101,6 +101,7 @@ import {
 import { recordOnboardingStep } from '../../analytics/onboarding';
 import { isDemoMachine } from '../../demo/identity';
 import { chatMachineLink, chatWritesEnd, noteChatAttention, TOOL_OUTPUT_CUT_CAPABILITY } from './machine-link';
+import { PictureQueue } from './pictureQueue';
 import { findUploadTokens, uploadPath } from './uploadTokens';
 import {
   KEEP_INLINE_LABEL,
@@ -623,6 +624,32 @@ export class RustChatHost {
     this.openTraceKey = `${machine.id}:${sessionId}`;
     this.composer = new ComposerModel({
       dispatch: (action) => this.dispatch(action),
+      preparePictures: (action) => {
+        if (action.type !== 'send' && action.type !== 'queue' && action.type !== 'compact' && action.type !== 'handoff')
+          return action;
+        if (!action.text.includes('ghostex-upload:') && !action.text.includes('[Image #')) return action;
+        const tokens = findUploadTokens(action.text);
+        if (
+          action.type === 'compact' ||
+          action.type === 'handoff' ||
+          this.target.pageBox !== undefined ||
+          action.worktree ||
+          this.state.document?.clearArmed ||
+          /^\s*\/(btw|clear)(?:\s|$)/iu.test(action.text) ||
+          looksLikeSecret(action.text)
+        ) {
+          if (
+            tokens.every(({ token }) => this.pictures.uploads.has(token) && !this.pictures.uploads.get(token)?.movedTo)
+          )
+            return action;
+          this.pictureWarning('Attach the picture again before sending this message.');
+          return null;
+        }
+        return this.pictures.prepare(action, (id) => {
+          this.composer.uploadFinished(id, false);
+          this.dispatch({ type: 'attachmentsFinished', id, paths: [] });
+        });
+      },
       document: () => this.state.document,
       onChange: () => this.update({ composer: this.composer.state }),
       onSendBlocked: (reason) => void this.sendBlockedToast(reason).then((request) => this.view(request)),
@@ -1419,6 +1446,8 @@ export class RustChatHost {
     this.retryFailedPictures();
     const text = this.composer.state.text;
     if (!this.composer.state.ready || !this.carrier.mayCarry(text)) return this.composer.submit(mode, options);
+    // Don't wait for a network lookup when the only available copies are on this phone.
+    if (findUploadTokens(text).length || this.pictureTarget().offline) return this.composer.submit(mode, options);
     this.carryingSend = true;
     void this.carrier
       .carry(text)
@@ -1553,6 +1582,7 @@ export class RustChatHost {
       const token = retried ?? placed[next++];
       if (retried !== undefined) this.composer.retryingUpload(retried);
       const id = this.composer.uploadStarted();
+      if (token !== undefined) this.pictures.uploads.set(token, { id, file });
       this.dispatch({ type: 'attachmentsStarted', id });
       return { id, file, token };
     });
@@ -1563,6 +1593,50 @@ export class RustChatHost {
       } finally {
         this.uploadsUnderway -= 1;
       }
+    }
+  }
+
+  private pictureTarget() {
+    const { machine, projectId, sessionId } = this.target;
+    const computer = sessionComputer(machine.id, projectId, sessionId);
+    return {
+      key: this.sessionKey,
+      pairing: computer.pairing,
+      offline: computer.offline,
+      keepsSends: computer.keepsSends,
+    };
+  }
+
+  private readonly pictures = new PictureQueue(
+    () => this.pictureTarget(),
+    (message) => this.pictureWarning(message),
+  );
+
+  private pictureWarning(message: string): void {
+    this.view({ kind: 'toast', level: 'error', title: 'Pictures are waiting', message });
+  }
+
+  private async uploadKeptPictures(fields: Record<string, unknown>): Promise<void> {
+    const { machine } = this.target;
+    const key = this.sessionKey;
+    const epoch = pairingEpoch(machine.id);
+    const current = () => !this.disposed && key === this.sessionKey && samePairing(machine.id, epoch);
+    this.uploadsUnderway += 1;
+    try {
+      await this.pictures.upload(
+        fields,
+        async (file) => {
+          if (!current()) throw new Error('Chat changed');
+          const [path] = await this.uploadLocalFiles([file], { origin: 'chat box' }, epoch);
+          if (!path || !current()) throw new Error('Upload interrupted');
+          return path;
+        },
+        (action) => {
+          if (current()) this.dispatch(action);
+        },
+      );
+    } finally {
+      this.uploadsUnderway -= 1;
     }
   }
 
@@ -1689,6 +1763,7 @@ export class RustChatHost {
         // Each failed attempt is one app log entry; one that is tried again says so (`uploadSessionChatLocalFile`).
         const retry = attempt + 1 < UPLOAD_ATTEMPTS ? 'retried' : attempt > 0 ? 'retry' : undefined;
         const paths = await this.uploadLocalFiles([file], { origin: 'chat box', ...(retry ? { retry } : {}) }, epochNow());
+        if (this.pictures.finished(token, paths[0])) return;
         if (token === undefined) {
           this.composer.uploadFinished(id, paths.length > 0);
           this.dispatch({ type: 'attachmentsFinished', id, paths });
@@ -1714,6 +1789,7 @@ export class RustChatHost {
         failure = error;
       }
     }
+    if (this.pictures.finished(token)) return;
     const reason = failure instanceof Error && failure.message.trim().length > 0 ? failure.message.trim() : null;
     const claimed = this.composer.uploadFinished(id, false);
     if (claimed && token !== undefined && this.composer.takeDropped(token)) {
@@ -2038,6 +2114,14 @@ export class RustChatHost {
   private bootAnswers(read: ComposerBootRead | null): ChatCoreEvent[] {
     if (read === null) return [{ type: 'composerBootFailed', error: BOOT_READ_FAILURE }];
     addComputerSettings(read, this.target.machine.id);
+    try {
+      const version = (read.entry.version ?? {}) as { draftId?: string; revision?: number };
+      if (this.pictures.boot(read.entry.text, version, (token) => this.composer.reserveUploadTokens(token))) {
+        read = { ...read, entry: { ...read.entry, submitted: true } };
+      }
+    } catch {
+      this.pictureWarning("Couldn't read the saved pictures. Open the chat again to retry.");
+    }
     this.composer.init(read, this.target.sessionId, leftPictures.get(this.retainedKey));
     this.draftRead = true;
     markSessionOpen(this.openTraceKey, 'bootRead');
@@ -2233,6 +2317,26 @@ export class RustChatHost {
       case 'suggestionSend':
         return;
       // The offline-computer card: a message got no answer for 10 s, or its Retry (`computer.ts`).
+      case 'pictureQueueRefused':
+        try {
+          this.pictures.refused(fields.sendRequestId);
+        } catch {
+          this.pictureWarning("Couldn't update this picture on the phone. Check free space before trying again.");
+        }
+        this.composer.failed(typeof fields.text === 'string' ? fields.text : '');
+        return;
+      case 'pictureQueueReady':
+        try {
+          for (const queued of this.pictures.recover(Array.isArray(fields.ids) ? fields.ids : [])) {
+            answers.push({ type: 'action', action: queued });
+          }
+        } catch {
+          this.pictureWarning("Couldn't read the saved pictures. Open the chat again to retry.");
+        }
+        return;
+      case 'uploadKeptPictures':
+        void this.uploadKeptPictures(fields);
+        return;
       case 'checkComputer':
         void checkComputer(this.target.machine);
         return;
@@ -2805,9 +2909,18 @@ export class RustChatHost {
         case 'draftReceive':
           // Desktop's arm only writes a recovery checkpoint, which the phone does not keep.
           return null;
-        default:
+        default: {
+          const drafts = key.store === 'drafts' ? this.pictures.draftIds(key.suffix) : undefined;
           await writeRecord(key, value, nowMs);
+          if (key.suffix === this.sessionKey && this.pictures.tracks(key.suffix)) {
+            if (key.store === 'unsend') this.pictures.written(key.suffix, value);
+            if (drafts?.size && value) {
+              const draft = JSON.parse(value);
+              this.pictures.draftWritten(key.suffix, draft.submitted ? '' : (draft.text ?? ''), drafts);
+            }
+          }
           return null;
+        }
       }
     } catch (error) {
       this.state.stats.storageRefused += 1;

@@ -7,6 +7,7 @@ import { useMachinesStore } from '../../machines/store';
 import { onComputerAnswers } from './computer';
 import { acquireRustChatHost, rustChatOpen } from './host';
 import { createKeptSends } from './keptSends';
+import { sweepPictures, withPendingPictures } from './pictureQueue';
 import { readRecord, scanRecords } from './storage';
 
 /** The messages that are not delivered yet (gx-chat-core `composer/unsend.rs`). */
@@ -24,10 +25,18 @@ let started = false;
 export function initKeptSends(): void {
   if (started) return;
   started = true;
+  sweepPictures();
   const machineOf = (machineId: string) =>
     useMachinesStore.getState().machines.find((candidate) => candidate.id === machineId);
   const kept = createKeptSends({
-    scan: (prefix) => scanRecords(STORE, prefix, Date.now()),
+    scan: async (prefix) => {
+      const records = await scanRecords(STORE, prefix, Date.now());
+      try {
+        return withPendingPictures(prefix, records);
+      } catch {
+        return records;
+      }
+    },
     read: (suffix) => readRecord({ store: STORE, suffix }, Date.now()),
     isOpen: (machineId, chat) => {
       const machine = machineOf(machineId);
@@ -45,6 +54,7 @@ export function initKeptSends(): void {
     pause: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     now: () => Date.now(),
   });
+  for (const { id } of useMachinesStore.getState().machines) if (isThere(id)) void kept.send(id);
   useInventoryStore.subscribe((state, previous) => {
     if (state.inventoriesByMachineId === previous.inventoriesByMachineId) return;
     for (const machineId of Object.keys(state.inventoriesByMachineId)) {
