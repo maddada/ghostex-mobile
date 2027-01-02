@@ -1,0 +1,50 @@
+name: Phone update compatibility
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 5
+    steps:
+      # The release script reads the bridge three directories above the app.
+      # Keep it identical for both versions so only this pull request is compared.
+      - uses: actions/checkout@v4
+        with:
+          repository: maddada/Ghostex
+          ref: main
+          sparse-checkout: apps/mobile/tailcat-bridge
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: apps/mobile/before
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: apps/mobile/after
+          persist-credentials: false
+      - name: Compare the phone runtimes
+        shell: bash
+        run: |
+          set -euo pipefail
+          compare() {
+            local label=$1 platform=$2 before after
+            export GHOSTEX_ANDROID_SELF_UPDATE=$3
+            before=$(node apps/mobile/before/scripts/ota-runtime-version.js "$platform")
+            after=$(node apps/mobile/after/scripts/ota-runtime-version.js "$platform")
+            if [[ "$before" != "$after" ]]; then
+              echo "::notice title=$label runtime changed::Over-the-air updates built with this change will not reach $label apps on the previous runtime. A new app build is needed."
+              echo "- $label needs a new app build to receive updates made with this change." >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "- $label keeps its current runtime." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          }
+          compare "iPhone" ios 0
+          compare "Android (direct download)" android 1
+          compare "Android (Google Play)" android 0
