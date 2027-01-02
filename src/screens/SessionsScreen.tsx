@@ -2389,7 +2389,7 @@ export default function SessionsScreen({ navigation }: Props) {
           {/*
             Manual refresh is pull-to-refresh on the list below, so the title has
             the header row's leading space to itself. Long-pressing it opens the
-            selected machine's menu, the same menu a long press on its tab opens.
+            computers, each with its menu (`openMachineMenu`).
           */}
           {titleShown ? (
             <Pressable
