@@ -45,7 +45,7 @@ function Page() {
   const keyboardTop = useKeyboardTop();
   const [lastTop, setLastTop] = useState(480);
   if (keyboardTop !== null && keyboardTop !== lastTop) setLastTop(keyboardTop);
-  const { column, transcript, frame, measure } = useChatColumn();
+  const { column, transcript, frame, measure } = useChatColumn(true);
   const chat = useMemo(
     () =>
       ({

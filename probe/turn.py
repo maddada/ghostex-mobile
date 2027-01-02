@@ -12,7 +12,7 @@ import hashlib, json, os, plistlib, shutil, signal, subprocess, sys, time
 D = '/Users/madda/.local/share/agent-work/ghostex/mac16-14.3.0-tests/g4fyy-phone'
 APP = D + '/app/Ghostex.app'
 ID = 'com.maddada.ghostex.ios'
-PAGE = '724af558c10a5afae7d50e25da17ce50f39f8cdc7adffbc14d788286dad927a1'
+PAGE = 'bc020716e7fac0dcbdaec49e58eeb75c0d2d4b325f221465654fc531780c9c37'
 LIMIT = 14 * 60
 ANSWER = 'Lemon cake by the door and the plum tart behind it, then the carrot cake on the high stand, and please keep the wedding sampler in the cool room'
 
@@ -158,12 +158,15 @@ def mode_run(mode, name):
     if until(lambda f: f['state']['keyboard'] != '0', 15) is None:
         raise Stop('%s: no keyboard on the screen, so nothing is shown by this, see %s' % (name, shot('no-keyboard')))
     time.sleep(1.5)
-    found = now()
+    found = look() if mode == 2 else now()
     shot(name + '-2-keyboard')
     if mode == 2:
         top = int(found['state']['keyboard'])
-        field = found['Your answer']
-        note('counter-check: without the lift the field is covered', top > 0 and field[1] + field[3] > top, found)
+        field = found.get('Your answer')
+        if field is None:
+            results.append('CHECK PICTURE: without the lift there is no accessible field above the keyboard')
+        else:
+            note('counter-check: without the lift the field is covered', top > 0 and field[1] + field[3] > top, found)
         return
     note(name + ', keyboard up', over_keyboard(found) and found['state']['inbox'] == ('gone' if mode == 1 else 'shown'), found)
     ui('text', ANSWER)
