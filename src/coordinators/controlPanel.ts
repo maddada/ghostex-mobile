@@ -256,6 +256,9 @@ export function withAllOwnRows(panel: Panel): Panel {
 export const wordsOf = (row: MemoryRow): string => (typeof row === 'string' ? row : row.text);
 /** What it heard in the chat and the user hasn't kept yet. */
 export const isHeard = (row: MemoryRow): boolean => typeof row !== 'string' && row.confirmed === false;
+/** When a rule counts. */
+export const timeLabel = (when: StandingRuleTrigger): string =>
+  t(STANDING_TRIGGERS.find(({ value }) => value === when)?.label ?? 'Always');
 export const isRules = (list: MemoryList): boolean => list.endsWith('tandingRules');
 /** The list of all the project's coordinators for this one's, and the other way around. */
 export const otherList = (list: MemoryList): MemoryList =>
@@ -409,30 +412,6 @@ export function differences(panel: Panel, draft: CoordinatorDraft, page: PageId)
       return switches + (now === base ? 0 : 1) + parts;
     }
   }
-}
-
-/** What the coordinator's suggestion changes: how the list of changes says it, its page, and a new text. */
-export function suggested(panel: Panel): { text: string; page: string; words: string }[] {
-  const { changes, draft } = panel.pending;
-  if (Array.isArray(changes))
-    return changes.map(({ text, page, words }) => ({ text: sentText(text), page, words: words ?? '' }));
-  if (draft === undefined) return [];
-  // An older Ghostex only has the whole draft.
-  const parts: { part: keyof CoordinatorDraft; text: string; page: PageId }[] = [
-    { part: 'goal', text: 'Goal changed', page: 'overview' },
-    { part: 'instructions', text: 'Instructions changed', page: 'overview' },
-    { part: 'config', text: 'How it works changed', page: 'playbook' },
-    { part: 'memory', text: 'Notes changed', page: 'memory' },
-    { part: 'standingRules', text: 'Rules changed', page: 'memory' },
-    { part: 'sharedMemory', text: 'Notes changed', page: 'memory' },
-    { part: 'sharedStandingRules', text: 'Rules changed', page: 'memory' },
-  ];
-  return parts
-    .filter(({ part }) => !same(draft[part], panel.draft[part]))
-    .map(({ part, text, page }) => {
-      const words = draft[part];
-      return { text: t(text), page, words: typeof words === 'string' ? words : '' };
-    });
 }
 
 /** The latest changes, each in words; an older Ghostex lists the switches alone. */

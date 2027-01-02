@@ -22,6 +22,7 @@ import {
   otherList,
   placeOf,
   STANDING_TRIGGERS,
+  timeLabel,
   wordsOf,
   type MemoryList,
   type MemoryRow,
@@ -119,15 +120,20 @@ function MemoryHalf({ half, pick, ...props }: PageProps & { half: Half; pick: (t
             pick={pick}
           />
         ))}
-        {edit !== null && edit.was === null && edit.list === own ? (
+        {edit !== null && edit.was === null && (edit.list === own || edit.list === otherList(own)) ? (
           <View style={[styles.groupedLine, local.row]}>
             {own === 'standingRules' ? (
               <When when={state.newWhen} onPress={() => pick({ list: own, row: null, when: state.newWhen })} />
             ) : null}
             <Box store={store} text={edit.text} placeholder={placeholder} />
-            <Actions>
-              <TextAction label="Done" onPress={() => store.finishRow(true)} />
-            </Actions>
+            {edit.list === own ? null : <Everyone project={project} />}
+            {edit.isChanged === true ? (
+              <ChangedMeanwhile store={store} />
+            ) : (
+              <Actions>
+                <TextAction label="Done" onPress={() => store.finishRow(true)} />
+              </Actions>
+            )}
           </View>
         ) : (
           <Pressable
@@ -167,7 +173,14 @@ function Row({
         <When when={row.when} onPress={() => pick({ list, row, when: row.when })} />
       )}
       {isEdited ? (
-        <Box store={store} text={edit.text} placeholder={placeholder} />
+        <>
+          {edit.isChanged === true ? (
+            <Text style={[styles.cardLabel, local.text]}>
+              <Masked text={wordsOf(row)} />
+            </Text>
+          ) : null}
+          <Box store={store} text={edit.text} placeholder={placeholder} />
+        </>
       ) : (
         <Pressable
           accessibilityRole="button"
@@ -181,7 +194,9 @@ function Row({
         </Pressable>
       )}
       {isShared && !isEdited ? <Everyone project={project} /> : null}
-      {isEdited ? (
+      {isEdited && edit.isChanged === true ? (
+        <ChangedMeanwhile store={store} />
+      ) : isEdited ? (
         <Actions>
           {Array.isArray(draft[otherList(list)]) ? (
             <Pressable
@@ -223,6 +238,23 @@ function Row({
   );
 }
 
+/** Under what was typed in a rule or note that the coordinator or another device changed or removed. */
+function ChangedMeanwhile({ store }: Pick<PageProps, 'store'>) {
+  const styles = useSettingsStyles();
+  const { foreground } = useAppearance();
+  return (
+    <>
+      <Text style={[styles.linkDescription, { color: foreground }]}>
+        {t('This was changed or removed meanwhile.')}
+      </Text>
+      <Actions>
+        <QuietAction label="Discard" onPress={() => store.dropTyped()} />
+        <TextAction label="Keep mine" onPress={() => store.keepMine()} />
+      </Actions>
+    </>
+  );
+}
+
 const everyone = (project: string): string =>
   project === '' ? t('All coordinators in this project') : fill('All coordinators in {project}', { project });
 
@@ -239,9 +271,6 @@ function Everyone({ project }: Pick<PageProps, 'project'>) {
     </View>
   );
 }
-
-const timeLabel = (when: StandingRuleTrigger): string =>
-  t(STANDING_TRIGGERS.find(({ value }) => value === when)?.label ?? 'Always');
 
 /** `row` as it stands in `all` after its words were changed to `text`. */
 function moved(all: readonly MemoryRow[] | undefined, row: MemoryRow, text: string): MemoryRow | undefined {
@@ -284,7 +313,7 @@ function Box({ store, text, placeholder }: Pick<PageProps, 'store'> & { text: st
       style={[styles.input, local.box]}
       submitBehavior="blurAndSubmit"
       value={text}
-      // A new one stays open without words: its time may be picked first.
+      // A new one stays open without words (its time may be picked first), and so does one that was changed meanwhile.
       onBlur={() => store.finishRow(false)}
       onChangeText={store.typeRow}
     />

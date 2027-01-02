@@ -5,13 +5,13 @@ import {
   latestChanges,
   memoryRows,
   rebase,
-  suggested,
   textAt,
   withText,
   type Config,
   type CoordinatorDraft,
   type Panel,
 } from './controlPanel';
+import { suggested } from './suggestion';
 
 // The repo has no types for `bun:test`.
 declare const require: (name: string) => any;
@@ -89,9 +89,63 @@ describe('an older Ghostex', () => {
 
   test('lists the switches it knows and the parts a suggestion changes', () => {
     expect(latestChanges(older).map(({ text }) => text)).toEqual(['Work items turned off']);
-    expect(suggested(older).map(({ text, page }) => [text, page])).toEqual([
-      ['Goal changed', 'overview'],
-      ['Notes changed', 'memory'],
+    expect(suggested(older)).toEqual([
+      { text: 'Goal changed', page: 'overview', words: 'x' },
+      { text: 'Note removed: a', page: 'memory', words: '' },
+    ]);
+  });
+
+  test('says of every change what was there and what comes', () => {
+    const model = (name: string) => ({ agent: 'claude', model: name, modelLabel: name, effort: 'high' });
+    const large = { id: 'large', name: 'Large', models: [model('opus')] };
+    const config = { ...draft.config, work: [], lowUsage: { carryOn: null, choice: null, otherAgent: null } } as Config;
+    const next = {
+      ...config,
+      work: [{ ...large, models: [model('sol'), model('opus')] }],
+      lowUsage: { carryOn: null, choice: 'ask', otherAgent: null },
+      computerRules: { S2: { name: 'Studio', rule: 'never' } },
+      extraRules: 'Be kind',
+      mode: 'custom',
+      sections: { start: 'Read first.' },
+      workItems: false,
+      newerThing: { depth: 2 },
+    } as unknown as Config;
+    const waiting: Panel = {
+      ...older,
+      shared: { allKinds: [large] },
+      draft: { ...draft, config },
+      pending: {
+        id: 'p',
+        draft: {
+          ...draft,
+          config: next,
+          standingRules: [{ ...rule('1', 'Ours'), when: 'before-done' }, rule('2', 'Heard', false)],
+          sharedMemory: ['b', 'c'],
+        },
+      },
+    };
+    expect(suggested(waiting).map(({ text, words }) => [text, words])).toEqual([
+      ['Playbook: Start & context changed', 'Read first.'],
+      ['Extra rules changed', 'Be kind'],
+      ['Rule changed: Ours', 'Always: Mine → Before marking done: Ours'],
+      ['Note added: c', 'All coordinators in this project'],
+      ['Kind of work changed: Large and complex work', 'As in Settings → sol, opus'],
+      ['When usage runs low changed', 'When an agent runs low: As in Settings → Ask me'],
+      ['Threads on Studio changed', 'As in Settings → Never'],
+      ['Work items turned off', ''],
+      ['Your own playbook is used', ''],
+      ['Control panel changed', 'newerThing depth: – → 2'],
+    ]);
+    // No row says that only the order is another one.
+    const [first, second] = draft.standingRules!;
+    const turned = { ...older, pending: { id: 'p', draft: { ...draft, standingRules: [second!, first!] } } };
+    expect(suggested(turned).map(({ text, words }) => [text, words.split('\n')[0]])).toEqual([
+      ['Control panel changed', 'standingRules 0 id: 1 → 2'],
+    ]);
+    // From before Settings' rows were here: all there is, in its own names.
+    const old = { ...waiting, shared: undefined, pending: { id: 'p', draft: { ...draft, config: { ...config, rules: [{ agent: 'codex' }] } } } };
+    expect(suggested(old as unknown as Panel)).toEqual([
+      { text: 'Control panel changed', page: 'playbook', words: 'rules 0 agent: – → codex' },
     ]);
   });
 });

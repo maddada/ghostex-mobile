@@ -20,10 +20,10 @@ import {
   kindRows,
   latestChanges,
   rowsOf,
-  suggested,
   wordsOf,
   type TextPath,
 } from '../controlPanel';
+import { suggested } from '../suggestion';
 import { kindTitle, pickLabel } from '../workKinds';
 import { Actions, Heading, PanelText, QuietAction, type PageProps } from './parts';
 

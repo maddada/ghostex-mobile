@@ -5,10 +5,12 @@ import type { MachineConnectionTarget } from '../machines/credentials';
 import { pairingEpoch, samePairing } from '../machines/pairingEpoch';
 import type { CoordinatorDraft } from './controlPanel';
 import { cachedPanel, keepPanel, readStart, type ReadStart } from './controlPanelCache';
-import { ControlPanelStore, type PanelState } from './controlPanelStore';
+import { ControlPanelStore, whilePaired, type PanelState } from './controlPanelStore';
 
 /** How often an open panel asks whether something changed. */
 const WATCH_EVERY_MS = 3000;
+/** What a panel that went away had left for the user to decide, by its coordinator: its next opening asks again. */
+const undecided = new Map<string, NonNullable<ReturnType<ControlPanelStore['undecided']>>>();
 
 /**
  * A coordinator's Control panel while it is open: read on opening, watched for what the coordinator or another device
@@ -23,22 +25,24 @@ export function useControlPanel(options: {
 }): { store: ControlPanelStore; state: PanelState } {
   const latest = useRef(options);
   latest.current = options;
-  const [store] = useState(() => {
+  const [{ store, key }] = useState(() => {
     const { machine, projectId, sessionId, initial } = options;
     const ids = { machineId: machine.id, projectId, sessionId };
     const pairing = pairingEpoch(machine.id);
-    return new ControlPanelStore(
+    const store = new ControlPanelStore(
       {
-        call: async (op, more) => {
-          const answer = await sessionChatRpc(latest.current.machine, 'coordinatorControlPanel', {
-            op,
-            projectId,
-            sessionId,
-            ...more,
-          });
-          if (samePairing(machine.id, pairing)) return { error: answer.error, result: answer.result };
-          return { error: { message: 'This computer was paired again. Open the Control panel again.' }, result: null };
-        },
+        call: (op, more) =>
+          whilePaired(
+            () => samePairing(machine.id, pairing),
+            async () => {
+              // Its address may have changed since; another computer is never the one it was opened for.
+              const now = latest.current.machine;
+              const to = now.id === machine.id ? now : machine;
+              const params = { op, projectId, sessionId, ...more };
+              const { error, result } = await sessionChatRpc(to, 'coordinatorControlPanel', params);
+              return { error, result };
+            },
+          ),
         keep: (panel, from) => keepPanel(ids, panel, from.save ? undefined : ((from.read as ReadStart) ?? readStart(ids))),
         readStarts: () => readStart(ids),
         onDraft: (draft) => latest.current.onDraft(draft),
@@ -47,6 +51,10 @@ export function useControlPanel(options: {
       initial,
       cachedPanel(ids),
     );
+    const key = [machine.id, pairing, projectId, sessionId].join(' ');
+    const left = undecided.get(key);
+    if (left !== undefined) store.resume(left);
+    return { store, key };
   });
   const state = useSyncExternalStore(store.subscribe, store.getState);
   useEffect(() => {
@@ -56,7 +64,10 @@ export function useControlPanel(options: {
       clearInterval(timer);
       // The chat around it went away: what was typed still counts.
       store.leave(() => undefined);
+      const left = store.undecided();
+      if (left === null) undecided.delete(key);
+      else undecided.set(key, left);
     };
-  }, [store]);
+  }, [store, key]);
   return { store, state };
 }

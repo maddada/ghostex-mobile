@@ -10,7 +10,8 @@ import { t } from '../../i18n';
 import { HereLine, TextAction } from '../../screens/settings/CoordinatorWorkKinds';
 import { READABLE_COLUMN, SegmentedRow, SettingsGroup, useSettingsStyles } from '../../screens/settings/SettingsControls';
 import { useAppearance } from '../../theme/useAppearance';
-import { isOwnText, pageTitle, suggested, type TextPath } from '../controlPanel';
+import { isOwnText, pageTitle, type TextPath } from '../controlPanel';
+import { suggested } from '../suggestion';
 import { Actions, PanelText, QuietAction, type PageProps } from './parts';
 
 /** Longer words of a suggestion scroll in their own box. */

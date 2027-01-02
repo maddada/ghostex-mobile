@@ -1,5 +1,5 @@
-import type { Config, CoordinatorDraft, Panel } from './controlPanel';
-import { ControlPanelStore, type PanelAnswer } from './controlPanelStore';
+import { same, type Config, type CoordinatorDraft, type Panel } from './controlPanel';
+import { ControlPanelStore, whilePaired, type PanelAnswer } from './controlPanelStore';
 
 // The repo has no types for `bun:test`.
 declare const require: (name: string) => any;
@@ -56,25 +56,18 @@ function computer(more: Partial<Panel> = {}) {
   const answer = (result: unknown): PanelAnswer => ({ error: null, result: structuredClone(result) });
   const refuse = (message: string): PanelAnswer => ({ error: { message }, result: null });
   let refusal = '';
+  const began = 1;
+  let paired = began;
   const drafts: (CoordinatorDraft | null)[] = [];
   const kept: (Panel | null)[] = [];
   const store = (isNew = false, initial: CoordinatorDraft | null = null) =>
     new ControlPanelStore(
       {
-        call: async (op, asked) => {
-          calls.push({ op, more: asked });
-          if (op === 'read') return answer(panel);
-          if (op === 'stamp') return answer({ stamp: panel.stamp });
-          if (refusal !== '') return refuse(refusal);
-          if (op === 'validate') return answer({ draft: asked.draft });
-          if (op === 'undo') return answer({});
-          if (op === 'dismiss') {
-            change({ pending: {} });
-            return answer({ stamp: panel.stamp });
-          }
-          if (asked.revision !== panel.revision) return refuse('The coordinator changed.');
-          change({ draft: asked.draft as CoordinatorDraft, ...('proposalId' in asked ? { pending: {} } : {}) });
-          return answer(panel);
+        call: (op, asked) => {
+          return whilePaired(
+            () => paired === began,
+            () => send(op, asked),
+          );
         },
         keep: (next) => kept.push(next),
         readStarts: () => undefined,
@@ -84,6 +77,30 @@ function computer(more: Partial<Panel> = {}) {
       initial,
       null,
     );
+  const send = async (op: string, asked: Record<string, any>): Promise<PanelAnswer> => {
+    calls.push({ op, more: asked });
+    if (op === 'read') return answer(panel);
+    if (op === 'stamp') return answer({ stamp: panel.stamp });
+    if (refusal !== '') return refuse(refusal);
+    if (op === 'validate') return answer({ draft: asked.draft });
+    if (op === 'undo') return answer({});
+    if (op === 'dismiss') {
+      change({ pending: {} });
+      return answer({ stamp: panel.stamp });
+    }
+    if (asked.revision !== panel.revision) return refuse('The coordinator changed.');
+    const { draft: suggested } = panel.pending ?? {};
+    const draft = asked.draft as CoordinatorDraft;
+    if ('proposalId' in asked) change({ draft, pending: {} });
+    else if (suggested === undefined) change({ draft });
+    else {
+      // It stays, on top of what is saved now.
+      const was = panel.draft as unknown as Record<string, unknown>;
+      const asks = Object.entries(suggested).filter(([key, value]) => !same(value, was[key]));
+      change({ draft, pending: { ...panel.pending, draft: { ...draft, ...Object.fromEntries(asks) } } });
+    }
+    return answer(panel);
+  };
   return {
     panel,
     calls,
@@ -93,6 +110,9 @@ function computer(more: Partial<Panel> = {}) {
     store,
     refuseWith: (message: string) => {
       refusal = message;
+    },
+    pairAgain: () => {
+      paired += 1;
     },
     saves: () => calls.filter(({ op }) => op === 'save'),
   };
@@ -179,18 +199,83 @@ describe("a coordinator's suggestion", () => {
     expect(store.getState().panel?.pending).toEqual({});
   });
 
+  test('leaves the words alone whose save was refused', async () => {
+    const box = computer({ pending: waiting });
+    const store = await opened(box);
+    box.refuseWith('Too long');
+    store.type('instructions', 'Typed');
+    store.save();
+    await settle();
+    store.useSuggestion();
+    await settle();
+    expect(store.getState().draft?.instructions).toBe('Typed');
+    expect(store.getState().draft?.goal).toBe('Ship it');
+    expect(store.getState().error).toBe('Too long');
+    expect(store.getState().panel?.pending?.id).toBe('p1');
+    expect(box.saves().some(({ more }) => 'proposalId' in more)).toBe(false);
+  });
+
+  test('comes on top of the words whose save is still on its way', async () => {
+    const box = computer({ pending: { ...waiting, draft: { ...start, instructions: 'Suggested' } } });
+    const store = await opened(box);
+    store.type('goal', 'Typed');
+    store.save();
+    store.useSuggestion();
+    // Typed while both are on their way: kept, and not sent with the suggestion.
+    store.type('goal', 'Typed again');
+    await settle();
+    const [first, second, third] = box.saves().map(({ more }) => more);
+    expect([first!.draft.goal, first!.proposalId]).toEqual(['Typed', undefined]);
+    expect([second!.draft.goal, second!.proposalId]).toEqual(['Typed again', undefined]);
+    expect([third!.draft.goal, third!.draft.instructions, third!.proposalId]).toEqual(['Typed again', 'Suggested', 'p1']);
+    expect([box.panel.draft.goal, box.panel.draft.instructions]).toEqual(['Typed again', 'Suggested']);
+    expect(store.isUnsaved()).toBe(false);
+  });
+
+  test('keeps what is typed while it is taken', async () => {
+    const box = computer({ pending: { ...waiting, draft: { ...start, instructions: 'Suggested' } } });
+    const store = await opened(box);
+    store.useSuggestion();
+    store.type('goal', 'Typed');
+    await settle();
+    expect(box.saves().map(({ more }) => more.draft.goal)).toEqual(['Ship it']);
+    expect(store.getState().draft).toMatchObject({ goal: 'Typed', instructions: 'Suggested' });
+    expect(store.isUnsaved()).toBe(true);
+  });
+
   test('is answered first on a computer with an older Ghostex', async () => {
     const box = computer({ pending: waiting, history: undefined, changes: [] });
     const store = await opened(box);
     store.putSwitch('stepLines', true);
     await settle();
     expect(box.saves().length).toBe(0);
-    expect(store.getState().draft?.config.stepLines).toBe(null);
     expect(store.getState().error).toBe("Use or dismiss your coordinator's suggestion first.");
+    // What was changed waits for it, also when the user wants to leave.
+    let isLeft = false;
+    store.leave(() => {
+      isLeft = true;
+    });
+    await settle();
+    expect([isLeft, store.getState().leaving, box.saves().length]).toEqual([false, false, 0]);
     expect(await store.dismiss()).toBe(true);
-    store.putSwitch('stepLines', true);
     await settle();
     expect(box.panel.draft.config.stepLines).toBe(true);
+    expect([store.isUnsaved(), store.getState().error]).toEqual([false, '']);
+  });
+
+  test('of an older Ghostex is taken before what the user typed, and both count', async () => {
+    const pending = { ...waiting, draft: { ...start, instructions: 'Suggested' } };
+    const box = computer({ pending, history: undefined, changes: [] });
+    const store = await opened(box);
+    store.type('goal', 'Typed');
+    store.save();
+    store.useSuggestion();
+    await settle();
+    expect(box.saves().map(({ more }) => [more.proposalId, more.draft.goal])).toEqual([
+      ['p1', 'Ship it'],
+      [undefined, 'Typed'],
+    ]);
+    expect([box.panel.draft.goal, box.panel.draft.instructions]).toEqual(['Typed', 'Suggested']);
   });
 });
 
@@ -236,6 +321,122 @@ describe('rules and notes', () => {
     expect(box.saves().length).toBe(2);
   });
 
+  test('what is typed stays when that one is changed or removed elsewhere, until the user says what counts', async () => {
+    const box = computer({ draft: { ...start, sharedMemory: ['Deploys on Mondays'] } });
+    const store = await opened(box);
+    store.writeRow('sharedMemory', 'Deploys on Mondays');
+    store.typeRow('Deploys on Tuesdays');
+    box.change({ draft: { ...box.panel.draft, sharedMemory: ['Deploys on Fridays'] } });
+    await store.refresh();
+    expect(store.getState().edit).toEqual({ list: 'sharedMemory', was: null, text: 'Deploys on Tuesdays', isChanged: true });
+    // Leaving the box, the page or the panel decides nothing, and neither does another row.
+    let isLeft = false;
+    store.finishRow(false);
+    store.turn();
+    store.writeRow('memory', null);
+    store.leave(() => {
+      isLeft = true;
+    });
+    store.putBack();
+    await settle();
+    expect([isLeft, box.saves().length, store.getState().edit?.text]).toEqual([false, 0, 'Deploys on Tuesdays']);
+    store.keepMine();
+    await settle();
+    expect(box.panel.draft.sharedMemory).toEqual(['Deploys on Fridays', 'Deploys on Tuesdays']);
+
+    // A rule that says something else now, and then is gone.
+    const [rule] = box.panel.draft.standingRules!;
+    store.writeRow('standingRules', rule!);
+    store.typeRow('Ask twice');
+    box.change({ draft: { ...box.panel.draft, standingRules: [{ ...rule!, text: 'Never ask', when: 'before-done' }] } });
+    await store.refresh();
+    expect(store.getState().edit).toMatchObject({ was: { text: 'Never ask' }, text: 'Ask twice', isChanged: true });
+    store.turn();
+    await settle();
+    expect(box.panel.draft.standingRules?.[0]?.text).toBe('Never ask');
+    box.change({ draft: { ...box.panel.draft, standingRules: [] } });
+    await store.refresh();
+    expect(store.getState().edit).toMatchObject({ was: null, text: 'Ask twice', isChanged: true });
+    store.turn();
+    await settle();
+    expect(box.panel.draft.standingRules).toEqual([]);
+    store.keepMine();
+    await settle();
+    expect(box.panel.draft.standingRules).toEqual([{ id: '', when: 'before-done', text: 'Ask twice', confirmed: true }]);
+  });
+
+  test('another rule with the same words is another rule', async () => {
+    const box = computer();
+    const store = await opened(box);
+    const [rule] = start.standingRules!;
+    store.writeRow('standingRules', rule!);
+    store.typeRow('Ask twice');
+    box.change({ draft: { ...box.panel.draft, standingRules: [{ ...rule!, id: 'r7' }] } });
+    await store.refresh();
+    expect(store.getState().edit).toMatchObject({ was: null, isChanged: true });
+    store.keepMine();
+    await settle();
+    expect(box.panel.draft.standingRules?.map(({ id, text }) => [id, text])).toEqual([
+      ['r7', 'Ask first'],
+      ['', 'Ask twice'],
+    ]);
+  });
+
+  test('what is undecided when the panel goes away is asked again, and the rest is saved', async () => {
+    const box = computer();
+    const store = await opened(box);
+    store.writeRow('memory', 'Uses pnpm');
+    store.typeRow('Uses npm');
+    box.change({ draft: { ...box.panel.draft, memory: [] } });
+    await store.refresh();
+    store.type('goal', 'Typed');
+    store.leave(() => undefined);
+    await settle();
+    expect([box.panel.draft.goal, box.panel.draft.memory]).toEqual(['Typed', []]);
+    expect(store.getState().error).toBe('Keep or discard what you typed in Memory first.');
+    const next = box.store();
+    next.resume(store.undecided()!);
+    await next.refresh();
+    expect(next.getState().edit).toMatchObject({ list: 'memory', was: null, text: 'Uses npm', isChanged: true });
+    next.dropTyped();
+    expect(next.undecided()).toBe(null);
+  });
+
+  test('one that is only open follows what it says now, and what was typed can be dropped', async () => {
+    const box = computer();
+    const store = await opened(box);
+    store.writeRow('memory', 'Uses pnpm');
+    box.change({ draft: { ...box.panel.draft, memory: ['Uses bun'] } });
+    await store.refresh();
+    expect(store.getState().edit).toBe(null);
+    store.writeRow('memory', 'Uses bun');
+    store.typeRow('Uses npm');
+    box.change({ draft: { ...box.panel.draft, memory: [] } });
+    await store.refresh();
+    store.dropTyped();
+    store.turn();
+    await settle();
+    expect([store.getState().edit, box.panel.draft.memory, box.saves().length]).toEqual([null, [], 0]);
+  });
+
+  test('a rule just added is still the one being written once it has its id', async () => {
+    const box = computer();
+    const store = await opened(box);
+    store.writeRow('standingRules', null);
+    store.typeRow('Run the tests');
+    store.finishRow(true);
+    const added = store.getState().draft!.standingRules![1]!;
+    store.writeRow('standingRules', added);
+    store.typeRow('Run all tests');
+    store.setWhen('standingRules', added, 'after-merge');
+    const timed = { ...added, when: 'after-merge' as const };
+    expect(store.getState().edit).toEqual({ list: 'standingRules', was: timed, text: 'Run all tests' });
+    await settle();
+    box.change({ draft: { ...box.panel.draft, standingRules: [start.standingRules![0]!, { ...timed, id: 'r2' }] } });
+    await store.refresh();
+    expect(store.getState().edit).toEqual({ list: 'standingRules', was: { ...timed, id: 'r2' }, text: 'Run all tests' });
+  });
+
   test('a new one without a word is dropped when the user goes on', async () => {
     const box = computer();
     const store = await opened(box);
@@ -246,6 +447,43 @@ describe('rules and notes', () => {
     await settle();
     expect(store.getState().edit).toBe(null);
     expect(box.saves().length).toBe(0);
+  });
+});
+
+describe('a computer that was paired again', () => {
+  const ok: PanelAnswer = { error: null, result: {} };
+
+  test('is asked nothing, and a late answer of the other one does not count', async () => {
+    let [isSame, sent] = [true, 0];
+    const ask = () =>
+      whilePaired(
+        () => isSame,
+        async () => {
+          sent += 1;
+          await settle();
+          return ok;
+        },
+      );
+    expect(await ask()).toEqual(ok);
+    const late = ask();
+    isSame = false;
+    expect((await late).error?.message).toContain('paired again');
+    expect((await ask()).error?.message).toContain('paired again');
+    expect(sent).toBe(2);
+  });
+
+  test('gets nothing of what was queued, and the words stay', async () => {
+    const box = computer();
+    const store = await opened(box);
+    store.type('goal', 'Typed');
+    store.save();
+    store.undo(1);
+    box.pairAgain();
+    await settle();
+    store.leave(() => undefined);
+    await settle();
+    expect(box.calls.map(({ op }) => op).filter((op) => op !== 'read')).toEqual(['save']);
+    expect(store.getState().draft?.goal).toBe('Typed');
   });
 });
 
@@ -260,6 +498,32 @@ describe('many changes at once', () => {
     expect([saved.config.stepLines, saved.config.extraRules, saved.goal]).toEqual([null, null, 'Ship it']);
     expect((saved.config as unknown as { cloudSubworkers: boolean }).cloudSubworkers).toBe(true);
     expect(box.saves()[0]!.more.together).toBe('settings');
+  });
+});
+
+describe('a profile', () => {
+  const profiles = { Shop: { ...config, extraRules: 'Be kind' } as Config };
+
+  test('loaded while something is saved is one change of its own', async () => {
+    const box = computer({ profiles });
+    const store = await opened(box);
+    store.type('goal', 'Typed');
+    store.save();
+    store.loadProfile('Shop');
+    await settle();
+    const [first, second] = box.saves().map(({ more }) => more);
+    expect([first!.together, first!.draft.config.extraRules]).toEqual([undefined, null]);
+    expect([second!.together, second!.draft.config.extraRules, second!.draft.goal]).toEqual(['profile', 'Be kind', 'Typed']);
+    expect(store.getState().draft?.config.extraRules).toBe('Be kind');
+  });
+
+  test('that is refused leaves nothing behind', async () => {
+    const box = computer({ profiles });
+    const store = await opened(box);
+    box.refuseWith('No');
+    store.loadProfile('Shop');
+    await settle();
+    expect([store.isUnsaved(), store.getState().error]).toEqual([false, 'No']);
   });
 });
 
