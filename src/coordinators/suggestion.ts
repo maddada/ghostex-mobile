@@ -15,7 +15,9 @@ import {
   SWITCHES,
   timeLabel,
   wordsOf,
+  type Config,
   type CoordinatorDraft,
+  type DraftRow,
   type MemoryRow,
   type PageId,
   type Panel,
@@ -36,9 +38,23 @@ export type Suggested = { text: string; page: string; words: string };
 export function suggested(panel: Panel): Suggested[] {
   const { changes, draft } = panel.pending;
   if (Array.isArray(changes))
-    return changes.map(({ text, page, words }) => ({ text: sentText(text), page, words: words ?? '' }));
+    return changes.flatMap(({ text, page, words, from, to }) => {
+      // gxserver's sentence says which row it is, not what was there and what comes.
+      const rows = from === undefined || to === undefined ? [] : changesTo({ ...panel, draft: alone(from) }, alone(to));
+      return rows.length > 0 ? rows : [{ text: sentText(text), page, words: words ?? '' }];
+    });
   return draft === undefined ? [] : changesTo(panel, draft);
 }
+
+/** One row of a draft as a whole draft with nothing beside it. */
+const alone = (row: DraftRow): CoordinatorDraft => ({
+  goal: '',
+  instructions: '',
+  memory: [],
+  firstRequest: '',
+  ...row,
+  config: (row.config ?? {}) as Config,
+});
 
 const isBranch = (value: unknown): value is object => typeof value === 'object' && value !== null;
 

@@ -127,12 +127,18 @@ export type Change = {
 /** One switch the coordinator or the user changed, as a Ghostex from before `history` lists them. */
 type SwitchChange = Omit<Change, 'text'> & { label: string; isOn: boolean };
 
+/** A draft with only the row that changes. */
+export type DraftRow = Partial<Omit<CoordinatorDraft, 'config'>> & { config?: Partial<Config> };
+
 type Pending = {
   id?: string;
   draft?: CoordinatorDraft;
   revision?: string;
-  /** What it changes, each in words; absent in a Ghostex from before changes counted at once. */
-  changes?: { text: string; page: string; words?: string }[];
+  /**
+   * What it changes, each in words; absent in a Ghostex from before changes counted at once. `from` and `to` are the row
+   * before and after, for the pages Models and Memory.
+   */
+  changes?: { text: string; page: string; words?: string; from?: DraftRow; to?: DraftRow }[];
 };
 
 export type Panel = {

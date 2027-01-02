@@ -164,6 +164,21 @@ describe('an older Ghostex', () => {
       ['Kind of work changed: Hard, focused work', 'As in Settings → codex · gpt-5.6-sol · xhigh'],
       ['Control panel changed', 'profile: – → Shop'],
     ]);
+    // A newer one says which rows it changes, with the row before and after.
+    const photos = (when: string) => ({
+      config: { work: [{ id: 'k', name: 'Photos', only: true, when, models: [model('opus')] }] } as Partial<Config>,
+    });
+    const long = 'Ask before you publish anything. '.repeat(6);
+    const changes = [
+      { text: 'Goal changed', page: 'overview', words: 'Ship it' },
+      { text: 'Kind of work changed: Photos', page: 'models', from: photos('Pictures'), to: photos('Pictures and videos') },
+      { text: 'Rule added: Ask before…', page: 'memory', from: { standingRules: [] }, to: { standingRules: [rule('9', long)] } },
+    ];
+    expect(suggested({ ...waiting, pending: { ...waiting.pending, changes } })).toEqual([
+      { text: 'Goal changed', page: 'overview', words: 'Ship it' },
+      { text: 'Kind of work changed: Photos', page: 'models', words: 'Photos, claude · opus · high, Pictures → Photos, claude · opus · high, Pictures and videos' },
+      { text: `Rule added: ${long}`, page: 'memory', words: 'Always' },
+    ]);
     // From before Settings' rows were here: all there is, in its own names.
     const old = { ...waiting, shared: undefined, pending: { id: 'p', draft: { ...draft, config: { ...config, rules: [{ agent: 'codex' }], fallback: { agent: 'claude' } } } } };
     expect(suggested(old as unknown as Panel)).toEqual([
