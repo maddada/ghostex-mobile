@@ -1,0 +1,12 @@
+The Mastra logo in the Ghostex main repo: packages/core-ui/assets/mastra.svg
+Looked up on 1 January 2027.
+
+Origin:
+Mastra's website icon, https://mastra.ai/favicon/new-brand/icon.svg.
+
+Compared with the source:
+The same mark with its numbers rounded to one decimal (1.1% of the pixels differ), without the background.
+
+Terms:
+https://mastra.ai/terms-of-service
+"Without the prior express written permission of Mastra, you may not use the Mastra Marks in connection with any products or services offered by you or any third party."

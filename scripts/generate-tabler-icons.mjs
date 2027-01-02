@@ -224,6 +224,22 @@ const REMOTE_SCREEN_ICONS = {
   'zoom-in': 'zoom-in',
 };
 
+/**
+ * Drawings of Ghostex's own that go out under a Tabler name.
+ * CDXC:Icons 2027-01-01 DECISION: User, of Tabler's standing robot: "please never use this robot icon, let's please do
+ * another icon (like a robot face) to show for agent icon". The same face as the desktop's `titlebar/robot.svg`.
+ */
+const OWN_DRAWINGS = {
+  robot: [
+    'M7 8h10a3 3 0 0 1 3 3v6a3 3 0 0 1 -3 3h-10a3 3 0 0 1 -3 -3v-6a3 3 0 0 1 3 -3',
+    'M12 8v-4',
+    'M2 13v2',
+    'M22 13v2',
+    'M9 13v2',
+    'M15 13v2',
+  ],
+};
+
 function componentName(prefix, id) {
   const cleaned = id.replace(/[^a-zA-Z0-9]+(.)?/g, (_, next) => (next ? next.toUpperCase() : ''));
   return `${prefix}${cleaned.charAt(0).toUpperCase()}${cleaned.slice(1)}`;
@@ -236,6 +252,7 @@ function componentName(prefix, id) {
  * are the only shapes in the pack, so the converter handles exactly those.
  */
 function convert(spec) {
+  if (OWN_DRAWINGS[spec]) return { filled: false, paths: OWN_DRAWINGS[spec] };
   const filled = spec.startsWith('filled:');
   const name = filled ? spec.slice('filled:'.length) : spec;
   const file = path.join(tablerRoot, filled ? 'filled' : 'outline', `${name}.svg`);

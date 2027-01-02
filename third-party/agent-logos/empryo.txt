@@ -1,0 +1,12 @@
+The Empryo logo in the Ghostex main repo: packages/core-ui/assets/empryo.svg
+Looked up on 1 January 2027.
+
+Origin:
+Empryo's website, the mark drawn in the page https://empryo.com/.
+
+Compared with the source:
+The outlines equal the ones in the page number for number.
+
+Terms:
+https://github.com/proxysoul/Empryo/blob/main/LICENSE
+"No trademark, branding, or endorsement rights are granted, except truthful identification of the Software and preservation of required notices."

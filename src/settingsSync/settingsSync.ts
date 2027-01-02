@@ -148,9 +148,16 @@ let stored: Stored | null = null;
  */
 let entriesKnown = false;
 
+/** The saves go one after the other, so the newest entries are written last. */
+let saving: Promise<void> = Promise.resolve();
+
 /** Saves the entries, unless they came from a failed read that no computer has answered since (`entriesKnown`). */
 function saveStored(state: Stored): Promise<void> {
-  return entriesKnown ? AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(state)) : Promise.resolve();
+  if (!entriesKnown) return Promise.resolve();
+  const payload = JSON.stringify(state);
+  const save = () => AsyncStorage.setItem(STORAGE_KEY, payload);
+  saving = saving.then(save, save);
+  return saving;
 }
 let running = false;
 let inflightRound: Promise<boolean> | null = null;
@@ -271,56 +278,75 @@ function round(): Promise<boolean> {
   running = true;
   const run = (async () => {
     let reachedAll = true;
+    let computers = 0;
+    let newer = false;
+    const passesOn = passOnNext;
+    passOnNext = false;
     try {
       const state = await load();
-      for (const machine of useMachinesStore.getState().machines) {
-        if (isCloudBoxMachineId(machine.id)) continue;
+      const connected = useMachinesStore.getState().machines.flatMap((machine) => {
+        if (isCloudBoxMachineId(machine.id)) return [];
         if (!mayExchange(machine.id)) {
           forgetExchanges(state, machine.id);
-          continue;
+          return [];
         }
         const peer = isMachineEnabled(machine) && isSyncedPeer(state, machine.id);
         const link = chatMachineLink(machine);
         if (link.current() !== 'socket') {
           if (peer) reachedAll = false;
-          continue;
+          return [];
         }
-        const sent = new Map(Object.values(state.entries).map((entry) => [entry.key, entry.hlc]));
-        const answer = await link.rpc(
-          'settingsSyncExchange',
-          { phoneId: state.phoneId, name: pairingDeviceName(), entries: Object.values(state.entries) },
-          EXCHANGE_TIMEOUT_MS,
-        );
-        // Turned off in Settings › Sync while it answered: its answer is not taken.
-        if (!mayExchange(machine.id)) {
-          forgetExchanges(state, machine.id);
-          continue;
-        }
-        if (answer.error !== null) {
-          // A computer that removed this phone says so; an older Ghostex has no settings sync.
-          if (answer.error.code === 'syncRemoved') state.refused[machine.id] = answer.error.message;
-          else if (peer) reachedAll = false;
-          continue;
-        }
-        const result = (answer.result ?? {}) as { entries?: SyncEntry[]; categories?: string[]; serverId?: unknown };
-        const categories = new Set(result.categories ?? []);
-        for (const [key, entry] of Object.entries(state.entries)) {
-          // What the computer was sent comes back merged; an edit made here since then stays.
-          if (categories.has(categoryOf(key)) && sent.get(key) === entry.hlc) delete state.entries[key];
-        }
-        for (const entry of result.entries ?? []) {
-          if (!entry || typeof entry.key !== 'string' || isPermissionEntry(entry.key)) continue;
-          // An edit made on this phone while the exchange was under way is newer than what came back.
-          const current = state.entries[entry.key];
-          if (current !== undefined && current.hlc > entry.hlc) continue;
-          state.entries[entry.key] = entry;
-        }
-        state.categories[machine.id] = [...categories];
-        if (typeof result.serverId === 'string' && result.serverId !== '') state.serverIds[machine.id] = result.serverId;
-        state.lastSyncAt[machine.id] = Date.now();
-        delete state.refused[machine.id];
-        entriesKnown = true;
-      }
+        return [{ machine, peer, link }];
+      });
+      computers = connected.length;
+      // Side by side: a sleeping computer takes the whole time limit, and the others' edits (Broadcast mode too)
+      // waited behind it. What one brings, the others get in the round that follows.
+      await Promise.all(
+        connected.map(async ({ machine, peer, link }) => {
+          const snapshot = Object.values(state.entries);
+          const sent = new Map(snapshot.map((entry) => [entry.key, entry.hlc]));
+          const answer = await link.rpc(
+            'settingsSyncExchange',
+            { phoneId: state.phoneId, name: pairingDeviceName(), entries: snapshot },
+            EXCHANGE_TIMEOUT_MS,
+          );
+          // Turned off in Settings › Sync while it answered: its answer is not taken.
+          if (!mayExchange(machine.id)) {
+            forgetExchanges(state, machine.id);
+            return;
+          }
+          if (answer.error !== null) {
+            // A computer that removed this phone says so; an older Ghostex has no settings sync.
+            if (answer.error.code === 'syncRemoved') state.refused[machine.id] = answer.error.message;
+            else if (peer) reachedAll = false;
+            return;
+          }
+          const result = (answer.result ?? {}) as { entries?: SyncEntry[]; categories?: string[]; serverId?: unknown };
+          const categories = new Set(result.categories ?? []);
+          for (const [key, entry] of Object.entries(state.entries)) {
+            // What the computer was sent comes back merged; an edit made here since then stays.
+            if (categories.has(categoryOf(key)) && sent.get(key) === entry.hlc) delete state.entries[key];
+          }
+          for (const entry of result.entries ?? []) {
+            if (!entry || typeof entry.key !== 'string' || isPermissionEntry(entry.key)) continue;
+            // An edit made on this phone while the exchange was under way is newer than what came back.
+            const current = state.entries[entry.key];
+            if (current !== undefined && current.hlc > entry.hlc) continue;
+            const sentHlc = sent.get(entry.key);
+            if (sentHlc === undefined || entry.hlc > sentHlc) newer = true;
+            state.entries[entry.key] = entry;
+          }
+          state.categories[machine.id] = [...categories];
+          if (typeof result.serverId === 'string' && result.serverId !== '') state.serverIds[machine.id] = result.serverId;
+          state.lastSyncAt[machine.id] = Date.now();
+          delete state.refused[machine.id];
+          entriesKnown = true;
+          applySyncedAppearance(state);
+          useSettingsSyncStore.setState({ lastSyncAt: { ...state.lastSyncAt }, refused: { ...state.refused } });
+          publishEntries(state);
+          void saveStored(state).catch(() => {});
+        }),
+      );
       // A computer removed from the phone leaves no server id behind (sessionOrderComputer.ts finds the primary by it).
       // Only once the saved computers are loaded: before that the list is empty and every id would go.
       const machines = useMachinesStore.getState();
@@ -338,6 +364,11 @@ function round(): Promise<boolean> {
     } finally {
       running = false;
       inflightRound = null;
+      // Once: a value a computer brings every time but another never keeps would go round for good.
+      if (newer && !passesOn && computers > 1) {
+        passOnNext = true;
+        againAfterRound = true;
+      }
       if (againAfterRound) {
         againAfterRound = false;
         syncSoon();
@@ -355,6 +386,8 @@ export async function syncNow(): Promise<boolean> {
 }
 
 let againAfterRound = false;
+/** The next round hands on what a computer brought in the last one. */
+let passOnNext = false;
 let soonTimer: ReturnType<typeof setTimeout> | null = null;
 
 /** One exchange shortly (an edit made here, or a computer whose list shows a value the phone doesn't hold yet). */

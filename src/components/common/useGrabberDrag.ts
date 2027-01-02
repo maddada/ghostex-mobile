@@ -9,6 +9,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Animated, PanResponder } from 'react-native';
 
+import { isReduceMotionOn } from './reduceMotion';
+
 /** How far the grabber must be dragged down before letting go closes the sheet. */
 export const GRABBER_CLOSE_DISTANCE = 80;
 /** How fast (pt per ms) a downward flick must still be moving when let go to close the sheet. */
@@ -22,6 +24,10 @@ const GRABBER_HIT_SLOP = { top: 24 };
 const TAP_SLOP = 10;
 
 function springBack(offset: Animated.Value) {
+  if (isReduceMotionOn()) {
+    offset.setValue(0);
+    return;
+  }
   Animated.spring(offset, { toValue: 0, overshootClamping: true, useNativeDriver: true }).start();
 }
 

@@ -22,12 +22,13 @@ import { MASK_DOTS, maskAccountSlot, maskCode, maskEmail } from '../broadcast/ma
 import { Masked } from '../broadcast/Masked';
 import { useWasmMaskedText } from '../broadcast/wasmMask';
 import { UsageRow } from '../chat/native/composer/AccountsPanel';
+import { Glyph } from '../chat/native/transcript/icons';
 import { useBroadcastMode } from '../settingsSync/broadcastMode';
 import Chevron from '../components/common/Chevron';
 import ActionSheet from '../components/common/ActionSheet';
 import { nameWithBreaks } from '../components/common/nameBreaks';
 import { NoticeCard } from '../components/common/NoticeCard';
-import { AccountsCopy, LongTokenCopy, UsageCopy } from '../copy';
+import { AccountsCopy, LongTokenCopy, SignInAnswerCopy, UsageCopy } from '../copy';
 import { usageReason } from '../i18n/usageReason';
 import { readComputerIcon, useComputerIconsStore } from '../machines/computerIcons';
 import { isMachineEnabled, machineDisplayLabel, useMachinesStore } from '../machines/store';
@@ -37,7 +38,12 @@ import { GhostexUiScale, GhostexRadii } from '../theme/palette';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
 import { useHour24 } from '../time/clock';
 import { metersChanged, onMeterChange } from '../usage/meterChanges';
-import { usageProviderIconColor, usageProviderIconId, usageProviderLabel } from '../usage/usageMeters';
+import {
+  NEEDS_SIGN_IN_AMBER,
+  usageProviderIconColor,
+  usageProviderIconId,
+  usageProviderLabel,
+} from '../usage/usageMeters';
 
 import {
   ACCOUNT_PROVIDERS,
@@ -69,6 +75,8 @@ import {
 import { AgentReadsSection } from './AgentReadsSection';
 import { SignInWho, accountToPick, signInAccount, type SignInAccount } from './SignInWho';
 import { LongTokenSection } from './LongTokenSection';
+import type { LongToken } from './longTokens';
+import { signInAnswer, type SignInAnswer } from './signInAnswer';
 import { AntigravitySignInCard, type AntigravityCardState } from './AntigravitySignInCard';
 
 /** How often a running sign-in is asked for its progress, as desktop Settings › Accounts does. */
@@ -491,8 +499,14 @@ export default function AccountsScreen({ navigation, route }: Props) {
     <SafeAreaView style={{ flex: 1, backgroundColor: appearance.page }} edges={['bottom']}>
       <AccountsBody
         key={machineId}
-        longToken={(account) => (
-          <LongTokenSection key={account.id} machineId={machineId} computer={computer} account={account} />
+        longToken={(account, onToken) => (
+          <LongTokenSection
+            key={account.id}
+            machineId={machineId}
+            computer={computer}
+            account={account}
+            onToken={onToken}
+          />
         )}
         onPreference={async (account, choice) => {
           const machine = machineTargetFor(machineId);
@@ -663,8 +677,8 @@ export function AccountsBody({
   onPreference?: (account: ManagedAccount, choice: Preference) => Promise<string | null>;
   /** Saves what a Grok chat does at its limit; says why when it didn't go through. */
   onGrokAtLimit?: (choice: GrokAtLimit) => Promise<string | null>;
-  /** A Claude account's Long-lasting token section. */
-  longToken?: (account: ManagedAccount) => ReactNode;
+  /** A Claude account's One-year sign-in section, which says what it read for the page's first line. */
+  longToken?: (account: ManagedAccount, onToken: (token: LongToken | null) => void) => ReactNode;
   /** A sign-in just started, before the computer answered with it. */
   opening?: OpeningSignIn | null;
   agentReads?: ReactNode;
@@ -678,6 +692,7 @@ export function AccountsBody({
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [privacy, setPrivacy] = useState(false);
+  const [oneYear, setOneYear] = useState<{ accountId: string; token: LongToken | null } | null>(null);
   const [managedId, setManagedId] = useState<string | null>(null);
   const [later, setLater] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -706,6 +721,17 @@ export function AccountsBody({
             selected.defaultLabel ?? '',
           )
         : (selected.defaultLabel ?? '');
+  const hasOneYear = longToken !== undefined && selected?.provider === 'claude' && !selected.usageOnly;
+  const oneYearRead = oneYear !== null && oneYear.accountId === selected?.id;
+  const worked =
+    selected === undefined
+      ? null
+      : signInAnswer(selected, oneYearRead ? oneYear.token : null, computer, Date.now());
+  // Until its one-year sign-in is read, the day could be the wrong one.
+  const answer =
+    worked !== null && hasOneYear && !oneYearRead && !selected?.needsSignIn && selected?.longToken === null && selected.oneYear === null
+      ? 'checking'
+      : worked;
   const focus = opening !== null || activeJob || antigravityBusy;
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const screen = privacy ? 'privacy' : focus ? 'sign-in' : (selected?.id ?? 'overview');
@@ -885,8 +911,11 @@ export function AccountsBody({
                 computer={computer}
                 busy={saving}
                 onReconnect={() => onReconnect(selected)}
+                answer={answer}
               />
-              {selected.provider === 'claude' && !selected.usageOnly ? longToken?.(selected) : null}
+              {hasOneYear
+                ? longToken?.(selected, (token) => setOneYear({ accountId: selected.id, token }))
+                : null}
               {onPreference ? (
                 <>
                   <Text style={styles.sectionHeading}>Preferences</Text>
@@ -1343,6 +1372,7 @@ function AccountRow({
   computer,
   busy,
   onReconnect,
+  answer = null,
 }: {
   onManage?: () => void;
   /** Pause beside a missing sign-in, Resume on a paused account. */
@@ -1352,6 +1382,8 @@ function AccountRow({
   computer: string;
   busy: boolean;
   onReconnect: (() => void) | null;
+  /** On the account's own page: its first line, in place of the row's own state, end day and sign-in button. */
+  answer?: SignInAnswer | 'checking' | null;
 }) {
   useHour24();
   const appearance = useAppearance();
@@ -1430,7 +1462,42 @@ function AccountRow({
           <Text style={styles.name}>{nameWithBreaks(displayName)}</Text>
           {subtitle.length > 0 ? <Text style={styles.email}>{nameWithBreaks(subtitle)}</Text> : null}
         </View>
-        {state !== null || offersSignIn || onManage ? (
+        {answer === null ? null : answer === 'checking' ? (
+          <Text style={styles.paragraph}>{SignInAnswerCopy.checking}</Text>
+        ) : (
+          <View style={styles.answer}>
+            <View style={styles.answerIcon}>
+              <Glyph
+                name={answer.tone === 'fine' ? 'check' : 'alert-triangle'}
+                size={16}
+                color={answer.tone === 'fine' ? appearance.muted : NEEDS_SIGN_IN_AMBER[appearance.light ? 'light' : 'dark']}
+              />
+            </View>
+            <View style={styles.answerText}>
+              <Text style={styles.strong} accessibilityRole="header">
+                {answer.title}
+              </Text>
+              {answer.detail.length > 0 ? <Text style={styles.paragraph}>{answer.detail}</Text> : null}
+              {answer.button !== null && onReconnect !== null ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${displayName} ${answer.button}`}
+                  disabled={busy}
+                  onPress={onReconnect}
+                  style={({ pressed }) => [
+                    styles.signInButton,
+                    styles.answerButton,
+                    pressed && styles.primaryPressed,
+                    busy && styles.dim,
+                  ]}
+                >
+                  <Text style={styles.primaryLabel}>{answer.button}</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          </View>
+        )}
+        {answer === null && (state !== null || offersSignIn || onManage) ? (
           <View style={styles.toolbar}>
             {state !== null ? <Text style={signInState !== null ? styles.body : styles.paragraph}>{state}</Text> : null}
             <View style={styles.toolbarButtons}>
@@ -1473,7 +1540,7 @@ function AccountRow({
             </View>
           </View>
         ) : null}
-        {signInEnds.length > 0 ? (
+        {answer === null && signInEnds.length > 0 ? (
           <Text style={account.signInEndsSoon ? [styles.paragraph, styles.endsSoon] : styles.paragraph}>
             {signInEnds}
           </Text>
@@ -1485,9 +1552,10 @@ function AccountRow({
               : 'Hidden from the sidebar. New chats, switches and usage checks skip this account. Open chats keep running.'}
           </Text>
         ) : null}
-        {/* A login that ended is said by the line above; any other reason is worth its own words. */}
+        {/* A login that ended, or never was on this computer, is said by the line above; any other reason is worth its own words. */}
         {!account.disabled &&
         account.usageError.length > 0 &&
+        !(answer != null && account.needsSignIn && account.syncedFrom !== '') &&
         (signInState === null || account.status !== 'loginRequired') ? (
           <Text style={styles.paragraph}>{shownUsageError}</Text>
         ) : null}
@@ -1774,6 +1842,10 @@ const createStyles = (appearance: Appearance) =>
     accountRow: { flexDirection: 'row', gap: 8, paddingTop: 14 },
     accountFacts: { flex: 1, minWidth: 0, gap: 10 },
     icon: { width: 16, height: 16, marginTop: 2 },
+    answer: { flexDirection: 'row', gap: 10 },
+    answerIcon: { marginTop: 1 },
+    answerText: { flex: 1, minWidth: 0, gap: 2 },
+    answerButton: { alignSelf: 'flex-start', marginTop: 8 },
     name: { color: appearance.foreground, fontSize: 14, lineHeight: 19, fontWeight: '600' },
     email: { color: appearance.muted, fontSize: 12, lineHeight: 16 },
     foot: { gap: 8 },

@@ -19,6 +19,7 @@
  * SEE-ALSO: screens/WebPreviewScreen.tsx (`livePage`).
  */
 
+import { personStartsWaiting } from '../../../app/personWaits';
 import { Masked } from '../../../broadcast/Masked';
 import {
   createContext,
@@ -44,6 +45,7 @@ import {
   Text,
   useWindowDimensions,
   View,
+  type ColorValue,
 } from 'react-native';
 import Modal from '../../../components/common/AppModal';
 import KeyboardAvoidingContainer from '../../../components/common/keyboard/KeyboardAvoidingContainer';
@@ -68,6 +70,9 @@ import {
   type ComputerAddress,
 } from '../../../webPreview/machineLinks';
 import { invalidatePreparedPage } from '../../../inbox/pagesAhead';
+import { pageCardTitle } from '../../../livePages/cardTitles';
+import { PageCover } from '../../../livePages/PageCover';
+import { withViewerQueries } from '../../../livePages/viewerQueries';
 import { LOOPBACK_HOST, localPreviewUrl, parseHttpUrl } from '../../../webPreview/urls';
 import type { PageStep } from '../../rust/document';
 import { chatMachineLink } from '../../rust/machine-link';
@@ -86,6 +91,7 @@ import { useHeldLinkMenu } from '../../../webPreview/HeldLinkMenu';
 import { LINK_LONG_PRESS_SCRIPT } from '../../../webPreview/linkLongPress';
 import { queuePageAnswers, queuePageChange, type PageSentFrom, type PageTyped } from './pageAnswers';
 import { PageChangeBox, answersOf, pageChangePlace, type PageChangeAnswers, type PageChangePlace } from './PageChangeBox';
+import { PageAddress } from './pageAddress';
 import { forgetUnsavedDraft, hasUnsavedDraft, keepUnsavedDraft, sendUnsavedDraft } from './pageDrafts';
 import { PAGE_DICTATION_SCRIPT, usePageDictation } from './pageDictation';
 import { SHEET_BAR_MIN_HEIGHT, SHEET_BAR_PADDING_LEFT, SHEET_TITLE_SIZE } from './pageSheetSize';
@@ -101,6 +107,7 @@ import {
   PAINTED_SCRIPT,
   PENDING_DRAFT_SCRIPT,
   RELOAD_SCRIPT,
+  carriedScript,
   pageSleepGuardScript,
   reloadShowingScript,
   changeBoxScript,
@@ -139,6 +146,8 @@ const PENDING_DRAFT_TIMEOUT_MS = 800;
 type PendingDraft = { draft: Record<string, unknown> | null; editedAt: number | null };
 /** Cap on waiting for a first-time artwork blur pass before revealing the loaded page. */
 const FIRST_BLUR_WAIT_MS = 350;
+/** How long a page loads before the sheet says so. */
+const LATE_MS = 400;
 /** Cap on waiting for a loaded page to say it is painted. */
 const PAINTED_WAIT_MS = 6000;
 /** Right padding of the sheet's top bar (`styles.bar.paddingRight`). */
@@ -210,26 +219,6 @@ function askMenuScript(inMenu: boolean): string {
 })();true;`;
 }
 
-/** How wide a page's large pictures come, in the screen's own pixels: one of phone_pictures.rs `WIDTHS`. */
-const PICTURE_WIDTH = 1080;
-
-/**
- * `path` asking the page for no Dark / Light switch of its own, which the sheet's ⋯ menu holds
- * (`?gx-theme-menu=1`, server/src/visual_pages/serve.rs `THEME_MENU_QUERY`), and for its large
- * pictures as their own files the WebView caches, which the page script's viewer takes
- * (`?gx-assets=1`, server/src/visual_pages/assets.rs), at the width a phone shows them
- * (`?gx-pictures=1080`, server/src/visual_pages/phone_pictures.rs). A gxserver from before any of them ignores it.
- */
-function withThemeMenuQuery(path: string): string {
-  const hash = path.indexOf('#');
-  let base = hash < 0 ? path : path.slice(0, hash);
-  const fragment = hash < 0 ? '' : path.slice(hash);
-  for (const wanted of ['gx-theme-menu=1', 'gx-assets=1', `gx-pictures=${PICTURE_WIDTH}`]) {
-    if (!new RegExp(`[?&]${wanted}(&|$)`, 'u').test(base)) base = `${base}${base.includes('?') ? '&' : '?'}${wanted}`;
-  }
-  return `${base}${fragment}`;
-}
-
 /**
  * The page through the phone's forward on `localPort`, in the chat's theme. `gx-floating=1`: the
  * page closes itself once its answers are sent, as in the desktop's window. `gx-controls=right`
@@ -237,7 +226,7 @@ function withThemeMenuQuery(path: string): string {
  * of the sheet's Close `×` glyph.
  */
 function sheetUri(page: ComputerAddress, localPort: number): string {
-  const themed = withPageTheme(withThemeMenuQuery(page.path), chatIsLightNow() ? 'light' : 'dark');
+  const themed = withPageTheme(withViewerQueries(page.path), chatIsLightNow() ? 'light' : 'dark');
   const separator = themed.includes('#') ? '&' : '#';
   return localPreviewUrl(
     page.scheme,
@@ -394,11 +383,31 @@ export function PageSheet({
   const [attempt, setAttempt] = useState(0);
   const [uri, setUri] = useState<string | null>(null);
   const uriRef = useRef<string | null>(null);
-  const localPortRef = useRef<number | null>(null);
+  const loadAtRef = useRef<(port: number, stillWanted: () => boolean) => Promise<void>>(async () => undefined);
+  /** Where the page is on this phone, and where its computer is now (pageAddress.ts). */
+  const address = useMemo(
+    () =>
+      page === null
+        ? null
+        : new PageAddress(() => machineRef.current, page, pageId, (port, stillWanted) => loadAtRef.current(port, stillWanted)),
+    [page, pageId],
+  );
+  /** The load under way failed; `onLoadEnd` comes all the same. */
+  const loadFailedRef = useRef(false);
   const [failure, setFailure] = useState<WebPreviewFailure | null>(null);
   const [pageLoaded, setPageLoaded] = useState(false);
   /** The page itself is on screen, not only loaded: until then the sheet's own surface covers it. */
   const [painted, setPainted] = useState(false);
+  // While it loads, its card's picture stands in its place (`PageCover.tsx`).
+  const covers = page !== null && pageId !== null && inside === undefined;
+  const cover = useMemo(
+    () => (covers ? { key: {} } : null),
+    // A new one for each page opened.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [covers, page, pageId],
+  );
+  const [covered, setCovered] = useState<object | null>(null);
+  const isCovered = cover !== null && covered === cover.key;
   /** True once `PAGE_LAID_OUT_SCRIPT` confirmed the waiting page finished laying out. */
   const [laidOut, setLaidOut] = useState(false);
   const [loadEnds, setLoadEnds] = useState(0);
@@ -458,6 +467,9 @@ export function PageSheet({
   }, [pageLoaded, artBackdrop.active, artBackdrop.blurred, blurWaitExpired]);
   const artReady = !artBackdrop.active || artBackdrop.blurred !== null || blurWaitExpired;
   const loading = !pageLoaded || !painted || !artReady;
+  // Somebody looks at it and waits. One that is prepared out of sight (`waiting`) holds up nothing.
+  const waitedFor = page !== null && loading && failure === null && !waiting;
+  useEffect(() => (waitedFor ? personStartsWaiting() : undefined), [waitedFor]);
   const onReady = inside?.onReady;
   useEffect(() => {
     if (!loading || failure !== null) onReady?.();
@@ -555,7 +567,7 @@ export function PageSheet({
   useEffect(() => {
     setUri(null);
     uriRef.current = null;
-    localPortRef.current = null;
+    address?.closed();
     setFailure(null);
     setPageLoaded(false);
     setPainted(false);
@@ -588,7 +600,7 @@ export function PageSheet({
       if (!waitingRef.current && pageId !== null) await sendUnsavedDraft(target.id, pageId);
       if (!live || uriRef.current !== null) return;
       const next = sheetUri(page, localPort);
-      localPortRef.current = localPort;
+      address?.opened(localPort);
       uriRef.current = next;
       setUri(next);
     };
@@ -605,25 +617,27 @@ export function PageSheet({
           if (waitingRef.current) reportWaiting('failed');
           return;
         }
-        await finishForward(passive.localPort, passive.gxserver);
+        await finishForward(passive.lastingPort ?? passive.localPort, passive.gxserver);
       })().catch(() => {
         if (live && waitingRef.current) reportWaiting('failed');
       });
     } else {
       activeForwardStartedRef.current = true;
       openComputerForward(target, page)
-        .then(({ localPort, gxserver }) => finishForward(localPort, gxserver))
+        .then(({ localPort, lastingPort, gxserver }) => finishForward(lastingPort ?? localPort, gxserver))
         .catch((error: unknown) => {
           if (live) setFailure(describeForwardFailure(page.remotePort, error, false));
         });
     }
     return () => {
       live = false;
+      // A move still under way is not the next page's.
+      address?.closed();
       const held = heldForwardRef.current;
       heldForwardRef.current = null;
       if (held !== null) void releaseComputerForward(held.machineId, held.remotePort);
     };
-  }, [attempt, page, pageId, reportWaiting]);
+  }, [address, attempt, page, pageId, reportWaiting]);
 
   // If a waiting page was promoted to active before its passive forward resolved (or after passive
   // returned null), seamlessly run the normal active forward opener without resetting a loaded URI.
@@ -633,7 +647,7 @@ export function PageSheet({
     let live = true;
     const target = machineRef.current;
     openComputerForward(target, page)
-      .then(async ({ localPort, gxserver }) => {
+      .then(async ({ localPort, lastingPort, gxserver }) => {
         if (!gxserver) {
           holdComputerForward(target.id, page.remotePort);
           if (!live) {
@@ -645,8 +659,9 @@ export function PageSheet({
         if (!live || uriRef.current !== null) return;
         if (pageId !== null) await sendUnsavedDraft(target.id, pageId);
         if (!live || uriRef.current !== null) return;
-        const next = sheetUri(page, localPort);
-        localPortRef.current = localPort;
+        const port = lastingPort ?? localPort;
+        const next = sheetUri(page, port);
+        address?.opened(port);
         uriRef.current = next;
         setUri(next);
       })
@@ -774,35 +789,35 @@ export function PageSheet({
     if (!appActive && !waiting) void keepPendingDraft();
   }, [appActive, waiting, keepPendingDraft]);
 
-  /**
-   * The link to the computer came back. The page's forward is opened again (nothing else may have yet)
-   * on the phone port it had (GhostexPortForward.kt), so the page carries on and sends the drafts and
-   * answers it kept trying (server/src/visual_pages/theme.rs). When that port was taken meanwhile, the
-   * page moves to the new one, taking along what it had typed but not saved.
-   */
+  /** Loads the page from another phone port (pageAddress.ts), taking along what it had typed but not saved. */
+  loadAtRef.current = async (port, stillWanted) => {
+    if (page === null || pageId === null) return;
+    await keepPendingDraft();
+    await sendUnsavedDraft(machineRef.current.id, pageId);
+    if (!stillWanted()) return;
+    const next = sheetUri(page, port);
+    uriRef.current = next;
+    setUri(next);
+  };
+
+  /** The link to the computer came back: an open page stays as it is, whichever phone port the computer has now. */
   useEffect(() => {
-    if (page === null || pageId === null || waiting) return undefined;
-    let live = true;
+    if (address === null || pageId === null || waiting) return undefined;
     const target = machineRef.current;
     const subscription = GhostexNative.addListener('onConnectionState', (event) => {
-      if (event.machineId !== target.id || event.state !== 'connected') return;
-      void (async () => {
-        const { localPort } = await openComputerForward(target, page);
-        if (!live || localPortRef.current === null || localPortRef.current === localPort) return;
-        localPortRef.current = localPort;
-        await keepPendingDraft();
-        await sendUnsavedDraft(target.id, pageId);
-        if (!live || localPortRef.current !== localPort) return;
-        const next = sheetUri(page, localPort);
-        uriRef.current = next;
-        setUri(next);
-      })().catch(() => undefined);
+      if (event.machineId === target.id && event.state === 'connected') void address.connected().catch(() => undefined);
     });
-    return () => {
-      live = false;
-      subscription.remove();
-    };
-  }, [page, pageId, waiting, keepPendingDraft]);
+    return () => subscription.remove();
+  }, [address, pageId, waiting]);
+
+  /** Loads the page anew where the reader is, from the address its computer has now. */
+  const reload = useCallback(() => {
+    if (address?.left() !== true) webviewRef.current?.injectJavaScript(RELOAD_SCRIPT);
+    else
+      void address.move().then((moved) => {
+        if (!moved) webviewRef.current?.injectJavaScript(RELOAD_SCRIPT);
+      });
+  }, [address]);
 
   /**
    * Closes once the page handed over what it has not saved yet, which is then sent on its own. On `back` a menu open in
@@ -983,8 +998,8 @@ export function PageSheet({
     }
     setChanged(false);
     setSourceCheckEpoch((epoch) => epoch + 1);
-    webviewRef.current?.injectJavaScript(RELOAD_SCRIPT);
-  }, [pageId]);
+    reload();
+  }, [pageId, reload]);
 
   const shouldStartLoad = useCallback(
     (request: ShouldStartLoadRequest): boolean => {
@@ -1001,17 +1016,24 @@ export function PageSheet({
         return false;
       }
       // An address through the page's own forward is the computer's gxserver, as the page wrote it.
-      const localPort = localPortRef.current;
-      const onForward = page !== null && parsed.host === LOOPBACK_HOST && parsed.port === localPort;
+      const onForward = page !== null && address?.is(parsed.host, parsed.port) === true;
       // A link to another page of its set: the page goes there itself (`PAGE_LINK_PATH`).
-      if (onForward && PAGE_LINK_PATH.test(parsed.pathAndQuery)) return true;
+      if (onForward && PAGE_LINK_PATH.test(parsed.pathAndQuery)) {
+        if (address?.left() !== true) return true;
+        // From where its computer is now; `followLinkedPage` takes it from there.
+        const next = address.reach(request.url);
+        address.opened(Number(parseHttpUrl(next)?.port));
+        uriRef.current = next;
+        setUri(next);
+        return false;
+      }
       const url = onForward
         ? `${parsed.scheme}://${LOOPBACK_HOST}:${page.remotePort}${parsed.pathAndQuery}`
         : request.url;
       onOpenLink(url);
       return false;
     },
-    [onOpenLink, page],
+    [address, onOpenLink, page],
   );
 
   /**
@@ -1024,12 +1046,12 @@ export function PageSheet({
       if (waitingRef.current) return;
       const parsed = parseHttpUrl(url);
       if (page === null || parsed === null || PAGE_LINK_PATH.test(parsed.pathAndQuery)) return;
-      if (parsed.host !== LOOPBACK_HOST || parsed.port !== localPortRef.current) return;
+      if (address?.is(parsed.host, parsed.port) !== true) return;
       const landed = pageIdOfPath(parsed.pathAndQuery);
       if (landed === null || landed === pageId) return;
       onOpenLink(`${parsed.scheme}://${LOOPBACK_HOST}:${page.remotePort}${withoutFragment(parsed.pathAndQuery)}`);
     },
-    [onOpenLink, page, pageId],
+    [address, onOpenLink, page, pageId],
   );
 
   // Touch and hold a link for Open link in default browser and Copy link (webPreview/linkLongPress.ts).
@@ -1077,7 +1099,7 @@ export function PageSheet({
           if (from !== 'null' && new URL(from).origin !== current.origin) return;
           if (message.action === 'browser') {
             // React Native's URL has no setter for the hash; the sheet's own settings are in it.
-            await Linking.openURL(`${withoutFragment(uri)}#watch-${message.id}`);
+            await Linking.openURL(address?.reach(`${withoutFragment(uri)}#watch-${message.id}`) ?? uri);
             return;
           }
           const video = new URL(message.url);
@@ -1085,20 +1107,31 @@ export function PageSheet({
           if (video.origin === current.origin) {
             if (!/^\/visual\/video\/[a-f0-9]{32}\/[^/]+$/.test(video.pathname)) return;
           } else if (video.protocol !== 'https:') return;
+          const href = address?.reach(video.href) ?? video.href;
           if (Platform.OS === 'android') {
             await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
-              data: video.href,
+              data: href,
               type: 'video/*',
             });
           } else {
             // iOS hands a direct movie URL to its browser's system media player.
-            await Linking.openURL(video.href);
+            await Linking.openURL(href);
           }
         };
         void open().catch(() => showAlert('Couldn’t open the video', 'Try opening the Live page in your browser.'));
         return;
       }
-      if (message.type === 'images') setPictures({ images: message.images, index: message.index });
+      if (message.type === 'images') {
+        const images = message.images.map((image) =>
+          image.transport === 'url' && image.url !== undefined && address !== null ? { ...image, url: address.reach(image.url) } : image,
+        );
+        setPictures({ images, index: message.index });
+      } else if (message.type === 'carry') {
+        const { key } = message;
+        void (address?.carry(message) ?? Promise.resolve(null)).then((answer) =>
+          webviewRef.current?.injectJavaScript(carriedScript(key, answer)),
+        );
+      } else if (message.type === 'unreached') void address?.move();
       else if (message.type === 'painted') {
         setPainted(true);
       }
@@ -1150,6 +1183,7 @@ export function PageSheet({
   const webViewSource = useMemo(() => (uri === null ? undefined : { uri }), [uri]);
 
   if (page === null) return null;
+  const cardTitle = pageId === null ? '' : pageCardTitle(machine.id, pageId);
   const retry = () => setAttempt((current) => current + 1);
   // What the page leaves free above the area's bottom: the laptop pose's lower half, or the keyboard.
   // CDXC:SessionChat 2026-12-24 WHY: Android does not resize this modal for its keyboard (keyboardFrame.ts), and a
@@ -1211,7 +1245,7 @@ export function PageSheet({
             );
           }}
           onFind={find.start}
-          onReload={() => webviewRef.current?.injectJavaScript(RELOAD_SCRIPT)}
+          onReload={reload}
           onDismissed={close}
           // Its computer says where the answer is a moment later.
           onAnswerMoved={() => {
@@ -1261,6 +1295,7 @@ export function PageSheet({
             onShouldStartLoadWithRequest={shouldStartLoad}
             onLoadStart={() => {
               setFailure(null);
+              loadFailedRef.current = false;
               // A page loaded anew did not hand over the draft that is kept: that it has nothing open says nothing.
               keptFromPageRef.current = false;
             }}
@@ -1268,6 +1303,7 @@ export function PageSheet({
               const loadedUrl = event.nativeEvent.url ?? '';
               if (loadedUrl.length > 0 && /^about:/iu.test(loadedUrl)) return;
               setPageLoaded(true);
+              address?.loaded(!loadFailedRef.current);
               setLoadEnds((count) => count + 1);
               // Re-apply waiting/waking state in case `waiting` flipped while the document was loading.
               webviewRef.current?.injectJavaScript(setWaitingScript(waitingRef.current));
@@ -1299,9 +1335,15 @@ export function PageSheet({
                 reportWaiting('failed');
                 return;
               }
-              setFailure({
-                message: WebPreviewCopy.forwardedPageFailed(page.remotePort),
-                hint: WebPreviewCopy.connectionLostHint,
+              loadFailedRef.current = true;
+              address?.loaded(false);
+              // The page loaded itself anew while its computer has another address by now.
+              void (address?.move() ?? Promise.resolve(false)).then((moved) => {
+                if (moved || !loadFailedRef.current) return;
+                setFailure({
+                  message: WebPreviewCopy.forwardedPageFailed(page.remotePort),
+                  hint: WebPreviewCopy.connectionLostHint,
+                });
               });
             }}
             onRenderProcessGone={() => {
@@ -1355,10 +1397,20 @@ export function PageSheet({
               <Text style={styles.retryText}>{WebPreviewCopy.retryButton}</Text>
             </Pressable>
           </View>
-        ) : loading && !waiting ? (
+        ) : loading && !waiting && !isCovered ? (
           <View style={[styles.state, artBackdrop.active && styles.transparent]} pointerEvents="none">
-            <ActivityIndicator color={P.muted} />
+            {cover === null ? <ActivityIndicator color={P.muted} /> : <LateSpinner color={P.muted} />}
           </View>
+        ) : null}
+        {cover !== null && failure === null ? (
+          <PageCover
+            key={pageId}
+            pageId={pageId ?? ''}
+            light={P.light}
+            surface={artBackdrop.active ? null : P.background}
+            over={!loading}
+            onDrawn={() => setCovered(cover.key)}
+          />
         ) : null}
       </View>
     </View>
@@ -1451,10 +1503,10 @@ export function PageSheet({
           </View>
         ) : null}
         <View style={styles.heading}>
-          {title.length > 0 ? (
+          {title.length > 0 || cardTitle.length > 0 ? (
             <Text numberOfLines={1} style={styles.title}>
-              {/* The page's own title, read from the WebView, not from the masked chat document. */}
-              <Masked text={title} />
+              {/* The page's own title, read from the WebView, not from the masked chat document; until then its card's. */}
+              {title.length > 0 ? <Masked text={title} /> : cardTitle}
             </Text>
           ) : null}
         </View>
@@ -1508,6 +1560,16 @@ export function PageSheet({
       <AlertOutlet active />
     </Modal>
   );
+}
+
+/** The circle comes only when a page takes its time: most stand before the sheet does. */
+function LateSpinner({ color }: { color: ColorValue }) {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setLate(true), LATE_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return late ? <ActivityIndicator color={color} /> : null;
 }
 
 const useStyles = themedStyles((P) => ({

@@ -33,6 +33,7 @@ import { LIVE_ACTIVITY_SUPPORTED } from '../../../notifications/liveActivity';
 import { LIVE_ACTIVITY_PUSH_SUPPORTED } from '../../../notifications/liveActivityPushStore';
 import { AndroidNotificationsCopy } from '../../../copy/androidNotifications';
 import { SaveFileCopy } from '../../../copy/savePhoneFile';
+import { savesToDownloads } from '../../../files/downloadFolder';
 import { NOTIFICATIONS_SUPPORTED } from '../../../notifications/notificationCentre';
 import { BUNDLED_SOUNDS } from '../../../notifications/sounds';
 import { ANALYTICS_PURPOSE_COPY, ANALYTICS_TOGGLE_TITLE } from '../../../copy/privacy';
@@ -1727,7 +1728,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     keywords: ['am', 'pm', 'am pm', '12 hour', '24 hour', '12h', '24h', 'military time', 'clock', 'hours'],
     options: ['1:30 PM', '13:30'],
   },
-  ...(Platform.OS === 'android'
+  ...(Platform.OS === 'android' && !savesToDownloads()
     ? ([
         {
           page: 'general',
