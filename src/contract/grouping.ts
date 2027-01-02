@@ -71,10 +71,10 @@ export type StateCardItem = {
 };
 
 /**
- * No longer emitted: the sessions drawer shows ONE machine, chosen by the
- * machine tab strip (src/components/sessions/MachineTabs.tsx), instead of
- * stacking every machine behind collapsible headers. Kept as part of the item
- * contract; do not reintroduce the stacked layout.
+ * No longer emitted: the sessions drawer is one list of every computer
+ * (src/components/sessions/drawerModel.ts), instead of stacking every machine
+ * behind collapsible headers. Kept as part of the item contract; do not
+ * reintroduce the stacked layout.
  */
 export type MachineHeaderItem = {
   type: 'MACHINE_HEADER';
@@ -1221,7 +1221,7 @@ function foldWorktreeBuckets(
 }
 
 /**
- * CDXC:RemoteMachines 2026-11-09 SEE-ALSO: the DECISIONs in packages/gx-core/src/sidebar_view/merged.rs (Q1352, #461, #518). While the computer's Merge copies of the same repository is on (the default) and Separate by machine is off, the Project list draws two folders of this computer that are copies of one repository (the same origin, opened at the same folder inside it) as one project: the first in the list's order keeps its entry, name and session groups, and the others' sessions are listed with its own. Off, each folder is its own project, as the computer draws it. A worktree and the home project never merge; the Unified list groups by repository itself. The entry remembers the folders it took in, which the New Coordinator form's Folder row offers.
+ * CDXC:RemoteMachines 2026-11-09 SEE-ALSO: the DECISIONs in packages/gx-core/src/sidebar_view/merged.rs (Q1352, #461, #518). While the computer's Merge copies of the same repository is on (the default), the Project list draws two folders of this computer that are copies of one repository (the same origin, opened at the same folder inside it) as one project: the first in the list's order keeps its entry, name and session groups, and the others' sessions are listed with its own. Off, each folder is its own project, as the computer draws it. A worktree and the home project never merge; the Unified list groups by repository itself. The entry remembers the folders it took in, which the New Coordinator form's Folder row offers.
  */
 function mergeRepositoryCopyBuckets(
   summary: GhostexMobileSummary,
@@ -1229,7 +1229,7 @@ function mergeRepositoryCopyBuckets(
   sessionsByProjectKey: Map<string, GhostexSession[]>,
 ): Map<string, GhostexProject[]> {
   const copiesOf = new Map<string, GhostexProject[]>();
-  if (summary.mergeRepositoryCopies === false || summary.separateByMachine === true) return copiesOf;
+  if (summary.mergeRepositoryCopies === false) return copiesOf;
   if (summary.sidebarView === 'unified') return copiesOf;
   const order: string[] = [];
   for (const projectId of [

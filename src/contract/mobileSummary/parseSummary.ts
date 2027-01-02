@@ -675,7 +675,6 @@ function normalizeRoot(root: JsonObject): GhostexMobileSummary {
     gxAirArchiveAfter: typeof root.gxAirArchiveAfter === 'string' ? root.gxAirArchiveAfter : undefined,
     worktreeSessionsInProject: root.worktreeSessionsInProject !== false,
     mergeRepositoryCopies: root.sidebarMergeRepositoryCopies !== false,
-    separateByMachine: root.sidebarSeparateByMachine === true,
     hideDisconnectedMachines: root.sidebarHideDisconnectedMachines === true,
     pinnedSessionOrder: root.pinnedSessionOrder === 'recent' ? 'recent' : 'manual',
     unifiedSessionOrder:

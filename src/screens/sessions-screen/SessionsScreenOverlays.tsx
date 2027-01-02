@@ -655,13 +655,13 @@ export function SessionsScreenOverlays({
           title={gxAir ? GxAirCopy.name : 'Ghostex'}
           items={[
             ...railMenuItems(appMenuOverflow, () => setOverlay(NONE)),
-            ...(unified.on && !gxAir
+            ...(!gxAir
               ? [
                   {
                     kind: 'item' as const,
                     key: 'computers',
                     label: 'Computers',
-                    onPress: () => setOverlay({ kind: 'machinePicker', purpose: 'select' }),
+                    onPress: () => setOverlay({ kind: 'machinePicker', purpose: 'menus' }),
                   },
                 ]
               : []),
@@ -779,15 +779,14 @@ export function SessionsScreenOverlays({
               label: machineDisplayLabel(entry),
               machineId: entry.id,
               suffix: machineConnectionLine(entry.id),
-              selected: overlay.purpose === 'select' && machine?.id === entry.id,
               disabled: overlay.purpose === 'addProject' && inventoriesByMachineId[entry.id]?.summary == null,
               onPress: () => {
                 setOverlay(NONE);
                 if (overlay.purpose === 'addProject') navigation.navigate('AddProjectSource', { machineId: entry.id });
-                else selectMachine(entry.id);
+                else setOverlay({ kind: 'machineMenu', ctx: { machine: entry } });
               },
             })),
-            ...(overlay.purpose === 'select'
+            ...(overlay.purpose === 'menus'
               ? [
                   { kind: 'separator' as const, key: 'computer-actions' },
                   {

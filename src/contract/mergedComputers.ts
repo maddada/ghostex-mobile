@@ -1,6 +1,5 @@
 /**
- * The Project list as one list for every connected computer, as the desktop draws it while Separate by machine is
- * off (the default): a project on several computers is one entry with the sessions of every copy, and a project
+ * The Project list as one list for every connected computer, as the desktop draws it: a project on several computers is one entry with the sessions of every copy, and a project
  * only another computer has is listed after the selected computer's own. A port of the rules in
  * packages/gx-core/src/sidebar_view/merged.rs, which the phone does not run.
  *

@@ -537,8 +537,6 @@ export type GhostexMobileSummary = {
    * of one repository as one project. On unless the computer sends `false`.
    */
   mergeRepositoryCopies?: boolean;
-  /** The computer's Separate by machine, under which its list never merges copies. Off unless the computer sends `true`. */
-  separateByMachine?: boolean;
   /**
    * The computer's Advanced > Hide sessions and projects from computers that aren't connected (CDXC:RemoteMachines
    * 2026-11-15 in packages/gx-core/src/sidebar_view/merged.rs). Off unless the computer sends `true`.

@@ -3,9 +3,9 @@
  * Remote screen on (`useRemoteScreenEnabled`).
  *
  * CDXC:RemoteScreen 2026-12-14 DECISION: the user picked option A of the Remote screen access page
- * (Q1562, "Click the computer tile you're on: its card opens"): tapping the computer tab you are
- * already on opens its menu with Open screen as its main row, as the desktop's computer tile does
- * (apps/desktop/src/app/native_sidebar/machines.rs `native_machine_card_menu`). A phone cannot turn
+ * (Q1562, "Click the computer tile you're on: its card opens"): a computer's menu has Open screen as
+ * its main row. The tabs it opened from are gone (2027-01-02 in components/sessions/drawerModel.ts);
+ * it opens from Computers, on a long press on the title or in the ☰ menu. A phone cannot turn
  * another computer's Remote screen on (server/src/remote_screen/switch.rs), so nothing shows while
  * it is off.
  */
