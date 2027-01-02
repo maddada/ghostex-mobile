@@ -3,8 +3,7 @@
  * its gxserver keeps it and every coordinator there starts threads from it). Read and saved through that computer's
  * `/api/readCoordinatorSettings` and `/api/setCoordinatorSettings` (server/src/coordinators/settings.rs), and its Thread models picker through `/api/coordinatorWorkMenu`
  * (CoordinatorWorkKinds.tsx). A computer whose Ghostex predates the page
- * answers none of them, so the page shows one card asking to update it; a coordinator's View playbook sheet keeps
- * working there.
+ * answers none of them, so the page shows one card asking to update it.
  *
  * CDXC:Coordinators 2026-12-05 DECISION: User: "YES to a phone Coordinators screen": the same sections and behaviour
  * as the computer's Settings › Coordinators (Q401 to Q405), leaving out what a phone cannot do (opening a page on the
@@ -192,7 +191,7 @@ export default function CoordinatorsPage() {
         <NoticeCard
           tone="info"
           title={`Update Ghostex on ${machineName(machine)}`}
-          detail="Its coordinator settings need a newer Ghostex there. A coordinator's View playbook still works."
+          detail="Its coordinator settings need a newer Ghostex there."
         />
       ) : error !== null ? (
         <NoticeCard
